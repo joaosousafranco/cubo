@@ -2,9 +2,10 @@ import { Copy, FileText, Pencil, Plus, Sparkles, Trash2, WandSparkles } from 'lu
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { floorById, harnessById, listedTypes } from '../../../domain/models/Selectors';
+import { floorById, listedTypes } from '../../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
+import { TypeHarness } from '../../components/harness/TypeHarness';
 import { IconButton } from '../../components/IconButton';
 import { InlineCode } from '../../components/InlineCode';
 import { Badge } from '../../components/primitives/badge';
@@ -116,7 +117,9 @@ export function AgentTypesTab() {
             </CardDescription>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               <dt className="text-muted-foreground">{t('agentTypes.harness')}</dt>
-              <dd>{harnessById(snapshot, agentType.harnessId)?.name ?? agentType.harnessId}</dd>
+              <dd>
+                <TypeHarness type={agentType} />
+              </dd>
               <dt className="text-muted-foreground">{t('agentTypes.defaultRunMode')}</dt>
               <dd>{t(`runMode.${agentType.defaultRunMode}`)}</dd>
             </dl>

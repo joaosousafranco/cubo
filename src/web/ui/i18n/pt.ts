@@ -392,7 +392,7 @@ export const pt: Dictionary = {
     about:
       'Um tipo de agente é um papel que pode contratar: as suas instruções, o harness que o corre, as skills que lê e a liberdade com que pode agir. Cada pessoa no escritório é contratada como um destes tipos.',
     title: 'Tipos de agente',
-    subtitle: 'Funções que pode contratar: cada uma junta instruções a um harness.',
+    subtitle: 'Funções que pode contratar: cada uma dá instruções às suas pessoas, no seu harness ou no do escritório.',
     create: 'Novo tipo de agente',
     edit: 'Editar tipo de agente',
     remove: 'Remover',
@@ -419,7 +419,6 @@ export const pt: Dictionary = {
       none: 'Nenhum',
       yes: 'Sim',
       no: 'Não',
-      newTitle: 'Novo tipo',
       newPersona: 'És … Descreve como este tipo trabalha, o que verifica e o que entrega.',
       view: {
         preview: 'Pré-visualizar',
