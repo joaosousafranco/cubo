@@ -2,13 +2,12 @@ import {
   addDesign,
   DEFAULT_DOCK,
   DOCK_KEY,
-  DOCK_NAMES_WIDTH,
   type DockState,
-  dockShowsNames,
   dockWidth,
   MAX_DESIGN_TABS,
   MAX_PEOPLE_TABS,
   MIN_DOCK_WIDTH,
+  namesFit,
   readDock,
   withApp,
   withDesign,
@@ -101,15 +100,17 @@ describe('DockState', () => {
   });
 
   it.each([
-    [MIN_DOCK_WIDTH, false],
-    [DOCK_NAMES_WIDTH - 1, false],
-    [DOCK_NAMES_WIDTH, true],
-  ])('names its sections at a width of %d: %s', (width, named) => {
+    [500, 0, false],
+    [0, 0, false],
+    [500, 501, false],
+    [500, 500, true],
+    [500, 320, true],
+  ])('with %dpx for the sections that need %dpx when named, names them: %s', (available, needed, named) => {
     // Act
-    const shows = dockShowsNames(width);
+    const fits = namesFit(available, needed);
 
     // Assert
-    expect(shows).toBe(named);
+    expect(fits).toBe(named);
   });
 
   it('opens the Apps pane on an app', () => {

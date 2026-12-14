@@ -10,7 +10,7 @@ import { aDeck, aFloor, aMockup, anApp, aPerson, aSnapshot } from '../../test/fi
 import { renderWithOffice } from '../../test/renderWithOffice';
 import i18n from '../i18n/i18n';
 import { Dock } from './Dock';
-import { DOCK_KEY, DOCK_NAMES_WIDTH } from './DockState';
+import { DOCK_KEY } from './DockState';
 
 vi.mock('./TerminalScreen', async () => {
   const { FakeTerminalScreen: Screen } = await import('../../test/FakeTerminalScreen');
@@ -58,6 +58,39 @@ function GoToFloor2() {
 /** The section the side pane shows, by its name: on a narrow pane the tab shows only its icon and badge. */
 const selectedSection = () => screen.getByRole('tab', { selected: true }).getAttribute('title');
 
+/**
+ * jsdom has no layout, so the side pane's sections get the width given here, and its named sections need 10px a
+ * character: more with each badge, and more in Portuguese than in English.
+ */
+function layOut(available: number) {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(available);
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+    return (this.textContent ?? '').length * 10;
+  });
+}
+
+/** A ResizeObserver whose callbacks the test calls. */
+function observeResizes() {
+  const observers: { resize: () => void; observed: Element[]; disconnected: boolean }[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly observer: { resize: () => void; observed: Element[]; disconnected: boolean };
+      constructor(resize: () => void) {
+        this.observer = { resize, observed: [], disconnected: false };
+        observers.push(this.observer);
+      }
+      observe(element: Element): void {
+        this.observer.observed.push(element);
+      }
+      disconnect(): void {
+        this.observer.disconnected = true;
+      }
+    },
+  );
+  return observers;
+}
+
 const selectedTerminal = () =>
   within(screen.getByRole('tablist', { name: 'Terminal tabs' })).getByRole('tab', { selected: true }).textContent;
 
@@ -65,6 +98,8 @@ describe('Dock', () => {
   afterEach(() => {
     localStorage.clear();
     FakeTerminalScreen.opened = [];
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('counts on its rail the tabs agents opened on this floor, so a closed side pane still shows them', () => {
@@ -200,13 +235,15 @@ describe('Dock', () => {
       });
     const TERMINALS = [aTab(), aTab({ id: 'tab-2', number: 2 }), aTab({ id: 'tab-3', floorId: 'floor-2' })];
 
+    beforeEach(() => layOut(1000));
+
     function renderBadges(terminals = TERMINALS) {
       localStorage.setItem(
         DOCK_KEY,
         JSON.stringify({
           open: true,
           pane: 'chat',
-          width: DOCK_NAMES_WIDTH,
+          width: 480,
           people: ['staff-1', 'staff-2'],
           designs: ['deck-1', 'deck-2'],
         }),
@@ -295,7 +332,7 @@ describe('Dock', () => {
         JSON.stringify({
           open: true,
           pane: 'terminal',
-          width: DOCK_NAMES_WIDTH,
+          width: 480,
           designs: ['design-1', 'design-2', 'gone'],
         }),
       );
@@ -327,7 +364,7 @@ describe('Dock', () => {
 
     it('shows a badge when the user opens a mock-up from its section, and drops it when they close it', async () => {
       // Arrange
-      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'designs', width: DOCK_NAMES_WIDTH }));
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'designs', width: 480 }));
       const { user } = renderWithOffice(<Dock />, {
         snapshot: aSnapshot({ designs: [aMockup()] }),
         route: '/floors/floor-1',
@@ -351,7 +388,7 @@ describe('Dock', () => {
 
     it('counts the tabs of the floor the user moves to', async () => {
       // Arrange
-      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: DOCK_NAMES_WIDTH }));
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: 480 }));
       const { user } = renderWithOffice(
         <>
           <Dock />
@@ -402,7 +439,8 @@ describe('Dock', () => {
     const tabs = () => within(screen.getAllByRole('tablist')[0] as HTMLElement).getAllByRole('tab');
 
     function renderNarrow(pane: string) {
-      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane, width: DOCK_NAMES_WIDTH - 1 }));
+      layOut(400);
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane, width: 480 }));
       return renderWithOffice(<Dock />, {
         snapshot: aSnapshot({
           terminals: [aTab(), aTab({ id: 'tab-2', number: 2 })],
@@ -477,6 +515,115 @@ describe('Dock', () => {
         chosen: 'Presentations',
         how: [{ block: 'nearest', inline: 'nearest' }],
       });
+    });
+  });
+
+  describe('how the sections show', () => {
+    // With no tabs open, the named sections need 490px in English and 570px in Portuguese.
+    const named = () =>
+      within(screen.getAllByRole('tablist')[0] as HTMLElement)
+        .getAllByRole('tab')
+        .every((tab) => tab.getAttribute('title') === null);
+
+    function renderSections(options: { client?: FakeOfficeClient } = {}) {
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'presentations', width: 480 }));
+      return renderWithOffice(<Dock />, {
+        ...options,
+        snapshot: aSnapshot(),
+        route: '/floors/floor-1',
+        path: '/floors/:floorId',
+      });
+    }
+
+    afterEach(() => {
+      i18n.changeLanguage('en');
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it.each([
+      [490, true],
+      [489, false],
+    ])('with %dpx for the sections, names them: %s', (available, expected) => {
+      // Arrange
+      layOut(available);
+
+      // Act
+      renderSections();
+
+      // Assert
+      expect(named()).toBe(expected);
+    });
+
+    it('shows only icons until it has measured the names', () => {
+      // Act
+      renderSections();
+
+      // Assert
+      expect(named()).toBe(false);
+    });
+
+    it('names the sections once the row grows wide enough, and scrolls the section shown back into view', () => {
+      // Arrange
+      layOut(400);
+      const observers = observeResizes();
+      const scrollIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      renderSections();
+      const before = named();
+
+      // Act
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600);
+      act(() => observers.at(-1)?.resize());
+
+      // Assert
+      expect({
+        before,
+        after: named(),
+        observed: observers.at(-1)?.observed.length,
+        scrolled: scrollIntoView.mock.contexts.map((tab) => tab.getAttribute('aria-selected')),
+      }).toEqual({ before: false, after: true, observed: 2, scrolled: ['true', 'true'] });
+    });
+
+    it('measures the names again in another language', () => {
+      // Arrange
+      layOut(520);
+      renderSections();
+      const inEnglish = named();
+
+      // Act
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      expect([inEnglish, named()]).toEqual([true, false]);
+    });
+
+    it('measures the names again when a badge appears', () => {
+      // Arrange
+      layOut(495);
+      const client = new FakeOfficeClient();
+      renderSections({ client });
+      const before = named();
+
+      // Act
+      act(() => client.emit({ type: 'snapshot', snapshot: aSnapshot({ terminals: [aTab()] }) }));
+
+      // Assert
+      expect([before, named()]).toEqual([true, false]);
+    });
+
+    it('stops watching the row’s width when the side pane closes', async () => {
+      // Arrange
+      layOut(600);
+      const observers = observeResizes();
+      const { user } = renderSections();
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+
+      // Assert
+      expect(observers.map((observer) => observer.disconnected)).toEqual(observers.map(() => true));
     });
   });
 
