@@ -33,6 +33,10 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
  */
 export class OfficeOracle {
   private line: Promise<unknown> = Promise.resolve();
+  /** Questions being asked: the office cancels them and waits for them before it stops. */
+  private readonly asking = new Set<Promise<unknown>>();
+  /** Aborted on shutdown: no question is asked after it, and those being asked are cancelled. */
+  private readonly closing = new AbortController();
 
   constructor(
     private readonly runtime: AgentRuntime,
@@ -52,7 +56,20 @@ export class OfficeOracle {
     return next;
   }
 
-  private async run(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  /** Cancels the questions being asked and waits for them, and for those in line, to end; none is asked after. */
+  async shutdown(): Promise<void> {
+    this.closing.abort();
+    await Promise.all([...this.asking, this.line]);
+  }
+
+  private run(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+    if (this.closing.signal.aborted) return Promise.resolve(Fail(new OracleFailure('the office is closing')));
+    const running = this.runNow(question);
+    this.asking.add(running);
+    return running.finally(() => this.asking.delete(running));
+  }
+
+  private async runNow(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
     if (question.signal?.aborted) return Fail(new OracleFailure('the question was cancelled'));
     const harnessId = question.harnessId ?? this.settings.current().officeHarnessId;
     const [harness, failure] = await this.harnesses.get(harnessId);
@@ -85,7 +102,7 @@ export class OfficeOracle {
     const turn = await limited(
       session.prompt([{ type: 'text', text: question.instruction }]),
       this.timeoutMs,
-      question.signal,
+      question.signal ? AbortSignal.any([question.signal, this.closing.signal]) : this.closing.signal,
     );
     if ('stopped' in turn) await session.cancel();
     await session.close();
@@ -111,16 +128,18 @@ function refuse(request: Omit<PermissionRequest, 'requestedAt'>): PermissionDeci
   return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
 }
 
-function limited<T>(work: Promise<T>, ms: number, signal: AbortSignal | undefined): Promise<Limited<T>> {
+function limited<T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<Limited<T>> {
   return new Promise((resolve) => {
     const finish = (outcome: Limited<T>) => {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
+      signal.removeEventListener('abort', onAbort);
       resolve(outcome);
     };
     const onAbort = () => finish({ stopped: 'cancelled' });
     const timer = setTimeout(() => finish({ stopped: 'timeout' }), ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
+    // A question cancelled while its session opened stops at once: an aborted signal fires no more.
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
     void work.then((done) => finish({ done }));
   });
 }

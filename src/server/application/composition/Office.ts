@@ -669,6 +669,8 @@ export function createOffice({
       await chats.shutdown();
       await workshops.shutdown();
       await runner.shutdown();
+      // The office's own questions (task names, reading turns) end before the agents do, and none starts after.
+      await oracle.shutdown();
       await runtime.shutdown();
       await journal.flush();
       await hub.flush();
