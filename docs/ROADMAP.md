@@ -275,6 +275,19 @@ task.
 people working, one bell, New task. The Library gathers the Playbooks, Connections and Apps sections with Agent types
 and the floor's Rules; Harnesses and Usage stay under *More*.
 
+## Desktop distribution: next steps
+
+The desktop app ships on GitHub Releases ([decision 0001](decisions/0001-desktop-distribution.md)). Next, each a task
+of its own:
+
+- a Homebrew tap (`joaosousafranco/homebrew-tap`) with a cask, updated by the release workflow;
+- a winget manifest and a Scoop bucket;
+- code signing and notarisation (an Apple Developer ID and a Windows signing service), which removes the first-start
+  warnings;
+- auto-update, and starting at login;
+- Windows and Linux on arm64;
+- cleaning up old releases, keeping the last 20.
+
 ## Status
 
 Built in this order; each row passes the gate before the next starts.

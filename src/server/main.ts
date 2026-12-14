@@ -91,6 +91,8 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
+  // Started by the desktop app: it lets go of this channel to stop the office, the same way on every OS, or when it dies.
+  if (process.send) process.on('disconnect', () => void stop());
 }
 
 /** The stdio bridge to the office's tools: the built script next to this one, or the source through tsx in development. */

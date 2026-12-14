@@ -98,6 +98,25 @@ The browser side has the same hexagonal shape:
 - **Languages.** English and Portuguese (Portugal) through i18next. Resources are typed, so a missing key in either language fails the typecheck. Numbers and dates follow the chosen language.
 - **Theme.** `ui/theme/Theme.ts` paints light or dark before React mounts (no flash). "System" keeps following the OS setting live, and `color-scheme` makes native controls match.
 
+## Desktop shell
+
+`src/desktop/` is the desktop app ([decision 0001](decisions/0001-desktop-distribution.md)): an Electron main process
+that only owns a tray icon and the server's lifecycle, and never opens a window.
+
+- `application/DesktopShell` starts the server, opens the URL from its `Cubo is running at …` line once, and runs the
+  tray menu (**Open Cubo**, **Quit**; pt-PT in `TrayLabels`). A second launch opens the browser. If the server ends
+  by itself, the app shows its last error lines and quits.
+- `adapters/process/ChildServerProcess` runs `dist/server/main.js --no-open` with the app's own executable and
+  `ELECTRON_RUN_AS_NODE=1`, over an IPC channel. Quit closes the channel and the server stops cleanly on every OS
+  (`process.on('disconnect')` in `src/server/main.ts`); after 5 s it is killed. `LoginShellPath` gives the server the
+  user's terminal `PATH`, because apps started from the Finder or a launcher get a bare one.
+- `adapters/electron/` and `main.ts` only call Electron and are left out of coverage; everything else is tested.
+- Inside the server, `adapters/system/NodeRuntime` says how to run a Node script: `process.execPath`, plus
+  `ELECTRON_RUN_AS_NODE=1` under Electron. The bundled Claude adapter, the MCP shim and the Playwright runs use it; the
+  server drops the marker from its own environment so terminals and agents do not inherit it.
+- `electron-builder.yml` packages it without an asar archive (the office starts programs from its `node_modules`), and
+  `.github/workflows/release.yml` builds every package on each push to `main` and publishes a GitHub Release.
+
 ## Why a local web app
 
 The first version targeted a desktop shell. After looking at [kandev](https://kandev.ai), which runs several ACP agents behind a web UI, it became a local web server instead:

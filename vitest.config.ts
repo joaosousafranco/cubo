@@ -18,6 +18,14 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'desktop',
+          environment: 'node',
+          include: ['src/desktop/**/*.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'web',
           environment: 'jsdom',
           include: ['src/web/**/*.test.{ts,tsx}'],
@@ -33,6 +41,8 @@ export default defineConfig({
         '**/*.test.{ts,tsx}',
         'src/server/main.ts',
         'src/server/mcp-shim.ts',
+        'src/desktop/main.ts',
+        'src/desktop/adapters/electron/**',
         'src/server/application/composition/**',
         'src/web/main.tsx',
         'src/web/test/**',
