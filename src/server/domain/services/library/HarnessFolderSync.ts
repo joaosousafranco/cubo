@@ -1,4 +1,4 @@
-import { Fail, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { AgentType } from '../../models/agent-type/AgentType';
 import { agentTypeToMarkdown } from '../../models/agent-type/FolderAgentType';
@@ -20,9 +20,9 @@ export type SyncFailure = FloorNotFoundFailure | StorageFailure | FileFailure | 
 
 /**
  * Writes a floor's library into the folder its harness reads (Claude Code's `.claude`, the cross-harness `.agents`), so
- * the skills and agents show up there as the harness's own. It keeps a record of what it wrote, so a later sync
- * overwrites and removes only its own files and never one the user put there. It is best-effort: a task runs whether or
- * not the write lands.
+ * the skills and agents show up there as the harness's own. It keeps a record of what it wrote, so a sync overwrites and
+ * removes only its own files: a file the user put there first stays as it is, and the office leaves that one out. It
+ * is best-effort: a task runs whether or not the write lands.
  */
 export class HarnessFolderSync {
   constructor(
@@ -62,18 +62,29 @@ export class HarnessFolderSync {
   ): Promise<Result<void, SyncFailure>> {
     const [record, recordFailure] = await this.manifest.get(id);
     if (recordFailure) return Fail(recordFailure);
+    const ours = new Set(record?.paths ?? []);
+    const written: string[] = [];
     for (const [path, text] of desired) {
-      const [, failure] = await this.put(floor.path, path, text);
+      const [wrote, failure] = await this.put(floor.path, path, text, ours.has(path));
       if (failure) return Fail(failure);
+      if (wrote) written.push(path);
     }
-    for (const path of (record?.paths ?? []).filter((one) => !desired.has(one))) {
+    for (const path of [...ours].filter((one) => !desired.has(one))) {
       await this.files.remove(floor.path, path);
     }
-    return this.manifest.save({ id, paths: [...desired.keys()] });
+    return this.manifest.save({ id, paths: written });
   }
 
-  /** Writes a file, making the folders above it first; a folder or file already there is left to be written over. */
-  private async put(root: string, path: string, text: string): Promise<Result<void, FileFailure | FileChangeFailure>> {
+  /**
+   * Writes a file, making the folders above it first, and answers whether it did. A file already there is written over
+   * only when the office wrote it before (`ours`); one the user put there is left as it is.
+   */
+  private async put(
+    root: string,
+    path: string,
+    text: string,
+    ours: boolean,
+  ): Promise<Result<boolean, FileFailure | FileChangeFailure>> {
     const segments = path.split('/');
     let dir = '';
     for (const segment of segments.slice(0, -1)) {
@@ -82,7 +93,9 @@ export class HarnessFolderSync {
       if (failure && !(failure instanceof FileExistsFailure)) return Fail(failure);
     }
     const [, createFailure] = await this.files.create(root, path, 'file');
+    if (createFailure instanceof FileExistsFailure && !ours) return Ok(false);
     if (createFailure && !(createFailure instanceof FileExistsFailure)) return Fail(createFailure);
-    return this.files.write(root, path, text);
+    const [, writeFailure] = await this.files.write(root, path, text);
+    return writeFailure ? Fail(writeFailure) : Ok(true);
   }
 }
