@@ -1,4 +1,4 @@
-import { fallbackTitle, parseTypeIdentity, typeIdentityInstruction } from './TypeIdentity';
+import { fallbackTitle, MAX_TYPE_DESCRIPTION, parseTypeIdentity, typeIdentityInstruction } from './TypeIdentity';
 
 describe('TypeIdentity', () => {
   describe('typeIdentityInstruction', () => {
@@ -48,6 +48,14 @@ describe('TypeIdentity', () => {
 
       // Assert
       expect(identity.title?.length).toBe(40);
+    });
+
+    it('cuts a long description at the length a type’s description may have', () => {
+      // Act
+      const identity = parseTypeIdentity(`Description: ${'y'.repeat(3000)}`);
+
+      // Assert
+      expect(identity.description?.length).toBe(MAX_TYPE_DESCRIPTION);
     });
 
     it('reads nothing from an empty or unlabelled answer', () => {
