@@ -42,7 +42,7 @@ export function AppScreenDialog({ appId }: { appId: string }) {
         <AppScreen
           app={app}
           floorId={floorId}
-          pageClassName="h-96"
+          place="dialog"
           onStarted={(taskId) => {
             closeDialog();
             void navigate(`/floors/${floorId}/tasks/${taskId}`);

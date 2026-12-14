@@ -72,7 +72,7 @@ export function AppsDock({ floor }: { floor: FloorView }) {
           key={shown.id}
           app={shown}
           floorId={floor.id}
-          pageClassName="h-[28rem]"
+          place="dock"
           onStarted={(taskId) => void navigate(`/floors/${floor.id}/tasks/${taskId}`)}
         />
         <Button variant="link" size="sm" className="self-start px-0" onClick={library}>
