@@ -74,9 +74,9 @@ describe('NodePseudoTerminals', () => {
     // Arrange
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'xpo-pty-')));
     const ptys = new NodePseudoTerminals();
-    const [pty] = ptys.spawn({ cwd: folder, cols: 80, rows: 24 });
+    const [pty, failure] = ptys.spawn({ cwd: folder, cols: 80, rows: 24 });
     let output = '';
-    const ended = new Promise<number>((resolve) => pty?.onExit(resolve));
+    const ended = new Promise<number | undefined>((resolve) => (pty ? pty.onExit(resolve) : resolve(undefined)));
     pty?.onData((data) => {
       output += data;
     });
@@ -90,7 +90,7 @@ describe('NodePseudoTerminals', () => {
     rmSync(folder, { recursive: true, force: true });
 
     // Assert
-    expect([exitCode, output.includes(folder)]).toEqual([4, true]);
+    expect([failure?.message, exitCode, output.includes(folder)]).toEqual([undefined, 4, true]);
   });
 
   it.each([
@@ -119,7 +119,7 @@ describe('NodePseudoTerminals', () => {
     // Arrange
     const ptys = new NodePseudoTerminals();
     const script = 'process.stdout.write(process.env.XPO_WORD); process.exit(3)';
-    const [pty] = ptys.spawn({
+    const [pty, failure] = ptys.spawn({
       cwd: tmpdir(),
       cols: 80,
       rows: 24,
@@ -131,10 +131,12 @@ describe('NodePseudoTerminals', () => {
     });
 
     // Act
-    const exitCode = await new Promise<number>((resolve) => pty?.onExit(resolve));
+    const exitCode = await new Promise<number | undefined>((resolve) =>
+      pty ? pty.onExit(resolve) : resolve(undefined),
+    );
 
     // Assert
-    expect([exitCode, output.includes('hello')]).toEqual([3, true]);
+    expect([failure?.message, exitCode, output.includes('hello')]).toEqual([undefined, 3, true]);
   });
 
   it('keeps sizes above zero and kills the shell', () => {

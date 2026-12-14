@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen, within } from '@testing-library/react';
 import type { TFunction } from 'i18next';
 
 import type { OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
@@ -118,10 +118,17 @@ function frames() {
   };
 }
 
+/** Each pointer event 16 ms after the last, so how fast a drag moves does not hang on how fast the test runs. */
+let stamp = 0;
+const timed = (target: Element, event: Event) => {
+  stamp += 16;
+  Object.defineProperty(event, 'timeStamp', { value: stamp });
+  return fireEvent(target, event);
+};
 const press = (target: Element, at: { x: number; y: number }, id = 1, pointerType = 'mouse', button = 0) =>
-  fireEvent.pointerDown(target, { pointerId: id, pointerType, button, clientX: at.x, clientY: at.y });
+  timed(target, createEvent.pointerDown(target, { pointerId: id, pointerType, button, clientX: at.x, clientY: at.y }));
 const move = (target: Element, at: { x: number; y: number }, id = 1) =>
-  fireEvent.pointerMove(target, { pointerId: id, clientX: at.x, clientY: at.y });
+  timed(target, createEvent.pointerMove(target, { pointerId: id, clientX: at.x, clientY: at.y }));
 const lift = (target: Element, id = 1) => fireEvent.pointerUp(target, { pointerId: id });
 
 describe('FutureView', () => {
@@ -695,7 +702,7 @@ describe('FutureView', () => {
 
       // Act
       press(map(), { x: 100, y: 100 });
-      move(map(), { x: 140, y: 100 });
+      move(map(), { x: 180, y: 100 });
       lift(map());
       const flung = view();
       const gliding = clock.pending();
