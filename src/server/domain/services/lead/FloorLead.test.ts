@@ -1,8 +1,12 @@
+import { Fail } from '@jsfsi-core/ts-crossplatform';
 import type { LeadEntry } from '#shared/kernel/Lead';
 
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../test/builders';
 import { answerOracle, flush, testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
+import { AgentTypeNotFoundFailure } from '../../models/agent-type/failures/AgentTypeNotFoundFailure';
+import { DIRECTOR_DEPARTMENT } from '../../models/floor/Floor';
+import { FloorHasLeadFailure } from '../../models/floor/failures/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import { StorageFailure } from '../../models/shared/failures/StorageFailure';
 import { StaffNotFoundFailure } from '../../models/staff/failures/StaffNotFoundFailure';
@@ -131,6 +135,184 @@ describe('FloorLead', () => {
 
       // Assert
       expect(results.map(([, each]) => each)).toEqual([failure, failure, failure, failure]);
+    });
+  });
+
+  describe("the director's office", () => {
+    /** Who sits in which department, by name, and the floor's departments. */
+    async function seating(built: ReturnType<typeof office>) {
+      const [floor] = await built.floors.get('floor-1');
+      const departments = floor?.departments ?? [];
+      const nameOf = (id: string) => departments.find((d) => d.id === id)?.name;
+      return {
+        people: Object.fromEntries(
+          built.staff
+            .all()
+            .filter((s) => s.floorId === 'floor-1')
+            .map((s) => [s.name, nameOf(s.departmentId)]),
+        ),
+        departments: departments.map((d) => `${d.name}${d.director ? ' (director)' : ''}`),
+      };
+    }
+
+    it('moves whoever sits at the head desk into it, and whoever leaves to the department staffing picks', async () => {
+      // Arrange
+      const built = office(null);
+
+      // Act
+      await built.lead.seat('floor-1', 'staff-2');
+      const marta = await seating(built);
+      await built.lead.seat('floor-1', 'staff-1');
+      const rita = await seating(built);
+      await built.lead.seat('floor-1', null);
+      const nobody = await seating(built);
+
+      // Assert
+      expect({ marta, rita, nobody }).toEqual({
+        marta: {
+          people: { Rita: 'Engineering', Marta: DIRECTOR_DEPARTMENT },
+          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`],
+        },
+        rita: {
+          people: { Rita: DIRECTOR_DEPARTMENT, Marta: 'Reviewer' },
+          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`, 'Reviewer'],
+        },
+        nobody: { people: { Rita: 'Engineering', Marta: 'Reviewer' }, departments: ['Engineering', 'Reviewer'] },
+      });
+    });
+
+    it('leaves a lead seated before directors had an office where they sit', async () => {
+      // Arrange
+      const built = office('staff-2');
+
+      // Act
+      const [, failure] = await built.lead.seat('floor-1', null);
+
+      // Assert
+      expect({ failure, ...(await seating(built)) }).toEqual({
+        failure: undefined,
+        people: { Rita: 'Engineering', Marta: 'Engineering' },
+        departments: ['Engineering'],
+      });
+    });
+
+    it('keeps a director whose type is gone, or whose department name is the office’s own, where they sit', async () => {
+      // Arrange
+      const gone = office(null);
+      await gone.lead.seat('floor-1', 'staff-2');
+      await gone.agentTypes.remove('reviewer');
+      const clash = office(null);
+      await clash.agentTypes.save({ ...REVIEWER, title: DIRECTOR_DEPARTMENT });
+      await clash.lead.seat('floor-1', 'staff-2');
+
+      // Act
+      await gone.lead.seat('floor-1', null);
+      await clash.lead.seat('floor-1', null);
+
+      // Assert
+      expect([(await seating(gone)).people.Marta, (await seating(clash)).people.Marta]).toEqual([
+        DIRECTOR_DEPARTMENT,
+        DIRECTOR_DEPARTMENT,
+      ]);
+    });
+
+    it('says when it cannot move a person in or out', async () => {
+      // Arrange
+      const failure = new StorageFailure('disk');
+      const noMoveIn = office(null);
+      vi.spyOn(noMoveIn.staffService, 'update').mockResolvedValueOnce(Fail(failure));
+      const noList = office(null);
+      await noList.lead.seat('floor-1', 'staff-2');
+      noList.staff.failOn('list', failure);
+      const noMoveOut = office(null);
+      await noMoveOut.lead.seat('floor-1', 'staff-2');
+      vi.spyOn(noMoveOut.staffService, 'update').mockResolvedValueOnce(Fail(failure));
+      const noReplace = office(null);
+      await noReplace.lead.seat('floor-1', 'staff-2');
+      vi.spyOn(noReplace.staffService, 'update')
+        .mockImplementationOnce((id, changes) => noReplace.staffService.update(id, changes))
+        .mockResolvedValueOnce(Fail(failure));
+      const noDepartment = office(null);
+      await noDepartment.lead.seat('floor-1', 'staff-2');
+      const save = noDepartment.floors.save.bind(noDepartment.floors);
+      vi.spyOn(noDepartment.floors, 'save').mockImplementationOnce(save).mockResolvedValueOnce(Fail(failure));
+      const noFloor = office(null);
+      await noFloor.lead.seat('floor-1', 'staff-2');
+      const get = noFloor.floors.get.bind(noFloor.floors);
+      vi.spyOn(noFloor.floors, 'get')
+        .mockImplementationOnce(get)
+        .mockImplementationOnce(get)
+        .mockResolvedValueOnce(Fail(failure));
+
+      // Act
+      const results = [
+        await noMoveIn.lead.seat('floor-1', 'staff-2'),
+        await noList.lead.seat('floor-1', null),
+        await noMoveOut.lead.seat('floor-1', null),
+        await noReplace.lead.seat('floor-1', 'staff-1'),
+        await noDepartment.lead.seat('floor-1', null),
+        await noFloor.lead.seat('floor-1', null),
+      ];
+
+      // Assert
+      expect(results.map(([, each]) => each)).toEqual([failure, failure, failure, failure, failure, failure]);
+    });
+
+    it('hires a director of the type into it and seats them', async () => {
+      // Arrange
+      const built = office(null);
+
+      // Act
+      const [hired, failure] = await built.lead.hire('floor-1', 'reviewer');
+      const [floor] = await built.floors.get('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        type: hired?.agentTypeId,
+        seated: floor?.lead?.staffId === hired?.id,
+        department: floor?.departments.find((d) => d.id === hired?.departmentId)?.director,
+      }).toEqual({ failure: undefined, type: 'reviewer', seated: true, department: true });
+    });
+
+    it('hires no second director, and leaves the floor as it was when nobody could be hired', async () => {
+      // Arrange
+      const taken = office('staff-2');
+      const unknown = office(null);
+
+      // Act
+      const [, takenFailure] = await taken.lead.hire('floor-1', 'reviewer');
+      const [, unknownFailure] = await unknown.lead.hire('floor-1', 'nobody-type');
+      const [, missing] = await unknown.lead.hire('floor-9', 'reviewer');
+
+      // Assert
+      expect({ takenFailure, unknownFailure, missing, departments: (await seating(unknown)).departments }).toEqual({
+        takenFailure: new FloorHasLeadFailure('floor-1'),
+        unknownFailure: new AgentTypeNotFoundFailure('nobody-type'),
+        missing: new FloorNotFoundFailure('floor-9'),
+        departments: ['Engineering'],
+      });
+    });
+
+    it('says when it cannot read the floor, keep the office or seat the hire', async () => {
+      // Arrange
+      const failure = new StorageFailure('disk');
+      const unreadable = office(null);
+      unreadable.floors.failOn('get', failure);
+      const unsaved = office(null);
+      unsaved.floors.failOn('save', failure);
+      const unseated = office(null);
+      vi.spyOn(unseated.lead, 'seat').mockResolvedValueOnce(Fail(failure));
+
+      // Act
+      const results = [
+        await unreadable.lead.hire('floor-1', 'reviewer'),
+        await unsaved.lead.hire('floor-1', 'reviewer'),
+        await unseated.lead.hire('floor-1', 'reviewer'),
+      ];
+
+      // Assert
+      expect(results.map(([, each]) => each)).toEqual([failure, failure, failure]);
     });
   });
 
