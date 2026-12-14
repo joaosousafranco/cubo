@@ -252,6 +252,23 @@ describe('PersonCard', () => {
     });
   });
 
+  it('sends one close for a double-click, with the button off until the office answers', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('tasks.close');
+    const { user } = renderCard(aSnapshot({ tasks: [aTask({ status: 'idle' })] }), client);
+    const button = within(screen.getByRole('region', { name: 'On now' })).getByRole('button', { name: 'Close task' });
+
+    // Act
+    await user.dblClick(button);
+
+    // Assert
+    expect({ sent: client.commands, disabled: button.hasAttribute('disabled') }).toEqual({
+      sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+      disabled: true,
+    });
+  });
+
   it('closes the task picked among their open tasks', async () => {
     // Arrange
     const snapshot = aSnapshot({

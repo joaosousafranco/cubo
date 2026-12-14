@@ -54,6 +54,23 @@ describe('TaskPanel', () => {
       expect(client.commands).toEqual([{ name: command, input: { taskId: 'task-1' } }]);
     });
 
+    it('sends one close for a double-click, with the button off until the office answers', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.heldCommands.add('tasks.close');
+      const { user } = renderPanel(aTask({ status: 'idle' }), client);
+      const button = screen.getByRole('button', { name: 'Close task' });
+
+      // Act
+      await user.dblClick(button);
+
+      // Assert
+      expect({ sent: client.commands, disabled: button.hasAttribute('disabled') }).toEqual({
+        sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+        disabled: true,
+      });
+    });
+
     it('asks before closing a task that works in its own copy', async () => {
       // Arrange
       const copy = { taskId: 'task-1', source: '/work/api', path: '/office/copies/task-1/files' };

@@ -1,15 +1,22 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 
 import type { OfficeSnapshot, TaskView } from '#shared/contract/OfficeSnapshot';
 
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { anAgentType, aSnapshot, aTask } from '../../test/fixtures';
 import { renderWithOffice } from '../../test/renderWithOffice';
 import { canClose, useCloseTask } from './useCloseTask';
 
-function Closer({ task }: { task: TaskView }) {
-  const close = useCloseTask();
+function Closer({ task, times = 1 }: { task: TaskView; times?: number }) {
+  const { close, closing } = useCloseTask();
   return (
-    <button type="button" onClick={() => close(task)}>
+    <button
+      type="button"
+      disabled={closing}
+      onClick={() => {
+        for (let time = 0; time < times; time += 1) close(task);
+      }}
+    >
       Close
     </button>
   );
@@ -88,6 +95,43 @@ describe('useCloseTask', () => {
 
     // Act
     const client = await close(task, snapshot);
+
+    // Assert
+    expect(client.commands).toEqual([{ name: 'tasks.close', input: { taskId: 'task-1' } }]);
+  });
+
+  it('sends one close while the first is on its way, and offers closing again once it answers', async () => {
+    // Arrange
+    const task = aTask({ status: 'idle' });
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('tasks.close');
+    const { user } = renderWithOffice(<Closer task={task} />, { snapshot: aSnapshot({ tasks: [task] }), client });
+    const button = screen.getByRole('button', { name: 'Close' });
+
+    // Act
+    await user.dblClick(button);
+    const whileClosing = { sent: [...client.commands], disabled: button.hasAttribute('disabled') };
+    await act(async () => client.releaseCommands());
+
+    // Assert
+    expect({ whileClosing, after: { disabled: button.hasAttribute('disabled') } }).toEqual({
+      whileClosing: { sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }], disabled: true },
+      after: { disabled: false },
+    });
+  });
+
+  it('ignores a second close asked before the first answers', async () => {
+    // Arrange
+    const task = aTask({ status: 'idle' });
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('tasks.close');
+    const { user } = renderWithOffice(<Closer task={task} times={2} />, {
+      snapshot: aSnapshot({ tasks: [task] }),
+      client,
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Close' }));
 
     // Assert
     expect(client.commands).toEqual([{ name: 'tasks.close', input: { taskId: 'task-1' } }]);
