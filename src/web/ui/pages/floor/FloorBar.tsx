@@ -90,22 +90,39 @@ function FloorMenu({ floor, loungeCount }: { readonly floor: FloorView; readonly
   );
 }
 
-/** Who waits for you and who has no work, each shown only when there is someone. */
+/**
+ * Who waits for you and who has no work, each shown only when there is someone. The chip of who has no work opens the
+ * firing of everyone in the lounge, which asks before anyone goes.
+ */
 function FloorChips({ floorId }: { readonly floorId: string }) {
   const { t } = useTranslation();
+  const { openDialog } = useDialogs();
   const activity = floorActivity(useSnapshot(), floorId);
-  const chips = [
-    { key: 'floor.counts.waiting' as const, count: activity.waiting, tone: 'bg-warning/20 text-foreground' },
-    { key: 'floor.counts.idle' as const, count: activity.idle, tone: 'bg-muted text-muted-foreground' },
-  ].filter((each) => each.count > 0);
-  if (chips.length === 0) return null;
+  if (activity.waiting === 0 && activity.idle === 0) return null;
+  const chip = 'rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap';
   return (
     <ul aria-label={t('floor.counts.label')} className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {chips.map(({ key, count, tone }) => (
-        <li key={key} className={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', tone)}>
-          {t(key, { count })}
+      {activity.waiting > 0 && (
+        <li className={cn(chip, 'bg-warning/20 text-foreground')}>
+          {t('floor.counts.waiting', { count: activity.waiting })}
         </li>
-      ))}
+      )}
+      {activity.idle > 0 && (
+        <li>
+          <button
+            type="button"
+            aria-label={t('floor.counts.idleFire')}
+            title={t('floor.counts.idleFire')}
+            onClick={() => openDialog({ kind: 'fireLounge', floorId })}
+            className={cn(
+              chip,
+              'bg-muted text-muted-foreground outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            )}
+          >
+            {t('floor.counts.idle', { count: activity.idle })}
+          </button>
+        </li>
+      )}
     </ul>
   );
 }

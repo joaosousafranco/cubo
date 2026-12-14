@@ -130,6 +130,7 @@ export const en = {
       waiting: '{{count}} waiting for you',
       queued: '{{count}} queued',
       idle: '{{count}} without work',
+      idleFire: 'Fire the people without work',
     },
     sceneView: 'Office view',
     sceneHint:

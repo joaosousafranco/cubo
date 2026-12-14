@@ -132,6 +132,7 @@ export const pt: Dictionary = {
       waiting: '{{count}} à sua espera',
       queued: '{{count}} na fila',
       idle: '{{count}} sem trabalho',
+      idleFire: 'Despedir quem está sem trabalho',
     },
     sceneView: 'Vista do escritório',
     sceneHint:
