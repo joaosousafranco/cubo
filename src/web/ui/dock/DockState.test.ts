@@ -2,7 +2,9 @@ import {
   addDesign,
   DEFAULT_DOCK,
   DOCK_KEY,
+  DOCK_NAMES_WIDTH,
   type DockState,
+  dockShowsNames,
   dockWidth,
   MAX_DESIGN_TABS,
   MAX_PEOPLE_TABS,
@@ -96,6 +98,18 @@ describe('DockState', () => {
 
     // Assert
     expect(fitted).toBe(kept);
+  });
+
+  it.each([
+    [MIN_DOCK_WIDTH, false],
+    [DOCK_NAMES_WIDTH - 1, false],
+    [DOCK_NAMES_WIDTH, true],
+  ])('names its sections at a width of %d: %s', (width, named) => {
+    // Act
+    const shows = dockShowsNames(width);
+
+    // Assert
+    expect(shows).toBe(named);
   });
 
   it('opens the Apps pane on an app', () => {

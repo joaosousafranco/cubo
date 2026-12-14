@@ -34,6 +34,12 @@ export const MAX_DESIGN_TABS = 12;
 
 export const DOCK_KEY = localKey('dock');
 export const MIN_DOCK_WIDTH = 320;
+/**
+ * The least width at which the side pane names its sections. Measured in the browser with seven two-digit badges, the
+ * named sections need 925px in Portuguese (840px in English); a little more is left for fonts that render wider.
+ * Narrower, each section shows only its icon and badge, which fits all seven in the least width.
+ */
+export const DOCK_NAMES_WIDTH = 960;
 export const DEFAULT_DOCK: DockState = { open: false, pane: 'terminal', width: 480, people: [], designs: [] };
 
 /** The ids kept for a pane's tabs: strings, each once, the last ones opened. */
@@ -79,6 +85,11 @@ export function writeDock(storage: Pick<Storage, 'setItem'>, dock: DockState): v
 /** A width the dock can take: at least its least, and leaving the office at least as much room. */
 export function dockWidth(width: number, windowWidth: number): number {
   return Math.round(Math.max(MIN_DOCK_WIDTH, Math.min(width, windowWidth - MIN_DOCK_WIDTH)));
+}
+
+/** Whether the side pane is wide enough to name its sections, rather than show only their icons and badges. */
+export function dockShowsNames(width: number): boolean {
+  return width >= DOCK_NAMES_WIDTH;
 }
 
 /** The dock opened on a person's tab in the People pane: their tab if it is open, else a new one. */
