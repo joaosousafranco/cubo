@@ -387,7 +387,7 @@ export const en = {
     about:
       'An agent type is a role you can hire: its instructions, the harness that runs it, the skills it reads, and how freely it may act. Every person in the office is hired as one of these types.',
     title: 'Agent types',
-    subtitle: 'Roles you can hire: each pairs instructions with a harness.',
+    subtitle: 'Roles you can hire: each gives its people instructions, on its own harness or the office’s.',
     create: 'New agent type',
     edit: 'Edit agent type',
     remove: 'Remove',
@@ -414,7 +414,6 @@ export const en = {
       none: 'None',
       yes: 'Yes',
       no: 'No',
-      newTitle: 'New type',
       newPersona: 'You are … Describe how this type works, what it checks and what it hands back.',
       view: {
         preview: 'Preview',
