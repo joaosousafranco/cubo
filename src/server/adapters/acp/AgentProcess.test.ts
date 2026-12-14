@@ -1,0 +1,54 @@
+import { AgentProcess, describeExit } from './AgentProcess';
+
+function nodeRunning(script: string): AgentProcess {
+  return AgentProcess.start({ command: process.execPath, args: ['-e', script], env: {} }, process.cwd());
+}
+
+describe('AgentProcess', () => {
+  it("reads the agent's messages from its output until it ends", async () => {
+    // Arrange
+    const agent = nodeRunning(
+      `process.stdout.write('{"jsonrpc":"2.0","method":"a"}\\n'); process.stdout.write('{"jsonrpc":"2.0","method":"b"}\\n');`,
+    );
+    const messages: unknown[] = [];
+
+    // Act
+    for await (const message of agent.stream.readable) {
+      messages.push(message);
+    }
+
+    // Assert
+    expect(messages).toEqual([
+      { jsonrpc: '2.0', method: 'a' },
+      { jsonrpc: '2.0', method: 'b' },
+    ]);
+    expect(await agent.exited).toEqual({ code: 0, stderr: '' });
+  });
+
+  it("stops reading the agent's output when the reader cancels", async () => {
+    // Arrange
+    const agent = nodeRunning(`setInterval(() => process.stdout.write('{"jsonrpc":"2.0","method":"tick"}\\n'), 5);`);
+    const reader = agent.stream.readable.getReader();
+    await reader.read();
+
+    // Act
+    await reader.cancel();
+    agent.stop();
+
+    // Assert
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    expect((await agent.exited).code).toBeNull();
+  });
+
+  it('keeps the tail of what the agent wrote to its error output', async () => {
+    // Arrange
+    const agent = nodeRunning(`process.stderr.write('boom'); process.exit(3);`);
+
+    // Act
+    const exit = await agent.exited;
+
+    // Assert
+    expect(exit).toEqual({ code: 3, stderr: 'boom' });
+    expect(describeExit(exit)).toBe('The agent stopped (exit code 3).\nboom');
+  });
+});
