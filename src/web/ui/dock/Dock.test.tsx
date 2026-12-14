@@ -1,10 +1,12 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 
-import type { BrowserTabView, TerminalTabView } from '#shared/contract/OfficeSnapshot';
+import { useNavigate } from 'react-router';
+
+import type { BrowserTabView, FloorChatView, TerminalTabView } from '#shared/contract/OfficeSnapshot';
 
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { FakeTerminalScreen } from '../../test/FakeTerminalScreen';
-import { aDeck, aPerson, aSnapshot } from '../../test/fixtures';
+import { aDeck, aFloor, aMockup, anApp, aPerson, aSnapshot } from '../../test/fixtures';
 import { renderWithOffice } from '../../test/renderWithOffice';
 import i18n from '../i18n/i18n';
 import { Dock } from './Dock';
@@ -41,6 +43,16 @@ function renderDock(terminals: TerminalTabView[] = [], options: { open?: boolean
     route: '/floors/floor-1',
     path: '/floors/:floorId',
   });
+}
+
+/** Moves to another floor the way the floor list does, so the dock follows the address. */
+function GoToFloor2() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate('/floors/floor-2')}>
+      Go to floor 2
+    </button>
+  );
 }
 
 const selectedTerminal = () =>
@@ -261,6 +273,107 @@ describe('Dock', () => {
       expect([opened, screen.getByRole('tab', { selected: true }).getAttribute('aria-label')]).toEqual([
         'Terminal3',
         null,
+      ]);
+    });
+
+    it('counts this floor’s chats, leaving out chats with a person, its apps and its open mock-ups', () => {
+      // Arrange
+      const aChat = (id: string, overrides: Partial<FloorChatView> = {}): FloorChatView => ({
+        id,
+        floorId: 'floor-1',
+        title: 'Ideas',
+        startedAt: NOW,
+        updatedAt: NOW,
+        working: false,
+        ...overrides,
+      });
+      localStorage.setItem(
+        DOCK_KEY,
+        JSON.stringify({ open: true, pane: 'terminal', width: 500, designs: ['design-1', 'design-2', 'gone'] }),
+      );
+
+      // Act
+      renderWithOffice(<Dock />, {
+        snapshot: aSnapshot({
+          floorChats: [
+            aChat('chat-1'),
+            aChat('chat-2'),
+            aChat('chat-3', { staffId: 'staff-1' }),
+            aChat('chat-4', { floorId: 'floor-2' }),
+          ],
+          apps: [anApp(), anApp({ id: 'app-2', name: 'other', floorId: 'floor-2' })],
+          designs: [aMockup(), aMockup({ id: 'design-2', floorId: 'floor-2' }), aMockup({ id: 'design-3' })],
+        }),
+        route: '/floors/floor-1',
+        path: '/floors/:floorId',
+      });
+
+      // Assert
+      expect(sections().slice(2, 6)).toEqual([
+        ['Chat, 2 tabs open', 'Chat2'],
+        ['People', 'People'],
+        ['Apps, 1 tab open', 'Apps1'],
+        ['Designs, 1 tab open', 'Designs1'],
+      ]);
+    });
+
+    it('shows a badge when the user opens a mock-up from its section, and drops it when they close it', async () => {
+      // Arrange
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'designs', width: 500 }));
+      const { user } = renderWithOffice(<Dock />, {
+        snapshot: aSnapshot({ designs: [aMockup()] }),
+        route: '/floors/floor-1',
+        path: '/floors/:floorId',
+      });
+      const before = screen.getByRole('tab', { name: 'Designs' }).textContent;
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Open another design' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Ada · Checkout' }));
+      const opened = screen.getByRole('tab', { name: /^Designs/ }).getAttribute('aria-label');
+      await user.click(screen.getByRole('button', { name: 'Close Checkout' }));
+
+      // Assert
+      expect([before, opened, screen.getByRole('tab', { name: /^Designs/ }).getAttribute('aria-label')]).toEqual([
+        'Designs',
+        'Designs, 1 tab open',
+        null,
+      ]);
+    });
+
+    it('counts the tabs of the floor the user moves to', async () => {
+      // Arrange
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: 500 }));
+      const { user } = renderWithOffice(
+        <>
+          <Dock />
+          <GoToFloor2 />
+        </>,
+        {
+          snapshot: aSnapshot({
+            floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing' })],
+            terminals: TERMINALS,
+            browserTabs: [aBrowserTab('web-1'), aBrowserTab('web-2', 'floor-2'), aBrowserTab('web-3', 'floor-2')],
+          }),
+          route: '/floors/floor-1',
+          path: '/floors/:floorId',
+        },
+      );
+      const onFloor1 = sections().slice(0, 2);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Go to floor 2' }));
+
+      // Assert
+      expect([onFloor1, sections().slice(0, 2)]).toEqual([
+        [
+          ['Terminal, 2 tabs open', 'Terminal2'],
+          ['Browser, 1 tab open', 'Browser1'],
+        ],
+        [
+          ['Terminal, 1 tab open', 'Terminal1'],
+          ['Browser, 2 tabs open', 'Browser2'],
+        ],
       ]);
     });
   });
