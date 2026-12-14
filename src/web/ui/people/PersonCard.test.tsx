@@ -195,6 +195,85 @@ describe('PersonCard', () => {
     });
   });
 
+  it.each([
+    ['starting', ['Pause']],
+    ['working', ['Pause']],
+    ['waiting', ['Pause']],
+    ['queued', ['Close task']],
+    ['idle', ['Close task']],
+    ['stopped', ['Restart', 'Close task']],
+    ['failed', ['Restart', 'Close task']],
+  ] as const)('offers what their %s task can do', (status, actions) => {
+    // Act
+    renderCard(aSnapshot({ tasks: [aTask({ status })] }));
+
+    // Assert
+    const current = within(screen.getByRole('region', { name: 'On now' }));
+    const offered = ['Pause', 'Restart', 'Close task'].filter((name) => current.queryByRole('button', { name }));
+    expect(offered).toEqual(actions);
+  });
+
+  it('closes the task they are on without opening it', async () => {
+    // Arrange
+    const { user, client } = renderCard(aSnapshot({ tasks: [aTask({ status: 'idle' })] }));
+
+    // Act
+    await user.click(
+      within(screen.getByRole('region', { name: 'On now' })).getByRole('button', { name: 'Close task' }),
+    );
+
+    // Assert
+    expect({ commands: client.commands, url: locationSpy.current }).toEqual({
+      commands: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+      url: '/',
+    });
+  });
+
+  it('asks before closing the task of someone hired for it alone, then closes it', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask({ status: 'idle' })],
+      agentTypes: [anAgentType({ temporary: true })],
+    });
+    const { user, client } = renderCard(snapshot);
+
+    // Act
+    await user.click(
+      within(screen.getByRole('region', { name: 'On now' })).getByRole('button', { name: 'Close task' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Close “Fix the VAT rounding”?' });
+    const asked = { sent: client.commands.length, said: dialog.textContent };
+    await user.click(screen.getByRole('button', { name: 'Close the task' }));
+
+    // Assert
+    expect({ asked, sent: client.commands }).toEqual({
+      asked: { sent: 0, said: expect.stringContaining('Ada was hired for this task alone and leaves with it') },
+      sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+    });
+  });
+
+  it('closes the task picked among their open tasks', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'task-1', status: 'working' }),
+        aTask({ id: 'task-2', title: 'Write the docs', status: 'idle' }),
+      ],
+    });
+    const { user, client } = renderCard(snapshot);
+
+    // Act
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Tasks' })).getByRole('button', { name: /Write the docs/ }),
+    );
+    await user.click(
+      within(screen.getByRole('region', { name: 'On now' })).getByRole('button', { name: 'Close task' }),
+    );
+
+    // Assert
+    expect(client.commands).toEqual([{ name: 'tasks.close', input: { taskId: 'task-2' } }]);
+  });
+
   it('shows their tokens today and how their last tasks ended', () => {
     // Arrange
     const snapshot = aSnapshot({

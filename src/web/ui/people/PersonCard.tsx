@@ -1,4 +1,5 @@
 import {
+  Archive,
   ClipboardPlus,
   ExternalLink,
   MessageCircleQuestion,
@@ -30,6 +31,7 @@ import {
 } from '../../domain/models/Selectors';
 import { formatTokens } from '../../domain/models/Usage';
 import { useCommand, useOfficeState, useOfficeStore, useSnapshot } from '../app/OfficeHooks';
+import { canClose, useCloseTask } from '../app/useCloseTask';
 import { useNow } from '../app/useNow';
 import { useStartTask } from '../app/useStartTask';
 import { IconButton } from '../components/IconButton';
@@ -118,6 +120,7 @@ function GiveWork({ person }: { person: StaffMemberView }) {
 function CurrentWork({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const run = useCommand();
+  const close = useCloseTask();
   const navigate = useNavigate();
   const step = currentStep(task);
   const active = ACTIVE.has(task.status);
@@ -145,6 +148,12 @@ function CurrentWork({ task }: { task: TaskView }) {
           <Button size="sm" variant="outline" onClick={() => void run('tasks.stop', { taskId: task.id })}>
             <Pause />
             {t('card.pause')}
+          </Button>
+        )}
+        {canClose(task) && (
+          <Button size="sm" variant="ghost" onClick={() => close(task)}>
+            <Archive />
+            {t('drawer.close')}
           </Button>
         )}
       </div>

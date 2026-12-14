@@ -23,6 +23,7 @@ import { officeToolsOf } from '#shared/kernel/OfficeTools';
 import { agentTypeById, floorById } from '../../domain/models/Selectors';
 import { originOf } from '../../domain/models/TaskTree';
 import { useCommand, useOfficeState, useOfficeStore, useSnapshot } from '../app/OfficeHooks';
+import { canClose, useCloseTask } from '../app/useCloseTask';
 import { useDrawer } from '../app/useDrawer';
 import { TaskStatusBadge } from '../components/people/StatusBadge';
 import { Button } from '../components/primitives/button';
@@ -182,12 +183,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
   const [view, setView] = useState<PanelView>('conversation');
   const agentType = agentTypeById(useSnapshot(), task.agentTypeId);
   const testsInBrowser = !!agentType && officeToolsOf(agentType).includes('browser');
-  const { openDialog } = useDialogs();
-  // Someone hired for this task alone leaves with it, and a task's copy goes with it, so closing such a task asks first.
-  const close = () =>
-    (person && agentType?.temporary) || task.copy
-      ? openDialog({ kind: 'closeTask', taskId: task.id })
-      : void run('tasks.close', { taskId: task.id });
+  const close = useCloseTask();
   const open = onOpenTask ?? ((other: TaskView) => drawer.open({ staffId: other.staffId, taskId: other.id }));
   const models = task.controls?.models ?? [];
   return (
@@ -210,8 +206,8 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
               {t('drawer.restart')}
             </Button>
           )}
-          {!ACTIVE.has(task.status) && task.status !== 'closed' && (
-            <Button size="sm" variant="ghost" onClick={close}>
+          {canClose(task) && (
+            <Button size="sm" variant="ghost" onClick={() => close(task)}>
               <Archive />
               {t('drawer.close')}
             </Button>
