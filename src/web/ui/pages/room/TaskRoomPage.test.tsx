@@ -50,6 +50,25 @@ describe('TaskRoomPage', () => {
     expect(locationSpy.current).toBe('/floors/floor-1/tasks/sub');
   });
 
+  it('opens each task on its own starting tab, not on the tab left open in the last one', async () => {
+    // Arrange
+    const tasks = [
+      aTask({ id: 'lead', title: 'Ship VAT', status: 'idle' }),
+      aTask({ id: 'sub', parentTaskId: 'lead', staffId: 'staff-2', title: 'Test it', status: 'idle' }),
+    ];
+    const { user } = renderRoom(tasks, '/floors/floor-1/tasks/sub');
+    await user.click(screen.getByRole('radio', { name: 'Conversation' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open the task' }));
+
+    // Assert
+    expect({
+      url: locationSpy.current,
+      flow: screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked'),
+    }).toEqual({ url: '/floors/floor-1/tasks/lead', flow: 'true' });
+  });
+
   it('shows what a task waiting for its person asks', () => {
     // Arrange
     const tasks = [aTask({ id: 'lead', staffId: undefined, prompt: 'Write the docs' })];
