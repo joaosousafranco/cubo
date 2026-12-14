@@ -178,6 +178,7 @@ export const COMMANDS = {
   }),
   'floors.close': z.object({ floorId: id, deleteFolder: z.boolean().optional() }),
   'floors.setLead': z.object({ floorId: id, staffId: id.nullable() }),
+  'floors.hireLead': z.object({ floorId: id, agentTypeId: id }),
   'floors.interview': z.object({ floorId: id }),
   'floors.proposeTeam': z.object({
     floorId: id,
