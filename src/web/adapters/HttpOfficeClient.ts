@@ -91,6 +91,10 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     return this.request(`/api/folders${query}`, folderListingSchema);
   }
 
+  createFolder(path: string, name: string): Promise<Result<FolderListing, OfficeFailure>> {
+    return this.request('/api/folders', folderListingSchema, { method: 'POST', body: JSON.stringify({ path, name }) });
+  }
+
   workspaces(floorId: string): Promise<Result<readonly WorkspaceView[], OfficeFailure>> {
     return this.request(`/api/floors/${encodeURIComponent(floorId)}/workspaces`, z.array(workspaceSchema));
   }

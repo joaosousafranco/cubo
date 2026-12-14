@@ -176,6 +176,36 @@ describe('HttpOfficeClient', () => {
     });
   });
 
+  it('makes a new folder and reads its listing', async () => {
+    // Arrange
+    const listing = { path: '/home/ada/billing', parent: '/home/ada', roots: ['/'], folders: [] };
+    const calls = stubFetch(200, listing);
+
+    // Act
+    const result = await client().createFolder('/home/ada', 'billing');
+
+    // Assert
+    expect({ result, call: calls[0] }).toEqual({
+      result: Ok(listing),
+      call: expect.objectContaining({
+        url: 'http://office/api/folders',
+        method: 'POST',
+        body: JSON.stringify({ path: '/home/ada', name: 'billing' }),
+      }),
+    });
+  });
+
+  it('returns why the server could not make a new folder', async () => {
+    // Arrange
+    stubFetch(409, { name: 'FolderExistsFailure', path: '/home/ada/work' });
+
+    // Act
+    const result = await client().createFolder('/home/ada', 'work');
+
+    // Assert
+    expect(result).toEqual(Fail(new OfficeFailure({ name: 'FolderExistsFailure', path: '/home/ada/work' })));
+  });
+
   it('opens the event stream', () => {
     // Arrange
     const stream = new ServerEventStream({ url: 'ws://office/api/events' });

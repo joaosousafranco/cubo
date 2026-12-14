@@ -32,6 +32,8 @@ export type OfficeClient = {
   checkStaffing(input: CommandInput<'tasks.check'>): Promise<Result<StaffingCheckView, OfficeFailure>>;
   transcript(taskId: string): Promise<Result<readonly TranscriptEntry[], OfficeFailure>>;
   folders(path?: string): Promise<Result<FolderListing, OfficeFailure>>;
+  /** Makes a sub-folder called `name` in the folder at `path`, and lists the new folder. */
+  createFolder(path: string, name: string): Promise<Result<FolderListing, OfficeFailure>>;
   workspaces(floorId: string): Promise<Result<readonly WorkspaceView[], OfficeFailure>>;
   /** The files in a floor's folder whose path holds every word of a search. */
   findFiles(floorId: string, query: string): Promise<Result<FoundFilesView, OfficeFailure>>;

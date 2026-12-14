@@ -191,6 +191,20 @@ describe('OfficeStore', () => {
     expect({ listing, requests: client.folderRequests }).toEqual({ listing: client.listing, requests: ['/home/ada'] });
   });
 
+  it('makes a new folder through the server', async () => {
+    // Arrange
+    const { client, store } = connectedStore();
+
+    // Act
+    const [listing] = await store.createFolder('/home/ada', 'billing');
+
+    // Assert
+    expect({ listing, created: client.createdFolders }).toEqual({
+      listing: { path: '/home/ada/billing', parent: '/home/ada', roots: ['/'], folders: [] },
+      created: [{ path: '/home/ada', name: 'billing' }],
+    });
+  });
+
   it('shows a task among the starting ones until the office has started it', async () => {
     // Arrange
     const { client, store } = connectedStore();
