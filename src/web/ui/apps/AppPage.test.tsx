@@ -49,12 +49,14 @@ describe('AppPage', () => {
         max: handle.getAttribute('aria-valuemax'),
         orientation: handle.getAttribute('aria-orientation'),
         hint: handle.getAttribute('title'),
+        grip: handle.querySelector('[data-grip]')?.classList.contains('bg-muted-foreground/80'),
       }).toEqual({
         now: ['448', '448px'],
         min: '384',
         max: String(WINDOW_HEIGHT),
         orientation: 'horizontal',
         hint: 'Drag, or use the arrow keys, to resize the app; double-click for its usual height',
+        grip: true,
       });
     });
   });
