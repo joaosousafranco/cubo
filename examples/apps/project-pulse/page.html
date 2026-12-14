@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Project pulse</title>
+    <style>
+      body { font: 14px/1.45 system-ui, sans-serif; margin: 16px; color: #1f2328; background: #fff; }
+      h1 { font-size: 16px; margin: 0 0 8px; }
+      ol { margin: 0; padding-left: 20px; }
+      li { margin: 2px 0; }
+      code { font: 12px ui-monospace, monospace; color: #57606a; margin-right: 6px; }
+      button { margin-top: 12px; font: inherit; padding: 4px 10px; cursor: pointer; }
+      .quiet { color: #57606a; }
+    </style>
+  </head>
+  <body>
+    <h1>Recent commits</h1>
+    <ol id="commits"><li class="quiet">No state yet: refresh to read the commits.</li></ol>
+    <button id="refresh" type="button">Refresh</button>
+    <script>
+      const list = document.getElementById('commits');
+      const button = document.getElementById('refresh');
+      window.addEventListener('message', (event) => {
+        const message = event.data;
+        if (!message || message.type !== 'cubo:state') return;
+        button.disabled = message.running.includes('recent-commits');
+        if (!message.state) return;
+        list.replaceChildren(
+          ...message.state.split('\n').filter(Boolean).map((line) => {
+            const item = document.createElement('li');
+            const hash = document.createElement('code');
+            const space = line.indexOf(' ');
+            hash.textContent = line.slice(0, space);
+            item.append(hash, line.slice(space + 1));
+            return item;
+          }),
+        );
+      });
+      button.addEventListener('click', () => parent.postMessage({ type: 'cubo:run', command: 'recent-commits' }, '*'));
+    </script>
+  </body>
+</html>

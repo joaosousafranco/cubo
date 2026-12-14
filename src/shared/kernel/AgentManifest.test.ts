@@ -1,0 +1,69 @@
+import { manifestOf } from './AgentManifest';
+
+describe('manifestOf', () => {
+  it('writes every field it has as frontmatter, then the persona', () => {
+    // Act
+    const text = manifestOf({
+      title: 'Code: reviewer',
+      description: 'Reviews a change.',
+      instructions: '  Read the diff.\n',
+      harnessId: 'claude-code',
+      defaultRunMode: 'plan',
+      model: 'strong',
+      tools: ['browser', 'web'],
+      skills: ['review', 'plan'],
+      recurrent: true,
+      mayWrite: false,
+      mayRun: false,
+    });
+
+    // Assert
+    expect(text).toBe(
+      [
+        '---',
+        'title: "Code: reviewer"',
+        'description: Reviews a change.',
+        'harness: claude-code',
+        'run-mode: plan',
+        'model: strong',
+        'skills: review, plan',
+        'tools: browser, web',
+        'may-write: false',
+        'may-run: false',
+        'recurrent: true',
+        '---',
+        '',
+        'Read the diff.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves out what is the default, and says when a type has no office tools', () => {
+    // Act
+    const text = manifestOf({
+      title: 'Software Engineer',
+      description: '',
+      instructions: '',
+      harnessId: 'claude-code',
+      defaultRunMode: 'manual',
+      tools: [],
+      skills: [],
+    });
+
+    // Assert
+    expect(text).toBe(
+      [
+        '---',
+        'title: Software Engineer',
+        'harness: claude-code',
+        'run-mode: manual',
+        'tools: none',
+        '---',
+        '',
+        '',
+        '',
+      ].join('\n'),
+    );
+  });
+});

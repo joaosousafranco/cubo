@@ -1,0 +1,141 @@
+import type { TFunction } from 'i18next';
+
+import type { Notice } from '#shared/contract/Notices';
+import type { OfficeSnapshot, StaffMemberView } from '#shared/contract/OfficeSnapshot';
+
+import { agentTypeById, personById, taskById } from '../../domain/models/Selectors';
+import type { DrawerTarget } from '../app/useDrawer';
+import { formatHours } from '../components/people/ReleaseCountdown';
+import { everyText } from '../components/repeat/repeatText';
+
+export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
+
+/** What a notice says, as its toast and the notifications list show it: the text, its tone, who it is about and where it opens. */
+export type NoticeView = {
+  readonly title: string;
+  readonly detail?: string;
+  readonly tone: NoticeTone;
+  readonly tag?: string;
+  readonly person?: StaffMemberView;
+  readonly open?: DrawerTarget;
+};
+
+/** The notice in the reader's words. People and tasks still here are named as they are now, the others as they were. */
+export function noticeView(notice: Notice, snapshot: OfficeSnapshot, t: TFunction): NoticeView {
+  const typeTitle = (agentTypeId: string) => agentTypeById(snapshot, agentTypeId)?.title ?? agentTypeId;
+  const person = 'staffId' in notice ? personById(snapshot, notice.staffId) : undefined;
+  const about = person ? { person } : {};
+  const name = person?.name ?? ('name' in notice && notice.name ? notice.name : t('toast.someone'));
+  const atTask = (taskId: string): Pick<NoticeView, 'open'> => {
+    const task = taskById(snapshot, taskId);
+    if (!task || task.status === 'closed') return person ? { open: { staffId: person.id } } : {};
+    return { open: { staffId: task.staffId, taskId: task.id } };
+  };
+  switch (notice.kind) {
+    case 'hired':
+      return {
+        title: t('toast.hiredUser', { name, type: typeTitle(notice.agentTypeId) }),
+        tone: 'success',
+        ...about,
+        ...(person ? { open: { staffId: person.id } } : {}),
+      };
+    case 'released':
+      return {
+        title:
+          notice.withoutWorkHours === undefined
+            ? t('toast.released', { name })
+            : t('toast.releasedAfter', { name, time: formatHours(notice.withoutWorkHours, t) }),
+        detail: t('toast.releasedDetail'),
+        tone: 'warning',
+      };
+    case 'taskOutcome':
+      if (notice.outcome === 'assigned')
+        return { title: t('toast.assigned', { name }), tone: 'info', ...about, ...atTask(notice.taskId) };
+      if (notice.outcome === 'hired') {
+        return {
+          title: t('toast.hiredAuto', { name }),
+          detail: t('toast.hiredAutoDetail', { name, type: typeTitle(notice.agentTypeId) }),
+          tone: 'success',
+          tag: t('toast.autoHiredTag'),
+          ...about,
+          ...atTask(notice.taskId),
+        };
+      }
+      return {
+        title: t('toast.queued'),
+        detail: notice.staffId
+          ? t('toast.queuedPerson', { name })
+          : t('toast.queuedType', { type: typeTitle(notice.agentTypeId) }),
+        tone: 'info',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'delegated': {
+      const to = person?.name ?? notice.toName ?? t('toast.someone');
+      const type = typeTitle(notice.agentTypeId);
+      return {
+        title: notice.byName
+          ? t('toast.delegated', { by: notice.byName, name: to, type })
+          : t('toast.delegatedAnon', { name: to, type }),
+        detail: notice.title,
+        tone: 'info',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    }
+    case 'needsYou':
+      return {
+        title: t('toast.needsYou', { name }),
+        detail: notice.question,
+        tone: 'warning',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'repeating':
+      return {
+        title: t('toast.repeating', { name, every: everyText(notice.everySeconds, t) }),
+        detail: notice.instruction,
+        tone: 'info',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'told':
+      return {
+        title: t('toast.told', { name, action: notice.action }),
+        detail: notice.title,
+        tone: 'info',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'leadAnswered':
+      return {
+        title: t('toast.leadAnswered', { lead: notice.leadName, name, count: notice.count }),
+        detail: notice.title,
+        tone: 'info',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'health':
+      return {
+        title: t('toast.recovered', { count: notice.count }),
+        detail: t('toast.recoveredDetail'),
+        tone: 'warning',
+      };
+    case 'taskFailed':
+      return {
+        title: t('toast.taskFailed', { title: notice.title }),
+        detail: notice.message,
+        tone: 'error',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'playbook':
+      return {
+        title: t(`toast.playbook.${notice.event}`, { playbook: notice.playbook, step: notice.step }),
+        detail: notice.title,
+        tone: notice.event === 'done' ? 'success' : 'warning',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+  }
+}

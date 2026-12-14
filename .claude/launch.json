@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "xp-office",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["dist/server/main.js", "--port", "4600", "--no-open"],
+      "env": { "XP_OFFICE_HOME": "/tmp/xpo-home" },
+      "port": 4600
+    },
+    {
+      "name": "xp-office-check",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["dist/server/main.js", "--port", "4610", "--no-open"],
+      "env": { "XP_OFFICE_HOME": "/tmp/xpo-check" },
+      "port": 4610
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+/** What a floor's lead did, as its seat keeps it. */
+export type LeadEntryKind = 'seated' | 'left' | 'gave' | 'answered' | 'passed' | 'proposed';
+
+/** A floor's lead: the person at the head desk, and since when. */
+export type LeadSeat = { readonly staffId: string; readonly since: string };
+
+/**
+ * One thing the seat did: seated a person or saw them leave it, gave a task to someone, answered a person's questions or passed them to you,
+ * or proposed a rule. The seat keeps it whoever sits there later, so the lead's name is the one at the time.
+ */
+export type LeadEntry = {
+  readonly id: string;
+  readonly floorId: string;
+  readonly at: string;
+  readonly kind: LeadEntryKind;
+  readonly leadId: string;
+  readonly leadName: string;
+  readonly taskId?: string;
+  readonly taskTitle?: string;
+  /** Who the entry is about: the person given a task or whose questions were answered. */
+  readonly staffId?: string;
+  /** What was said or decided, in a line. */
+  readonly text?: string;
+};

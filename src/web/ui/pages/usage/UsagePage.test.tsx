@@ -1,0 +1,320 @@
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { screen, within } from '@testing-library/react';
+
+import type { UsageReportView } from '#shared/contract/Usage';
+
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+import { aFloor, aPerson, aSnapshot } from '../../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import { ROWS_PER_PAGE, UsagePage } from './UsagePage';
+
+function aReport(overrides: Partial<UsageReportView> = {}): UsageReportView {
+  return {
+    period: 'week',
+    by: 'day',
+    from: '2026-12-06',
+    to: '2026-12-12',
+    total: 1_500_000,
+    previousTotal: 1_000_000,
+    input: 300_000,
+    output: 200_000,
+    cachedRead: 600_000,
+    cachedWrite: 100_000,
+    cacheHitRate: 0.6,
+    resent: 250_000,
+    delivered: { count: 2, tokens: 800_000, perTask: 400_000 },
+    history: [
+      { start: '2026-12-06', tokens: 0 },
+      { start: '2026-12-07', tokens: 500_000, cacheHitRate: 0.75 },
+      { start: '2026-12-08', tokens: 1_000_000 },
+    ],
+    average: 400_000,
+    tasks: [
+      {
+        taskId: 'task-1',
+        title: 'Fix the VAT rounding',
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+        tokens: 900_000,
+        cacheHitRate: 0.8,
+        usual: 200_000,
+        unusual: true,
+      },
+      {
+        taskId: 'task-2',
+        title: 'Odd one',
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+        tokens: 50_000,
+        unusual: true,
+      },
+      {
+        taskId: 'task-3',
+        title: 'Quiet',
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+        tokens: 20_000,
+        unusual: false,
+      },
+    ],
+    people: [
+      { staffId: 'staff-1', tokens: 900_000, cacheHitRate: 0.8 },
+      { staffId: 'gone', tokens: 70_000 },
+    ],
+    types: [
+      { agentTypeId: 'software-engineer', tokens: 900_000, cacheHitRate: 0.8 },
+      { agentTypeId: 'retired', tokens: 70_000 },
+    ],
+    sources: [
+      { kind: 'task', tokens: 1_400_000, cacheHitRate: 0.6 },
+      { kind: 'automation', tokens: 300_000 },
+      { kind: 'app', tokens: 120_000 },
+      { kind: 'chat', tokens: 100_000 },
+    ],
+    ...overrides,
+  };
+}
+
+function clientWith(report: UsageReportView): FakeOfficeClient {
+  const client = new FakeOfficeClient();
+  client.usageResult = Ok(report);
+  return client;
+}
+
+function renderUsage(client: FakeOfficeClient, route = '/usage') {
+  return renderWithOffice(<UsagePage />, {
+    client,
+    route,
+    snapshot: aSnapshot({
+      floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing' })],
+      staff: [aPerson()],
+    }),
+  });
+}
+
+describe('UsagePage', () => {
+  it('shows the week’s tokens against the week before, with the history and all that used them', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+
+    // Act
+    renderUsage(client);
+
+    // Assert
+    await screen.findByRole('region', { name: 'Tokens by day' });
+    const text = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('listitem');
+    expect({
+      request: client.usageRequests,
+      stats: screen.getAllByRole('definition').map((each) => each.textContent),
+      bars: within(screen.getByRole('list', { name: 'Tokens by day' }))
+        .getAllByRole('button')
+        .map((bar) => bar.getAttribute('aria-label')),
+      average: screen.getByText('Your average 400K'),
+      tasks: text('Tasks').map((item) => item.textContent),
+      link: screen.getByRole('link', { name: 'Fix the VAT rounding' }).getAttribute('href'),
+      people: text('People').map((item) => item.textContent),
+      types: text('Agent types').map((item) => item.textContent),
+      sources: text('What used them').map((item) => item.textContent),
+    }).toEqual({
+      request: [{ period: 'week', by: 'day' }],
+      stats: [
+        '1.5M',
+        '50% more than the week before',
+        '400K',
+        '2 tasks delivered',
+        '60%',
+        'Of 1M input tokens',
+        '250K',
+        'Input sent again in full on later turns',
+      ],
+      bars: ['Dec 6: 0 tokens', 'Dec 7: 500K tokens, 75% of the input from cache', 'Dec 8: 1M tokens'],
+      average: expect.anything(),
+      tasks: [
+        'Fix the VAT rounding900K80% of its input was read from the prompt cache80% cachedFar more than usual (about 200K)',
+        'Odd one50KFar more than usual (about 0)',
+        'Quiet20K',
+      ],
+      link: '/floors/floor-1/tasks/task-1',
+      people: ['Ada900K80% of its input was read from the prompt cache80% cached', 'Someone who left70K'],
+      types: ['Software Engineer900K80% of its input was read from the prompt cache80% cached', 'retired70K'],
+      sources: [
+        'Tasks1.4M60% of its input was read from the prompt cache60% cached',
+        'Automations300K',
+        'Apps120K',
+        'Chats100K',
+      ],
+    });
+  });
+
+  it('pages a long ranked list a page at a time', async () => {
+    // Arrange
+    const tasks = Array.from({ length: ROWS_PER_PAGE + 2 }, (_, index) => ({
+      taskId: `t-${index}`,
+      title: `Task ${index}`,
+      floorId: 'floor-1',
+      agentTypeId: 'software-engineer',
+      tokens: (ROWS_PER_PAGE + 2 - index) * 10_000,
+      unusual: false,
+    }));
+    const { user } = renderUsage(clientWith(aReport({ tasks })));
+    const region = await screen.findByRole('region', { name: 'Tasks' });
+    const titles = () =>
+      within(region)
+        .getAllByRole('listitem')
+        .map((item) => within(item).getByRole('link').textContent);
+
+    // Act
+    const first = titles();
+    await user.click(within(region).getByRole('button', { name: 'Next' }));
+    const second = titles();
+    await user.click(within(region).getByRole('button', { name: 'Previous' }));
+    const back = titles();
+
+    // Assert
+    expect({ first: first.length, second, back: back.length }).toEqual({
+      first: ROWS_PER_PAGE,
+      second: ['Task 8', 'Task 9'],
+      back: ROWS_PER_PAGE,
+    });
+  });
+
+  it('reads the same history as a table', async () => {
+    // Arrange
+    const { user } = renderUsage(clientWith(aReport()));
+
+    // Act
+    await user.click(await screen.findByRole('button', { name: 'Table' }));
+    const rows = screen.getAllByRole('row').map((row) => row.textContent);
+    await user.click(screen.getByRole('button', { name: 'Chart' }));
+
+    // Assert
+    expect({ rows, chart: screen.getByRole('list', { name: 'Tokens by day' }) }).toEqual({
+      rows: ['FromTokensFrom cache', 'Dec 60—', 'Dec 7500K75%', 'Dec 81M—'],
+      chart: expect.anything(),
+    });
+  });
+
+  it('asks again for another period, how to group it, and one floor', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+    const { user } = renderUsage(client);
+    await screen.findByRole('region', { name: 'Tokens by day' });
+
+    // Act
+    await user.click(screen.getByRole('radio', { name: 'Year' }));
+    await user.click(screen.getByRole('radio', { name: 'Year' }));
+    await user.click(screen.getByRole('radio', { name: 'By month' }));
+    await user.click(screen.getByRole('radio', { name: 'By month' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Floor' }), 'billing');
+    const oneFloor = locationSpy.current;
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Floor' }), 'All floors');
+
+    // Assert
+    expect({ requests: client.usageRequests, oneFloor, all: locationSpy.current }).toEqual({
+      requests: [
+        { period: 'week', by: 'day' },
+        { period: 'year', by: 'week' },
+        { period: 'year', by: 'month' },
+        { period: 'year', by: 'month', floorId: 'floor-2' },
+        { period: 'year', by: 'month' },
+      ],
+      oneFloor: '/usage?period=year&by=month&floor=floor-2',
+      all: '/usage?period=year&by=month',
+    });
+  });
+
+  it('falls back to the week by day for a period or grouping it does not know', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+
+    // Act
+    renderUsage(client, '/usage?period=decade&by=month&floor=nope');
+    await screen.findByRole('region', { name: 'Tokens by day' });
+
+    // Assert
+    expect({ requests: client.usageRequests, bucket: screen.queryByRole('group', { name: 'Group by' }) }).toEqual({
+      requests: [{ period: 'week', by: 'day' }],
+      bucket: null,
+    });
+  });
+
+  it('says less than before, nothing before, and leaves out what it cannot tell', async () => {
+    // Arrange
+    const less = aReport({ previousTotal: 3_000_000, cacheHitRate: undefined, delivered: { count: 0, tokens: 0 } });
+
+    // Act
+    const { unmount } = renderUsage(clientWith(less));
+    const first = (await screen.findAllByRole('definition')).map((each) => each.textContent);
+    unmount();
+    renderUsage(clientWith(aReport({ previousTotal: 0, average: 0, history: [] })));
+    await screen.findByRole('region', { name: 'Tokens by day' });
+
+    // Assert
+    expect({
+      first: [first[1], first[2], first[4]],
+      nothing: screen.getByText('Nothing recorded the period before'),
+      average: screen.queryByText(/Your average/),
+    }).toEqual({
+      first: ['50% less than the week before', '—', '—'],
+      nothing: expect.anything(),
+      average: null,
+    });
+  });
+
+  it('says when a list has nothing in the period', async () => {
+    // Act
+    renderUsage(clientWith(aReport({ people: [] })));
+
+    // Assert
+    expect(
+      within(await screen.findByRole('region', { name: 'People' })).getByText('Nothing in this period.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when nothing was recorded, when it cannot read the usage, and while it loads', async () => {
+    // Arrange
+    const failing = new FakeOfficeClient();
+    failing.usageResult = Fail(new OfficeFailure({ name: 'StorageFailure' }));
+    const held = new FakeOfficeClient();
+    held.usage = () => new Promise(() => undefined);
+
+    // Act
+    const empty = renderUsage(clientWith(aReport({ total: 0, average: 0 })));
+    const nothing = await screen.findByText(/No tokens recorded yet/);
+    empty.unmount();
+    const failed = renderUsage(failing);
+    const refused = await screen.findByText(/could not be read/);
+    failed.unmount();
+    renderUsage(held);
+
+    // Assert
+    expect({ nothing, refused, loading: screen.getByText('Loading…') }).toEqual({
+      nothing: expect.anything(),
+      refused: expect.anything(),
+      loading: expect.anything(),
+    });
+  });
+
+  it('drops an answer that arrives after the page closed', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    client.usage = async () => {
+      await gate;
+      return Ok(aReport());
+    };
+    const { unmount } = renderUsage(client);
+
+    // Act
+    unmount();
+    release();
+    await gate;
+
+    // Assert
+    expect(screen.queryByRole('region', { name: 'Tokens by day' })).toBeNull();
+  });
+});

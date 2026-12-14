@@ -1,0 +1,27 @@
+import { CopyBlockedFailure } from '../workspace/CopyBlockedFailure';
+import { acceptBlocked } from './Review';
+
+describe('acceptBlocked', () => {
+  it.each([
+    ['went through', { conflicts: [], locked: [], written: 2 }, undefined],
+    [
+      'has files to pick, before locked ones',
+      {
+        conflicts: [
+          { path: 'a.md', kind: 'deleted' as const },
+          { path: 'b.md', kind: 'whole' as const },
+        ],
+        locked: ['c.md'],
+        written: 0,
+      },
+      new CopyBlockedFailure('conflicts', 2),
+    ],
+    ['has locked files', { conflicts: [], locked: ['a.md'], written: 1 }, new CopyBlockedFailure('locked', 1)],
+  ])('says why an accept that %s did not finish', (_, report, expected) => {
+    // Act
+    const failure = acceptBlocked(report);
+
+    // Assert
+    expect(failure).toEqual(expected);
+  });
+});

@@ -1,0 +1,200 @@
+import { aNotice, aRule, aSnapshot, aTask } from '../../test/fixtures';
+import {
+  askers,
+  askKey,
+  bellOf,
+  decisions,
+  isDecisionNotice,
+  isHealth,
+  minutesSince,
+  noticeTone,
+  soundsStanding,
+} from './Attention';
+
+const request = (title: string, requestedAt: string, detail?: string) => ({
+  id: `p-${requestedAt}`,
+  title,
+  options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+  requestedAt,
+  ...(detail ? { detail } : {}),
+});
+
+describe('Attention', () => {
+  it('groups identical requests into one row and orders everything by how long it has waited', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'waiting', pendingPermission: request('Run  npm test', '2026-12-12T10:05:00.000Z') }),
+        aTask({
+          id: 't2',
+          staffId: 'staff-2',
+          status: 'waiting',
+          pendingPermission: request('run npm test', '2026-12-12T10:01:00.000Z'),
+        }),
+        aTask({
+          id: 't3',
+          status: 'waiting',
+          pendingPermission: request('Edit a.ts', '2026-12-12T10:03:00.000Z', 'diff'),
+        }),
+        aTask({ id: 't4', status: 'failed', updatedAt: '2026-12-12T10:00:00.000Z' }),
+        aTask({
+          id: 't5',
+          status: 'idle',
+          updatedAt: '2026-12-12T10:04:00.000Z',
+          needsReply: [{ text: 'Which one?', options: [] }],
+        }),
+        aTask({ id: 't6', status: 'closed', pendingPermission: request('Old', '2026-12-12T09:00:00.000Z') }),
+      ],
+      rules: [
+        {
+          id: 'r1',
+          kind: 'instruction',
+          title: 'Docs',
+          text: 'Write docs.',
+          suggested: true,
+          builtIn: false,
+          createdAt: '2026-12-12T10:02:00.000Z',
+        },
+        {
+          id: 'r2',
+          kind: 'instruction',
+          title: 'Mine',
+          text: 'x',
+          builtIn: false,
+          createdAt: '2026-12-12T09:00:00.000Z',
+        },
+      ],
+    });
+
+    // Act
+    const rows = decisions(snapshot);
+
+    // Assert
+    expect(
+      rows.map((row) => [
+        row.kind,
+        row.key,
+        row.since,
+        row.kind === 'permission' ? row.asks.map((ask) => ask.task.id) : undefined,
+      ]),
+    ).toEqual([
+      ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
+      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
+      ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
+      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
+    ]);
+  });
+
+  it('counts the people and tasks behind a request', () => {
+    // Arrange
+    const asks = [
+      { task: aTask({ id: 't1' }), request: request('x', 'a') },
+      { task: aTask({ id: 't2' }), request: request('x', 'b') },
+      { task: aTask({ id: 't3', staffId: undefined }), request: request('x', 'c') },
+    ];
+
+    // Act
+    const counted = askers(asks);
+
+    // Assert
+    expect(counted).toEqual({ people: 2, tasks: 3 });
+  });
+
+  it('keys a request by its words and detail, and counts whole minutes', () => {
+    // Arrange
+    const now = Date.parse('2026-12-12T10:06:30.000Z');
+
+    // Act
+    const facts = [
+      askKey({ title: ' A  b ' }),
+      minutesSince('2026-12-12T10:00:00.000Z', now),
+      minutesSince('2026-12-12T11:00:00.000Z', now),
+    ];
+
+    // Assert
+    expect(facts).toEqual(['permission:a b\n', 6, 0]);
+  });
+
+  it('tells health and decisions apart from the other notices', () => {
+    // Arrange
+    const notices = [
+      aNotice({ kind: 'health', event: 'recovered', count: 2 }),
+      aNotice({ kind: 'taskFailed', taskId: 't', title: 'x', message: 'm' }),
+      aNotice({ kind: 'needsYou', taskId: 't', title: 'x', question: 'q' }),
+      aNotice({ kind: 'released', name: 'Ada', agentTypeId: 'software-engineer' }),
+    ];
+
+    // Act
+    const kinds = notices.map((notice) => [isHealth(notice), isDecisionNotice(notice)]);
+
+    // Assert
+    expect(kinds).toEqual([
+      [true, false],
+      [true, true],
+      [false, true],
+      [false, false],
+    ]);
+  });
+
+  it('hears a standing instruction in English or Portuguese', () => {
+    // Arrange
+    const replies = [
+      'Always run the linter first',
+      'Nunca apagues a pasta dist',
+      'Yes, go ahead',
+      "Don't ever push to main",
+    ];
+
+    // Act
+    const standing = replies.map(soundsStanding);
+
+    // Assert
+    expect(standing).toEqual([true, true, false, true]);
+  });
+
+  it('tells how much each notice asks of the user', () => {
+    // Arrange
+    const step = { kind: 'playbook', taskId: 't', title: 'Ship', playbook: 'Release', step: 'Sign off' } as const;
+    const notices = [
+      aNotice({ ...step, event: 'blocked' }),
+      aNotice({ ...step, event: 'yourStep' }),
+      aNotice({ ...step, event: 'done' }),
+      aNotice({ kind: 'needsYou', taskId: 't', title: 'Docs', question: 'Docs?' }),
+      aNotice({ kind: 'taskFailed', taskId: 't', title: 'Fix', message: 'It broke.' }),
+    ];
+
+    // Act
+    const tones = notices.map(noticeTone);
+
+    // Assert
+    expect(tones).toEqual(['error', 'warning', 'info', 'warning', 'error']);
+  });
+
+  it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'waiting', pendingPermission: request('Run tests', '2026-12-12T10:05:00.000Z') }),
+      ],
+      rules: [aRule({ suggested: true })],
+      notices: [aNotice({ kind: 'needsYou', taskId: 't1', title: 'Docs', question: 'Run tests?' }, { read: false })],
+    });
+
+    // Act
+    const bell = bellOf(snapshot);
+
+    // Assert
+    expect(bell).toEqual({ decisions: 2, unread: 0, tone: 'warning' });
+  });
+
+  it('leaves the bell quiet when nothing waits and everything is read', () => {
+    // Act
+    const bell = bellOf(
+      aSnapshot({ notices: [aNotice({ kind: 'health', event: 'recovered', count: 1 }, { read: true })] }),
+    );
+
+    // Assert
+    expect(bell).toEqual({ decisions: 0, unread: 0 });
+  });
+});

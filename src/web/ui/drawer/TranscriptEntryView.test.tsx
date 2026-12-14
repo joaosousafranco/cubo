@@ -1,0 +1,336 @@
+import { screen, within } from '@testing-library/react';
+
+import type { ToolKind } from '#shared/kernel/AgentActivity';
+import type { TranscriptEntry } from '#shared/kernel/Transcript';
+
+import { anAgentEntry, NOW } from '../../test/fixtures';
+import { renderWithOffice } from '../../test/renderWithOffice';
+import { TranscriptEntryView } from './TranscriptEntryView';
+
+type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
+
+function aToolEntry(overrides: Partial<ToolEntry> = {}): ToolEntry {
+  return {
+    kind: 'tool',
+    id: 'tool-1',
+    title: 'Read Vat.ts',
+    toolKind: 'read',
+    status: 'completed',
+    diffs: [],
+    locations: [],
+    at: NOW,
+    ...overrides,
+  };
+}
+
+const render = (entry: TranscriptEntry) => renderWithOffice(<TranscriptEntryView entry={entry} />);
+
+describe('TranscriptEntryView', () => {
+  it('shows what the reader wrote', () => {
+    // Act
+    render({ kind: 'user', id: 'entry-1', text: 'Fix it\nplease', at: NOW });
+
+    // Assert
+    expect(screen.getByText(/Fix it/)).toHaveTextContent('Fix it please');
+  });
+
+  it('marks a repeat’s scheduled run, with what it asked', () => {
+    // Act
+    render({ kind: 'user', id: 'entry-1', text: '[Scheduled run 3] Check the inbox', at: NOW });
+
+    // Assert
+    expect([
+      screen.getByText('Scheduled round 3').textContent,
+      screen.getByText('Check the inbox').textContent,
+    ]).toEqual(['Scheduled round 3', 'Check the inbox']);
+  });
+
+  it('shows a colleague’s brief and report as cards, and a report without a reply', () => {
+    // Act
+    render({
+      kind: 'user',
+      id: 'b',
+      text: 'Test it\n\nA sub-task from Rui (Software Engineer), part of the task "Fix VAT". When you finish…',
+      from: { kind: 'brief', name: 'Rui (Software Engineer)' },
+      at: NOW,
+    });
+    render({
+      kind: 'user',
+      id: 'r',
+      text: 'Ana (Tester) ended the sub-task "Test it" without a reply.',
+      from: { kind: 'report', name: 'Ana (Tester)' },
+      at: NOW,
+    });
+
+    // Assert
+    const [brief, report] = screen.getAllByRole('article');
+    expect({ brief: brief?.textContent, report: report?.textContent }).toEqual({
+      brief: 'Brief from Rui (Software Engineer)Test it',
+      report: 'Report from Ana (Tester)Ended without a reply',
+    });
+  });
+
+  it('shows a nudge from the office as the office’s note, not as the user’s message', () => {
+    // Act
+    render({
+      kind: 'user',
+      id: 'o',
+      text: 'You did this turn alone and gave nothing out.',
+      from: { kind: 'office' },
+      at: NOW,
+    });
+
+    // Assert
+    expect(screen.getByRole('complementary').textContent).toBe(
+      'From the officeYou did this turn alone and gave nothing out.',
+    );
+  });
+
+  it('folds the agent thinking away', () => {
+    // Act
+    render({ kind: 'thought', id: 'entry-1', text: 'Maybe the rounding mode.', at: NOW });
+
+    // Assert
+    expect(screen.getByText('Thinking').closest('details')).toHaveTextContent('ThinkingMaybe the rounding mode.');
+  });
+
+  describe('tool calls', () => {
+    it('shows a tool call without details as a single line', () => {
+      // Act
+      const { container } = render(aToolEntry());
+
+      // Assert
+      expect({ details: container.querySelector('details'), text: container.textContent }).toEqual({
+        details: null,
+        text: 'Read Vat.tsDone',
+      });
+    });
+
+    it.each<[ToolKind]>([
+      ['read'],
+      ['search'],
+      ['edit'],
+      ['delete'],
+      ['move'],
+      ['execute'],
+      ['think'],
+      ['fetch'],
+      ['switch_mode'],
+      ['other'],
+    ])('draws a %s tool call with an icon', (toolKind) => {
+      // Act
+      const { container } = render(aToolEntry({ toolKind }));
+
+      // Assert
+      expect(container.querySelector('svg')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['pending', 'Pending'],
+      ['in_progress', 'Running'],
+      ['failed', 'Failed'],
+    ] as const)('names the %s status', (status, label) => {
+      // Act
+      render(aToolEntry({ status }));
+
+      // Assert
+      expect(screen.getByText(label)).toBeInTheDocument();
+    });
+
+    it('unfolds the output and the places it touched', () => {
+      // Act
+      const { container } = render(
+        aToolEntry({ toolKind: 'execute', title: 'npm test', output: '3 passed', locations: ['src/a.ts', 'src/b.ts'] }),
+      );
+
+      // Assert
+      expect({
+        summary: container.querySelector('summary')?.textContent,
+        locations: screen.getByText('src/a.ts, src/b.ts').tagName,
+        output: screen.getByText('3 passed').tagName,
+      }).toEqual({ summary: 'npm testDone', locations: 'P', output: 'PRE' });
+    });
+
+    it('shows the lines each edit changed', () => {
+      // Act
+      render(
+        aToolEntry({
+          toolKind: 'edit',
+          title: 'Edit Vat.ts',
+          diffs: [
+            { path: 'src/Vat.ts', oldText: 'const a = 1;\nconst b = 2;', newText: 'const a = 1;\nconst b = 3;' },
+            { path: 'src/New.ts', newText: 'export {};' },
+          ],
+        }),
+      );
+
+      // Assert
+      const figures = screen.getAllByRole('figure');
+      expect(
+        figures.map((figure) => ({
+          path: within(figure).getByText(/src\//).textContent,
+          lines: [...figure.querySelectorAll('[data-diff]')].map((line) => [
+            line.getAttribute('data-diff'),
+            line.textContent,
+          ]),
+        })),
+      ).toEqual([
+        {
+          path: 'src/Vat.ts',
+          lines: [
+            ['same', '  const a = 1;'],
+            ['removed', '- const b = 2;'],
+            ['added', '+ const b = 3;'],
+          ],
+        },
+        { path: 'src/New.ts', lines: [['added', '+ export {};']] },
+      ]);
+    });
+  });
+
+  it('shows what a message carried, each with its label', () => {
+    // Act
+    render({
+      kind: 'user',
+      id: 'entry-1',
+      text: 'See {image 1}',
+      at: NOW,
+      attachments: [
+        { name: 'shot.png', kind: 'image' },
+        { name: 'log.txt', kind: 'file' },
+        { name: 'b.png', kind: 'image' },
+      ],
+    });
+
+    // Assert
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '{image 1}shot.png',
+      '{file 1}log.txt',
+      '{image 2}b.png',
+    ]);
+  });
+
+  describe('notices', () => {
+    it.each([
+      ['office:interrupted', 'Cubo stopped while this task was running. Restart it to continue.'],
+      ['office:turn-interrupted', 'Interrupted. The task waits for your next message.'],
+      [
+        'office:session-not-resumed',
+        'The agent could not resume its previous session, so it starts fresh with the task again.',
+      ],
+      ['The agent said something odd.', 'The agent said something odd.'],
+    ])('explains the notice %s', (text, shown) => {
+      // Act
+      render({ kind: 'notice', id: 'entry-1', severity: 'warning', text, at: NOW });
+
+      // Assert
+      expect(screen.getByText(shown)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['info', 'text-muted-foreground'],
+      ['warning', 'text-muted-foreground'],
+      ['error', 'text-destructive'],
+    ] as const)('marks an %s notice', (severity, className) => {
+      // Act
+      render({ kind: 'notice', id: 'entry-1', severity, text: 'Heads up', at: NOW });
+
+      // Assert
+      expect(screen.getByText('Heads up')).toHaveClass(className);
+    });
+  });
+
+  describe('permissions', () => {
+    it('shows how a question was answered', () => {
+      // Act
+      render({
+        kind: 'permission',
+        id: 'entry-1',
+        title: 'Run the tests',
+        outcome: 'allowed',
+        optionName: 'Always',
+        at: NOW,
+      });
+
+      // Assert
+      expect(screen.getByText(/Allowed/)).toHaveTextContent('Allowed · Always');
+    });
+
+    it('shows an answer that named no option', () => {
+      // Act
+      render({ kind: 'permission', id: 'entry-1', title: 'Run the tests', outcome: 'auto-allowed', at: NOW });
+
+      // Assert
+      expect(screen.getByText(/Allowed/)).toHaveTextContent(/^Allowed by the run mode$/);
+    });
+  });
+});
+
+describe('Markdown', () => {
+  it('shows web links with their address, to open in the floor browser', () => {
+    // Act
+    render(anAgentEntry('entry-1', 'See [the docs](https://example.com).'));
+
+    // Assert
+    const link = screen.getByRole('link', { name: 'the docs' });
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual([
+      'https://example.com/',
+      '_blank',
+      'noreferrer',
+    ]);
+  });
+
+  it('styles inline code and keeps the language of code blocks', () => {
+    // Act
+    const { container } = render(anAgentEntry('entry-1', 'Call `round()`.\n\n```ts\nround(1.005);\n```'));
+
+    // Assert
+    expect(
+      [...container.querySelectorAll('code')].map((code) => [
+        code.textContent,
+        code.className,
+        code.parentElement?.tagName,
+      ]),
+    ).toEqual([
+      ['round()', 'rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]', 'P'],
+      ['round(1.005);\n', 'language-ts', 'PRE'],
+    ]);
+  });
+
+  it('shows lists and tables', () => {
+    // Act
+    render(anAgentEntry('entry-1', '- one\n- two\n\n1. first\n\n| a | b |\n| - | - |\n| 1 | 2 |'));
+
+    // Assert
+    expect({
+      lists: screen.getAllByRole('list').map((list) => [list.tagName, list.className]),
+      cells: screen.getAllByRole('cell').map((cell) => cell.textContent),
+    }).toEqual({
+      lists: [
+        ['UL', 'list-disc pl-5'],
+        ['OL', 'list-decimal pl-5'],
+      ],
+      cells: ['1', '2'],
+    });
+  });
+
+  it('keeps headings below the drawer headings', () => {
+    // Act
+    render(anAgentEntry('entry-1', '# One\n\n## Two\n\n### Three'));
+
+    // Assert
+    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ]);
+  });
+
+  it('never renders raw HTML', () => {
+    // Act
+    const { container } = render(anAgentEntry('entry-1', 'Hi <img src="x" onerror="alert(1)">'));
+
+    // Assert
+    expect(container.querySelector('img')).not.toBeInTheDocument();
+  });
+});

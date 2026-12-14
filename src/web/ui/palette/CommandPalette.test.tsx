@@ -1,0 +1,621 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+
+import type { PlaybookView, RuleView } from '#shared/contract/OfficeSnapshot';
+import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
+
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
+import { aFloor, anApp, aPerson, aSnapshot, aTask } from '../../test/fixtures';
+import { locationSpy, type RenderOptions, renderWithOffice } from '../../test/renderWithOffice';
+import i18n from '../i18n/i18n';
+import { CommandPalette, PALETTE_KEY } from './CommandPalette';
+
+const A_RULE: RuleView = {
+  id: 'rule-1',
+  kind: 'limit',
+  title: 'Never touch the secrets',
+  text: '**/.env*',
+  limitOn: 'path',
+  builtIn: false,
+  createdAt: '2026-12-01T10:00:00.000Z',
+};
+
+const AUTOPILOT = { preset: 'autopilot' as const, planFirst: false, levels: PRESET_LEVELS.autopilot };
+
+const SNAPSHOT = aSnapshot({
+  floors: [aFloor(), aFloor({ id: 'floor-2', name: 'finance-reports', path: '/work/finance' })],
+  staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui', floorId: 'floor-2', agentTypeId: 'gone' })],
+  tasks: [
+    aTask(),
+    aTask({ id: 'task-2', title: 'Write the market brief', staffId: undefined, status: 'queued', floorId: 'floor-2' }),
+    aTask({ id: 'task-3', title: 'Old VAT export', status: 'closed' }),
+  ],
+  rules: [A_RULE, { ...A_RULE, id: 'rule-2', title: 'Finance tone of voice', kind: 'instruction', floorId: 'floor-2' }],
+});
+
+const PLAYBOOK: PlaybookView = {
+  id: 'bug-fix',
+  title: 'Bug fix',
+  description: 'Finds and fixes a bug.',
+  floors: 'any',
+  sendBack: 2,
+  steps: [
+    { title: 'Reproduce', who: { kind: 'you' }, instructions: '' },
+    { title: 'Fix', who: { kind: 'you' }, instructions: '' },
+  ],
+  text: '---\nname: bug-fix\n---\n',
+  builtIn: true,
+  record: { runs: 0, done: 0, untouched: 0 },
+};
+
+const REPEAT = { instruction: 'Tidy up', everySeconds: 3600, paused: false, runs: 2 };
+
+/** A floor with a playbook, an automation ready to run now, and a paused one mid-round. */
+const LOOPS = aSnapshot({
+  floors: [aFloor()],
+  staff: [],
+  playbooks: [PLAYBOOK],
+  tasks: [
+    aTask({ id: 'auto-1', title: 'Nightly tidy', status: 'idle', repeat: REPEAT }),
+    aTask({ id: 'auto-2', title: 'Weekly report', status: 'working', repeat: { ...REPEAT, paused: true } }),
+  ],
+});
+
+function renderPalette(options: RenderOptions = {}) {
+  const chooseTheme = vi.fn();
+  const rendered = renderWithOffice(<CommandPalette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
+  return { ...rendered, chooseTheme };
+}
+
+const searchBox = () => screen.getByRole('combobox');
+const options = () => screen.getAllByRole('option');
+const activeOption = () => options().find((option) => option.getAttribute('aria-selected') === 'true');
+const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(searchBox(), { key, ...init });
+
+async function openAndType(text: string, options: RenderOptions = {}) {
+  const rendered = renderPalette(options);
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  await rendered.user.type(await screen.findByRole('combobox'), text);
+  return rendered;
+}
+
+describe('CommandPalette', () => {
+  beforeEach(() => localStorage.removeItem(PALETTE_KEY));
+
+  describe('opening', () => {
+    it('opens and closes with Ctrl K or ⌘K, and leaves other keys and the terminal alone', async () => {
+      // Arrange
+      renderPalette();
+      const terminal = document.createElement('div');
+      terminal.className = 'xterm';
+      const inside = document.createElement('textarea');
+      terminal.append(inside);
+      document.body.append(terminal);
+
+      // Act
+      fireEvent.keyDown(window, { key: 'k' });
+      fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+      fireEvent.keyDown(inside, { key: 'k', ctrlKey: true });
+      const closedAtFirst = screen.queryByRole('dialog');
+      fireEvent.keyDown(window, { key: 'K', metaKey: true });
+      const opened = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+      // Assert
+      expect({ closedAtFirst, opened, now: screen.queryByRole('dialog') }).toEqual({
+        closedAtFirst: null,
+        opened: true,
+        now: null,
+      });
+      terminal.remove();
+    });
+
+    it('opens from its button, which names the shortcut for the computer', async () => {
+      // Arrange
+      const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)');
+      const { user } = renderPalette();
+      const button = screen.getByRole('button', { name: 'Search or do anything' });
+
+      // Act
+      await user.click(button);
+
+      // Assert
+      expect({
+        title: button.getAttribute('title'),
+        commands: within(screen.getByRole('group', { name: 'Commands' })).getAllByRole('option').length,
+      }).toEqual({ title: 'Search or do anything (⌘K)', commands: 23 });
+      agent.mockRestore();
+    });
+
+    it('says Ctrl K elsewhere, and closes with Escape', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      await user.click(screen.getByRole('button', { name: 'Search or do anything' }));
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect({
+        title: screen.getByRole('button', { name: 'Search or do anything' }).getAttribute('title'),
+        dialog: screen.queryByRole('dialog'),
+      }).toEqual({ title: 'Search or do anything (Ctrl K)', dialog: null });
+    });
+  });
+
+  describe('finding', () => {
+    it('finds tasks, people, floors and rules with what each is, ignoring case and accents', async () => {
+      // Act
+      await openAndType('fín');
+
+      // Assert
+      expect({
+        found: options().map((option) => option.textContent),
+        last: within(screen.getByRole('group', { name: 'Start a task' })).getByRole('option').textContent,
+      }).toEqual({
+        found: [
+          'finance-reports/work/financeFloor',
+          'Finance tone of voiceInstructionRule',
+          'New task: fínOn orders-api, CarefulNew task',
+        ],
+        last: 'New task: fínOn orders-api, CarefulNew task',
+      });
+    });
+
+    it('shows a task’s status and floor and a person’s role, and opens a task’s room, remembered for next time', async () => {
+      // Arrange
+      const { user } = await openAndType('vat');
+      const found = options().map((option) => option.textContent);
+
+      // Act
+      press('Enter');
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      await screen.findByRole('combobox');
+      const recent = within(screen.getByRole('group', { name: 'Recent' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      await user.type(searchBox(), 'rui');
+
+      // Assert
+      expect({ found, at: locationSpy.current, recent, person: options()[0]?.textContent }).toEqual({
+        found: [
+          'Fix the VAT roundingWorking · orders-apiTask',
+          'Old VAT exportClosed · orders-apiTask',
+          'New task: vatOn orders-api, CarefulNew task',
+        ],
+        at: '/floors/floor-1/tasks/task-1',
+        recent: ['Fix the VAT roundingWorking · orders-apiTask'],
+        person: 'Ruigone · finance-reportsPerson',
+      });
+    });
+
+    it('offers a sentence as a new task first, on the floor open, and starts it with the sentence', async () => {
+      // Arrange
+      const snapshot = { ...SNAPSHOT, floors: SNAPSHOT.floors.map((floor) => ({ ...floor, autonomy: undefined })) };
+      await openAndType('round the vat', {
+        snapshot: { ...snapshot, floors: [snapshot.floors[0]!, { ...snapshot.floors[1]!, autonomy: AUTOPILOT }] },
+        route: '/floors/floor-2',
+        path: '/floors/:floorId',
+      });
+      const first = options()[0]?.textContent;
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect({
+        first,
+        dialog: (await screen.findByRole('dialog', { name: 'New task' })).isConnected,
+        prompt: screen.getByRole('textbox', { name: /what should/i }),
+        remembered: localStorage.getItem(PALETTE_KEY),
+      }).toEqual({
+        first: 'New task: round the vatOn finance-reports, AutopilotNew task',
+        dialog: true,
+        prompt: expect.objectContaining({ value: 'round the vat' }),
+        remembered: null,
+      });
+    });
+
+    it('moves through the results with the arrows, round the ends, and with the mouse', async () => {
+      // Arrange
+      await openAndType('vat');
+
+      // Act
+      press('ArrowUp');
+      const last = activeOption()?.textContent;
+      press('ArrowDown');
+      const wrapped = activeOption()?.textContent;
+      fireEvent.mouseMove(options()[1]!);
+      fireEvent.mouseMove(options()[1]!);
+      const hovered = activeOption()?.textContent;
+      fireEvent.click(options()[1]!);
+
+      // Assert
+      expect({ last, wrapped, hovered, at: locationSpy.current }).toEqual({
+        last: 'New task: vatOn orders-api, CarefulNew task',
+        wrapped: 'Fix the VAT roundingWorking · orders-apiTask',
+        hovered: 'Old VAT exportClosed · orders-apiTask',
+        at: '/floors/floor-1/tasks/task-3',
+      });
+    });
+  });
+
+  describe('files', () => {
+    it('finds files on the floor by name and opens one in Files', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.foundFiles = { 'floor-1:app': ['src/app.ts', 'docs/app.md'] };
+      localStorage.setItem(PALETTE_KEY, JSON.stringify({ pinned: [], recent: ['file:floor-1:docs/app.md'] }));
+      await openAndType('app', { client });
+
+      // Act
+      const files = await screen.findByRole('group', { name: 'Files on orders-api' });
+      const listed = within(files)
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      fireEvent.click(within(files).getAllByRole('option')[0]!);
+
+      // Assert
+      expect({ listed, at: locationSpy.current, requests: client.fileRequests }).toEqual({
+        listed: ['src/app.tsorders-apiFile'],
+        at: '/floors/floor-1/files?open=src%2Fapp.ts',
+        requests: ['find floor-1:app'],
+      });
+    });
+
+    it('looks for no files on one letter, and shows none when the search fails', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = await openAndType('a', {
+        client,
+        route: '/floors/floor-2',
+        path: '/floors/:floorId',
+      });
+
+      // Act
+      await user.type(searchBox(), 'pp');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      // Assert
+      expect({ requests: client.fileRequests, files: screen.queryByRole('group', { name: /Files on/ }) }).toEqual({
+        requests: ['find floor-2:app'],
+        files: null,
+      });
+    });
+  });
+
+  describe('playbooks and automations', () => {
+    it('finds a playbook with its steps and opens it in the library', async () => {
+      // Arrange
+      await openAndType('bug', { snapshot: LOOPS });
+      const found = screen.getByRole('option', { name: /Bug fix/ }).textContent;
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect({ found, at: locationSpy.current }).toEqual({
+        found: 'Bug fix2 stepsPlaybook',
+        at: '/library?tab=playbooks',
+      });
+    });
+
+    it('finds an automation and opens it in automations', async () => {
+      // Arrange
+      await openAndType('nightly', { snapshot: LOOPS });
+      const found = screen.getByRole('option', { name: /Nightly tidy/ }).textContent;
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect({ found, at: locationSpy.current }).toEqual({
+        found: 'Nightly tidyorders-apiAutomation',
+        at: '/floors/floor-1/tasks?view=automations',
+      });
+    });
+
+    it('runs an automation now from its actions', async () => {
+      // Arrange
+      const { client } = await openAndType('nightly', { snapshot: LOOPS });
+      press('Tab');
+      const actions = options().map((option) => option.textContent);
+
+      // Act
+      fireEvent.click(screen.getByRole('option', { name: 'Run now' }));
+
+      // Assert
+      expect({ actions, commands: client.commands }).toEqual({
+        actions: ['Open in automations', 'Run now', 'Pause', 'Pin'],
+        commands: [{ name: 'tasks.repeatRunNow', input: { taskId: 'auto-1' } }],
+      });
+    });
+
+    it('pauses an automation from its actions', async () => {
+      // Arrange
+      const { client } = await openAndType('nightly', { snapshot: LOOPS });
+      press('Tab');
+
+      // Act
+      fireEvent.click(screen.getByRole('option', { name: 'Pause' }));
+
+      // Assert
+      expect(client.commands).toEqual([{ name: 'tasks.repeatPause', input: { taskId: 'auto-1', paused: true } }]);
+    });
+
+    it('offers no Run now on a busy automation and resumes a paused one', async () => {
+      // Arrange
+      const { client } = await openAndType('weekly', { snapshot: LOOPS });
+      const found = screen.getByRole('option', { name: /Weekly report/ }).textContent;
+      press('Tab');
+      const actions = options().map((option) => option.textContent);
+
+      // Act
+      fireEvent.click(screen.getByRole('option', { name: 'Resume' }));
+
+      // Assert
+      expect({ found, actions, commands: client.commands }).toEqual({
+        found: 'Weekly reportorders-api · PausedAutomation',
+        actions: ['Open in automations', 'Resume', 'Pin'],
+        commands: [{ name: 'tasks.repeatPause', input: { taskId: 'auto-2', paused: false } }],
+      });
+    });
+  });
+
+  describe('actions', () => {
+    it('shows what can be done with a result on Tab, and goes back on Shift Tab or Escape', async () => {
+      // Arrange
+      await openAndType('fix the');
+
+      // Act
+      press('Tab');
+      const actions = options().map((option) => option.textContent);
+      const label = searchBox().getAttribute('aria-label');
+      press('Tab');
+      const stillActions = options().length;
+      press('Tab', { shiftKey: true });
+      const backOnShiftTab = activeOption()?.textContent;
+      press('Tab');
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      const backOnEscape = activeOption()?.textContent;
+
+      // Assert
+      expect({ actions, label, stillActions, backOnShiftTab, backOnEscape }).toEqual({
+        actions: ['Open the task room', 'Show on the floor', 'Stop the task', 'Pin'],
+        label: 'Actions for Fix the VAT rounding',
+        stillActions: 4,
+        backOnShiftTab: 'Fix the VAT roundingWorking · orders-apiTask',
+        backOnEscape: 'Fix the VAT roundingWorking · orders-apiTask',
+      });
+    });
+
+    it('asks once more before stopping a task, and forgets the question on moving away', async () => {
+      // Arrange
+      const { client } = await openAndType('fix the');
+      press('Tab');
+      press('ArrowDown');
+      press('ArrowDown');
+
+      // Act
+      press('Enter');
+      const asking = activeOption()?.textContent;
+      press('ArrowUp');
+      press('ArrowDown');
+      const forgotten = activeOption()?.textContent;
+      press('Enter');
+      press('Enter');
+
+      // Assert
+      expect({ asking, forgotten, commands: client.commands, open: screen.queryByRole('dialog') }).toEqual({
+        asking: 'Press Enter again to confirm: Stop the task',
+        forgotten: 'Stop the task',
+        commands: [{ name: 'tasks.stop', input: { taskId: 'task-1' } }],
+        open: null,
+      });
+    });
+
+    it('pins a result, which then comes first, before the recent ones', async () => {
+      // Arrange
+      localStorage.setItem(PALETTE_KEY, JSON.stringify({ pinned: [], recent: ['floor:floor-2', 'person:staff-1'] }));
+      const { user } = await openAndType('ada');
+      press('Tab');
+      fireEvent.click(screen.getByRole('option', { name: 'Pin' }));
+      const unpin = screen.getByRole('option', { name: 'Unpin' }).isConnected;
+      press('Escape');
+
+      // Act
+      await user.clear(searchBox());
+
+      // Assert
+      expect({
+        unpin,
+        pinned: within(screen.getByRole('group', { name: 'Pinned' })).getByRole('option').textContent,
+        mark: within(screen.getByRole('group', { name: 'Pinned' }))
+          .getByLabelText('Pinned')
+          .tagName.toLowerCase(),
+        recent: within(screen.getByRole('group', { name: 'Recent' }))
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      }).toEqual({
+        unpin: true,
+        pinned: 'AdaSoftware Engineer · orders-apiPerson',
+        mark: 'svg',
+        recent: ['finance-reports/work/financeFloor'],
+      });
+    });
+
+    it('unpins a pinned result', async () => {
+      // Arrange
+      localStorage.setItem(PALETTE_KEY, JSON.stringify({ pinned: ['person:staff-1'], recent: [] }));
+      await openAndType('ada');
+      press('Tab');
+
+      // Act
+      fireEvent.click(screen.getByRole('option', { name: 'Unpin' }));
+
+      // Assert
+      expect(localStorage.getItem(PALETTE_KEY)).toBe(JSON.stringify({ pinned: [], recent: [] }));
+    });
+
+    it.each([
+      ['Fix the VAT', 1, '/floors/floor-1?person=staff-1&task=task-1'],
+      ['market brief', 1, '/floors/floor-2?task=task-2'],
+      ['ada', 0, '/floors/floor-1?person=staff-1'],
+      ['finance-reports', 0, '/floors/floor-2'],
+      ['finance-reports', 2, '/floors/floor-2/tasks'],
+      ['finance-reports', 3, '/floors/floor-2/files'],
+      ['finance-reports', 4, '/library?tab=rules'],
+      ['finance tone', 0, '/library?tab=rules'],
+      ['never touch', 0, '/library?tab=rules'],
+    ])('runs the action of “%s” at %s', async (text, index, at) => {
+      // Arrange
+      await openAndType(text);
+      press('Tab');
+
+      // Act
+      fireEvent.click(options()[index]!);
+
+      // Assert
+      expect(locationSpy.current).toBe(at);
+    });
+
+    it.each([
+      ['ada', 1, 'Give Ada a task'],
+      ['ada', 2, 'Edit Ada'],
+      ['finance-reports', 1, 'New task'],
+    ])('opens a dialog from the action of “%s” at %s', async (text, index, title) => {
+      // Arrange
+      await openAndType(text);
+      press('Tab');
+
+      // Act
+      fireEvent.click(options()[index]!);
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+    });
+  });
+
+  describe('commands', () => {
+    it.each([
+      ['Open tasks', '/floors/floor-1/tasks'],
+      ['Open files', '/floors/floor-1/files'],
+      ['Open rules', '/library?tab=rules'],
+      ['Open autonomy', '/library?tab=rules&rules=autonomy'],
+      ['Open review', '/review'],
+      ['Open usage', '/usage'],
+      ['Open the library', '/library'],
+      ['Open connections', '/library?tab=connections'],
+      ['Open apps', '/library?tab=apps'],
+      ['Open agent types', '/library?tab=agentTypes'],
+      ['Open harnesses', '/harnesses'],
+    ])('goes where “%s” says', async (command, at) => {
+      // Arrange
+      await openAndType(command);
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(locationSpy.current).toBe(at);
+    });
+
+    it.each([
+      ['New task', 'New task'],
+      ['Add a floor', 'Add a floor'],
+      ['Office settings', 'Office settings'],
+      ['What happened since I left?', 'What happened since you left'],
+      ['What happened in the last 4 hours?', 'What happened in the last 4 hours'],
+      ['What happened in the last day?', 'What happened in the last day'],
+    ])('opens the dialog of “%s”', async (command, title) => {
+      // Arrange
+      await openAndType(command);
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['Use the light theme', 'light'],
+      ['Use the dark theme', 'dark'],
+      ['Follow the system theme', 'system'],
+    ])('chooses the theme with “%s”', async (command, theme) => {
+      // Arrange
+      const { chooseTheme } = await openAndType(command);
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(chooseTheme).toHaveBeenCalledWith(theme);
+    });
+
+    it('opens an app of the floor and runs its commands switched on', async () => {
+      // Arrange
+      const snapshot = { ...SNAPSHOT, apps: [anApp(), anApp({ id: 'app-2', title: 'Elsewhere', floorId: 'floor-2' })] };
+      const { client, user } = await openAndType('Run Release', { snapshot });
+      const found = options().map((option) => option.textContent);
+
+      // Act
+      press('Enter');
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      await user.type(await screen.findByRole('combobox'), 'Open app');
+      const apps = options().map((option) => option.textContent);
+      press('Enter');
+
+      // Assert
+      expect({
+        found,
+        apps,
+        sent: client.commands,
+        dialog: (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected,
+      }).toEqual({
+        found: expect.arrayContaining([expect.stringContaining('Run Release notes: Refresh')]),
+        apps: expect.arrayContaining([expect.stringContaining('Open app: Release notes')]),
+        sent: [
+          { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+          { name: 'apps.page', input: { appId: 'app-1' } },
+        ],
+        dialog: true,
+      });
+    });
+
+    it('switches the language', async () => {
+      // Arrange
+      await openAndType('Switch to');
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect(i18n.language).toBe('pt-PT');
+      await i18n.changeLanguage('en');
+    });
+  });
+
+  describe('an office without floors', () => {
+    it('finds the rules, opens them on the first page, and says when nothing matches', async () => {
+      // Arrange
+      const { user } = await openAndType('zzz', { snapshot: aSnapshot({ floors: [], staff: [], rules: [A_RULE] }) });
+      const nothing = screen.getByText('Nothing matches. Add a floor to start tasks from here.').isConnected;
+      press('ArrowDown');
+      press('Enter');
+      press('Tab');
+      const activeDescendant = searchBox().getAttribute('aria-activedescendant');
+
+      // Act
+      await user.clear(searchBox());
+      await user.type(searchBox(), 'never');
+      press('Enter');
+
+      // Assert
+      expect({ nothing, activeDescendant, at: locationSpy.current }).toEqual({
+        nothing: true,
+        activeDescendant: null,
+        at: '/',
+      });
+    });
+  });
+});

@@ -1,0 +1,306 @@
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { DEFAULT_SETTINGS } from '../../domain/models/office/OfficeSettings';
+import { StorageFailure } from '../../domain/models/shared/failures/StorageFailure';
+import { JsonFileRepository } from './JsonFileRepository';
+import { JsonNameTurnStore } from './JsonNameTurnStore';
+import { JsonNoticeStore } from './JsonNoticeStore';
+import { JsonSettingsStore } from './JsonSettingsStore';
+import { JsonTranscriptStore } from './JsonTranscriptStore';
+import { JsonUsageStore } from './JsonUsageStore';
+
+type Item = { readonly id: string; readonly value: number };
+
+let folder: string;
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'cubo-'));
+});
+
+afterEach(async () => {
+  await rm(folder, { recursive: true, force: true });
+});
+
+async function fileContent(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+describe('JSON persistence', () => {
+  describe('JsonFileRepository', () => {
+    it('starts empty, then saves, reads, updates and removes items', async () => {
+      const path = join(folder, 'nested', 'items.json');
+      const repository = new JsonFileRepository<Item>(path);
+
+      const [empty] = await repository.list();
+      await repository.save({ id: 'a', value: 1 });
+      await repository.save({ id: 'b', value: 2 });
+      await repository.save({ id: 'a', value: 3 });
+      await repository.remove('b');
+      const [found] = await repository.get('a');
+
+      expect(empty).toEqual([]);
+      expect(found).toEqual({ id: 'a', value: 3 });
+      expect(await fileContent(path)).toEqual([{ id: 'a', value: 3 }]);
+    });
+
+    it('reads what an earlier run saved', async () => {
+      const path = join(folder, 'items.json');
+      await new JsonFileRepository<Item>(path).save({ id: 'a', value: 1 });
+
+      const [items] = await new JsonFileRepository<Item>(path).list();
+
+      expect(items).toEqual([{ id: 'a', value: 1 }]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps its files readable by the owner only, as they can hold API keys',
+      async () => {
+        const path = join(folder, 'private', 'harnesses.json');
+
+        await new JsonFileRepository<Item>(path).save({ id: 'a', value: 1 });
+
+        expect({
+          file: (await stat(path)).mode & 0o777,
+          folder: (await stat(join(folder, 'private'))).mode & 0o777,
+        }).toEqual({ file: 0o600, folder: 0o700 });
+      },
+    );
+
+    it('writes the latest state once when saves come quickly', async () => {
+      const path = join(folder, 'items.json');
+      const repository = new JsonFileRepository<Item>(path);
+
+      await Promise.all([1, 2, 3, 4].map((value) => repository.save({ id: 'a', value })));
+
+      expect(await fileContent(path)).toEqual([{ id: 'a', value: 4 }]);
+    });
+
+    it.each([
+      ['broken JSON', '{nope'],
+      ['something that is not a list', '{"id":"a"}'],
+    ])('reports a file with %s', async (_, content) => {
+      const path = join(folder, 'items.json');
+      await writeFile(path, content);
+      const repository = new JsonFileRepository<Item>(path);
+
+      const results = await Promise.all([
+        repository.list(),
+        repository.get('a'),
+        repository.save({ id: 'a', value: 1 }),
+        repository.remove('a'),
+      ]);
+
+      for (const [, failure] of results) expect(failure).toBeInstanceOf(StorageFailure);
+    });
+
+    it('reports a file it cannot write', async () => {
+      await mkdir(join(folder, 'items.json'));
+      const repository = new JsonFileRepository<Item>(join(folder, 'items.json'));
+
+      const [, failure] = await repository.save({ id: 'a', value: 1 });
+
+      expect(failure).toBeInstanceOf(StorageFailure);
+    });
+  });
+
+  describe('JsonTranscriptStore', () => {
+    const entry = { kind: 'notice', id: 'n1', severity: 'info', text: 'Hi', at: '2026-12-11T10:00:00.000Z' } as const;
+
+    it('saves, loads and removes a transcript per task', async () => {
+      const store = new JsonTranscriptStore(join(folder, 'transcripts'));
+
+      const [empty] = await store.load('task-1');
+      await store.save('task-1', [entry]);
+      await store.save('task-1', [entry, { ...entry, id: 'n2' }]);
+      const [saved] = await store.load('task-1');
+      await store.remove('task-1');
+      const [removed] = await store.load('task-1');
+
+      expect(empty).toEqual([]);
+      expect(saved).toEqual([entry, { ...entry, id: 'n2' }]);
+      expect(removed).toEqual([]);
+    });
+
+    it('refuses task ids that are not safe file names', async () => {
+      const store = new JsonTranscriptStore(folder);
+
+      const results = await Promise.all([store.load('../x'), store.save('../x', []), store.remove('a/b')]);
+
+      for (const [, failure] of results) expect(failure).toEqual(expect.any(StorageFailure));
+    });
+
+    it('reports transcripts it cannot read or remove', async () => {
+      await writeFile(join(folder, 'task-1.json'), '{nope');
+      await writeFile(join(folder, 'blocker'), 'x');
+      const store = new JsonTranscriptStore(folder);
+      const blocked = new JsonTranscriptStore(join(folder, 'blocker'));
+
+      const [, readFailure] = await store.load('task-1');
+      const [notAList] = await new JsonTranscriptStore(folder).load('task-2');
+      const [, removeFailure] = await blocked.remove('task-1');
+
+      expect(readFailure).toBeInstanceOf(StorageFailure);
+      expect(notAList).toEqual([]);
+      expect(removeFailure).toBeInstanceOf(StorageFailure);
+    });
+  });
+
+  describe('JsonSettingsStore', () => {
+    it('has no settings until they are saved', async () => {
+      const store = new JsonSettingsStore(join(folder, 'settings.json'));
+
+      const [before] = await store.load();
+      await store.save({ ...DEFAULT_SETTINGS, maxWorking: 6, preferences: { theme: 'dark', lastFloor: 'floor-1' } });
+      const [after] = await store.load();
+
+      expect(before).toBeUndefined();
+      expect(after).toEqual({
+        ...DEFAULT_SETTINGS,
+        maxWorking: 6,
+        preferences: { theme: 'dark', lastFloor: 'floor-1' },
+      });
+    });
+
+    it('reports settings it cannot write', async () => {
+      await writeFile(join(folder, 'blocker'), 'x');
+      const store = new JsonSettingsStore(join(folder, 'blocker', 'settings.json'));
+
+      const [, failure] = await store.save(DEFAULT_SETTINGS);
+
+      expect(failure).toBeInstanceOf(StorageFailure);
+    });
+
+    it('keeps the valid stored settings and ignores invalid files', async () => {
+      const path = join(folder, 'settings.json');
+      const store = new JsonSettingsStore(path);
+
+      await writeFile(path, JSON.stringify({ autoHire: false }));
+      const [partial] = await store.load();
+      await writeFile(path, JSON.stringify({ maxWorking: 999 }));
+      const [invalid] = await store.load();
+      await writeFile(path, '{nope');
+      const [, failure] = await store.load();
+
+      expect(partial).toEqual({ autoHire: false });
+      expect(invalid).toBeUndefined();
+      expect(failure).toBeInstanceOf(StorageFailure);
+    });
+  });
+
+  describe('JsonNameTurnStore', () => {
+    it('has no turn until one is saved, then reads it back', async () => {
+      // Arrange
+      const store = new JsonNameTurnStore(join(folder, 'hire-names.json'));
+
+      // Act
+      const [before] = await store.load();
+      await store.save(7);
+      const [after] = await new JsonNameTurnStore(join(folder, 'hire-names.json')).load();
+
+      // Assert
+      expect({ before, after }).toEqual({ before: undefined, after: 7 });
+    });
+
+    it('ignores a file that holds no turn and reports one it cannot read', async () => {
+      // Arrange
+      const path = join(folder, 'hire-names.json');
+      await writeFile(path, JSON.stringify({ next: -2 }));
+      const [invalid] = await new JsonNameTurnStore(path).load();
+      await writeFile(path, '{nope');
+
+      // Act
+      const [, failure] = await new JsonNameTurnStore(path).load();
+
+      // Assert
+      expect({ invalid, failure: failure instanceof StorageFailure }).toEqual({ invalid: undefined, failure: true });
+    });
+  });
+
+  describe('JsonNoticeStore', () => {
+    const notice = {
+      kind: 'released' as const,
+      name: 'Rita',
+      agentTypeId: 'software-engineer',
+      id: 'n-1',
+      at: '2026-12-11T10:00:00.000Z',
+      read: false,
+    };
+
+    it('has no notices until they are saved, then reads them back', async () => {
+      // Arrange
+      const store = new JsonNoticeStore(join(folder, 'notices.json'));
+
+      // Act
+      const [before] = await store.load();
+      await store.save([notice]);
+      const [after] = await store.load();
+
+      // Assert
+      expect({ before, after }).toEqual({ before: [], after: [notice] });
+    });
+
+    it('leaves out notices it cannot read and reports a broken file', async () => {
+      // Arrange
+      const path = join(folder, 'notices.json');
+      const store = new JsonNoticeStore(path);
+
+      // Act
+      await writeFile(path, JSON.stringify([notice, { kind: 'nope' }]));
+      const [some] = await store.load();
+      await writeFile(path, JSON.stringify({ not: 'a list' }));
+      const [none] = await store.load();
+      await writeFile(path, '{nope');
+      const [, failure] = await store.load();
+
+      // Assert
+      expect({ some, none, failure }).toEqual({ some: [notice], none: [], failure: expect.any(StorageFailure) });
+    });
+  });
+
+  describe('JsonUsageStore', () => {
+    const entry = {
+      day: '2026-12-11',
+      floorId: 'floor-1',
+      subject: { kind: 'task' as const, id: 'task-1', title: 'Fix it', agentTypeId: 'software-engineer' },
+      turns: 1,
+      input: 10,
+      output: 5,
+      cachedRead: 0,
+      cachedWrite: 0,
+      total: 15,
+      resent: 0,
+    };
+
+    it('has no entries until they are saved, then reads them back', async () => {
+      // Arrange
+      const store = new JsonUsageStore(join(folder, 'usage.json'));
+
+      // Act
+      const [before] = await store.load();
+      await store.save([entry]);
+      const [after] = await store.load();
+
+      // Assert
+      expect({ before, after }).toEqual({ before: [], after: [entry] });
+    });
+
+    it('leaves out entries it cannot read and reports a broken file', async () => {
+      // Arrange
+      const path = join(folder, 'usage.json');
+      const store = new JsonUsageStore(path);
+
+      // Act
+      await writeFile(path, JSON.stringify([entry, { ...entry, day: 'yesterday' }]));
+      const [some] = await store.load();
+      await writeFile(path, JSON.stringify({ not: 'a list' }));
+      const [none] = await store.load();
+      await writeFile(path, '{nope');
+      const [, failure] = await store.load();
+
+      // Assert
+      expect({ some, none, failure }).toEqual({ some: [entry], none: [], failure: expect.any(StorageFailure) });
+    });
+  });
+});

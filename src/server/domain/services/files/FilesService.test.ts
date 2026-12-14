@@ -1,0 +1,590 @@
+import { mkdir, mkdtemp, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+
+import { NodeWorkspaceFiles } from '../../../adapters/files/NodeWorkspaceFiles';
+import { runGit } from '../../../adapters/git/GitCommand';
+import { aFloor, aTask } from '../../../test/builders';
+import { InMemoryRepository } from '../../../test/InMemoryRepository';
+import { testOffice } from '../../../test/TestOffice';
+import { MAX_ARTIFACTS, type TaskArtifact } from '../../models/files/Files';
+import { FileNotFoundFailure } from '../../models/files/failures/FileNotFoundFailure';
+import { InvalidPathFailure } from '../../models/files/failures/InvalidPathFailure';
+import { WorkspaceNotFoundFailure } from '../../models/files/failures/WorkspaceNotFoundFailure';
+import type { Floor } from '../../models/floor/Floor';
+import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
+import { StorageFailure } from '../../models/shared/failures/StorageFailure';
+import { TaskNotFoundFailure } from '../../models/task/failures/TaskNotFoundFailure';
+import type { Task } from '../../models/task/Task';
+import { WorkspaceFailure } from '../../models/workspace/WorkspaceFailure';
+import type { GitChanges } from '../../ports/GitChanges';
+import { FilesService } from './FilesService';
+
+async function git(folder: string, ...args: string[]) {
+  const [output, failure] = await runGit(folder, args);
+  if (failure) throw new Error(failure.message);
+  return output;
+}
+
+describe('FilesService', () => {
+  let parent: string;
+  let folder: string;
+
+  beforeEach(async () => {
+    parent = await mkdtemp(join(tmpdir(), 'xp-files-service-'));
+    folder = join(parent, 'orders-api');
+    await mkdir(folder);
+    await git(folder, 'init', '-q', '-b', 'main');
+    await git(folder, 'config', 'user.email', 'office@example.com');
+    await git(folder, 'config', 'user.name', 'Office');
+    await git(folder, 'config', 'commit.gpgsign', 'false');
+    await writeFile(join(folder, 'README.md'), '# Orders\n');
+    await writeFile(join(folder, 'old.ts'), 'old\n');
+    await git(folder, 'add', '.');
+    await git(folder, 'commit', '-q', '-m', 'First');
+  });
+
+  afterEach(async () => {
+    await rm(parent, { recursive: true, force: true });
+  });
+
+  const worktree = (path = folder) => ({ repository: folder, path, branch: 'office/ada' });
+
+  async function office(floor: Partial<Floor> = {}, tasks: Task[] = []) {
+    const built = testOffice({ floors: [aFloor({ path: folder, ...floor })], tasks });
+    await built.journal.load();
+    return built;
+  }
+
+  describe('workspaces', () => {
+    it('lists the floor’s folder, then the worktree of each of its open tasks', async () => {
+      // Arrange
+      const built = await office({ git: { baseBranch: 'main' } }, [
+        aTask({ id: 'task-1', title: 'Fix the bug', status: 'idle', worktree: worktree() }),
+        aTask({ id: 'task-2', status: 'closed', worktree: worktree() }),
+        aTask({ id: 'task-3', floorId: 'floor-2', status: 'idle', worktree: worktree() }),
+        aTask({ id: 'task-4', status: 'idle' }),
+      ]);
+
+      // Act
+      const [workspaces] = await built.filesService.workspaces('floor-1');
+
+      // Assert
+      expect(workspaces).toEqual([
+        { id: 'floor', kind: 'floor', name: 'orders-api', path: folder },
+        { id: 'task-1', kind: 'worktree', name: 'Fix the bug', path: folder, branch: 'office/ada' },
+      ]);
+    });
+
+    it('finds no floor that is not there, or that the office cannot read', async () => {
+      // Arrange
+      const built = await office();
+      const unreadable = await office();
+      unreadable.floors.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const [, missing] = await built.filesService.workspaces('nope');
+      const [, storage] = await unreadable.filesService.workspaces('floor-1');
+
+      // Assert
+      expect([missing, storage]).toEqual([new FloorNotFoundFailure('nope'), new StorageFailure('disk')]);
+    });
+  });
+
+  describe('list, read and raw', () => {
+    it('reads the floor’s folder and a task’s worktree', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'closed', worktree: worktree() })]);
+
+      // Act
+      const [listing] = await built.filesService.list('floor-1', 'floor', undefined);
+      const [content] = await built.filesService.read('floor-1', 'task-1', 'README.md');
+      const [raw] = await built.filesService.raw('floor-1', 'floor', './README.md');
+
+      // Assert
+      expect({ names: listing?.entries.map((entry) => entry.name), content, raw }).toEqual({
+        names: ['old.ts', 'README.md'],
+        content: { kind: 'text', text: '# Orders\n', size: 9 },
+        raw: { root: folder, path: 'README.md' },
+      });
+    });
+
+    it('refuses a path out of the workspace, an unknown workspace and a file that is not there', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [, invalid] = await built.filesService.read('floor-1', 'floor', '../secret');
+      const [, workspace] = await built.filesService.list('floor-1', 'task-9', '');
+      const [, floor] = await built.filesService.list('nope', 'floor', '');
+      const [, missing] = await built.filesService.raw('floor-1', 'floor', 'nope.ts');
+
+      // Assert
+      expect([invalid, workspace, floor, missing]).toEqual([
+        new InvalidPathFailure('../secret'),
+        new WorkspaceNotFoundFailure('task-9'),
+        new FloorNotFoundFailure('nope'),
+        new FileNotFoundFailure('nope.ts'),
+      ]);
+    });
+  });
+
+  describe('create, write, rename and remove', () => {
+    it('changes the files of a workspace', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      await built.filesService.create('floor-1', 'floor', 'docs', 'folder');
+      await built.filesService.create('floor-1', 'floor', 'docs/notes.md', 'file');
+      await built.filesService.write('floor-1', 'floor', 'docs/notes.md', '# Notes\n');
+      await built.filesService.move('floor-1', 'floor', 'docs/notes.md', './docs/plan.md');
+      await built.filesService.remove('floor-1', 'floor', 'old.ts');
+
+      // Assert
+      const [listing] = await built.filesService.list('floor-1', 'floor', 'docs');
+      const [top] = await built.filesService.list('floor-1', 'floor', '');
+      const [content] = await built.filesService.read('floor-1', 'floor', 'docs/plan.md');
+      expect({
+        docs: listing?.entries.map((entry) => entry.name),
+        top: top?.entries.map((entry) => entry.name),
+        content,
+      }).toEqual({
+        docs: ['plan.md'],
+        top: ['docs', 'README.md'],
+        content: { kind: 'text', text: '# Notes\n', size: 8 },
+      });
+    });
+
+    it('never changes the workspace itself or what is in git’s folder, nor moves out of it', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const failures = [
+        (await built.filesService.remove('floor-1', 'floor', ''))[1],
+        (await built.filesService.remove('floor-1', 'floor', '.git'))[1],
+        (await built.filesService.write('floor-1', 'floor', '.GIT/config', 'x'))[1],
+        (await built.filesService.create('floor-1', 'floor', '../x', 'file'))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', '.git/README.md'))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', ''))[1],
+        (await built.filesService.move('floor-1', 'floor', 'README.md', '../README.md'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual([
+        new InvalidPathFailure(''),
+        new InvalidPathFailure('.git'),
+        new InvalidPathFailure('.GIT/config'),
+        new InvalidPathFailure('../x'),
+        new InvalidPathFailure('.git/README.md'),
+        new InvalidPathFailure(''),
+        new InvalidPathFailure('../README.md'),
+      ]);
+    });
+  });
+
+  describe('open', () => {
+    it('opens a file in this computer’s program for it', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [, failure] = await built.filesService.open('floor-1', 'floor', 'README.md');
+      const [, missing] = await built.filesService.open('floor-1', 'floor', 'nope.ts');
+
+      // Assert
+      expect({ failure, missing, opened: built.opened }).toEqual({
+        failure: undefined,
+        missing: new FileNotFoundFailure('nope.ts'),
+        opened: [{ root: folder, path: 'README.md' }],
+      });
+    });
+  });
+
+  describe('find', () => {
+    it("finds files in the floor's folder by the words of a search, and nothing for an empty one", async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [found] = await built.filesService.find('floor-1', '  read  ME ');
+      const [empty] = await built.filesService.find('floor-1', undefined);
+      const [, missing] = await built.filesService.find('nope', 'read');
+
+      // Assert
+      expect({ found, empty, missing }).toEqual({
+        found: { paths: ['README.md'], truncated: false },
+        empty: { paths: [], truncated: false },
+        missing: new FloorNotFoundFailure('nope'),
+      });
+    });
+  });
+
+  describe('changes', () => {
+    it('lists a git workspace’s changes, and none on a floor without git', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), 'changed\n');
+      const plain = await office();
+      const withGit = await office({ git: {} });
+
+      // Act
+      const [none] = await plain.filesService.changes('floor-1', 'floor');
+      const [changes] = await withGit.filesService.changes('floor-1', 'floor');
+      const [, failure] = await plain.filesService.changes('floor-1', 'task-9');
+
+      // Assert
+      expect({ none, changes, failure }).toEqual({
+        none: [],
+        changes: [{ path: 'README.md', change: 'modified' }],
+        failure: new WorkspaceNotFoundFailure('task-9'),
+      });
+    });
+  });
+
+  describe('diff', () => {
+    it('compares a file with its last commit, a deleted file included', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), '# Orders API\n');
+      await unlink(join(folder, 'old.ts'));
+      const built = await office({}, [aTask({ status: 'idle', worktree: worktree() })]);
+
+      // Act
+      const [changed] = await built.filesService.diff('floor-1', 'task-1', 'README.md');
+      const [deleted] = await built.filesService.diff('floor-1', 'task-1', 'old.ts');
+
+      // Assert
+      expect([changed, deleted]).toEqual([
+        { kind: 'text', before: '# Orders\n', after: '# Orders API\n' },
+        { kind: 'text', before: 'old\n', after: '' },
+      ]);
+    });
+
+    it('has nothing to compare on a floor without git', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [diff] = await built.filesService.diff('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect(diff).toEqual({ kind: 'none' });
+    });
+
+    it('fails for a bad path or workspace, or when git fails', async () => {
+      // Arrange
+      const built = await office({ git: {} });
+      const notRepository = await office({ git: {}, path: parent });
+
+      // Act
+      const [, invalid] = await built.filesService.diff('floor-1', 'floor', '/etc/passwd');
+      const [, workspace] = await built.filesService.diff('floor-1', 'task-9', 'README.md');
+      const [, gitFailure] = await notRepository.filesService.diff('floor-1', 'floor', 'README.md');
+
+      // Assert
+      expect({
+        invalid,
+        workspace,
+        git: gitFailure instanceof WorkspaceFailure,
+      }).toEqual({
+        invalid: new InvalidPathFailure('/etc/passwd'),
+        workspace: new WorkspaceNotFoundFailure('task-9'),
+        git: true,
+      });
+    });
+
+    it('fails when the file leads out of the workspace', async () => {
+      // Arrange
+      await writeFile(join(parent, 'secret.txt'), 'secret');
+      await symlink(join(parent, 'secret.txt'), join(folder, 'secret.txt'));
+      const built = await office({ git: {} });
+
+      // Act
+      const [, failure] = await built.filesService.diff('floor-1', 'floor', 'secret.txt');
+
+      // Assert
+      expect(failure).toEqual(new InvalidPathFailure('secret.txt'));
+    });
+  });
+
+  describe('taskFiles', () => {
+    it('lists the files a task in the floor’s folder changed since it began; a sub-task’s are its task’s', async () => {
+      // Arrange
+      const old = new Date('2026-01-01T00:00:00Z');
+      await utimes(join(folder, 'old.ts'), old, old);
+      await utimes(join(folder, 'README.md'), old, old);
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      const built = await office({}, [
+        aTask({ status: 'idle', createdAt: '2026-06-01T00:00:00.000Z' }),
+        aTask({ id: 'sub-1', parentTaskId: 'task-1', status: 'idle', createdAt: '2026-06-01T00:00:00.000Z' }),
+      ]);
+
+      // Act
+      const [files] = await built.filesService.taskFiles('sub-1');
+
+      // Assert
+      expect(files).toEqual({
+        workspaceId: 'floor',
+        files: [{ path: 'notes.md', change: 'changed' }],
+        truncated: false,
+      });
+    });
+
+    it('shows a file of a task’s work since its branch left the base, committed or not', async () => {
+      // Arrange
+      await git(folder, 'checkout', '-q', '-b', 'office/ada');
+      await writeFile(join(folder, 'README.md'), '# Orders API\n');
+      await git(folder, 'commit', '-q', '-am', 'Rename');
+      await writeFile(join(folder, 'README.md'), '# Orders API!\n');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      await unlink(join(folder, 'old.ts'));
+      const built = await office({ git: { baseBranch: 'main' } }, [
+        aTask({ status: 'idle', worktree: worktree() }),
+        aTask({ id: 'sub-1', parentTaskId: 'task-1', status: 'idle' }),
+      ]);
+
+      // Act
+      const diffs = await Promise.all([
+        built.filesService.taskDiff('sub-1', 'README.md'),
+        built.filesService.taskDiff('task-1', 'notes.md'),
+        built.filesService.taskDiff('task-1', 'old.ts'),
+      ]);
+
+      // Assert
+      expect(diffs.map(([diff]) => diff)).toEqual([
+        { kind: 'text', before: '# Orders\n', after: '# Orders API!\n' },
+        { kind: 'text', before: '', after: 'notes\n' },
+        { kind: 'text', before: 'old\n', after: '' },
+      ]);
+    });
+
+    it('shows a whole file of a task in the floor’s folder, and says why it cannot show one', async () => {
+      // Arrange
+      const built = await office({}, [
+        aTask({ status: 'idle' }),
+        aTask({ id: 'task-2', floorId: 'gone' }),
+        aTask({ id: 'task-3', status: 'idle', worktree: { ...worktree(), path: join(parent, 'gone') } }),
+      ]);
+      await writeFile(join(parent, 'secret.txt'), 'secret\n');
+      await symlink(join(parent, 'secret.txt'), join(folder, 'link.txt'));
+
+      // Act
+      const [whole] = await built.filesService.taskDiff('task-1', 'README.md');
+      const failures = await Promise.all([
+        built.filesService.taskDiff('task-1', '../x'),
+        built.filesService.taskDiff('nope', 'README.md'),
+        built.filesService.taskDiff('task-2', 'README.md'),
+        built.filesService.taskDiff('task-3', 'README.md'),
+        built.filesService.taskDiff('task-1', 'link.txt'),
+      ]);
+
+      // Assert
+      expect({ whole, failures: failures.map(([, failure]) => failure?.constructor.name) }).toEqual({
+        whole: { kind: 'text', before: '', after: '# Orders\n' },
+        failures: [
+          'InvalidPathFailure',
+          'TaskNotFoundFailure',
+          'FloorNotFoundFailure',
+          'WorkspaceFailure',
+          expect.stringMatching(/Failure$/),
+        ],
+      });
+    });
+
+    it('lists what a task’s worktree changed since its base branch', async () => {
+      // Arrange
+      await git(folder, 'checkout', '-q', '-b', 'office/ada');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      const built = await office({ git: { baseBranch: 'main' } }, [aTask({ status: 'idle', worktree: worktree() })]);
+
+      // Act
+      const [files] = await built.filesService.taskFiles('task-1');
+
+      // Assert
+      expect(files).toEqual({ workspaceId: 'task-1', files: [{ path: 'notes.md', change: 'new' }], truncated: false });
+    });
+
+    it('reads what the branch committed once the worktree is gone, and nothing when git cannot tell', async () => {
+      // Arrange
+      await git(folder, 'checkout', '-q', '-b', 'office/ada');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Notes');
+      await git(folder, 'checkout', '-q', 'main');
+      const built = await office({ git: { baseBranch: 'main' } }, [
+        aTask({ status: 'closed', worktree: worktree(join(parent, 'gone')) }),
+        aTask({ id: 'task-2', status: 'closed', worktree: { ...worktree(join(parent, 'gone')), branch: 'nope' } }),
+      ]);
+
+      // Act
+      const [committed] = await built.filesService.taskFiles('task-1');
+      const [unknown] = await built.filesService.taskFiles('task-2');
+
+      // Assert
+      expect([committed, unknown]).toEqual([
+        { files: [{ path: 'notes.md', change: 'new' }], truncated: false },
+        { files: [], truncated: false },
+      ]);
+    });
+
+    it(`lists at most ${MAX_ARTIFACTS} files`, async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle', worktree: worktree() })]);
+      const many: TaskArtifact[] = Array.from({ length: MAX_ARTIFACTS + 1 }, (_, i) => ({
+        path: `f${i}`,
+        change: 'new',
+      }));
+      const gitChanges: GitChanges = {
+        status: async () => Ok([]),
+        original: async () => Ok(undefined),
+        atBase: async () => Ok(undefined),
+        sinceBase: async () => Ok(many),
+      };
+      const service = new FilesService(
+        built.floors,
+        built.journal,
+        new NodeWorkspaceFiles(),
+        gitChanges,
+        { open: () => undefined },
+        built.copies,
+      );
+
+      // Act
+      const [files] = await service.taskFiles('task-1');
+
+      // Assert
+      expect({ count: files?.files.length, truncated: files?.truncated }).toEqual({
+        count: MAX_ARTIFACTS,
+        truncated: true,
+      });
+    });
+
+    it('finds no task, no floor, or no folder to scan', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle' }), aTask({ id: 'task-2', floorId: 'gone' })]);
+      const missingFolder = new FilesService(
+        new InMemoryRepository<Floor>([aFloor({ path: join(parent, 'gone') })]),
+        built.journal,
+        new NodeWorkspaceFiles(),
+        {
+          status: async () => Ok([]),
+          original: async () => Ok(undefined),
+          atBase: async () => Ok(undefined),
+          sinceBase: async () => Fail(new WorkspaceFailure('x')),
+        },
+        { open: () => undefined },
+        built.copies,
+      );
+
+      // Act
+      const [, task] = await built.filesService.taskFiles('nope');
+      const [, floor] = await built.filesService.taskFiles('task-2');
+      const [, folderGone] = await missingFolder.taskFiles('task-1');
+
+      // Assert
+      expect([task, floor, folderGone]).toEqual([
+        new TaskNotFoundFailure('nope'),
+        new FloorNotFoundFailure('gone'),
+        new FileNotFoundFailure(''),
+      ]);
+    });
+  });
+
+  describe('copies', () => {
+    let copyFolder: string;
+    const copyOf = () => ({ taskId: 'task-1', source: folder, path: copyFolder });
+
+    beforeEach(async () => {
+      copyFolder = join(parent, 'copy');
+      await mkdir(copyFolder);
+      await writeFile(join(copyFolder, 'README.md'), '# Orders, copied\n');
+    });
+
+    it('lists an open task’s copy as a workspace, and reads its files', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ id: 'task-1', title: 'Notes', status: 'idle', copy: copyOf() })]);
+
+      // Act
+      const [workspaces] = await built.filesService.workspaces('floor-1');
+      const [file] = await built.filesService.read('floor-1', 'task-1', 'README.md');
+
+      // Assert
+      expect(workspaces).toEqual([
+        { id: 'floor', kind: 'floor', name: 'orders-api', path: folder },
+        { id: 'task-1', kind: 'copy', name: 'Notes', path: copyFolder },
+      ]);
+      expect(file).toEqual({ kind: 'text', text: '# Orders, copied\n', size: 17 });
+    });
+
+    it('lists a copy’s changes since its base, or why it cannot', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
+      built.copies.changed = [
+        { path: 'README.md', change: 'changed' },
+        { path: 'new.md', change: 'new' },
+        { path: 'old.ts', change: 'deleted' },
+      ];
+      const broken = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
+      broken.copies.failOn('changes', 'The task’s changes could not be read: gone');
+
+      // Act
+      const [changes] = await built.filesService.changes('floor-1', 'task-1');
+      const [, failure] = await broken.filesService.changes('floor-1', 'task-1');
+
+      // Assert
+      expect(changes).toEqual([
+        { path: 'README.md', change: 'modified' },
+        { path: 'new.md', change: 'added' },
+        { path: 'old.ts', change: 'deleted' },
+      ]);
+      expect(failure).toEqual(new WorkspaceFailure('The task’s changes could not be read: gone'));
+    });
+
+    it('compares a copy’s file with its base, in the workspace and in the task’s work', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
+      built.copies.base = { 'README.md': { kind: 'text', text: '# Orders\n', size: 9 } };
+
+      // Act
+      const [inWorkspace] = await built.filesService.diff('floor-1', 'task-1', 'README.md');
+      const [inTask] = await built.filesService.taskDiff('task-1', 'README.md');
+
+      // Assert
+      const expected = { kind: 'text', before: '# Orders\n', after: '# Orders, copied\n' };
+      expect([inWorkspace, inTask]).toEqual([expected, expected]);
+    });
+
+    it('fails to compare when the base cannot be read', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
+      built.copies.failOn('atBase', 'no base');
+
+      // Act
+      const [, inWorkspace] = await built.filesService.diff('floor-1', 'task-1', 'README.md');
+      const [, inTask] = await built.filesService.taskDiff('task-1', 'README.md');
+
+      // Assert
+      expect([inWorkspace, inTask]).toEqual([new WorkspaceFailure('no base'), new WorkspaceFailure('no base')]);
+    });
+
+    it('lists what the task changed in its copy, and nothing once the copy is gone', async () => {
+      // Arrange
+      const built = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
+      built.copies.changed = [{ path: 'README.md', change: 'changed' }];
+      const gone = await office({}, [aTask({ status: 'closed', copy: copyOf() })]);
+      gone.copies.failOn('changes', 'gone');
+
+      // Act
+      const [files] = await built.filesService.taskFiles('task-1');
+      const [none] = await gone.filesService.taskFiles('task-1');
+
+      // Assert
+      expect([files, none]).toEqual([
+        { workspaceId: 'task-1', files: [{ path: 'README.md', change: 'changed' }], truncated: false },
+        { files: [], truncated: false },
+      ]);
+    });
+  });
+});

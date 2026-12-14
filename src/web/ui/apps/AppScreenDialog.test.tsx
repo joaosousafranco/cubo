@@ -1,0 +1,255 @@
+import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useEffect } from 'react';
+
+import type { AppView } from '#shared/contract/OfficeSnapshot';
+
+import { PAGE_POLICY } from '../../domain/models/Apps';
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
+import { anAgentType, anApp, aSnapshot, NOW } from '../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
+import { useDialogs } from '../dialogs/DialogsContext';
+import { DEFAULT_DOCK, readDock } from '../dock/DockState';
+
+function Open({ appId }: { appId: string }) {
+  const { openDialog } = useDialogs();
+  useEffect(() => openDialog({ kind: 'app', appId }), [openDialog, appId]);
+  return null;
+}
+
+function renderScreen(app: AppView, client = new FakeOfficeClient()) {
+  const rendered = renderWithOffice(<Open appId={app.id} />, {
+    client,
+    route: '/floors/floor-1',
+    snapshot: aSnapshot({
+      agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+      apps: [app],
+    }),
+  });
+  return { ...rendered, client };
+}
+
+const RAN = { command: 'refresh', at: NOW, by: 'automation' as const, ok: true, output: '3 changes' };
+
+describe('AppScreenDialog', () => {
+  it('shows the app’s page in a sandbox with no network, and sends it the state', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<html><head></head><body>Notes</body></html>');
+    renderScreen(anApp({ state: 'v2', running: ['publish'] }), client);
+
+    // Act
+    const frame = await screen.findByTitle('Release notes’s page');
+    const post = vi.spyOn((frame as HTMLIFrameElement).contentWindow!, 'postMessage');
+    fireEvent.load(frame);
+
+    // Assert
+    expect({
+      sandbox: frame.getAttribute('sandbox'),
+      policy: frame.getAttribute('srcdoc')?.includes(PAGE_POLICY),
+      sent: post.mock.calls[0],
+      asked: client.commands[0],
+    }).toEqual({
+      sandbox: 'allow-scripts',
+      policy: true,
+      sent: [{ type: 'cubo:state', state: 'v2', running: ['publish'] }, '*'],
+      asked: { name: 'apps.page', input: { appId: 'app-1' } },
+    });
+  });
+
+  it('runs a command the page asks for when it is switched on, and nothing for another window or one switched off', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const ask = (command: string, source: MessageEventSource | null) =>
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', { data: { type: 'cubo:run', command }, source }));
+      });
+
+    // Act
+    await ask('refresh', frame.contentWindow);
+    await ask('publish', frame.contentWindow);
+    await ask('refresh', window);
+    await act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: 'hello', source: frame.contentWindow }));
+    });
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+    ]);
+  });
+
+  it('says the page is opening, and drops a page that comes after the screen closed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    let answer: () => void = () => undefined;
+    const command = client.command.bind(client);
+    client.command = (name, input) =>
+      name === 'apps.page'
+        ? new Promise((resolve) => {
+            answer = () => resolve(Ok('<p>late</p>'));
+          })
+        : command(name, input);
+    const { user } = renderScreen(anApp(), client);
+    const opening = (await screen.findByText('Opening the page…')).textContent;
+
+    // Act
+    await user.keyboard('{Escape}');
+    await act(async () => answer());
+
+    // Assert
+    expect({ opening, dialog: screen.queryByRole('dialog') }).toEqual({ opening: 'Opening the page…', dialog: null });
+  });
+
+  it('shows the state without a page, runs a command, and how each last ran', async () => {
+    // Arrange
+    const app = anApp({
+      grants: { ...anApp().grants, page: false },
+      state: 'v2: 3 changes',
+      runs: [RAN, { ...RAN, command: 'publish', by: 'you', ok: false, output: '' }],
+      running: [],
+    });
+    const { user, client } = renderScreen(app);
+    const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+    const command = (title: string) => within(dialog).getByRole('listitem', { name: title });
+
+    // Act
+    const seen = {
+      floor: within(dialog).getByText(/On orders-api/).textContent,
+      state: within(dialog).getByText('v2: 3 changes').textContent,
+      refresh: within(command('Refresh')).getByText(/by an automation/).textContent,
+      ok: Boolean(within(command('Refresh')).getByLabelText('Succeeded')),
+      publish: [
+        within(command('Publish')).getByText('Switched off').textContent,
+        Boolean(within(command('Publish')).getByLabelText('Failed')),
+        within(command('Publish')).getByText('It printed nothing.').textContent,
+      ],
+    };
+    await user.click(within(command('Refresh')).getByRole('button', { name: 'Run' }));
+
+    // Assert
+    expect({ ...seen, sent: client.commands }).toEqual({
+      floor: expect.stringContaining('On orders-api'),
+      state: 'v2: 3 changes',
+      refresh: expect.stringContaining(', by an automation'),
+      ok: true,
+      publish: ['Switched off', true, 'It printed nothing.'],
+      sent: [{ name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } }],
+    });
+  });
+
+  it('shows a global app made on another floor as it is on the floor the user is on, and runs it there', async () => {
+    // Arrange
+    const app = anApp({
+      floorId: 'floor-2',
+      global: true,
+      grants: { ...anApp().grants, page: false },
+      state: 'web state',
+      states: { 'floor-1': 'orders state' },
+    });
+    const { user, client } = renderScreen(app);
+    const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+
+    // Act
+    const seen = {
+      floor: within(dialog).getByText(/On every floor/).textContent,
+      state: within(dialog).getByText('orders state').textContent,
+    };
+    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+
+    // Assert
+    expect({ ...seen, sent: client.commands }).toEqual({
+      floor: expect.stringContaining('On every floor, used here on orders-api'),
+      state: 'orders state',
+      sent: [{ name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } }],
+    });
+  });
+
+  it('says when it has no state and a command never ran or is running, without a lead to ask or a floor', () => {
+    // Act
+    renderScreen(
+      anApp({
+        floorId: 'gone',
+        grants: { ...anApp().grants, page: false, lead: false },
+        running: ['refresh'],
+      }),
+    );
+
+    // Assert
+    expect({
+      state: screen.getByText('No state yet.').textContent,
+      never: screen.getAllByText('Not run yet.').length,
+      running: screen.getByRole('button', { name: 'Running…' }).hasAttribute('disabled'),
+      ask: screen.queryByRole('textbox'),
+      floor: screen.queryByText(/On /),
+    }).toEqual({ state: 'No state yet.', never: 2, running: true, ask: null, floor: null });
+  });
+
+  it('hands a request to the app’s lead and opens the task it becomes, staying when it did not start', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp({ grants: { ...anApp().grants, page: false }, commands: [] }), client);
+    const request = await screen.findByRole('textbox', { name: 'What should the Software Engineer do?' });
+    await user.type(request, 'Write the notes');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Ask its lead' }));
+    const stayed = screen.getByRole('dialog', { name: 'Release notes' });
+    client.commandResults['apps.ask'] = Ok({ taskId: 'task-9' });
+    await user.click(screen.getByRole('button', { name: 'Ask its lead' }));
+
+    // Assert
+    expect({
+      stayed: Boolean(stayed),
+      sent: client.commands.map((command) => command.input),
+      url: locationSpy.current,
+      dialog: screen.queryByRole('dialog'),
+      commands: screen.queryByRole('list', { name: 'Commands' }),
+    }).toEqual({
+      stayed: true,
+      sent: [
+        { appId: 'app-1', request: 'Write the notes', floorId: 'floor-1' },
+        { appId: 'app-1', request: 'Write the notes', floorId: 'floor-1' },
+      ],
+      url: '/floors/floor-1/tasks/task-9',
+      dialog: null,
+      commands: null,
+    });
+  });
+
+  it('names the lead by its id when the type is gone, goes to the Library, and shows nothing for an app gone', async () => {
+    // Arrange
+    const { user } = renderScreen(anApp({ lead: 'pilot', grants: { ...anApp().grants, page: false } }));
+    const asks = screen.getByRole('textbox', { name: 'What should the pilot do?' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Manage in Library' }));
+    const url = locationSpy.current;
+    renderWithOffice(<Open appId="gone" />, { snapshot: aSnapshot() });
+
+    // Assert
+    expect({ asks: Boolean(asks), url, dialog: screen.queryByRole('dialog') }).toEqual({
+      asks: true,
+      url: '/library?tab=apps',
+      dialog: null,
+    });
+  });
+
+  it('opens the app in the side pane and closes the screen', async () => {
+    // Arrange
+    const { user } = renderScreen(anApp({ grants: { ...anApp().grants, page: false } }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open in the side pane' }));
+
+    // Assert
+    expect({ dialog: screen.queryByRole('dialog'), dock: readDock(localStorage) }).toEqual({
+      dialog: null,
+      dock: { ...DEFAULT_DOCK, open: true, pane: 'apps', app: 'app-1' },
+    });
+  });
+});

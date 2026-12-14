@@ -1,0 +1,136 @@
+import { screen, within } from '@testing-library/react';
+
+import type { TaskView } from '#shared/contract/OfficeSnapshot';
+import type { TaskPlaybook } from '#shared/kernel/Playbooks';
+
+import { anAgentType, aSnapshot, aTask, NOW } from '../../test/fixtures';
+import { renderWithOffice } from '../../test/renderWithOffice';
+import { PlaybookSteps } from './PlaybookSteps';
+
+const PLAYBOOK: TaskPlaybook = {
+  playbookId: 'bug-fix',
+  title: 'Bug fix',
+  steps: [
+    { title: 'Reproduce', who: { kind: 'agentType', agentTypeId: 'qa' }, instructions: '' },
+    { title: 'Fix', who: { kind: 'agentType', agentTypeId: 'software-engineer' }, gate: 'checks', instructions: '' },
+    { title: 'Approve', who: { kind: 'you' }, instructions: '' },
+  ],
+  step: 1,
+  sentBack: 0,
+  maxSendBacks: 2,
+  state: 'running',
+  done: [{ step: 0, at: NOW, sentBack: 0, staffId: 'staff-1' }],
+  touches: 0,
+};
+
+function renderSteps(task: TaskView) {
+  return renderWithOffice(<PlaybookSteps task={task} />, {
+    snapshot: aSnapshot({ agentTypes: [anAgentType(), anAgentType({ id: 'qa', title: 'QA' })], tasks: [task] }),
+  });
+}
+
+const steps = () =>
+  within(screen.getByRole('list', { name: 'Steps of Bug fix' }))
+    .getAllByRole('listitem')
+    .map((item) => [item.getAttribute('data-state'), item.textContent]);
+
+describe('PlaybookSteps', () => {
+  it('shows nothing for a task without a playbook', () => {
+    // Act
+    const { container } = renderSteps(aTask());
+
+    // Assert
+    expect(container.textContent).toBe('');
+  });
+
+  it('shows the steps done, under way and to come, with who does each, and how often the gate sent it back', () => {
+    // Act
+    renderSteps(aTask({ status: 'working', playbook: { ...PLAYBOOK, sentBack: 1 } }));
+
+    // Assert
+    expect({ steps: steps(), sentBack: screen.getByText(/Its gate sent/).textContent }).toEqual({
+      steps: [
+        ['done', 'ReproduceQA'],
+        ['now', 'FixSoftware EngineerGate: every check'],
+        ['next', 'ApproveYou'],
+      ],
+      sentBack: 'Its gate sent the work back once of 2.',
+    });
+  });
+
+  it('moves your step on once the task is at rest', async () => {
+    // Arrange
+    const yours = { ...PLAYBOOK, step: 2, state: 'yourStep' as const };
+    const { user, client } = renderSteps(aTask({ status: 'idle', playbook: yours }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Move on' }));
+
+    // Assert
+    expect({
+      said: screen.getByText(/Your step/).textContent,
+      sent: client.commands.map((command) => [command.name, command.input]),
+    }).toEqual({
+      said: 'Your step: Approve. Read the work, then move it on, or send a message with what to change.',
+      sent: [['tasks.playbookMoveOn', { taskId: 'task-1' }]],
+    });
+  });
+
+  it('waits until the task is at rest before your step can move on', () => {
+    // Act
+    renderSteps(aTask({ status: 'working', playbook: { ...PLAYBOOK, step: 2, state: 'yourStep' } }));
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Move on' })).toBeDisabled();
+  });
+
+  it('shows what stopped a gate that kept failing, and sends it back or lets it go on', async () => {
+    // Arrange
+    const blocked = { ...PLAYBOOK, state: 'blocked' as const, blockedBy: '✗ Tests\nred', sentBack: 2 };
+    const { user, client } = renderSteps(aTask({ status: 'idle', playbook: blocked }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Send back' }));
+    await user.click(screen.getByRole('button', { name: 'Move on anyway' }));
+
+    // Assert
+    expect({
+      said: screen.getByText(/kept failing/).textContent,
+      output: screen.getByText(/red/).textContent,
+      sentBack: screen.queryByText(/Its gate sent/),
+      sent: client.commands.map((command) => command.name),
+    }).toEqual({
+      said: 'The gate of “Fix” kept failing, so the work waits for you.',
+      output: '✗ Tests\nred',
+      sentBack: null,
+      sent: ['tasks.playbookSendBack', 'tasks.playbookMoveOn'],
+    });
+  });
+
+  it('shows every step done, with those you moved on and those sent back', () => {
+    // Arrange
+    const done: TaskPlaybook = {
+      ...PLAYBOOK,
+      step: 2,
+      state: 'done',
+      done: [
+        { step: 0, at: NOW, sentBack: 0 },
+        { step: 1, at: NOW, sentBack: 2, gate: { passed: true, output: 'ok' } },
+        { step: 2, at: NOW, sentBack: 0, byYou: true },
+      ],
+    };
+
+    // Act
+    renderSteps(aTask({ status: 'idle', playbook: done }));
+
+    // Assert
+    expect({ steps: steps(), done: screen.getByText('Every step is done.').textContent }).toEqual({
+      steps: [
+        ['done', 'ReproduceQA'],
+        ['done', 'FixSoftware EngineerGate: every checksent back 2 times'],
+        ['done', 'ApproveYoumoved on by you'],
+      ],
+      done: 'Every step is done.',
+    });
+  });
+});

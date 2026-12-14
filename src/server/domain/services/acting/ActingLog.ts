@@ -1,0 +1,87 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { type ActionKind, AS_YOU_KINDS, type AutonomyLevel } from '#shared/kernel/Autonomy';
+
+import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
+import type { OfficeEvents } from '../../ports/OfficeEvents';
+import type { Repository } from '../../ports/Repository';
+import type { Clock, IdGenerator } from '../../ports/System';
+import type { GoneAhead, PermissionWatcher } from '../tasks/PermissionDesk';
+
+/** How many acts the log keeps: the oldest go first. */
+export const MAX_ACTS = 300;
+
+/** Something a person did under your name, outside the office: committed and pushed, opened a pull request, wrote out. */
+export type ActingRecord = {
+  readonly id: string;
+  readonly floorId: string;
+  readonly taskId: string;
+  readonly taskTitle: string;
+  readonly staffId?: string;
+  readonly kind: ActionKind;
+  readonly title: string;
+  readonly detail?: string;
+  /** How it went ahead: you allowed it (ask), it told you (tell), or it just went (go). */
+  readonly level: AutonomyLevel;
+  readonly at: string;
+};
+
+/**
+ * Hears what went ahead: tells you about what the dial says to tell, and keeps the log of everything done as you, newest
+ * first, each on its task.
+ */
+export class ActingLog implements PermissionWatcher {
+  private acts: readonly ActingRecord[] = [];
+
+  constructor(
+    private readonly store: Repository<ActingRecord>,
+    private readonly events: OfficeEvents,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  async load(): Promise<Result<void, StorageFailure>> {
+    const [acts, failure] = await this.store.list();
+    if (failure) return Fail(failure);
+    this.acts = [...acts].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_ACTS);
+    return Ok(undefined);
+  }
+
+  list(): readonly ActingRecord[] {
+    return this.acts;
+  }
+
+  goneAhead(action: GoneAhead): void {
+    const { task, kind, level, title, detail } = action;
+    if (level === 'tell' && kind !== 'plan') {
+      this.events.publish({
+        type: 'notice',
+        notice: {
+          kind: 'told',
+          taskId: task.id,
+          title: task.title,
+          action: title,
+          actionKind: kind,
+          ...(task.staffId ? { staffId: task.staffId } : {}),
+        },
+      });
+    }
+    if (kind === 'plan' || !AS_YOU_KINDS.includes(kind)) return;
+    const act: ActingRecord = {
+      id: this.ids.newId(),
+      floorId: task.floorId,
+      taskId: task.id,
+      taskTitle: task.title,
+      ...(task.staffId ? { staffId: task.staffId } : {}),
+      kind,
+      title,
+      ...(detail ? { detail } : {}),
+      level,
+      at: this.clock.now(),
+    };
+    const kept = [act, ...this.acts];
+    for (const gone of kept.slice(MAX_ACTS)) void this.store.remove(gone.id);
+    this.acts = kept.slice(0, MAX_ACTS);
+    void this.store.save(act);
+    this.events.publish({ type: 'office.changed' });
+  }
+}

@@ -1,0 +1,392 @@
+import type { TaskView } from '#shared/contract/OfficeSnapshot';
+
+import { anAgentType, aPerson, aSnapshot, aTask } from '../../test/fixtures';
+import {
+  colleaguesAwaited,
+  type FlowLine,
+  lineageOf,
+  originOf,
+  RECENT_CLOSED,
+  subTasksOf,
+  taskFilterCounts,
+  taskFlow,
+  taskGroup,
+  tasksPageList,
+  whoWorked,
+  workerName,
+} from './TaskTree';
+
+const ADA = aPerson();
+const RUI = aPerson({ id: 'staff-2', name: 'Rui', agentTypeId: 'tester' });
+const TESTER = anAgentType({ id: 'tester', title: 'Tester' });
+
+const lead = (overrides: Partial<TaskView> = {}) => aTask({ id: 'lead', title: 'Fix VAT', ...overrides });
+const sub = (id: string, overrides: Partial<TaskView> = {}) =>
+  aTask({
+    id,
+    title: `Part ${id}`,
+    staffId: 'staff-2',
+    agentTypeId: 'tester',
+    parentTaskId: 'lead',
+    createdAt: `2026-12-11T10:0${id.length}:00.000Z`,
+    ...overrides,
+  });
+
+function snapshotOf(tasks: TaskView[]) {
+  return aSnapshot({ staff: [ADA, RUI], agentTypes: [anAgentType(), TESTER], tasks });
+}
+
+describe('TaskTree', () => {
+  describe('sub-tasks and who works on them', () => {
+    it('lists a task’s sub-tasks oldest first', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead(), sub('bb'), sub('a'), aTask({ id: 'other' })]);
+
+      // Act
+      const subs = subTasksOf(snapshot, 'lead').map((task) => task.id);
+
+      // Assert
+      expect(subs).toEqual(['a', 'bb']);
+    });
+
+    it('names the worker, or their type while nobody has the task, or the type id when it is gone', () => {
+      // Arrange
+      const snapshot = snapshotOf([]);
+
+      // Act
+      const names = [
+        workerName(snapshot, aTask()),
+        workerName(snapshot, aTask({ staffId: undefined, agentTypeId: 'tester' })),
+        workerName(snapshot, aTask({ staffId: undefined, agentTypeId: 'poet' })),
+      ];
+
+      // Assert
+      expect(names).toEqual(['Ada', 'Tester', 'poet']);
+    });
+
+    it('waits for the colleagues with an open sub-task, each once, only while the task itself is idle', () => {
+      // Arrange
+      const tasks = [
+        lead({ status: 'idle' }),
+        sub('a'),
+        sub('b', { status: 'queued' }),
+        sub('c', { status: 'closed' }),
+      ];
+      const working = snapshotOf([lead(), sub('a')]);
+
+      // Act
+      const idle = colleaguesAwaited(snapshotOf(tasks), tasks[0]!);
+      const busy = colleaguesAwaited(working, lead());
+
+      // Assert
+      expect({ idle, busy }).toEqual({ idle: ['Rui'], busy: [] });
+    });
+
+    it('lists who worked on a task: its person, then each sub-task', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead(), sub('a')]);
+
+      // Act
+      const who = whoWorked(snapshot, lead()).map((task) => task.id);
+
+      // Assert
+      expect(who).toEqual(['lead', 'a']);
+    });
+  });
+
+  describe('taskGroup', () => {
+    it.each([
+      ['starting', 'starting'],
+      ['waiting', 'needsYou'],
+      ['failed', 'needsYou'],
+      ['working', 'working'],
+      ['idle', 'waitingReply'],
+      ['queued', 'queued'],
+      ['stopped', 'stopped'],
+      ['closed', 'closed'],
+    ] as const)('puts a %s task in %s', (status, group) => {
+      // Act
+      const found = taskGroup(snapshotOf([]), aTask({ status }));
+
+      // Assert
+      expect(found).toBe(group);
+    });
+
+    it('puts a task whose turn asked the user something in needs you', () => {
+      // Act
+      const group = taskGroup(snapshotOf([]), aTask({ status: 'idle', needsReply: [{ text: 'Docs?', options: [] }] }));
+
+      // Assert
+      expect(group).toBe('needsYou');
+    });
+
+    it('counts an idle task whose colleagues still work as working', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead({ status: 'idle' }), sub('a')]);
+
+      // Act
+      const group = taskGroup(snapshot, lead({ status: 'idle' }));
+
+      // Assert
+      expect(group).toBe('working');
+    });
+  });
+
+  describe('tasksPageList', () => {
+    const tasks = [
+      lead({ status: 'idle', updatedAt: '2026-12-11T09:00:00.000Z' }),
+      sub('a'),
+      aTask({
+        id: 'q',
+        title: 'Write docs',
+        staffId: undefined,
+        agentTypeId: 'poet',
+        status: 'queued',
+        updatedAt: '2026-12-11T11:00:00.000Z',
+      }),
+      aTask({ id: 'done', title: 'Old work', status: 'closed' }),
+      aTask({ id: 'elsewhere', floorId: 'floor-2' }),
+    ];
+    const listOf = (filter: 'all' | 'open' | 'closed', query = '') =>
+      tasksPageList(snapshotOf(tasks), 'floor-1', filter, query).map(({ group, tasks: listed }) => [
+        group,
+        listed.map((task) => task.id),
+      ]);
+
+    it('groups the floor’s own tasks, with sub-tasks inside theirs', () => {
+      // Act
+      const all = listOf('all');
+
+      // Assert
+      expect(all).toEqual([
+        ['working', ['lead']],
+        ['queued', ['q']],
+        ['closed', ['done']],
+      ]);
+    });
+
+    it('filters open and closed tasks', () => {
+      // Act
+      const open = listOf('open');
+      const closed = listOf('closed');
+
+      // Assert
+      expect({ open, closed }).toEqual({
+        open: [
+          ['working', ['lead']],
+          ['queued', ['q']],
+        ],
+        closed: [['closed', ['done']]],
+      });
+    });
+
+    it('searches by task, person or type, and finds a task by its sub-tasks', () => {
+      // Act
+      const byTitle = listOf('all', ' DOCS ');
+      const byPerson = listOf('all', 'ada');
+      const bySub = listOf('all', 'tester');
+      const none = listOf('all', 'nothing');
+
+      // Assert
+      expect({ byTitle, byPerson, bySub, none }).toEqual({
+        byTitle: [['queued', ['q']]],
+        byPerson: [
+          ['working', ['lead']],
+          ['closed', ['done']],
+        ],
+        bySub: [['working', ['lead']]],
+        none: [],
+      });
+    });
+
+    it('counts what each filter lists', () => {
+      // Act
+      const counts = taskFilterCounts(snapshotOf(tasks), 'floor-1', '');
+
+      // Assert
+      expect(counts).toEqual({ all: 3, open: 2, closed: 1 });
+    });
+
+    it('lists only the most recent closed tasks', () => {
+      // Arrange
+      const many = Array.from({ length: RECENT_CLOSED + 5 }, (_, i) =>
+        aTask({ id: `c${i}`, status: 'closed', updatedAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() }),
+      );
+
+      // Act
+      const [closed] = tasksPageList(snapshotOf(many), 'floor-1', 'closed', '');
+
+      // Assert
+      expect({ count: closed?.tasks.length, newest: closed?.tasks[0]?.id }).toEqual({
+        count: RECENT_CLOSED,
+        newest: `c${RECENT_CLOSED + 4}`,
+      });
+    });
+  });
+
+  describe('lineageOf', () => {
+    it('goes from the task the user gave down to the part, and stops at a loop or a task that is gone', () => {
+      // Arrange
+      const deep = sub('b', { parentTaskId: 'a' });
+      const looped = aTask({ id: 'x', parentTaskId: 'y' });
+      const snapshot = snapshotOf([lead(), sub('a'), deep, looped, aTask({ id: 'y', parentTaskId: 'x' })]);
+
+      // Act
+      const chains = [deep, looped, aTask({ parentTaskId: 'gone' })].map((task) =>
+        lineageOf(snapshot, task).map((each) => each.id),
+      );
+
+      // Assert
+      expect(chains).toEqual([['lead', 'a', 'b'], ['y', 'x'], ['task-1']]);
+    });
+  });
+
+  describe('originOf', () => {
+    it('tells a sub-task’s task and who gave it out', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead(), sub('a')]);
+
+      // Act
+      const origin = originOf(snapshot, sub('a'));
+
+      // Assert
+      expect(origin).toEqual({ kind: 'subTask', task: lead(), by: 'Ada' });
+    });
+
+    it('tells the task that started another, even when it or its person is gone', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead({ staffId: 'gone' })]);
+
+      // Act
+      const started = originOf(snapshot, aTask({ startedFrom: 'lead' }));
+      const lost = originOf(snapshot, aTask({ startedFrom: 'missing' }));
+      const own = originOf(snapshot, aTask());
+
+      // Assert
+      expect({ started, lost, own }).toEqual({
+        started: { kind: 'startedFrom', task: lead({ staffId: 'gone' }) },
+        lost: { kind: 'startedFrom' },
+        own: undefined,
+      });
+    });
+  });
+
+  describe('taskFlow', () => {
+    const plan = (...statuses: ('pending' | 'in_progress' | 'completed')[]) =>
+      statuses.map((status, i) => ({ content: `Step ${i + 1}`, status, priority: 'medium' as const }));
+
+    it('draws the lead’s line and a line per sub-task, and counts the stations done', () => {
+      // Arrange
+      const task = lead({ status: 'idle', plan: plan('completed', 'in_progress', 'pending') });
+      const snapshot = snapshotOf([task, sub('a', { status: 'working', plan: plan('in_progress') })]);
+
+      // Act
+      const flow = taskFlow(snapshot, task, 'You');
+
+      // Assert
+      expect({
+        lines: flow.lines.map((line) => [line.worker, line.now, line.stations.map((s) => `${s.kind}:${s.state}`)]),
+        progress: [flow.done, flow.total],
+      }).toEqual({
+        lines: [
+          [
+            'Ada',
+            'Step 2',
+            ['given:done', 'plan:done', 'plan:current', 'plan:todo', 'colleagues:current', 'review:todo'],
+          ],
+          ['Rui', 'Step 1', ['given:done', 'plan:current', 'report:todo']],
+        ],
+        progress: [3, 9],
+      });
+    });
+
+    it('waits for the user’s review once the work is done, and names the colleagues', () => {
+      // Arrange
+      const task = lead({ status: 'idle', plan: plan('completed') });
+      const snapshot = snapshotOf([task, sub('a', { status: 'closed', plan: plan('in_progress') })]);
+
+      // Act
+      const flow = taskFlow(snapshot, task, 'You');
+
+      // Assert
+      expect({
+        lead: flow.lines[0]!.stations.map((s) => [s.kind, s.state, s.label, s.count]),
+        sub: flow.lines[1]!.stations.map((s) => s.state),
+        now: flow.lines.map((line) => line.now),
+      }).toEqual({
+        lead: [
+          ['given', 'done', 'You', undefined],
+          ['plan', 'done', 'Step 1', undefined],
+          ['colleagues', 'done', 'Rui', 1],
+          ['review', 'yours', 'You', undefined],
+        ],
+        sub: ['done', 'done', 'done'],
+        now: ['Step 1', 'Step 1'],
+      });
+    });
+
+    it('branches a sub-task’s own sub-tasks from it, and never loops', () => {
+      // Arrange
+      const task = lead({ status: 'working' });
+      const snapshot = snapshotOf([
+        task,
+        sub('a', { status: 'idle' }),
+        sub('aa', { parentTaskId: 'a', status: 'closed', staffId: 'staff-1' }),
+        sub('loop', { parentTaskId: 'aa', status: 'working' }),
+        aTask({ id: 'lead-again', parentTaskId: 'loop', staffId: 'staff-1' }),
+      ]);
+      const looped = {
+        ...snapshot,
+        tasks: snapshot.tasks.map((t) => (t.id === 'lead' ? { ...t, parentTaskId: 'loop' } : t)),
+      };
+
+      // Act
+      const flow = taskFlow(looped, task, 'You');
+
+      // Assert
+      const shape = (line: FlowLine): unknown => [line.task.id, line.children.map(shape)];
+      expect({
+        tree: shape(flow.root),
+        a: flow.root.children[0]!.stations.map((s) => `${s.kind}:${s.state}:${s.label}`),
+        aa: flow.root.children[0]!.children[0]!.stations.map((s) => `${s.kind}:${s.label}`),
+      }).toEqual({
+        tree: ['lead', [['a', [['aa', [['loop', [['lead-again', []]]]]]]]]],
+        a: ['given:done:Ada', 'colleagues:done:Ada', 'report:todo:Ada'],
+        aa: ['given:Rui', 'colleagues:Rui', 'report:Rui'],
+      });
+    });
+
+    it.each([
+      ['closed', 'done'],
+      ['stopped', 'stopped'],
+      ['waiting', 'yours'],
+      ['working', 'todo'],
+    ] as const)('marks the review of a %s task %s', (status, state) => {
+      // Act
+      const flow = taskFlow(snapshotOf([]), lead({ status }), 'You');
+
+      // Assert
+      expect(flow.lines[0]!.stations.at(-1)?.state).toBe(state);
+    });
+
+    it('marks the step under way of a stopped line as stopped, and its report too', () => {
+      // Arrange
+      const task = lead({ status: 'stopped', plan: plan('in_progress') });
+      const snapshot = snapshotOf([task, sub('a', { status: 'failed' })]);
+
+      // Act
+      const flow = taskFlow(snapshot, task, 'You');
+
+      // Assert
+      expect({
+        lead: flow.lines[0]!.stations.map((s) => s.state),
+        sub: flow.lines[1]!.stations.map((s) => s.state),
+        now: flow.lines.map((line) => line.now),
+      }).toEqual({
+        lead: ['done', 'stopped', 'current', 'stopped'],
+        sub: ['done', 'stopped'],
+        now: [undefined, undefined],
+      });
+    });
+  });
+});

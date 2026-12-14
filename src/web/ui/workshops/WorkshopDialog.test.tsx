@@ -1,0 +1,227 @@
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, screen, within } from '@testing-library/react';
+import { useEffect } from 'react';
+
+import type { WorkshopView } from '#shared/contract/OfficeSnapshot';
+
+import { OfficeFailure } from '../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
+import { aSnapshot, NOW } from '../../test/fixtures';
+import { renderWithOffice } from '../../test/renderWithOffice';
+import { type DialogRequest, useDialogs } from '../dialogs/DialogsContext';
+import { WorkshopsList } from './WorkshopsList';
+
+function Open({ request }: { request: DialogRequest }) {
+  const { openDialog } = useDialogs();
+  useEffect(() => openDialog(request), [openDialog, request]);
+  return null;
+}
+
+const aWorkshop = (overrides: Partial<WorkshopView> = {}): WorkshopView => ({
+  id: 'w-1',
+  kind: 'skill',
+  title: 'lint',
+  startedAt: NOW,
+  working: false,
+  ...overrides,
+});
+
+const DRAFT = '---\nname: lint\ndescription: Lints\n---\nRun the linter.';
+
+describe('WorkshopDialog', () => {
+  it('starts a workshop on the floor shown with the first message, then shows it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
+    const { user } = renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill' }} />, { client });
+    await screen.findByRole('dialog', { name: 'New skill with an agent' });
+
+    // Act
+    await user.type(screen.getByLabelText('What should this skill teach?'), 'A lint skill{Enter}');
+    act(() => client.emit({ type: 'snapshot', snapshot: aSnapshot({ workshops: [aWorkshop()] }) }));
+
+    // Assert
+    expect({
+      sent: client.commands[0],
+      title: (await screen.findByRole('dialog', { name: 'lint' })) !== null,
+      nothing: screen.getByText(/Nothing written yet/) !== null,
+    }).toEqual({
+      sent: { name: 'workshops.start', input: { kind: 'skill', text: 'A lint skill', floorId: 'floor-1' } },
+      title: true,
+      nothing: true,
+    });
+  });
+
+  it('starts a change of a type office-wide, and stays put on an answer it does not know', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({});
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'agentType', targetId: 'software-engineer' }} />,
+      { client, snapshot: aSnapshot({ floors: [] }) },
+    );
+    await screen.findByRole('dialog', { name: 'New agent type with an agent' });
+
+    // Act
+    await user.type(screen.getByLabelText('What should change?'), 'Shorter{Enter}');
+
+    // Assert
+    expect({
+      sent: client.commands[0]?.input,
+      kept: (screen.getByLabelText('What should change?') as HTMLTextAreaElement).value,
+    }).toEqual({ sent: { kind: 'agentType', text: 'Shorter', targetId: 'software-engineer' }, kept: 'Shorter' });
+  });
+
+  it('talks to the agent, stops it, and shows the draft while it writes', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.transcripts['w-1'] = [{ kind: 'agent', id: 'e1', text: 'Which linter?', at: NOW }];
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />,
+      { client, snapshot: aSnapshot({ workshops: [aWorkshop({ working: true, draft: DRAFT })] }) },
+    );
+    await screen.findByText('Which linter?');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Stop the answer' }));
+    await user.type(screen.getByLabelText('Reply to the agent'), 'ESLint{Enter}');
+
+    // Assert
+    const draft = within(screen.getByRole('region', { name: 'Written so far' }));
+    expect({
+      sent: client.commands.map((command) => command.name),
+      draft: draft.getByText(/Run the linter/).textContent,
+      writing: screen.getByText('Writing…') !== null,
+      save: draft.getByRole('button', { name: 'Save in the library' }).hasAttribute('disabled'),
+    }).toEqual({
+      sent: ['workshops.stop', 'workshops.send'],
+      draft: DRAFT,
+      writing: true,
+      save: true,
+    });
+  });
+
+  it('saves the draft and closes, or stays open when the library refuses it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.save'] = Fail(new OfficeFailure({ name: 'InvalidSkillFailure', message: 'bad' }));
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />,
+      { client, snapshot: aSnapshot({ workshops: [aWorkshop({ draft: DRAFT })] }) },
+    );
+    await screen.findByRole('dialog', { name: 'lint' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Save in the library' }));
+    const open = screen.queryByRole('dialog') !== null;
+    client.commandResults['workshops.save'] = Ok({ id: 'lint' });
+    await user.click(screen.getByRole('button', { name: 'Save in the library' }));
+
+    // Assert
+    expect({ open, closed: screen.queryByRole('dialog') }).toEqual({ open: true, closed: null });
+  });
+
+  it('discards a workshop', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'rule', workshopId: 'w-1' }} />,
+      { snapshot: aSnapshot({ workshops: [aWorkshop({ kind: 'rule' })] }) },
+    );
+    await screen.findByRole('dialog');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+    // Assert
+    expect({ sent: client.commands, closed: screen.queryByRole('dialog') }).toEqual({
+      sent: [{ name: 'workshops.close', input: { workshopId: 'w-1' } }],
+      closed: null,
+    });
+  });
+
+  it("shows the agent's question as a card and sends the answer picked", async () => {
+    // Arrange
+    const question = {
+      id: 'q',
+      title: 'Which linter?',
+      question: true,
+      requestedAt: NOW,
+      options: [
+        { id: 'choice:0', name: 'Biome', kind: 'allow_once' },
+        { id: 'decline', name: 'Decline', kind: 'reject_once' },
+      ],
+    };
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />,
+      { snapshot: aSnapshot({ workshops: [aWorkshop({ working: true, question })] }) },
+    );
+    const card = await screen.findByRole('region', { name: 'The agent asks you to choose' });
+
+    // Act
+    await user.click(within(card).getByRole('button', { name: 'Biome' }));
+
+    // Assert
+    expect({ sent: client.commands, writing: screen.queryByText('Writing…') }).toEqual({
+      sent: [{ name: 'workshops.answer', input: { workshopId: 'w-1', optionId: 'choice:0' } }],
+      writing: null,
+    });
+  });
+
+  it('shows a change line by line, says when nothing changed yet, and when the workshop is gone', async () => {
+    // Arrange
+    const changed = aWorkshop({ targetId: 'lint', base: DRAFT, draft: DRAFT.replace('Run', 'Always run') });
+    const same = aWorkshop({ id: 'w-2', targetId: 'lint', base: DRAFT, draft: DRAFT });
+    const view = renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />, {
+      snapshot: aSnapshot({ workshops: [changed, same] }),
+    });
+    await screen.findByRole('dialog');
+    const lines = [...document.querySelectorAll('[data-diff]')].map((line) => line.getAttribute('data-diff'));
+    const description = screen.getByText(/changes a copy of the file/) !== null;
+    const saveLabel = screen.getByRole('button', { name: 'Save the change' }) !== null;
+    view.unmount();
+    const second = renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-2' }} />, {
+      snapshot: aSnapshot({ workshops: [changed, same] }),
+    });
+    await screen.findByText('Nothing changed yet.');
+    second.unmount();
+
+    // Act
+    renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'gone' }} />);
+
+    // Assert
+    expect({
+      lines,
+      description,
+      saveLabel,
+      gone: (await screen.findByText(/This workshop is gone/)) !== null,
+    }).toEqual({
+      lines: ['same', 'same', 'same', 'same', 'removed', 'added'],
+      description: true,
+      saveLabel: true,
+      gone: true,
+    });
+  });
+});
+
+describe('WorkshopsList', () => {
+  it('lists the workshops of its kind to open again, and nothing without any', async () => {
+    // Arrange
+    const workshops = [aWorkshop({ working: true }), aWorkshop({ id: 'w-2', kind: 'rule', title: 'No force push' })];
+    const empty = renderWithOffice(<WorkshopsList kind="agentType" />, { snapshot: aSnapshot({ workshops }) });
+    const nothing = empty.container.innerHTML;
+    empty.unmount();
+    const { user } = renderWithOffice(<WorkshopsList kind="skill" />, { snapshot: aSnapshot({ workshops }) });
+    const list = screen.getByRole('region', { name: 'Being written' });
+    const shown = list.textContent;
+
+    // Act
+    await user.click(within(list).getByRole('button', { name: 'Open' }));
+
+    // Assert
+    expect({ nothing, shown, dialog: (await screen.findByRole('dialog', { name: 'lint' })) !== null }).toEqual({
+      nothing: '',
+      shown: 'Being writtenlintWriting…Open',
+      dialog: true,
+    });
+  });
+});

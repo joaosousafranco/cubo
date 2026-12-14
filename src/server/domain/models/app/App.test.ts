@@ -1,0 +1,369 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { BUILT_IN_AGENT_TYPES } from '../agent-type/BuiltInAgentTypes';
+import {
+  APPS_FOLDER,
+  type App,
+  availableOn,
+  buildBrief,
+  copyOf,
+  grantsFor,
+  leadBrief,
+  madeGrants,
+  parseApp,
+  regrant,
+  stateOn,
+  withGlobal,
+  withRun,
+} from './App';
+import { InvalidAppFailure } from './failures/InvalidAppFailure';
+
+const TYPES = ['software-engineer', 'writer'];
+
+const APP = [
+  '---',
+  'name: release-notes',
+  'title: Release notes',
+  'description: Collects merged work into the next release notes.',
+  'page: page.html',
+  'lead: writer',
+  '---',
+  'Write for the people who use the product.',
+  '',
+  '## Refresh notes',
+  'Run: npm run --silent notes',
+  'State: yes',
+  '',
+  '## Publish',
+  'Run: npm run publish-notes',
+].join('\n');
+
+const withFields = (fields: string, body = '## Go\nRun: make') => `---\n${fields}\n---\n${body}`;
+
+function anApp(overrides: Partial<App> = {}): App {
+  const [manifest] = parseApp(APP, TYPES);
+  return {
+    ...manifest!,
+    id: 'app-1',
+    floorId: 'floor-1',
+    folder: '/apps/notes',
+    grants: { page: true, lead: true, tools: true, automations: false, commands: ['refresh-notes'] },
+    runs: [],
+    installedAt: '2026-12-12T10:00:00.000Z',
+    updatedAt: '2026-12-12T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('parseApp', () => {
+  it('reads its frontmatter, what its lead should know and its commands', () => {
+    // Act
+    const [manifest] = parseApp(`﻿${APP.replace(/\n/g, '\r\n')}`, TYPES);
+
+    // Assert
+    expect(manifest).toEqual({
+      name: 'release-notes',
+      title: 'Release notes',
+      description: 'Collects merged work into the next release notes.',
+      page: 'page.html',
+      lead: 'writer',
+      instructions: 'Write for the people who use the product.',
+      commands: [
+        { name: 'refresh-notes', title: 'Refresh notes', run: 'npm run --silent notes', state: true },
+        { name: 'publish', title: 'Publish', run: 'npm run publish-notes', state: false },
+      ],
+    });
+  });
+
+  it('reads the example app the office ships, led by a built-in type', () => {
+    // Arrange
+    const text = readFileSync(join(process.cwd(), 'examples/apps/project-pulse/APP.md'), 'utf8');
+
+    // Act
+    const [manifest] = parseApp(
+      text,
+      BUILT_IN_AGENT_TYPES.map((type) => type.id),
+    );
+
+    // Assert
+    expect(manifest?.commands.map((command) => [command.name, command.run, command.state])).toEqual([
+      ['recent-commits', 'git log --oneline -15', true],
+      ['open-changes', 'git status --short', false],
+    ]);
+  });
+
+  it('takes its name as its title, and a page alone or commands alone', () => {
+    // Act
+    const [board] = parseApp(withFields('name: board\ndescription: A board.\npage: index.HTM', 'Notes.'), TYPES);
+    const [tool] = parseApp(withFields('name: lint\ndescription: Lints.'), TYPES);
+
+    // Assert
+    expect([board, tool]).toEqual([
+      {
+        name: 'board',
+        title: 'board',
+        description: 'A board.',
+        page: 'index.HTM',
+        instructions: 'Notes.',
+        commands: [],
+      },
+      {
+        name: 'lint',
+        title: 'lint',
+        description: 'Lints.',
+        instructions: '',
+        commands: [{ name: 'go', title: 'Go', run: 'make', state: false }],
+      },
+    ]);
+  });
+
+  it.each([
+    ['no frontmatter', 'name: x', 'An APP.md starts with frontmatter'],
+    ['too long', `${withFields('name: x\ndescription: d')}${'x'.repeat(50_001)}`, 'at most 50000 characters'],
+    ['no name', withFields('description: d'), 'lower-case letters'],
+    ['a bad name', withFields('name: Not Good\ndescription: d'), 'lower-case letters'],
+    ['a long title', withFields(`name: x\ntitle: ${'t'.repeat(61)}\ndescription: d`), 'title has at most 60'],
+    ['no description', withFields('name: x'), 'needs a description'],
+    ['a page in a folder', withFields('name: x\ndescription: d\npage: ../page.html'), 'an .html file'],
+    ['an unknown lead', withFields('name: x\ndescription: d\nlead: pilot'), 'Its lead "pilot"'],
+    ['a command without a name', withFields('name: x\ndescription: d', '## !!!\nRun: make'), '1 to 60 characters'],
+    ['a command without run', withFields('name: x\ndescription: d', '## Go\nState: yes'), 'needs a "Run:" line'],
+    ['a bad state', withFields('name: x\ndescription: d', '## Go\nRun: make\nState: maybe'), '"yes" or "no"'],
+    ['twin commands', withFields('name: x\ndescription: d', '## Go\nRun: a\n## go\nRun: b'), 'Two commands'],
+    ['nothing to do', withFields('name: x\ndescription: d', 'Only words.'), 'a page, a command or both'],
+    [
+      'too many commands',
+      withFields('name: x\ndescription: d', Array.from({ length: 13 }, (_, i) => `## C${i}\nRun: a`).join('\n')),
+      'at most 12 commands',
+    ],
+  ])('refuses %s', (_, text, message) => {
+    // Act
+    const [, failure] = parseApp(text, TYPES);
+
+    // Assert
+    expect(failure).toEqual(new InvalidAppFailure(expect.stringContaining(message)));
+  });
+});
+
+describe('grants', () => {
+  it('keeps only what the app has', () => {
+    // Arrange
+    const all = { page: true, lead: true, tools: true, automations: true, commands: ['publish', 'gone'] };
+
+    // Act
+    const granted = [
+      grantsFor(anApp(), all),
+      grantsFor({ commands: [] }, all),
+      grantsFor(anApp(), { page: false, lead: false, tools: false, automations: false, commands: [] }),
+    ];
+
+    // Assert
+    expect(granted).toEqual([
+      { page: true, lead: true, tools: true, automations: true, commands: ['publish'] },
+      { page: false, lead: false, tools: false, automations: false, commands: [] },
+      { page: false, lead: false, tools: false, automations: false, commands: [] },
+    ]);
+  });
+
+  it('switches off a command that changed or is new when installed again', () => {
+    // Arrange
+    const before = anApp({ grants: { ...anApp().grants, commands: ['refresh-notes', 'publish'] } });
+    const [after] = parseApp(
+      APP.replace('npm run publish-notes', 'npm run publish-all').concat('\n## Lint\nRun: npm run lint'),
+      TYPES,
+    );
+
+    // Act
+    const grants = regrant(before, after!);
+
+    // Assert
+    expect(grants).toEqual({ page: true, lead: true, tools: true, automations: false, commands: ['refresh-notes'] });
+  });
+});
+
+describe('withRun', () => {
+  it('keeps the last runs, the end of their output, and what a state command printed', () => {
+    // Arrange
+    const old = Array.from({ length: 10 }, (_, i) => ({
+      command: 'publish',
+      at: `t${i}`,
+      by: 'you' as const,
+      ok: true,
+      output: '',
+    }));
+    const app = anApp({ runs: old, state: 'before' });
+    const [refresh, publish] = app.commands;
+    const run = {
+      command: 'refresh-notes',
+      at: 'now',
+      by: 'tool' as const,
+      ok: true,
+      output: `${'a'.repeat(10)}${'b'.repeat(4000)}`,
+    };
+
+    // Act
+    const stated = withRun(app, refresh!, run, 's'.repeat(30_000), 'floor-1');
+    const plain = withRun(app, publish!, { ...run, command: 'publish' }, 'printed', 'floor-1');
+    const failed = withRun(app, refresh!, { ...run, ok: false }, undefined, 'floor-1');
+
+    // Assert
+    expect({
+      runs: stated.runs.map((each) => each.at),
+      output: stated.runs.at(-1)?.output,
+      state: stated.state?.length,
+      updatedAt: stated.updatedAt,
+      plain: plain.state,
+      failed: failed.state,
+    }).toEqual({
+      runs: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 'now'],
+      output: 'b'.repeat(4000),
+      state: 20_000,
+      updatedAt: 'now',
+      plain: 'before',
+      failed: 'before',
+    });
+  });
+});
+
+describe('a global app', () => {
+  it('is on every floor, and keeps what a state command printed on each floor', () => {
+    // Arrange
+    const app = withGlobal(anApp({ state: 'own' }), true, 'later');
+    const [refresh] = app.commands;
+    const run = { command: 'refresh-notes', at: 'now', by: 'you' as const, ok: true, output: 'web' };
+
+    // Act
+    const ran = withRun(withRun(app, refresh!, run, 'web', 'floor-2'), refresh!, run, 'docs', 'floor-3');
+
+    // Assert
+    expect({
+      on: [availableOn(app, 'floor-1'), availableOn(app, 'floor-9'), availableOn(anApp(), 'floor-9')],
+      states: [stateOn(ran, 'floor-1'), stateOn(ran, 'floor-2'), stateOn(ran, 'floor-3'), stateOn(ran, 'floor-4')],
+      updatedAt: app.updatedAt,
+    }).toEqual({ on: [true, true, false], states: ['own', 'web', 'docs', undefined], updatedAt: 'later' });
+  });
+
+  it('goes back to its own floor, leaving what it printed on the others', () => {
+    // Arrange
+    const app = anApp({ global: true, state: 'own', states: { 'floor-2': 'web' } });
+
+    // Act
+    const local = withGlobal(app, false, 'later');
+
+    // Assert
+    expect({ global: local.global, state: local.state, states: local.states, at: local.updatedAt }).toEqual({
+      global: undefined,
+      state: 'own',
+      states: undefined,
+      at: 'later',
+    });
+  });
+});
+
+describe('copyOf', () => {
+  it('copies what the app is and may do to another floor, without its runs, its state or being global', () => {
+    // Arrange
+    const app = anApp({
+      global: true,
+      state: 'own',
+      states: { 'floor-2': 'web' },
+      runs: [{ command: 'publish', at: 't', by: 'you', ok: true, output: '' }],
+    });
+
+    // Act
+    const copy = copyOf(app, 'app-2', 'floor-2', 'later');
+
+    // Assert
+    expect(copy).toEqual({
+      ...anApp(),
+      id: 'app-2',
+      floorId: 'floor-2',
+      runs: [],
+      installedAt: 'later',
+      updatedAt: 'later',
+    });
+  });
+});
+
+describe('madeGrants', () => {
+  it('lets an app an agent made show its page, ask its lead and run each command, but not through tools or automations', () => {
+    // Act
+    const grants = madeGrants(anApp());
+
+    // Assert
+    expect(grants).toEqual({
+      page: true,
+      lead: true,
+      tools: false,
+      automations: false,
+      commands: ['refresh-notes', 'publish'],
+    });
+  });
+});
+
+describe('buildBrief', () => {
+  it('tells the person what the user wants, how an app is written and how it comes onto the floor', () => {
+    // Act
+    const brief = buildBrief('A board of the open pull requests');
+
+    // Assert
+    expect({
+      start: brief.startsWith(
+        '[New app] Make an app for this floor, as the user describes it:\n\nA board of the open pull requests',
+      ),
+      folder: brief.includes(`${APPS_FOLDER}/<name>/`),
+      tool: brief.includes('`apps_install`'),
+      messages: ['cubo:state', 'cubo:run'].every((message) => brief.includes(message)),
+    }).toEqual({ start: true, folder: true, tool: true, messages: true });
+  });
+});
+
+describe('a global app’s brief', () => {
+  it('has the person write it in the user’s apps folder and put it on every floor', () => {
+    // Act
+    const brief = buildBrief('A changelog board', { global: true, folder: '/home/me/apps' });
+
+    // Assert
+    expect({
+      start: brief.startsWith('[New app] Make an app for every floor'),
+      folder: brief.includes("in the user's apps folder `/home/me/apps`"),
+      project: brief.includes(APPS_FOLDER),
+      install: brief.includes('`apps_install` with the folder and `global: true`'),
+      commands: brief.includes('keep them to what every project has'),
+    }).toEqual({ start: true, folder: true, project: false, install: true, commands: true });
+  });
+});
+
+describe('leadBrief', () => {
+  it('tells a global app’s lead its state on the floor it is asked on', () => {
+    // Act
+    const brief = leadBrief(anApp({ global: true, state: 'own', states: { 'floor-2': 'web' } }), 'Go', 'floor-2');
+
+    // Assert
+    expect(brief).toContain('Its state now:\nweb');
+  });
+
+  it('tells the lead the app, what it knows, its granted commands, its state and the request', () => {
+    // Act
+    const briefs = [
+      leadBrief(anApp({ state: 'v2: 3 changes' }), 'Write the notes'),
+      leadBrief(anApp({ instructions: '', grants: { ...anApp().grants, commands: [] } }), 'Hello'),
+    ];
+
+    // Assert
+    expect(briefs).toEqual([
+      [
+        '[App: Release notes] You lead the app “Release notes” on this floor: Collects merged work into the next release notes.',
+        'Write for the people who use the product.',
+        'Its commands, which the user lets run:\n- Refresh notes: `npm run --silent notes`',
+        'Its state now:\nv2: 3 changes',
+        'The user asks:\nWrite the notes',
+      ].join('\n\n'),
+      [
+        '[App: Release notes] You lead the app “Release notes” on this floor: Collects merged work into the next release notes.',
+        'The user asks:\nHello',
+      ].join('\n\n'),
+    ]);
+  });
+});

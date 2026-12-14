@@ -1,0 +1,241 @@
+import { act, fireEvent, screen, within } from '@testing-library/react';
+
+import type { TerminalTabView } from '#shared/contract/OfficeSnapshot';
+
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
+import { FakeTerminalScreen } from '../../test/FakeTerminalScreen';
+import { aSnapshot } from '../../test/fixtures';
+import { renderWithOffice } from '../../test/renderWithOffice';
+import { Dock } from './Dock';
+import { DOCK_KEY } from './DockState';
+
+vi.mock('./TerminalScreen', async () => {
+  const { FakeTerminalScreen: Screen } = await import('../../test/FakeTerminalScreen');
+  return { openScreen: (element: HTMLElement) => new Screen(element) };
+});
+
+const NOW = '2026-12-11T10:00:00.000Z';
+
+function aTab(overrides: Partial<TerminalTabView> = {}): TerminalTabView {
+  return {
+    id: 'tab-1',
+    floorId: 'floor-1',
+    number: 1,
+    title: 'bash',
+    openedBy: { kind: 'you' },
+    status: 'running',
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
+function renderDock(terminals: TerminalTabView[] = [], options: { open?: boolean; client?: FakeOfficeClient } = {}) {
+  if (options.open !== false)
+    localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'terminal', width: 500 }));
+  const client = options.client ?? new FakeOfficeClient();
+  for (const tab of terminals) client.histories[tab.id] = { text: `${tab.title}$ `, seq: 1 };
+  return renderWithOffice(<Dock />, {
+    client,
+    snapshot: aSnapshot({ terminals }),
+    route: '/floors/floor-1',
+    path: '/floors/:floorId',
+  });
+}
+
+const selectedTerminal = () =>
+  within(screen.getByRole('tablist', { name: 'Terminal tabs' })).getByRole('tab', { selected: true }).textContent;
+
+describe('Dock', () => {
+  afterEach(() => {
+    localStorage.clear();
+    FakeTerminalScreen.opened = [];
+  });
+
+  it('counts on its rail the tabs agents opened on this floor, so a closed side pane still shows them', () => {
+    // Arrange
+    const agent = { kind: 'agent', taskId: 'task-1', name: 'Ada' } as const;
+
+    // Act
+    renderDock(
+      [
+        aTab({ id: 'tab-1', openedBy: agent }),
+        aTab({ id: 'tab-2', openedBy: agent }),
+        aTab({ id: 'tab-3' }),
+        aTab({ id: 'tab-4', floorId: 'floor-2', openedBy: agent }),
+      ],
+      { open: false },
+    );
+
+    // Assert
+    expect(
+      screen
+        .getAllByRole('button', { name: /^Open the (terminal|floor browser)/ })
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Open the terminal (Ctrl+`): 2 tabs agents opened', 'Open the floor browser']);
+  });
+
+  it('opens on the pane chosen from its rail, and remembers it', async () => {
+    // Arrange
+    const { user } = renderDock([], { open: false });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open the floor browser' }));
+
+    // Assert
+    expect({
+      selected: screen.getByRole('tab', { selected: true }).textContent,
+      empty: screen.getByText(/No browser tabs are open on orders-api/) instanceof HTMLElement,
+      kept: JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}'),
+    }).toEqual({
+      selected: 'Browser',
+      empty: true,
+      kept: { open: true, pane: 'browser', width: 480, people: [], designs: [] },
+    });
+  });
+
+  it('switches panes and closes to its rail', async () => {
+    // Arrange
+    const { user } = renderDock();
+    await user.click(screen.getByRole('tab', { name: 'Chat' }));
+    const intro = screen.getByText('Brainstorm about the floor').textContent;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+
+    // Assert
+    expect([intro, screen.getByRole('navigation', { name: 'Dock' }).children.length]).toEqual([
+      'Brainstorm about the floor',
+      7,
+    ]);
+  });
+
+  it('opens and closes the terminal with Ctrl+`', async () => {
+    // Arrange
+    renderDock([], { open: false });
+
+    // Act
+    fireEvent.keyDown(window, { key: '`', ctrlKey: true });
+    const opened = screen.getByRole('tab', { selected: true }).textContent;
+    fireEvent.keyDown(window, { key: '`' });
+    fireEvent.keyDown(window, { key: '`', ctrlKey: true });
+
+    // Assert
+    expect([opened, screen.queryByRole('complementary', { name: 'Dock' })]).toEqual(['Terminal', null]);
+  });
+
+  it('opens the terminal with Ctrl+` from another pane', async () => {
+    // Arrange
+    localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: 500 }));
+    renderWithOffice(<Dock />, { route: '/floors/floor-1', path: '/floors/:floorId' });
+
+    // Act
+    fireEvent.keyDown(window, { key: '`', ctrlKey: true });
+
+    // Assert
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Terminal');
+  });
+
+  it('is resized with the arrow keys and by dragging, within the window', () => {
+    // Arrange
+    renderDock();
+    const handle = screen.getByRole('separator', { name: 'Dock width' });
+
+    // Act
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    const wider = handle.getAttribute('aria-valuenow');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    const narrower = handle.getAttribute('aria-valuenow');
+    fireEvent.pointerDown(handle, { clientX: 600, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 500 });
+    fireEvent.pointerUp(handle);
+    fireEvent.pointerMove(handle, { clientX: 0 });
+
+    // Assert
+    expect([wider, narrower, handle.getAttribute('aria-valuenow')]).toEqual(['524', '476', '576']);
+  });
+
+  it('is not there without a floor', () => {
+    // Act
+    renderWithOffice(<Dock />, { snapshot: aSnapshot({ floors: [] }) });
+
+    // Assert
+    expect(screen.queryByRole('navigation', { name: 'Dock' })).not.toBeInTheDocument();
+  });
+
+  describe('terminal', () => {
+    it('offers to open a terminal when there is none', async () => {
+      // Arrange
+      const { user, client } = renderDock();
+
+      // Act
+      await user.click(screen.getAllByRole('button', { name: 'New terminal' })[1] as HTMLElement);
+
+      // Assert
+      expect(client.commands).toEqual([{ name: 'terminals.open', input: { floorId: 'floor-1' } }]);
+    });
+
+    it('lists the floor’s tabs, saying who opened each, and shows the newest', async () => {
+      // Act
+      renderDock([
+        aTab(),
+        aTab({ id: 'tab-2', number: 2, title: 'npm run dev', openedBy: { kind: 'agent', taskId: 't', name: 'Ada' } }),
+        aTab({ id: 'tab-3', floorId: 'floor-2', number: 1 }),
+      ]);
+
+      // Assert
+      const tabs = within(screen.getByRole('tablist', { name: 'Terminal tabs' })).getAllByRole('tab');
+      expect(tabs.map((tab) => [tab.textContent, tab.title, tab.getAttribute('aria-selected')])).toEqual([
+        ['You1. bash', 'Opened by you', 'false'],
+        ['Ada2. npm run dev', 'Opened by Ada', 'true'],
+      ]);
+      expect(await screen.findByTestId('terminal-screen')).toBeInTheDocument();
+    });
+
+    it('shows the tab picked, opens a new one, and closes one', async () => {
+      // Arrange
+      const { user, client } = renderDock([aTab(), aTab({ id: 'tab-2', number: 2 })]);
+
+      // Act
+      await user.click(screen.getByRole('tab', { name: '1. bash' }));
+      const picked = selectedTerminal();
+      await user.click(screen.getByRole('button', { name: 'New terminal' }));
+      await user.click(screen.getByRole('button', { name: 'Close terminal 2' }));
+
+      // Assert
+      expect({ picked, selected: selectedTerminal() }).toEqual({
+        picked: 'You1. bash',
+        selected: 'You2. bash',
+      });
+      expect(client.commands.filter((command) => command.name !== 'terminals.resize')).toEqual([
+        { name: 'terminals.open', input: { floorId: 'floor-1' } },
+        { name: 'terminals.close', input: { tabId: 'tab-2' } },
+      ]);
+    });
+
+    it('says when a tab’s shell has ended', () => {
+      // Act
+      renderDock([aTab({ status: 'exited', exitCode: 130 }), aTab({ id: 'tab-2', number: 2, status: 'exited' })]);
+
+      // Assert
+      expect(screen.getByRole('status').textContent).toBe('The shell has ended (exit code ?).');
+    });
+
+    it('shows the new tab once it arrives', async () => {
+      // Arrange
+      const { client } = renderDock([aTab()]);
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ terminals: [aTab(), aTab({ id: 'tab-2', number: 2, title: 'zsh' })] }),
+        }),
+      );
+
+      // Assert
+      expect(selectedTerminal()).toBe('You2. zsh');
+    });
+  });
+});

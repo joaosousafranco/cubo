@@ -1,0 +1,422 @@
+import { Ok } from '@jsfsi-core/ts-crossplatform';
+import type { Skill } from '../domain/models/library/Skill';
+import { DEFAULT_SETTINGS } from '../domain/models/office/OfficeSettings';
+import { StorageFailure } from '../domain/models/shared/failures/StorageFailure';
+import { aDesign, aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../test/builders';
+import { testOffice } from '../test/TestOffice';
+import { TEST_NOW } from '../test/TestSystem';
+import { OfficeQueries } from './OfficeQueries';
+
+function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
+  return new OfficeQueries(
+    office.floorsService,
+    office.staffService,
+    office.agentTypesService,
+    office.harnessesService,
+    office.tasksService,
+    office.settingsService,
+    office.notices,
+    office.terminals,
+    office.browsers,
+    office.chats,
+    office.rules,
+    office.acting,
+    office.skills,
+    office.skillSources,
+    usage ? office.usage : undefined,
+    office.lead,
+    office.connectors,
+    office.playbookLibrary,
+    office.notebook,
+    office.apps,
+    office.visitors,
+    office.workshops,
+    office.designs,
+  );
+}
+
+describe('OfficeQueries', () => {
+  it('gathers the whole office into one snapshot', async () => {
+    // Arrange
+    const skill: Skill = {
+      id: 'review',
+      description: 'Reviews code',
+      userInvocable: false,
+      text: '---\nname: review\ndescription: Reviews code\n---\nRead the diff.',
+      builtIn: false,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+      files: [{ path: 'checklist.md', text: '- tests' }],
+      floors: ['floor-1'],
+      registry: 'src-1',
+    };
+    const office = testOffice({ tasks: [aTask({ status: 'idle' })], skills: [skill] });
+    await office.skills.load();
+    await office.tasksService.recover();
+    const [tab] = await office.terminals.start('floor-1', { kind: 'you' });
+    await office.skillSources.add('git', 'https://example.com/team/skills.git', { name: 'Team', ref: 'v1' });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot).toEqual({
+      floors: [aFloor()],
+      staff: [aStaffMember()],
+      agentTypes: [anAgentType()],
+      harnesses: [aHarness()],
+      tasks: [aTask({ status: 'idle' })],
+      settings: DEFAULT_SETTINGS,
+      notices: [],
+      terminals: [tab],
+      browserTabs: [],
+      floorChats: [],
+      rules: office.rules.list(),
+      acting: [],
+      leadLog: [],
+      notebook: [],
+      apps: [],
+      visitors: [],
+      designs: [],
+      connectors: [],
+      playbooks: [],
+      skills: [
+        {
+          id: 'review',
+          description: 'Reviews code',
+          userInvocable: false,
+          text: skill.text,
+          builtIn: false,
+          floors: ['floor-1'],
+          files: [{ path: 'checklist.md', size: 7 }],
+          registry: 'src-1',
+        },
+      ],
+      skillSources: [{ id: 'src-1', kind: 'git', url: 'https://example.com/team/skills.git', name: 'Team', ref: 'v1' }],
+    });
+  });
+
+  it('shows today’s tokens on each person and floor that used any', async () => {
+    // Arrange
+    const office = testOffice({ floors: [aFloor(), aFloor({ id: 'floor-2' })] });
+    office.usage.record({
+      floorId: 'floor-1',
+      subject: { kind: 'task', id: 'task-1', title: 'Fix it', staffId: 'staff-1' },
+      tokens: { input: 1, output: 1, cachedRead: 0, cachedWrite: 0, total: 2 },
+      warm: false,
+    });
+
+    // Act
+    const [snapshot] = await queriesFor(office, true).snapshot();
+
+    // Assert
+    expect({
+      floors: snapshot?.floors.map((floor) => floor.tokensToday),
+      staff: snapshot?.staff[0]?.tokensToday,
+    }).toEqual({
+      floors: [2, undefined],
+      staff: 2,
+    });
+  });
+
+  it('lists the workshops without their folder, and leaves them out when there are none', async () => {
+    // Arrange
+    const office = testOffice();
+    const [before] = await queriesFor(office).snapshot();
+    await office.workshops.start('skill', 'A lint skill', { floorId: 'floor-1' });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({ before: before && 'workshops' in before, workshops: snapshot?.workshops }).toEqual({
+      before: false,
+      workshops: [
+        {
+          id: 'workshop-1',
+          kind: 'skill',
+          title: 'A lint skill',
+          startedAt: TEST_NOW,
+          floorId: 'floor-1',
+          working: true,
+        },
+      ],
+    });
+  });
+
+  it('lists the floor chats without their agent’s session', async () => {
+    // Arrange
+    const chat = { id: 'c1', floorId: 'floor-1', title: 'Ideas', startedAt: TEST_NOW, updatedAt: TEST_NOW };
+    const office = testOffice({ chats: [{ ...chat, sessionId: 'secret-session' }] });
+    await office.chats.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.floorChats).toEqual([{ ...chat, working: false }]);
+  });
+
+  it('says when each person without work leaves', async () => {
+    // Arrange
+    const office = testOffice({
+      staff: [aStaffMember(), aStaffMember({ id: 'busy' }), aStaffMember({ id: 'lost', floorId: 'gone' })],
+      tasks: [aTask({ staffId: 'busy', status: 'idle' })],
+    });
+    await office.tasksService.recover();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.staff.map((member) => [member.id, member.releaseAt])).toEqual([
+      ['staff-1', '2026-12-13T10:00:00.000Z'],
+      ['busy', undefined],
+      ['lost', undefined],
+    ]);
+  });
+
+  it('shows the connections, whether each holds a sign-in, and fails when they cannot be read', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.connectors.add(
+      {
+        name: 'Tracker',
+        kind: 'openapi',
+        address: 'https://tracker.example.com/openapi.json',
+        signIn: { kind: 'bearer' },
+        writes: 'off',
+      },
+      'token',
+    );
+    const failing = testOffice();
+    const failure = new StorageFailure(new Error('disk'));
+    failing.connectorRecords.failOn('list', failure);
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+    const [, error] = await queriesFor(failing).snapshot();
+
+    // Assert
+    expect({
+      connectors: snapshot?.connectors.map(({ name, signedIn, operations }) => [name, signedIn, operations.length]),
+      error,
+    }).toEqual({ connectors: [['Tracker', true, 2]], error: failure });
+  });
+
+  it('shows the playbooks with how each did on the tasks that followed it', async () => {
+    // Arrange
+    const office = testOffice({
+      tasks: [
+        aTask({
+          tokens: 500,
+          playbook: {
+            playbookId: 'quick',
+            title: 'Quick',
+            steps: [],
+            step: 0,
+            sentBack: 0,
+            maxSendBacks: 1,
+            state: 'done',
+            done: [],
+            touches: 0,
+          },
+        }),
+      ],
+    });
+    await office.tasksService.recover();
+    await office.playbookLibrary.add('---\nname: quick\ndescription: Quick.\n---\n## Do\nWho: software-engineer\n');
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+    const [withoutLibrary] = await new OfficeQueries(
+      office.floorsService,
+      office.staffService,
+      office.agentTypesService,
+      office.harnessesService,
+      office.tasksService,
+      office.settingsService,
+      office.notices,
+      office.terminals,
+      office.browsers,
+      office.chats,
+      office.rules,
+      office.acting,
+      office.skills,
+      office.skillSources,
+    ).snapshot();
+
+    // Assert
+    expect({
+      playbooks: snapshot?.playbooks,
+      without: withoutLibrary?.playbooks,
+      notebook: withoutLibrary?.notebook,
+      apps: withoutLibrary?.apps,
+      visitors: withoutLibrary?.visitors,
+      designs: withoutLibrary?.designs,
+    }).toEqual({
+      playbooks: [
+        {
+          id: 'quick',
+          title: 'quick',
+          description: 'Quick.',
+          floors: 'any',
+          sendBack: 2,
+          steps: [{ title: 'Do', who: { kind: 'agentType', agentTypeId: 'software-engineer' }, instructions: '' }],
+          text: '---\nname: quick\ndescription: Quick.\n---\n## Do\nWho: software-engineer\n',
+          builtIn: false,
+          record: { runs: 1, done: 1, untouched: 1, medianTokens: 500 },
+        },
+      ],
+      without: [],
+      notebook: [],
+      apps: [],
+      visitors: [],
+      designs: [],
+    });
+  });
+
+  it('shows the mock-ups and decks without their pages', async () => {
+    // Arrange
+    const deck = aDesign({
+      id: 'deck-1',
+      kind: 'deck',
+      options: [],
+      slides: [{ id: 'slide-1', title: 'Plan', html: '<h1>Plan</h1>', mockup: { designId: 'design-1' } }],
+    });
+    const office = testOffice({ designs: [aDesign(), deck] });
+    await office.designs.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.designs.map((design) => [design.options, design.slides])).toEqual([
+      [
+        [
+          { id: 'a', label: 'One page', screens: [{ id: 's1', title: 'Cart' }] },
+          {
+            id: 'b',
+            label: 'Steps',
+            summary: 'A step per page.',
+            screens: [
+              { id: 's1', title: 'Cart' },
+              { id: 's2', title: 'Pay' },
+            ],
+          },
+        ],
+        [],
+      ],
+      [[], [{ id: 'slide-1', title: 'Plan', mockup: { designId: 'design-1' } }]],
+    ]);
+  });
+
+  it('shows the visitors last seen at each floor’s door', async () => {
+    // Arrange
+    const office = testOffice();
+    office.runtime.listings['harness-1'] = Ok({ sessions: [{ sessionId: 'outside-1' }], resumable: true });
+    await office.visitors.look('floor-1');
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.visitors).toEqual([
+      { sessionId: 'outside-1', floorId: 'floor-1', harnessId: 'harness-1', canMoveIn: true },
+    ]);
+  });
+
+  it('shows the apps without their page, with the commands running now', async () => {
+    // Arrange
+    const office = testOffice();
+    office.appFolders.write('/apps/a', 'APP.md', '---\nname: a\ndescription: A.\npage: p.html\n---\n## Go\nRun: make');
+    office.appFolders.write('/apps/a', 'p.html', '<p>hi</p>');
+    const grants = { page: true, lead: false, tools: false, automations: false, commands: ['go'] };
+    const [app] = await office.apps.install('floor-1', '/apps/a', grants);
+    office.appCommands.hold();
+    const running = office.apps.run(app!.id, 'go', 'you');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+    office.appCommands.release();
+    await running;
+
+    // Assert
+    expect(snapshot?.apps).toEqual([
+      {
+        id: app!.id,
+        floorId: 'floor-1',
+        folder: '/apps/a',
+        name: 'a',
+        title: 'a',
+        description: 'A.',
+        page: 'p.html',
+        instructions: '',
+        commands: [{ name: 'go', title: 'Go', run: 'make', state: false }],
+        grants,
+        runs: [],
+        running: ['go'],
+        installedAt: app!.installedAt,
+        updatedAt: app!.updatedAt,
+      },
+    ]);
+  });
+
+  it('shows each floor’s notebook with what to point out about each entry', async () => {
+    // Arrange
+    const office = testOffice({
+      notebook: [
+        {
+          id: 'old',
+          floorId: 'floor-1',
+          kind: 'link',
+          text: 'Docs live in docs/.',
+          paths: ['docs/index.md'],
+          source: { kind: 'interview' },
+          kept: true,
+          uses: 0,
+          createdAt: '2026-01-01T10:00:00.000Z',
+          updatedAt: '2026-01-01T10:00:00.000Z',
+        },
+      ],
+    });
+    await office.notebook.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.notebook).toEqual([
+      {
+        id: 'old',
+        floorId: 'floor-1',
+        kind: 'link',
+        text: 'Docs live in docs/.',
+        paths: ['docs/index.md'],
+        source: { kind: 'interview' },
+        kept: true,
+        uses: 0,
+        createdAt: '2026-01-01T10:00:00.000Z',
+        unused: true,
+        broken: true,
+      },
+    ]);
+  });
+
+  it.each(['floors', 'staff', 'agentTypes', 'harnesses'] as const)(
+    'fails when the %s cannot be read',
+    async (store) => {
+      // Arrange
+      const office = testOffice();
+      const failure = new StorageFailure(new Error('disk'));
+      office[store].failOn('list', failure);
+
+      // Act
+      const [, error] = await queriesFor(office).snapshot();
+
+      // Assert
+      expect(error).toEqual(failure);
+    },
+  );
+});

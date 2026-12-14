@@ -1,0 +1,338 @@
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { fireEvent, screen, within } from '@testing-library/react';
+
+import type { PlaybookView } from '#shared/contract/OfficeSnapshot';
+import type { StarterTeam } from '#shared/kernel/Interview';
+
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+import { aFloor, anAgentType, aSnapshot } from '../../../test/fixtures';
+import { renderWithOffice } from '../../../test/renderWithOffice';
+import { OnboardingInterview } from './OnboardingInterview';
+
+const FLOOR = aFloor({ name: 'shop', departments: [], interview: { state: 'pending' } });
+const READING = {
+  found: 'A shop in TypeScript.',
+  read: ['README.md', 'package.json'],
+  questions: ['Who uses it?', 'Is it live?'],
+};
+const TEAM: StarterTeam = {
+  hires: [{ agentTypeId: 'software-engineer', department: 'Build', reason: 'Writes the features' }],
+  autonomy: { preset: 'careful', reason: 'It is live' },
+  loop: { instruction: 'Check new issues', everyMinutes: 30, reason: 'They come daily' },
+  firstTask: { title: 'Cart tests', prompt: 'Add tests to the cart', reason: 'Nothing covers it' },
+  notes: [
+    { kind: 'gotcha', text: 'Run the stub server first.' },
+    { kind: 'link', text: 'See docs/api.md.' },
+  ],
+};
+const TYPES = [
+  anAgentType(),
+  anAgentType({ id: 'tester', title: 'Tester' }),
+  anAgentType({ id: 'tmp', title: 'Once', temporary: true }),
+];
+
+const aPlaybook = (overrides: Partial<PlaybookView>): PlaybookView => ({
+  id: 'quick',
+  title: 'Quick',
+  description: 'Small changes.',
+  floors: 'any',
+  sendBack: 2,
+  steps: [],
+  text: '',
+  builtIn: false,
+  record: { runs: 0, done: 0, untouched: 0 },
+  ...overrides,
+});
+
+function interview(results: Partial<FakeOfficeClient['commandResults']> = {}, playbooks: PlaybookView[] = []) {
+  const client = new FakeOfficeClient();
+  client.commandResults = { 'floors.interview': Ok(READING), 'floors.proposeTeam': Ok(TEAM), ...results };
+  const rendered = renderWithOffice(<OnboardingInterview floor={FLOOR} />, {
+    client,
+    snapshot: aSnapshot({ floors: [FLOOR], agentTypes: TYPES, playbooks }),
+  });
+  return rendered;
+}
+
+const sent = (client: FakeOfficeClient, name: string) =>
+  client.commands.filter((command) => command.name === name).map((command) => command.input);
+
+describe('OnboardingInterview', () => {
+  it('reads the folder, says what it found, takes the answers and proposes a team', async () => {
+    // Arrange
+    const { user, client } = interview();
+    await screen.findByText('A shop in TypeScript.');
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Who uses it?' }), 'Our clients');
+    await user.click(screen.getByRole('button', { name: 'Propose a team' }));
+    await screen.findByRole('region', { name: 'Starter team' });
+
+    // Assert
+    expect({
+      read: screen.getByText('Read README.md, package.json.').isConnected,
+      step: screen.getByRole('listitem', { current: 'step' }).textContent,
+      proposed: sent(client, 'floors.proposeTeam'),
+      people: within(screen.getByRole('list', { name: 'People to hire' }))
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+      types: within(screen.getByRole('combobox', { name: 'Agent type' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+      why: screen.getByText('Why: It is live').isConnected,
+    }).toEqual({
+      read: true,
+      step: '3. Team',
+      proposed: [
+        {
+          floorId: 'floor-1',
+          found: 'A shop in TypeScript.',
+          answers: [
+            { question: 'Who uses it?', answer: 'Our clients' },
+            { question: 'Is it live?', answer: '' },
+          ],
+        },
+      ],
+      people: ['Software EngineerTesterWhy: Writes the features'],
+      types: ['Software Engineer', 'Tester'],
+      why: true,
+    });
+  });
+
+  it('sets the floor up with the team as edited', async () => {
+    // Arrange
+    const { user, client } = interview();
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    await screen.findByRole('region', { name: 'Starter team' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Add someone' }));
+    await user.selectOptions(screen.getAllByRole('combobox', { name: 'Agent type' })[0]!, 'tester');
+    await user.clear(screen.getAllByRole('textbox', { name: 'Department' })[0]!);
+    await user.type(screen.getAllByRole('textbox', { name: 'Department' })[0]!, ' Quality ');
+    await user.click(screen.getByRole('button', { name: 'Remove the Software Engineer' }));
+    await user.click(screen.getByRole('radio', { name: 'Careful' }));
+    await user.click(screen.getByRole('radio', { name: 'Autopilot' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Every (minutes)' }), { target: { value: '45' } });
+    await user.type(screen.getByRole('textbox', { name: 'Each round' }), ' and label them');
+    await user.clear(screen.getByRole('textbox', { name: 'Cart tests' }));
+    await user.type(screen.getByRole('textbox', { name: 'Cart tests' }), 'Test the cart');
+    await user.click(screen.getByRole('switch', { name: /See docs\/api\.md/ }));
+    await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+    // Assert
+    expect(sent(client, 'floors.setUp')).toEqual([
+      {
+        floorId: 'floor-1',
+        found: 'A shop in TypeScript.',
+        team: {
+          hires: [{ agentTypeId: 'tester', department: 'Quality', reason: 'Writes the features' }],
+          autonomy: { preset: 'autopilot', reason: 'It is live' },
+          loop: { instruction: 'Check new issues and label them', everyMinutes: 45, reason: 'They come daily' },
+          firstTask: { title: 'Cart tests', prompt: 'Test the cart', reason: 'Nothing covers it' },
+          notes: [{ kind: 'gotcha', text: 'Run the stub server first.' }],
+        },
+      },
+    ]);
+  });
+
+  it('shows the playbook the first task follows, among those that fit the floor, and lets you change it', async () => {
+    // Arrange
+    const team = { ...TEAM, firstTask: { ...TEAM.firstTask!, playbookId: 'quick' } };
+    const { user, client } = interview({ 'floors.proposeTeam': Ok(team) }, [
+      aPlaybook({}),
+      aPlaybook({ id: 'careful', title: 'Careful' }),
+      aPlaybook({ id: 'branchy', title: 'Branchy', floors: 'git' }),
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    const select = await screen.findByRole('combobox', { name: 'Follows the playbook' });
+    const chosen = () => within(select).getByRole('option', { selected: true }).textContent;
+    const shown = { value: chosen(), options: within(select).getAllByRole('option') };
+
+    // Act
+    await user.selectOptions(select, '');
+    const cleared = chosen();
+    await user.selectOptions(select, 'careful');
+    await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+    // Assert
+    expect({
+      shown: shown.value,
+      options: shown.options.map((option) => option.textContent),
+      cleared,
+      sent: sent(client, 'floors.setUp'),
+    }).toEqual({
+      shown: 'Quick',
+      options: ['No playbook', 'Quick', 'Careful'],
+      cleared: 'No playbook',
+      sent: [
+        expect.objectContaining({
+          team: expect.objectContaining({
+            firstTask: {
+              title: 'Cart tests',
+              prompt: 'Add tests to the cart',
+              reason: 'Nothing covers it',
+              playbookId: 'careful',
+            },
+          }),
+        }),
+      ],
+    });
+  });
+
+  it('leaves out the loop and the task switched off, and waits for what each needs', async () => {
+    // Arrange
+    const { user, client } = interview({ 'floors.setUp': Fail(new OfficeFailure({ name: 'StorageFailure' })) });
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    await screen.findByRole('region', { name: 'Starter team' });
+    const setUp = screen.getByRole('button', { name: 'Set up the floor' });
+
+    // Act
+    await user.clear(screen.getByRole('textbox', { name: 'Each round' }));
+    const noInstruction = setUp.hasAttribute('disabled');
+    await user.click(screen.getByRole('switch', { name: 'A loop' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Cart tests' }));
+    const noPrompt = setUp.hasAttribute('disabled');
+    await user.click(screen.getByRole('switch', { name: 'First task' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Department' }));
+    const noDepartment = setUp.hasAttribute('disabled');
+    await user.type(screen.getByRole('textbox', { name: 'Department' }), 'Build');
+    await user.click(setUp);
+
+    // Assert
+    expect({
+      noInstruction,
+      noPrompt,
+      noDepartment,
+      team: sent(client, 'floors.setUp'),
+      again: screen.getByRole('button', { name: 'Set up the floor' }).hasAttribute('disabled'),
+    }).toEqual({
+      noInstruction: true,
+      noPrompt: true,
+      noDepartment: true,
+      team: [
+        {
+          floorId: 'floor-1',
+          found: 'A shop in TypeScript.',
+          team: { hires: [TEAM.hires[0]], autonomy: TEAM.autonomy, notes: TEAM.notes },
+        },
+      ],
+      again: false,
+    });
+  });
+
+  it('offers a loop and a first task the office left out, and hires nobody when everyone is removed', async () => {
+    // Arrange
+    const { user, client } = interview({
+      'floors.proposeTeam': Ok({
+        hires: [...TEAM.hires, { agentTypeId: 'gone', department: 'Old', reason: '' }],
+        autonomy: { preset: 'balanced', reason: '' },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    await screen.findByRole('region', { name: 'Starter team' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Remove the Software Engineer' }));
+    await user.click(screen.getByRole('button', { name: 'Remove the gone' }));
+    await user.click(screen.getByRole('switch', { name: 'A loop' }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Every (minutes)' }), { target: { value: '0' } });
+    const tooOften = screen.getByRole('button', { name: 'Set up the floor' }).hasAttribute('disabled');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Every (minutes)' }), { target: { value: '2000' } });
+    const tooRare = screen.getByRole('button', { name: 'Set up the floor' }).hasAttribute('disabled');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Every (minutes)' }), { target: { value: '15' } });
+    await user.type(screen.getByRole('textbox', { name: 'Each round' }), 'Check');
+    await user.click(screen.getByRole('switch', { name: 'First task' }));
+    await user.type(screen.getByRole('textbox', { name: 'The task' }), 'Start');
+    await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+    // Assert
+    expect({
+      nobody: screen.getByText('Nobody yet: the office hires when work comes in.').isConnected,
+      tooOften,
+      tooRare,
+      team: sent(client, 'floors.setUp'),
+    }).toEqual({
+      nobody: true,
+      tooOften: true,
+      tooRare: true,
+      team: [
+        {
+          floorId: 'floor-1',
+          found: 'A shop in TypeScript.',
+          team: {
+            hires: [],
+            autonomy: { preset: 'balanced', reason: '' },
+            loop: { instruction: 'Check', everyMinutes: 15, reason: '' },
+            firstTask: { title: '', prompt: 'Start', reason: '' },
+            notes: [],
+          },
+        },
+      ],
+    });
+  });
+
+  it('asks again when the reading or the proposal fails, and says when it has no questions or files', async () => {
+    // Arrange
+    const { user, client } = interview({
+      'floors.interview': Fail(new OfficeFailure({ name: 'OracleFailure', message: 'timeout' })),
+      'floors.proposeTeam': Ok({ nonsense: true }),
+    });
+    await screen.findByText('The office could not read the folder.');
+
+    // Act
+    client.commandResults['floors.interview'] = Ok({ found: 'Empty.', read: [], questions: [] });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Empty.');
+    await user.click(screen.getByRole('button', { name: 'Propose a team' }));
+    await screen.findByText('The office could not propose a team.');
+    client.commandResults['floors.proposeTeam'] = Ok(TEAM);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    // Assert
+    expect({
+      noFiles: screen.getByText('No documents to read: it looked at the files only.').isConnected,
+      team: (await screen.findByRole('region', { name: 'Starter team' })).isConnected,
+      reads: sent(client, 'floors.interview').length,
+      proposals: sent(client, 'floors.proposeTeam').length,
+    }).toEqual({ noFiles: true, team: true, reads: 2, proposals: 2 });
+  });
+
+  it('says it has no questions, and skips at any step, keeping what it found once it read the folder', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('floors.interview');
+    client.commandResults = { 'floors.interview': Ok({ ...READING, questions: [] }) };
+    const { user } = renderWithOffice(<OnboardingInterview floor={FLOOR} />, {
+      client,
+      snapshot: aSnapshot({ floors: [FLOOR], agentTypes: TYPES }),
+    });
+    const reading = screen.getByRole('status').textContent;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Skip, start empty' }));
+    client.releaseCommands();
+    await screen.findByText('The office has no questions.');
+    await user.click(screen.getByRole('button', { name: 'Skip, start empty' }));
+
+    // Assert
+    expect({ reading, skips: sent(client, 'floors.skipInterview') }).toEqual({
+      reading: 'Reading the folder…',
+      skips: [{ floorId: 'floor-1' }, { floorId: 'floor-1', found: 'A shop in TypeScript.' }],
+    });
+  });
+
+  it('skips from the proposed team', async () => {
+    // Arrange
+    const { user, client } = interview();
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    await screen.findByRole('region', { name: 'Starter team' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Skip, start empty' }));
+
+    // Assert
+    expect(sent(client, 'floors.skipInterview')).toEqual([{ floorId: 'floor-1', found: 'A shop in TypeScript.' }]);
+  });
+});

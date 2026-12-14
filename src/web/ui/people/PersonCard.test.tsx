@@ -1,0 +1,407 @@
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { screen, within } from '@testing-library/react';
+
+import type { FloorChatView, OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
+
+import { OfficeFailure } from '../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
+import { aFloor, anAgentType, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
+import { PersonAsk, PersonCard, PersonMiniCard } from './PersonCard';
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const CHAT: FloorChatView = {
+  id: 'chat-1',
+  floorId: 'floor-1',
+  title: 'Why VAT',
+  staffId: 'staff-1',
+  startedAt: NOW,
+  updatedAt: NOW,
+  working: false,
+};
+
+const PLAN = [
+  { content: 'Read the code', status: 'completed', priority: 'medium' },
+  { content: 'Write the fix', status: 'in_progress', priority: 'medium' },
+] as const;
+
+function renderAsk(snapshot: OfficeSnapshot, client = new FakeOfficeClient()) {
+  return renderWithOffice(<PersonAsk person={snapshot.staff[0]!} />, { snapshot, client });
+}
+
+function renderCard(snapshot: OfficeSnapshot, client = new FakeOfficeClient()) {
+  const person = snapshot.staff[0]!;
+  return renderWithOffice(<PersonCard person={person} />, { snapshot, client });
+}
+
+describe('PersonCard', () => {
+  it('marks the floor’s lead, on the card and on hover', () => {
+    // Arrange
+    const snapshot = aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })] });
+
+    // Act
+    renderCard(snapshot);
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect({
+      header: within(screen.getByRole('article', { name: 'Ada' })).getAllByText('Floor lead').length,
+      everywhere: screen.getAllByText('Floor lead').length,
+    }).toEqual({ header: 2, everywhere: 3 });
+  });
+
+  it('shows who they are and what they are on, and opens and pauses it', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson({ modelId: 'tier:pro' })],
+      tasks: [aTask({ plan: PLAN, createdAt: minutesAgo(5) })],
+    });
+    const { user, client } = renderCard(snapshot);
+    const current = screen.getByRole('region', { name: 'On now' });
+
+    // Act
+    await user.click(within(current).getByRole('button', { name: 'Pause' }));
+    await user.click(within(current).getByRole('button', { name: 'Open task' }));
+
+    // Assert
+    expect({
+      role: screen.getByText('Software Engineer · Engineering'),
+      model: screen.getByText(/^Model: /),
+      step: within(current).getByText('Step: Write the fix · for 5 minutes'),
+      commands: client.commands,
+      url: locationSpy.current,
+    }).toEqual({
+      role: expect.anything(),
+      model: expect.anything(),
+      step: expect.anything(),
+      commands: [{ name: 'tasks.stop', input: { taskId: 'task-1' } }],
+      url: '/floors/floor-1/tasks/task-1',
+    });
+  });
+
+  it('opens the whole conversation of the task from its latest entries', async () => {
+    // Arrange
+    const { user } = renderCard(aSnapshot({ tasks: [aTask()] }));
+    const latest = screen.getByRole('region', { name: 'Latest' });
+
+    // Act
+    await user.click(within(latest).getByRole('button', { name: 'Whole conversation' }));
+
+    // Assert
+    expect(locationSpy.current).toBe('/floors/floor-1/tasks/task-1');
+  });
+
+  it.each(['stopped', 'failed'] as const)('restarts a %s task from where it is', async (status) => {
+    // Arrange
+    const { user, client } = renderCard(aSnapshot({ tasks: [aTask({ status })] }));
+
+    // Act
+    await user.click(within(screen.getByRole('region', { name: 'On now' })).getByRole('button', { name: 'Restart' }));
+
+    // Assert
+    expect(client.commands).toEqual([{ name: 'tasks.restart', input: { taskId: 'task-1' } }]);
+  });
+
+  it('talks to the task they are on: a message goes to their work, or steers it while they work', async () => {
+    // Arrange
+    const { user, client } = renderCard(aSnapshot({ tasks: [aTask()] }));
+    const box = screen.getByRole('textbox', { name: /Ada/ });
+
+    // Act
+    await user.type(box, 'Also round the totals{Enter}');
+    await user.type(box, 'Use cents instead');
+    await user.click(screen.getByRole('button', { name: 'Steer' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'tasks.send', input: { taskId: 'task-1', text: 'Also round the totals' } },
+      { name: 'tasks.steer', input: { taskId: 'task-1', text: 'Use cents instead' } },
+    ]);
+  });
+
+  it('gives someone without a task work by writing to them, which starts as a task of theirs', async () => {
+    // Arrange
+    const { user, client } = renderCard(aSnapshot());
+    const box = screen.getByRole('textbox', { name: 'Give Ada something to do…' });
+
+    // Act
+    await user.type(box, '   {Enter}');
+    await user.type(box, 'Add a VAT report{Enter}');
+
+    // Assert
+    expect({
+      started: client.commands.map(({ name, input }) => [name, input]),
+      box: (box as HTMLTextAreaElement).value,
+      hint: screen.getByText('Ada starts on it as a new task, and can change things.') instanceof HTMLElement,
+    }).toEqual({
+      started: [
+        [
+          'tasks.create',
+          expect.objectContaining({
+            floorId: 'floor-1',
+            prompt: 'Add a VAT report',
+            target: { kind: 'person', staffId: 'staff-1' },
+          }),
+        ],
+      ],
+      box: '',
+      hint: true,
+    });
+  });
+
+  it('starts work from the button too, and keeps a line break with Shift+Enter', async () => {
+    // Arrange
+    const { user, client } = renderCard(aSnapshot());
+    const box = screen.getByRole('textbox', { name: 'Give Ada something to do…' });
+
+    // Act
+    await user.type(box, 'One{Shift>}{Enter}{/Shift}two');
+    await user.click(screen.getByRole('button', { name: 'Start it' }));
+
+    // Assert
+    expect(client.commands.at(-1)?.input).toEqual(expect.objectContaining({ prompt: 'One\ntwo' }));
+  });
+
+  it.each([
+    [2 * 60, 'for 2 hours'],
+    [3 * 24 * 60, 'for 3 days'],
+  ])('says how long a task waiting on you has been going: %d minutes', (minutes, said) => {
+    // Act
+    renderCard(aSnapshot({ tasks: [aTask({ status: 'idle', createdAt: minutesAgo(minutes) })] }));
+
+    // Assert
+    expect({
+      line: screen.getByText(`No plan shared yet · ${said}`),
+      steer: screen.queryByRole('button', { name: 'Steer' }),
+      pause: screen.queryByRole('button', { name: 'Pause' }),
+    }).toEqual({ line: expect.anything(), steer: null, pause: null });
+  });
+
+  it('offers a free person a task, and opens their profile to edit', async () => {
+    // Arrange
+    const { user } = renderCard(aSnapshot());
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Give a task' }));
+    const giving = await screen.findByRole('dialog', { name: 'Give Ada a task' });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Edit profile and look' }));
+
+    // Assert
+    expect({ giving, editing: await screen.findByRole('dialog', { name: 'Edit Ada' }) }).toEqual({
+      giving: expect.anything(),
+      editing: expect.anything(),
+    });
+  });
+
+  it('shows their tokens today and how their last tasks ended', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson({ tokensToday: 340_000 })],
+      tasks: [
+        aTask({
+          id: 'a',
+          title: 'Shipped',
+          status: 'closed',
+          outcome: 'delivered',
+          closedAt: '2026-12-11T12:00:00.000Z',
+        }),
+        aTask({
+          id: 'b',
+          title: 'Broke',
+          status: 'closed',
+          failure: { reason: 'turn', message: 'x' },
+          closedAt: '2026-12-11T11:00:00.000Z',
+        }),
+        aTask({ id: 'c', title: 'Closed', status: 'closed', closedAt: '2026-12-11T10:00:00.000Z' }),
+      ],
+    });
+
+    // Act
+    renderCard(snapshot);
+
+    // Assert
+    expect({
+      tokens: screen.getByText('Tokens today').nextSibling?.textContent,
+      recent: within(screen.getByRole('region', { name: 'Recent tasks' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    }).toEqual({ tokens: '340K', recent: ['ShippedDelivered', 'BrokeFailed', 'ClosedClosed'] });
+  });
+
+  it('says when someone has finished nothing yet', () => {
+    // Act
+    renderCard(aSnapshot());
+
+    // Assert
+    expect({
+      tokens: screen.getByText('Tokens today').nextSibling?.textContent,
+      none: screen.getByText('No finished tasks yet.'),
+    }).toEqual({ tokens: '0', none: expect.anything() });
+  });
+});
+
+describe('PersonAsk', () => {
+  it('starts a chat with the person from the first question', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['chats.start'] = Ok({ id: 'chat-9' });
+    const { user } = renderAsk(aSnapshot(), client);
+    const hint = screen.getByText('Questions start no task and change nothing.');
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Ask Ada anything…' }), 'Why is VAT off?{Enter}');
+
+    // Assert
+    expect({
+      hint,
+      command: client.commands.at(-1),
+      box: screen.getByRole('textbox', { name: 'Ask Ada anything…' }),
+    }).toEqual({
+      hint: expect.anything(),
+      command: { name: 'chats.start', input: { floorId: 'floor-1', text: 'Why is VAT off?', staffId: 'staff-1' } },
+      box: expect.objectContaining({ value: '' }),
+    });
+  });
+
+  it.each([
+    ['refused', Fail(new OfficeFailure({ name: 'NoHarness' }))],
+    ['answered strangely', Ok({ nope: true })],
+  ])('keeps the question when the chat is %s', async (_, result) => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['chats.start'] = result;
+    const { user } = renderAsk(aSnapshot(), client);
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Ask Ada anything…' }), 'Hi{Enter}');
+
+    // Assert
+    expect(screen.getByRole('textbox', { name: 'Ask Ada anything…' })).toHaveValue('Hi');
+  });
+
+  it('carries on the last chat, showing only what each side said, and makes it a task', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.transcripts['chat-1'] = [
+      { kind: 'user', id: '1', text: 'Why is VAT off?', at: NOW },
+      {
+        kind: 'tool',
+        id: '2',
+        title: 'Read vat.ts',
+        toolKind: 'read',
+        status: 'completed',
+        diffs: [],
+        locations: [],
+        at: NOW,
+      },
+      { kind: 'agent', id: '3', text: 'Rounding happens twice.', at: NOW },
+    ];
+    const { user } = renderAsk(aSnapshot({ floorChats: [CHAT] }), client);
+    await screen.findByText('Rounding happens twice.');
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Ask Ada anything…' }), 'Where?{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Make it a task' }));
+
+    // Assert
+    expect({
+      tool: screen.queryByText('Read vat.ts'),
+      sent: client.commands.find((command) => command.name === 'chats.send'),
+      prompt: await screen.findByRole('textbox', { name: 'What should be done?' }),
+    }).toEqual({
+      tool: null,
+      sent: { name: 'chats.send', input: { chatId: 'chat-1', text: 'Where?' } },
+      prompt: expect.objectContaining({ value: 'You: Why is VAT off?\n\nAda: Rounding happens twice.' }),
+    });
+  });
+
+  it('keeps a message the chat refused, and makes a task of a chat it could not read', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['chats.send'] = Fail(new OfficeFailure({ name: 'ChatBusy' }));
+    const { user } = renderAsk(aSnapshot({ floorChats: [CHAT] }), client);
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Ask Ada anything…' }), 'Again{Enter}');
+    const kept = screen.getByRole('textbox', { name: 'Ask Ada anything…' });
+    await user.click(screen.getByRole('button', { name: 'Make it a task' }));
+
+    // Assert
+    expect({
+      kept,
+      prompt: await screen.findByRole('textbox', { name: 'What should be done?' }),
+    }).toEqual({
+      kept: expect.objectContaining({ value: 'Again' }),
+      prompt: expect.objectContaining({ value: '' }),
+    });
+  });
+
+  it('stops an answer on its way, and starts a new question', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['chats.start'] = Ok({ id: 'chat-1' });
+    const { user } = renderAsk(aSnapshot({ floorChats: [{ ...CHAT, working: true }] }), client);
+    const thinking = screen.getByText('Thinking…');
+    const makeTask = screen.queryByRole('button', { name: 'Make it a task' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Stop the answer' }));
+    await user.click(screen.getByRole('button', { name: 'New question' }));
+    const hint = screen.getByText('Questions start no task and change nothing.');
+    await user.type(screen.getByRole('textbox', { name: 'Ask Ada anything…' }), 'Other{Enter}');
+
+    // Assert
+    expect({ thinking, makeTask, hint, commands: client.commands }).toEqual({
+      thinking: expect.anything(),
+      makeTask: null,
+      hint: expect.anything(),
+      commands: [
+        { name: 'chats.stop', input: { chatId: 'chat-1' } },
+        { name: 'chats.start', input: { floorId: 'floor-1', text: 'Other', staffId: 'staff-1' } },
+      ],
+    });
+  });
+});
+
+describe('PersonMiniCard', () => {
+  it('shows who they are, what they are on and their tokens today', () => {
+    // Arrange
+    const snapshot = aSnapshot({ staff: [aPerson({ tokensToday: 1200 })], tasks: [aTask({ plan: PLAN })] });
+
+    // Act
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect({
+      task: screen.getByText('Fix the VAT rounding'),
+      step: screen.getByText('Step: Write the fix'),
+      tokens: screen.getByText('1.2K tokens today'),
+    }).toEqual({ task: expect.anything(), step: expect.anything(), tokens: expect.anything() });
+  });
+
+  it('says when someone is here for one task', () => {
+    // Arrange
+    const snapshot = aSnapshot({ agentTypes: [anAgentType({ temporary: true })] });
+
+    // Act
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect(screen.getByText(/here for one task/).textContent).toBe(
+      'Software Engineer · Engineering (here for one task)',
+    );
+  });
+
+  it('leaves out the task and tokens of someone free', () => {
+    // Arrange
+    const snapshot = aSnapshot({ agentTypes: [] });
+
+    // Act
+    const { container } = renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect(container.textContent).toBe('AdaFreesoftware-engineer · Engineering');
+  });
+});

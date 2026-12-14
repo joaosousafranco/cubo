@@ -1,0 +1,129 @@
+/** An image or any other file sent with a message, its content in base64. */
+export type Attachment = { readonly name: string; readonly mediaType: string; readonly data: string };
+
+export type AttachmentKind = 'image' | 'file';
+
+/** What the transcript keeps of an attachment: never its content. */
+export type AttachmentInfo = { readonly name: string; readonly kind: AttachmentKind };
+
+export const MAX_ATTACHMENTS = 20;
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+export const MAX_ATTACHMENTS_BYTES = 50 * 1024 * 1024;
+
+/** How the line naming a message's attachments starts; the office shows the attachments instead. */
+export const LEGEND_START = '[Attached to this message, in order:';
+
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
+
+/** An image travels with the message as itself; any other file is put in the task's folder for the agent to read. */
+export function attachmentKind(attachment: Pick<Attachment, 'name' | 'mediaType'>): AttachmentKind {
+  const name = attachment.name.toLowerCase();
+  return attachment.mediaType.toLowerCase().startsWith('image/') || IMAGE_EXTENSIONS.some((ext) => name.endsWith(ext))
+    ? 'image'
+    : 'file';
+}
+
+const IMAGE_TYPES: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+};
+
+/** An image's media type, from its name when the browser gave none. */
+export function imageMediaType(attachment: Pick<Attachment, 'name' | 'mediaType'>): string {
+  if (attachment.mediaType) return attachment.mediaType;
+  const name = attachment.name.toLowerCase();
+  return IMAGE_TYPES[name.slice(name.lastIndexOf('.') + 1)] ?? 'image/png';
+}
+
+export function attachmentInfo(attachment: Pick<Attachment, 'name' | 'mediaType'>): AttachmentInfo {
+  return { name: attachment.name, kind: attachmentKind(attachment) };
+}
+
+/** The size of the content, from the length of its base64. */
+export function decodedBytes(base64: string): number {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return Math.floor(base64.length / 4) * 3 - padding;
+}
+
+export type AttachmentProblem =
+  | { readonly kind: 'tooMany'; readonly max: number }
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'tooLarge'; readonly name: string; readonly maxMb: number }
+  | { readonly kind: 'tooLargeTogether'; readonly maxMb: number };
+
+const MB = 1024 * 1024;
+
+/** What is wrong with a message's attachments, if anything: the limits are told before anything runs. */
+export function attachmentProblem(attachments: readonly Attachment[]): AttachmentProblem | undefined {
+  if (attachments.length > MAX_ATTACHMENTS) return { kind: 'tooMany', max: MAX_ATTACHMENTS };
+  if (attachments.some((each) => !each.name.trim() || !each.data)) return { kind: 'empty' };
+  const tooLarge = attachments.find((each) => decodedBytes(each.data) > MAX_ATTACHMENT_BYTES);
+  if (tooLarge) return { kind: 'tooLarge', name: tooLarge.name, maxMb: MAX_ATTACHMENT_BYTES / MB };
+  const total = attachments.reduce((sum, each) => sum + decodedBytes(each.data), 0);
+  if (total > MAX_ATTACHMENTS_BYTES) return { kind: 'tooLargeTogether', maxMb: MAX_ATTACHMENTS_BYTES / MB };
+  return undefined;
+}
+
+/** In English, for the agent and the server's failures. */
+export function describeAttachmentProblem(problem: AttachmentProblem): string {
+  switch (problem.kind) {
+    case 'tooMany':
+      return `A message can have at most ${problem.max} attachments.`;
+    case 'empty':
+      return 'An attachment has no name or no content.';
+    case 'tooLarge':
+      return `'${problem.name}' is larger than ${problem.maxMb} MB.`;
+    case 'tooLargeTogether':
+      return `A message's attachments can be at most ${problem.maxMb} MB together.`;
+  }
+}
+
+/** Each attachment's label, in order: images and other files are numbered apart ("image 1", "file 1", "image 2"). */
+export function attachmentLabels(attachments: readonly Pick<Attachment, 'name' | 'mediaType'>[]): string[] {
+  let images = 0;
+  let files = 0;
+  return attachments.map((each) => (attachmentKind(each) === 'image' ? `image ${++images}` : `file ${++files}`));
+}
+
+/**
+ * The text the agent reads: the user's, then one line naming each attachment by its label, so "{image 1}" in the text means
+ * the first image. `where` adds where a file was put. The text alone when there are none.
+ */
+export function composeWithLegend(
+  text: string,
+  attachments: readonly Pick<Attachment, 'name' | 'mediaType'>[],
+  where: (index: number) => string | undefined = () => undefined,
+): string {
+  if (attachments.length === 0) return text;
+  const labels = attachmentLabels(attachments);
+  const items = attachments.map((each, index) => {
+    const place = where(index);
+    return `{${labels[index]}} ${each.name}${place ? ` (at ${place})` : ''}`;
+  });
+  return `${text}\n\n${LEGEND_START} ${items.join('; ')}.]`;
+}
+
+/**
+ * The text once the attachment at `index` is removed: its label goes, and the later labels of its kind move down by one, so
+ * the text still matches the attachments.
+ */
+export function withoutAttachment(
+  text: string,
+  attachments: readonly Pick<Attachment, 'name' | 'mediaType'>[],
+  index: number,
+): string {
+  const removed = attachments[index];
+  if (!removed) return text;
+  const kind = attachmentKind(removed);
+  const number = attachments.slice(0, index + 1).filter((each) => attachmentKind(each) === kind).length;
+  return text
+    .split(`{${kind} ${number}}`)
+    .join('')
+    .replace(new RegExp(`\\{${kind} (\\d+)\\}`, 'g'), (label, digits: string) =>
+      Number(digits) > number ? `{${kind} ${Number(digits) - 1}}` : label,
+    );
+}

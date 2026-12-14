@@ -1,0 +1,223 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import type { LeadEntry, LeadEntryKind } from '#shared/kernel/Lead';
+
+import type { AgentType } from '../../models/agent-type/AgentType';
+import type { Floor } from '../../models/floor/Floor';
+import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
+import {
+  leadAnswerInstruction,
+  leadAnswerMessage,
+  leadTriagePreface,
+  MAX_ANSWERS_IN_A_ROW,
+  parseLeadAnswer,
+  withSuggestions,
+} from '../../models/lead/LeadAnswer';
+import { MAX_OPTIONS, type ReplyQuestion } from '../../models/oracle/TurnReading';
+import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
+import { StaffNotFoundFailure } from '../../models/staff/failures/StaffNotFoundFailure';
+import { StaffNotOnFloorFailure } from '../../models/staff/failures/StaffNotOnFloorFailure';
+import type { StaffMember } from '../../models/staff/StaffMember';
+import type { Task } from '../../models/task/Task';
+import type { OfficeEvents } from '../../ports/OfficeEvents';
+import type { Repository } from '../../ports/Repository';
+import type { Clock, IdGenerator } from '../../ports/System';
+import type { OfficeOracle } from '../oracle/OfficeOracle';
+import type { RulesService } from '../rules/RulesService';
+
+/** How many entries the seats keep, every floor together: the oldest go first. */
+export const MAX_LEAD_ENTRIES = 300;
+
+/** What the lead made of a person's questions: it answered them all, or they go to the user, with its suggestions. */
+export type LeadDecision =
+  | { readonly kind: 'answered'; readonly message: string }
+  | { readonly kind: 'user'; readonly questions: readonly ReplyQuestion[] };
+
+export type SeatFailure = FloorNotFoundFailure | StaffNotFoundFailure | StaffNotOnFloorFailure | StorageFailure;
+
+type Seated = { readonly floor: Floor; readonly lead: StaffMember; readonly type: AgentType | undefined };
+
+type Entry = Omit<LeadEntry, 'id' | 'at' | 'floorId' | 'leadId' | 'leadName'>;
+
+/**
+ * A floor's lead: any person on the floor, whatever their agent type, sits at the head desk. The lead hands out the work
+ * the office decides about, answers its people's questions when it can settle them all, and proposes rules for the user's
+ * OK. It changes no rule and no autonomy. The seat keeps a log of what it did, newest first, whoever sat there.
+ */
+export class FloorLead {
+  private entries: readonly LeadEntry[] = [];
+
+  constructor(
+    private readonly floors: Repository<Floor>,
+    private readonly staff: Repository<StaffMember>,
+    private readonly agentTypes: Repository<AgentType>,
+    private readonly rules: Pick<RulesService, 'forPlace' | 'add'>,
+    private readonly store: Repository<LeadEntry>,
+    private readonly oracle: Pick<OfficeOracle, 'askInLine'>,
+    private readonly events: OfficeEvents,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  async load(): Promise<Result<void, StorageFailure>> {
+    const [entries, failure] = await this.store.list();
+    if (failure) return Fail(failure);
+    this.entries = [...entries].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_LEAD_ENTRIES);
+    return Ok(undefined);
+  }
+
+  list(): readonly LeadEntry[] {
+    return this.entries;
+  }
+
+  /** Seats a person of the floor at its head desk, or, with `null`, leaves the desk empty. */
+  async seat(floorId: string, staffId: string | null): Promise<Result<void, SeatFailure>> {
+    const [floor, floorFailure] = await this.floors.get(floorId);
+    if (floorFailure) return Fail(floorFailure);
+    if (!floor) return Fail(new FloorNotFoundFailure(floorId));
+    const before = await this.seatedOn(floor.id);
+    if (staffId === null) {
+      if (!floor.lead) return Ok(undefined);
+      const { lead: _lead, ...empty } = floor;
+      const [, saveFailure] = await this.floors.save(empty);
+      if (saveFailure) return Fail(saveFailure);
+      if (before) this.record(floor.id, before.lead, { kind: 'left' });
+      this.events.publish({ type: 'office.changed' });
+      return Ok(undefined);
+    }
+    const [member, memberFailure] = await this.staff.get(staffId);
+    if (memberFailure) return Fail(memberFailure);
+    if (!member) return Fail(new StaffNotFoundFailure(staffId));
+    if (member.floorId !== floor.id) return Fail(new StaffNotOnFloorFailure(staffId, floor.id));
+    if (before?.lead.id === member.id) return Ok(undefined);
+    const [, saveFailure] = await this.floors.save({ ...floor, lead: { staffId: member.id, since: this.clock.now() } });
+    if (saveFailure) return Fail(saveFailure);
+    if (before) this.record(floor.id, before.lead, { kind: 'left' });
+    this.record(floor.id, member, { kind: 'seated' });
+    this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
+  }
+
+  /** How the triage question opens on a floor with a lead: the lead hands out the work. */
+  async triagePreface(floorId: string): Promise<string> {
+    const seated = await this.seatedOn(floorId);
+    return seated ? leadTriagePreface(seated.lead.name, seated.floor.name) : '';
+  }
+
+  /** The lead handed a task out: the log keeps who got it. */
+  async gave(task: Task, staffName?: string): Promise<void> {
+    const seated = await this.seatedOn(task.floorId);
+    if (!seated) return;
+    this.record(task.floorId, seated.lead, {
+      kind: 'gave',
+      taskId: task.id,
+      taskTitle: task.title,
+      ...(task.staffId ? { staffId: task.staffId } : {}),
+      ...(staffName ? { text: staffName } : {}),
+    });
+  }
+
+  /**
+   * A person's turn ended asking questions: the lead answers them when it can settle them all. Otherwise they go to the
+   * user, with what the lead would answer first among the quick answers. A lead's own questions, and the questions of a
+   * task the lead answered too often in a row, go to the user.
+   */
+  async answer(task: Task, reply: string, questions: readonly ReplyQuestion[]): Promise<LeadDecision> {
+    const toUser: LeadDecision = { kind: 'user', questions };
+    const seated = await this.seatedOn(task.floorId);
+    if (!seated || !task.staffId || task.staffId === seated.lead.id) return toUser;
+    const { floor } = seated;
+    const about = { taskId: task.id, taskTitle: task.title, staffId: task.staffId };
+    if (this.answeredInARow(task.id) >= MAX_ANSWERS_IN_A_ROW) {
+      this.record(floor.id, seated.lead, { kind: 'passed', ...about });
+      return toUser;
+    }
+    const [person] = await this.staff.get(task.staffId);
+    const [personType] = await this.agentTypes.get(task.agentTypeId);
+    const instructions = this.rules
+      .forPlace({ floorId: floor.id, agentTypeId: task.agentTypeId })
+      .filter((rule) => rule.kind === 'instruction')
+      .map((rule) => rule.text);
+    const [answer, failure] = await this.oracle.askInLine({
+      kind: 'lead',
+      instruction: leadAnswerInstruction({
+        lead: { name: seated.lead.name, instructions: seated.type?.instructions },
+        floorName: floor.name,
+        person: { name: person?.name ?? task.agentTypeId, type: personType?.title ?? task.agentTypeId },
+        task: { title: task.title, prompt: task.prompt },
+        reply,
+        questions,
+        instructions,
+      }),
+      ...(seated.type ? { harnessId: seated.type.harnessId } : {}),
+    });
+    if (failure) return toUser;
+    const read = parseLeadAnswer(answer, questions.length);
+    if (read.rule) {
+      const [rule] = await this.rules.add({
+        kind: 'instruction',
+        title: read.rule.title,
+        text: read.rule.text,
+        floorId: floor.id,
+        proposedBy: { name: seated.lead.name, taskId: task.id },
+        suggested: true,
+      });
+      if (rule) this.record(floor.id, seated.lead, { kind: 'proposed', ...about, text: rule.title });
+    }
+    const answers = read.answers.flatMap((each) => (each ? [each] : []));
+    if (answers.length === questions.length) {
+      const message = leadAnswerMessage(seated.lead.name, questions, answers);
+      this.record(floor.id, seated.lead, { kind: 'answered', ...about, text: message });
+      this.events.publish({
+        type: 'notice',
+        notice: {
+          kind: 'leadAnswered',
+          taskId: task.id,
+          title: task.title,
+          staffId: task.staffId,
+          leadName: seated.lead.name,
+          count: questions.length,
+        },
+      });
+      return { kind: 'answered', message };
+    }
+    this.record(floor.id, seated.lead, { kind: 'passed', ...about, text: `${answers.length}/${questions.length}` });
+    return { kind: 'user', questions: withSuggestions(questions, read.answers, MAX_OPTIONS) };
+  }
+
+  /** The person at the floor's head desk, while they still work on the floor. */
+  private async seatedOn(floorId: string): Promise<Seated | undefined> {
+    const [floor] = await this.floors.get(floorId);
+    if (!floor?.lead) return undefined;
+    const [lead] = await this.staff.get(floor.lead.staffId);
+    if (!lead || lead.floorId !== floor.id) return undefined;
+    const [type] = await this.agentTypes.get(lead.agentTypeId);
+    return { floor, lead, type };
+  }
+
+  /** How many times in a row the lead answered a task's questions, since they last went to the user. */
+  private answeredInARow(taskId: string): number {
+    let count = 0;
+    for (const entry of this.entries) {
+      if (entry.taskId !== taskId) continue;
+      if (entry.kind === 'passed') break;
+      if (entry.kind === 'answered') count += 1;
+    }
+    return count;
+  }
+
+  private record(floorId: string, lead: StaffMember, entry: Entry & { kind: LeadEntryKind }): void {
+    const kept: LeadEntry = {
+      id: this.ids.newId(),
+      floorId,
+      at: this.clock.now(),
+      leadId: lead.id,
+      leadName: lead.name,
+      ...entry,
+    };
+    const all = [kept, ...this.entries];
+    for (const gone of all.slice(MAX_LEAD_ENTRIES)) void this.store.remove(gone.id);
+    this.entries = all.slice(0, MAX_LEAD_ENTRIES);
+    void this.store.save(kept);
+    this.events.publish({ type: 'office.changed' });
+  }
+}

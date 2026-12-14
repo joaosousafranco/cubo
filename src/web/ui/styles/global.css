@@ -1,0 +1,1390 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/rubik";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  --radius: 0.7rem;
+  --background: #f7f4f1;
+  --foreground: #231a14;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --primary: #e2560b;
+  --primary-foreground: #1f140c;
+  --secondary: #f1ebe6;
+  --secondary-foreground: #3a2a20;
+  --muted: #f1ebe6;
+  --muted-foreground: #6b5e55;
+  --accent: #ffe9da;
+  --accent-foreground: #5a2a0c;
+  --destructive: #c8323a;
+  --warning: #6d4ae0;
+  --success: #1f8a5b;
+  --border: #e8dfd8;
+  --input: #e3d8cf;
+  --ring: #e2560b;
+  --rail: #f1ebe6;
+  --rail-foreground: #3a2a20;
+  --door-a: #cfc6bf;
+  --door-b: #e3dcd6;
+  --door-c: #d9d1ca;
+  --door-d: #bdb3ab;
+  --screen: #231a14;
+  --screen-foreground: #ffb27a;
+  --scene-floor: oklch(0.955 0.005 80);
+  --scene-floor-line: oklch(0.915 0.007 80);
+  --scene-wall: #e9e2db;
+  --scene-wall-side: #ded5cd;
+  --scene-frame: #5b4b40;
+  --scene-sky-top: oklch(0.8 0.08 235);
+  --scene-sky-bottom: oklch(0.95 0.035 210);
+  --scene-skyline: oklch(0.8 0.03 240);
+  --scene-city-light: oklch(1 0 0 / 0);
+  --scene-desk: oklch(0.985 0.003 90);
+  --scene-desk-side: oklch(0.83 0.008 90);
+  --scene-chair: #3a2d25;
+  --scene-monitor: #2b211b;
+  --scene-planter: oklch(0.6 0.06 60);
+  --scene-leaf: oklch(0.62 0.13 150);
+  --scene-leaf-dark: oklch(0.5 0.12 152);
+  --scene-lounge: oklch(0.86 0.05 70);
+  --scene-rug: #f6d9c4;
+  --scene-rug-edge: #e2905c;
+  --scene-glass: oklch(0.85 0.01 240 / 0.35);
+  --scene-lounge-label: oklch(0.5 0.08 70);
+  --brand: #b8430a;
+  --cubo-shade: #e2560b;
+  --cubo-side: #ff8a3d;
+  --cubo-top: #ffd3b0;
+  --cubo-hub: #231a14;
+  --warning-foreground: #ffffff;
+  /* The sign beside a person in every look of the floor: one colour per state, tuned to read on light surfaces. */
+  --sign-work: #0e7490;
+  --sign-hand: #b45309;
+  --sign-done: #047857;
+  --sign-failed: #be123c;
+  --sign-quiet: #6d28d9;
+  --sign-free: #536379;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #17120f;
+  --foreground: #f8eee7;
+  --card: #221a15;
+  --card-foreground: var(--foreground);
+  --popover: #221a15;
+  --popover-foreground: var(--foreground);
+  --primary: #ff8a3d;
+  --primary-foreground: #1f140c;
+  --secondary: #2c221c;
+  --secondary-foreground: #f8eee7;
+  --muted: #2a201a;
+  --muted-foreground: #b8a79b;
+  --accent: #3a2a1f;
+  --accent-foreground: #ffd9bd;
+  --destructive: #ff6b70;
+  --border: #3a2d25;
+  --input: #44352b;
+  --ring: #ff8a3d;
+  --rail: #120e0b;
+  --rail-foreground: #f1e6de;
+  --door-a: #3e342d;
+  --door-b: #4b4038;
+  --door-c: #453a32;
+  --door-d: #352c26;
+  --screen: #0e0a08;
+  --scene-floor: #2a221d;
+  --scene-floor-line: #342a24;
+  --scene-wall: #3a2e27;
+  --scene-wall-side: #33281f;
+  --scene-frame: #5a4a3f;
+  --scene-sky-top: oklch(0.17 0.05 275);
+  --scene-sky-bottom: oklch(0.34 0.09 300);
+  --scene-skyline: oklch(0.15 0.03 275);
+  --scene-city-light: oklch(0.85 0.14 85 / 0.85);
+  --scene-desk: oklch(0.6 0.02 80);
+  --scene-desk-side: oklch(0.45 0.02 75);
+  --scene-chair: #1e1712;
+  --scene-monitor: #18120e;
+  --scene-planter: oklch(0.42 0.05 55);
+  --scene-leaf: oklch(0.55 0.12 150);
+  --scene-leaf-dark: oklch(0.42 0.1 152);
+  --scene-lounge: oklch(0.33 0.04 65);
+  --scene-rug: #4a3226;
+  --scene-rug-edge: #b5603a;
+  --scene-glass: oklch(0.7 0.01 240 / 0.18);
+  --scene-lounge-label: oklch(0.75 0.08 70);
+  --warning: #a08cff;
+  --success: #3cc48a;
+  --brand: #ff9550;
+  --cubo-shade: #f06a1d;
+  --cubo-side: #ff9550;
+  --cubo-top: #ffd9bd;
+  --cubo-hub: #fff4ea;
+  --warning-foreground: #1b1230;
+  /* The same signs, lit to read on dark surfaces. */
+  --sign-work: #3ee8ff;
+  --sign-hand: #ffb547;
+  --sign-done: #5dffb0;
+  --sign-failed: #ff5470;
+  --sign-quiet: #b9a4ff;
+  --sign-free: #8ea3bd;
+}
+
+@theme inline {
+  --font-sans: "Rubik Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Rubik Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-brand: var(--brand);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-rail: var(--rail);
+  --color-rail-foreground: var(--rail-foreground);
+  --color-scene-floor: var(--scene-floor);
+  --color-scene-wall: var(--scene-wall);
+  --color-scene-desk: var(--scene-desk);
+  --color-scene-desk-side: var(--scene-desk-side);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* No double-tap zoom delay on taps; pinch zoom stays. */
+  a,
+  button,
+  [role="button"],
+  [role="tab"],
+  label,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
+}
+
+@keyframes typing {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.animate-bob {
+  animation: bob 1.6s ease-in-out infinite;
+}
+
+.typing-dot {
+  animation: typing 1.2s infinite;
+}
+
+/* A bubble pops up over a person when it appears. */
+.bubble-pop {
+  animation: bubble-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transform-box: fill-box;
+  transform-origin: 0 100%;
+}
+@keyframes bubble-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble-pop,
+  .animate-bob,
+  .typing-dot {
+    animation: none;
+  }
+}
+
+/* The living floor: a pose badge taps, a desk light breathes, work flows along a hand-over line. */
+.pose-badge {
+  animation: pose-tap 0.9s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes pose-tap {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-1.5px);
+  }
+}
+.desk-light {
+  animation: desk-light 1.6s ease-in-out infinite alternate;
+}
+@keyframes desk-light {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.handoff-flow {
+  animation: handoff-flow 1s linear infinite;
+}
+@keyframes handoff-flow {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pose-badge,
+  .desk-light,
+  .handoff-flow {
+    animation: none;
+  }
+}
+
+.toaster {
+  --normal-bg: var(--popover);
+  --normal-text: var(--popover-foreground);
+  --normal-border: var(--border);
+}
+
+/* People standing in the lounge sway a little, as at a game or a chat. */
+.lounge-sway {
+  animation: lounge-sway 1.6s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+@keyframes lounge-sway {
+  from {
+    rotate: -2deg;
+  }
+  to {
+    rotate: 2deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lounge-sway {
+    animation: none;
+  }
+}
+
+/* The lift: a floor button pressed glows until its floor comes; doors close over the page, show the floor, and part. */
+.elevator-called {
+  animation: elevator-call 0.5s ease-in-out infinite alternate;
+}
+@keyframes elevator-call {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 25%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--primary) 25%, transparent),
+      0 0 14px var(--primary);
+  }
+}
+.floor-doors {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  cursor: progress;
+}
+.floor-doors.opening {
+  pointer-events: none;
+}
+.floor-door {
+  position: relative;
+  flex: 1;
+  background:
+    repeating-linear-gradient(90deg, oklch(1 0 0 / 0.05) 0 1px, transparent 1px 4px),
+    linear-gradient(90deg, var(--door-a), var(--door-b) 40%, var(--door-c) 70%, var(--door-d));
+}
+.floor-door.left {
+  z-index: 1;
+  box-shadow:
+    inset -2px 0 0 oklch(0 0 0 / 0.18),
+    6px 0 18px oklch(0 0 0 / 0.18);
+}
+.floor-door.right {
+  box-shadow: inset 2px 0 0 oklch(1 0 0 / 0.35);
+}
+.floor-doors.closing .floor-door.left {
+  animation: door-left-close 0.3s cubic-bezier(0.55, 0, 0.45, 1) both;
+}
+.floor-doors.closing .floor-door.right {
+  animation: door-right-close 0.3s cubic-bezier(0.55, 0, 0.45, 1) both;
+}
+.floor-doors.opening .floor-door.left {
+  animation: door-left-close 0.48s cubic-bezier(0.3, 0, 0.2, 1) reverse both;
+}
+.floor-doors.opening .floor-door.right {
+  animation: door-right-close 0.48s cubic-bezier(0.3, 0, 0.2, 1) reverse both;
+}
+@keyframes door-left-close {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes door-right-close {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+.floor-plate {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  min-width: 120px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 22px;
+  border-radius: 0.9rem;
+  background: var(--screen);
+  box-shadow:
+    inset 0 2px 8px oklch(0 0 0 / 0.45),
+    0 6px 20px oklch(0 0 0 / 0.25);
+  color: var(--screen-foreground);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+.floor-plate b {
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-shadow: 0 0 14px var(--screen-foreground);
+}
+.floor-plate small {
+  max-width: 240px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.floor-doors.closing .floor-plate {
+  animation: plate-in 0.3s ease 0.12s both;
+}
+.floor-doors.closed .floor-plate {
+  opacity: 1;
+  animation: plate-ding 0.26s ease;
+}
+.floor-doors.opening .floor-plate {
+  animation: plate-in 0.18s ease reverse both;
+}
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+@keyframes plate-ding {
+  40% {
+    transform: translate(-50%, -50%) scale(1.06);
+    box-shadow:
+      inset 0 2px 8px oklch(0 0 0 / 0.45),
+      0 0 0 4px var(--screen-foreground),
+      0 6px 20px oklch(0 0 0 / 0.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floor-doors {
+    display: none;
+  }
+  .elevator-called {
+    animation: none;
+  }
+}
+
+/* Code highlighting (highlight.js classes), in the office's light and dark themes. */
+.hljs-comment,
+.hljs-quote {
+  color: oklch(0.55 0.02 260);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-meta .hljs-keyword {
+  color: oklch(0.5 0.2 300);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta .hljs-string {
+  color: oklch(0.5 0.13 150);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable {
+  color: oklch(0.55 0.15 50);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-name {
+  color: oklch(0.5 0.15 250);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-title.class_,
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: oklch(0.52 0.12 200);
+}
+.hljs-deletion {
+  color: oklch(0.55 0.2 25);
+}
+.hljs-meta {
+  color: oklch(0.55 0.05 260);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}
+.dark .hljs-comment,
+.dark .hljs-quote {
+  color: oklch(0.65 0.02 260);
+}
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-literal,
+.dark .hljs-doctag,
+.dark .hljs-meta .hljs-keyword {
+  color: oklch(0.75 0.15 300);
+}
+.dark .hljs-string,
+.dark .hljs-regexp,
+.dark .hljs-addition,
+.dark .hljs-meta .hljs-string {
+  color: oklch(0.78 0.13 150);
+}
+.dark .hljs-number,
+.dark .hljs-symbol,
+.dark .hljs-bullet,
+.dark .hljs-variable,
+.dark .hljs-template-variable {
+  color: oklch(0.78 0.13 60);
+}
+.dark .hljs-title,
+.dark .hljs-title.function_,
+.dark .hljs-section,
+.dark .hljs-name {
+  color: oklch(0.75 0.13 250);
+}
+.dark .hljs-type,
+.dark .hljs-built_in,
+.dark .hljs-title.class_,
+.dark .hljs-attr,
+.dark .hljs-attribute,
+.dark .hljs-selector-class,
+.dark .hljs-selector-id {
+  color: oklch(0.78 0.1 200);
+}
+.dark .hljs-deletion {
+  color: oklch(0.7 0.18 25);
+}
+
+/* ==========================================================================
+   Future look: the floor as a base seen through a curved sheet of glass in a
+   dark room (FutureView.tsx). The room is dark in every theme; in the light
+   theme it sits in a frosted bezel. Everything here is scoped to
+   .future-deck and its fx-* classes; motion only runs when it is allowed.
+   ========================================================================== */
+
+.future-deck {
+  /* Light: a bright room behind frosted white glass, its ink dark and its lights tuned to read on white. */
+  --fx-cyan: #0e7490;
+  --fx-ink: #0b1b33;
+  --fx-ink-soft: rgb(11 27 51 / 0.74);
+  --fx-ink-faint: rgb(11 27 51 / 0.62);
+  --fx-halo: rgb(255 255 255 / 0.94);
+  --fx-glass: #ffffff;
+  --fx-glass-top: rgb(255 255 255 / 0.8);
+  --fx-glass-bottom: rgb(232 241 251 / 0.62);
+  --fx-edge: rgb(30 64 110 / 0.18);
+  --fx-rim: rgb(255 255 255 / 1);
+  --fx-line: #1e3a5f;
+  --fx-shade: rgb(30 60 100 / 0.22);
+  --fx-well: rgb(255 255 255 / 0.66);
+  --fx-token-top: #ffffff;
+  --fx-token-bottom: #d3e2f2;
+  --fx-side-top: #d5e3f1;
+  --fx-side-bottom: #a7bdd5;
+  --fx-sheen: rgb(255 255 255 / 0.7);
+  --fx-gold: #a16207;
+  --fx-helper: #4f5f76;
+  --fx-lounge: #6f86a3;
+  --fx-dept-mix: 55%;
+  --fx-work: var(--sign-work);
+  --fx-hand: var(--sign-hand);
+  --fx-done: var(--sign-done);
+  --fx-failed: var(--sign-failed);
+  --fx-quiet: var(--sign-quiet);
+  --fx-free: var(--sign-free);
+  --fx-vignette: rgb(110 140 180 / 0.2);
+  color: var(--fx-ink);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 38%, #ffffff 0%, #eef4fb 45%, transparent 75%),
+    radial-gradient(ellipse 90% 60% at 50% 110%, #d9e6f4 0%, transparent 60%), linear-gradient(180deg, #f6f9fc, #e1eaf5);
+  isolation: isolate;
+}
+
+.dark .future-deck {
+  /* Dark: a dark blue room, the glass lit from within. */
+  --fx-cyan: #7df3ff;
+  --fx-ink: #e8fdff;
+  --fx-ink-soft: rgb(207 239 255 / 0.78);
+  --fx-ink-faint: rgb(207 239 255 / 0.62);
+  --fx-halo: #04101f;
+  --fx-glass: #0b2038;
+  --fx-glass-top: rgb(255 255 255 / 0.11);
+  --fx-glass-bottom: rgb(160 210 255 / 0.04);
+  --fx-edge: rgb(255 255 255 / 0.22);
+  --fx-rim: rgb(255 255 255 / 0.6);
+  --fx-line: #ffffff;
+  --fx-shade: rgb(0 0 0 / 0.6);
+  --fx-well: rgb(2 10 22 / 0.55);
+  --fx-token-top: #2d5d8a;
+  --fx-token-bottom: #081a30;
+  --fx-side-top: #123050;
+  --fx-side-bottom: #050d1a;
+  --fx-sheen: rgb(255 255 255 / 0.14);
+  --fx-gold: #ffd166;
+  --fx-helper: #9fb2c9;
+  --fx-lounge: #a9bdd6;
+  --fx-dept-mix: 100%;
+  --fx-work: var(--sign-work);
+  --fx-hand: var(--sign-hand);
+  --fx-done: var(--sign-done);
+  --fx-failed: var(--sign-failed);
+  --fx-quiet: var(--sign-quiet);
+  --fx-free: var(--sign-free);
+  --fx-vignette: rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 38%, #12345a 0%, #081a33 45%, transparent 75%),
+    radial-gradient(ellipse 90% 60% at 50% 110%, #0b2a44 0%, transparent 60%), linear-gradient(180deg, #050d1c, #030712);
+}
+
+/* The room's lights, soft behind the glass, drifting slowly. */
+.fx-bokeh {
+  pointer-events: none;
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 18% 22%, color-mix(in oklab, var(--fx-cyan) 16%, transparent) 0, transparent 9%),
+    radial-gradient(circle at 82% 18%, rgb(167 139 250 / 0.16) 0, transparent 11%),
+    radial-gradient(circle at 70% 78%, rgb(94 234 212 / 0.12) 0, transparent 10%),
+    radial-gradient(circle at 30% 80%, rgb(96 165 250 / 0.12) 0, transparent 12%),
+    radial-gradient(circle at 52% 8%, rgb(255 255 255 / 0.08) 0, transparent 7%);
+}
+
+.fx-map:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--fx-cyan) 55%, transparent);
+}
+
+/* The curved glass in front of it all: brighter towards its edges where it bends, a sheen where the pointer is. */
+.fx-sheet {
+  pointer-events: none;
+  position: absolute;
+  inset: 0.6rem;
+  z-index: 5;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(28rem 30rem at var(--tx, 30%) var(--ty, -10%), rgb(255 255 255 / 0.06), transparent 70%),
+    linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.09),
+      rgb(255 255 255 / 0.015) 10%,
+      transparent 30%,
+      transparent 70%,
+      rgb(255 255 255 / 0.015) 90%,
+      rgb(255 255 255 / 0.09)
+    ),
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 18%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    inset 1px 0 0 rgb(255 255 255 / 0.18),
+    inset -1px 0 0 rgb(255 255 255 / 0.18),
+    inset 3px 0 0 color-mix(in oklab, var(--fx-cyan) 8%, transparent),
+    inset -3px 0 0 rgb(255 155 232 / 0.08);
+}
+
+/* Lights that trail the pointer, like lit fingertips. */
+.fx-trail {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  opacity: 0;
+}
+.fx-stage[data-touch] .fx-trail {
+  opacity: 1;
+}
+.fx-trail > span {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    #ffffff 0,
+    color-mix(in oklab, var(--fx-cyan) 90%, transparent) 35%,
+    transparent 70%
+  );
+  box-shadow: 0 0 18px 4px color-mix(in oklab, var(--fx-cyan) 45%, transparent);
+  translate: var(--tx, -50px) var(--ty, -50px);
+}
+.fx-trail > span[data-dot="1"] {
+  scale: 0.85;
+  opacity: 0.8;
+}
+.fx-trail > span[data-dot="2"] {
+  scale: 0.7;
+  opacity: 0.62;
+}
+.fx-trail > span[data-dot="3"] {
+  scale: 0.56;
+  opacity: 0.46;
+}
+.fx-trail > span[data-dot="4"] {
+  scale: 0.44;
+  opacity: 0.32;
+}
+.fx-trail > span[data-dot="5"] {
+  scale: 0.34;
+  opacity: 0.2;
+}
+
+/* SVG text that stays readable over light. */
+.fx-text-halo {
+  paint-order: stroke;
+  stroke: var(--fx-halo);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.fx-text-glow {
+  paint-order: stroke;
+  stroke: var(--fx-halo);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* Focus: the department pointed at stays bright, the others recede by dimming; nothing is blurred or scaled. */
+.fx-zone,
+.fx-rise,
+.fx-unit,
+.fx-hire {
+  transform-box: fill-box;
+  transform-origin: 50% 70%;
+}
+.fx-zone[data-dim] {
+  opacity: 0.42;
+}
+
+.fx-hire-glow {
+  opacity: 0.6;
+}
+/* People: lifted when pointed at or focused, a beacon for whoever needs the user. */
+.fx-unit:hover > .fx-rise,
+.fx-unit:focus-visible > .fx-rise {
+  transform: translateY(-4px);
+}
+.fx-unit:focus-visible .fx-ring,
+.fx-hire:focus-visible .fx-hire-glow {
+  filter: drop-shadow(0 0 8px color-mix(in oklab, var(--fx-cyan) 95%, transparent));
+}
+.fx-beacon,
+.fx-picked,
+.fx-kin {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.fx-hire:hover .fx-hire-glow,
+.fx-hire:focus-visible .fx-hire-glow {
+  opacity: 1;
+  fill-opacity: 0.3;
+}
+
+/* Floating panes of frosted glass; picked up, they lift. Flat, so their text stays sharp. */
+.fx-from-right {
+  --fx-from: 60px;
+}
+.fx-from-left {
+  --fx-from: -60px;
+}
+.fx-panel-frame,
+.fx-console,
+.fx-readout,
+.fx-chip {
+  position: relative;
+  border: 1px solid var(--fx-edge);
+  background: linear-gradient(160deg, var(--fx-glass-top), var(--fx-glass-bottom));
+  backdrop-filter: blur(6px) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 var(--fx-rim),
+    inset 0 0 24px color-mix(in oklab, var(--fx-cyan) 6%, transparent),
+    0 10px 30px -12px var(--fx-shade);
+}
+.fx-panel-frame {
+  overflow: hidden;
+  border-radius: 1.1rem;
+}
+.fx-panel-frame::before,
+.fx-console::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(260px circle at var(--sx, 20%) var(--sy, -20%), var(--fx-sheen), transparent 70%);
+}
+.fx-panel[data-held] .fx-panel-frame {
+  border-color: color-mix(in oklab, var(--fx-cyan) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--fx-rim),
+    0 26px 50px -18px var(--fx-shade);
+}
+.fx-panel-frame > header {
+  border-color: color-mix(in oklab, var(--fx-line) 10%, transparent);
+}
+.fx-handle:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--fx-cyan) 60%, transparent);
+}
+.fx-grip {
+  width: 22px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--fx-line) 35%, transparent);
+}
+
+/* The top strip: a chip with the floor's name and glass readouts of the floor's numbers. */
+.fx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--fx-ink);
+  white-space: nowrap;
+}
+.fx-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fx-cyan);
+  box-shadow: 0 0 10px var(--fx-cyan);
+}
+.fx-focus {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--fx-cyan);
+}
+.fx-readout {
+  display: flex;
+  min-width: 4.4rem;
+  flex-direction: column;
+  align-items: flex-end;
+  border-radius: 0.8rem;
+  padding: 0.25rem 0.65rem 0.3rem;
+}
+.fx-readout[data-readout="waiting"][data-live] {
+  border-color: color-mix(in oklab, var(--fx-hand) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--fx-rim),
+    0 0 22px color-mix(in oklab, var(--fx-hand) 25%, transparent);
+}
+.fx-readout dt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--fx-ink-faint);
+  white-space: nowrap;
+}
+.fx-readout dd {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+/* Rows in the panes. */
+.fx-row {
+  display: flex;
+  width: 100%;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 0.6rem;
+  background: linear-gradient(90deg, color-mix(in oklab, currentColor 16%, transparent), transparent);
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+  outline: none;
+  box-shadow: inset 1px 0 0 currentColor;
+}
+.fx-row:hover,
+.fx-row:focus-visible {
+  background: linear-gradient(90deg, color-mix(in oklab, currentColor 30%, transparent), transparent);
+}
+.fx-alert-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 0 currentColor;
+}
+.fx-link-row {
+  border-left: 1px solid color-mix(in oklab, var(--fx-cyan) 40%, transparent);
+  padding-left: 0.5rem;
+}
+.fx-says {
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--fx-cyan) 8%, transparent);
+  padding: 0.2rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fx-ink);
+}
+
+/* The console along the bottom: minimap, the person read out, and what can be done with them. */
+.fx-console {
+  position: absolute;
+  bottom: 0.9rem;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  width: min(54rem, calc(100% - 2rem));
+  align-items: stretch;
+  gap: 0.9rem;
+  translate: -50% 0;
+  border-radius: 1.4rem 1.4rem 1rem 1rem;
+  padding: 0.6rem 0.7rem;
+}
+.fx-console-map {
+  position: relative;
+  width: 11rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--fx-line) 14%, transparent);
+  border-radius: 0.8rem;
+  background: var(--fx-well);
+}
+.fx-minimap {
+  display: block;
+  height: 6.5rem;
+}
+.fx-zoom {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+.fx-big-portrait {
+  display: grid;
+  width: 70px;
+  height: 78px;
+  flex-shrink: 0;
+  place-items: center;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.fx-big-portrait > svg:first-child {
+  width: 66px;
+  height: 74px;
+  background: radial-gradient(circle at 50% 30%, var(--fx-token-top), var(--fx-token-bottom));
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.fx-commands {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: 1fr;
+  gap: 0.3rem;
+}
+.fx-command {
+  height: 1.9rem;
+  justify-content: flex-start;
+  border: 1px solid color-mix(in oklab, var(--fx-line) 16%, transparent);
+  border-radius: 0.6rem;
+  background: color-mix(in oklab, var(--fx-line) 5%, transparent);
+  padding-inline: 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--fx-ink);
+}
+.fx-command:hover,
+.fx-command:focus-visible {
+  border-color: color-mix(in oklab, var(--fx-cyan) 60%, transparent);
+  background: color-mix(in oklab, var(--fx-cyan) 14%, transparent);
+  color: var(--fx-ink);
+}
+
+.fx-vignette {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  border-radius: inherit;
+  box-shadow: inset 0 0 160px 40px var(--fx-vignette);
+}
+
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes fx-zone-in {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+}
+@keyframes fx-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--fx-from, 0));
+  }
+}
+@keyframes fx-console-in {
+  from {
+    opacity: 0;
+    translate: -50% 40px;
+  }
+}
+@keyframes fx-beacon {
+  from {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes fx-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes fx-mote {
+  from {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-60px);
+  }
+}
+@keyframes fx-glitch {
+  0%,
+  90%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+  92% {
+    transform: translateX(-3px);
+    opacity: 0.6;
+  }
+  95% {
+    transform: translateX(2px);
+  }
+}
+@keyframes fx-drift {
+  50% {
+    transform: translate(3%, -2%) scale(1.05);
+  }
+}
+@keyframes fx-ping {
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fx-bokeh {
+    animation: fx-drift 40s ease-in-out infinite;
+  }
+  .fx-zone {
+    transition: opacity 0.45s ease;
+    animation: fx-zone-in 0.9s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  .fx-rise {
+    transition: transform 0.2s ease;
+    animation: fx-rise 0.6s cubic-bezier(0.2, 1.2, 0.4, 1) backwards;
+  }
+  .fx-beacon {
+    animation: fx-beacon 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+  .fx-picked,
+  .fx-kin,
+  .fx-pulse {
+    animation: fx-breathe 1.8s ease-in-out infinite;
+  }
+  .fx-mote {
+    animation: fx-mote 2.2s ease-out infinite;
+  }
+  .fx-glitch {
+    animation: fx-glitch 3.2s steps(1) infinite;
+  }
+  .fx-hire-glow {
+    transition:
+      opacity 0.2s,
+      fill-opacity 0.2s;
+  }
+  .fx-trail {
+    transition: opacity 0.4s ease;
+  }
+  .fx-trail > span {
+    transition: translate 0.08s ease-out;
+  }
+  .fx-trail > span[data-dot="1"] {
+    transition-duration: 0.14s;
+  }
+  .fx-trail > span[data-dot="2"] {
+    transition-duration: 0.2s;
+  }
+  .fx-trail > span[data-dot="3"] {
+    transition-duration: 0.27s;
+  }
+  .fx-trail > span[data-dot="4"] {
+    transition-duration: 0.35s;
+  }
+  .fx-trail > span[data-dot="5"] {
+    transition-duration: 0.44s;
+  }
+  .fx-panel {
+    animation: fx-panel-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  .fx-console {
+    animation: fx-console-in 0.8s cubic-bezier(0.2, 0.9, 0.3, 1) 0.4s backwards;
+  }
+  .fx-chip-dot,
+  .fx-step-live {
+    animation: fx-breathe 1.4s ease-in-out infinite;
+  }
+  .fx-row,
+  .fx-command {
+    transition:
+      background 0.15s,
+      border-color 0.15s;
+  }
+  .fx-alert-dot {
+    animation: fx-ping 1.6s ease-out infinite;
+  }
+}
+
+/* Ink, accents and plan steps on the deck, in the theme's own tuning. */
+.fx-ink {
+  color: var(--fx-ink);
+}
+.fx-ink-soft {
+  color: var(--fx-ink-soft);
+}
+.fx-ink-faint {
+  color: var(--fx-ink-faint);
+}
+.fx-accent {
+  color: var(--fx-cyan);
+}
+.fx-ok {
+  color: var(--fx-done);
+}
+.fx-gold {
+  color: var(--fx-gold);
+}
+.fx-hairline {
+  border-color: color-mix(in oklab, var(--fx-line) 14%, transparent);
+}
+.fx-step-done {
+  background: var(--fx-done);
+}
+.fx-step-doing {
+  background: var(--fx-hand);
+}
+.fx-step-todo {
+  background: color-mix(in oklab, var(--fx-line) 16%, transparent);
+}
+.fx-deck-button {
+  color: var(--fx-ink-soft);
+}
+.fx-deck-button:hover {
+  background: color-mix(in oklab, var(--fx-cyan) 16%, transparent);
+  color: var(--fx-ink);
+}
+.fx-deck-button:focus-visible {
+  outline: 2px solid var(--fx-cyan);
+  outline-offset: 1px;
+}
+
+/* What each sign means, on a strip of glass along the top of the console. */
+.fx-legend {
+  position: absolute;
+  bottom: calc(100% + 0.45rem);
+  left: 50%;
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  translate: -50% 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2rem 0.75rem;
+  border: 1px solid var(--fx-edge);
+  border-radius: 999px;
+  background: linear-gradient(160deg, var(--fx-glass-top), var(--fx-glass-bottom));
+  backdrop-filter: blur(6px) saturate(1.4);
+  padding: 0.2rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.fx-legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+/* A readout that opens something, like the visitors at the door. */
+.fx-readout-button {
+  cursor: pointer;
+  border-radius: 0.35rem;
+  color: var(--fx-ink);
+  outline: none;
+}
+.fx-readout-button:hover {
+  color: var(--fx-cyan);
+}
+.fx-readout-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--fx-cyan);
+}
+.fx-readout[data-readout="visitors"] {
+  border-color: color-mix(in oklab, var(--fx-cyan) 45%, transparent);
+}
+
+/* The queue, on the deck's glass under the strip along the top. */
+.fx-queue {
+  position: absolute;
+  top: 6.4rem;
+  left: 1rem;
+  z-index: 10;
+  width: 18rem;
+}
+.fx-queue > aside {
+  position: static;
+  width: 100%;
+  border-color: var(--fx-edge);
+  border-radius: 1rem;
+  background: linear-gradient(160deg, var(--fx-glass-top), var(--fx-glass-bottom));
+  backdrop-filter: blur(6px) saturate(1.4);
+  color: var(--fx-ink);
+  box-shadow:
+    inset 0 1px 0 var(--fx-rim),
+    0 10px 30px -12px var(--fx-shade);
+}
+
+/* States: a turning arc while at work, dimmed with no task. */
+.fx-spin {
+  transform-box: view-box;
+}
+.fx-unit[data-state="free"] > .fx-rise {
+  opacity: 0.62;
+  filter: saturate(0.4);
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fx-spin {
+    animation: fx-spin 2.4s linear infinite;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Whatever opens from the Future look takes the look while it is shown: the
+   person's card and its ask chat, the hire dialog, the visitors at the door,
+   and whatever opens from those. They carry data-look="future" (see
+   surface-look.ts); the app's own popovers, dialogs and menus do not. The
+   queue on the deck shares the same tokens. Light and dark like the deck.
+   -------------------------------------------------------------------------- */
+
+[data-look="future"],
+.fx-queue {
+  --background: oklch(0.985 0.008 230);
+  --foreground: oklch(0.24 0.045 255);
+  --card: oklch(0.99 0.006 230);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.985 0.008 230);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.5 0.1 215);
+  --primary-foreground: oklch(0.99 0.005 230);
+  --secondary: oklch(0.95 0.015 230);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.95 0.015 230);
+  --muted-foreground: oklch(0.45 0.04 250);
+  --accent: oklch(0.92 0.035 220);
+  --accent-foreground: oklch(0.28 0.06 240);
+  --border: oklch(0.45 0.06 240 / 0.2);
+  --input: oklch(0.45 0.06 240 / 0.26);
+  --ring: oklch(0.55 0.12 215);
+  --fx-surface:
+    radial-gradient(36rem 14rem at 15% -10%, rgb(14 116 144 / 0.1), transparent 70%),
+    linear-gradient(160deg, rgb(255 255 255 / 0.86), rgb(232 241 251 / 0.74));
+  --fx-surface-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 1), 0 0 0 1px rgb(14 116 144 / 0.12), 0 0 40px -14px rgb(14 116 144 / 0.35),
+    0 30px 70px -26px rgb(30 60 100 / 0.4);
+  --fx-veil: radial-gradient(ellipse at 50% 40%, rgb(240 246 252 / 0.35), rgb(200 216 236 / 0.6));
+  color-scheme: light;
+}
+.dark [data-look="future"],
+.dark .fx-queue {
+  --background: oklch(0.2 0.045 250);
+  --foreground: oklch(0.96 0.025 215);
+  --card: oklch(0.24 0.05 245);
+  --popover: oklch(0.2 0.045 250);
+  --primary: oklch(0.88 0.12 200);
+  --primary-foreground: oklch(0.2 0.05 250);
+  --secondary: oklch(0.32 0.05 240);
+  --muted: oklch(0.32 0.045 240);
+  --muted-foreground: oklch(0.82 0.04 220);
+  --accent: oklch(0.4 0.08 220);
+  --accent-foreground: oklch(0.98 0.015 210);
+  --destructive: oklch(0.72 0.19 20);
+  --border: oklch(0.9 0.06 210 / 0.24);
+  --input: oklch(0.9 0.06 210 / 0.3);
+  --ring: oklch(0.88 0.14 200);
+  --fx-surface:
+    radial-gradient(36rem 14rem at 15% -10%, rgb(125 243 255 / 0.14), transparent 70%),
+    radial-gradient(30rem 18rem at 110% 120%, rgb(167 139 250 / 0.12), transparent 70%),
+    linear-gradient(160deg, rgb(28 58 98 / 0.74), rgb(6 15 32 / 0.88));
+  --fx-surface-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 1px rgb(125 243 255 / 0.14), 0 0 46px -10px rgb(125 243 255 / 0.4),
+    0 30px 80px -24px rgb(0 0 0 / 0.85);
+  --fx-veil: radial-gradient(ellipse at 50% 40%, rgb(8 26 51 / 0.45), rgb(3 7 18 / 0.72));
+  color-scheme: dark;
+}
+
+/* The surfaces themselves: frosted, refracting glass with a bright top edge and a glow of the deck's accent. */
+:is([data-look="future"][role="dialog"], [data-radix-popper-content-wrapper] > [data-look="future"]) {
+  color: var(--foreground);
+  border-color: var(--border);
+  background: var(--fx-surface);
+  backdrop-filter: blur(6px) saturate(1.4);
+  box-shadow: var(--fx-surface-shadow);
+}
+
+/* Behind a dialog or a sheet the room fades and blurs, like a layer pushed back. */
+body > [data-look="future"]:not([role]) {
+  background: var(--fx-veil);
+  backdrop-filter: blur(3px);
+}
+
+/* Titles softly glowing; focus shows in the deck's accent. */
+[data-look="future"] :is(h2, h3) {
+  letter-spacing: 0.02em;
+}
+[data-look="future"] :focus-visible {
+  outline-color: var(--ring);
+}

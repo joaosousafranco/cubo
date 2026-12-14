@@ -1,0 +1,78 @@
+import type { TerminalOpener } from '../terminal/Terminal';
+
+/** Who opened a browser tab: the user, or an agent working on a task. */
+export type BrowserOpener = TerminalOpener;
+
+export type BrowserTab = {
+  readonly id: string;
+  readonly floorId: string;
+  /** The tab's number on its floor, 1, 2, …: how agents and the user name it. */
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly openedBy: BrowserOpener;
+  /** A page of a browser an agent drives with Playwright: its own test browser, or a run of the project's tests. */
+  readonly from?: BrowserSource;
+  readonly createdAt: string;
+};
+
+/** The Playwright browsers of agents that the floor's browser shows beside its own tabs. */
+export type BrowserSource = 'testBrowser' | 'testRun';
+
+/** A picture of the page, JPEG in base64, the size of the page it shows and, where known, its address. */
+export type BrowserFrame = {
+  readonly data: string;
+  readonly width: number;
+  readonly height: number;
+  readonly url?: string;
+  /** A task's test browser: the agent's own browser, or the browser of a test run it started. */
+  readonly source?: 'browser' | 'testRun';
+};
+
+export type MouseButton = 'none' | 'left' | 'middle' | 'right';
+
+/** What the reader does on the page's picture, as the page should feel it. */
+export type BrowserInput =
+  | {
+      readonly kind: 'mouse';
+      readonly type: 'mousePressed' | 'mouseReleased' | 'mouseMoved';
+      readonly x: number;
+      readonly y: number;
+      readonly button: MouseButton;
+      readonly clickCount: number;
+      readonly modifiers: number;
+    }
+  | {
+      readonly kind: 'wheel';
+      readonly x: number;
+      readonly y: number;
+      readonly deltaX: number;
+      readonly deltaY: number;
+      readonly modifiers: number;
+    }
+  | {
+      readonly kind: 'key';
+      readonly type: 'keyDown' | 'keyUp';
+      readonly key: string;
+      readonly code: string;
+      readonly text?: string;
+      readonly keyCode: number;
+      readonly modifiers: number;
+    }
+  | { readonly kind: 'text'; readonly text: string };
+
+/** Where a new tab goes when no address is given. */
+export const BLANK_PAGE = 'about:blank';
+
+/**
+ * An address as the reader typed it, as a browser would take it: `example.com` gets https, `localhost:3000` http, and
+ * words that are not an address are searched for.
+ */
+export function addressOf(typed: string): string {
+  const text = typed.trim();
+  if (!text) return BLANK_PAGE;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^(localhost|[\d.]+):\d+/i.test(text)) return text;
+  if (/^(localhost|127\.0\.0\.1|\[::1\]|[\d.]+)(:\d+)?(\/.*)?$/i.test(text)) return `http://${text}`;
+  if (!/\s/.test(text) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(text)) return `https://${text}`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
+}

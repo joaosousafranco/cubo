@@ -1,0 +1,109 @@
+import { z } from 'zod';
+
+import { ACTION_KINDS } from '../kernel/Autonomy';
+
+/** How many notices the office keeps: the oldest go first. */
+export const MAX_NOTICES = 200;
+
+const outcome = z.enum(['assigned', 'hired', 'queued']);
+
+/** What happened, for a toast and the notifications list. People and tasks are named as they were then. */
+export const noticeBodySchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('hired'),
+    staffId: z.string(),
+    name: z.string(),
+    agentTypeId: z.string(),
+  }),
+  z.object({
+    kind: z.literal('released'),
+    name: z.string(),
+    agentTypeId: z.string(),
+    /** Set when the office let them go after this long without work; left out when the user fired them. */
+    withoutWorkHours: z.number().optional(),
+  }),
+  z.object({
+    kind: z.literal('taskOutcome'),
+    taskId: z.string(),
+    title: z.string(),
+    outcome,
+    staffId: z.string().optional(),
+    name: z.string().optional(),
+    agentTypeId: z.string(),
+  }),
+  z.object({
+    kind: z.literal('needsYou'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    question: z.string(),
+  }),
+  z.object({
+    kind: z.literal('delegated'),
+    taskId: z.string(),
+    parentTaskId: z.string(),
+    title: z.string(),
+    byName: z.string().optional(),
+    staffId: z.string().optional(),
+    toName: z.string().optional(),
+    agentTypeId: z.string(),
+  }),
+  z.object({
+    kind: z.literal('repeating'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    everySeconds: z.number(),
+    instruction: z.string(),
+  }),
+  z.object({
+    kind: z.literal('told'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    /** What went ahead, as the agent named it. */
+    action: z.string(),
+    actionKind: z.enum(ACTION_KINDS),
+  }),
+  z.object({
+    kind: z.literal('leadAnswered'),
+    taskId: z.string(),
+    title: z.string(),
+    /** Whose questions the floor's lead answered. */
+    staffId: z.string().optional(),
+    leadName: z.string(),
+    count: z.number(),
+  }),
+  z.object({
+    kind: z.literal('health'),
+    /** What the office did to look after itself: tasks stopped by its restart were kept, stopped, ready to go on. */
+    event: z.enum(['recovered']),
+    count: z.number(),
+  }),
+  z.object({
+    kind: z.literal('taskFailed'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    message: z.string(),
+  }),
+  z.object({
+    kind: z.literal('playbook'),
+    /** Where a task's playbook got to: a step for you, a gate that kept failing, or the end. */
+    event: z.enum(['yourStep', 'blocked', 'done']),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    playbook: z.string(),
+    step: z.string(),
+  }),
+]);
+
+export type NoticeBody = z.infer<typeof noticeBodySchema>;
+
+export const noticeSchema = z.intersection(
+  noticeBodySchema,
+  z.object({ id: z.string(), at: z.string(), read: z.boolean() }),
+);
+
+export type Notice = z.infer<typeof noticeSchema>;

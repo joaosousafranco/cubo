@@ -1,0 +1,86 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+
+import type { ConnectorOperation } from '#shared/kernel/Connectors';
+
+import { type Connector, splitCommand } from '../../domain/models/connector/Connector';
+import { ConnectorCallFailure } from '../../domain/models/connector/failures/ConnectorCallFailure';
+import { signInHeaders } from '../../domain/models/connector/HttpApi';
+import type { ConnectorCall, ConnectorClients } from '../../domain/ports/ConnectorClients';
+
+/** How long the office waits for an MCP server to start and answer. */
+export const MCP_TIMEOUT_MS = 30_000;
+
+/**
+ * MCP servers the office reaches as a client: one it starts (stdio), the sign-in in a variable only that server reads, or
+ * one it calls over HTTP, signed in on each request. Each call connects, asks and disconnects, so nothing is kept open.
+ */
+export class McpConnections implements ConnectorClients {
+  constructor(private readonly timeoutMs = MCP_TIMEOUT_MS) {}
+
+  operations(
+    connector: Connector,
+    secret: string | undefined,
+  ): Promise<Result<readonly ConnectorOperation[], ConnectorCallFailure>> {
+    return this.with(connector, secret, async (client) => {
+      const { tools } = await client.listTools(undefined, { timeout: this.timeoutMs });
+      return Ok(
+        tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description ?? '',
+          write: tool.annotations?.readOnlyHint !== true,
+        })),
+      );
+    });
+  }
+
+  call(
+    connector: Connector,
+    call: ConnectorCall,
+    secret: string | undefined,
+  ): Promise<Result<string, ConnectorCallFailure>> {
+    return this.with(connector, secret, async (client) => {
+      const result = await client.callTool(
+        { name: call.operation, arguments: { ...call.input } },
+        { timeout: this.timeoutMs },
+      );
+      const text = result.content
+        .flatMap((part) => (part.type === 'text' ? [part.text] : [`[${part.type}]`]))
+        .join('\n');
+      return result.isError ? Fail(new ConnectorCallFailure(text)) : Ok(text);
+    });
+  }
+
+  private async with<T>(
+    connector: Connector,
+    secret: string | undefined,
+    use: (client: Client) => Promise<Result<T, ConnectorCallFailure>>,
+  ): Promise<Result<T, ConnectorCallFailure>> {
+    const client = new Client({ name: 'office', version: '1.0.0' });
+    try {
+      await client.connect(this.transport(connector, secret), { timeout: this.timeoutMs });
+      return await use(client);
+    } catch (error) {
+      return Fail(new ConnectorCallFailure(`${connector.name} did not answer: ${String(error)}`));
+    } finally {
+      await client.close();
+    }
+  }
+
+  private transport(connector: Connector, secret: string | undefined) {
+    if (connector.kind !== 'mcpStdio') {
+      return new StreamableHTTPClientTransport(new URL(connector.address), {
+        requestInit: { headers: signInHeaders(connector.signIn, secret) },
+      });
+    }
+    const words = splitCommand(connector.address);
+    const env = connector.signIn.kind === 'env' && secret ? { [connector.signIn.variable]: secret } : {};
+    return new StdioClientTransport({
+      command: words[0]!,
+      args: words.slice(1),
+      env: { ...getDefaultEnvironment(), ...env },
+      stderr: 'ignore',
+    });
+  }
+}

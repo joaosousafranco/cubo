@@ -1,0 +1,198 @@
+import type { ToolKind } from '#shared/kernel/AgentActivity';
+import { type ActionKind, type AutonomyLevel, PRESET_LEVELS } from '#shared/kernel/Autonomy';
+import type { RunMode } from '#shared/kernel/RunMode';
+
+import {
+  abilityRefusal,
+  actionKindOf,
+  autonomyOf,
+  dialDecision,
+  type PermissionDecision,
+  readOnlyDecision,
+} from './PermissionPolicy';
+import type { PermissionOption, PermissionRequest } from './Task';
+
+const OPTIONS: PermissionOption[] = [
+  { id: 'always', name: 'Always allow', kind: 'allow_always' },
+  { id: 'once', name: 'Allow', kind: 'allow_once' },
+  { id: 'no', name: 'Reject', kind: 'reject_once' },
+];
+
+function request(toolKind: ToolKind | undefined, options = OPTIONS): PermissionRequest {
+  return {
+    id: 'p',
+    title: 'Do it',
+    options,
+    requestedAt: '2026-12-11T10:00:00.000Z',
+    ...(toolKind ? { toolKind } : {}),
+  };
+}
+
+describe('actionKindOf', () => {
+  it.each<[ToolKind | undefined, string, ActionKind | 'plan']>([
+    ['read', 'Read file', 'read'],
+    ['search', 'Grep', 'read'],
+    ['fetch', 'Fetch a page', 'network'],
+    ['edit', 'Edit src/a.ts', 'edit'],
+    ['delete', 'Delete a.ts', 'delete'],
+    ['move', 'Move a.ts', 'delete'],
+    ['execute', 'gh pr create --fill', 'pullRequest'],
+    ['execute', 'git commit -m "fix"', 'commit'],
+    ['execute', 'git -C . push origin feature', 'commit'],
+    ['execute', 'npm install zod', 'network'],
+    ['execute', 'curl https://example.com', 'network'],
+    ['execute', 'rm -r dist', 'delete'],
+    ['execute', 'npm test', 'run'],
+    [undefined, 'mcp: schedule_round', 'schedule'],
+    ['other', 'mcp: rules_add', 'shape'],
+    [undefined, 'Something else', 'run'],
+  ])('puts a %s request titled "%s" on the %s row', (toolKind, title, expected) => {
+    // Arrange
+    const asked = { ...request(toolKind), title };
+
+    // Act
+    const kind = actionKindOf(asked, false);
+
+    // Assert
+    expect(kind).toBe(expected);
+  });
+
+  it('treats leaving plan mode as approving the plan only when the task shows its plan first', () => {
+    // Arrange
+    const leaving = request('switch_mode');
+
+    // Act
+    const kinds = [actionKindOf(leaving, true), actionKindOf(leaving, false)];
+
+    // Assert
+    expect(kinds).toEqual(['plan', 'read']);
+  });
+});
+
+describe('autonomyOf', () => {
+  it('uses the levels a task was given, else the preset its run mode names', () => {
+    // Arrange
+    const own = { runMode: 'manual' as const, levels: PRESET_LEVELS.autopilot, planFirst: false };
+
+    // Act
+    const dials = [autonomyOf(own), autonomyOf({ runMode: 'streamlined' }), autonomyOf({ runMode: 'plan' })];
+
+    // Assert
+    expect(dials).toEqual([
+      { levels: PRESET_LEVELS.autopilot, planFirst: false },
+      { levels: PRESET_LEVELS.balanced, planFirst: false },
+      { levels: PRESET_LEVELS.careful, planFirst: true },
+    ]);
+  });
+});
+
+describe('dialDecision', () => {
+  it.each<[RunMode, ToolKind | undefined, string, string | undefined, AutonomyLevel]>([
+    ['manual', 'read', 'Read', 'once', 'go'],
+    ['manual', 'edit', 'Edit', undefined, 'ask'],
+    ['streamlined', 'edit', 'Edit', 'once', 'go'],
+    ['streamlined', 'execute', 'git commit -m x', 'once', 'tell'],
+    ['streamlined', 'execute', 'npm install', undefined, 'ask'],
+    ['yolo', 'execute', 'npm install', 'once', 'tell'],
+    ['yolo', 'other', 'rules_add', undefined, 'ask'],
+  ])('in %s mode a %s request "%s" is answered %s, at level %s', (runMode, toolKind, title, optionId, level) => {
+    // Arrange
+    const asked = { ...request(toolKind), title };
+
+    // Act
+    const dial = dialDecision(autonomyOf({ runMode }), asked);
+
+    // Assert
+    expect({ decision: dial.decision, level: dial.level }).toEqual({
+      decision: optionId ? { outcome: 'selected', optionId } : undefined,
+      level,
+    });
+  });
+
+  it('always asks before a plan is carried out', () => {
+    // Arrange
+    const leaving = request('switch_mode');
+
+    // Act
+    const dial = dialDecision(autonomyOf({ runMode: 'yolo', planFirst: true }), leaving);
+
+    // Assert
+    expect(dial).toEqual({ kind: 'plan', level: 'ask' });
+  });
+
+  it('falls back to allow always, and asks when no option allows the call', () => {
+    // Arrange
+    const autopilot = autonomyOf({ runMode: 'yolo' });
+
+    // Act
+    const always = dialDecision(autopilot, request('edit', [OPTIONS[0]!, OPTIONS[2]!]));
+    const none = dialDecision(autopilot, request('edit', [OPTIONS[2]!]));
+
+    // Assert
+    expect([always.decision, none]).toEqual([
+      { outcome: 'selected', optionId: 'always' },
+      { kind: 'edit', level: 'ask' },
+    ]);
+  });
+});
+
+describe('readOnlyDecision', () => {
+  it.each<[ToolKind | undefined, PermissionOption[], PermissionDecision]>([
+    ['read', OPTIONS, { outcome: 'selected', optionId: 'once' }],
+    ['fetch', OPTIONS, { outcome: 'selected', optionId: 'once' }],
+    ['search', [OPTIONS[0]!], { outcome: 'selected', optionId: 'always' }],
+    ['edit', OPTIONS, { outcome: 'selected', optionId: 'no' }],
+    [undefined, OPTIONS, { outcome: 'selected', optionId: 'no' }],
+    ['execute', [{ id: 'never', name: 'Never', kind: 'reject_always' }], { outcome: 'selected', optionId: 'never' }],
+    ['execute', [OPTIONS[1]!], { outcome: 'cancelled' }],
+    ['read', [OPTIONS[2]!], { outcome: 'cancelled' }],
+  ])('decides a %s tool among %j as %j', (kind, options, expected) => {
+    // Act
+    const decision = readOnlyDecision(request(kind, options));
+
+    // Assert
+    expect(decision).toEqual(expected);
+  });
+});
+
+describe('abilityRefusal', () => {
+  const options: PermissionOption[] = [
+    { id: 'yes', name: 'Allow', kind: 'allow_once' },
+    { id: 'never', name: 'Never', kind: 'reject_always' },
+  ];
+  const refuse = (abilities: Parameters<typeof abilityRefusal>[0], toolKind: ToolKind | undefined, offered = options) =>
+    abilityRefusal(abilities, { ...(toolKind ? { toolKind } : {}), options: offered });
+
+  it('refuses writing to a type that may not write, and commands to one that may not run them', () => {
+    // Act
+    const decisions = [
+      refuse({ mayWrite: false }, 'edit'),
+      refuse({ mayWrite: false }, 'delete'),
+      refuse({ mayWrite: false }, 'execute'),
+      refuse({ mayRun: false }, 'execute'),
+      refuse({ mayRun: false }, 'edit'),
+      refuse({ mayWrite: false, mayRun: false }, undefined),
+      refuse({}, 'execute'),
+    ];
+
+    // Assert
+    expect(decisions).toEqual([
+      { outcome: 'selected', optionId: 'never' },
+      { outcome: 'selected', optionId: 'never' },
+      undefined,
+      { outcome: 'selected', optionId: 'never' },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('prefers refusing once, and cancels when the request offers no refusal', () => {
+    // Act
+    const once = refuse({ mayRun: false }, 'execute', [...options, { id: 'no', name: 'No', kind: 'reject_once' }]);
+    const none = refuse({ mayRun: false }, 'execute', [options[0]!]);
+
+    // Assert
+    expect({ once, none }).toEqual({ once: { outcome: 'selected', optionId: 'no' }, none: { outcome: 'cancelled' } });
+  });
+});

@@ -1,0 +1,88 @@
+import { screen } from '@testing-library/react';
+
+import type { TaskView } from '#shared/contract/OfficeSnapshot';
+
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+import { aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import { TaskRoomPage } from './TaskRoomPage';
+
+function renderRoom(tasks: readonly TaskView[], route = '/floors/floor-1/tasks/lead') {
+  const client = new FakeOfficeClient();
+  for (const task of tasks) client.transcripts[task.id] = [];
+  return renderWithOffice(<TaskRoomPage />, {
+    snapshot: aSnapshot({ staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })], tasks }),
+    route,
+    path: '/floors/:floorId/tasks/:taskId',
+    client,
+  });
+}
+
+describe('TaskRoomPage', () => {
+  it('shows the whole task as a page, with a way back to Tasks', async () => {
+    // Arrange
+    const tasks = [aTask({ id: 'lead', title: 'Ship VAT' })];
+
+    // Act
+    renderRoom(tasks);
+
+    // Assert
+    expect({
+      title: screen.getByRole('heading', { level: 1, name: 'Ship VAT' }),
+      back: screen.getByRole('link', { name: 'Tasks' }).getAttribute('href'),
+      maximize: screen.queryByRole('button', { name: 'Open the task room as a page' }),
+    }).toEqual({ title: expect.anything(), back: '/floors/floor-1/tasks?selected=lead', maximize: null });
+  });
+
+  it('opens another task of the tree in its own room', async () => {
+    // Arrange
+    const tasks = [
+      aTask({ id: 'lead', title: 'Ship VAT', status: 'idle' }),
+      aTask({ id: 'sub', parentTaskId: 'lead', staffId: 'staff-2', title: 'Test it', status: 'idle' }),
+    ];
+    const { user } = renderRoom(tasks);
+
+    // Act
+    await user.click(screen.getByRole('radio', { name: 'Flow' }));
+    await user.click(await screen.findByRole('button', { name: /^Rui/ }));
+
+    // Assert
+    expect(locationSpy.current).toBe('/floors/floor-1/tasks/sub');
+  });
+
+  it('shows what a task waiting for its person asks', () => {
+    // Arrange
+    const tasks = [aTask({ id: 'lead', staffId: undefined, prompt: 'Write the docs' })];
+
+    // Act
+    renderRoom(tasks);
+
+    // Assert
+    expect({
+      waiting: screen.getByText('Waiting for a Software Engineer'),
+      prompt: screen.getByText('Write the docs'),
+    }).toEqual({ waiting: expect.anything(), prompt: expect.anything() });
+  });
+
+  it('names the type by its id when the type is gone', () => {
+    // Arrange
+    const tasks = [aTask({ id: 'lead', staffId: undefined, agentTypeId: 'scribe' })];
+
+    // Act
+    renderRoom(tasks);
+
+    // Assert
+    expect(screen.getByText('Waiting for a scribe')).toBeInTheDocument();
+  });
+
+  it('goes back to Tasks when the task is not there', () => {
+    // Arrange
+    const tasks: TaskView[] = [];
+
+    // Act
+    renderRoom(tasks, '/floors/floor-1/tasks/missing');
+
+    // Assert
+    expect(locationSpy.current).toBe('/floors/floor-1/tasks');
+  });
+});

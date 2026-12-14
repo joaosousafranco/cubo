@@ -1,0 +1,192 @@
+import { PanelRightClose } from 'lucide-react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { DesignKind } from '#shared/kernel/Designs';
+
+import type { DesignFocus } from '../../domain/models/Designs';
+import { useSnapshot } from '../app/OfficeHooks';
+import { useCurrentFloor } from '../app/useCurrentFloor';
+import { Button } from '../components/primitives/button';
+import { cn } from '../components/primitives/utils';
+import { AppsDock } from './AppsDock';
+import { BrowserDock } from './BrowserDock';
+import { ChatDock } from './ChatDock';
+import { DesignsDock } from './DesignsDock';
+import { useDock } from './DockControl';
+import { DOCK_ICONS } from './DockIcons';
+import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
+import { PeopleDock } from './PeopleDock';
+import { TerminalDock } from './TerminalDock';
+import { useDesignArrivals } from './useDesignArrivals';
+
+const STEP = 24;
+
+/**
+ * The pane on the right with the floor's terminal, browser, chat, the people the user follows, the floor's apps and the
+ * mock-ups and decks agents drew. It opens on the pane chosen, takes the width it is dragged to (or moved to with the
+ * arrow keys), and remembers both; Ctrl+` opens and closes the terminal.
+ */
+export function Dock() {
+  const { t } = useTranslation();
+  const floor = useCurrentFloor();
+  const snapshot = useSnapshot();
+  const { dock, change } = useDock();
+  const [focus, setFocus] = useState<Readonly<Record<string, DesignFocus>>>({});
+  const focusOn = (designId: string, at: DesignFocus) => setFocus((now) => ({ ...now, [designId]: at }));
+  useDesignArrivals(floor?.id);
+
+  useEffect(() => {
+    const toggle = (event: globalThis.KeyboardEvent) => {
+      if (!event.ctrlKey || event.key !== '`') return;
+      event.preventDefault();
+      change((now) =>
+        now.open && now.pane === 'terminal' ? { ...now, open: false } : { ...now, open: true, pane: 'terminal' },
+      );
+    };
+    window.addEventListener('keydown', toggle);
+    return () => window.removeEventListener('keydown', toggle);
+  }, [change]);
+
+  if (!floor) return null;
+
+  const show = (pane: DockPane) => change((now) => ({ ...now, open: true, pane }));
+  const resizeTo = (width: number) => change((now) => ({ ...now, width: dockWidth(width, window.innerWidth) }));
+
+  if (!dock.open) {
+    // Tabs agents opened on this floor, so a closed dock still shows where they work.
+    const byAgents = (tabs: readonly { floorId: string; openedBy: { kind: string } }[]) =>
+      tabs.filter((tab) => tab.floorId === floor.id && tab.openedBy.kind === 'agent').length;
+    const openDesigns = (kind: DesignKind) =>
+      dock.designs.filter((id) =>
+        snapshot.designs.some((design) => design.id === id && design.floorId === floor.id && design.kind === kind),
+      ).length;
+    const agentTabs = {
+      terminal: byAgents(snapshot.terminals),
+      browser: byAgents(snapshot.browserTabs),
+      chat: 0,
+      people: 0,
+      apps: 0,
+      designs: openDesigns('mockup'),
+      presentations: openDesigns('deck'),
+    };
+    return (
+      <nav aria-label={t('dock.title')} className="hidden flex-col gap-1 border-l p-1 md:flex">
+        {DOCK_PANES.map((pane) => {
+          const Icon = DOCK_ICONS[pane];
+          const count = agentTabs[pane];
+          const label =
+            count > 0 ? `${t(`dock.${pane}.open`)}: ${t('dock.agentTabs', { count })}` : t(`dock.${pane}.open`);
+          return (
+            <Button
+              key={pane}
+              variant="ghost"
+              size="icon"
+              aria-label={label}
+              title={label}
+              onClick={() => show(pane)}
+              className="relative"
+            >
+              <Icon />
+              {count > 0 && (
+                <span
+                  aria-hidden
+                  className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 font-semibold text-primary-foreground"
+                >
+                  {count}
+                </span>
+              )}
+            </Button>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const handle = event.currentTarget;
+    const startX = event.clientX;
+    const startWidth = dock.width;
+    handle.setPointerCapture?.(event.pointerId);
+    const move = (moved: globalThis.PointerEvent) => resizeTo(startWidth + startX - moved.clientX);
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+  };
+
+  const keyResize = (event: KeyboardEvent<HTMLDivElement>) => {
+    const by = { ArrowLeft: STEP, ArrowRight: -STEP }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    resizeTo(dock.width + by);
+  };
+
+  return (
+    <aside
+      aria-label={t('dock.title')}
+      className="relative flex shrink-0 border-l bg-background max-lg:absolute max-lg:inset-0 max-lg:z-30 max-lg:w-full! max-lg:border-l-0"
+      style={{ width: dock.width }}
+    >
+      {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no semantic element; hr cannot take focus or pointer drags */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('dock.resize')}
+        aria-valuemin={MIN_DOCK_WIDTH}
+        aria-valuenow={dock.width}
+        tabIndex={0}
+        onPointerDown={startDrag}
+        onKeyDown={keyResize}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-none hover:bg-primary/20 focus-visible:bg-primary/30 max-lg:hidden"
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-1 border-b px-1.5 py-1">
+          <div role="tablist" aria-label={t('dock.title')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+            {DOCK_PANES.map((pane) => {
+              const Icon = DOCK_ICONS[pane];
+              return (
+                <button
+                  key={pane}
+                  type="button"
+                  role="tab"
+                  aria-selected={dock.pane === pane}
+                  onClick={() => show(pane)}
+                  className={cn(
+                    'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap hover:bg-accent/60 [&_svg]:size-3.5',
+                    dock.pane === pane && 'bg-accent',
+                  )}
+                >
+                  <Icon />
+                  {t(`dock.${pane}.title`)}
+                </button>
+              );
+            })}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t('dock.close')}
+            title={t('dock.close')}
+            onClick={() => change((now) => ({ ...now, open: false }))}
+          >
+            <PanelRightClose />
+          </Button>
+        </div>
+        {dock.pane === 'terminal' && <TerminalDock floor={floor} />}
+        {dock.pane === 'browser' && <BrowserDock floor={floor} />}
+        {dock.pane === 'chat' && <ChatDock floor={floor} />}
+        {dock.pane === 'people' && <PeopleDock floor={floor} />}
+        {dock.pane === 'apps' && <AppsDock floor={floor} />}
+        {dock.pane === 'designs' && (
+          <DesignsDock key="designs" floor={floor} kind="mockup" focus={focus} onFocus={focusOn} />
+        )}
+        {dock.pane === 'presentations' && (
+          <DesignsDock key="presentations" floor={floor} kind="deck" focus={focus} onFocus={focusOn} />
+        )}
+      </div>
+    </aside>
+  );
+}

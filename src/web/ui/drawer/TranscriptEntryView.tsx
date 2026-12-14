@@ -1,0 +1,220 @@
+import {
+  Brain,
+  Building2,
+  ChevronRight,
+  ClipboardList,
+  Clock,
+  FileDiff,
+  FilePen,
+  FileSearch,
+  Globe,
+  Info,
+  MessageSquareReply,
+  ShieldCheck,
+  SquareTerminal,
+  Trash2,
+  TriangleAlert,
+  Wrench,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { ToolKind } from '#shared/kernel/AgentActivity';
+import type { ColleagueOrigin, TranscriptEntry } from '#shared/kernel/Transcript';
+import { colleagueMessage } from '../../domain/models/ColleagueMessages';
+import { lineDiff } from '../../domain/models/LineDiff';
+import { scheduledRun } from '../../domain/models/Repeats';
+import { SentAttachments } from '../components/attachments/AttachmentChips';
+import { Markdown } from '../components/Markdown';
+import { cn } from '../components/primitives/utils';
+
+const TOOL_ICON: Partial<Record<ToolKind, typeof Wrench>> = {
+  read: FileSearch,
+  search: FileSearch,
+  edit: FilePen,
+  delete: Trash2,
+  move: FilePen,
+  execute: SquareTerminal,
+  think: Brain,
+  fetch: Globe,
+};
+
+const NOTICE_KEYS = {
+  'office:interrupted': 'drawer.notice.interrupted',
+  'office:session-not-resumed': 'drawer.notice.notResumed',
+  'office:turn-interrupted': 'drawer.notice.turnInterrupted',
+  'office:rewound': 'drawer.notice.rewound',
+  'office:chat-stopped': 'drawer.notice.chatStopped',
+  'office:chat-not-resumed': 'drawer.notice.chatNotResumed',
+} as const;
+
+const isNoticeCode = (text: string): text is keyof typeof NOTICE_KEYS => Object.hasOwn(NOTICE_KEYS, text);
+
+type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
+
+function ToolCall({ entry }: { entry: ToolEntry }) {
+  const { t } = useTranslation();
+  const Icon = TOOL_ICON[entry.toolKind] ?? Wrench;
+  const hasDetails = Boolean(entry.output) || entry.diffs.length > 0;
+  const summary = (
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="truncate font-mono text-xs">{entry.title}</span>
+      <span
+        className={cn(
+          'ml-auto shrink-0 rounded-full px-1.5 text-[11px]',
+          entry.status === 'failed' ? 'bg-destructive/15 text-destructive' : 'bg-muted text-muted-foreground',
+        )}
+      >
+        {t(`drawer.tool.${entry.status}`)}
+      </span>
+    </span>
+  );
+  if (!hasDetails) return <div className="flex items-center gap-2 rounded-lg border px-3 py-2">{summary}</div>;
+  return (
+    <details className="group rounded-lg border">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2">
+        <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
+        {summary}
+      </summary>
+      <div className="flex flex-col gap-2 border-t p-3">
+        {entry.locations.length > 0 && (
+          <p className="font-mono text-[11px] text-muted-foreground">{entry.locations.join(', ')}</p>
+        )}
+        {entry.output && (
+          <pre className="max-h-72 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+            {entry.output}
+          </pre>
+        )}
+        {entry.diffs.map((diff) => (
+          <figure key={diff.path} className="overflow-hidden rounded-md border">
+            <figcaption className="flex items-center gap-2 bg-muted px-2 py-1 font-mono text-[11px]">
+              <FileDiff className="size-3.5" />
+              {diff.path}
+            </figcaption>
+            <pre className="max-h-80 overflow-auto font-mono text-xs">
+              {lineDiff(diff.oldText, diff.newText).map((line, index) => (
+                <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: lines of a diff have no identity besides their place
+                  key={index}
+                  data-diff={line.kind}
+                  className={cn(
+                    'px-2',
+                    line.kind === 'added' && 'bg-success/15',
+                    line.kind === 'removed' && 'bg-destructive/10 text-destructive',
+                  )}
+                >
+                  {line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}
+                  {line.text}
+                </div>
+              ))}
+            </pre>
+          </figure>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** A colleague's brief, or a colleague's report: who sent it and what they wrote. */
+/** A nudge the office itself sent the agent, such as asking a lead to share the task out: not something the user said. */
+function OfficeNote({ text }: { text: string }) {
+  const { t } = useTranslation();
+  return (
+    <aside className="max-w-[85%] rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+      <header className="mb-1 flex items-center gap-2 text-xs font-medium">
+        <Building2 className="size-3.5" />
+        {t('drawer.fromOffice')}
+      </header>
+      <Markdown text={text} />
+    </aside>
+  );
+}
+
+function ColleagueCard({ text, from }: { text: string; from: ColleagueOrigin }) {
+  const { t } = useTranslation();
+  const message = colleagueMessage(text, from);
+  const Icon = message.kind === 'brief' ? ClipboardList : MessageSquareReply;
+  return (
+    <article className="max-w-[85%] rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+      <header className="mb-1 flex items-center gap-2 text-xs font-medium text-brand">
+        <Icon className="size-3.5" />
+        {t(message.kind === 'brief' ? 'drawer.briefFrom' : 'drawer.reportFrom', { name: message.name })}
+      </header>
+      {message.body ? (
+        <Markdown text={message.body} />
+      ) : (
+        <p className="text-muted-foreground italic">{t('drawer.noReply')}</p>
+      )}
+    </article>
+  );
+}
+
+/** A repeat's run in the conversation: a marker with its number, and what the run asked. */
+function ScheduledRunMarker({ number, instruction }: { number: number; instruction: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center gap-1 text-center text-xs text-muted-foreground">
+      <p className="flex items-center gap-1.5 font-medium text-brand">
+        <Clock className="size-3.5" />
+        {t('repeat.scheduledRun', { n: number })}
+      </p>
+      <p className="max-w-[85%] whitespace-pre-wrap">{instruction}</p>
+    </div>
+  );
+}
+
+export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
+  const { t } = useTranslation();
+  switch (entry.kind) {
+    case 'user': {
+      if (entry.from?.kind === 'office') return <OfficeNote text={entry.text} />;
+      if (entry.from) return <ColleagueCard text={entry.text} from={entry.from} />;
+      const run = scheduledRun(entry.text);
+      if (run) return <ScheduledRunMarker number={run.number} instruction={run.instruction} />;
+      return (
+        <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm border border-primary/20 bg-primary/10 px-4 py-2 text-sm whitespace-pre-wrap text-foreground">
+          {entry.text}
+          {entry.attachments && <SentAttachments attachments={entry.attachments} />}
+        </div>
+      );
+    }
+    case 'agent':
+      return <Markdown text={entry.text} />;
+    case 'thought':
+      return (
+        <details className="text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium">
+            <Brain className="size-3.5" />
+            {t('drawer.thinking')}
+          </summary>
+          <p className="mt-1 border-l-2 pl-3 text-xs whitespace-pre-wrap">{entry.text}</p>
+        </details>
+      );
+    case 'tool':
+      return <ToolCall entry={entry} />;
+    case 'notice': {
+      const Icon = entry.severity === 'info' ? Info : TriangleAlert;
+      return (
+        <p
+          className={cn(
+            'flex items-center justify-center gap-2 text-center text-xs',
+            entry.severity === 'error' ? 'text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          <Icon className="size-3.5 shrink-0" />
+          {isNoticeCode(entry.text) ? t(NOTICE_KEYS[entry.text]) : entry.text}
+        </p>
+      );
+    }
+    case 'permission':
+      return (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <ShieldCheck className="size-3.5 shrink-0" />
+          <span className="truncate">{entry.title}</span>
+          <span className="ml-auto shrink-0 font-medium">
+            {t(`drawer.permissionOutcome.${entry.outcome}`)}
+            {entry.optionName ? ` · ${entry.optionName}` : ''}
+          </span>
+        </p>
+      );
+  }
+}

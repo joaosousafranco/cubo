@@ -1,0 +1,346 @@
+import { existsSync } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { MAX_READ_BYTES } from '../../domain/models/files/Files';
+import { CopyTooLargeFailure, type TaskCopy } from '../../domain/models/workspace/TaskCopy';
+import { WorkspaceFailure } from '../../domain/models/workspace/WorkspaceFailure';
+import { NodeTaskCopies } from './NodeTaskCopies';
+
+const asRoot = process.getuid?.() === 0;
+
+describe('NodeTaskCopies', () => {
+  let parent: string;
+  let floor: string;
+  let data: string;
+  let copies: NodeTaskCopies;
+
+  beforeEach(async () => {
+    parent = await mkdtemp(join(tmpdir(), 'xp-copies-'));
+    floor = join(parent, 'notes');
+    data = join(parent, 'data');
+    await mkdir(join(floor, 'src'), { recursive: true });
+    await mkdir(join(floor, 'node_modules', 'left-pad'), { recursive: true });
+    await mkdir(join(floor, 'docs', 'empty'), { recursive: true });
+    await writeFile(join(floor, 'README.md'), 'one\ntwo\nthree\nfour\nfive\n');
+    await writeFile(join(floor, 'src', 'app.ts'), 'export {};\n');
+    await writeFile(join(floor, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    await symlink('README.md', join(floor, 'readme-link'));
+    copies = new NodeTaskCopies(join(data, 'copies'));
+  });
+
+  afterEach(async () => {
+    await chmod(join(floor, 'src'), 0o755).catch(() => undefined);
+    await chmod(join(floor, 'README.md'), 0o644).catch(() => undefined);
+    await rm(parent, { recursive: true, force: true });
+  });
+
+  async function made(taskId = 'task-1'): Promise<TaskCopy> {
+    const [copy, failure] = await copies.create(taskId, floor);
+    if (failure) throw failure;
+    return copy;
+  }
+
+  describe('create', () => {
+    it('copies the folder into the data folder, links what tools make and keeps the base', async () => {
+      // Act
+      const [copy] = await copies.create('task-1', floor);
+
+      // Assert
+      const path = join(data, 'copies', 'task-1', 'files');
+      expect(copy).toEqual({ taskId: 'task-1', source: floor, path });
+      expect(await readFile(join(path, 'README.md'), 'utf8')).toBe('one\ntwo\nthree\nfour\nfive\n');
+      expect(await readFile(join(path, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
+      expect(existsSync(join(path, 'docs', 'empty'))).toBe(true);
+      expect(await readlink(join(path, 'readme-link'))).toBe('README.md');
+      expect((await lstat(join(path, 'node_modules'))).isSymbolicLink()).toBe(true);
+      expect(await readlink(join(path, 'node_modules'))).toBe(join(floor, 'node_modules'));
+      expect(existsSync(join(data, 'copies', 'task-1', 'base.json'))).toBe(true);
+    });
+
+    it('links folders as directory junctions on Windows', async () => {
+      // Arrange
+      const windows = new NodeTaskCopies(join(data, 'copies'), undefined, 'win32');
+
+      // Act
+      const [copy] = await windows.create('task-1', floor);
+
+      // Assert
+      expect((await lstat(join(copy?.path ?? '', 'node_modules'))).isSymbolicLink()).toBe(true);
+    });
+
+    it('refuses a folder larger than a copy takes, and leaves nothing behind', async () => {
+      // Arrange
+      const small = new NodeTaskCopies(join(data, 'copies'), { files: 1, bytes: 1000 });
+
+      // Act
+      const [, failure] = await small.create('task-1', floor);
+
+      // Assert
+      expect(failure).toBeInstanceOf(CopyTooLargeFailure);
+      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+    });
+
+    it('refuses a task id that cannot name a folder', async () => {
+      // Act
+      const [, failure] = await copies.create('../escape', floor);
+
+      // Assert
+      expect(failure).toEqual(new WorkspaceFailure('That task cannot have a copy.'));
+    });
+
+    it('fails, leaving nothing behind, when the folder cannot be read', async () => {
+      // Act
+      const [, failure] = await copies.create('task-1', join(parent, 'missing'));
+
+      // Assert
+      expect(failure).toBeInstanceOf(WorkspaceFailure);
+      expect(failure).toMatchObject({ message: expect.stringMatching(/^The task’s copy could not be made: /) });
+      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+    });
+  });
+
+  describe('changes', () => {
+    it('lists what the task added, changed and deleted in its copy, never the linked folders', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'README.md'), 'changed\n');
+      await rm(join(copy.path, 'src', 'app.ts'));
+      await writeFile(join(copy.path, 'src', 'new.ts'), 'new\n');
+      await writeFile(join(floor, 'node_modules', 'left-pad', 'index.js'), 'changed\n');
+
+      // Act
+      const [changes] = await copies.changes(copy);
+
+      // Assert
+      expect(changes).toEqual([
+        { path: 'README.md', change: 'changed' },
+        { path: 'src/app.ts', change: 'deleted' },
+        { path: 'src/new.ts', change: 'new' },
+      ]);
+    });
+
+    it('fails once the copy is gone', async () => {
+      // Arrange
+      const copy = await made();
+      await copies.remove(copy);
+
+      // Act
+      const [, failure] = await copies.changes(copy);
+
+      // Assert
+      expect(failure?.message).toMatch(/^The task’s changes could not be read: /);
+    });
+  });
+
+  describe('atBase', () => {
+    it('reads a file as the task began, nothing for a file it did not have, and the size of one it did not keep', async () => {
+      // Arrange
+      await writeFile(join(floor, 'big.log'), 'x'.repeat(MAX_READ_BYTES + 1));
+      const copy = await made();
+      await writeFile(join(copy.path, 'README.md'), 'changed\n');
+
+      // Act
+      const [readme] = await copies.atBase(copy, 'README.md');
+      const [missing] = await copies.atBase(copy, 'nothing.md');
+      const [big] = await copies.atBase(copy, 'big.log');
+
+      // Assert
+      expect(readme).toEqual({ kind: 'text', text: 'one\ntwo\nthree\nfour\nfive\n', size: 24 });
+      expect(missing).toBeUndefined();
+      expect(big).toEqual({ kind: 'tooLarge', size: MAX_READ_BYTES + 1 });
+    });
+
+    it('fails once the copy is gone', async () => {
+      // Arrange
+      const copy = await made();
+      await copies.remove(copy);
+
+      // Act
+      const [, failure] = await copies.atBase(copy, 'README.md');
+
+      // Assert
+      expect(failure?.message).toMatch(/^The file as the task began could not be read: /);
+    });
+  });
+
+  describe('accept', () => {
+    it('writes what the floor kept as it was: changed, new, deleted and relinked files', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'src', 'app.ts'), 'export const app = 1;\n');
+      await mkdir(join(copy.path, 'src', 'deep'));
+      await writeFile(join(copy.path, 'src', 'deep', 'new.ts'), 'new\n');
+      await rm(join(copy.path, 'README.md'));
+      await rm(join(copy.path, 'readme-link'));
+      await symlink('src/app.ts', join(copy.path, 'readme-link'));
+
+      // Act
+      const [report] = await copies.accept(copy, {});
+
+      // Assert
+      expect(report).toEqual({ conflicts: [], locked: [], written: 4 });
+      expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('export const app = 1;\n');
+      expect(await readFile(join(floor, 'src', 'deep', 'new.ts'), 'utf8')).toBe('new\n');
+      expect(existsSync(join(floor, 'README.md'))).toBe(false);
+      expect(await readlink(join(floor, 'readme-link'))).toBe('src/app.ts');
+    });
+
+    it('merges a file both changed on different lines and skips one already the same', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'README.md'), 'ONE\ntwo\nthree\nfour\nfive\n');
+      await writeFile(join(floor, 'README.md'), 'one\ntwo\nthree\nfour\nFIVE\n');
+      await writeFile(join(copy.path, 'src', 'app.ts'), 'same\n');
+      await writeFile(join(floor, 'src', 'app.ts'), 'same\n');
+
+      // Act
+      const [report] = await copies.accept(copy, {});
+
+      // Assert
+      expect(report).toEqual({ conflicts: [], locked: [], written: 1 });
+      expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('ONE\ntwo\nthree\nfour\nFIVE\n');
+    });
+
+    it('writes nothing while files conflict, and lists why', async () => {
+      // Arrange
+      await writeFile(join(floor, 'big.log'), 'x'.repeat(MAX_READ_BYTES + 1));
+      await writeFile(join(floor, 'odd.txt'), Buffer.from([0x61, 0xff, 0x62]));
+      await writeFile(join(floor, 'image.bin'), Buffer.from([1, 0, 2]));
+      const copy = await made();
+      await writeFile(join(copy.path, 'image.bin'), Buffer.from([1, 0, 3]));
+      await writeFile(join(floor, 'image.bin'), Buffer.from([1, 0, 4]));
+      await writeFile(join(copy.path, 'added.txt'), 'mine\n');
+      await writeFile(join(floor, 'added.txt'), 'theirs\n');
+      await writeFile(join(copy.path, 'README.md'), 'one\nTWO\nthree\nfour\nfive\n');
+      await writeFile(join(floor, 'README.md'), 'one\n2\nthree\nfour\nfive\n');
+      await rm(join(copy.path, 'src', 'app.ts'));
+      await writeFile(join(floor, 'src', 'app.ts'), 'changed here\n');
+      await writeFile(join(copy.path, 'big.log'), 'y'.repeat(MAX_READ_BYTES + 2));
+      await writeFile(join(floor, 'big.log'), 'z');
+      await writeFile(join(copy.path, 'odd.txt'), Buffer.from([0x61, 0xfe, 0x62]));
+      await writeFile(join(floor, 'odd.txt'), 'plain');
+      await rm(join(copy.path, 'readme-link'));
+      await symlink('src', join(copy.path, 'readme-link'));
+      await rm(join(floor, 'readme-link'));
+      await symlink('docs', join(floor, 'readme-link'));
+      await writeFile(join(copy.path, 'src', 'new.ts'), 'taken\n');
+
+      // Act
+      const [report] = await copies.accept(copy, {});
+
+      // Assert
+      expect(report).toEqual({
+        conflicts: [
+          { path: 'README.md', kind: 'lines' },
+          { path: 'added.txt', kind: 'lines' },
+          { path: 'big.log', kind: 'whole' },
+          { path: 'image.bin', kind: 'whole' },
+          { path: 'odd.txt', kind: 'whole' },
+          { path: 'readme-link', kind: 'whole' },
+          { path: 'src/app.ts', kind: 'deleted' },
+        ],
+        locked: [],
+        written: 0,
+      });
+      expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('one\n2\nthree\nfour\nfive\n');
+      expect(existsSync(join(floor, 'src', 'new.ts'))).toBe(false);
+    });
+
+    it('follows the user’s picks for the files that conflict', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'README.md'), 'mine\n');
+      await writeFile(join(floor, 'README.md'), 'theirs\n');
+      await writeFile(join(copy.path, 'src', 'app.ts'), 'mine\n');
+      await writeFile(join(floor, 'src', 'app.ts'), 'theirs\n');
+
+      // Act
+      const [report] = await copies.accept(copy, { 'README.md': 'task', 'src/app.ts': 'floor' });
+
+      // Assert
+      expect(report).toEqual({ conflicts: [], locked: [], written: 1 });
+      expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('mine\n');
+      expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('theirs\n');
+    });
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'writes nothing while a file it would write is locked or may not be written',
+      async () => {
+        // Arrange
+        const copy = await made();
+        await writeFile(join(copy.path, 'README.md'), 'changed\n');
+        await writeFile(join(copy.path, 'src', 'app.ts'), 'changed\n');
+        await chmod(join(floor, 'README.md'), 0o444);
+
+        // Act
+        const [report] = await copies.accept(copy, {});
+
+        // Assert
+        expect(report).toEqual({ conflicts: [], locked: ['README.md'], written: 0 });
+        expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
+      },
+    );
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'reports a file that turns out locked only as it is written, and writes the others',
+      async () => {
+        // Arrange
+        const copy = await made();
+        await writeFile(join(copy.path, 'src', 'new.ts'), 'new\n');
+        await writeFile(join(copy.path, 'README.md'), 'changed\n');
+        await chmod(join(floor, 'src'), 0o555);
+
+        // Act
+        const [report] = await copies.accept(copy, {});
+
+        // Assert
+        expect(report).toEqual({ conflicts: [], locked: ['src/new.ts'], written: 1 });
+        expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('changed\n');
+      },
+    );
+
+    it('fails when writing goes wrong for another reason', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'src', 'new.ts'), 'new\n');
+      await rm(join(floor, 'src'), { recursive: true });
+      await writeFile(join(floor, 'src'), 'a file where the folder was');
+
+      // Act
+      const [, failure] = await copies.accept(copy, {});
+
+      // Assert
+      expect(failure?.message).toMatch(/^The task’s changes could not be accepted: /);
+    });
+  });
+
+  describe('remove', () => {
+    it('deletes the copy and leaves the floor’s linked folders', async () => {
+      // Arrange
+      const copy = await made();
+
+      // Act
+      const [, failure] = await copies.remove(copy);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+      expect(existsSync(join(floor, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
+    });
+
+    it.skipIf(asRoot || process.platform === 'win32')('fails when the copy cannot be deleted', async () => {
+      // Arrange
+      const copy = await made();
+      await chmod(join(copy.path, 'src'), 0o555);
+
+      // Act
+      const [, failure] = await copies.remove(copy);
+      await chmod(join(copy.path, 'src'), 0o755);
+
+      // Assert
+      expect(failure?.message).toMatch(/^The task’s copy could not be removed: /);
+    });
+  });
+});

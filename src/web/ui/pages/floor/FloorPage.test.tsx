@@ -1,0 +1,1293 @@
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import type { OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
+import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+
+import { readDock } from '../../dock/DockState';
+import { FloorPage } from './FloorPage';
+
+/** Who the side pane follows, when it is open on the People pane: the name of the person whose tab is shown. */
+function followed(snapshot: OfficeSnapshot): string | undefined {
+  const dock = readDock(localStorage);
+  return dock.open && dock.pane === 'people' ? snapshot.staff.find((s) => s.id === dock.person)?.name : undefined;
+}
+
+const LOOK_KEY = 'cubo.floorLook';
+const route = { route: '/floors/floor-1', path: '/floors/:floorId' };
+
+const snapshot = aSnapshot({
+  floors: [
+    aFloor({
+      departments: [
+        { id: 'dep-1', name: 'Engineering', color: 'violet', defaultAgentTypeId: 'software-engineer' },
+        { id: 'dep-2', name: 'Quality and assurance team', color: 'emerald' },
+      ],
+    }),
+  ],
+  staff: [
+    aPerson(),
+    aPerson({ id: 'staff-2', name: 'Grace' }),
+    aPerson({ id: 'staff-3', name: 'Linus' }),
+    aPerson({ id: 'staff-4', name: 'Barbara', releaseAt: new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString() }),
+  ],
+  tasks: [
+    aTask(),
+    aTask({ id: 'task-2', staffId: 'staff-2', title: 'Answer me', status: 'waiting' }),
+    aTask({ id: 'task-3', staffId: 'staff-3', title: 'Broken', status: 'failed' }),
+  ],
+});
+
+const led = {
+  ...snapshot,
+  floors: snapshot.floors.map((floor) => ({
+    ...floor,
+    lead: { staffId: 'staff-2', since: '2026-12-01T10:00:00.000Z' },
+  })),
+};
+
+describe('FloorPage', () => {
+  afterEach(() => localStorage.clear());
+
+  it('sends the reader home when the office has no floors', () => {
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ floors: [] }) });
+
+    // Assert
+    expect(locationSpy.current).toBe('/');
+  });
+
+  it.each([
+    [aFloor({ git: { baseBranch: 'main' } }), 'git · main'],
+    [aFloor({ git: {} }), 'git'],
+    [aFloor(), 'not git'],
+  ])('tags the floor as git or not', (floor, tag) => {
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ floors: [floor] }) });
+
+    // Assert
+    expect(screen.getByText(tag, { exact: true })).toBeInTheDocument();
+  });
+
+  it('asks for a department on a floor without any', () => {
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ floors: [aFloor({ departments: [] })] }) });
+
+    // Assert
+    expect(screen.getByText('This floor has no departments yet. Add one to start hiring.')).toBeInTheDocument();
+  });
+
+  it('starts a new floor with its interview, reading the folder', () => {
+    // Act
+    const { client } = renderWithOffice(<FloorPage />, {
+      ...route,
+      snapshot: aSnapshot({ floors: [aFloor({ departments: [], interview: { state: 'pending' } })] }),
+    });
+
+    // Assert
+    expect({
+      title: screen.getByRole('heading', { name: 'Getting to know orders-api' }).isConnected,
+      read: client.commands.map((command) => command.name),
+    }).toEqual({ title: true, read: ['floors.interview', 'visitors.look'] });
+  });
+
+  it('explains what a floor is', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, {
+      ...route,
+      snapshot: aSnapshot({ floors: [aFloor({ departments: [] })] }),
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^About / }));
+
+    // Assert
+    expect(await screen.findByText(/A floor is a project folder/)).toBeInTheDocument();
+  });
+
+  it('adds a department', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Add department' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Add a department' })).toBeInTheDocument();
+  });
+
+  it('fires the lounge', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /Fire everyone in the lounge/ }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).toBeInTheDocument();
+  });
+
+  it('offers no lounge firing when everyone has work', () => {
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ tasks: [aTask()] }) });
+
+    // Assert
+    expect(screen.queryByRole('button', { name: /Fire everyone in the lounge/ })).not.toBeInTheDocument();
+  });
+
+  it('starts a new task on the floor', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'New task' })).toBeInTheDocument();
+  });
+
+  describe('look', () => {
+    it('opens on the look the reader chose last time', () => {
+      // Arrange
+      localStorage.setItem(LOOK_KEY, 'board');
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect(screen.getByRole('region', { name: 'Engineering' })).toBeInTheDocument();
+    });
+
+    it('switches to the board and remembers it', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Board' }));
+
+      // Assert
+      expect({
+        board: screen.queryByRole('region', { name: 'Engineering' }) !== null,
+        scene: screen.queryByRole('group', { name: 'The office on orders-api' }),
+        stored: localStorage.getItem(LOOK_KEY),
+      }).toEqual({ board: true, scene: null, stored: 'board' });
+    });
+
+    it('keeps the look when the chosen one is pressed again', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Office' }));
+
+      // Assert
+      expect({
+        scene: screen.queryByRole('group', { name: 'The office on orders-api' }) !== null,
+        stored: localStorage.getItem(LOOK_KEY),
+      }).toEqual({ scene: true, stored: null });
+    });
+  });
+
+  it('sums up what the floor is doing now', () => {
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Assert
+    const counts = screen.getByRole('list', { name: 'On this floor' });
+    expect(
+      within(counts)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1 working', '1 waiting for you', '1 without work']);
+  });
+
+  it('says when nothing is going on, and counts the queue', () => {
+    // Arrange
+    const quiet = { ...snapshot, staff: [], tasks: [] };
+    const queued = { ...snapshot, staff: [], tasks: [aTask({ staffId: undefined, status: 'queued' })] };
+
+    // Act
+    const { unmount } = renderWithOffice(<FloorPage />, { ...route, snapshot: quiet });
+    const none = screen.getByText('Nothing is going on right now.').textContent;
+    unmount();
+    renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+
+    // Assert
+    expect([none, screen.getByRole('list', { name: 'On this floor' }).textContent]).toEqual([
+      'Nothing is going on right now.',
+      '1 queued',
+    ]);
+  });
+
+  describe('zoom', () => {
+    it('zooms in up to four times the size', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+
+      // Act
+      for (let step = 0; step < 7; step += 1) await user.click(zoomIn);
+
+      // Assert
+      expect({
+        shown: screen.getByText('400%').textContent,
+        disabled: zoomIn.hasAttribute('disabled'),
+        width: screen.getByRole('group', { name: 'The office on orders-api' }).style.width,
+      }).toEqual({ shown: '400%', disabled: true, width: '400%' });
+    });
+
+    it('zooms out down to half the size', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+
+      // Act
+      for (let step = 0; step < 4; step += 1) await user.click(zoomOut);
+
+      // Assert
+      expect([screen.getByText('50%').textContent, zoomOut.hasAttribute('disabled')]).toEqual(['50%', true]);
+    });
+
+    it('resets the zoom', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
+
+      // Assert
+      expect([
+        screen.getByText('100%').textContent,
+        screen.getByRole('button', { name: 'Reset zoom' }).hasAttribute('disabled'),
+      ]).toEqual(['100%', true]);
+    });
+  });
+
+  describe('moving around the scene', () => {
+    const view = () => screen.getByRole('region', { name: 'Office view' });
+
+    it('zooms around the pointer with the wheel, as far as four times the size', async () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      const taken = !fireEvent.wheel(view(), { deltaY: -800, clientX: 100, clientY: 50 });
+      await act(() => new Promise(requestAnimationFrame));
+      const first = { shown: screen.getByText('272%').textContent, left: view().scrollLeft, top: view().scrollTop };
+      fireEvent.wheel(view(), { deltaY: -800 });
+      fireEvent.wheel(view(), { deltaY: -800 });
+      await act(() => new Promise(requestAnimationFrame));
+
+      // Assert
+      expect({ taken, first, last: screen.getByText('400%').textContent }).toEqual({
+        taken: true,
+        first: { shown: '272%', left: 172, top: 86 },
+        last: '400%',
+      });
+    });
+
+    it('moves the scene when dragged, and the click that ends the drag opens nobody', async () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const grace = screen.getByRole('button', { name: 'Grace, Needs you, waiting' });
+      view().scrollLeft = 100;
+      view().scrollTop = 100;
+
+      // Act
+      fireEvent.pointerDown(grace, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 50, clientY: 50 });
+      fireEvent.pointerMove(grace, { pointerId: 1, clientX: 52, clientY: 51 });
+      const still = [view().scrollLeft, view().scrollTop];
+      fireEvent.pointerMove(grace, { pointerId: 1, clientX: 30, clientY: 20 });
+      fireEvent.pointerUp(grace, { pointerId: 1 });
+      fireEvent.click(grace);
+      await act(() => Promise.resolve());
+
+      // Assert
+      expect({
+        still,
+        moved: [view().scrollLeft, view().scrollTop],
+        card: screen.queryByRole('article', { name: 'Grace' }),
+      }).toEqual({ still: [100, 100], moved: [120, 130], card: null });
+    });
+
+    it('opens a person after a press that did not move', async () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const grace = screen.getByRole('button', { name: 'Grace, Needs you, waiting' });
+
+      // Act
+      fireEvent.pointerDown(grace, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 50, clientY: 50 });
+      fireEvent.pointerUp(grace, { pointerId: 1 });
+      fireEvent.click(grace);
+
+      // Assert
+      expect(followed(snapshot)).toBe('Grace');
+    });
+
+    it('leaves the scene where it is for other mouse buttons and pointers it never saw pressed', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      fireEvent.pointerDown(view(), { pointerId: 1, pointerType: 'mouse', button: 2, clientX: 50, clientY: 50 });
+      fireEvent.pointerMove(view(), { pointerId: 1, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(view(), { pointerId: 7, clientX: 0, clientY: 0 });
+
+      // Assert
+      expect([view().scrollLeft, view().scrollTop]).toEqual([0, 0]);
+    });
+
+    it('zooms with a pinch (a third finger changes nothing), and a finger left on the glass afterwards moves nothing', async () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      fireEvent.pointerDown(view(), { pointerId: 1, pointerType: 'touch', clientX: 0, clientY: 0 });
+      fireEvent.pointerDown(view(), { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 0 });
+      fireEvent.pointerDown(view(), { pointerId: 3, pointerType: 'touch', clientX: 50, clientY: 90 });
+      fireEvent.pointerUp(view(), { pointerId: 3 });
+      fireEvent.pointerMove(view(), { pointerId: 2, clientX: 200, clientY: 0 });
+      fireEvent.pointerUp(view(), { pointerId: 2 });
+      fireEvent.pointerMove(view(), { pointerId: 1, clientX: 80, clientY: 80 });
+      await act(() => new Promise(requestAnimationFrame));
+
+      // Assert
+      expect({ shown: screen.getByText('200%').textContent, top: view().scrollTop }).toEqual({ shown: '200%', top: 0 });
+    });
+
+    it('moves with the arrow keys, zooms with + and −, and resets with 0', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const press = (key: string) => !fireEvent.keyDown(view(), { key });
+
+      // Act
+      const seen = {
+        moved: [press('ArrowRight'), press('ArrowDown'), view().scrollLeft, view().scrollTop],
+        back: [press('ArrowLeft'), press('ArrowUp'), view().scrollLeft, view().scrollTop],
+        zoomed: [press('+'), press('='), screen.getByText('156%').textContent],
+        out: [press('-'), screen.getByText('125%').textContent],
+        reset: [press('0'), screen.getByText('100%').textContent],
+        other: press('x'),
+      };
+
+      // Assert
+      expect(seen).toEqual({
+        moved: [true, true, 48, 48],
+        back: [true, true, 0, 0],
+        zoomed: [true, true, '156%'],
+        out: [true, '125%'],
+        reset: [true, '100%'],
+        other: false,
+      });
+    });
+
+    it('leaves keys pressed on a desk to the desk', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), { key: '+' });
+
+      // Assert
+      expect(screen.getByText('100%').textContent).toBe('100%');
+    });
+  });
+
+  describe('office scene', () => {
+    it('seats everyone at work at a desk with how they are doing, and whoever has none in the lounge', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const WALL = ['Wall clock', 'Open the whiteboard'];
+      const names = (within: HTMLElement) =>
+        Array.from(within.querySelectorAll('[role="button"]'))
+          .map((button) => button.getAttribute('aria-label'))
+          .filter((label) => !WALL.includes(label ?? ''));
+      expect({
+        scene: names(scene),
+        lounge: names(screen.getByRole('group', { name: 'Lounge' })),
+      }).toEqual({
+        scene: [
+          'Ada, Working, thinking',
+          'Grace, Needs you, waiting',
+          'Linus, Failed',
+          'Hire',
+          'Hire',
+          'Barbara, Free',
+        ],
+        lounge: ['Barbara, Free'],
+      });
+    });
+
+    it('seats the floor’s lead at the head desk, crowned', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: led });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const lead = within(scene).getByRole('button', { name: 'Grace, Floor lead, Needs you, waiting' });
+      const WALL = ['Wall clock', 'Open the whiteboard'];
+      const firstPerson = within(scene)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+        .find((label) => !WALL.includes(label ?? ''));
+      expect({
+        first: firstPerson,
+        crown: lead.querySelectorAll('path[fill="var(--warning)"]').length,
+      }).toEqual({ first: 'Grace, Floor lead, Needs you, waiting', crown: 1 });
+    });
+
+    it('draws what people do: a sign by each, a light over a desk waiting for you, and huddles', () => {
+      // Arrange
+      const living = {
+        ...snapshot,
+        tasks: [
+          aTask({ status: 'working', doing: 'typing' }),
+          aTask({ id: 'task-2', staffId: 'staff-2', title: 'Answer me', status: 'waiting' }),
+          aTask({ id: 'sub', staffId: 'staff-3', parentTaskId: 'task-1', status: 'working', doing: 'browsing' }),
+        ],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: living });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      expect({
+        ada: within(scene).getByRole('button', { name: 'Ada, Working, typing' }).isConnected,
+        signs: Array.from(scene.querySelectorAll('[data-sign-kind]')).map((sign) =>
+          sign.getAttribute('data-sign-kind'),
+        ),
+        lights: scene.querySelectorAll('[data-light]').length,
+        huddles: scene.querySelectorAll('[data-huddle]').length,
+        wall: screen.getByRole('region', { name: 'The wall' }).isConnected,
+      }).toEqual({
+        ada: true,
+        signs: ['typing', 'hand', 'browsing', 'free'],
+        lights: 1,
+        huddles: 2,
+        wall: true,
+      });
+    });
+
+    it('marks everyone with the sign the Future look shows, named, with a tooltip, in its state’s colour', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const signs = Array.from(scene.querySelectorAll('[data-sign-kind]'));
+      expect(
+        signs.map((sign) => ({
+          kind: sign.getAttribute('data-sign-kind'),
+          name: sign.getAttribute('aria-label'),
+          tooltip: sign.querySelector('title')?.textContent,
+          ring: sign.querySelector('circle')?.getAttribute('stroke'),
+        })),
+      ).toEqual([
+        { kind: 'work', name: 'Working, thinking', tooltip: 'Working, thinking', ring: 'var(--sign-work)' },
+        { kind: 'hand', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
+        { kind: 'free', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
+      ]);
+    });
+
+    it('fills the sign of finished work with its colour', () => {
+      // Arrange
+      const finished = { ...snapshot, tasks: [aTask({ status: 'idle' })] };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: finished });
+
+      // Assert
+      const done = screen.getByRole('img', { name: 'Done, to review' });
+      expect({ fill: done.querySelector('circle')?.getAttribute('fill'), ink: done.getAttribute('color') }).toEqual({
+        fill: 'var(--sign-done)',
+        ink: 'var(--card)',
+      });
+    });
+
+    it('keeps name cards and bubbles clear of the signs beside people', () => {
+      // Arrange
+      const titles = ['Fix', 'Ship', 'Build', 'Review', 'Release'];
+      const statuses = ['waiting', 'failed', 'idle', 'queued', 'working'] as const;
+      const staff = ['Adam', 'Gwen', 'Liam', 'Bart', 'Kate'].map((name, index) =>
+        aPerson({ id: `staff-${index + 1}`, name }),
+      );
+      const crowded = {
+        ...snapshot,
+        staff,
+        tasks: staff.map((person, index) =>
+          aTask({ id: `task-${index + 1}`, staffId: person.id, title: titles[index], status: statuses[index] }),
+        ),
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: crowded });
+
+      // Assert
+      type Box = { x: number; y: number; width: number; height: number };
+      const num = (element: Element | null | undefined, name: string) => Number(element?.getAttribute(name));
+      const shifts = (element: Element) =>
+        (element.getAttribute('transform') ?? '').match(/-?[\d.]+/g)?.map(Number) ?? [];
+      const signs: Box[] = Array.from(container.querySelectorAll('[data-sign-kind] circle')).map((circle) => ({
+        x: num(circle, 'cx') - 10,
+        y: num(circle, 'cy') - 10,
+        width: 20,
+        height: 20,
+      }));
+      const plates: Box[] = Array.from(container.querySelectorAll('[data-name-card] rect')).map((rect) => ({
+        x: num(rect, 'x'),
+        y: num(rect, 'y'),
+        width: num(rect, 'width'),
+        height: num(rect, 'height'),
+      }));
+      const bubbles: Box[] = Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => {
+        const [ax = 0, ay = 0] = shifts(bubble);
+        const rect = bubble.querySelector('rect');
+        const shifted = rect?.parentElement;
+        const [dx = 0, dy = 0] = shifted ? shifts(shifted) : [];
+        return { x: ax + dx + num(rect, 'x'), y: ay + dy + num(rect, 'y'), width: num(rect, 'width'), height: 22 };
+      });
+      const overlaps = (a: Box, b: Box) =>
+        a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      expect({
+        signs: signs.length,
+        bubbles: bubbles.length,
+        clashes: [...plates, ...bubbles].filter((box) => signs.some((sign) => overlaps(box, sign))).length,
+      }).toEqual({ signs: 5, bubbles: 4, clashes: 0 });
+    });
+
+    it('keeps people at their desks until their main task is finished; a helper shows in grey the name of the lead they report to', () => {
+      // Arrange
+      const helping = {
+        ...snapshot,
+        tasks: [
+          aTask({ status: 'stopped', title: 'Ship the cart' }),
+          aTask({ id: 'sub', staffId: 'staff-3', parentTaskId: 'task-1', status: 'idle', title: 'Test the cart' }),
+        ],
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: helping });
+
+      // Assert
+      const card = (name: string) => container.querySelector(`[data-name-card="${name}"]`)?.textContent;
+      expect({
+        lounge: within(screen.getByRole('group', { name: 'Lounge' }))
+          .getAllByRole('button')
+          .map((button) => button.getAttribute('aria-label')),
+        ada: card('Ada'),
+        linus: card('Linus'),
+        lines: container.querySelectorAll('[data-handoff], [data-card-leader]').length,
+      }).toEqual({
+        lounge: ['Grace, Free', 'Barbara, Free'],
+        ada: 'AdaShip the cart',
+        linus: 'LinusAda',
+        lines: 0,
+      });
+    });
+
+    it('moves name cards clear of each other, so two people side by side can both be read', () => {
+      // Arrange
+      const idle = ['Ada Lovelace', 'Grace Hopper'].map((name, index) => aPerson({ id: `staff-${index + 1}`, name }));
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, {
+        ...route,
+        snapshot: aSnapshot({ floors: snapshot.floors, staff: idle }),
+      });
+
+      // Assert
+      const plates = Array.from(container.querySelectorAll('[data-name-card] rect')).map((rect) => ({
+        x: Number(rect.getAttribute('x')),
+        y: Number(rect.getAttribute('y')),
+        width: Number(rect.getAttribute('width')),
+        height: Number(rect.getAttribute('height')),
+      }));
+      const [a, b] = plates;
+      expect({
+        plates: plates.length,
+        apart:
+          a!.x + a!.width <= b!.x || b!.x + b!.width <= a!.x || a!.y + a!.height <= b!.y || b!.y + b!.height <= a!.y,
+      }).toEqual({ plates: 2, apart: true });
+    });
+
+    it('says under their name when someone without work leaves', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      expect(within(scene).getByText('leaves in 20 h')).toBeInTheDocument();
+    });
+
+    it('draws a bubble over whoever is at work, waiting for the user or failed, saying so', () => {
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect(
+        Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => [
+          bubble.getAttribute('data-bubble'),
+          bubble.textContent,
+        ]),
+      ).toEqual([
+        ['work', 'thinking…'],
+        ['hand', 'has a question'],
+        ['failed', 'failed'],
+      ]);
+    });
+
+    it('draws a bubble for someone just hired, an approval, a wait for a colleague and finished work', () => {
+      // Arrange
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        staff: [
+          aPerson({ autoHired: true, hiredAt: new Date().toISOString() }),
+          aPerson({ id: 'staff-2', name: 'Grace' }),
+          aPerson({ id: 'staff-3', name: 'Linus' }),
+          aPerson({ id: 'staff-4', name: 'Barbara' }),
+          aPerson({ id: 'staff-5', name: 'Edsger', departmentId: 'dep-2' }),
+        ],
+        tasks: [
+          aTask(),
+          aTask({
+            id: 'task-2',
+            staffId: 'staff-2',
+            status: 'waiting',
+            pendingPermission: { id: 'p-1', title: 'Run tests', options: [], requestedAt: new Date().toISOString() },
+          }),
+          aTask({ id: 'task-3', staffId: 'staff-3', status: 'idle', parentTaskId: 'task-1' }),
+          aTask({ id: 'task-4', staffId: 'staff-4', status: 'idle' }),
+          aTask({
+            id: 'task-5',
+            staffId: 'staff-5',
+            plan: [
+              { content: 'Writing the tests for the VAT rounding rules', status: 'in_progress', priority: 'medium' },
+            ],
+          }),
+        ],
+      });
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+
+      // Assert
+      expect(
+        Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => [
+          bubble.getAttribute('data-bubble'),
+          bubble.textContent,
+        ]),
+      ).toEqual([
+        ['new', 'just hired'],
+        ['hand', 'approve: Run tests'],
+        ['work', 'waiting for Ada'],
+        ['done', 'done'],
+        ['work', 'Writing the tests for the VAT…'],
+      ]);
+    });
+
+    it('names the operation at work, counts down to a repeating task’s next round, and puts each task on its name card', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' }), aPerson({ id: 'staff-3', name: 'Linus' })],
+        tasks: [
+          aTask({ title: 'Fix the VAT rounding in the cart total', doing: 'typing', operation: 'Edit `src/cart.ts`' }),
+          aTask({ id: 'task-3', staffId: 'staff-3', title: 'Test it', status: 'queued', parentTaskId: 'task-1' }),
+          aTask({
+            id: 'task-2',
+            staffId: 'staff-2',
+            title: 'Watch issues',
+            status: 'idle',
+            repeat: {
+              instruction: 'Check',
+              everySeconds: 60,
+              paused: false,
+              runs: 1,
+              nextRunAt: '2026-12-12T12:01:35.000Z',
+            },
+          }),
+        ],
+      });
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+      const bubbles = () => Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => bubble.textContent);
+      const first = bubbles();
+
+      // Act
+      act(() => vi.advanceTimersByTime(5000));
+      const later = bubbles();
+      vi.useRealTimers();
+
+      // Assert
+      expect({
+        first,
+        later,
+        cards: Array.from(container.querySelectorAll('[data-card]')).map((card) => [
+          card.getAttribute('data-card'),
+          card.textContent,
+        ]),
+        helper: container.querySelector('[data-name-card="Linus"]')?.textContent,
+      }).toEqual({
+        first: ['Edit src/cart.ts', 'next round in 1:35'],
+        later: ['Edit src/cart.ts', 'next round in 1:30'],
+        cards: [
+          ['work', 'Fix the VAT rounding in the…'],
+          ['done', 'Watch issues'],
+        ],
+        helper: 'LinusAda',
+      });
+    });
+
+    it('counts down in hours and minutes to a round more than an hour away', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        tasks: [
+          aTask({
+            status: 'idle',
+            repeat: {
+              instruction: 'Check',
+              everySeconds: 7200,
+              paused: false,
+              runs: 1,
+              nextRunAt: '2026-12-12T14:05:00.000Z',
+            },
+          }),
+        ],
+      });
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+      vi.useRealTimers();
+
+      // Assert
+      expect(container.querySelector('[data-bubble]')?.textContent).toBe('next round in 2 h 05');
+    });
+
+    it('lets the lounge play: two at the paddle table, facing each other', () => {
+      // Arrange
+      const idle = ['Ada', 'Grace', 'Linus', 'Barbara'].map((name, index) =>
+        aPerson({ id: `staff-${index + 1}`, name }),
+      );
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ floors: snapshot.floors, staff: idle }) });
+
+      // Assert
+      const lounge = screen.getByRole('group', { name: 'Lounge' });
+      expect({
+        swaying: lounge.querySelectorAll('.lounge-sway').length,
+        facing: Array.from(lounge.querySelectorAll('g[transform]')).filter((g) =>
+          g.getAttribute('transform')?.includes('scale(-1 1)'),
+        ).length,
+      }).toEqual({ swaying: 2, facing: 1 });
+    });
+
+    it('stands planters between zones side by side, and gives a lounge on a row of its own a coffee bar', () => {
+      // Arrange
+      const [floor] = snapshot.floors;
+      const wide = aSnapshot({
+        floors: [
+          {
+            ...floor!,
+            departments: [...floor!.departments, { id: 'dep-3', name: 'Design', color: 'sky' }],
+          },
+        ],
+        staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
+        tasks: [aTask(), aTask({ id: 'task-2', staffId: 'staff-2' })],
+      });
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: wide });
+
+      // Assert
+      expect({
+        planters: container.querySelectorAll('[data-planter]').length,
+        coffeeBar: container.querySelectorAll('[data-coffee-bar]').length,
+        windows: container.querySelectorAll('[data-window]').length > 0,
+      }).toEqual({ planters: 2, coffeeBar: 1, windows: true });
+    });
+
+    it('shortens long department names painted on their zone', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect([screen.getByText('Engineering').textContent, screen.getByText(/^Quality/).textContent]).toEqual([
+        'Engineering',
+        'Quality and assurance…',
+      ]);
+    });
+
+    it('follows a person in their tab of the side pane, and the floor stays as it was', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Grace, Needs you, waiting' }));
+
+      // Assert
+      expect({ followed: followed(snapshot), url: locationSpy.current, card: screen.queryByRole('article') }).toEqual({
+        followed: 'Grace',
+        url: '/floors/floor-1',
+        card: null,
+      });
+    });
+
+    it.each(['Enter', ' '])('follows a person with the %j key', (key) => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), { key });
+
+      // Assert
+      expect(followed(snapshot)).toBe('Ada');
+    });
+
+    it('shows who someone is after the pointer rests on them a second, and follows them from there', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      await user.hover(screen.getByRole('button', { name: 'Ada, Working, thinking' }));
+      const card = await screen.findByText('Software Engineer · Engineering', {}, { timeout: 2000 });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Open in the side pane' }));
+
+      // Assert
+      expect({ card: card instanceof HTMLElement, followed: followed(snapshot) }).toEqual({
+        card: true,
+        followed: 'Ada',
+      });
+    });
+
+    it('ignores other keys on a desk', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), { key: 'a' });
+
+      // Assert
+      expect(locationSpy.current).toBe('/floors/floor-1');
+    });
+
+    it('hires into a department from its free desk', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot() });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Hire' }));
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: 'Hire into Engineering' })).toBeInTheDocument();
+    });
+
+    it('hires from a free desk with the keyboard', async () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot() });
+
+      // Act
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Hire' }), { key: 'Enter' });
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: 'Hire into Engineering' })).toBeInTheDocument();
+    });
+
+    it('hangs the clock and the whiteboard on the wall, and opens the floor’s board from either', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const clock = within(scene).getByRole('button', { name: 'Wall clock' });
+      const board = within(scene).getByRole('button', { name: 'Open the whiteboard' });
+
+      // Act
+      await user.click(board);
+      const opened = screen.getByRole('dialog', { name: 'Whiteboard' }).isConnected;
+      await user.click(screen.getByRole('button', { name: 'Close the whiteboard' }));
+      const closed = screen.queryByRole('dialog', { name: 'Whiteboard' });
+      await user.click(clock);
+
+      // Assert
+      expect({ opened, closed, reopened: screen.getByRole('dialog', { name: 'Whiteboard' }).isConnected }).toEqual({
+        opened: true,
+        closed: null,
+        reopened: true,
+      });
+    });
+  });
+
+  describe('board', () => {
+    beforeEach(() => localStorage.setItem(LOOK_KEY, 'board'));
+
+    it('shows a card per person at work with their status, agent type and current task, and the rest in the lounge', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const cards = (name: string) =>
+        within(screen.getByRole('region', { name }))
+          .getAllByRole('listitem')
+          .map((card) => card.textContent);
+      expect({ engineering: cards('Engineering'), lounge: cards('Lounge') }).toEqual({
+        engineering: [
+          'AdaAdaWorkingSoftware EngineerFix the VAT rounding',
+          'GraceGraceNeeds youSoftware EngineerAnswer me',
+          'LinusLinusFailedSoftware EngineerBroken',
+        ],
+        lounge: ['BarbaraBarbaraNo taskSoftware EngineerWithout work · leaves in 20 h'],
+      });
+    });
+
+    it('puts beside each portrait the sign the other looks show, named and with a tooltip', () => {
+      // Arrange
+      const busy = {
+        ...snapshot,
+        tasks: [aTask({ status: 'working', doing: 'running' }), ...snapshot.tasks.slice(1)],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Assert
+      const signs = Array.from(document.querySelectorAll('[data-sign-kind]'));
+      expect(
+        signs.map((sign) => ({
+          kind: sign.getAttribute('data-sign-kind'),
+          name: sign.getAttribute('aria-label'),
+          tooltip: sign.getAttribute('title'),
+          ring: sign instanceof HTMLElement ? sign.style.borderColor : undefined,
+        })),
+      ).toEqual([
+        {
+          kind: 'running',
+          name: 'Working, running a command',
+          tooltip: 'Working, running a command',
+          ring: 'var(--sign-work)',
+        },
+        { kind: 'hand', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
+        { kind: 'free', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
+      ]);
+    });
+
+    it('says on its pill what the sign beside the portrait shows, in the same colour', () => {
+      // Arrange
+      const mixed = {
+        ...snapshot,
+        tasks: [
+          aTask({ status: 'stopped' }),
+          aTask({
+            id: 'task-2',
+            staffId: 'staff-2',
+            title: 'Answer me',
+            status: 'idle',
+            needsReply: [{ text: 'Which one?', options: [] }],
+          }),
+          aTask({ id: 'task-3', staffId: 'staff-3', title: 'Ship it', status: 'working', doing: 'typing' }),
+        ],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: mixed });
+
+      // Assert
+      const cards = within(screen.getByRole('region', { name: 'Engineering' })).getAllByRole('listitem');
+      expect(
+        cards.map((card) => {
+          const pill = card.querySelector('[data-pill]');
+          const dot = pill?.querySelector('i');
+          return {
+            sign: card.querySelector('[data-sign-kind]')?.getAttribute('aria-label'),
+            pill: pill?.textContent,
+            dot: dot instanceof HTMLElement ? dot.style.background : undefined,
+            beating: dot?.classList.contains('motion-safe:animate-pulse'),
+          };
+        }),
+      ).toEqual([
+        { sign: 'Queued or stopped', pill: 'Queued or stopped', dot: 'var(--sign-quiet)', beating: false },
+        { sign: 'Needs you', pill: 'Needs you', dot: 'var(--sign-hand)', beating: false },
+        { sign: 'Working, typing', pill: 'Working', dot: 'var(--sign-work)', beating: true },
+      ]);
+    });
+
+    it('fills the sign of finished work on its card with its colour', () => {
+      // Arrange
+      const finished = { ...snapshot, tasks: [aTask({ status: 'idle' })] };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: finished });
+
+      // Assert
+      const done = screen.getByRole('img', { name: 'Done, to review' });
+      expect({ fill: done.style.background, ink: done.style.color }).toEqual({
+        fill: 'var(--sign-done)',
+        ink: 'var(--card)',
+      });
+    });
+
+    it('marks the floor’s lead on their card, first in their department', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: led });
+
+      // Assert
+      const first = within(screen.getByRole('region', { name: 'Engineering' })).getAllByRole('listitem')[0];
+      expect(first?.textContent).toBe('GraceGraceFloor leadNeeds youSoftware EngineerAnswer me');
+    });
+
+    it('says when everyone has work', () => {
+      // Arrange
+      const busy = { ...snapshot, staff: snapshot.staff.filter((person) => person.name !== 'Barbara') };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Assert
+      expect(
+        within(screen.getByRole('region', { name: 'Lounge' })).getByText('Everyone has work.'),
+      ).toBeInTheDocument();
+    });
+
+    it('says on their card when someone without work leaves', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Board' }));
+
+      // Assert
+      expect(screen.getByText('Without work · leaves in 20 h')).toBeInTheDocument();
+    });
+
+    it('says when a department is empty', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect(
+        within(screen.getByRole('region', { name: 'Quality and assurance team' })).getByText('Nobody here yet.'),
+      ).toBeInTheDocument();
+    });
+
+    it('shows a person whose agent type is gone', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot({ agentTypes: [] }) });
+
+      // Assert
+      expect(screen.getByRole('button', { name: /Ada/ })).toHaveTextContent(/^AdaAdaNo task$/);
+    });
+
+    it('opens a person from their card', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: /Linus/ }));
+
+      // Assert
+      expect(followed(snapshot)).toBe('Linus');
+    });
+
+    it('hires into a department', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Hire: Engineering' }));
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: 'Hire into Engineering' })).toBeInTheDocument();
+    });
+
+    it('edits a department from its menu', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Department options: Engineering' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit department' }));
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: 'Edit department' })).toBeInTheDocument();
+    });
+
+    it('removes a department from its menu', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Department options: Quality and assurance team' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Remove department' }));
+
+      // Assert
+      expect(await screen.findByRole('dialog', { name: 'Remove Quality and assurance team?' })).toBeInTheDocument();
+    });
+
+    it('shows the floor’s clock and whiteboard above the board, and opens the full board from either', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const clock = screen.getByRole('button', { name: 'Wall clock' });
+      const board = screen.getByRole('button', { name: 'Open the whiteboard' });
+
+      // Act
+      const columns = within(board).getAllByRole('listitem').length;
+      await user.click(board);
+      const opened = screen.getByRole('dialog', { name: 'Whiteboard' }).isConnected;
+      await user.click(screen.getByRole('button', { name: 'Close the whiteboard' }));
+      await user.click(clock);
+
+      // Assert
+      expect({ columns, opened, reopened: screen.getByRole('dialog', { name: 'Whiteboard' }).isConnected }).toEqual({
+        columns: 5,
+        opened: true,
+        reopened: true,
+      });
+    });
+
+    it('counts the next round down on the clock card, says when it is due, and when there is none', () => {
+      // Arrange
+      const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      const withRound = (nextRunAt: string) =>
+        aSnapshot({
+          floors: snapshot.floors,
+          staff: [aPerson()],
+          tasks: [
+            aTask({
+              status: 'idle',
+              title: 'Watch issues',
+              repeat: { instruction: 'Check', everySeconds: 600, paused: false, runs: 1, nextRunAt },
+            }),
+          ],
+        });
+      const clock = () => screen.getByRole('button', { name: 'Wall clock' }).textContent;
+
+      // Act
+      const soon = renderWithOffice(<FloorPage />, { ...route, snapshot: withRound(inMinutes(5)) });
+      const inFive = clock();
+      soon.unmount();
+      const now = renderWithOffice(<FloorPage />, { ...route, snapshot: withRound(inMinutes(-1)) });
+      const due = clock();
+      now.unmount();
+      renderWithOffice(<FloorPage />, {
+        ...route,
+        snapshot: aSnapshot({ floors: snapshot.floors, staff: [aPerson()] }),
+      });
+
+      // Assert
+      expect({
+        inFive: inFive?.includes('Next round in 5 minutes'),
+        due: due?.includes('Next round is due now'),
+        none: clock()?.includes('No rounds coming up'),
+      }).toEqual({ inFive: true, due: true, none: true });
+    });
+  });
+
+  describe('queue', () => {
+    const queued = aSnapshot({
+      staff: [aPerson()],
+      tasks: [
+        aTask({ id: 'task-new', title: 'Newer', status: 'queued', updatedAt: '2026-12-11T11:00:00.000Z' }),
+        aTask({
+          id: 'task-old',
+          title: 'Older',
+          status: 'queued',
+          staffId: 'gone',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+      ],
+    });
+
+    it('lists the tasks waiting for someone, oldest first', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+
+      // Assert
+      const tray = screen.getByRole('complementary', { name: 'Queue' });
+      expect([
+        within(tray).getByRole('heading').textContent,
+        ...within(tray)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ]).toEqual(['Queue · 2', 'OlderWaiting for …', 'NewerWaiting for Ada']);
+    });
+
+    it('opens a queued task', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: /Newer/ }));
+
+      // Assert
+      expect(locationSpy.current).toBe('/floors/floor-1?person=staff-1&task=task-new');
+    });
+
+    it('says what type a task without a person waits for, and opens it on its own', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, {
+        ...route,
+        snapshot: aSnapshot({
+          tasks: [
+            aTask({
+              id: 'task-a',
+              title: 'Typed',
+              status: 'queued',
+              staffId: undefined,
+              updatedAt: '2026-12-11T09:00:00.000Z',
+            }),
+            aTask({ id: 'task-b', title: 'Untyped', status: 'queued', staffId: undefined, agentTypeId: 'gone' }),
+          ],
+        }),
+      });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: /Typed/ }));
+
+      // Assert
+      expect({
+        waiting: screen.getAllByText(/Waiting for a/).map((line) => line.textContent),
+        location: locationSpy.current,
+      }).toEqual({
+        waiting: ['Waiting for a Software Engineer', 'Waiting for a gone'],
+        location: '/floors/floor-1?task=task-a',
+      });
+    });
+
+    it('shows the tasks the office is still starting, and cancels one', async () => {
+      // Arrange
+      const { user, client, store } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      client.hold('starts');
+      void store.startTask({ floorId: 'floor-1', prompt: 'Tidy the docs\nand more', target: { kind: 'auto' } });
+      const tray = await screen.findByRole('complementary', { name: 'Queue' });
+
+      // Act
+      await user.click(within(tray).getByRole('button', { name: 'Cancel starting “Tidy the docs”' }));
+
+      // Assert
+      expect({
+        status: within(tray).getByRole('status').textContent,
+        cancel: within(tray)
+          .getByRole('button', { name: /Cancel starting/ })
+          .hasAttribute('disabled'),
+        sent: client.commands.at(-1)?.name,
+      }).toEqual({ status: 'Tidy the docsCancelling…Cancel', cancel: true, sent: 'tasks.cancelStart' });
+      client.release('starts');
+    });
+
+    it('stays out of the way when nothing is queued', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect(screen.queryByRole('complementary', { name: 'Queue' })).not.toBeInTheDocument();
+    });
+  });
+});

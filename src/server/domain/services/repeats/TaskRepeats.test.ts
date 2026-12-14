@@ -1,0 +1,700 @@
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { aTask } from '../../../test/builders';
+import { FakeCheckCommands } from '../../../test/FakeCheckCommands';
+import { flush, testOffice } from '../../../test/TestOffice';
+import { TEST_NOW } from '../../../test/TestSystem';
+import { InvalidRepeatFailure } from '../../models/task/failures/InvalidRepeatFailure';
+import { InvalidTaskFailure } from '../../models/task/failures/InvalidTaskFailure';
+import { RepeatSkippedFailure } from '../../models/task/failures/RepeatSkippedFailure';
+import { TaskNotFoundFailure } from '../../models/task/failures/TaskNotFoundFailure';
+import type { TaskRepeat } from '../../models/task/Repeat';
+import type { Task } from '../../models/task/Task';
+import { CHECK_TIMEOUT_MS, TaskRepeats } from './TaskRepeats';
+
+const at = (seconds: number) => new Date(Date.parse(TEST_NOW) + seconds * 1000).toISOString();
+
+const WORKED = { at: TEST_NOW, outcome: 'worked' } as const;
+
+const REPEAT: TaskRepeat = { instruction: 'Check the inbox', everySeconds: 600, paused: false, runs: 0, quietRuns: 0 };
+
+const repeating = (repeat: Partial<TaskRepeat> = {}, task: Partial<Task> = {}) =>
+  aTask({ status: 'idle', sessionId: 'old', ...task, repeat: { ...REPEAT, ...repeat } });
+
+async function office(tasks: Task[] = [aTask({ status: 'idle' })]) {
+  const test = testOffice({ tasks });
+  await test.tasksService.recover();
+  return test;
+}
+
+describe('TaskRepeats', () => {
+  describe('schedule', () => {
+    it('repeats the task and tells the user', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [task] = test.repeats.schedule('task-1', { instruction: 'Check the inbox', everySeconds: 600 });
+
+      // Assert
+      expect({
+        saved: test.journal.get('task-1')?.repeat,
+        returned: task?.repeat,
+        notice: test.notices.list()[0],
+      }).toEqual({
+        saved: { ...REPEAT, nextRunAt: at(600) },
+        returned: { ...REPEAT, nextRunAt: at(600) },
+        notice: expect.objectContaining({
+          kind: 'repeating',
+          taskId: 'task-1',
+          title: 'Fix the bug',
+          staffId: 'staff-1',
+          everySeconds: 600,
+          instruction: 'Check the inbox',
+        }),
+      });
+    });
+
+    it('names nobody when the task has no person yet', async () => {
+      // Arrange
+      const test = await office([aTask({ status: 'idle', staffId: undefined })]);
+
+      // Act
+      test.repeats.schedule('task-1', { instruction: 'Check', everySeconds: 60 });
+
+      // Assert
+      expect(test.notices.list()[0]).not.toHaveProperty('staffId');
+    });
+
+    it('refuses an unknown task or a repeat out of bounds, telling nobody', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, unknown] = test.repeats.schedule('nope', { instruction: 'Check', everySeconds: 60 });
+      const [, invalid] = test.repeats.schedule('task-1', { instruction: 'Check', everySeconds: 1 });
+
+      // Assert
+      expect([unknown, invalid, test.notices.list()]).toEqual([
+        new TaskNotFoundFailure('nope'),
+        expect.any(InvalidRepeatFailure),
+        [],
+      ]);
+    });
+  });
+
+  describe('changing a repeat', () => {
+    it('sets the next run, pauses, resumes and stops', async () => {
+      // Arrange
+      const test = await office([repeating()]);
+      const repeatOf = () => test.journal.get('task-1')?.repeat;
+
+      // Act
+      test.repeats.nextIn('task-1', 90);
+      const next = repeatOf();
+      test.repeats.pause('task-1', true);
+      const paused = repeatOf();
+      test.repeats.pause('task-1', false);
+      const resumed = repeatOf();
+      test.repeats.stop('task-1');
+
+      // Assert
+      expect([next?.nextRunAt, paused?.paused, resumed?.nextRunAt, repeatOf()]).toEqual([
+        at(90),
+        true,
+        at(600),
+        undefined,
+      ]);
+    });
+
+    it('saves nothing when a pause changes nothing, and refuses what it cannot change', async () => {
+      // Arrange
+      const test = await office([repeating({ paused: true })]);
+      const before = test.journal.get('task-1');
+
+      // Act
+      const [same] = test.repeats.pause('task-1', true);
+      const [, unknown] = test.repeats.stop('nope');
+      const [, invalid] = test.repeats.nextIn('task-1', 5);
+
+      // Assert
+      expect([same === before, unknown, invalid]).toEqual([
+        true,
+        new TaskNotFoundFailure('nope'),
+        expect.any(InvalidRepeatFailure),
+      ]);
+    });
+
+    it('tells how the repeat stands', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: at(120) })]);
+
+      // Act
+      const [status] = test.repeats.status('task-1');
+      const [, unknown] = test.repeats.status('nope');
+
+      // Assert
+      expect([status, unknown]).toEqual([
+        'This task repeats every 10 minutes: "Check the inbox". The next run is in 2 minutes. 0 runs have started so far.',
+        new TaskNotFoundFailure('nope'),
+      ]);
+    });
+  });
+
+  describe('runDue', () => {
+    it('sends each due run to its task as a message, and leaves the others', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, runs: 2 }),
+        repeating({ nextRunAt: at(1) }, { id: 'task-2' }),
+        repeating({ nextRunAt: TEST_NOW }, { id: 'task-3', status: 'closed' }),
+      ]);
+
+      // Act
+      const started = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        started,
+        prompts: test.runtime.sessions.map((session) => session.prompts),
+        repeat: test.journal.get('task-1')?.repeat,
+      }).toEqual({
+        started: 1,
+        prompts: [['[Scheduled run 3] Check the inbox']],
+        repeat: { ...REPEAT, runs: 3, lastRunAt: TEST_NOW, rounds: [WORKED], roundTokensFrom: 0 },
+      });
+    });
+
+    it('runs the check first in the task’s folder, and sends what it printed', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'gh pr view 42' })]);
+      test.checks.prints('open, 1 vote');
+
+      // Act
+      await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({ calls: test.checks.calls, prompt: test.runtime.lastSession.prompts[0] }).toEqual({
+        calls: [{ command: 'gh pr view 42', cwd: '/work/orders-api', timeoutMs: CHECK_TIMEOUT_MS }],
+        prompt:
+          '[Scheduled run 1] Check the inbox\n\nThe check `gh pr view 42` printed this, which changed since the last run:\nopen, 1 vote',
+      });
+    });
+
+    it('checks in the task’s worktree when it has one', async () => {
+      // Arrange
+      const worktree = { repository: '/work/orders-api', path: '/wt/task-1', branch: 'xp/task-1', base: 'main' };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'git log -1' }, { worktree })]);
+      test.checks.prints('abc');
+
+      // Act
+      await test.repeats.runDue();
+
+      // Assert
+      expect(test.checks.calls[0]?.cwd).toBe('/wt/task-1');
+    });
+
+    it('skips a run whose check printed the same as last time, and checks again later', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'gh pr view 42', checkLast: 'open' })]);
+      test.checks.prints('open');
+
+      // Act
+      const started = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({ started, sessions: test.runtime.sessions.length, repeat: test.journal.get('task-1')?.repeat }).toEqual({
+        started: 0,
+        sessions: 0,
+        repeat: {
+          ...REPEAT,
+          check: 'gh pr view 42',
+          checkLast: 'open',
+          quietRuns: 1,
+          nextRunAt: at(1200),
+          rounds: [{ at: TEST_NOW, outcome: 'quiet' }],
+        },
+      });
+    });
+
+    it('runs as without a check when the check fails or the floor is gone', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, check: 'broken' }),
+        repeating({ nextRunAt: TEST_NOW, check: 'ls' }, { id: 'task-2', floorId: 'gone' }),
+      ]);
+      test.checks.prints(undefined);
+
+      // Act
+      const started = await test.repeats.runDue();
+
+      // Assert
+      expect({ started, calls: test.checks.calls.length }).toEqual({ started: 2, calls: 1 });
+    });
+
+    it('starts no run when the task changed while its check ran', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, check: 'ls' }),
+        repeating({ nextRunAt: TEST_NOW, check: 'ls' }, { id: 'task-2' }),
+      ]);
+      test.checks.hold();
+      const ticking = test.repeats.runDue();
+      await flush();
+
+      // Act
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'working' });
+      test.journal.remove('task-2');
+      test.checks.release();
+      const started = await ticking;
+
+      // Assert
+      expect(started).toBe(0);
+    });
+
+    it('does nothing in a tick that comes while the last one still works', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW, check: 'ls' })]);
+      test.checks.hold();
+      test.checks.prints('a');
+      const first = test.repeats.runDue();
+      await flush();
+
+      // Act
+      const second = await test.repeats.runDue();
+      test.checks.release();
+
+      // Assert
+      expect([second, await first]).toEqual([0, 1]);
+    });
+
+    it('puts the next run one interval away when the message cannot go', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW })]);
+      const refusing = new TaskRepeats(
+        test.journal,
+        { send: async () => Fail(new InvalidTaskFailure('no')) },
+        new FakeCheckCommands(),
+        test.floors,
+        test.notices,
+        test.clock,
+        { stamps: test.stamps, rules: test.rules },
+      );
+
+      // Act
+      const started = await refusing.runDue();
+
+      // Assert
+      expect({ started, repeat: test.journal.get('task-1')?.repeat }).toEqual({
+        started: 0,
+        repeat: { ...REPEAT, runs: 1, lastRunAt: TEST_NOW, nextRunAt: at(600), rounds: [WORKED], roundTokensFrom: 0 },
+      });
+    });
+
+    it('keeps no next run for a task that went away before its message was refused', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: TEST_NOW })]);
+      const refusing = new TaskRepeats(
+        test.journal,
+        {
+          send: async (taskId) => {
+            test.journal.remove(taskId);
+            return Fail(new InvalidTaskFailure('no'));
+          },
+        },
+        new FakeCheckCommands(),
+        test.floors,
+        test.notices,
+        test.clock,
+        { stamps: test.stamps, rules: test.rules },
+      );
+
+      // Act
+      const started = await refusing.runDue();
+
+      // Assert
+      expect([started, test.journal.get('task-1')]).toEqual([0, undefined]);
+    });
+  });
+
+  describe('runNow', () => {
+    it('starts the next run before its time, without its check', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: at(500), check: 'ls' })]);
+
+      // Act
+      const [, failure] = await test.repeats.runNow('task-1');
+      await flush();
+
+      // Assert
+      expect({ failure, prompts: test.runtime.lastSession.prompts, calls: test.checks.calls }).toEqual({
+        failure: undefined,
+        prompts: ['[Scheduled run 1] Check the inbox'],
+        calls: [],
+      });
+    });
+
+    it('refuses an unknown task, a turn under way, and a run already starting', async () => {
+      // Arrange
+      const test = await office([repeating(), repeating({ nextRunAt: TEST_NOW, check: 'ls' }, { id: 'task-2' })]);
+      // The office stops the turns it finds under way when it starts, so this one starts after.
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'working' });
+      test.checks.hold();
+      test.checks.prints('a');
+      const ticking = test.repeats.runDue();
+      await flush();
+
+      // Act
+      const [, unknown] = await test.repeats.runNow('nope');
+      const [, working] = await test.repeats.runNow('task-1');
+      const [, busy] = await test.repeats.runNow('task-2');
+      test.checks.release();
+      await ticking;
+
+      // Assert
+      expect([unknown, working?.constructor, busy]).toEqual([
+        new TaskNotFoundFailure('nope'),
+        InvalidRepeatFailure,
+        new RepeatSkippedFailure('task-2', 'busy'),
+      ]);
+    });
+  });
+
+  describe('resume', () => {
+    it('runs a repeat whose run was cut off soon after the office starts, and leaves the others', async () => {
+      // Arrange
+      const test = await office([
+        repeating({}, { status: 'working' }), // the office stopped it when it started
+        repeating({ nextRunAt: at(300) }, { id: 'task-2' }),
+        aTask({ id: 'task-3', status: 'idle' }),
+      ]);
+      const untouched = [test.journal.get('task-2'), test.journal.get('task-3')];
+
+      // Act
+      test.repeats.resume();
+
+      // Assert
+      expect({
+        cutOff: test.journal.get('task-1')?.repeat?.nextRunAt,
+        untouched: [test.journal.get('task-2'), test.journal.get('task-3')],
+      }).toEqual({ cutOff: at(10), untouched });
+    });
+  });
+
+  describe('automations', () => {
+    it('notes the rounds missed while the office slept, and catches up for them with one run', async () => {
+      // Arrange
+      const test = await office([repeating({ nextRunAt: at(-1800) })]);
+
+      // Act
+      const started = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        started,
+        prompts: test.runtime.sessions.map((session) => session.prompts.length),
+        rounds: test.journal.get('task-1')?.repeat?.rounds?.map((round) => [round.at, round.outcome]),
+      }).toEqual({
+        started: 1,
+        prompts: [1],
+        rounds: [
+          [at(-1800), 'missed'],
+          [at(-1200), 'missed'],
+          [at(-600), 'missed'],
+          [TEST_NOW, 'worked'],
+        ],
+      });
+    });
+
+    it('keeps a round due outside office hours until they open, and runs one inside them', async () => {
+      // Arrange
+      const sundays = { days: [0], from: 540, to: 600 };
+      const always = { days: [0, 1, 2, 3, 4, 5, 6], from: 0, to: 1440 };
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, hours: sundays }),
+        repeating({ nextRunAt: TEST_NOW, hours: always }, { id: 'task-2' }),
+      ]);
+      const opening = new Date(2026, 11, 13, 9, 0).toISOString();
+
+      // Act
+      const started = await test.repeats.runDue();
+
+      // Assert
+      expect({ started, waiting: test.journal.get('task-1')?.repeat?.nextRunAt }).toEqual({
+        started: 1,
+        waiting: opening,
+      });
+    });
+
+    it('starts a file trigger’s round only once files changed, saying which', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['src'] };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, trigger: files })]);
+      test.stamps.listing = 'src/a.ts\t1:1\nsrc/b.ts\t1:1';
+      const first = await test.repeats.runDue();
+      test.journal.save({
+        ...test.journal.get('task-1')!,
+        repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+      });
+      test.stamps.listing = 'src/a.ts\t2:5\nsrc/b.ts\t1:1\nsrc/c.ts\t1:1';
+
+      // Act
+      const second = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        first,
+        second,
+        looked: test.stamps.looked,
+        prompt: test.runtime.lastSession.prompts[0],
+        rounds: test.journal.get('task-1')?.repeat?.rounds?.map((round) => round.outcome),
+      }).toEqual({
+        first: 0,
+        second: 1,
+        looked: [
+          { root: '/work/orders-api', paths: ['src'] },
+          { root: '/work/orders-api', paths: ['src'] },
+        ],
+        prompt: '[Scheduled run 1] Check the inbox\n\nThese files changed since the last look:\n- src/a.ts\n- src/c.ts',
+        rounds: ['quiet', 'worked'],
+      });
+    });
+
+    it('starts a failing-check round when the floor’s check fails, and stays quiet while it passes or fails the same', async () => {
+      // Arrange
+      const test = await office();
+      const [rule] = await test.rules.add({ kind: 'check', title: 'Tests', text: 'npm test' });
+      const failing = { kind: 'failingCheck' as const, ruleId: rule!.id };
+      test.repeats.schedule('task-1', { instruction: 'Fix the build', everySeconds: 60, trigger: failing });
+      const due = () =>
+        test.journal.save({
+          ...test.journal.get('task-1')!,
+          repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+        });
+      test.checks.prints('ok');
+      due();
+      const passing = await test.repeats.runDue();
+      due();
+      const failed = await test.repeats.runDue();
+      await flush();
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'idle' });
+      due();
+
+      // Act
+      const same = await test.repeats.runDue();
+
+      // Assert
+      expect({
+        passing,
+        failed,
+        same,
+        command: test.checks.calls.map((call) => call.command),
+        prompt: test.runtime.lastSession.prompts[0],
+      }).toEqual({
+        passing: 0,
+        failed: 1,
+        same: 0,
+        command: ['npm test', 'npm test', 'npm test'],
+        prompt: expect.stringContaining(
+          "[Scheduled run 1] Fix the build\n\nThe floor's check fails:\nThe check did not succeed.",
+        ),
+      });
+    });
+
+    it('starts a round when an app’s command prints something new, quiet while it prints the same', async () => {
+      // Arrange
+      const test = await office();
+      test.appFolders.write(
+        '/apps/notes',
+        'APP.md',
+        '---\nname: notes\ndescription: Notes.\n---\n## Refresh\nRun: npm run notes',
+      );
+      const grants = { page: false, lead: false, tools: false, automations: true, commands: ['refresh'] };
+      const [app] = await test.apps.install('floor-1', '/apps/notes', grants);
+      const trigger = { kind: 'app' as const, appId: app!.id, command: 'refresh' };
+      const [, scheduled] = test.repeats.schedule('task-1', {
+        instruction: 'Write the notes',
+        everySeconds: 60,
+        trigger,
+      });
+      const due = () =>
+        test.journal.save({
+          ...test.journal.get('task-1')!,
+          repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+        });
+      test.appCommands.prints('v1', 'v1');
+      due();
+      const first = await test.repeats.runDue();
+      await flush();
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'idle' });
+      due();
+
+      // Act
+      const same = await test.repeats.runDue();
+
+      // Assert
+      expect({ scheduled, first, same, prompt: test.runtime.lastSession.prompts[0] }).toEqual({
+        scheduled: undefined,
+        first: 1,
+        same: 0,
+        prompt: expect.stringContaining(
+          "[Scheduled run 1] Write the notes\n\nThe app's command printed this, which changed since the last round:\nv1",
+        ),
+      });
+    });
+
+    it('refuses an app trigger automations may not run, and runs as without it once it may not', async () => {
+      // Arrange
+      const trigger = { kind: 'app' as const, appId: 'gone', command: 'refresh' };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, trigger }, { id: 'task-2' })]);
+      const without = new TaskRepeats(
+        test.journal,
+        test.tasksService,
+        new FakeCheckCommands(),
+        test.floors,
+        test.notices,
+        test.clock,
+        { stamps: test.stamps, rules: test.rules },
+      );
+
+      // Act
+      const [, refused] = test.repeats.schedule('task-2', { instruction: 'Go', everySeconds: 60, trigger });
+      const [, refusedWithout] = without.schedule('task-2', { instruction: 'Go', everySeconds: 60, trigger });
+      const started = await test.repeats.runDue();
+      await flush();
+      test.journal.save({
+        ...test.journal.get('task-2')!,
+        status: 'idle',
+        repeat: { ...test.journal.get('task-2')!.repeat!, nextRunAt: TEST_NOW },
+      });
+      const startedWithout = await without.runDue();
+
+      // Assert
+      expect({ refused, refusedWithout, started, startedWithout, calls: test.appCommands.calls }).toEqual({
+        refused: new InvalidRepeatFailure('That app command may not run in automations.'),
+        refusedWithout: new InvalidRepeatFailure('That app command may not run in automations.'),
+        started: 1,
+        startedWithout: 1,
+        calls: [],
+      });
+    });
+
+    it('refuses a failing-check trigger without such a check, and runs as without one once it is gone', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, trigger: { kind: 'failingCheck', ruleId: 'gone' } }, { id: 'task-2' }),
+      ]);
+
+      // Act
+      const [, refused] = test.repeats.schedule('task-2', {
+        instruction: 'Fix it',
+        everySeconds: 60,
+        trigger: { kind: 'failingCheck', ruleId: 'gone' },
+      });
+      const started = await test.repeats.runDue();
+
+      // Assert
+      expect({ refused, started, calls: test.checks.calls }).toEqual({
+        refused: new InvalidRepeatFailure('That check is not one of the floor’s rules any more.'),
+        started: 1,
+        calls: [],
+      });
+    });
+  });
+
+  describe('editing an automation', () => {
+    it('checks an automation before its task starts: what it does, how often and its trigger', async () => {
+      // Arrange
+      const test = await office();
+      await test.rules.load();
+      const [rule] = await test.rules.add({ kind: 'check', title: 'Tests', text: 'npm test' });
+
+      // Act
+      const checked = [
+        test.repeats.validate({ instruction: 'Fix it', everySeconds: 60 }),
+        test.repeats.validate({
+          instruction: 'Fix it',
+          everySeconds: 60,
+          trigger: { kind: 'failingCheck', ruleId: rule!.id },
+        }),
+        test.repeats.validate({ instruction: ' ', everySeconds: 60 }),
+        test.repeats.validate({
+          instruction: 'Fix it',
+          everySeconds: 60,
+          trigger: { kind: 'failingCheck', ruleId: 'gone' },
+        }),
+      ].map(([, failure]) => failure?.message);
+
+      // Assert
+      expect(checked).toEqual([
+        undefined,
+        undefined,
+        'Say what to do at each run.',
+        'That check is not one of the floor’s rules any more.',
+      ]);
+    });
+
+    it('changes what it does, how often, its trigger and hours, keeping its rounds and a pause', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ paused: true, runs: 3, rounds: [WORKED] }),
+        repeating({}, { id: 'task-2' }),
+      ]);
+      const hours = { days: [1, 2, 3, 4, 5], from: 540, to: 1050 };
+
+      // Act
+      const [paused] = test.repeats.edit('task-1', {
+        instruction: 'Look again',
+        everySeconds: 120,
+        trigger: { kind: 'files', paths: ['src'] },
+        hours,
+      });
+      const [running] = test.repeats.edit('task-2', { instruction: 'Look again', everySeconds: 120 });
+
+      // Assert
+      expect({ paused: paused?.repeat, running: running?.repeat, notices: test.notices.list() }).toEqual({
+        paused: {
+          instruction: 'Look again',
+          everySeconds: 120,
+          paused: true,
+          runs: 3,
+          quietRuns: 0,
+          trigger: { kind: 'files', paths: ['src'] },
+          hours,
+          rounds: [WORKED],
+        },
+        running: expect.objectContaining({ instruction: 'Look again', paused: false, nextRunAt: at(120) }),
+        notices: [],
+      });
+    });
+
+    it('refuses to edit a task that is gone, one that does not repeat, a trigger whose check is gone, or bad input', async () => {
+      // Arrange
+      const test = await office([repeating(), aTask({ id: 'plain', status: 'idle' })]);
+
+      // Act
+      const failures = [
+        test.repeats.edit('gone', { instruction: 'x', everySeconds: 60 }),
+        test.repeats.edit('plain', { instruction: 'x', everySeconds: 60 }),
+        test.repeats.edit('task-1', {
+          instruction: 'x',
+          everySeconds: 60,
+          trigger: { kind: 'failingCheck', ruleId: 'gone' },
+        }),
+        test.repeats.edit('task-1', { instruction: 'x', everySeconds: 5 }),
+      ].map(([, failure]) => failure);
+
+      // Assert
+      expect(failures).toEqual([
+        new TaskNotFoundFailure('gone'),
+        new InvalidRepeatFailure('This task does not repeat.'),
+        new InvalidRepeatFailure('That check is not one of the floor’s rules any more.'),
+        new InvalidRepeatFailure('Choose a whole number of seconds between 30 and 86400 (a day); 5 is out of range.'),
+      ]);
+    });
+  });
+});

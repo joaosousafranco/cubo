@@ -1,0 +1,221 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import type { LimitTarget, RuleKind } from '#shared/kernel/Rules';
+
+import type { Floor } from '../../models/floor/Floor';
+import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
+import { InvalidRuleFailure } from '../../models/rule/failures/InvalidRuleFailure';
+import { RuleNotFoundFailure } from '../../models/rule/failures/RuleNotFoundFailure';
+import {
+  allowedBy,
+  appliesTo,
+  BUILT_IN_RULES,
+  brokenLimit,
+  isBuiltInRule,
+  MAX_RULES,
+  type Rule,
+  type RulePlace,
+  type RuleProposer,
+  ruleText,
+} from '../../models/rule/Rule';
+import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
+import { ownFolder, type PermissionRequest, type Task } from '../../models/task/Task';
+import type { OfficeEvents } from '../../ports/OfficeEvents';
+import type { Repository } from '../../ports/Repository';
+import type { Clock, IdGenerator } from '../../ports/System';
+import type { LimitKeeper } from '../tasks/PermissionDesk';
+
+export type NewRule = {
+  readonly kind: RuleKind;
+  readonly title: string;
+  readonly text: string;
+  readonly limitOn?: LimitTarget;
+  readonly floorId?: string;
+  readonly agentTypeId?: string;
+  readonly proposedBy?: RuleProposer;
+  readonly suggested?: boolean;
+};
+
+/** A change to a rule: `null` widens its scope back to every floor or every agent type. */
+export type RuleChanges = {
+  readonly title?: string;
+  readonly text?: string;
+  readonly limitOn?: LimitTarget;
+  readonly floorId?: string | null;
+  readonly agentTypeId?: string | null;
+  readonly off?: boolean;
+};
+
+/** A guard rail kept by an earlier version: a floor's own text, or a built-in's switch. */
+export type LegacyRail = {
+  readonly id: string;
+  readonly floorId: string;
+  readonly title: string;
+  readonly rule: string;
+  readonly createdAt: string;
+  readonly builtIn?: string;
+};
+
+type RuleFailure = RuleNotFoundFailure | InvalidRuleFailure;
+
+/** The office's rules: the built-in ones, each with a switch, and the ones you or your people added. */
+export class RulesService implements LimitKeeper {
+  private readonly records = new Map<string, Rule>();
+
+  constructor(
+    private readonly repository: Repository<Rule>,
+    private readonly floors: Pick<Repository<Floor>, 'get'>,
+    private readonly events: OfficeEvents,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  async load(): Promise<Result<void, StorageFailure>> {
+    const [records, failure] = await this.repository.list();
+    if (failure) return Fail(failure);
+    for (const record of records) this.records.set(record.id, record);
+    return Ok(undefined);
+  }
+
+  /** Brings over the guard rails of an earlier version, once: each floor's own become instructions for that floor. */
+  importRails(rails: readonly LegacyRail[]): void {
+    if (this.records.size > 0) return;
+    for (const rail of rails.filter((each) => !each.builtIn)) {
+      const [text] = ruleText({ kind: 'instruction', title: rail.title, text: rail.rule });
+      if (text) {
+        this.keep({
+          id: rail.id,
+          kind: 'instruction',
+          ...text,
+          floorId: rail.floorId,
+          builtIn: false,
+          createdAt: rail.createdAt,
+        });
+      }
+    }
+  }
+
+  /** Every rule: the built-in ones first, then the others, oldest first. */
+  list(): readonly Rule[] {
+    const builtIn = BUILT_IN_RULES.map((rule) => {
+      const off = this.records.get(rule.id)?.off ?? rule.off;
+      const { off: _off, ...rest } = rule;
+      return off ? { ...rest, off: true } : rest;
+    });
+    const own = [...this.records.values()]
+      .filter((record) => !record.builtIn)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return [...builtIn, ...own];
+  }
+
+  /** The rules that do something for a task: on, accepted, and covering its floor and agent type. */
+  forPlace(place: RulePlace): readonly Rule[] {
+    return this.list().filter((rule) => appliesTo(rule, place));
+  }
+
+  /** The limit a task's request breaks, matched against paths in the task's own folder. */
+  async broken(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
+    const rules = this.forPlace(task);
+    if (!rules.some((rule) => rule.kind === 'limit')) return undefined;
+    const [floor] = await this.floors.get(task.floorId);
+    return brokenLimit(rules, request, ownFolder(task) ?? floor?.path ?? '');
+  }
+
+  /** The rule that lets a task's request go ahead without asking: you allowed the same request for good. */
+  async allowed(task: Task, request: PermissionRequest): Promise<Rule | undefined> {
+    return allowedBy(this.forPlace(task), request);
+  }
+
+  async add(input: NewRule): Promise<Result<Rule, InvalidRuleFailure | FloorNotFoundFailure | StorageFailure>> {
+    if (input.floorId !== undefined) {
+      const [floor, floorFailure] = await this.floors.get(input.floorId);
+      if (floorFailure) return Fail(floorFailure);
+      if (!floor) return Fail(new FloorNotFoundFailure(input.floorId));
+    }
+    const [text, invalid] = ruleText(input);
+    if (invalid) return Fail(invalid);
+    if (this.list().filter((rule) => !rule.builtIn).length >= MAX_RULES) {
+      return Fail(new InvalidRuleFailure(`The office keeps at most ${MAX_RULES} rules of its own.`));
+    }
+    const rule: Rule = {
+      id: this.ids.newId(),
+      kind: input.kind,
+      ...text,
+      ...(input.kind === 'limit' ? { limitOn: input.limitOn } : {}),
+      ...(input.floorId !== undefined ? { floorId: input.floorId } : {}),
+      ...(input.agentTypeId !== undefined ? { agentTypeId: input.agentTypeId } : {}),
+      ...(input.proposedBy ? { proposedBy: input.proposedBy } : {}),
+      ...(input.suggested ? { suggested: true } : {}),
+      builtIn: false,
+      createdAt: this.clock.now(),
+    };
+    this.keep(rule);
+    return Ok(rule);
+  }
+
+  /** Changes a rule; a built-in one's text is fixed, so only its switch changes. */
+  update(ruleId: string, changes: RuleChanges): Result<void, RuleFailure> {
+    const builtIn = BUILT_IN_RULES.find((rule) => rule.id === ruleId);
+    if (builtIn) {
+      const { off, ...rest } = changes;
+      if (Object.keys(rest).length > 0) return Fail(new InvalidRuleFailure('A built-in rule’s text cannot change.'));
+      this.keep({ ...builtIn, off: off ?? false });
+      return Ok(undefined);
+    }
+    const rule = this.records.get(ruleId);
+    if (!rule) return Fail(new RuleNotFoundFailure(ruleId));
+    const limitOn = changes.limitOn ?? rule.limitOn;
+    const [text, invalid] = ruleText({
+      kind: rule.kind,
+      title: changes.title ?? rule.title,
+      text: changes.text ?? rule.text,
+      ...(limitOn ? { limitOn } : {}),
+    });
+    if (invalid) return Fail(invalid);
+    const { floorId: _floorId, agentTypeId: _agentTypeId, off: _off, ...rest } = rule;
+    const floorId = changes.floorId === null ? undefined : (changes.floorId ?? rule.floorId);
+    const agentTypeId = changes.agentTypeId === null ? undefined : (changes.agentTypeId ?? rule.agentTypeId);
+    const off = changes.off ?? rule.off;
+    this.keep({
+      ...rest,
+      ...text,
+      ...(rule.kind === 'limit' ? { limitOn } : {}),
+      ...(floorId !== undefined ? { floorId } : {}),
+      ...(agentTypeId !== undefined ? { agentTypeId } : {}),
+      ...(off ? { off: true } : {}),
+    });
+    return Ok(undefined);
+  }
+
+  /** A proposed rule you said yes to starts doing its job. */
+  accept(ruleId: string): Result<void, RuleNotFoundFailure> {
+    const rule = this.records.get(ruleId);
+    if (!rule?.suggested) return Fail(new RuleNotFoundFailure(ruleId));
+    const { suggested: _suggested, ...rest } = rule;
+    this.keep(rest);
+    return Ok(undefined);
+  }
+
+  remove(ruleId: string): Result<void, RuleFailure> {
+    if (isBuiltInRule(ruleId)) return Fail(new InvalidRuleFailure('A built-in rule cannot be removed; switch it off.'));
+    if (!this.records.has(ruleId)) return Fail(new RuleNotFoundFailure(ruleId));
+    this.forget(ruleId);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
+  }
+
+  /** A floor that closes takes its own rules with it. */
+  closeFloor(floorId: string): void {
+    for (const record of [...this.records.values()]) if (record.floorId === floorId) this.forget(record.id);
+  }
+
+  private keep(rule: Rule): void {
+    this.records.set(rule.id, rule);
+    void this.repository.save(rule);
+    this.events.publish({ type: 'office.changed' });
+  }
+
+  private forget(id: string): void {
+    this.records.delete(id);
+    void this.repository.remove(id);
+  }
+}

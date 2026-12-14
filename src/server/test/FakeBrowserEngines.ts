@@ -1,0 +1,152 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+
+import type { BrowserFrame, BrowserInput } from '../domain/models/browser/Browser';
+import { BrowserFailure } from '../domain/models/browser/failures/BrowserFailure';
+import type { BrowserEngine, BrowserEngines, BrowserPage, BrowserPageEvents } from '../domain/ports/BrowserEngines';
+
+/** A page that only remembers what it was asked; the test draws its pictures. */
+export class FakeBrowserPage implements BrowserPage {
+  readonly calls: string[] = [];
+  readonly inputs: BrowserInput[] = [];
+  evaluated: unknown = 'value';
+  /** Answers each script by what it says, when a test needs more than one fixed answer. */
+  answer: ((expression: string) => unknown) | undefined;
+  failing: string | undefined;
+  closed = false;
+  private onFrame: ((frame: BrowserFrame) => void) | undefined;
+
+  constructor(
+    readonly id: string,
+    readonly url: string,
+  ) {}
+
+  private act(call: string): Result<void, BrowserFailure> {
+    this.calls.push(call);
+    return this.failing ? Fail(new BrowserFailure(this.failing)) : Ok(undefined);
+  }
+
+  async navigate(url: string) {
+    return this.act(`navigate ${url}`);
+  }
+
+  async back() {
+    return this.act('back');
+  }
+
+  async forward() {
+    return this.act('forward');
+  }
+
+  async reload() {
+    return this.act('reload');
+  }
+
+  async watch(width: number, height: number, onFrame: (frame: BrowserFrame) => void) {
+    this.onFrame = onFrame;
+    return this.act(`watch ${width}x${height}`);
+  }
+
+  async unwatch() {
+    this.onFrame = undefined;
+    this.calls.push('unwatch');
+  }
+
+  async input(input: BrowserInput) {
+    this.inputs.push(input);
+    return this.act(`input ${input.kind}`);
+  }
+
+  async evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    const [, failure] = this.act(`evaluate ${expression}`);
+    if (failure) return Fail(failure);
+    return Ok(this.answer ? this.answer(expression) : this.evaluated);
+  }
+
+  async screenshot(): Promise<Result<string, BrowserFailure>> {
+    const [, failure] = this.act('screenshot');
+    return failure ? Fail(failure) : Ok('cG5n');
+  }
+
+  async close() {
+    this.closed = true;
+  }
+
+  draw(frame: BrowserFrame): void {
+    this.onFrame?.(frame);
+  }
+}
+
+export class FakeBrowserEngine implements BrowserEngine {
+  readonly pages: FakeBrowserPage[] = [];
+  closed = false;
+  failing: string | undefined;
+
+  constructor(
+    readonly profileDir: string,
+    readonly events: BrowserPageEvents,
+    private readonly made: (page: FakeBrowserPage) => void = () => undefined,
+  ) {}
+
+  async newPage(url: string): Promise<Result<BrowserPage, BrowserFailure>> {
+    if (this.failing) return Fail(new BrowserFailure(this.failing));
+    const page = new FakeBrowserPage(`page-${this.pages.length + 1}`, url);
+    this.pages.push(page);
+    this.made(page);
+    return Ok(page);
+  }
+
+  /** A pop-up the page opened. */
+  popup(from: FakeBrowserPage | undefined, url: string): FakeBrowserPage {
+    const page = new FakeBrowserPage(`page-${this.pages.length + 1}`, url);
+    this.pages.push(page);
+    this.events.opened(page, from, { title: '', url });
+    return page;
+  }
+
+  async close() {
+    this.closed = true;
+  }
+}
+
+export class FakeBrowserEngines implements BrowserEngines {
+  readonly launched: FakeBrowserEngine[] = [];
+  readonly forgotten: string[] = [];
+  failing: string | undefined;
+  /** Prepares each new page as it opens, before anyone uses it. */
+  onPage: ((page: FakeBrowserPage) => void) | undefined;
+
+  async launch(profileDir: string, events: BrowserPageEvents): Promise<Result<BrowserEngine, BrowserFailure>> {
+    if (this.failing) return Fail(new BrowserFailure(this.failing));
+    const engine = new FakeBrowserEngine(profileDir, events, (page) => this.onPage?.(page));
+    this.launched.push(engine);
+    return Ok(engine);
+  }
+
+  /** Browsers it follows, by their address; each begins with the pages given in `pagesAt`. */
+  readonly followed: FakeBrowserEngine[] = [];
+  readonly pagesAt = new Map<string, readonly string[]>();
+
+  async connect(endpoint: string, events: BrowserPageEvents): Promise<Result<BrowserEngine, BrowserFailure>> {
+    if (this.failing) return Fail(new BrowserFailure(this.failing));
+    const engine = new FakeBrowserEngine(endpoint, events, (page) => this.onPage?.(page));
+    this.followed.push(engine);
+    for (const url of this.pagesAt.get(endpoint) ?? []) engine.popup(undefined, url);
+    return Ok(engine);
+  }
+
+  async forget(profileDir: string) {
+    this.forgotten.push(profileDir);
+  }
+
+  get last(): FakeBrowserEngine {
+    const engine = this.launched.at(-1);
+    if (!engine) throw new Error('No browser launched');
+    return engine;
+  }
+
+  page(index = -1): FakeBrowserPage {
+    const page = this.last.pages.at(index);
+    if (!page) throw new Error('No page');
+    return page;
+  }
+}

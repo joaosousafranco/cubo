@@ -1,0 +1,176 @@
+import {
+  ArrowRightLeft,
+  ChevronDown,
+  Keyboard,
+  Lamp,
+  type LucideIcon,
+  Monitor,
+  NotebookPen,
+  Timer,
+  Users,
+} from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { FloorView } from '#shared/contract/OfficeSnapshot';
+import { keptItem, localKey } from '../../../adapters/LocalStore';
+import { appsOn } from '../../../domain/models/Apps';
+import { FLOOR_CUES, type FloorCue, handoffs, huddles } from '../../../domain/models/LivingFloor';
+import { SIGN_STATES, WORK_POSES } from '../../../domain/models/WorkSign';
+import { useSnapshot } from '../../app/OfficeHooks';
+import { Button } from '../../components/primitives/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/primitives/popover';
+import { useDialogs } from '../../dialogs/DialogsContext';
+import { SIGN_HUE, SIGN_ICON } from './WorkSignMark';
+
+const WALL_KEY = localKey('floorWall');
+
+const CUE_ICONS: Readonly<Record<FloorCue, LucideIcon>> = {
+  pose: Keyboard,
+  light: Lamp,
+  handoff: ArrowRightLeft,
+  clock: Timer,
+  whiteboard: NotebookPen,
+  huddle: Users,
+};
+
+/** What each cue on the floor means, in words, for anyone who cannot or would rather not read the drawing. */
+function Legend() {
+  const { t } = useTranslation();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs">
+          {t('living.legend')}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-80 p-3">
+        <h3 className="mb-2 text-sm font-medium">{t('living.legendTitle')}</h3>
+        <ul className="flex flex-col gap-2 text-xs">
+          {FLOOR_CUES.map((cue) => {
+            const Icon = CUE_ICONS[cue];
+            return (
+              <li key={cue} className="flex gap-2">
+                <Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  <span className="font-medium">{t(`living.cue.${cue}`)}</span>
+                  {' · '}
+                  {t(`living.cueHint.${cue}`)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <ul aria-label={t('living.signs')} className="mt-3 grid grid-cols-2 gap-1.5 border-t pt-3 text-xs">
+          {SIGN_STATES.map((state) => {
+            const Icon = SIGN_ICON[state];
+            return (
+              <li key={state} data-legend={state} className="flex items-center gap-1.5">
+                <Icon className="size-3.5 shrink-0" style={{ color: SIGN_HUE[state] }} aria-hidden />
+                {t(`future.state.${state}`)}
+              </li>
+            );
+          })}
+          {WORK_POSES.map((pose) => {
+            const Icon = SIGN_ICON[pose];
+            return (
+              <li key={pose} data-legend={pose} className="flex items-center gap-1.5">
+                <Icon className="size-3.5 shrink-0" style={{ color: SIGN_HUE.work }} aria-hidden />
+                {t(`living.pose.${pose}`)}
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The floor's wall, beside the drawing: the legend that reads the scene's cues in words, who hands work to whom, who
+ * works together, and the app screens open on the floor. The clock and the whiteboard themselves are drawn in the scene.
+ */
+export function FloorWall({ floor }: { floor: FloorView }) {
+  const { t } = useTranslation();
+  const snapshot = useSnapshot();
+  const [open, setOpen] = useState(() => keptItem(localStorage, 'floorWall') !== 'closed');
+  const toggle = () => {
+    localStorage.setItem(WALL_KEY, open ? 'closed' : 'open');
+    setOpen(!open);
+  };
+  const lines = handoffs(snapshot, floor.id);
+  const groups = huddles(snapshot, floor.id);
+  const screens = appsOn(snapshot, floor.id);
+  const { openDialog } = useDialogs();
+  const hasBody = screens.length > 0 || lines.length > 0 || groups.length > 0;
+  return (
+    <section
+      aria-label={t('living.wall')}
+      className="flex w-72 max-w-full flex-col rounded-lg border bg-card/95 text-sm shadow-sm backdrop-blur"
+    >
+      <div className="flex items-center gap-1 px-2 py-1">
+        <h2 className="flex-1 px-1 text-xs font-medium text-muted-foreground">{t('living.wall')}</h2>
+        <Legend />
+        {hasBody && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-expanded={open}
+            aria-label={open ? t('living.hide') : t('living.show')}
+            onClick={toggle}
+          >
+            <ChevronDown className={open ? undefined : 'rotate-180'} />
+          </Button>
+        )}
+      </div>
+      {open && hasBody && (
+        <div className="flex flex-col gap-3 border-t p-3">
+          {screens.length > 0 && (
+            <section aria-label={t('apps.screens')} className="rounded-md border bg-background p-2">
+              <h3 className="mb-1 text-[11px] font-medium text-muted-foreground">{t('apps.screens')}</h3>
+              <ul className="grid grid-cols-2 gap-1.5">
+                {screens.map((app) => (
+                  <li key={app.id}>
+                    <button
+                      type="button"
+                      aria-label={t('apps.screen', { title: app.title })}
+                      onClick={() => openDialog({ kind: 'app', appId: app.id })}
+                      className="flex w-full cursor-pointer flex-col rounded border bg-muted/40 p-1.5 text-left hover:bg-accent"
+                    >
+                      <span className="flex items-center gap-1 text-xs font-medium">
+                        <Monitor className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="truncate">{app.title}</span>
+                      </span>
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {app.state?.split('\n', 1)[0] || t('apps.noState')}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {(lines.length > 0 || groups.length > 0) && (
+            <ul className="flex flex-col gap-1 text-xs">
+              {lines.map((line) => (
+                <li key={`${line.from.id}>${line.to.id}`} className="flex gap-1.5">
+                  <ArrowRightLeft className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  {t('living.handoff', { from: line.from.name, to: line.to.name, title: line.title })}
+                </li>
+              ))}
+              {groups.map((group) => (
+                <li key={group.task.id} className="flex gap-1.5">
+                  <Users className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  {t('living.huddle', {
+                    people: group.people.map((person) => person.name).join(', '),
+                    title: group.task.title,
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

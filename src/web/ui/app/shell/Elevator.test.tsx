@@ -1,0 +1,221 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+
+import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import { Elevator, RAIL_KEY } from './Elevator';
+
+describe('Elevator', () => {
+  const route = { route: '/floors/floor-1', path: '/floors/:floorId' };
+  const snapshot = aSnapshot({
+    floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing', path: '/work/billing' })],
+    staff: [aPerson(), aPerson({ id: 'staff-9', name: 'Grace', floorId: 'floor-2' })],
+    tasks: [
+      aTask({ status: 'working' }),
+      aTask({ id: 'task-2', status: 'starting' }),
+      aTask({ id: 'task-3', status: 'waiting' }),
+      aTask({ id: 'task-4', status: 'queued' }),
+    ],
+  });
+
+  it('lists the floors top floor first and marks the current one', () => {
+    // Act
+    renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Assert
+    const floors = within(screen.getByRole('complementary', { name: 'Floors' })).getAllByRole('link');
+    expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
+      ['2billing1 free', null],
+      ['1orders-api2 working1 waiting1 queued', 'page'],
+    ]);
+  });
+
+  it('goes to a floor', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('link', { name: /billing/ }));
+
+    // Assert
+    expect(locationSpy.current).toBe('/floors/floor-2');
+  });
+
+  it('adds a floor', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Add floor' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Add a floor' })).toBeInTheDocument();
+  });
+
+  it('renames a floor from its menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Floor options: billing' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename floor' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Rename floor' })).toHaveTextContent('Floor name');
+    expect(screen.getByRole('textbox', { name: 'Floor name' })).toHaveValue('billing');
+  });
+
+  it('closes a floor from its menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Floor options: orders-api' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Close floor' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Close orders-api?' })).toBeInTheDocument();
+  });
+
+  describe('moving floors', () => {
+    const moves = (client: FakeOfficeClient) =>
+      client.commands.filter((command) => command.name === 'floors.move').map((command) => command.input);
+
+    it('moves a floor up or down from its menu, as far as the lift goes', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderWithOffice(<Elevator />, { ...route, snapshot, client });
+      const open = async (name: string) => user.click(screen.getByRole('button', { name: `Floor options: ${name}` }));
+      const disabled = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled');
+
+      // Act
+      await open('billing');
+      const topUp = disabled('Move up');
+      await user.click(screen.getByRole('menuitem', { name: 'Move down' }));
+      await open('orders-api');
+      const groundDown = disabled('Move down');
+      await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+
+      // Assert
+      expect({ topUp, groundDown, moves: moves(client) }).toEqual({
+        topUp: 'true',
+        groundDown: 'true',
+        moves: [
+          { floorId: 'floor-2', to: 0 },
+          { floorId: 'floor-1', to: 1 },
+        ],
+      });
+    });
+
+    it('moves the floor in focus with Alt and the arrows, within the lift', () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      renderWithOffice(<Elevator />, { ...route, snapshot, client });
+      const ground = screen.getByRole('link', { name: /orders-api/ });
+
+      // Act
+      fireEvent.keyDown(ground, { key: 'ArrowUp' });
+      fireEvent.keyDown(ground, { key: 'ArrowDown', altKey: true });
+      fireEvent.keyDown(ground, { key: 'Enter', altKey: true });
+      fireEvent.keyDown(screen.getByRole('link', { name: /billing/ }), { key: 'ArrowUp', altKey: true });
+      fireEvent.keyDown(ground, { key: 'ArrowUp', altKey: true });
+
+      // Assert
+      expect(moves(client)).toEqual([{ floorId: 'floor-1', to: 1 }]);
+    });
+
+    it('moves a floor dropped on another to its level', () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      renderWithOffice(<Elevator />, { ...route, snapshot, client });
+      const [top, ground] = within(screen.getByRole('complementary', { name: 'Floors' })).getAllByRole('listitem');
+      const carried: string[] = [];
+
+      // Act
+      fireEvent.dragStart(top!, { dataTransfer: { setData: (_kind: string, id: string) => carried.push(id) } });
+      const over = fireEvent.dragOver(ground!);
+      fireEvent.drop(ground!, { dataTransfer: { getData: () => '' } });
+      fireEvent.drop(top!, { dataTransfer: { getData: () => 'floor-2' } });
+      fireEvent.drop(ground!, { dataTransfer: { getData: () => carried[0] } });
+
+      // Assert
+      expect({ carried, over, moves: moves(client) }).toEqual({
+        carried: ['floor-2'],
+        over: false,
+        moves: [{ floorId: 'floor-2', to: 0 }],
+      });
+    });
+  });
+
+  it('shows the floor folder on hover', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.hover(screen.getByRole('link', { name: /billing/ }));
+
+    // Assert
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('/work/billing');
+  });
+
+  describe('collapsing', () => {
+    afterEach(() => localStorage.clear());
+
+    it('folds to the floor numbers, says which floor waits on the user, and remembers it', async () => {
+      // Arrange
+      const { user, unmount } = renderWithOffice(<Elevator collapsible />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Collapse the floors' }));
+      unmount();
+      renderWithOffice(<Elevator collapsible />, { ...route, snapshot });
+
+      // Assert
+      const floors = within(screen.getByRole('complementary', { name: 'Floors' })).getAllByRole('link');
+      expect({
+        floors: floors.map((floor) => floor.getAttribute('aria-label')),
+        waiting: floors.map((floor) => floor.querySelector('.bg-warning') !== null),
+        menus: screen.queryAllByRole('button', { name: /Floor options/ }).length,
+        expand: screen.getByRole('button', { name: 'Expand the floors' }).getAttribute('aria-expanded'),
+      }).toEqual({
+        floors: ['billing', 'orders-api'],
+        waiting: [false, true],
+        menus: 0,
+        expand: 'false',
+      });
+    });
+
+    it('names the floor on hover once folded, and unfolds again', async () => {
+      // Arrange
+      localStorage.setItem(RAIL_KEY, 'collapsed');
+      const { user } = renderWithOffice(<Elevator collapsible />, { ...route, snapshot });
+      await user.hover(screen.getByRole('link', { name: 'billing' }));
+      const tooltip = (await screen.findByRole('tooltip')).textContent;
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Expand the floors' }));
+
+      // Assert
+      expect({
+        tooltip,
+        stored: localStorage.getItem(RAIL_KEY),
+        menus: screen.getAllByRole('button', { name: /Floor options/ }).length,
+      }).toEqual({ tooltip: 'billing', stored: 'expanded', menus: 2 });
+    });
+
+    it('shows whole where it cannot fold, in the menu', () => {
+      // Arrange
+      localStorage.setItem(RAIL_KEY, 'collapsed');
+
+      // Act
+      renderWithOffice(<Elevator />, { ...route, snapshot });
+
+      // Assert
+      expect({
+        toggle: screen.queryByRole('button', { name: /floors$/ }),
+        menus: screen.getAllByRole('button', { name: /Floor options/ }).length,
+      }).toEqual({ toggle: null, menus: 2 });
+    });
+  });
+});
