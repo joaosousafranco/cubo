@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 
-import type { TerminalTabView } from '#shared/contract/OfficeSnapshot';
+import type { BrowserTabView, TerminalTabView } from '#shared/contract/OfficeSnapshot';
 
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { FakeTerminalScreen } from '../../test/FakeTerminalScreen';
-import { aSnapshot } from '../../test/fixtures';
+import { aDeck, aPerson, aSnapshot } from '../../test/fixtures';
 import { renderWithOffice } from '../../test/renderWithOffice';
+import i18n from '../i18n/i18n';
 import { Dock } from './Dock';
 import { DOCK_KEY } from './DockState';
 
@@ -162,6 +163,106 @@ describe('Dock', () => {
 
     // Assert
     expect(screen.queryByRole('navigation', { name: 'Dock' })).not.toBeInTheDocument();
+  });
+
+  describe('tab badges', () => {
+    const agent = { kind: 'agent', taskId: 'task-1', name: 'Ada' } as const;
+    const aBrowserTab = (id: string, floorId = 'floor-1'): BrowserTabView => ({
+      id,
+      floorId,
+      number: 1,
+      title: 'Orders',
+      url: 'http://localhost:3000',
+      openedBy: agent,
+      createdAt: NOW,
+    });
+    const snapshotWith = (terminals: TerminalTabView[]) =>
+      aSnapshot({
+        terminals,
+        browserTabs: [aBrowserTab('web-1'), aBrowserTab('web-2', 'floor-2')],
+        staff: [aPerson(), aPerson({ id: 'staff-2', floorId: 'floor-2' })],
+        designs: [aDeck(), aDeck({ id: 'deck-2', floorId: 'floor-2' })],
+      });
+    const TERMINALS = [aTab(), aTab({ id: 'tab-2', number: 2 }), aTab({ id: 'tab-3', floorId: 'floor-2' })];
+
+    function renderBadges(terminals = TERMINALS) {
+      localStorage.setItem(
+        DOCK_KEY,
+        JSON.stringify({
+          open: true,
+          pane: 'chat',
+          width: 500,
+          people: ['staff-1', 'staff-2'],
+          designs: ['deck-1', 'deck-2'],
+        }),
+      );
+      return renderWithOffice(<Dock />, {
+        snapshot: snapshotWith(terminals),
+        route: '/floors/floor-1',
+        path: '/floors/:floorId',
+      });
+    }
+
+    const sections = () =>
+      within(screen.getAllByRole('tablist')[0] as HTMLElement)
+        .getAllByRole('tab')
+        .map((tab) => [tab.getAttribute('aria-label') ?? tab.textContent, tab.textContent]);
+
+    afterEach(() => i18n.changeLanguage('en'));
+
+    it('shows on each section how many tabs it has open on this floor, and nothing on a section without tabs', () => {
+      // Act
+      renderBadges();
+
+      // Assert
+      expect(sections()).toEqual([
+        ['Terminal, 2 tabs open', 'Terminal2'],
+        ['Browser, 1 tab open', 'Browser1'],
+        ['Chat', 'Chat'],
+        ['People, 1 tab open', 'People1'],
+        ['Apps', 'Apps'],
+        ['Designs', 'Designs'],
+        ['Presentations, 1 tab open', 'Presentations1'],
+      ]);
+    });
+
+    it('says the count in Portuguese', () => {
+      // Arrange
+      renderBadges();
+
+      // Act
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      expect(sections().map(([label]) => label)).toEqual([
+        'Terminal, 2 separadores abertos',
+        'Navegador, 1 separador aberto',
+        'Conversa',
+        'Pessoas, 1 separador aberto',
+        'Apps',
+        'Desenhos',
+        'Apresentações, 1 separador aberto',
+      ]);
+    });
+
+    it('updates a section’s badge as its tabs open and close', async () => {
+      // Arrange
+      const { user, client } = renderBadges();
+
+      // Act
+      act(() => client.emit({ type: 'snapshot', snapshot: snapshotWith([...TERMINALS, aTab({ id: 'tab-4' })]) }));
+      const opened = screen.getByRole('tab', { name: /^Terminal,/ }).textContent;
+      await user.click(screen.getByRole('tab', { name: /^People,/ }));
+      await user.click(screen.getByRole('button', { name: 'Close Ada' }));
+
+      // Assert
+      expect([opened, screen.getByRole('tab', { selected: true }).getAttribute('aria-label')]).toEqual([
+        'Terminal3',
+        null,
+      ]);
+    });
   });
 
   describe('terminal', () => {

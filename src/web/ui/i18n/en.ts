@@ -1730,6 +1730,8 @@ export const en = {
     resize: 'Dock width',
     agentTabs_one: '{{count}} tab an agent opened',
     agentTabs_other: '{{count}} tabs agents opened',
+    openTabs_one: '{{count}} tab open',
+    openTabs_other: '{{count}} tabs open',
     tag: {
       you: 'You',
       testBrowser: 'The test browser of {{name}}',
