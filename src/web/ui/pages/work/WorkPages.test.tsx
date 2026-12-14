@@ -131,6 +131,34 @@ describe('TasksPage', () => {
     });
   });
 
+  it('opens each chosen task on its flow, not on the tab left open in the last one', async () => {
+    // Arrange
+    const tree = aSnapshot({
+      staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({ id: 'sub-1', title: 'Test it', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+      ],
+    });
+    const { user } = renderWithOffice(<TasksPage />, {
+      ...route,
+      route: '/floors/floor-1/tasks?selected=task-1',
+      snapshot: tree,
+    });
+    const first = screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked');
+    await user.click(screen.getByRole('radio', { name: 'Conversation' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /RuiSoftware Engineer/ }));
+
+    // Assert
+    expect({
+      url: locationSpy.current,
+      first,
+      next: screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked'),
+    }).toEqual({ url: '/floors/floor-1/tasks?selected=sub-1', first: 'true', next: 'true' });
+  });
+
   it('folds a task’s sub-tasks away behind it, and unfolds them', async () => {
     // Arrange
     const tree = aSnapshot({
