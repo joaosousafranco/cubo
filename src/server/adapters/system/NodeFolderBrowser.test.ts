@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { FolderExistsFailure } from '../../domain/models/floor/failures/FolderExistsFailure';
 import { FolderNotFoundFailure } from '../../domain/models/floor/failures/FolderNotFoundFailure';
+import { FolderNotWritableFailure } from '../../domain/models/floor/failures/FolderNotWritableFailure';
+import { InvalidFolderNameFailure } from '../../domain/models/floor/failures/InvalidFolderNameFailure';
 import { NodeFolderBrowser, pathExists } from './NodeFolderBrowser';
 
 describe('NodeFolderBrowser', () => {
@@ -95,6 +98,103 @@ describe('NodeFolderBrowser', () => {
 
     // Assert
     expect(listing?.roots).toEqual([]);
+  });
+
+  describe('create', () => {
+    it('makes a sub-folder, trimmed of spaces, and lists it', async () => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+
+      // Act
+      const [listing] = await browser.create(root, '  billing  ');
+
+      // Assert
+      expect({ listing, exists: await pathExists(join(root, 'billing')) }).toEqual({
+        listing: { path: join(root, 'billing'), parent: root, roots: ['/'], folders: [] },
+        exists: true,
+      });
+    });
+
+    it.each([
+      [''],
+      ['   '],
+      ['.'],
+      ['..'],
+      ['a/b'],
+      ['a\\b'],
+      ['a:b'],
+      ['a*b'],
+      ['a?b'],
+      ['a"b'],
+      ['a<b'],
+      ['a>b'],
+      ['a|b'],
+      ['a\u0001b'],
+      ['x'.repeat(256)],
+    ])('refuses the name %j', async (name) => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+
+      // Act
+      const [, failure] = await browser.create(root, name);
+
+      // Assert
+      expect(failure).toEqual(new InvalidFolderNameFailure(name.trim()));
+    });
+
+    it('refuses a name that is already taken', async () => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+
+      // Act
+      const [, failure] = await browser.create(root, 'alpha');
+
+      // Assert
+      expect(failure).toEqual(new FolderExistsFailure(join(root, 'alpha')));
+    });
+
+    it('fails when the folder to make it in does not exist', async () => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+      const missing = join(root, 'missing');
+
+      // Act
+      const [, failure] = await browser.create(missing, 'billing');
+
+      // Assert
+      expect(failure).toEqual(new FolderNotFoundFailure(missing));
+    });
+
+    it('fails when the path to make it in is a file', async () => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+      const file = join(root, 'README.md');
+
+      // Act
+      const [, failure] = await browser.create(file, 'billing');
+
+      // Assert
+      expect(failure).toEqual(new FolderNotFoundFailure(file));
+    });
+
+    it.each([
+      [Object.assign(new Error('denied'), { code: 'EACCES' })],
+      [Object.assign(new Error('read-only'), { code: 'EROFS' })],
+      [new Error('no code')],
+      ['not an error'],
+    ])('says the folder cannot be written to when the disk refuses (%s)', async (refusal) => {
+      // Arrange
+      const browser = new NodeFolderBrowser({
+        platform: 'linux',
+        makeFolder: () => Promise.reject(refusal),
+      });
+
+      // Act
+      const [, failure] = await browser.create(root, 'billing');
+
+      // Assert
+      expect(failure).toEqual(new FolderNotWritableFailure(root));
+    });
   });
 });
 

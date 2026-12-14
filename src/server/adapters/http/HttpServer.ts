@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { Failure } from '@jsfsi-core/ts-crossplatform';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import { z } from 'zod';
 
 import type { ServerEvent } from '#shared/contract/ServerEvent';
 
@@ -18,6 +19,8 @@ import { FileNotFoundFailure } from '../../domain/models/files/failures/FileNotF
 import { InvalidPathFailure } from '../../domain/models/files/failures/InvalidPathFailure';
 import { WorkspaceNotFoundFailure } from '../../domain/models/files/failures/WorkspaceNotFoundFailure';
 import { FloorNotFoundFailure } from '../../domain/models/floor/failures/FloorNotFoundFailure';
+import { FolderExistsFailure } from '../../domain/models/floor/failures/FolderExistsFailure';
+import { FolderNotFoundFailure } from '../../domain/models/floor/failures/FolderNotFoundFailure';
 import { TaskNotFoundFailure } from '../../domain/models/task/failures/TaskNotFoundFailure';
 import type { FilesService } from '../../domain/services/files/FilesService';
 import type { TasksService } from '../../domain/services/tasks/TasksService';
@@ -79,6 +82,15 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Fast
   return app;
 }
 
+const newFolderSchema = z.object({ path: z.string().min(1).max(4000), name: z.string().max(4000) });
+
+/** The status a failure to make a folder answers with. */
+function newFolderStatus(failure: Failure): number {
+  if (failure instanceof FolderNotFoundFailure) return 404;
+  if (failure instanceof FolderExistsFailure) return 409;
+  return 400;
+}
+
 function registerApi(app: FastifyInstance, { router, queries, usage, tasks, hub, folders }: HttpServerOptions): void {
   app.get('/api/snapshot', async (_request, reply) => {
     const [snapshot, failure] = await queries.snapshot();
@@ -101,6 +113,13 @@ function registerApi(app: FastifyInstance, { router, queries, usage, tasks, hub,
   app.get<{ Querystring: { path?: string } }>('/api/folders', async (request, reply) => {
     const [listing, failure] = await folders.list(request.query.path);
     return failure ? reply.code(404).send(failureView(failure)) : listing;
+  });
+
+  app.post('/api/folders', async (request, reply) => {
+    const parsed = newFolderSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ name: 'InvalidRequestFailure' });
+    const [listing, failure] = await folders.create(parsed.data.path, parsed.data.name);
+    return failure ? reply.code(newFolderStatus(failure)).send(failureView(failure)) : listing;
   });
 
   app.get('/api/events', { websocket: true }, async (socket) => {

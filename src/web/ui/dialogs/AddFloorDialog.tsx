@@ -1,5 +1,5 @@
-import { ArrowUp, Folder, HardDrive } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowUp, Folder, FolderPlus, HardDrive, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { z } from 'zod';
@@ -24,20 +24,36 @@ export function AddFloorDialog() {
   const [path, setPath] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
   const [name, setName] = useState('');
+  /** The name of the folder being made in the one browsed; undefined while no folder is being made. */
+  const [newFolder, setNewFolder] = useState<string | undefined>(undefined);
+  const [creating, setCreating] = useState(false);
+  const creatingNow = useRef(false);
 
-  const browse = useCallback(
-    async (target?: string) => {
-      const [found, failure] = await store.folders(target);
+  const show = useCallback(
+    ([found, failure]: Awaited<ReturnType<typeof store.folders>>) => {
       if (failure) {
         setError(failureMessage(failure.view, t));
-        return;
+        return false;
       }
       setError(undefined);
       setListing(found);
       setPath(found.path);
+      return true;
     },
-    [store, t],
+    [t],
   );
+
+  const browse = useCallback(async (target?: string) => void show(await store.folders(target)), [store, show]);
+
+  const createFolder = async (parent: string, folderName: string) => {
+    if (creatingNow.current) return;
+    creatingNow.current = true;
+    setCreating(true);
+    const made = show(await store.createFolder(parent, folderName));
+    creatingNow.current = false;
+    setCreating(false);
+    if (made) setNewFolder(undefined);
+  };
 
   useEffect(() => {
     void browse();
@@ -84,6 +100,17 @@ export function AddFloorDialog() {
           >
             <ArrowUp />
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={t('dialogs.addFloor.newFolder')}
+            title={t('dialogs.addFloor.newFolder')}
+            disabled={!listing}
+            onClick={() => setNewFolder('')}
+          >
+            <FolderPlus />
+          </Button>
         </div>
       </Field>
       {error && (
@@ -92,6 +119,43 @@ export function AddFloorDialog() {
         </p>
       )}
       <div className="flex h-64 flex-col overflow-y-auto rounded-lg border">
+        {listing && newFolder !== undefined && (
+          <div className="flex items-center gap-2 border-b p-2">
+            <FolderPlus className="size-4 shrink-0 text-brand" />
+            <Input
+              aria-label={t('dialogs.addFloor.newFolderName')}
+              value={newFolder}
+              autoFocus
+              onChange={(event) => setNewFolder(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void createFolder(listing.path, newFolder);
+                }
+              }}
+              className="h-8"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={creating || newFolder.trim().length === 0}
+              onClick={() => void createFolder(listing.path, newFolder)}
+            >
+              {t('dialogs.addFloor.create')}
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label={t('dialogs.addFloor.cancelNewFolder')}
+              title={t('dialogs.addFloor.cancelNewFolder')}
+              onClick={() => setNewFolder(undefined)}
+            >
+              <X />
+            </Button>
+          </div>
+        )}
         {listing && listing.roots.length > 1 && (
           <div className="flex gap-1 border-b p-2">
             {listing.roots.map((root) => (

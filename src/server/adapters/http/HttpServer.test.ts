@@ -440,6 +440,47 @@ describe('HttpServer', () => {
       });
     });
 
+    it('makes a new folder and lists it', async () => {
+      // Act
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/folders',
+        headers: AUTH,
+        payload: { path: folder, name: 'billing' },
+      });
+
+      // Assert
+      expect({ status: response.statusCode, body: response.json() }).toEqual({
+        status: 200,
+        body: { path: join(folder, 'billing'), parent: folder, roots: ['/'], folders: [] },
+      });
+    });
+
+    it('answers why a new folder cannot be made', async () => {
+      // Arrange
+      await mkdir(join(folder, 'taken'));
+      const missing = join(folder, 'missing');
+      const attempts = [
+        { path: folder, name: '..' },
+        { path: folder, name: 'taken' },
+        { path: missing, name: 'billing' },
+        { name: 'billing' },
+      ];
+
+      // Act
+      const responses = await Promise.all(
+        attempts.map((payload) => app.inject({ method: 'POST', url: '/api/folders', headers: AUTH, payload })),
+      );
+
+      // Assert
+      expect(responses.map((response) => ({ status: response.statusCode, body: response.json() }))).toEqual([
+        { status: 400, body: { name: 'InvalidFolderNameFailure', folderName: '..' } },
+        { status: 409, body: { name: 'FolderExistsFailure', path: join(folder, 'taken') } },
+        { status: 404, body: { name: 'FolderNotFoundFailure', path: missing } },
+        { status: 400, body: { name: 'InvalidRequestFailure' } },
+      ]);
+    });
+
     it('answers not found for a missing folder', async () => {
       // Arrange
       const missing = join(folder, 'missing');
