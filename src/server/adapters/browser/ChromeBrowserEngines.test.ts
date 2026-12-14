@@ -48,14 +48,14 @@ function listener(): BrowserPageEvents & { heard: Heard } {
   };
 }
 
-async function started(socket = fakeChrome()) {
+async function started(socket = fakeChrome(), exited: Promise<void> = Promise.resolve()) {
   const stops: string[] = [];
   const engines = new ChromeBrowserEngines({
     chromePath: () => '/usr/bin/google-chrome',
     launch: async (path, profileDir) =>
       Ok({
         endpoint: `ws://chrome/${path}/${profileDir}`,
-        exited: Promise.resolve(),
+        exited,
         stop: () => void stops.push('stop'),
       }),
     connect: async () => Ok(socket),
@@ -408,6 +408,28 @@ describe('ChromeBrowserEngines', () => {
           closing.socket.methods().at(-1),
         ],
       }).toEqual({ crashed: [1, 1], closed: [0, 2, true, 'Browser.close'] });
+    });
+
+    it('waits for the Chrome it started to end before it says it closed', async () => {
+      // Arrange
+      let end = () => {};
+      const { engine } = await started(
+        fakeChrome(),
+        new Promise<void>((resolve) => {
+          end = resolve;
+        }),
+      );
+      const steps: string[] = [];
+
+      // Act
+      const closing = engine.close().then(() => steps.push('closed'));
+      await flush();
+      steps.push('chrome ended');
+      end();
+      await closing;
+
+      // Assert
+      expect(steps).toEqual(['chrome ended', 'closed']);
     });
   });
 

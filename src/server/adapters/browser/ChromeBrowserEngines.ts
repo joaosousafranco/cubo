@@ -210,11 +210,17 @@ class ChromeEngine implements BrowserEngine {
     return this.attach(text(created, 'targetId'));
   }
 
+  /** Closes the browser; one the office started has ended, and let go of its profile, once this resolves. */
   async close(): Promise<void> {
     this.closing = true;
-    if (!this.followed) await this.cdp.send('Browser.close');
+    if (this.followed) {
+      this.cdp.close();
+      return;
+    }
+    await this.cdp.send('Browser.close');
     this.cdp.close();
     this.chrome.stop();
+    await this.chrome.exited;
   }
 
   /** A page of a followed browser, shown once. */

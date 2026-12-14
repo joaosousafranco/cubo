@@ -219,6 +219,24 @@ describe('NodeWorkspaceFiles', () => {
       expect(changed).toEqual({ paths: ['notes.md', 'src/app.ts'], truncated: false });
     });
 
+    it('lists files changed at the same moment by their path', async () => {
+      // Arrange
+      const old = new Date('2026-01-01T00:00:00Z');
+      await utimes(join(root, 'README.md'), old, old);
+      await utimes(join(root, 'src', 'app.ts'), old, old);
+      const same = new Date('2026-12-02T00:00:00Z');
+      await writeFile(join(root, 'b.md'), '');
+      await writeFile(join(root, 'a.md'), '');
+      await utimes(join(root, 'b.md'), same, same);
+      await utimes(join(root, 'a.md'), same, same);
+
+      // Act
+      const [changed] = await files.changedSince(root, '2026-06-01T00:00:00Z', 10);
+
+      // Assert
+      expect(changed).toEqual({ paths: ['a.md', 'b.md'], truncated: false });
+    });
+
     it('keeps to the limit, and finds nothing in a workspace that is gone', async () => {
       // Act
       const [changed] = await files.changedSince(root, '2026-01-01T00:00:00Z', 1);
