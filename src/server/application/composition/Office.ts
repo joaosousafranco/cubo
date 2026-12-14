@@ -215,17 +215,6 @@ export function createOffice({
   );
   const contexts = new TaskContextResolver(floors, staff, agentTypes, harnesses, skills);
   const oracle = new OfficeOracle(runtime, harnesses, settings, new NodeScratchSpace(join(dataDir, 'scratch')));
-  const lead = new FloorLead(
-    floors,
-    staff,
-    agentTypes,
-    rules,
-    new JsonFileRepository<LeadEntry>(join(dataDir, 'lead.json')),
-    oracle,
-    notices,
-    ids,
-    clock,
-  );
   const grants = new ToolGrants(() => randomBytes(32).toString('base64url'));
   const worktrees = new GitWorktrees();
   const attachments = new FileAttachmentStore(join(dataDir, 'attachments'));
@@ -291,6 +280,18 @@ export function createOffice({
   );
   const rewind = new TaskRewind(journal, runner, checkpoints, floors);
   const staffService = new StaffService(staff, floors, agentTypes, journal, runner, notices, ids, names, clock);
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    new JsonFileRepository<LeadEntry>(join(dataDir, 'lead.json')),
+    oracle,
+    notices,
+    ids,
+    clock,
+    staffService,
+  );
   const staffing = new TaskStaffing(
     floors,
     staff,

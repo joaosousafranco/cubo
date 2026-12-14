@@ -174,17 +174,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const scratch = new FakeScratchSpace();
   const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch);
   const leadRecords = new InMemoryRepository<LeadEntry>();
-  const lead = new FloorLead(
-    floors,
-    staff,
-    agentTypes,
-    rules,
-    leadRecords,
-    oracle,
-    events,
-    new SequentialIds('lead'),
-    clock,
-  );
   let keys = 0;
   const grants = new ToolGrants(() => `key-${++keys}`);
   grants.listen('http://127.0.0.1:4517/mcp');
@@ -236,6 +225,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns);
   const staffService = new StaffService(staff, floors, agentTypes, journal, runner, notices, ids, names, clock);
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    leadRecords,
+    oracle,
+    events,
+    new SequentialIds('lead'),
+    clock,
+    staffService,
+  );
   const staffing = new TaskStaffing(
     floors,
     staff,
