@@ -25,6 +25,7 @@ export function HeightHandle({
   min,
   max,
   step,
+  onDrag,
   onResize,
   onReset,
 }: {
@@ -34,6 +35,9 @@ export function HeightHandle({
   min: number;
   max: number;
   step: number;
+  /** The height while it is dragged, to show it. */
+  onDrag(height: number): void;
+  /** The height it is set to: when a drag ends, by a key. */
   onResize(height: number): void;
   onReset(): void;
 }) {
@@ -47,6 +51,7 @@ export function HeightHandle({
     let pointerY = startY;
     let pushed = 0;
     let frame: number | undefined;
+    let moved = false;
     handle.setPointerCapture?.(event.pointerId);
     setDragging(true);
     const dragged = () => startHeight + pointerY - startY + pushed;
@@ -58,17 +63,19 @@ export function HeightHandle({
       handle.scrollIntoView({ block: 'nearest' });
       if (!atEdge() || dragged() >= max) return;
       pushed += DRAG_SCROLL_STEP;
-      onResize(dragged());
+      onDrag(dragged());
       frame = requestAnimationFrame(pushOn);
     };
-    const move = (moved: globalThis.PointerEvent) => {
-      pointerY = moved.clientY;
-      onResize(dragged());
+    const move = (event: globalThis.PointerEvent) => {
+      pointerY = event.clientY;
+      moved = true;
+      onDrag(dragged());
       if (frame === undefined && atEdge()) frame = requestAnimationFrame(pushOn);
     };
     const end = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       setDragging(false);
+      if (moved) onResize(dragged());
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);

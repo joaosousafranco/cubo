@@ -32,11 +32,14 @@ export function AppPage({ app, floorId, place }: { app: AppView; floorId: string
   const [html, setHtml] = useState<string>();
   const [windowHeight, setWindowHeight] = useState(() => window.innerHeight);
   const [kept, setKept] = useState(() => readAppHeights(localStorage));
-  const height = keptAppHeight(kept, app.id, place, windowHeight);
+  // While the handle is dragged, the height is only shown; it is kept in this browser once, when the drag ends.
+  const [dragged, setDragged] = useState<number>();
+  const height = dragged ?? keptAppHeight(kept, app.id, place, windowHeight);
   const keep = (to: number | undefined) => {
     const heights = withAppHeight(readAppHeights(localStorage), app.id, place, to);
     writeAppHeights(localStorage, heights);
     setKept(heights);
+    setDragged(undefined);
   };
 
   useEffect(() => {
@@ -96,6 +99,7 @@ export function AppPage({ app, floorId, place }: { app: AppView; floorId: string
         min={MIN_APP_HEIGHT}
         max={maxAppHeight(windowHeight)}
         step={APP_HEIGHT_STEP}
+        onDrag={(to) => setDragged(appHeight(to, window.innerHeight))}
         onResize={(to) => keep(appHeight(to, window.innerHeight))}
         onReset={() => keep(undefined)}
       />
