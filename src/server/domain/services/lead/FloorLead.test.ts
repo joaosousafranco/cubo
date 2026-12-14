@@ -229,9 +229,8 @@ describe('FloorLead', () => {
       vi.spyOn(noMoveOut.staffService, 'update').mockResolvedValueOnce(Fail(failure));
       const noReplace = office(null);
       await noReplace.lead.seat('floor-1', 'staff-2');
-      vi.spyOn(noReplace.staffService, 'update')
-        .mockImplementationOnce((id, changes) => noReplace.staffService.update(id, changes))
-        .mockResolvedValueOnce(Fail(failure));
+      const update = noReplace.staffService.update.bind(noReplace.staffService);
+      vi.spyOn(noReplace.staffService, 'update').mockImplementationOnce(update).mockResolvedValueOnce(Fail(failure));
       const noDepartment = office(null);
       await noDepartment.lead.seat('floor-1', 'staff-2');
       const save = noDepartment.floors.save.bind(noDepartment.floors);
