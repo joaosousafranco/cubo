@@ -1165,6 +1165,20 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')).toMatchObject({ status: 'queued', agentTypeId: 'tester' });
     });
 
+    it('hands a task over to a type on any harness on the office’s harness', async () => {
+      // Arrange
+      const { runtime, runner, journal, staffer } = await started({ settings: { officeHarnessId: 'office-h' } });
+      runtime.lastSession.finishTurn();
+      await flush();
+      staffer.assignTo = undefined;
+
+      // Act
+      await runner.handOver('task-1', { id: 'tester' });
+
+      // Assert
+      expect(journal.get('task-1')).toMatchObject({ agentTypeId: 'tester', harnessId: 'office-h' });
+    });
+
     it('hands over no task that is working', async () => {
       // Arrange
       const { runner } = await started();

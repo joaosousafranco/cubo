@@ -3,7 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type { HarnessSignInView } from '#shared/kernel/HarnessSignIn';
 import type { TierMap } from '#shared/kernel/Models';
 
-import type { AgentType } from '../../models/agent-type/AgentType';
+import { type AgentType, harnessIdOf } from '../../models/agent-type/AgentType';
 import { BuiltInHarnessFailure } from '../../models/harness/failures/BuiltInHarnessFailure';
 import { HarnessInUseFailure } from '../../models/harness/failures/HarnessInUseFailure';
 import { HarnessNotFoundFailure } from '../../models/harness/failures/HarnessNotFoundFailure';
@@ -22,6 +22,7 @@ import type { AgentRuntime, ConnectionFailure } from '../../ports/AgentRuntime';
 import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Repository } from '../../ports/Repository';
 import type { Clock, IdGenerator } from '../../ports/System';
+import type { SettingsProvider } from '../tasks/TaskRunner';
 
 /** What signing out of everything did: the harnesses it signed out, and those it could not. */
 export type SignOutReport = { readonly signedOut: readonly string[]; readonly failed: readonly string[] };
@@ -36,6 +37,7 @@ export class HarnessesService {
     private readonly events: OfficeEvents,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
+    private readonly settings: SettingsProvider,
   ) {}
 
   list(): Promise<Result<readonly Harness[], StorageFailure>> {
@@ -89,7 +91,8 @@ export class HarnessesService {
     if (harness.builtIn) return Fail(new BuiltInHarnessFailure(harnessId));
     const [types, listFailure] = await this.agentTypes.list();
     if (listFailure) return Fail(listFailure);
-    const users = types.filter((type) => type.harnessId === harnessId).length;
+    const office = this.settings.current().officeHarnessId;
+    const users = types.filter((type) => harnessIdOf(type, office) === harnessId).length;
     if (users > 0) return Fail(new HarnessInUseFailure(harnessId, users));
     const [, failure] = await this.harnesses.remove(harnessId);
     if (failure) return Fail(failure);

@@ -6,7 +6,8 @@ export type AgentManifestFields = {
   readonly title: string;
   readonly description: string;
   readonly instructions: string;
-  readonly harnessId: string;
+  /** Left out, any harness: the office's own. */
+  readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly model?: string;
   readonly tools?: readonly OfficeToolName[];
@@ -35,7 +36,7 @@ const quoted = (value: string) =>
 
 /**
  * An agent type as an AGENT.md: its fields as frontmatter, then the persona its people are given. Lists are written
- * comma-separated; a field left out means the default.
+ * comma-separated; a field left out means the default, and a type on any harness has no harness line.
  */
 export function manifestOf(type: AgentManifestFields): string {
   const lines: [string, string | undefined][] = [

@@ -69,6 +69,7 @@ export class OfficeQueries {
     const [connectors, connectorsFailure] = this.connectors ? await this.connectors.list() : Ok([]);
     if (connectorsFailure) return Fail(connectorsFailure);
     const tasks = this.tasks.list();
+    const settings = this.settings.current();
     const today = this.usage?.today();
     const tokens = (from: ReadonlyMap<string, number> | undefined, id: string) => {
       const count = from?.get(id);
@@ -82,10 +83,14 @@ export class OfficeQueries {
         const releaseAt = floor && since ? releaseDue(staffingPolicy(floor), since) : undefined;
         return { ...member, ...(releaseAt ? { releaseAt } : {}), ...tokens(today?.staff, member.id) };
       }),
-      agentTypes,
+      agentTypes: agentTypes.map((type) =>
+        type.harnessId
+          ? { ...type, harnessId: type.harnessId }
+          : { ...type, harnessId: settings.officeHarnessId, anyHarness: true },
+      ),
       harnesses,
       tasks,
-      settings: this.settings.current(),
+      settings,
       notices: this.notices.list(),
       terminals: this.terminals.list(),
       browserTabs: this.browsers.list(),

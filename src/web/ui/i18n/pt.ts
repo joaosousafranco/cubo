@@ -440,6 +440,8 @@ export const pt: Dictionary = {
     modelHint: 'Quem for contratado com este tipo fica com ele; quem já está contratado mantém o seu.',
     instructionsHint: 'Dadas a todos os agentes deste tipo antes da primeira tarefa.',
     harness: 'Harness',
+    anyHarness: 'Qualquer harness (o do escritório: {{name}})',
+    inferred: 'Inferido das instruções',
     defaultRunMode: 'Modo de execução predefinido',
     abilities: 'O que as suas pessoas podem fazer',
     abilitiesHint: 'Ler e pesquisar estão sempre ligados.',
