@@ -16,7 +16,8 @@ import type { DockPane, DockState } from './DockState';
 
 /*
  * The tabs each section of the side pane has open on a floor. The sections list them and the pane counts them from the
- * same functions, so a section's badge always says how many tabs it shows.
+ * same functions, so a section's badge says how many tabs it shows; the Chat section's unsent "New chat" draft is not
+ * one of them, so it is not counted.
  */
 
 /** The floor's terminal tabs, the user's and the agents'. */
