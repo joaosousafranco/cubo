@@ -46,8 +46,8 @@ describe('PersonCard', () => {
 
     // Assert
     expect({
-      header: within(screen.getByRole('article', { name: 'Ada' })).getAllByText('Floor lead').length,
-      everywhere: screen.getAllByText('Floor lead').length,
+      header: within(screen.getByRole('article', { name: 'Ada' })).getAllByText('Floor director').length,
+      everywhere: screen.getAllByText('Floor director').length,
     }).toEqual({ header: 2, everywhere: 3 });
   });
 

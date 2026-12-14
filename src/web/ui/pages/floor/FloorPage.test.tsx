@@ -127,7 +127,7 @@ describe('FloorPage', () => {
     }).toEqual({
       named: true,
       first: 'Add department',
-      second: 'Fire everyone in the lounge1',
+      second: 'Hire a floor director',
       closed: null,
       focused: true,
     });
@@ -200,6 +200,33 @@ describe('FloorPage', () => {
     });
   });
 
+  it('offers to hire a floor director while the floor has none', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+    await user.click(screen.getByRole('button', { name: 'orders-api' }));
+
+    // Act
+    await user.click(await screen.findByRole('menuitem', { name: 'Hire a floor director' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Hire a director for orders-api' })).toBeInTheDocument();
+  });
+
+  it('offers no second floor director', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: led });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'orders-api' }));
+
+    // Assert
+    expect(
+      within(await screen.findByRole('menu'))
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).not.toContain('Hire a floor director');
+  });
+
   it('shows the floor menu in Portuguese', async () => {
     // Arrange
     const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
@@ -215,7 +242,11 @@ describe('FloorPage', () => {
       within(await screen.findByRole('menu'))
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Adicionar departamento', 'Despedir todos os que estão na sala de descanso1']);
+    ).toEqual([
+      'Adicionar departamento',
+      'Contratar um diretor do piso',
+      'Despedir todos os que estão na sala de descanso1',
+    ]);
   });
 
   it('asks for a department on a floor without any', () => {
@@ -706,7 +737,7 @@ describe('FloorPage', () => {
 
       // Assert
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
-      const lead = within(scene).getByRole('button', { name: 'Grace, Floor lead, Needs you, waiting' });
+      const lead = within(scene).getByRole('button', { name: 'Grace, Floor director, Needs you, waiting' });
       const WALL = ['Wall clock', 'Open the whiteboard'];
       const firstPerson = within(scene)
         .getAllByRole('button')
@@ -715,7 +746,7 @@ describe('FloorPage', () => {
       expect({
         first: firstPerson,
         crown: lead.querySelectorAll('path[fill="var(--warning)"]').length,
-      }).toEqual({ first: 'Grace, Floor lead, Needs you, waiting', crown: 1 });
+      }).toEqual({ first: 'Grace, Floor director, Needs you, waiting', crown: 1 });
     });
 
     it('draws what people do: a sign by each, a light over a desk waiting for you, and huddles', () => {
@@ -1313,13 +1344,37 @@ describe('FloorPage', () => {
       });
     });
 
+    it('offers no hiring into the director’s office', () => {
+      // Arrange
+      const office = {
+        ...snapshot,
+        floors: snapshot.floors.map((floor) => ({
+          ...floor,
+          departments: [
+            ...floor.departments,
+            { id: 'dep-d', name: "Director's office", color: 'rose' as const, director: true as const },
+          ],
+        })),
+        staff: [...snapshot.staff, aPerson({ id: 'staff-9', name: 'Dora', departmentId: 'dep-d' })],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: office });
+
+      // Assert
+      expect({
+        director: screen.queryByRole('button', { name: "Hire: Director's office" }),
+        engineering: screen.getByRole('button', { name: 'Hire: Engineering' }).isConnected,
+      }).toEqual({ director: null, engineering: true });
+    });
+
     it('marks the floor’s lead on their card, first in their department', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot: led });
 
       // Assert
       const first = within(screen.getByRole('region', { name: 'Engineering' })).getAllByRole('listitem')[0];
-      expect(first?.textContent).toBe('GraceGraceFloor leadNeeds youSoftware EngineerAnswer me');
+      expect(first?.textContent).toBe('GraceGraceFloor directorNeeds youSoftware EngineerAnswer me');
     });
 
     it('says when everyone has work', () => {

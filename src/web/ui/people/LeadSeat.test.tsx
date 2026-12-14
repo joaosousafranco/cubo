@@ -44,7 +44,7 @@ describe('LeadSeat', () => {
 
     // Assert
     expect({
-      since: screen.getByText(/^Leads orders-api since/).isConnected,
+      since: screen.getByText(/^Directs orders-api since/).isConnected,
       history: within(screen.getByRole('list', { name: 'What the head desk did lately' }))
         .getAllByRole('listitem')
         .map((item) => item.textContent),
@@ -63,6 +63,29 @@ describe('LeadSeat', () => {
     });
   });
 
+  it('tells what the director did about the leads', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })],
+      staff: [ADA, RUI],
+      leadLog: [
+        entry({ kind: 'restarted', taskId: 't5', taskTitle: 'Fix VAT', staffId: 'staff-1' }),
+        entry({ kind: 'messaged', taskId: 't6', taskTitle: 'Fix VAT', staffId: 'staff-1', text: 'Use staging.' }),
+        entry({ kind: 'helped', taskId: 't7', taskTitle: 'Fix VAT', staffId: 'staff-1', text: 'failed now' }),
+      ],
+    });
+
+    // Act
+    renderWithOffice(<LeadSeat person={RUI} />, { snapshot });
+
+    // Assert
+    expect(
+      within(screen.getByRole('list', { name: 'What the head desk did lately' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rui restarted “Fix VAT”', 'Rui wrote to Ada on “Fix VAT”', 'Rui was told “Fix VAT” looks blocked']);
+  });
+
   it('seats someone else in the lead’s place, or at an empty desk, with what the seat is for', async () => {
     // Arrange
     const led = aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })], staff: [ADA, RUI] });
@@ -71,14 +94,14 @@ describe('LeadSeat', () => {
     const replaces = screen.getByText('Takes the head desk from Rui.').isConnected;
 
     // Act
-    await user.click(screen.getByRole('button', { name: 'Make floor lead' }));
+    await user.click(screen.getByRole('button', { name: 'Make floor director' }));
     unmount();
     renderWithOffice(<LeadSeat person={ADA} />, { snapshot: empty });
 
     // Assert
     expect({
       replaces,
-      about: screen.getByText(/^A lead hands out the work/).isConnected,
+      about: screen.getByText(/^A floor director sits in a department of their own/).isConnected,
       history: screen.queryByRole('list'),
       commands: client.commands,
     }).toEqual({
