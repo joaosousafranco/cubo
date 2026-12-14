@@ -411,6 +411,66 @@ describe('FloorPage', () => {
     });
   });
 
+  it('fires nobody when the firing opened from the chip of who has no work is cancelled', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+    await user.click(screen.getByRole('button', { name: 'Fire the people without work' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
+
+    // Act
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect({
+      dialog: screen.queryByRole('dialog'),
+      fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
+    }).toEqual({ dialog: null, fired: [] });
+  });
+
+  it.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])('opens the firing of the lounge from the chip of who has no work with %s', async (_key, keys) => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+    screen.getByRole('button', { name: 'Fire the people without work' }).focus();
+
+    // Act
+    await user.keyboard(keys);
+
+    // Assert
+    expect((await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected).toBe(true);
+  });
+
+  it.each(['board', 'future'])('offers the firing from the chip of who has no work on the %s look', async (look) => {
+    // Arrange
+    localStorage.setItem(LOOK_KEY, look);
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Fire the people without work' }));
+
+    // Assert
+    expect((await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected).toBe(true);
+  });
+
+  it('names the chip of who has no work in Portuguese', () => {
+    // Arrange
+    renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+
+    // Assert
+    const chip = screen.getByRole('button', { name: 'Despedir quem está sem trabalho' });
+    expect({ text: chip.textContent, title: chip.title }).toEqual({
+      text: '1 sem trabalho',
+      title: 'Despedir quem está sem trabalho',
+    });
+  });
+
   it('keeps the chip of who waits for you as plain text, and offers no firing when nobody is without work', () => {
     // Arrange
     const onlyWaiting = { ...snapshot, staff: [aPerson()], tasks: [aTask({ status: 'waiting' })] };
@@ -1289,6 +1349,39 @@ describe('FloorPage', () => {
       expect(client.commands.filter((command) => command.name === 'staff.fireLounge')).toEqual([
         { name: 'staff.fireLounge', input: { floorId: 'floor-1', staffIds: ['staff-4'] } },
       ]);
+    });
+
+    it('fires nobody when the firing opened from the lounge header is cancelled', async () => {
+      // Arrange
+      const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const lounge = screen.getByRole('region', { name: 'Lounge' });
+      await user.click(within(lounge).getByRole('button', { name: 'Fire everyone in the lounge' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
+
+      // Act
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      // Assert
+      expect({
+        dialog: screen.queryByRole('dialog'),
+        fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
+      }).toEqual({ dialog: null, fired: [] });
+    });
+
+    it('names the firing in the lounge header in Portuguese', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      const lounge = screen.getByRole('region', { name: 'Sala de descanso' });
+      expect(
+        within(lounge).getByRole('button', { name: 'Despedir todos os que estão na sala de descanso' }).title,
+      ).toBe('Despedir todos os que estão na sala de descanso');
     });
 
     it('offers no firing in the lounge header when everyone has work', () => {
