@@ -86,7 +86,10 @@ export type AgentTypeView = {
   readonly title: string;
   readonly description: string;
   readonly instructions: string;
+  /** The harness its people run on: its own, or the office's when it runs on any. */
   readonly harnessId: string;
+  /** True: it picks no harness of its own, so its people run on the office's, whichever that is. */
+  readonly anyHarness?: boolean;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
   readonly model?: string;

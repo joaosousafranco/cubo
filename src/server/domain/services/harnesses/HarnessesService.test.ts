@@ -1,6 +1,6 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
-import { aHarness } from '../../../test/builders';
+import { aHarness, anAnyHarnessAgentType } from '../../../test/builders';
 import { testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import { BUILT_IN_HARNESSES } from '../../models/harness/BuiltInHarnesses';
@@ -150,6 +150,17 @@ describe('HarnessesService', () => {
 
       expect(builtIn).toEqual(new BuiltInHarnessFailure('claude-code'));
       expect(inUse).toEqual(new HarnessInUseFailure('harness-1', 1));
+    });
+
+    it('counts a type on any harness as using the office’s harness', async () => {
+      // Arrange
+      const office = testOffice({ agentTypes: [anAnyHarnessAgentType()], settings: { officeHarnessId: 'harness-1' } });
+
+      // Act
+      const [, failure] = await office.harnessesService.remove('harness-1');
+
+      // Assert
+      expect(failure).toEqual(new HarnessInUseFailure('harness-1', 1));
     });
 
     it.each(['update', 'remove', 'probe', 'authenticate'] as const)(

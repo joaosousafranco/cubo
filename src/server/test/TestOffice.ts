@@ -23,6 +23,7 @@ import type { Task } from '../domain/models/task/Task';
 import type { FloorGit } from '../domain/models/workspace/Worktree';
 import type { Identified } from '../domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../domain/services/acting/ActingLog';
+import { AgentTypeNamer } from '../domain/services/agent-types/AgentTypeNamer';
 import { AgentTypesService } from '../domain/services/agent-types/AgentTypesService';
 import { AppsService } from '../domain/services/apps/AppsService';
 import { FloorBrowsers } from '../domain/services/browsers/FloorBrowsers';
@@ -360,8 +361,23 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const settingsStore = new InMemorySettingsStore();
   const settingsService = new SettingsService(settingsStore, notices);
-  const agentTypesService = new AgentTypesService(agentTypes, harnesses, staff, notices, new SequentialIds('type'));
-  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, new SequentialIds('h'), clock);
+  const agentTypesService = new AgentTypesService(
+    agentTypes,
+    harnesses,
+    staff,
+    notices,
+    new SequentialIds('type'),
+    new AgentTypeNamer(oracle),
+  );
+  const harnessesService = new HarnessesService(
+    harnesses,
+    agentTypes,
+    runtime,
+    notices,
+    new SequentialIds('h'),
+    clock,
+    settingsProvider,
+  );
   const opened: { root: string; path: string }[] = [];
   const filesService = new FilesService(
     floors,
@@ -416,6 +432,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     tasksService,
     events,
     clock,
+    settingsProvider,
   );
   const connectorRecords = new InMemoryRepository<Connector>();
   const typeSeeds = new InMemoryRepository<Identified>(options.typeSeeds ?? []);

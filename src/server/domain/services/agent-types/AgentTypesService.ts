@@ -9,6 +9,7 @@ import {
 import { AgentTypeInUseFailure } from '../../models/agent-type/failures/AgentTypeInUseFailure';
 import { AgentTypeNotFoundFailure } from '../../models/agent-type/failures/AgentTypeNotFoundFailure';
 import type { InvalidAgentTypeFailure } from '../../models/agent-type/failures/InvalidAgentTypeFailure';
+import { fallbackTitle } from '../../models/agent-type/TypeIdentity';
 import { HarnessNotFoundFailure } from '../../models/harness/failures/HarnessNotFoundFailure';
 import type { Harness } from '../../models/harness/Harness';
 import { RegistryEntryFailure } from '../../models/library/failures/RegistryEntryFailure';
@@ -17,6 +18,7 @@ import type { StaffMember } from '../../models/staff/StaffMember';
 import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Repository } from '../../ports/Repository';
 import type { IdGenerator } from '../../ports/System';
+import type { AgentTypeNamer } from './AgentTypeNamer';
 
 type SaveFailure = InvalidAgentTypeFailure | HarnessNotFoundFailure | StorageFailure;
 type ChangeFailure = SaveFailure | AgentTypeNotFoundFailure | RegistryEntryFailure;
@@ -35,15 +37,19 @@ export class AgentTypesService {
     private readonly staff: Repository<StaffMember>,
     private readonly events: OfficeEvents,
     private readonly ids: IdGenerator,
+    private readonly namer: Pick<AgentTypeNamer, 'name'>,
   ) {}
 
   list(): Promise<Result<readonly AgentType[], StorageFailure>> {
     return this.agentTypes.list();
   }
 
-  /** A new type, in one floor's library when a floor is named, else in every floor's. */
+  /**
+   * A new type, in one floor's library when a floor is named, else in every floor's. Given only its instructions, the
+   * office's model names it.
+   */
   async create(input: AgentTypeInput, floorId?: string): Promise<Result<AgentType, SaveFailure>> {
-    const [agentType, failure] = createAgentType(this.ids.newId(), input, floorId);
+    const [agentType, failure] = createAgentType(this.ids.newId(), await this.namer.name(input), floorId);
     if (failure) return Fail(failure);
     return this.store(agentType);
   }
@@ -52,7 +58,7 @@ export class AgentTypesService {
   async update(agentTypeId: string, input: AgentTypeInput): Promise<Result<AgentType, ChangeFailure>> {
     const [current, getFailure] = await this.changeable(agentTypeId);
     if (getFailure) return Fail(getFailure);
-    const [agentType, failure] = updateAgentType(current, input);
+    const [agentType, failure] = updateAgentType(current, await this.namer.name(input));
     if (failure) return Fail(failure);
     return this.store(agentType);
   }
@@ -104,7 +110,8 @@ export class AgentTypesService {
   /**
    * Puts a registry's agent types in the office as a sync read their AGENT.md files, on the registry's floors: a type
    * keeps its id from sync to sync. A title another type has stays theirs (the first by name wins), a type whose harness
-   * the office lacks is left out, and one the registry no longer keeps goes unless someone works as it.
+   * the office lacks is left out, and one the registry no longer keeps goes unless someone works as it. One with no title
+   * takes it from its instructions, and one with no harness runs on any.
    */
   async mirror(
     registry: string,
@@ -122,11 +129,12 @@ export class AgentTypesService {
     const taken: string[] = [];
     let unreadable = 0;
     for (const manifest of manifests) {
-      const [input, invalid] = parseAgentManifest(manifest);
-      if (invalid || !harnesses.some((harness) => harness.id === input.harnessId)) {
+      const [read, invalid] = parseAgentManifest(manifest);
+      if (invalid || (read.harnessId && !harnesses.some((harness) => harness.id === read.harnessId))) {
         unreadable += 1;
         continue;
       }
+      const input = { ...read, title: read.title.trim() || fallbackTitle(read.instructions) };
       const title = titleOf(input);
       if (others.has(title) || kept.some((type) => titleOf(type) === title)) {
         taken.push(input.title);
@@ -202,10 +210,13 @@ export class AgentTypesService {
     return current.registry ? Fail(new RegistryEntryFailure(agentTypeId, current.registry)) : Ok(current);
   }
 
+  /** Saves a type; one that picks a harness needs the office to have it. */
   private async store(agentType: AgentType): Promise<Result<AgentType, SaveFailure>> {
-    const [harness, harnessFailure] = await this.harnesses.get(agentType.harnessId);
-    if (harnessFailure) return Fail(harnessFailure);
-    if (!harness) return Fail(new HarnessNotFoundFailure(agentType.harnessId));
+    if (agentType.harnessId) {
+      const [harness, harnessFailure] = await this.harnesses.get(agentType.harnessId);
+      if (harnessFailure) return Fail(harnessFailure);
+      if (!harness) return Fail(new HarnessNotFoundFailure(agentType.harnessId));
+    }
     const [, failure] = await this.agentTypes.save(agentType);
     if (failure) return Fail(failure);
     this.events.publish({ type: 'office.changed' });

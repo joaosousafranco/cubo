@@ -443,7 +443,7 @@ describe('CommandRouter', () => {
       { title: '', harnessId: 'harness-1', defaultRunMode: 'plan' },
       {
         ok: false,
-        failure: { name: 'InvalidAgentTypeFailure', reason: 'An agent type needs a title of 1 to 40 characters.' },
+        failure: { name: 'InvalidAgentTypeFailure', reason: 'An agent type needs a title or instructions.' },
       },
     ],
     [
@@ -504,6 +504,29 @@ describe('CommandRouter', () => {
 
     // Assert
     expect(result).toEqual(expected);
+  });
+
+  it('creates an agent type from its instructions alone, named by the office and on any harness', async () => {
+    // Arrange
+    const office = testOffice();
+    const router = routerFor(office);
+
+    // Act
+    const creating = router.execute('agentTypes.create', {
+      instructions: 'Keep the changelog.',
+      defaultRunMode: 'plan',
+    });
+    await answerOracle(office, 'Title: Changelog keeper\nDescription: Keeps the changelog.');
+    const created = await creating;
+    const [types] = await office.agentTypes.list();
+    const last = types?.at(-1);
+
+    // Assert
+    expect({ ok: created.ok, title: last?.title, anyHarness: last !== undefined && !('harnessId' in last) }).toEqual({
+      ok: true,
+      title: 'Changelog keeper',
+      anyHarness: true,
+    });
   });
 
   it('answers tasks.create with the task, how it found its person and the other leads', async () => {

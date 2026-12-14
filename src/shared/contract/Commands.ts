@@ -75,11 +75,12 @@ const browserInput = z.discriminatedUnion('kind', [
 ]);
 const look = z.object({ skin: lookPart, hair: lookPart, hairStyle: lookPart, shirt: lookPart, accessory: lookPart });
 
+/** A type needs a title or instructions: the office names one given only its instructions. Left out, any harness. */
 const agentTypeInput = {
-  title: text(100),
+  title: text(100).optional(),
   description: text(2000).optional(),
   instructions: text(20000).optional(),
-  harnessId: id,
+  harnessId: id.optional(),
   defaultRunMode: runMode,
   model: text(200).optional(),
   tools: z

@@ -65,6 +65,7 @@ import type { Task } from '../../domain/models/task/Task';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import type { Identified } from '../../domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../../domain/services/acting/ActingLog';
+import { AgentTypeNamer } from '../../domain/services/agent-types/AgentTypeNamer';
 import { AgentTypesService } from '../../domain/services/agent-types/AgentTypesService';
 import { AppsService } from '../../domain/services/apps/AppsService';
 import { FloorBrowsers } from '../../domain/services/browsers/FloorBrowsers';
@@ -247,7 +248,14 @@ export function createOffice({
   const copies = new NodeTaskCopies(join(dataDir, 'copies'));
   const terminals = new FloorTerminals(floors, new NodePseudoTerminals(), hub, ids, clock);
   const materialized = new JsonFileRepository<MaterializedSet>(join(dataDir, 'materialized.json'));
-  const harnessFolders = new HarnessFolderSync(floors, agentTypes, skills, new NodeWorkspaceFiles(), materialized);
+  const harnessFolders = new HarnessFolderSync(
+    floors,
+    agentTypes,
+    skills,
+    new NodeWorkspaceFiles(),
+    materialized,
+    settings,
+  );
   const runner = new TaskRunner(
     journal,
     contexts,
@@ -399,8 +407,15 @@ export function createOffice({
     clock,
     { folders: new NodeFolderRemover(), home: homedir(), officeData: dataDir },
   );
-  const agentTypesService = new AgentTypesService(agentTypes, harnesses, staff, notices, ids);
-  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, ids, clock);
+  const agentTypesService = new AgentTypesService(
+    agentTypes,
+    harnesses,
+    staff,
+    notices,
+    ids,
+    new AgentTypeNamer(oracle),
+  );
+  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, ids, clock, settings);
   const chats = new FloorChats(
     {
       chats: new JsonFileRepository<FloorChat>(join(dataDir, 'floor-chats.json')),
@@ -439,6 +454,7 @@ export function createOffice({
     tasks,
     hub,
     clock,
+    settings,
   );
   const slotWatch = new SlotWatch(journal, settings, new NodeMachine());
   const queries = new OfficeQueries(

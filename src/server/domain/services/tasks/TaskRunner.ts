@@ -11,6 +11,7 @@ import {
 import { officeToolsOf } from '#shared/kernel/OfficeTools';
 import type { RunMode } from '#shared/kernel/RunMode';
 import { type TurnTokens, withTurn } from '#shared/kernel/Tokens';
+import { harnessIdOf } from '../../models/agent-type/AgentType';
 import { HarnessAuthenticationFailure } from '../../models/harness/failures/HarnessAuthenticationFailure';
 import { type Harness, resolveModeId } from '../../models/harness/Harness';
 import { ModelUnavailableFailure } from '../../models/model/failures/ModelUnavailableFailure';
@@ -282,9 +283,14 @@ export class TaskRunner {
    */
   async handOver(
     taskId: string,
-    agentType: { readonly id: string; readonly harnessId: string },
+    agentType: { readonly id: string; readonly harnessId?: string },
   ): Promise<Result<void, InvalidTaskTransitionFailure>> {
-    const [queued, failure] = handTaskOver(this.journal.get(taskId)!, agentType, this.clock.now());
+    const harnessId = harnessIdOf(agentType, this.settings.current().officeHarnessId);
+    const [queued, failure] = handTaskOver(
+      this.journal.get(taskId)!,
+      { id: agentType.id, harnessId },
+      this.clock.now(),
+    );
     if (failure) return Fail(failure);
     this.journal.save(queued);
     await this.closeSession(taskId, this.sessions.get(taskId));

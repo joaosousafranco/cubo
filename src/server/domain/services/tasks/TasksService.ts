@@ -4,7 +4,7 @@ import { type AutonomyLevels, runModeOfPreset } from '#shared/kernel/Autonomy';
 import { MAX_ATTEMPTS, type TaskRace } from '#shared/kernel/Rewind';
 import type { RunMode } from '#shared/kernel/RunMode';
 import type { TranscriptEntry } from '#shared/kernel/Transcript';
-import type { AgentType } from '../../models/agent-type/AgentType';
+import { type AgentType, harnessIdOf } from '../../models/agent-type/AgentType';
 import type { Floor } from '../../models/floor/Floor';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import { namingInstruction } from '../../models/oracle/Naming';
@@ -359,7 +359,7 @@ export class TasksService {
       floorId,
       ...(assignment.staff ? { staffId: assignment.staff.id } : {}),
       agentTypeId: agentType.id,
-      harnessId: agentType.harnessId,
+      harnessId: harnessIdOf(agentType, this.settings.current().officeHarnessId),
       prompt: plan.prompt,
       ...autonomyFor(input.runMode, floor, agentType),
       finishOnItsOwn: input.finishOnItsOwn ?? this.settings.current().finishOnItsOwn,
