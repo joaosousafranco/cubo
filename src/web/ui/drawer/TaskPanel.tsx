@@ -174,9 +174,30 @@ type PanelView = (typeof PANEL_VIEWS)[number];
 
 const isPanelView = (value: string): value is PanelView => PANEL_VIEWS.some((view) => view === value);
 
-/** The flow tells most at a glance; the conversation comes first only when the task waits on the user there. */
-const startingView = (task: TaskView): PanelView =>
-  task.pendingPermission || (task.status === 'idle' && (task.needsReply?.length ?? 0) > 0) ? 'conversation' : 'flow';
+/** The task waits on the user in its conversation: a permission to give, or questions left when its turn ended. */
+const waitsOnUser = (task: TaskView): boolean =>
+  !!task.pendingPermission || (task.status === 'idle' && (task.needsReply?.length ?? 0) > 0);
+
+/** The flow tells most at a glance; the conversation comes first when the task waits on the user or failed, as both show there. */
+const startingView = (task: TaskView): PanelView => (task.failure || waitsOnUser(task) ? 'conversation' : 'flow');
+
+/** On a tab other than the conversation, tells the user the person waits on them there, with a way to go. */
+function WaitsOnYou({ person, onOpen }: { person: StaffMemberView; onOpen: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      aria-label={t('drawer.waitsOnYouLabel', { name: person.name })}
+      className="flex flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm sm:px-5"
+    >
+      <span className="min-w-0 flex-1">{t('drawer.waitsOnYou', { name: person.name })}</span>
+      <Button size="sm" variant="outline" onClick={onOpen}>
+        <MessagesSquare />
+        {t('drawer.openConversation')}
+      </Button>
+    </div>
+  );
+}
 
 /** One task: its controls, its flow, or the conversation so far and where to answer. */
 export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPanelProps) {
@@ -293,6 +314,9 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           )}
         </Segmented>
       </div>
+      {view !== 'conversation' && waitsOnUser(task) && (
+        <WaitsOnYou person={person} onOpen={() => setView('conversation')} />
+      )}
       {view === 'flow' ? (
         <TaskFlowView task={task} onOpen={open} />
       ) : view === 'turns' ? (
