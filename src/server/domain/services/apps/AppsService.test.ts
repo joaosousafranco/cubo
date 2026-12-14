@@ -313,6 +313,30 @@ describe('AppsService', () => {
     });
   });
 
+  it('keeps all a state command printed as its state, however long, and the end of it as the run', async () => {
+    // Arrange
+    const { apps, appCommands, appId } = await installed();
+    const printed = `${'s'.repeat(1024 * 1024)}end`;
+    appCommands.prints(printed);
+
+    // Act
+    const [run] = await apps.run(appId, 'refresh', 'you');
+    const app = apps.list()[0]!;
+
+    // Assert
+    expect({
+      ran: run?.output === printed,
+      state: app.state === printed,
+      length: app.state?.length,
+      kept: app.runs.at(-1)?.output.length,
+    }).toEqual({
+      ran: true,
+      state: true,
+      length: 1024 * 1024 + 3,
+      kept: 4000,
+    });
+  });
+
   it('refuses a command it does not have, one switched off, people or automations it does not let, and a second run', async () => {
     // Arrange
     const { apps, appCommands, appId } = await installed({ ...NONE, commands: ['refresh'] });

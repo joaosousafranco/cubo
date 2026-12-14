@@ -22,6 +22,24 @@ describe('ShellCheckCommands', () => {
     expect(output).toBe(`state: ${basename(tmpdir())}`);
   });
 
+  it('fails when a check prints more than it may, and gives all an app command prints, however much', async () => {
+    // Arrange
+    const megabyte = node("process.stdout.write('x'.repeat(1024 * 1024))");
+    const checks = new ShellCheckCommands();
+    const appCommands = new ShellCheckCommands(Number.POSITIVE_INFINITY);
+
+    // Act
+    const [, tooMuch] = await checks.run(megabyte, tmpdir(), 10_000);
+    const [output] = await appCommands.run(megabyte, tmpdir(), 10_000);
+
+    // Assert
+    expect({ failure: tooMuch?.message, length: output?.length, whole: output === 'x'.repeat(1024 * 1024) }).toEqual({
+      failure: 'The check did not succeed: stdout maxBuffer length exceeded.',
+      length: 1024 * 1024,
+      whole: true,
+    });
+  });
+
   it('fails when the command exits with an error, saying what it wrote', async () => {
     // Arrange
     const checks = new ShellCheckCommands();

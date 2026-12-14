@@ -326,7 +326,7 @@ export function createOffice({
     new NodeAppFolders(),
     floors,
     agentTypes,
-    checkCommands,
+    new ShellCheckCommands(Number.POSITIVE_INFINITY),
     tasks,
     notices,
     clock,

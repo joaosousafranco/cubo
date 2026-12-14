@@ -183,7 +183,7 @@ describe('grants', () => {
 });
 
 describe('withRun', () => {
-  it('keeps the last runs, the end of their output, and what a state command printed', () => {
+  it('keeps the last runs, the end of their output, and all a state command printed', () => {
     // Arrange
     const old = Array.from({ length: 10 }, (_, i) => ({
       command: 'publish',
@@ -218,7 +218,7 @@ describe('withRun', () => {
     }).toEqual({
       runs: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 'now'],
       output: 'b'.repeat(4000),
-      state: 20_000,
+      state: 30_000,
       updatedAt: 'now',
       plain: 'before',
       failed: 'before',
@@ -315,7 +315,9 @@ describe('buildBrief', () => {
       folder: brief.includes(`${APPS_FOLDER}/<name>/`),
       tool: brief.includes('`apps_install`'),
       messages: ['cubo:state', 'cubo:run'].every((message) => brief.includes(message)),
-    }).toEqual({ start: true, folder: true, tool: true, messages: true });
+      unlimited: brief.includes('with no size limit'),
+      running: brief.includes('`running` is an array of the names of the commands running now'),
+    }).toEqual({ start: true, folder: true, tool: true, messages: true, unlimited: true, running: true });
   });
 });
 
