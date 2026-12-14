@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AgentTypeView } from '#shared/contract/OfficeSnapshot';
 import { manifestOf } from '#shared/kernel/AgentManifest';
 import { officeToolsOf } from '#shared/kernel/OfficeTools';
 
-import { agentTypeById, harnessById } from '../../domain/models/Selectors';
+import { agentTypeById } from '../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
+import { TypeHarness } from '../components/harness/TypeHarness';
 import { Markdown } from '../components/Markdown';
 import { Badge } from '../components/primitives/badge';
 import { Segmented, SegmentedItem } from '../components/primitives/segmented';
@@ -18,8 +19,12 @@ type View = 'preview' | 'source' | 'edit';
 
 const isView = (value: string): value is View => value === 'preview' || value === 'source' || value === 'edit';
 
-/** The manifest of a type, with every field written out: what an AGENT.md of it says. */
-const manifestOfType = (type: AgentTypeView) => manifestOf({ ...type, tools: officeToolsOf(type) });
+/**
+ * The manifest of a type, with every field written out: what an AGENT.md of it says. A type on any harness has no
+ * harness line, so saving it unchanged keeps it on any harness rather than tying it to the office's of today.
+ */
+const manifestOfType = ({ anyHarness, harnessId, ...type }: AgentTypeView) =>
+  manifestOf({ ...type, ...(anyHarness ? {} : { harnessId }), tools: officeToolsOf(type) });
 
 /**
  * An agent type as an AGENT.md: its fields and persona to read, the file itself, and the file to edit. A new type
@@ -36,10 +41,9 @@ export function ManifestDialog({ agentTypeId }: { agentTypeId?: string }) {
     type
       ? manifestOfType(type)
       : manifestOf({
-          title: t('agentTypes.manifest.newTitle'),
+          title: '',
           description: '',
           instructions: t('agentTypes.manifest.newPersona'),
-          harnessId: snapshot.harnesses[0]?.id ?? '',
           defaultRunMode: snapshot.settings.defaultRunMode,
         }),
   );
@@ -102,15 +106,14 @@ export function ManifestDialog({ agentTypeId }: { agentTypeId?: string }) {
 
 function ManifestPreview({ type }: { type: AgentTypeView }) {
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const none = t('agentTypes.manifest.none');
   const tools = officeToolsOf(type);
   const abilities = [
     type.mayWrite !== false && t('agentTypes.may.write'),
     type.mayRun !== false && t('agentTypes.may.run'),
   ].filter((one) => one !== false);
-  const rows: [string, string][] = [
-    [t('agentTypes.harness'), harnessById(snapshot, type.harnessId)?.name ?? type.harnessId],
+  const rows: [string, ReactNode][] = [
+    [t('agentTypes.harness'), <TypeHarness key="harness" type={type} />],
     [t('agentTypes.defaultRunMode'), t(`runMode.${type.defaultRunMode}`)],
     [t('models.label'), type.model || t('models.harnessDefault')],
     [t('agentTypes.tools'), tools.map((tool) => t(`agentTypes.tool.${tool}`)).join(', ') || none],

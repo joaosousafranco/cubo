@@ -1,5 +1,5 @@
 import { anAgentType, aStaffMember } from '../../../test/builders';
-import { testOffice } from '../../../test/TestOffice';
+import { answerOracle, testOffice } from '../../../test/TestOffice';
 import { AgentTypeInUseFailure } from '../../models/agent-type/failures/AgentTypeInUseFailure';
 import { AgentTypeNotFoundFailure } from '../../models/agent-type/failures/AgentTypeNotFoundFailure';
 import { InvalidAgentTypeFailure } from '../../models/agent-type/failures/InvalidAgentTypeFailure';
@@ -52,6 +52,45 @@ describe('AgentTypesService', () => {
 
       expect(failure).toBeUndefined();
       expect(office.agentTypes.all()).toEqual([]);
+    });
+  });
+
+  describe('from its instructions alone', () => {
+    it('creates a type the office’s model names, which runs on any harness', async () => {
+      // Arrange
+      const office = testOffice();
+
+      // Act
+      const creating = office.agentTypesService.create({
+        instructions: 'Find security holes.',
+        defaultRunMode: 'plan',
+      });
+      await answerOracle(office, 'Title: Security reviewer\nDescription: Finds security holes.');
+      const [agentType] = await creating;
+
+      // Assert
+      expect(agentType).toEqual({
+        id: 'type-1',
+        title: 'Security reviewer',
+        description: 'Finds security holes.',
+        instructions: 'Find security holes.',
+        defaultRunMode: 'plan',
+        builtIn: false,
+      });
+    });
+
+    it('moves a type that picked a harness to any harness when an update leaves it out', async () => {
+      // Arrange
+      const office = testOffice();
+
+      // Act
+      const [agentType] = await office.agentTypesService.update('software-engineer', {
+        title: 'Engineer',
+        defaultRunMode: 'plan',
+      });
+
+      // Assert
+      expect(agentType && 'harnessId' in agentType).toBe(false);
     });
   });
 
@@ -160,7 +199,7 @@ describe('AgentTypesService', () => {
       const [, invalid] = await office.agentTypesService.create({ ...INPUT, title: '' });
       const [, harness] = await office.agentTypesService.create({ ...INPUT, harnessId: 'nope' });
 
-      expect(invalid).toEqual(new InvalidAgentTypeFailure('An agent type needs a title of 1 to 40 characters.'));
+      expect(invalid).toEqual(new InvalidAgentTypeFailure('An agent type needs a title or instructions.'));
       expect(harness).toEqual(new HarnessNotFoundFailure('nope'));
     });
 
@@ -177,9 +216,12 @@ describe('AgentTypesService', () => {
     it('refuses invalid changes', async () => {
       const office = testOffice();
 
-      const [, failure] = await office.agentTypesService.update('software-engineer', { ...INPUT, harnessId: ' ' });
+      const [, failure] = await office.agentTypesService.update('software-engineer', {
+        ...INPUT,
+        title: 'x'.repeat(41),
+      });
 
-      expect(failure).toEqual(new InvalidAgentTypeFailure('An agent type needs a harness.'));
+      expect(failure).toEqual(new InvalidAgentTypeFailure('An agent type needs a title of 1 to 40 characters.'));
     });
 
     it('refuses to remove an agent type people have', async () => {
@@ -249,6 +291,23 @@ describe('AgentTypesService', () => {
           { id: 'type-1', title: 'Reviewer', registry: 'reg-1', floors: undefined },
           { id: 'type-2', title: 'Tester', registry: 'reg-1', floors: undefined },
         ],
+      });
+    });
+
+    it('brings one with no harness on any harness, and one with no title by its instructions', async () => {
+      // Arrange
+      const office = testOffice({ staff: [] });
+
+      // Act
+      const [result] = await office.agentTypesService.mirror('reg-1', [
+        '---\nrun-mode: plan\n---\n\nKeep the changelog. Always.',
+      ]);
+      const [types] = await office.agentTypesService.list();
+
+      // Assert
+      expect({ result, harness: types?.at(-1)?.harnessId }).toEqual({
+        result: { kept: ['Keep the changelog'], taken: [], unreadable: 0 },
+        harness: undefined,
       });
     });
 

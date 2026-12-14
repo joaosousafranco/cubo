@@ -2,7 +2,7 @@ import { Ok } from '@jsfsi-core/ts-crossplatform';
 import type { Skill } from '../domain/models/library/Skill';
 import { DEFAULT_SETTINGS } from '../domain/models/office/OfficeSettings';
 import { StorageFailure } from '../domain/models/shared/failures/StorageFailure';
-import { aDesign, aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../test/builders';
+import { aDesign, aFloor, aHarness, anAgentType, anAnyHarnessAgentType, aStaffMember, aTask } from '../test/builders';
 import { testOffice } from '../test/TestOffice';
 import { TEST_NOW } from '../test/TestSystem';
 import { OfficeQueries } from './OfficeQueries';
@@ -401,6 +401,20 @@ describe('OfficeQueries', () => {
         unused: true,
         broken: true,
       },
+    ]);
+  });
+
+  it('shows a type on any harness on the office’s harness, and says it runs on any', async () => {
+    // Arrange
+    const office = testOffice({ agentTypes: [anAgentType(), anAnyHarnessAgentType({ id: 'analyst' })] });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.agentTypes.map(({ id, harnessId, anyHarness }) => ({ id, harnessId, anyHarness }))).toEqual([
+      { id: 'software-engineer', harnessId: 'harness-1', anyHarness: undefined },
+      { id: 'analyst', harnessId: DEFAULT_SETTINGS.officeHarnessId, anyHarness: true },
     ]);
   });
 

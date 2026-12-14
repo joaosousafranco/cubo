@@ -1,5 +1,5 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -34,6 +34,7 @@ describe('HireDialog', () => {
     // Act
     await user.type(screen.getByLabelText('Name'), ' Grace ');
     await user.click(screen.getByRole('button', { name: 'Hire' }));
+    await waitFor(() => expect(locationSpy.current).not.toBe('/'));
 
     // Assert
     expect({ commands: client.commands, location: locationSpy.current }).toEqual({

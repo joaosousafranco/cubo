@@ -202,6 +202,21 @@ describe('TeamworkService', () => {
       });
     });
 
+    it('runs a sub-task for a type on any harness on the office’s harness', async () => {
+      // Arrange
+      const { harnessId: _harness, ...anyTester } = TESTER;
+      const office = await team({
+        agentTypes: [anAgentType(), anyTester],
+        settings: { officeHarnessId: 'harness-1' },
+      });
+
+      // Act
+      await teamwork(office).delegate('task-1', { ...BRIEF, to: 'anyone' });
+
+      // Assert
+      expect(subTasksOf(office)[0]?.harnessId).toBe('harness-1');
+    });
+
     it('prefers someone of the type without work, and names their department', async () => {
       // Arrange
       const office = await team();

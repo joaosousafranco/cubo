@@ -1,4 +1,4 @@
-import { createAgentType, initialsOf, updateAgentType } from './AgentType';
+import { createAgentType, harnessIdOf, initialsOf, updateAgentType } from './AgentType';
 import { BUILT_IN_AGENT_TYPES } from './BuiltInAgentTypes';
 import { InvalidAgentTypeFailure } from './failures/InvalidAgentTypeFailure';
 
@@ -39,13 +39,63 @@ describe('AgentType', () => {
     });
 
     it.each([
-      [{ title: ' ', harnessId: 'h' }, 'An agent type needs a title of 1 to 40 characters.'],
       [{ title: 'x'.repeat(41), harnessId: 'h' }, 'An agent type needs a title of 1 to 40 characters.'],
-      [{ title: 'T', harnessId: ' ' }, 'An agent type needs a harness.'],
+      [{ title: ' ', instructions: ' ' }, 'An agent type needs a title or instructions.'],
     ])('refuses %o', (input, reason) => {
       const [, failure] = createAgentType('t', { ...input, defaultRunMode: 'manual' });
 
       expect(failure).toEqual(new InvalidAgentTypeFailure(reason));
+    });
+  });
+
+  describe('any harness', () => {
+    it('creates a type with no harness of its own, which runs on the office’s', () => {
+      // Arrange
+      const input = { title: 'Analyst', instructions: 'Find the numbers', defaultRunMode: 'plan' } as const;
+
+      // Act
+      const [type] = createAgentType('t', { ...input, harnessId: ' ' });
+
+      // Assert
+      expect({ has: type !== undefined && 'harnessId' in type, runsOn: type && harnessIdOf(type, 'office-h') }).toEqual(
+        {
+          has: false,
+          runsOn: 'office-h',
+        },
+      );
+    });
+
+    it('runs a type that picks a harness on its own harness', () => {
+      // Arrange
+      const [type] = createAgentType('t', { title: 'T', harnessId: 'gemini-cli', defaultRunMode: 'plan' });
+
+      // Act
+      const harnessId = type && harnessIdOf(type, 'office-h');
+
+      // Assert
+      expect(harnessId).toBe('gemini-cli');
+    });
+
+    it('lets an update leave a type on any harness', () => {
+      // Arrange
+      const [type] = createAgentType('t', { title: 'T', harnessId: 'gemini-cli', defaultRunMode: 'plan' });
+
+      // Act
+      const [updated] = updateAgentType(type!, { title: 'T', defaultRunMode: 'plan' });
+
+      // Assert
+      expect(updated && 'harnessId' in updated).toBe(false);
+    });
+
+    it('takes a title from the instructions when none is given', () => {
+      // Act
+      const [type] = createAgentType('t', {
+        instructions: 'Review pull requests for security',
+        defaultRunMode: 'plan',
+      });
+
+      // Assert
+      expect(type?.title).toBe('Review pull requests for security');
     });
   });
 
@@ -93,7 +143,7 @@ describe('AgentType', () => {
         defaultRunMode: 'manual',
       });
 
-      expect(failure).toEqual(new InvalidAgentTypeFailure('An agent type needs a title of 1 to 40 characters.'));
+      expect(failure).toEqual(new InvalidAgentTypeFailure('An agent type needs a title or instructions.'));
     });
   });
 
