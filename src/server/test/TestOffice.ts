@@ -35,6 +35,7 @@ import { FilesService } from '../domain/services/files/FilesService';
 import { FloorsService } from '../domain/services/floors/FloorsService';
 import { HarnessesService } from '../domain/services/harnesses/HarnessesService';
 import { FloorInterview } from '../domain/services/interview/FloorInterview';
+import { FloorDirector } from '../domain/services/lead/FloorDirector';
 import { FloorLead } from '../domain/services/lead/FloorLead';
 import { FloorLibraryService } from '../domain/services/library/FloorLibraryService';
 import { FolderSkills } from '../domain/services/library/FolderSkills';
@@ -267,6 +268,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     playbookLibrary,
     settingsProvider,
   );
+  const director = new FloorDirector(lead, floors, staff, journal, tasksService, clock);
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
   const appFolders = new FakeAppFolders();
@@ -502,6 +504,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     actingRecords,
     lead,
     leadRecords,
+    director,
     interview,
     chats,
     chatRecords,
