@@ -6,6 +6,8 @@ The agents are not tied to one vendor. Cubo talks the [Agent Client Protocol](ht
 
 ## Running it
 
+New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you from a clone to an office where an agent has finished its first task.
+
 You need Node.js 22.12 or newer. Windows, macOS and Linux are supported.
 
 ```bash
@@ -150,7 +152,7 @@ Cubo runs agents that can read and change files on your computer, so its server 
 
 ## More
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised, why it is a local web app, and what is not here yet. [docs/FEATURES.md](docs/FEATURES.md) lists every feature, row by row, with its state. [docs/brand/GUIDELINES.md](docs/brand/GUIDELINES.md) sets how Cubo looks and reads: the mark, colours, type and writing rules.
+[docs/ONBOARDING.md](docs/ONBOARDING.md) takes a new user from a clone to a first floor, department, person and task. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised, why it is a local web app, and what is not here yet. [docs/FEATURES.md](docs/FEATURES.md) lists every feature, row by row, with its state. [docs/brand/GUIDELINES.md](docs/brand/GUIDELINES.md) sets how Cubo looks and reads: the mark, colours, type and writing rules.
 
 ## License
 
