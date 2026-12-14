@@ -65,6 +65,12 @@ export function anAgentType(overrides: Partial<AgentType> = {}): AgentType {
   };
 }
 
+/** A type that picks no harness of its own: its people run on the office's. */
+export function anAnyHarnessAgentType(overrides: Partial<AgentType> = {}): AgentType {
+  const { harnessId: _harness, ...type } = anAgentType(overrides);
+  return type;
+}
+
 export function aHarness(overrides: Partial<Harness> = {}): Harness {
   return {
     id: 'harness-1',

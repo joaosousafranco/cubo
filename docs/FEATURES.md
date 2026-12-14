@@ -214,6 +214,7 @@ Skills-only tasks (temporary types) are in L16, guard rails in New task in M2, t
 | L18 | **Types whose work repeats** (`recurrent: true` in the frontmatter) get a persona section about scheduling. | Done | Done: an agent type's "Its work repeats" switch (`recurrent`) adds a section on `schedule_repeat` to its people's instructions. S, with N |
 | L19 | **Remove a built-in skill on a floor.** On the floor's Skills tab, removing an office-wide skill (a built-in among them) takes it from that floor only: its agents no longer get it, other floors keep it. The floor lists it under *Removed from this floor*, where *Add back* returns it. | Done | `skills.remove` with the floor hides it there (`Floor.hiddenSkills`, kept in `floors.json` and carried by the snapshot); `skills.copy` to the same floor adds it back (`FloorLibraryService`). `TaskContextResolver` and the `skills_list` / `skills_read` tools leave a hidden skill out of what the floor's people get, so it is gone from their "Your skills" section. The Library's Skills tab asks before removing ("other floors keep it, and you can add it back") and lists the removed ones with *Add back* (`LibraryPage`, `skillsRemovedFrom`). |
 | L20 | **Documentation Producer.** A built-in agent type that produces documentation for anything the user names — a piece of software, a process, a decision. It understands the subject, **asks the user which kind of documentation they want** (a multiple-choice question), then **decides** the format from the subject and the answer; it is not a fixed script. For software the kinds might be short feature videos, an update to the docs shipped with it (a docs section in its menu, with the videos embedded) or a live onboarding tutorial with a worked example; for other subjects they differ. It produces only with the tools it and its colleagues already have. | Done | The `documentation-producer` type in `BuiltInAgentTypes.ts` (plan mode, seated in Customer Success, `BUILT_IN_DEPARTMENTS`), seeded into existing offices like any built-in. The multiple-choice question reuses the turn-reading mechanism: the agent ends its turn naming the kinds, the office reads them (`TurnReading`, up to four) into quick answers, and the user can always write their own (so no "other" is listed). Four built-in skills in `DocumentationSkills.ts` guide it — *choose a documentation format* (ask and decide), *script and produce feature videos* (script, storyboard, render with the tools at hand or hand over a ready-to-record script), *write and structure shipped docs* (an in-app docs section with embedded videos) and *build an onboarding tutorial* (a live worked example) — and it also uses *delegate work* (to hand code changes to a software engineer), *draw mock-ups and decks* and *verify before claiming done*. Harness-neutral, no vendor-only features, no product names. |
+| L21 | **An agent type from its instructions alone.** The title, description and harness are optional: the user writes the instructions, the office infers the title and description from them, and the type works with any harness. | Done | `agentTypes.create` and `agentTypes.update` take a title or instructions, and an optional harness. With no title, `AgentTypeNamer` asks the office's model (`TypeIdentity`: `Title:` and `Description:` lines) and falls back to the instructions' first sentence. A type with no `harnessId` runs on the office's harness (`harnessIdOf`), so changing *The office asks through* in Staffing moves its next tasks; the snapshot shows that harness and `anyHarness`. The dialog's harness picker starts on *Any harness (the office's: …)*, and the title and description say *Inferred from the instructions*. An `AGENT.md` with no `harness:` line runs on any harness. |
 
 ## M. Guard rails
 
@@ -319,14 +320,14 @@ types and the floor's Rules.
 | I. Attachments and speech (3) | 3 | 0 | 0 |
 | J. Git and files (10) | 10 | 0 | 0 |
 | K. Dock and test browser (11) | 11 | 0 | 0 |
-| L. Library (18) | 18 | 0 | 0 |
+| L. Library (19) | 19 | 0 | 0 |
 | M. Guard rails (5) | 5 | 0 | 0 |
 | N. Repeating tasks (4) | 4 | 0 | 0 |
 | O. Notifications (2) | 2 | 0 | 0 |
 | P. Account and settings (4) | 4 | 0 | 0 |
 | R. A team that delivers (20) | 20 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
-| **All 161** | **161** | **0** | **0** |
+| **All 162** | **162** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 

@@ -98,6 +98,19 @@ The browser side has the same hexagonal shape:
 - **Languages.** English and Portuguese (Portugal) through i18next. Resources are typed, so a missing key in either language fails the typecheck. Numbers and dates follow the chosen language.
 - **Theme.** `ui/theme/Theme.ts` paints light or dark before React mounts (no flash). "System" keeps following the OS setting live, and `color-scheme` makes native controls match.
 
+## Agent types and harnesses
+
+An agent type picks a harness only when the user wants it on one. Left out, it runs on **any harness**: its people run
+on the office's own (*The office asks through* in Staffing), resolved by `harnessIdOf` each time a task, hand-over or
+sub-task starts, so a change of the office's harness moves the type's next tasks with it. Stored data keeps the
+`harnessId` it had, so older types need no migration; the built-in types still name Claude Code. The snapshot shows the
+harness a type actually runs on and `anyHarness`, so the web reads one harness id either way. A harness counts as in use
+by every type that runs on it, including those on any harness while it is the office's.
+
+A type also needs only its instructions: given no title, `AgentTypeNamer` asks the office's model for a title and a
+description (one-shot, through `OfficeOracle`), and takes the title from the instructions' first sentence when the
+model cannot answer.
+
 ## Why a local web app
 
 The first version targeted a desktop shell. After looking at [kandev](https://kandev.ai), which runs several ACP agents behind a web UI, it became a local web server instead:

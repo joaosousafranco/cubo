@@ -435,6 +435,8 @@ export const en = {
     modelHint: 'People hired as this type get it; people already hired keep theirs.',
     instructionsHint: 'Given to every agent of this type before its first task.',
     harness: 'Harness',
+    anyHarness: 'Any harness (the office’s: {{name}})',
+    inferred: 'Inferred from the instructions',
     defaultRunMode: 'Default run mode',
     abilities: 'What its people may do',
     abilitiesHint: 'Reading and searching are always on.',

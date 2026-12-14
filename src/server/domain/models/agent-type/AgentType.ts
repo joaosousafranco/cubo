@@ -4,13 +4,15 @@ import { chosenTools, type OfficeToolName } from '#shared/kernel/OfficeTools';
 import type { RunMode } from '#shared/kernel/RunMode';
 
 import { InvalidAgentTypeFailure } from './failures/InvalidAgentTypeFailure';
+import { fallbackTitle, MAX_TYPE_TITLE } from './TypeIdentity';
 
 export type AgentType = {
   readonly id: string;
   readonly title: string;
   readonly description: string;
   readonly instructions: string;
-  readonly harnessId: string;
+  /** The harness its people run on; left out, any harness: they run on the office's own. */
+  readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
   /** The model people hired as this type get: a tier or a model's id. People already hired keep theirs. */
@@ -36,10 +38,12 @@ export type AgentType = {
 };
 
 export type AgentTypeInput = {
-  readonly title: string;
+  /** Left out or blank, the title comes from the instructions. */
+  readonly title?: string;
   readonly description?: string;
   readonly instructions?: string;
-  readonly harnessId: string;
+  /** Left out or blank, the type runs on any harness: the office's own. */
+  readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly model?: string;
   /** Left out, a type keeps the tools it has. */
@@ -52,8 +56,6 @@ export type AgentTypeInput = {
   readonly mayWrite?: boolean;
   readonly mayRun?: boolean;
 };
-
-const MAX_TITLE = 40;
 
 export function createAgentType(
   id: string,
@@ -72,24 +74,27 @@ export function updateAgentType(type: AgentType, input: AgentTypeInput): Result<
   if (failure) {
     return Fail(failure);
   }
-  const { model: _old, ...rest } = type;
+  const { model: _old, harnessId: _harness, ...rest } = type;
   return Ok({ ...rest, ...valid });
 }
 
 function validInput(input: AgentTypeInput): Result<Omit<AgentType, 'id' | 'builtIn'>, InvalidAgentTypeFailure> {
-  const title = input.title.trim();
-  if (title.length === 0 || title.length > MAX_TITLE) {
-    return Fail(new InvalidAgentTypeFailure(`An agent type needs a title of 1 to ${MAX_TITLE} characters.`));
+  const instructions = input.instructions?.trim() ?? '';
+  const given = input.title?.trim() ?? '';
+  if (given.length === 0 && instructions.length === 0) {
+    return Fail(new InvalidAgentTypeFailure('An agent type needs a title or instructions.'));
   }
-  if (input.harnessId.trim().length === 0) {
-    return Fail(new InvalidAgentTypeFailure('An agent type needs a harness.'));
+  const title = given || fallbackTitle(instructions);
+  if (title.length > MAX_TYPE_TITLE) {
+    return Fail(new InvalidAgentTypeFailure(`An agent type needs a title of 1 to ${MAX_TYPE_TITLE} characters.`));
   }
   const model = input.model?.trim();
+  const harnessId = input.harnessId?.trim();
   return Ok({
     title,
     description: input.description?.trim() ?? '',
-    instructions: input.instructions?.trim() ?? '',
-    harnessId: input.harnessId,
+    instructions,
+    ...(harnessId ? { harnessId } : {}),
     defaultRunMode: input.defaultRunMode,
     ...(model ? { model } : {}),
     ...(input.tools ? { tools: chosenTools(input.tools) } : {}),
@@ -98,6 +103,11 @@ function validInput(input: AgentTypeInput): Result<Omit<AgentType, 'id' | 'built
     ...(input.mayRun === undefined ? {} : { mayRun: input.mayRun }),
     ...(input.skills ? { skills: [...new Set(input.skills.map((id) => id.trim()).filter(Boolean))] } : {}),
   });
+}
+
+/** The harness a type's people run on: the type's own, else the office's. */
+export function harnessIdOf(type: Pick<AgentType, 'harnessId'>, officeHarnessId: string): string {
+  return type.harnessId ?? officeHarnessId;
 }
 
 export function initialsOf(title: string): string {
