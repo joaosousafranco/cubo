@@ -4,12 +4,12 @@ import { useNavigate } from 'react-router';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 
-import { appsOn } from '../../domain/models/Apps';
 import { useSnapshot } from '../app/OfficeHooks';
 import { AppScreen } from '../apps/AppScreen';
 import { Button } from '../components/primitives/button';
 import { cn } from '../components/primitives/utils';
 import { useDock } from './DockControl';
+import { appTabs } from './DockTabs';
 
 /**
  * The apps on the floor, a tab each: the floor's own and the global ones, which their tab marks as global. The tab shown
@@ -20,7 +20,7 @@ export function AppsDock({ floor }: { floor: FloorView }) {
   const snapshot = useSnapshot();
   const navigate = useNavigate();
   const { dock, change } = useDock();
-  const apps = appsOn(snapshot, floor.id);
+  const apps = appTabs(snapshot, floor.id);
   const shown = apps.find((app) => app.id === dock.app) ?? apps[0];
   const library = () => void navigate('/library?tab=apps');
 

@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 
-import { personById } from '../../domain/models/Selectors';
 import { useSnapshot } from '../app/OfficeHooks';
 import { Avatar } from '../components/people/Avatar';
 import { cn } from '../components/primitives/utils';
 import { PersonCard } from '../people/PersonCard';
 import { useDock } from './DockControl';
 import { withoutPerson } from './DockState';
+import { peopleTabs } from './DockTabs';
 
 /**
  * The people the user follows on the floor, a tab each with the person's name: who they are, the task they are on and
@@ -19,10 +19,7 @@ export function PeopleDock({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const { dock, change } = useDock();
-  const people = dock.people.flatMap((id) => {
-    const person = personById(snapshot, id);
-    return person?.floorId === floor.id ? [person] : [];
-  });
+  const people = peopleTabs(snapshot, dock, floor.id);
   const shown = people.find((person) => person.id === dock.person) ?? people.at(-1);
 
   if (!shown) {
