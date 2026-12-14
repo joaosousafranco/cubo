@@ -39,6 +39,22 @@ export function StatusBadge({ status, className, title }: { status: Status; clas
   );
 }
 
+const DOT: Record<TaskStatusView, string> = {
+  waiting: 'bg-warning',
+  working: 'bg-primary animate-pulse',
+  starting: 'bg-primary animate-pulse',
+  failed: 'bg-destructive',
+  queued: 'bg-muted-foreground/60',
+  idle: 'bg-success',
+  stopped: 'bg-muted-foreground',
+  closed: 'bg-muted-foreground/40',
+};
+
+/** A task's status as a small dot in the colour of its badge, beside a name that says the rest. */
+export function StatusDot({ status }: { status: TaskStatusView }) {
+  return <i aria-hidden className={cn('size-1.5 shrink-0 rounded-full', DOT[status])} />;
+}
+
 /** A task's status; an idle task whose colleagues still work on its sub-tasks is with them, and says who. */
 export function TaskStatusBadge({ task, className }: { task: TaskView; className?: string }) {
   const { t } = useTranslation();

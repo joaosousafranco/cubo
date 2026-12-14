@@ -21,6 +21,15 @@ export function subTasksOf(snapshot: OfficeSnapshot, taskId: string): TaskView[]
   return snapshot.tasks.filter((task) => task.parentTaskId === taskId).sort(byCreation);
 }
 
+/**
+ * A task's sub-tasks as the Tasks page lists them: the open ones first, the closed ones last, each oldest first so an
+ * open sub-task keeps its place while its status changes.
+ */
+export function subTasksListed(snapshot: OfficeSnapshot, taskId: string): TaskView[] {
+  const subs = subTasksOf(snapshot, taskId);
+  return [...subs.filter((sub) => sub.status !== 'closed'), ...subs.filter((sub) => sub.status === 'closed')];
+}
+
 /** Who a person or a task is called: the person's name, or their agent type's title while nobody has it. */
 export function workerName(snapshot: OfficeSnapshot, task: TaskView): string {
   return (
@@ -97,9 +106,9 @@ export function taskFilterCounts(snapshot: OfficeSnapshot, floorId: string, quer
   return { all: count('all'), open: count('open'), closed: count('closed') };
 }
 
-/** Who worked on a task: its own person first, then whoever had each of its sub-tasks. */
+/** Who worked on a task: its own person first, then whoever is still on a sub-task, then whoever is done. */
 export function whoWorked(snapshot: OfficeSnapshot, task: TaskView): TaskView[] {
-  return [task, ...subTasksOf(snapshot, task.id)];
+  return [task, ...subTasksListed(snapshot, task.id)];
 }
 
 /**
