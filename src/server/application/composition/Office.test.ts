@@ -172,4 +172,156 @@ describe('Office (end to end with a real ACP agent process)', () => {
       departments: ['Aardvark'],
     });
   }, 30_000);
+
+  it('makes an agent type from its instructions alone, named by the office and run on its harness', async () => {
+    // Arrange
+    await office.start();
+    const { router } = office;
+    const harness = valueIn(
+      await router.execute('harnesses.create', {
+        name: 'Fake',
+        command: process.execPath,
+        args: ['--import', TSX, FIXTURE],
+      }),
+      created,
+    );
+    await router.execute('settings.update', { officeHarnessId: harness.id });
+
+    // Act
+    const agentType = valueIn(
+      await router.execute('agentTypes.create', {
+        instructions: 'You build and fix the payment flows of the shop.',
+        defaultRunMode: 'yolo',
+      }),
+      created,
+    );
+    const floor = valueIn(await router.execute('floors.open', { path: project }), created);
+    const withDepartment = valueIn(
+      await router.execute('departments.add', { floorId: floor.id, name: 'Engineering' }),
+      floorWithDepartment,
+    );
+    const person = valueIn(
+      await router.execute('staff.hire', {
+        floorId: floor.id,
+        departmentId: withDepartment.departments[0].id,
+        agentTypeId: agentType.id,
+        name: 'Grace',
+      }),
+      created,
+    );
+    const { task } = valueIn(
+      await router.execute('tasks.create', {
+        floorId: floor.id,
+        prompt: 'hello there',
+        target: { kind: 'person', staffId: person.id },
+        finishOnItsOwn: false,
+      }),
+      started,
+    );
+    await vi.waitFor(() => expect(office.tasks.list().find((t) => t.id === task.id)?.status).toBe('idle'), {
+      timeout: 15_000,
+    });
+    const [snapshot] = await office.queries.snapshot();
+    const [transcript] = await office.tasks.transcript(task.id);
+    const type = snapshot?.agentTypes.find((each) => each.id === agentType.id);
+
+    // Assert
+    expect({
+      title: type?.title,
+      description: type?.description,
+      harnessId: type?.harnessId,
+      anyHarness: type?.anyHarness,
+      ran: transcript?.some((entry) => entry.kind === 'agent' && 'text' in entry && entry.text.includes('hello there')),
+    }).toEqual({
+      title: 'Payments developer',
+      description: 'Builds and fixes the payment flows.',
+      harnessId: harness.id,
+      anyHarness: true,
+      ran: true,
+    });
+  }, 30_000);
+
+  it('moves an any-harness type to the office harness the user picks next', async () => {
+    // Arrange
+    await office.start();
+    const { router } = office;
+    const first = valueIn(
+      await router.execute('harnesses.create', {
+        name: 'Fake',
+        command: process.execPath,
+        args: ['--import', TSX, FIXTURE],
+      }),
+      created,
+    );
+    const second = valueIn(
+      await router.execute('harnesses.create', {
+        name: 'Fake two',
+        command: process.execPath,
+        args: ['--import', TSX, FIXTURE],
+      }),
+      created,
+    );
+    await router.execute('settings.update', { officeHarnessId: first.id });
+    const agentType = valueIn(
+      await router.execute('agentTypes.create', { title: 'Helper', instructions: 'Help.', defaultRunMode: 'yolo' }),
+      created,
+    );
+
+    // Act
+    await router.execute('settings.update', { officeHarnessId: second.id });
+    const [snapshot] = await office.queries.snapshot();
+
+    // Assert
+    expect(snapshot?.agentTypes.find((each) => each.id === agentType.id)).toEqual(
+      expect.objectContaining({ title: 'Helper', harnessId: second.id, anyHarness: true }),
+    );
+  }, 30_000);
+
+  it('takes the title from the instructions when the office model cannot answer', async () => {
+    // Arrange
+    await office.start();
+    const { router } = office;
+    const broken = valueIn(
+      await router.execute('harnesses.create', {
+        name: 'Broken',
+        command: process.execPath,
+        args: ['--import', TSX, FIXTURE],
+        env: { FAKE_ACP_CRASH_ON_START: '1' },
+      }),
+      created,
+    );
+    await router.execute('settings.update', { officeHarnessId: broken.id });
+
+    // Act
+    const agentType = valueIn(
+      await router.execute('agentTypes.create', {
+        instructions: 'Review every change for security. Be strict.',
+        defaultRunMode: 'yolo',
+      }),
+      created,
+    );
+    const [snapshot] = await office.queries.snapshot();
+
+    // Assert
+    expect(snapshot?.agentTypes.find((each) => each.id === agentType.id)).toEqual(
+      expect.objectContaining({ title: 'Review every change for security', anyHarness: true }),
+    );
+  }, 30_000);
+
+  it('refuses an agent type with neither a title nor instructions', async () => {
+    // Arrange
+    await office.start();
+
+    // Act
+    const result = await office.router.execute('agentTypes.create', { instructions: '   ', defaultRunMode: 'yolo' });
+
+    // Assert
+    expect(result).toEqual({
+      ok: false,
+      failure: expect.objectContaining({
+        name: 'InvalidAgentTypeFailure',
+        reason: 'An agent type needs a title or instructions.',
+      }),
+    });
+  });
 });
