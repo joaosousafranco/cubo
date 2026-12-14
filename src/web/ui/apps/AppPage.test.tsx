@@ -84,6 +84,8 @@ describe('AppPage', () => {
       renderPage();
       const { handle, now } = await handleAndFrame();
       const covered = () => document.querySelector('div[aria-hidden].absolute') !== null;
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      const writes = () => setItem.mock.calls.filter(([key]) => key === APP_HEIGHTS_KEY).length;
 
       // Act
       fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1 });
@@ -95,12 +97,23 @@ describe('AppPage', () => {
       fireEvent.pointerMove(handle, { clientY: -5000 });
       const least = now();
       fireEvent.pointerMove(handle, { clientY: 200 });
+      const writtenWhileDragging = writes();
       fireEvent.pointerUp(handle);
+      const writtenOnce = writes();
       const afterDrag = covered();
       fireEvent.pointerMove(handle, { clientY: 600 });
 
       // Assert
-      expect({ whileDragging, dragged, tallest, least, afterDrag, end: now(), kept: kept() }).toEqual({
+      expect({
+        whileDragging,
+        dragged,
+        tallest,
+        least,
+        afterDrag,
+        end: now(),
+        kept: kept(),
+        writes: [writtenWhileDragging, writtenOnce],
+      }).toEqual({
         whileDragging: true,
         dragged: ['584', '584px'],
         tallest: [String(WINDOW_HEIGHT), `${WINDOW_HEIGHT}px`],
@@ -108,6 +121,7 @@ describe('AppPage', () => {
         afterDrag: false,
         end: ['484', '484px'],
         kept: { 'dialog:app-1': 484 },
+        writes: [0, 1],
       });
     });
 
@@ -172,19 +186,30 @@ describe('AppPage', () => {
       });
     });
 
-    it('stops dragging when the pointer is cancelled', async () => {
+    it('stops dragging when the pointer is cancelled, keeping the height it was dragged to, and nothing for a press', async () => {
       // Arrange
       renderPage();
       const { handle, now } = await handleAndFrame();
 
       // Act
       fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1 });
+      fireEvent.pointerUp(handle);
+      const pressed = kept();
+      fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientY: 150 });
       fireEvent.pointerCancel(handle);
       fireEvent.pointerMove(handle, { clientY: 300 });
 
       // Assert
-      expect({ now: now(), covered: document.querySelector('div[aria-hidden].absolute') }).toEqual({
-        now: ['384', '384px'],
+      expect({
+        pressed,
+        now: now(),
+        kept: kept(),
+        covered: document.querySelector('div[aria-hidden].absolute'),
+      }).toEqual({
+        pressed: null,
+        now: ['434', '434px'],
+        kept: { 'dialog:app-1': 434 },
         covered: null,
       });
     });
