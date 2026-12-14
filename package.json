@@ -4,7 +4,7 @@
   "description": "An office of AI coding agents that works with any harness speaking the Agent Client Protocol (ACP). Runs as a local web app on Windows, macOS and Linux.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "npm run lint:check && npm run typecheck && vite build && vite build --config vite.server.config.ts",
