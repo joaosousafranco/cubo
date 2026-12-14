@@ -1066,7 +1066,6 @@ export const pt: Dictionary = {
       description:
         '{{name}} foi contratado só para esta tarefa e sai com ela, tal como o tipo de agente feito para ela.',
       copy: 'A sua cópia própria da pasta do piso é apagada: as alterações não aceites na Revisão perdem-se.',
-      someone: 'A sua pessoa',
       confirm: 'Fechar a tarefa',
     },
     hire: {

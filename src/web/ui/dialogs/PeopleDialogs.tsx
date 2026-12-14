@@ -10,6 +10,7 @@ import {
   agentTypeById,
   floorById,
   harnessById,
+  hereForOneTask,
   listedTypes,
   loungeOf,
   openTasksOf,
@@ -249,9 +250,10 @@ export function CloseTaskDialog({ taskId }: { taskId: string }) {
   const task = taskById(snapshot, taskId);
   const person = personById(snapshot, task?.staffId);
   if (!task) return null;
-  const temporary = agentTypeById(snapshot, task.agentTypeId)?.temporary;
+  // The same rule as the close that opened this: the person leaves by their own type, as the office removes them.
+  const leaves = person && hereForOneTask(snapshot, person);
   const description = [
-    temporary ? t('dialogs.closeTask.description', { name: person?.name ?? t('dialogs.closeTask.someone') }) : '',
+    leaves ? t('dialogs.closeTask.description', { name: person.name }) : '',
     task.copy ? t('dialogs.closeTask.copy') : '',
   ]
     .filter(Boolean)
