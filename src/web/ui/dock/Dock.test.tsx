@@ -10,7 +10,7 @@ import { aDeck, aFloor, aMockup, anApp, aPerson, aSnapshot } from '../../test/fi
 import { renderWithOffice } from '../../test/renderWithOffice';
 import i18n from '../i18n/i18n';
 import { Dock } from './Dock';
-import { DOCK_KEY } from './DockState';
+import { DOCK_KEY, DOCK_NAMES_WIDTH } from './DockState';
 
 vi.mock('./TerminalScreen', async () => {
   const { FakeTerminalScreen: Screen } = await import('../../test/FakeTerminalScreen');
@@ -55,6 +55,9 @@ function GoToFloor2() {
   );
 }
 
+/** The section the side pane shows, by its name: on a narrow pane the tab shows only its icon and badge. */
+const selectedSection = () => screen.getByRole('tab', { selected: true }).getAttribute('title');
+
 const selectedTerminal = () =>
   within(screen.getByRole('tablist', { name: 'Terminal tabs' })).getByRole('tab', { selected: true }).textContent;
 
@@ -96,7 +99,7 @@ describe('Dock', () => {
 
     // Assert
     expect({
-      selected: screen.getByRole('tab', { selected: true }).textContent,
+      selected: selectedSection(),
       empty: screen.getByText(/No browser tabs are open on orders-api/) instanceof HTMLElement,
       kept: JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}'),
     }).toEqual({
@@ -128,7 +131,7 @@ describe('Dock', () => {
 
     // Act
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
-    const opened = screen.getByRole('tab', { selected: true }).textContent;
+    const opened = selectedSection();
     fireEvent.keyDown(window, { key: '`' });
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
 
@@ -145,7 +148,7 @@ describe('Dock', () => {
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
 
     // Assert
-    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Terminal');
+    expect(selectedSection()).toBe('Terminal');
   });
 
   it('is resized with the arrow keys and by dragging, within the window', () => {
@@ -203,7 +206,7 @@ describe('Dock', () => {
         JSON.stringify({
           open: true,
           pane: 'chat',
-          width: 500,
+          width: DOCK_NAMES_WIDTH,
           people: ['staff-1', 'staff-2'],
           designs: ['deck-1', 'deck-2'],
         }),
@@ -289,7 +292,12 @@ describe('Dock', () => {
       });
       localStorage.setItem(
         DOCK_KEY,
-        JSON.stringify({ open: true, pane: 'terminal', width: 500, designs: ['design-1', 'design-2', 'gone'] }),
+        JSON.stringify({
+          open: true,
+          pane: 'terminal',
+          width: DOCK_NAMES_WIDTH,
+          designs: ['design-1', 'design-2', 'gone'],
+        }),
       );
 
       // Act
@@ -319,7 +327,7 @@ describe('Dock', () => {
 
     it('shows a badge when the user opens a mock-up from its section, and drops it when they close it', async () => {
       // Arrange
-      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'designs', width: 500 }));
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'designs', width: DOCK_NAMES_WIDTH }));
       const { user } = renderWithOffice(<Dock />, {
         snapshot: aSnapshot({ designs: [aMockup()] }),
         route: '/floors/floor-1',
@@ -343,7 +351,7 @@ describe('Dock', () => {
 
     it('counts the tabs of the floor the user moves to', async () => {
       // Arrange
-      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: 500 }));
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'chat', width: DOCK_NAMES_WIDTH }));
       const { user } = renderWithOffice(
         <>
           <Dock />
@@ -375,6 +383,100 @@ describe('Dock', () => {
           ['Browser, 2 tabs open', 'Browser2'],
         ],
       ]);
+    });
+
+    it('keeps the look of a wide pane: each section by its name, with no tooltip', () => {
+      // Act
+      renderBadges();
+
+      // Assert
+      expect(
+        within(screen.getAllByRole('tablist')[0] as HTMLElement)
+          .getAllByRole('tab')
+          .map((tab) => tab.getAttribute('title')),
+      ).toEqual([null, null, null, null, null, null, null]);
+    });
+  });
+
+  describe('a narrow pane', () => {
+    const tabs = () => within(screen.getAllByRole('tablist')[0] as HTMLElement).getAllByRole('tab');
+
+    function renderNarrow(pane: string) {
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane, width: DOCK_NAMES_WIDTH - 1 }));
+      return renderWithOffice(<Dock />, {
+        snapshot: aSnapshot({
+          terminals: [aTab(), aTab({ id: 'tab-2', number: 2 })],
+          apps: [anApp()],
+        }),
+        route: '/floors/floor-1',
+        path: '/floors/:floorId',
+      });
+    }
+
+    afterEach(() => {
+      i18n.changeLanguage('en');
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('shows each section by its icon and badge only, naming it for screen readers and in its tooltip', () => {
+      // Act
+      renderNarrow('terminal');
+
+      // Assert
+      expect(tabs().map((tab) => [tab.getAttribute('aria-label'), tab.getAttribute('title'), tab.textContent])).toEqual(
+        [
+          ['Terminal, 2 tabs open', 'Terminal', '2'],
+          ['Browser', 'Browser', ''],
+          ['Chat', 'Chat', ''],
+          ['People', 'People', ''],
+          ['Apps, 1 tab open', 'Apps', '1'],
+          ['Designs', 'Designs', ''],
+          ['Presentations', 'Presentations', ''],
+        ],
+      );
+    });
+
+    it('names its sections in Portuguese', () => {
+      // Arrange
+      renderNarrow('terminal');
+
+      // Act
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      expect(tabs().map((tab) => [tab.getAttribute('aria-label'), tab.getAttribute('title')])).toEqual([
+        ['Terminal, 2 separadores abertos', 'Terminal'],
+        ['Navegador', 'Navegador'],
+        ['Conversa', 'Conversa'],
+        ['Pessoas', 'Pessoas'],
+        ['Apps, 1 separador aberto', 'Apps'],
+        ['Desenhos', 'Desenhos'],
+        ['Apresentações', 'Apresentações'],
+      ]);
+    });
+
+    it('scrolls the section it opens on, and each section chosen, into view', async () => {
+      // Arrange
+      const scrollIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const { user } = renderNarrow('designs');
+      const onOpen = scrollIntoView.mock.contexts.map((tab) => tab.getAttribute('title'));
+
+      // Act
+      await user.click(screen.getByRole('tab', { name: 'Presentations' }));
+
+      // Assert
+      expect({
+        onOpen,
+        chosen: scrollIntoView.mock.contexts.at(-1)?.getAttribute('title'),
+        how: scrollIntoView.mock.lastCall,
+      }).toEqual({
+        onOpen: ['Designs'],
+        chosen: 'Presentations',
+        how: [{ block: 'nearest', inline: 'nearest' }],
+      });
     });
   });
 
