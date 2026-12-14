@@ -151,3 +151,7 @@ Cubo runs agents that can read and change files on your computer, so its server 
 ## More
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised, why it is a local web app, and what is not here yet. [docs/FEATURES.md](docs/FEATURES.md) lists every feature, row by row, with its state. [docs/brand/GUIDELINES.md](docs/brand/GUIDELINES.md) sets how Cubo looks and reads: the mark, colours, type and writing rules.
+
+## License
+
+Cubo is open source under the [Apache License 2.0](LICENSE).
