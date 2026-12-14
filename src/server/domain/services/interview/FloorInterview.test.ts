@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { StarterTeam } from '#shared/kernel/Interview';
+import type { RunMode } from '#shared/kernel/RunMode';
 
 import { aFloor, anAgentType, aTask } from '../../../test/builders';
 import { testOffice } from '../../../test/TestOffice';
@@ -50,6 +51,7 @@ type Options = {
   readonly listing?: 'fails';
   readonly create?: (input: NewTaskInput) => Result<TaskStart, InvalidTaskFailure>;
   readonly schedule?: 'fails';
+  readonly runMode?: RunMode;
 };
 
 function interview(options: Options = {}) {
@@ -104,6 +106,7 @@ function interview(options: Options = {}) {
       },
       notebook: office.notebook,
       playbooks: office.playbookLibrary,
+      settings: { current: () => ({ defaultRunMode: options.runMode ?? 'streamlined' }) },
     },
     office.events,
     office.clock,
@@ -227,6 +230,35 @@ describe('FloorInterview', () => {
       });
     });
 
+    it('starts the dial from the office’s run mode, never below balanced', async () => {
+      // Arrange
+      const onYolo = interview({ runMode: 'yolo', reply: Ok('hire: tester | Quality | Tests it') });
+      const onManual = interview({ runMode: 'manual', reply: Ok('hire: tester | Quality | Tests it') });
+      const onPlan = interview({ runMode: 'plan', reply: Ok('hire: tester | Quality | Tests it') });
+
+      // Act
+      const [yolo] = await onYolo.service.propose('floor-9', 'A shop.', []);
+      const [manual] = await onManual.service.propose('floor-9', 'A shop.', []);
+      const [plan] = await onPlan.service.propose('floor-9', 'A shop.', []);
+
+      // Assert
+      expect({
+        yolo: yolo?.autonomy.preset,
+        yoloPrompt: onYolo.questions[0]?.instruction.includes('The office runs on autopilot'),
+        manual: manual?.autonomy.preset,
+        manualPrompt: onManual.questions[0]?.instruction.includes('The office runs on balanced'),
+        plan: plan?.autonomy.preset,
+        planPrompt: onPlan.questions[0]?.instruction.includes('The office runs on balanced'),
+      }).toEqual({
+        yolo: 'autopilot',
+        yoloPrompt: true,
+        manual: 'balanced',
+        manualPrompt: true,
+        plan: 'balanced',
+        planPrompt: true,
+      });
+    });
+
     it('fails for a missing floor, types it cannot read, or a model that does not answer', async () => {
       // Arrange
       const { service, office } = interview({ reply: Fail(new OracleFailure('timeout')) });
@@ -302,6 +334,21 @@ describe('FloorInterview', () => {
         planFirst: true,
         found: { state: 'done', at: TEST_NOW, outcome: 'accepted' },
         created: [],
+      });
+    });
+
+    it('has people show their plan first when the office runs on plan and the floor has no dial of its own', async () => {
+      // Arrange
+      const { service, office } = interview({ runMode: 'plan' });
+
+      // Act
+      await service.setUp('floor-9', { hires: [], autonomy: { preset: 'balanced', reason: '' } });
+
+      // Assert
+      const floor = office.floors.find('floor-9');
+      expect({ preset: floor?.autonomy?.preset, planFirst: floor?.autonomy?.planFirst }).toEqual({
+        preset: 'balanced',
+        planFirst: true,
       });
     });
 

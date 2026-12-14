@@ -4,6 +4,7 @@ import { anAgentType } from '../../../test/builders';
 import { OracleFailure } from '../oracle/failures/OracleFailure';
 import {
   filesToRead,
+  interviewPresetOf,
   MAX_QUESTIONS,
   MAX_READ_FILES,
   parseProposal,
@@ -130,6 +131,16 @@ describe('Interview', () => {
     });
   });
 
+  describe('interviewPresetOf', () => {
+    it('starts from the office’s run mode but never below balanced', () => {
+      // Act
+      const presets = (['yolo', 'streamlined', 'manual', 'plan'] as const).map(interviewPresetOf);
+
+      // Assert
+      expect(presets).toEqual(['autopilot', 'balanced', 'balanced', 'balanced']);
+    });
+  });
+
   describe('proposalInstruction', () => {
     it('gives what was found, the answers given, the types by name and the presets, and asks for the team', () => {
       // Act
@@ -173,6 +184,26 @@ describe('Interview', () => {
         listed: withPlaybooks.includes('- Quick fix: Small changes.'),
         without: without.includes('playbook:'),
       }).toEqual({ line: true, listed: true, without: false });
+    });
+
+    it('tells the model how freely the office works, balanced when it is not said', () => {
+      // Act
+      const onAutopilot = proposalInstruction({
+        floorName: 'shop',
+        found: 'A shop.',
+        answers: [],
+        types,
+        officePreset: 'autopilot',
+      });
+      const unsaid = proposalInstruction({ floorName: 'shop', found: 'A shop.', answers: [], types });
+
+      // Assert
+      expect({
+        onAutopilot: onAutopilot.includes(
+          'The office runs on autopilot unless a floor says otherwise; propose autopilot',
+        ),
+        unsaid: unsaid.includes('The office runs on balanced unless a floor says otherwise; propose balanced'),
+      }).toEqual({ onAutopilot: true, unsaid: true });
     });
 
     it('says when the user answered none of the questions', () => {
@@ -253,6 +284,18 @@ describe('Interview', () => {
         loop: undefined,
         task: undefined,
         notes: MAX_STARTER_NOTES,
+      });
+    });
+
+    it('falls back to the office’s preset when the autonomy line is missing or unknown', () => {
+      // Act
+      const [missing] = parseProposal('hire: software-engineer | Build', types, [], 'autopilot');
+      const [unknown] = parseProposal('hire: software-engineer | Build\nautonomy: reckless', types, [], 'careful');
+
+      // Assert
+      expect({ missing: missing?.autonomy, unknown: unknown?.autonomy }).toEqual({
+        missing: { preset: 'autopilot', reason: '' },
+        unknown: { preset: 'careful', reason: '' },
       });
     });
 
