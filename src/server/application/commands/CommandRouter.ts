@@ -79,7 +79,18 @@ export type OfficeServices = {
   readonly connectors: Pick<ConnectorsService, 'add' | 'update' | 'signIn' | 'refresh' | 'remove'>;
   readonly apps: Pick<
     AppsService,
-    'create' | 'inspect' | 'install' | 'reinstall' | 'grant' | 'remove' | 'setGlobal' | 'copy' | 'run' | 'ask' | 'page'
+    | 'create'
+    | 'inspect'
+    | 'install'
+    | 'reinstall'
+    | 'grant'
+    | 'remove'
+    | 'setGlobal'
+    | 'copy'
+    | 'run'
+    | 'ask'
+    | 'page'
+    | 'state'
   >;
   readonly designs: Pick<DesignStudio, 'get' | 'vote' | 'feedback' | 'remove'>;
   readonly deckExports: Pick<DeckExports, 'export'>;
@@ -359,6 +370,7 @@ function routesFor({
     'apps.run': route(COMMANDS['apps.run'], ({ appId, command, floorId }) => apps.run(appId, command, 'you', floorId)),
     'apps.ask': route(COMMANDS['apps.ask'], ({ appId, request, floorId }) => apps.ask(appId, request, floorId)),
     'apps.page': route(COMMANDS['apps.page'], ({ appId }) => apps.page(appId)),
+    'apps.state': route(COMMANDS['apps.state'], ({ appId, floorId }) => apps.state(appId, floorId)),
     'designs.pages': route(COMMANDS['designs.pages'], async ({ designId }) => {
       const [design, failure] = designs.get(designId);
       return failure ? Fail(failure) : Ok(pagesOf(design));

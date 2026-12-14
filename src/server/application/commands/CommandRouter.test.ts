@@ -178,6 +178,7 @@ describe('CommandRouter', () => {
     const results = [
       await router.execute('apps.run', { appId, command: 'refresh' }),
       await router.execute('apps.page', { appId }),
+      await router.execute('apps.state', { appId, floorId: 'floor-1' }),
       await router.execute('apps.ask', { appId, request: 'Write them' }),
       await router.execute('apps.grant', { appId, grants: { ...grants, page: false } }),
       await router.execute('apps.reinstall', { appId }),
@@ -204,6 +205,7 @@ describe('CommandRouter', () => {
       results: [
         { ok: true, value: { command: 'refresh', at: expect.any(String), by: 'you', ok: true, output: 'v1' } },
         { ok: true, value: '<p>hi</p>' },
+        { ok: true, value: null },
         { ok: true, value: { taskId: expect.any(String) } },
         { ok: true, value: null },
         { ok: true, value: null },

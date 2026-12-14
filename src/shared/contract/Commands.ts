@@ -259,6 +259,7 @@ export const COMMANDS = {
   'apps.run': z.object({ appId: id, command: text(80), floorId: id.optional() }),
   'apps.ask': z.object({ appId: id, request: text(4000), floorId: id.optional() }),
   'apps.page': z.object({ appId: id }),
+  'apps.state': z.object({ appId: id, floorId: id }),
   /** Every page of a mock-up or deck, which the snapshot leaves out. */
   'designs.pages': z.object({ designId: id }),
   'designs.vote': z.object({ designId: id, optionId: id, note: z.string().max(MAX_DESIGN_TEXT).optional() }),

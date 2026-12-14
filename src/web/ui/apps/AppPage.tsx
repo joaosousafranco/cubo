@@ -17,16 +17,18 @@ import {
   writeAppHeights,
 } from './AppHeights';
 import { HeightHandle } from './HeightHandle';
+import { useAppState } from './useAppState';
 
 /**
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
- * network. It gets the app's state with a "cubo:state" message, and asks for a command with "cubo:run"; only the
+ * network. It gets the app's state, read on its own when it opens and when it changes, with a "cubo:state" message, and asks for a command with "cubo:run"; only the
  * commands the user switched on run. The person drags it to the height they want, kept for the app in that place.
  */
 export function AppPage({ app, floorId, place }: { app: AppView; floorId: string; place: AppPlace }) {
   const { t } = useTranslation();
   const run = useCommand();
   const frame = useRef<HTMLIFrameElement>(null);
+  const state = useAppState(app, floorId);
   const [html, setHtml] = useState<string>();
   const [windowHeight, setWindowHeight] = useState(() => window.innerHeight);
   const [kept, setKept] = useState(() => readAppHeights(localStorage));
@@ -56,8 +58,8 @@ export function AppPage({ app, floorId, place }: { app: AppView; floorId: string
 
   const send = useCallback(() => {
     const page = frame.current?.contentWindow;
-    if (page) page.postMessage({ type: STATE_MESSAGE, state: app.state ?? null, running: app.running }, '*');
-  }, [app.state, app.running]);
+    if (page) page.postMessage({ type: STATE_MESSAGE, state: state ?? null, running: app.running }, '*');
+  }, [state, app.running]);
 
   useEffect(send, [send]);
 

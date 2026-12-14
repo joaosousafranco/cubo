@@ -142,7 +142,7 @@ export function FloorWall({ floor }: { floor: FloorView }) {
                         <span className="truncate">{app.title}</span>
                       </span>
                       <span className="truncate text-[11px] text-muted-foreground">
-                        {app.state?.split('\n', 1)[0] || t('apps.noState')}
+                        {app.stateMark?.line || t('apps.noState')}
                       </span>
                     </button>
                   </li>

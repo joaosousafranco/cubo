@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeSnapshot, WorkshopView } from '#shared/contract/OfficeSnapshot';
+import { appView } from '../domain/models/app/App';
 import { withoutPages } from '../domain/models/design/Design';
 import { releaseDue, staffingPolicy } from '../domain/models/floor/StaffingPolicy';
 import { playbookRecord } from '../domain/models/playbook/Playbook';
@@ -114,10 +115,7 @@ export class OfficeQueries {
         const { updatedAt: _updated, ...view } = entry;
         return { ...view, ...this.notebook!.flags(entry) };
       }),
-      apps: (this.apps?.list() ?? []).map(({ pageHtml: _page, ...app }) => ({
-        ...app,
-        running: this.apps!.runningOf(app.id),
-      })),
+      apps: (this.apps?.list() ?? []).map((app) => appView(app, this.apps!.runningOf(app.id))),
       visitors: this.visitors?.list() ?? [],
       designs: (this.designs?.list() ?? []).map(withoutPages),
     });
