@@ -1027,6 +1027,10 @@ export const pt: Dictionary = {
       open: 'Abrir esta pasta',
       path: 'Pasta',
       empty: 'Não há subpastas aqui.',
+      newFolder: 'Nova pasta',
+      newFolderName: 'Nome da nova pasta',
+      create: 'Criar',
+      cancelNewFolder: 'Cancelar a nova pasta',
     },
     renameFloor: { title: 'Mudar o nome do piso' },
     closeFloor: {
@@ -2232,6 +2236,10 @@ export const pt: Dictionary = {
     FolderNotDeletableFailure_floor: 'O escritório não apaga uma pasta que contém a pasta de outro piso.',
     FolderNotDeletableFailure_link: 'O escritório não apaga uma pasta a que se chega por uma ligação.',
     FolderNotFoundFailure: 'Não existe nenhuma pasta em {{path}}.',
+    FolderExistsFailure: 'Já existe algo em {{path}}.',
+    FolderNotWritableFailure: 'O escritório não pode criar uma pasta em {{path}}.',
+    InvalidFolderNameFailure:
+      '«{{folderName}}» não pode ser o nome de uma pasta. Use até 255 caracteres, sem / \\ : * ? " < > |.',
     InvalidFloorFailure: '{{reason}}',
     DepartmentNotFoundFailure: 'Esse departamento já não existe.',
     DepartmentNameTakenFailure: 'Já existe um departamento chamado {{departmentName}}.',

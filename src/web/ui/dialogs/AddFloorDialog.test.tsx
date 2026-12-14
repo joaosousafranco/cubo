@@ -177,6 +177,112 @@ describe('AddFloorDialog', () => {
     expect(newFolder).toBeInTheDocument();
   });
 
+  it('makes a new folder in the folder being browsed and goes into it', async () => {
+    // Arrange
+    const { user, client, dialog } = await openDialog();
+
+    // Act
+    await user.click(within(dialog).getByRole('button', { name: 'New folder' }));
+    await user.type(screen.getByLabelText('New folder name'), 'billing');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect(await screen.findByText('No sub-folders here.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Folder')).toHaveValue('/home/ada/billing');
+    expect({
+      created: client.createdFolders,
+      nameBox: screen.queryByLabelText('New folder name'),
+      commands: client.commands,
+    }).toEqual({ created: [{ path: '/home/ada', name: 'billing' }], nameBox: null, commands: [] });
+  });
+
+  it('makes the new folder when Enter is pressed, without opening a floor', async () => {
+    // Arrange
+    const { user, client } = await openDialog();
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+
+    // Act
+    await user.type(screen.getByLabelText('New folder name'), 'billing{Enter}');
+
+    // Assert
+    await waitFor(() => expect(screen.getByLabelText('Folder')).toHaveValue('/home/ada/billing'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect({ created: client.createdFolders, commands: client.commands }).toEqual({
+      created: [{ path: '/home/ada', name: 'billing' }],
+      commands: [],
+    });
+  });
+
+  it('makes the new folder once when Enter is pressed twice', async () => {
+    // Arrange
+    const { user, client } = await openDialog();
+    let release = () => {};
+    client.createFolderGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+
+    // Act
+    await user.type(screen.getByLabelText('New folder name'), 'billing{Enter}{Enter}');
+    release();
+
+    // Assert
+    await waitFor(() => expect(screen.getByLabelText('Folder')).toHaveValue('/home/ada/billing'));
+    expect(client.createdFolders).toEqual([{ path: '/home/ada', name: 'billing' }]);
+  });
+
+  it('cannot create a folder without a name', async () => {
+    // Arrange
+    const { user } = await openDialog();
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+    await user.type(screen.getByLabelText('New folder name'), '   ');
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+  });
+
+  it('puts the new folder away when cancelled', async () => {
+    // Arrange
+    const { user, client } = await openDialog();
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+    await user.type(screen.getByLabelText('New folder name'), 'billing');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel the new folder' }));
+
+    // Assert
+    expect(screen.getByLabelText('Folder')).toHaveValue('/home/ada');
+    expect({ nameBox: screen.queryByLabelText('New folder name'), created: client.createdFolders }).toEqual({
+      nameBox: null,
+      created: [],
+    });
+  });
+
+  it.each([
+    [{ name: 'FolderExistsFailure', path: '/home/ada/work' }, 'There is already something at /home/ada/work.'],
+    [{ name: 'FolderNotWritableFailure', path: '/home/ada' }, 'The office may not make a folder in /home/ada.'],
+    [
+      { name: 'InvalidFolderNameFailure', folderName: 'a/b' },
+      '“a/b” cannot be a folder name. Use up to 255 characters, without / \\ : * ? " < > |.',
+    ],
+  ])('says why the new folder cannot be made (%o) and keeps its name to fix', async (failure, message) => {
+    // Arrange
+    const { user, client } = await openDialog();
+    client.createFolderResult = Fail(new OfficeFailure(failure));
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+    await user.type(screen.getByLabelText('New folder name'), 'work');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(screen.getByLabelText('New folder name')).toHaveValue('work');
+    expect(screen.getByLabelText('Folder')).toHaveValue('/home/ada');
+  });
+
   it('cannot open without a folder', async () => {
     // Arrange
     const { user } = await openDialog();

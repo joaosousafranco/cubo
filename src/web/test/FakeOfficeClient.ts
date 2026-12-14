@@ -37,6 +37,12 @@ export class FakeOfficeClient implements OfficeClient {
     folders: [{ name: 'work', path: '/home/ada/work' }],
   };
   folderFailure: OfficeFailure | undefined;
+  /** The folders asked to be made, as `path` and `name`. */
+  readonly createdFolders: { readonly path: string; readonly name: string }[] = [];
+  /** What createFolder answers; by default, the new empty folder. */
+  createFolderResult: Result<FolderListing, OfficeFailure> | undefined;
+  /** When set, createFolder waits for it before it answers. */
+  createFolderGate: Promise<void> | undefined;
   /** What tasks.create and tasks.check answer; `hold` keeps them waiting. */
   startResult: Result<TaskStartView, OfficeFailure> = Fail(new OfficeFailure({ name: 'NotConfigured' }));
   checkResult: Result<StaffingCheckView, OfficeFailure> = Fail(new OfficeFailure({ name: 'NotConfigured' }));
@@ -103,6 +109,12 @@ export class FakeOfficeClient implements OfficeClient {
   async folders(path?: string): Promise<Result<FolderListing, OfficeFailure>> {
     this.folderRequests.push(path);
     return this.folderFailure ? Fail(this.folderFailure) : Ok(this.listing);
+  }
+
+  async createFolder(path: string, name: string): Promise<Result<FolderListing, OfficeFailure>> {
+    this.createdFolders.push({ path, name });
+    await this.createFolderGate;
+    return this.createFolderResult ?? Ok({ path: `${path}/${name}`, parent: path, roots: ['/'], folders: [] });
   }
 
   async workspaces(floorId: string): Promise<Result<readonly WorkspaceView[], OfficeFailure>> {
