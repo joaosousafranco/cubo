@@ -51,6 +51,27 @@ describe('PersonCard', () => {
     }).toEqual({ header: 2, everywhere: 3 });
   });
 
+  it('shows the flow of the work their task is part of right after it, collapsed', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
+      tasks: [
+        aTask({ id: 'lead', staffId: 'staff-2', title: 'RTS game', status: 'idle' }),
+        aTask({ id: 'part', title: 'Game logic', parentTaskId: 'lead' }),
+      ],
+    });
+
+    // Act
+    renderCard(snapshot);
+
+    // Assert
+    const flow = screen.getByRole('group', { name: 'Flow' });
+    expect({
+      afterLineage: screen.getByRole('navigation', { name: 'Part of' }).nextElementSibling,
+      open: flow.hasAttribute('open'),
+    }).toEqual({ afterLineage: flow, open: false });
+  });
+
   it('shows who they are and what they are on, and opens and pauses it', async () => {
     // Arrange
     const snapshot = aSnapshot({
