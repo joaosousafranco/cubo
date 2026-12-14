@@ -4,7 +4,39 @@ An office for your coding agents. Each **floor** is a project folder; you open *
 
 The agents are not tied to one vendor. Cubo talks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), so any harness that speaks ACP can join the office. **Claude Code** comes bundled (through `@agentclientprotocol/claude-agent-acp`). **Gemini CLI**, **Codex**, **OpenCode** and **Goose** are built in, and you can register your own harness command from the UI.
 
-## Running it
+## Download
+
+Cubo comes as a desktop app for macOS, Windows and Linux. It lives in the tray (the menu bar on macOS): it starts the
+office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again opens the browser at the
+running office.
+
+| System | Package |
+| --- | --- |
+| macOS, Apple silicon | [Cubo-mac-arm64.dmg](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-mac-arm64.dmg) |
+| macOS, Intel | [Cubo-mac-x64.dmg](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-mac-x64.dmg) |
+| Windows, x64 | [Cubo-windows-x64-setup.exe](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-windows-x64-setup.exe) |
+| Linux, x64 (any distribution) | [Cubo-linux-x86_64.AppImage](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-linux-x86_64.AppImage) |
+| Debian, Ubuntu | [Cubo-linux-amd64.deb](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-linux-amd64.deb) |
+| Fedora, RHEL, openSUSE | [Cubo-linux-x86_64.rpm](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-linux-x86_64.rpm) |
+
+Every change to `main` publishes a new [release](https://github.com/joaosousafranco/cubo/releases); the links above
+always point at the latest one.
+
+The packages are not signed yet, so the first start needs one more step:
+
+- **macOS**: open the app with right-click › **Open**, then **Open** again. Or run
+  `xattr -d com.apple.quarantine /Applications/Cubo.app` once.
+- **Windows**: SmartScreen says it protected your PC: choose **More info** › **Run anyway**. The installer needs no
+  administrator rights.
+- **Linux**: make the AppImage executable (`chmod +x Cubo-linux-x86_64.AppImage`) and run it, or install the `.deb`
+  (`sudo apt install ./Cubo-linux-amd64.deb`) or the `.rpm` (`sudo dnf install ./Cubo-linux-x86_64.rpm`). GNOME shows
+  tray icons only with the AppIndicator extension; without it Cubo still opens in the browser when it starts.
+
+The app and `npm start` share the same office in `~/.cubo`; run one of them at a time, as both listen on port 4517
+(set `CUBO_PORT` to change it). Claude Code is bundled. Agents started with `npx` (Codex, Gemini CLI) still need
+Node.js on the computer. On Intel Macs, voice input is not available: its speech runtime has no Intel build.
+
+## Running it from source
 
 New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you from a clone to an office where an agent has finished its first task.
 

@@ -1,0 +1,104 @@
+# Desktop packages for every push to main, published as the latest GitHub Release.
+# No tests here: every change passes the floor's gates before it is merged. See docs/decisions/0001-desktop-distribution.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  # The version is <major>.<minor> from package.json, and the run number.
+  RELEASE_MINOR: '0.1'
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each Mac architecture on a machine of its own: the bundled agent's CLI is installed for the machine's CPU.
+          - name: macOS arm64
+            os: macos-latest
+            flags: --mac --arm64
+          - name: macOS x64
+            os: macos-15-intel
+            flags: --mac --x64
+          - name: Windows x64
+            os: windows-latest
+            flags: --win --x64
+          - name: Linux x64
+            os: ubuntu-latest
+            flags: --linux --x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # node-pty has no prebuilt binary for Linux: build it here, for the terminals.
+      - name: Build the terminal module (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y rpm
+          cd node_modules/node-pty && npx --yes node-gyp rebuild
+
+      - name: Set the version
+        shell: bash
+        run: npm version "${RELEASE_MINOR}.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+
+      - name: Build
+        run: npm run build
+
+      - name: Package
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --publish never ${{ matrix.flags }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.os }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${RELEASE_MINOR}.${{ github.run_number }}" packages/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Cubo ${RELEASE_MINOR}.${{ github.run_number }}" \
+            --latest \
+            --generate-notes

@@ -123,3 +123,24 @@ Windows and Linux on arm64.
 1. **Code signing**: buy an Apple Developer ID ($99/year) and a Windows signing service (e.g. Azure Trusted Signing),
    now or later? The plan assumes later.
 2. **Package managers after GitHub Releases**: which first, Homebrew tap or winget? The plan assumes the Homebrew tap.
+
+## Changes made while building
+
+- **No asar archive** (`asar: false`). The office starts programs from `node_modules`: the agent SDK's own CLI binary,
+  node-pty's `spawn-helper`, Playwright's CLI. A program can't be started from inside an asar archive, and the
+  unpack list would have to follow every dependency's layout.
+- **Stopping the server over IPC, not with SIGTERM.** On Windows a signal ends the process without running its clean
+  stop, so agents would be left running. The server runs with an IPC channel; Quit closes it, and the server stops on
+  `disconnect` (also when the app crashes). It is killed after 5 s.
+- **The user's terminal PATH.** On macOS and Linux, apps started from the Finder or a launcher get a bare `PATH`, so
+  agents would not find `npx`, `git` or the user's tools. The app asks the login shell for its `PATH` (5 s timeout)
+  and gives it to the server.
+- **Intel Mac built on an Intel runner** (`macos-15-intel`). A local build showed that an x64 DMG made on Apple
+  silicon contains the arm64 binary of the bundled agent's CLI (installed for the build machine's CPU).
+- **onnxruntime-node 1.30 has no Intel-macOS binary.** Speech loads lazily, so on Intel Macs only voice input is
+  unavailable. Each package also leaves out the other OSs' ONNX binaries.
+- **Linux terminals.** node-pty has no Linux prebuild, so the workflow compiles it with `node-gyp` on the Ubuntu runner.
+- Tray icons are PNGs on every OS (`build/tray/tray.png` and `@2x`, `trayTemplate.png` and `@2x` on macOS), rendered
+  once with ImageMagick from the brand SVGs. Windows accepts PNG tray icons, so there is no `.ico`.
+- Package size: the macOS DMG is about 370 MB, not ~90 MB above a bare Node bundle. Most of it is the bundled agent's
+  CLI binary (~300 MB unpacked), which any packaging would carry.
