@@ -7,6 +7,7 @@ import {
   lineageOf,
   originOf,
   RECENT_CLOSED,
+  subTasksListed,
   subTasksOf,
   taskFilterCounts,
   taskFlow,
@@ -82,15 +83,69 @@ describe('TaskTree', () => {
       expect({ idle, busy }).toEqual({ idle: ['Rui'], busy: [] });
     });
 
-    it('lists who worked on a task: its person, then each sub-task', () => {
+    it('lists a task’s open sub-tasks first and its closed ones last, each oldest first', () => {
       // Arrange
-      const snapshot = snapshotOf([lead(), sub('a')]);
+      const snapshot = snapshotOf([lead(), sub('ccc', { status: 'idle' }), sub('bb', { status: 'closed' }), sub('a')]);
+
+      // Act
+      const subs = subTasksListed(snapshot, 'lead').map((task) => task.id);
+
+      // Assert
+      expect(subs).toEqual(['a', 'ccc', 'bb']);
+    });
+
+    it('lists no sub-tasks for a task that gave none out, and only its own when others have some', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead(), aTask({ id: 'alone' }), sub('a', { parentTaskId: 'other' })]);
+
+      // Act
+      const subs = [subTasksListed(snapshot, 'alone'), subTasksListed(snapshot, 'lead')];
+
+      // Assert
+      expect(subs).toEqual([[], []]);
+    });
+
+    it('keeps sub-tasks oldest first when they are all closed or all open', () => {
+      // Arrange
+      const closed = snapshotOf([lead(), sub('bb', { status: 'closed' }), sub('a', { status: 'closed' })]);
+      const open = snapshotOf([lead(), sub('bb', { status: 'waiting' }), sub('a', { status: 'stopped' })]);
+
+      // Act
+      const ids = [closed, open].map((snapshot) => subTasksListed(snapshot, 'lead').map((task) => task.id));
+
+      // Assert
+      expect(ids).toEqual([
+        ['a', 'bb'],
+        ['a', 'bb'],
+      ]);
+    });
+
+    it('keeps a closed lead first among who worked on it', () => {
+      // Arrange
+      const task = lead({ status: 'closed' });
+      const snapshot = snapshotOf([task, sub('a', { status: 'closed' }), sub('bb')]);
+
+      // Act
+      const who = whoWorked(snapshot, task).map((worker) => worker.id);
+
+      // Assert
+      expect(who).toEqual(['lead', 'bb', 'a']);
+    });
+
+    it('lists who worked on a task: its person, then whoever is still on it, then whoever is done', () => {
+      // Arrange
+      const snapshot = snapshotOf([
+        lead(),
+        sub('a', { status: 'closed' }),
+        sub('bb'),
+        sub('ccc', { status: 'closed' }),
+      ]);
 
       // Act
       const who = whoWorked(snapshot, lead()).map((task) => task.id);
 
       // Assert
-      expect(who).toEqual(['lead', 'a']);
+      expect(who).toEqual(['lead', 'bb', 'a', 'ccc']);
     });
   });
 
@@ -298,6 +353,18 @@ describe('TaskTree', () => {
         ],
         progress: [3, 9],
       });
+    });
+
+    it('keeps the sub-tasks’ lines oldest first, closed ones in their place', () => {
+      // Arrange
+      const task = lead({ status: 'idle' });
+      const snapshot = snapshotOf([task, sub('ccc'), sub('a', { status: 'closed' }), sub('bb')]);
+
+      // Act
+      const flow = taskFlow(snapshot, task, 'You');
+
+      // Assert
+      expect(flow.root.children.map((line) => line.task.id)).toEqual(['a', 'bb', 'ccc']);
     });
 
     it('waits for the user’s review once the work is done, and names the colleagues', () => {

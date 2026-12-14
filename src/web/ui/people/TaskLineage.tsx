@@ -1,4 +1,4 @@
-import { ChevronRight, LayoutTemplate, Presentation } from 'lucide-react';
+import { ChevronRight, LayoutTemplate, Presentation, Workflow } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
@@ -81,11 +81,16 @@ export function PersonFlow({ task }: { task: TaskView }) {
   const navigate = useNavigate();
   const root = lineageOf(snapshot, task)[0]!;
   return (
-    <details className="group flex flex-col gap-2">
-      <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none">
+    <details aria-label={t('flow.label')} className="group rounded-lg border">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        <Workflow aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         {t('flow.label')}
       </summary>
-      <div className="pt-2">
+      <div className="border-t p-2">
         <TaskFlowView task={root} embedded highlight={task.id} onOpen={(line) => navigate(taskPath(line))} />
       </div>
     </details>
