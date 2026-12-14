@@ -1,9 +1,22 @@
 import { type KeyboardEvent, type PointerEvent, useState } from 'react';
 
+/** How near the bottom of what scrolls the pointer is when a drag pushes on, and how far it pushes each frame. */
+export const DRAG_SCROLL_EDGE = 24;
+export const DRAG_SCROLL_STEP = 16;
+
+/** The nearest box around the element that scrolls up and down, if any. */
+function scrollerOf(element: HTMLElement): HTMLElement | undefined {
+  for (let box = element.parentElement; box; box = box.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
+  }
+  return undefined;
+}
+
 /**
  * A handle on the bottom edge of a frame that sets its height: dragged with a mouse, a pen or a finger, stepped with
  * the arrow keys (Home and End go to the least and the most), and back to the usual height on a double-click. While it
- * is dragged, it covers the frame, so a page in an iframe does not take the pointer.
+ * is dragged, it covers the frame, so a page in an iframe does not take the pointer; held at the bottom of what scrolls
+ * around it (the window when nothing does), it grows on and keeps itself in view, so one drag reaches the most.
  */
 export function HeightHandle({
   label,
@@ -30,10 +43,31 @@ export function HeightHandle({
     const handle = event.currentTarget;
     const startY = event.clientY;
     const startHeight = height;
+    const scroller = scrollerOf(handle);
+    let pointerY = startY;
+    let pushed = 0;
+    let frame: number | undefined;
     handle.setPointerCapture?.(event.pointerId);
     setDragging(true);
-    const move = (moved: globalThis.PointerEvent) => onResize(startHeight + moved.clientY - startY);
+    const dragged = () => startHeight + pointerY - startY + pushed;
+    const bottom = () => (scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight);
+    const atEdge = () => pointerY >= bottom() - DRAG_SCROLL_EDGE;
+    // Held at the bottom of what scrolls, the frame grows a step each frame and what scrolls keeps the handle in view.
+    const pushOn = () => {
+      frame = undefined;
+      handle.scrollIntoView({ block: 'nearest' });
+      if (!atEdge() || dragged() >= max) return;
+      pushed += DRAG_SCROLL_STEP;
+      onResize(dragged());
+      frame = requestAnimationFrame(pushOn);
+    };
+    const move = (moved: globalThis.PointerEvent) => {
+      pointerY = moved.clientY;
+      onResize(dragged());
+      if (frame === undefined && atEdge()) frame = requestAnimationFrame(pushOn);
+    };
     const end = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
       setDragging(false);
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
