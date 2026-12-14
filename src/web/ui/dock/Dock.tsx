@@ -1,5 +1,5 @@
 import { PanelRightClose } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent, useEffect, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { DesignFocus } from '../../domain/models/Designs';
@@ -13,7 +13,7 @@ import { ChatDock } from './ChatDock';
 import { DesignsDock } from './DesignsDock';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
-import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
+import { DOCK_PANES, type DockPane, dockShowsNames, dockWidth, MIN_DOCK_WIDTH } from './DockState';
 import { browserTabs, designTabs, paneTabCounts, terminalTabs } from './DockTabs';
 import { PeopleDock } from './PeopleDock';
 import { TerminalDock } from './TerminalDock';
@@ -24,7 +24,8 @@ const STEP = 24;
 /**
  * The pane on the right with the floor's terminal, browser, chat, the people the user follows, the floor's apps and the
  * mock-ups and decks agents drew. It opens on the pane chosen, takes the width it is dragged to (or moved to with the
- * arrow keys), and remembers both; Ctrl+` opens and closes the terminal.
+ * arrow keys), and remembers both; Ctrl+` opens and closes the terminal. A pane too narrow to name its sections shows
+ * only their icons and badges, and the section shown is always scrolled into view.
  */
 export function Dock() {
   const { t } = useTranslation();
@@ -34,6 +35,13 @@ export function Dock() {
   const [focus, setFocus] = useState<Readonly<Record<string, DesignFocus>>>({});
   const focusOn = (designId: string, at: DesignFocus) => setFocus((now) => ({ ...now, [designId]: at }));
   useDesignArrivals(floor?.id);
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  const named = dockShowsNames(dock.width);
+
+  // The section shown moves whenever the pane opens, shows another section or changes how it shows them.
+  useEffect(() => {
+    selectedTab.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [dock.open, dock.pane, named]);
 
   useEffect(() => {
     const toggle = (event: globalThis.KeyboardEvent) => {
@@ -141,31 +149,44 @@ export function Dock() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1 border-b px-1.5 py-1">
-          <div role="tablist" aria-label={t('dock.title')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+          <div
+            role="tablist"
+            aria-label={t('dock.title')}
+            className={cn('flex min-w-0 flex-1 overflow-x-auto', named ? 'gap-1' : 'gap-0.5')}
+          >
             {DOCK_PANES.map((pane) => {
               const Icon = DOCK_ICONS[pane];
               const count = openTabs[pane];
               const selected = dock.pane === pane;
+              const name = t(`dock.${pane}.title`);
+              const label = count > 0 ? `${name}, ${t('dock.openTabs', { count })}` : name;
               return (
                 <button
                   key={pane}
+                  ref={selected ? selectedTab : undefined}
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  aria-label={count > 0 ? `${t(`dock.${pane}.title`)}, ${t('dock.openTabs', { count })}` : undefined}
+                  aria-label={named && count === 0 ? undefined : label}
+                  title={named ? undefined : name}
                   onClick={() => show(pane)}
                   className={cn(
-                    'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap hover:bg-accent/60 [&_svg]:size-3.5',
+                    'shrink-0 cursor-pointer rounded-md text-xs font-medium whitespace-nowrap hover:bg-accent/60 [&_svg]:size-3.5',
+                    named
+                      ? 'flex items-center gap-1.5 px-2 py-1'
+                      : 'relative grid h-6 w-9 place-items-center [&_svg]:transition-transform',
+                    !named && count > 0 && '[&_svg]:-translate-x-1.5 [&_svg]:translate-y-1',
                     selected && 'bg-accent',
                   )}
                 >
                   <Icon />
-                  {t(`dock.${pane}.title`)}
+                  {named && name}
                   {count > 0 && (
                     <span
                       aria-hidden
                       className={cn(
                         'grid min-w-4 place-items-center rounded-full px-1 text-[0.625rem] leading-4 font-semibold tabular-nums',
+                        !named && 'absolute top-0 right-0',
                         selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
                       )}
                     >
