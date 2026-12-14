@@ -1753,6 +1753,8 @@ export const pt: Dictionary = {
     resize: 'Largura do painel lateral',
     agentTabs_one: '{{count}} separador aberto por um agente',
     agentTabs_other: '{{count}} separadores abertos por agentes',
+    openTabs_one: '{{count}} separador aberto',
+    openTabs_other: '{{count}} separadores abertos',
     tag: {
       you: 'Você',
       testBrowser: 'O browser de testes de {{name}}',

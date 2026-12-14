@@ -2,8 +2,6 @@ import { PanelRightClose } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DesignKind } from '#shared/kernel/Designs';
-
 import type { DesignFocus } from '../../domain/models/Designs';
 import { useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
@@ -16,6 +14,7 @@ import { DesignsDock } from './DesignsDock';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
 import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
+import { browserTabs, designTabs, paneTabCounts, terminalTabs } from './DockTabs';
 import { PeopleDock } from './PeopleDock';
 import { TerminalDock } from './TerminalDock';
 import { useDesignArrivals } from './useDesignArrivals';
@@ -55,20 +54,16 @@ export function Dock() {
 
   if (!dock.open) {
     // Tabs agents opened on this floor, so a closed dock still shows where they work.
-    const byAgents = (tabs: readonly { floorId: string; openedBy: { kind: string } }[]) =>
-      tabs.filter((tab) => tab.floorId === floor.id && tab.openedBy.kind === 'agent').length;
-    const openDesigns = (kind: DesignKind) =>
-      dock.designs.filter((id) =>
-        snapshot.designs.some((design) => design.id === id && design.floorId === floor.id && design.kind === kind),
-      ).length;
+    const byAgents = (tabs: readonly { openedBy: { kind: string } }[]) =>
+      tabs.filter((tab) => tab.openedBy.kind === 'agent').length;
     const agentTabs = {
-      terminal: byAgents(snapshot.terminals),
-      browser: byAgents(snapshot.browserTabs),
+      terminal: byAgents(terminalTabs(snapshot, floor.id)),
+      browser: byAgents(browserTabs(snapshot, floor.id)),
       chat: 0,
       people: 0,
       apps: 0,
-      designs: openDesigns('mockup'),
-      presentations: openDesigns('deck'),
+      designs: designTabs(snapshot, dock, floor.id, 'mockup').length,
+      presentations: designTabs(snapshot, dock, floor.id, 'deck').length,
     };
     return (
       <nav aria-label={t('dock.title')} className="hidden flex-col gap-1 border-l p-1 md:flex">
@@ -102,6 +97,8 @@ export function Dock() {
       </nav>
     );
   }
+
+  const openTabs = paneTabCounts(snapshot, dock, floor.id);
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     const handle = event.currentTarget;
@@ -147,20 +144,34 @@ export function Dock() {
           <div role="tablist" aria-label={t('dock.title')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
             {DOCK_PANES.map((pane) => {
               const Icon = DOCK_ICONS[pane];
+              const count = openTabs[pane];
+              const selected = dock.pane === pane;
               return (
                 <button
                   key={pane}
                   type="button"
                   role="tab"
-                  aria-selected={dock.pane === pane}
+                  aria-selected={selected}
+                  aria-label={count > 0 ? `${t(`dock.${pane}.title`)}, ${t('dock.openTabs', { count })}` : undefined}
                   onClick={() => show(pane)}
                   className={cn(
                     'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap hover:bg-accent/60 [&_svg]:size-3.5',
-                    dock.pane === pane && 'bg-accent',
+                    selected && 'bg-accent',
                   )}
                 >
                   <Icon />
                   {t(`dock.${pane}.title`)}
+                  {count > 0 && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'grid min-w-4 place-items-center rounded-full px-1 text-[0.625rem] leading-4 font-semibold tabular-nums',
+                        selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                      )}
+                    >
+                      {count}
+                    </span>
+                  )}
                 </button>
               );
             })}
