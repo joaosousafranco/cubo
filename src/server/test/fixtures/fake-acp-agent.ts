@@ -271,7 +271,8 @@ acp
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: officeAnswer } });
       return { stopReason: 'end_turn' };
     }
-    const toolCall = /^call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
+    // The office starts every turn with its rules: the call is the prompt's last paragraph.
+    const toolCall = /(?:^|\n\n)call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
     if (toolCall) {
       const reply = await callOfficeTool(sessionId, toolCall[1]!, toolCall[2] ? JSON.parse(toolCall[2]) : {});
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });

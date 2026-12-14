@@ -2,14 +2,15 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember, aTask } from '../../../test/builders';
 import { flush, testOffice } from '../../../test/TestOffice';
-import { TEST_NOW } from '../../../test/TestSystem';
+import { SequentialIds, TEST_NOW } from '../../../test/TestSystem';
 import { NotALeadTaskFailure } from '../../models/lead/failures/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/lead/failures/NotFloorDirectorFailure';
 import { QUIET_MS } from '../../models/lead/LeadWatch';
 import { StorageFailure } from '../../models/shared/failures/StorageFailure';
 import { InvalidTaskTransitionFailure } from '../../models/task/failures/InvalidTaskTransitionFailure';
 import type { Task } from '../../models/task/Task';
-import { DESK_TITLE } from './FloorDirector';
+import { DESK_TITLE, FloorDirector } from './FloorDirector';
+import { FloorLead } from './FloorLead';
 
 const RITA = aStaffMember();
 const DORA = aStaffMember({ id: 'staff-9', name: 'Dora', agentTypeId: 'unit-director' });
@@ -77,6 +78,39 @@ describe('FloorDirector', () => {
         ],
         helped: [`lead-1 failed ${ago(10)}`, `quiet quiet ${ago(QUIET_MS)}`, `lead-1 failed ${ago(1000)}`],
       });
+    });
+
+    it('does not tell the director again about a blocked lead after the office restarts', async () => {
+      // Arrange
+      const built = office([FAILED, DESK]);
+      await built.director.watch();
+      const restartedLead = new FloorLead(
+        built.floors,
+        built.staff,
+        built.agentTypes,
+        built.rules,
+        built.leadRecords,
+        built.oracle,
+        built.events,
+        new SequentialIds('restarted'),
+        built.clock,
+        built.staffService,
+      );
+      await restartedLead.load();
+      const restarted = new FloorDirector(
+        restartedLead,
+        built.floors,
+        built.staff,
+        built.journal,
+        built.tasksService,
+        built.clock,
+      );
+
+      // Act
+      await restarted.watch();
+
+      // Assert
+      expect(built.send.mock.calls.map(([taskId]) => taskId)).toEqual(['desk']);
     });
 
     it('starts a desk task for a director who has none open', async () => {
