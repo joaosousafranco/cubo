@@ -12,10 +12,11 @@ import { AppPage } from './AppPage';
 
 const WINDOW_HEIGHT = window.innerHeight;
 
-function renderPage(place: AppPlace = 'dialog', app: AppView = anApp()) {
+function renderPage(place: AppPlace = 'dialog', app: AppView = anApp(), scrolls = false) {
   const client = new FakeOfficeClient();
   client.commandResults['apps.page'] = Ok('<p>board</p>');
-  const rendered = renderWithOffice(<AppPage app={app} floorId="floor-1" place={place} />, {
+  const page = <AppPage app={app} floorId="floor-1" place={place} />;
+  const rendered = renderWithOffice(scrolls ? <div style={{ overflowY: 'auto' }}>{page}</div> : page, {
     client,
     route: '/floors/floor-1',
     snapshot: aSnapshot({ apps: [app] }),
@@ -31,9 +32,25 @@ async function handleAndFrame() {
 
 const kept = () => JSON.parse(localStorage.getItem(APP_HEIGHTS_KEY) ?? 'null');
 
+/** Frames the drag asks for, run when the test says. */
+function frames() {
+  const asked: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => asked.push(callback));
+  const cancelled = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+  const inView = vi.fn();
+  Element.prototype.scrollIntoView = inView;
+  const run = (count = Number.POSITIVE_INFINITY) =>
+    act(() => {
+      for (let ran = 0; ran < count && asked.length > 0; ran += 1) asked.shift()!(0);
+    });
+  return { run, pending: () => asked.length, cancelled, inView };
+}
+
 describe('AppPage', () => {
   afterEach(() => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: WINDOW_HEIGHT });
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
   describe('Render', () => {
@@ -91,6 +108,67 @@ describe('AppPage', () => {
         afterDrag: false,
         end: ['484', '484px'],
         kept: { 'dialog:app-1': 484 },
+      });
+    });
+
+    it('grows on while held at the bottom of what scrolls, keeping the handle in view, up to the most', async () => {
+      // Arrange
+      renderPage('dialog', anApp(), true);
+      const { handle, now } = await handleAndFrame();
+      const scroller = handle.closest<HTMLElement>('[style]')!;
+      vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 0, height: 500 }));
+      const frame = frames();
+
+      // Act
+      fireEvent.pointerDown(handle, { clientY: 300, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientY: 480 });
+      const atEdge = now();
+      frame.run(1);
+      const pushed = now();
+      frame.run();
+      const most = now();
+      fireEvent.pointerUp(handle);
+
+      // Assert
+      expect({
+        atEdge,
+        pushed,
+        most,
+        inView: frame.inView.mock.calls.at(-1),
+        kept: kept(),
+      }).toEqual({
+        atEdge: ['564', '564px'],
+        pushed: ['580', '580px'],
+        most: [String(WINDOW_HEIGHT), `${WINDOW_HEIGHT}px`],
+        inView: [{ block: 'nearest' }],
+        kept: { 'dialog:app-1': WINDOW_HEIGHT },
+      });
+    });
+
+    it('grows on at the bottom of the window when nothing scrolls, and stops when the pointer leaves it', async () => {
+      // Arrange
+      renderPage();
+      const { handle, now } = await handleAndFrame();
+      const frame = frames();
+
+      // Act
+      fireEvent.pointerDown(handle, { clientY: 400, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientY: WINDOW_HEIGHT - 10 });
+      fireEvent.pointerMove(handle, { clientY: WINDOW_HEIGHT - 5 });
+      const asked = frame.pending();
+      frame.run(1);
+      fireEvent.pointerMove(handle, { clientY: 500 });
+      frame.run();
+      const left = now();
+      fireEvent.pointerMove(handle, { clientY: WINDOW_HEIGHT });
+      fireEvent.pointerUp(handle);
+
+      // Assert
+      expect({ asked, left, waiting: frame.pending(), cancelled: frame.cancelled.mock.calls.length }).toEqual({
+        asked: 1,
+        left: ['500', '500px'],
+        waiting: 1,
+        cancelled: 1,
       });
     });
 
