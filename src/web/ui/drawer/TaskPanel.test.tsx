@@ -19,6 +19,13 @@ function renderPanel(task: TaskView, client = new FakeOfficeClient()) {
   });
 }
 
+/** The panel with its Conversation tab open, where the messages and the box to answer are. */
+async function renderConversation(task: TaskView, client = new FakeOfficeClient()) {
+  const rendered = renderPanel(task, client);
+  await rendered.user.click(screen.getByRole('radio', { name: 'Conversation' }));
+  return rendered;
+}
+
 describe('TaskPanel', () => {
   describe('controls', () => {
     it.each([
@@ -185,6 +192,72 @@ describe('TaskPanel', () => {
     });
   });
 
+  describe('starting tab', () => {
+    const tabs = () => screen.getAllByRole('radio').map((tab) => [tab.textContent, tab.getAttribute('aria-checked')]);
+
+    it('opens on the flow, its first tab, with the conversation a tab away', () => {
+      // Act
+      renderPanel(aTask({ status: 'working' }));
+
+      // Assert
+      expect({ tabs: tabs(), box: screen.queryByRole('textbox') }).toEqual({
+        tabs: [
+          ['Flow', 'true'],
+          ['Conversation', 'false'],
+          ['Turns', 'false'],
+          ['Files', 'false'],
+        ],
+        box: null,
+      });
+    });
+
+    it('opens on the conversation when the agent waits on the user’s permission', () => {
+      // Act
+      renderPanel(
+        aTask({
+          status: 'waiting',
+          pendingPermission: {
+            id: 'perm-1',
+            title: 'Run the tests',
+            options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+            requestedAt: NOW,
+          },
+        }),
+      );
+
+      // Assert
+      expect({
+        conversation: screen.getByRole('radio', { name: 'Conversation' }).getAttribute('aria-checked'),
+        asks: screen.getByRole('region', { name: 'Ada asks' }),
+      }).toEqual({ conversation: 'true', asks: expect.anything() });
+    });
+
+    it.each([
+      ['idle', 'true', 'false'],
+      ['working', 'false', 'true'],
+    ] as const)('with questions waiting on a %s task, opens the conversation: %s', (status, conversation, flow) => {
+      // Act
+      renderPanel(aTask({ status, needsReply: [{ text: 'Ship it?', options: [] }] }));
+
+      // Assert
+      expect([
+        screen.getByRole('radio', { name: 'Conversation' }).getAttribute('aria-checked'),
+        screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked'),
+      ]).toEqual([conversation, flow]);
+    });
+
+    it('shows the box to answer once the conversation is opened', async () => {
+      // Arrange
+      const { user } = renderPanel(aTask({ status: 'idle' }));
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Conversation' }));
+
+      // Assert
+      expect(screen.getByRole('textbox', { name: 'Message Ada…' })).toBeInTheDocument();
+    });
+  });
+
   describe('conversation', () => {
     it('shows the conversation so far', async () => {
       // Arrange
@@ -192,7 +265,7 @@ describe('TaskPanel', () => {
       client.transcripts['task-1'] = [anAgentEntry('entry-1', 'Looking at the rounding now.')];
 
       // Act
-      renderPanel(aTask({ status: 'idle' }), client);
+      await renderConversation(aTask({ status: 'idle' }), client);
 
       // Assert
       expect(await screen.findByText('Looking at the rounding now.')).toBeInTheDocument();
@@ -203,7 +276,7 @@ describe('TaskPanel', () => {
       // Arrange
       const client = new FakeOfficeClient();
       client.transcripts['task-1'] = [anAgentEntry('entry-1', 'First.')];
-      renderPanel(aTask(), client);
+      await renderConversation(aTask(), client);
       await screen.findByText('First.');
 
       // Act
@@ -221,7 +294,7 @@ describe('TaskPanel', () => {
       client.transcripts['task-1'] = [anAgentEntry('entry-1', 'Done.')];
 
       // Act
-      renderPanel(aTask({ status: 'idle' }), client);
+      await renderConversation(aTask({ status: 'idle' }), client);
       await screen.findByText('Done.');
 
       // Assert
@@ -231,39 +304,39 @@ describe('TaskPanel', () => {
 
     it('says the conversation has not started for a task nobody picked up', async () => {
       // Act
-      renderPanel(aTask({ status: 'queued' }));
+      await renderConversation(aTask({ status: 'queued' }));
 
       // Assert
       expect(await screen.findByText('The conversation starts when Ada picks up the task.')).toBeInTheDocument();
     });
 
-    it('says the person is working', () => {
+    it('says the person is working', async () => {
       // Act
-      renderPanel(aTask({ status: 'working' }));
+      await renderConversation(aTask({ status: 'working' }));
 
       // Assert
       expect(screen.getByText('Ada is working…')).toBeInTheDocument();
     });
 
-    it('waits quietly for an active task to start talking', () => {
+    it('waits quietly for an active task to start talking', async () => {
       // Act
-      renderPanel(aTask({ status: 'starting' }));
+      await renderConversation(aTask({ status: 'starting' }));
 
       // Assert
       expect(screen.queryByText('The conversation starts when Ada picks up the task.')).not.toBeInTheDocument();
     });
 
-    it('shows why the task failed', () => {
+    it('shows why the task failed', async () => {
       // Act
-      renderPanel(aTask({ status: 'failed', failure: { reason: 'turn', message: 'boom' } }));
+      await renderConversation(aTask({ status: 'failed', failure: { reason: 'turn', message: 'boom' } }));
 
       // Assert
       expect(screen.getByRole('alert')).toHaveTextContent(/^This task failed: boom$/);
     });
 
-    it('asks the reader to sign in when the agent could not', () => {
+    it('asks the reader to sign in when the agent could not', async () => {
       // Act
-      renderPanel(aTask({ status: 'failed', failure: { reason: 'authentication', message: 'no key' } }));
+      await renderConversation(aTask({ status: 'failed', failure: { reason: 'authentication', message: 'no key' } }));
 
       // Assert
       expect(screen.getByRole('alert')).toHaveTextContent(
@@ -273,7 +346,7 @@ describe('TaskPanel', () => {
 
     it("offers to choose another model when the person's model is not available", async () => {
       // Arrange
-      const { user } = renderPanel(
+      const { user } = await renderConversation(
         aTask({ status: 'failed', failure: { reason: 'model', message: 'The model "x" is not available now.' } }),
       );
 
@@ -286,7 +359,7 @@ describe('TaskPanel', () => {
 
     it('shows the question the agent waits on, with its details', async () => {
       // Arrange
-      const { user, client } = renderPanel(
+      const { user, client } = await renderConversation(
         aTask({
           status: 'waiting',
           pendingPermission: {
@@ -319,7 +392,7 @@ describe('TaskPanel', () => {
   describe('questions with options', () => {
     it('shows an agent’s question with a button per choice and sends the one picked', async () => {
       // Arrange
-      const { user, client } = renderPanel(
+      const { user, client } = await renderConversation(
         aTask({
           status: 'waiting',
           pendingPermission: {
@@ -362,7 +435,7 @@ describe('TaskPanel', () => {
         stubMicrophone();
         const client = new FakeOfficeClient();
         client.commandResults['speech.transcribe'] = Ok({ text: 'and test it' });
-        const { user } = renderPanel(aTask({ status: 'idle' }), client);
+        const { user } = await renderConversation(aTask({ status: 'idle' }), client);
 
         // Act
         await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
@@ -374,9 +447,9 @@ describe('TaskPanel', () => {
         );
       });
     });
-    it('leaves the composer out of a closed task', () => {
+    it('leaves the composer out of a closed task', async () => {
       // Act
-      renderPanel(aTask({ status: 'closed' }));
+      await renderConversation(aTask({ status: 'closed' }));
 
       // Assert
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -385,9 +458,9 @@ describe('TaskPanel', () => {
     it.each([
       ['working', 'Queue a message for Ada…'],
       ['idle', 'Message Ada…'],
-    ] as const)('invites a message to a %s task', (status, label) => {
+    ] as const)('invites a message to a %s task', async (status, label) => {
       // Act
-      renderPanel(aTask({ status }));
+      await renderConversation(aTask({ status }));
 
       // Assert
       expect(screen.getByRole('textbox', { name: label })).toBeInTheDocument();
@@ -395,7 +468,7 @@ describe('TaskPanel', () => {
 
     it('sends the message and clears the box', async () => {
       // Arrange
-      const { user, client } = renderPanel(aTask({ status: 'idle' }));
+      const { user, client } = await renderConversation(aTask({ status: 'idle' }));
       const box = screen.getByRole('textbox', { name: 'Message Ada…' });
 
       // Act
@@ -411,7 +484,7 @@ describe('TaskPanel', () => {
 
     it('interrupts a working task, and steers it with what is in the box', async () => {
       // Arrange
-      const { user, client } = renderPanel(aTask({ status: 'working' }));
+      const { user, client } = await renderConversation(aTask({ status: 'working' }));
       await user.type(screen.getByRole('textbox'), 'Use the other API');
 
       // Act
@@ -428,9 +501,9 @@ describe('TaskPanel', () => {
       });
     });
 
-    it('offers neither interrupt nor steer while the task is not working', () => {
+    it('offers neither interrupt nor steer while the task is not working', async () => {
       // Act
-      renderPanel(aTask({ status: 'idle' }));
+      await renderConversation(aTask({ status: 'idle' }));
 
       // Assert
       expect(screen.queryByRole('button', { name: /Interrupt|Steer/ })).not.toBeInTheDocument();
@@ -438,7 +511,7 @@ describe('TaskPanel', () => {
 
     it('sends with Enter and starts a new line with Shift+Enter', async () => {
       // Arrange
-      const { user, client } = renderPanel(aTask({ status: 'idle' }));
+      const { user, client } = await renderConversation(aTask({ status: 'idle' }));
 
       // Act
       await user.type(screen.getByRole('textbox'), 'First line{Shift>}{Enter}{/Shift}second line{Enter}');
@@ -451,7 +524,7 @@ describe('TaskPanel', () => {
 
     it('sends nothing when the box is empty', async () => {
       // Arrange
-      const { user, client } = renderPanel(aTask({ status: 'idle' }));
+      const { user, client } = await renderConversation(aTask({ status: 'idle' }));
 
       // Act
       await user.type(screen.getByRole('textbox'), '   {Enter}');
@@ -462,7 +535,7 @@ describe('TaskPanel', () => {
 
     it('sends a message once while it is on its way', async () => {
       // Arrange
-      const { user, client } = renderPanel(aTask({ status: 'idle' }));
+      const { user, client } = await renderConversation(aTask({ status: 'idle' }));
       const box = screen.getByRole('textbox');
       await user.type(box, 'Once');
 
@@ -479,7 +552,7 @@ describe('TaskPanel', () => {
       // Arrange
       const client = new FakeOfficeClient();
       client.commandResults['tasks.send'] = Fail(new OfficeFailure({ name: 'TaskNotFoundFailure' }));
-      const { user } = renderPanel(aTask({ status: 'idle' }), client);
+      const { user } = await renderConversation(aTask({ status: 'idle' }), client);
       const box = screen.getByRole('textbox');
 
       // Act
