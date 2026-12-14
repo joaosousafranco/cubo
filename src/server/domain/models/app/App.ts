@@ -6,7 +6,6 @@ import {
   type AppRun,
   MAX_APP_COMMANDS,
   MAX_APP_RUNS,
-  MAX_APP_STATE,
   MAX_RUN_OUTPUT,
 } from '#shared/kernel/Apps';
 
@@ -208,8 +207,7 @@ export function stateOn(app: Pick<App, 'floorId' | 'state' | 'states'>, floorId:
 export function withRun(app: App, command: AppCommand, run: AppRun, printed: string | undefined, floorId: string): App {
   const runs = [...app.runs, { ...run, output: run.output.slice(-MAX_RUN_OUTPUT) }].slice(-MAX_APP_RUNS);
   if (!command.state || printed === undefined) return { ...app, runs, updatedAt: run.at };
-  const state = printed.slice(0, MAX_APP_STATE);
-  const changed = floorId === app.floorId ? { state } : { states: { ...app.states, [floorId]: state } };
+  const changed = floorId === app.floorId ? { state: printed } : { states: { ...app.states, [floorId]: printed } };
   return { ...app, ...changed, runs, updatedAt: run.at };
 }
 
@@ -263,7 +261,10 @@ export function appHowTo(place: AppPlace): readonly string[] {
         ? ' Its commands run in the folder of the floor it is used on: keep them to what every project has.'
         : ''),
     '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
-      'message `{ type: "cubo:state", state, running }` and runs a command with ' +
+      'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +
+      'limit, or `null` before one ran; `running` is an array of the names of the commands running now, empty when ' +
+      'none is, so a button is busy while `running.includes("<command name>")`, never while `running` is truthy. ' +
+      'It runs a command with ' +
       '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`. A command\'s name is its title ' +
       'in lower case with hyphens.',
     "4. Try each command in the floor's folder first, then call the office tool `apps_install` with the folder" +

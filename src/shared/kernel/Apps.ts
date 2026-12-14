@@ -40,7 +40,5 @@ export type AppRun = {
 export const MAX_APP_RUNS = 10;
 /** How much of a run's output an app keeps. */
 export const MAX_RUN_OUTPUT = 4000;
-/** How much of what a state command printed the app keeps as its state. */
-export const MAX_APP_STATE = 20_000;
 /** The most commands an app has. */
 export const MAX_APP_COMMANDS = 12;
