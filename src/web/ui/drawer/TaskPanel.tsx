@@ -168,19 +168,23 @@ type TaskPanelProps = {
   readonly asPage?: boolean;
 };
 
-const PANEL_VIEWS = ['conversation', 'turns', 'flow', 'files', 'browser'] as const;
+const PANEL_VIEWS = ['flow', 'conversation', 'turns', 'files', 'browser'] as const;
 
 type PanelView = (typeof PANEL_VIEWS)[number];
 
 const isPanelView = (value: string): value is PanelView => PANEL_VIEWS.some((view) => view === value);
 
-/** One task: its controls, the conversation so far and where to answer, or its flow. */
+/** The flow tells most at a glance; the conversation comes first only when the task waits on the user there. */
+const startingView = (task: TaskView): PanelView =>
+  task.pendingPermission || (task.status === 'idle' && (task.needsReply?.length ?? 0) > 0) ? 'conversation' : 'flow';
+
+/** One task: its controls, its flow, or the conversation so far and where to answer. */
 export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPanelProps) {
   const { t } = useTranslation();
   const run = useCommand();
   const drawer = useDrawer();
   const navigate = useNavigate();
-  const [view, setView] = useState<PanelView>('conversation');
+  const [view, setView] = useState<PanelView>(() => startingView(task));
   const agentType = agentTypeById(useSnapshot(), task.agentTypeId);
   const testsInBrowser = !!agentType && officeToolsOf(agentType).includes('browser');
   const { close, closing } = useCloseTask();
@@ -262,6 +266,10 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           aria-label={t('drawer.view')}
           className="self-start"
         >
+          <SegmentedItem value="flow">
+            <Workflow />
+            {t('drawer.flowTab')}
+          </SegmentedItem>
           <SegmentedItem value="conversation">
             <MessagesSquare />
             {t('drawer.conversation')}
@@ -269,10 +277,6 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           <SegmentedItem value="turns">
             <History />
             {t('turns.tab')}
-          </SegmentedItem>
-          <SegmentedItem value="flow">
-            <Workflow />
-            {t('drawer.flowTab')}
           </SegmentedItem>
           <SegmentedItem value="files">
             <Files />
@@ -289,10 +293,10 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           )}
         </Segmented>
       </div>
-      {view === 'turns' ? (
-        <TaskTurns task={task} />
-      ) : view === 'flow' ? (
+      {view === 'flow' ? (
         <TaskFlowView task={task} onOpen={open} />
+      ) : view === 'turns' ? (
+        <TaskTurns task={task} />
       ) : view === 'files' ? (
         <TaskFiles task={task} />
       ) : view === 'browser' && testsInBrowser ? (
