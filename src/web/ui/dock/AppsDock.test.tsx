@@ -4,13 +4,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { AppView } from '#shared/contract/OfficeSnapshot';
 
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
-import { aFloor, anAgentType, anApp, aSnapshot } from '../../test/fixtures';
+import { aFloor, anAgentType, anApp, aSnapshot, aStateMark } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { Dock } from './Dock';
 import { DOCK_KEY, type DockState, readDock } from './DockState';
 
 const NO_PAGE = { ...anApp().grants, page: false };
-const NOTES = anApp({ grants: NO_PAGE, state: 'v2 ready' });
+const NOTES = anApp({ grants: NO_PAGE, stateMark: aStateMark('v2 ready') });
 const BOARD = anApp({
   id: 'app-2',
   name: 'board',
@@ -19,8 +19,8 @@ const BOARD = anApp({
   floorId: 'floor-2',
   global: true,
   grants: NO_PAGE,
-  state: 'on its own floor',
-  states: { 'floor-1': 'three in flight' },
+  stateMark: aStateMark('on its own floor'),
+  stateMarks: { 'floor-1': aStateMark('three in flight') },
 });
 const OTHER = anApp({ id: 'app-3', name: 'other', title: 'Other floor', floorId: 'floor-2' });
 
@@ -29,6 +29,7 @@ function renderApps(
   apps: AppView[] = [NOTES, BOARD, OTHER],
   client = new FakeOfficeClient(),
 ) {
+  client.appStates = { 'app-1@floor-1': 'v2 ready', 'app-2@floor-1': 'three in flight', ...client.appStates };
   localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'apps', width: 500, people: [], ...dock }));
   return renderWithOffice(<Dock />, {
     client,
@@ -63,12 +64,12 @@ describe('AppsDock', () => {
     });
   });
 
-  it('has a tab for each app on the floor, the global ones marked, and shows the first', () => {
+  it('has a tab for each app on the floor, the global ones marked, and shows the first', async () => {
     // Act
     renderApps({});
 
     // Assert
-    expect({ tabs: tabs(), state: screen.getByText('v2 ready').tagName }).toEqual({
+    expect({ tabs: tabs(), state: (await screen.findByText('v2 ready')).tagName }).toEqual({
       tabs: [
         ['Release notes', 'true', null],
         ['BoardGlobal', 'false', 'On every floor'],
@@ -87,7 +88,7 @@ describe('AppsDock', () => {
     // Assert
     expect({
       said: screen.getByText(/The work in flight/).textContent,
-      state: screen.getByText('three in flight').tagName,
+      state: (await screen.findByText('three in flight')).tagName,
       kept: readDock(localStorage).app,
     }).toEqual({
       said: 'The work in flight. · On every floor, used here on orders-api',
@@ -112,6 +113,7 @@ describe('AppsDock', () => {
     await waitFor(() => expect(locationSpy.current).toBe('/floors/floor-1/tasks/task-9'));
     expect({ commands: client.commands, url: locationSpy.current }).toEqual({
       commands: [
+        { name: 'apps.state', input: { appId: 'app-2', floorId: 'floor-1' } },
         { name: 'apps.run', input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1' } },
         { name: 'apps.ask', input: { appId: 'app-2', request: 'Tidy it', floorId: 'floor-1' } },
       ],

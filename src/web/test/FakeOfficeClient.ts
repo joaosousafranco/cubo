@@ -1,6 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { CommandInput, CommandName } from '#shared/contract/Commands';
+import { COMMANDS, type CommandInput, type CommandName } from '#shared/contract/Commands';
 import type {
   FileChangeView,
   FileContentView,
@@ -26,6 +26,8 @@ export class FakeOfficeClient implements OfficeClient {
   readonly transcriptRequests: string[] = [];
   readonly folderRequests: (string | undefined)[] = [];
   commandResults: Partial<Record<CommandName, Result<unknown, OfficeFailure>>> = {};
+  /** What `apps.state` answers for an app on a floor, by "appId@floorId", when commandResults sets no answer. */
+  appStates: Record<string, string> = {};
   /** Commands that wait for `releaseCommands` before they answer. */
   readonly heldCommands = new Set<CommandName>();
   private readonly waiting: (() => void)[] = [];
@@ -68,7 +70,12 @@ export class FakeOfficeClient implements OfficeClient {
   async command<N extends CommandName>(name: N, input: CommandInput<N>): Promise<Result<unknown, OfficeFailure>> {
     this.commands.push({ name, input });
     if (this.heldCommands.has(name)) await new Promise<void>((resolve) => this.waiting.push(resolve));
-    return this.commandResults[name] ?? Ok(null);
+    return this.commandResults[name] ?? Ok(name === 'apps.state' ? this.appState(input) : null);
+  }
+
+  private appState(input: unknown): string | null {
+    const { appId, floorId } = COMMANDS['apps.state'].parse(input);
+    return this.appStates[`${appId}@${floorId}`] ?? null;
   }
 
   /** The held commands answer. */

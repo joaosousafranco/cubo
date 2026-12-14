@@ -363,6 +363,27 @@ describe('OfficeQueries', () => {
     ]);
   });
 
+  it('sends no app state in the snapshot, however large, only a mark of it that changes with each print', async () => {
+    // Arrange
+    const office = testOffice();
+    office.appFolders.write('/apps/b', 'APP.md', '---\nname: b\ndescription: B.\n---\n## Read\nRun: make\nState: yes');
+    const grants = { page: false, lead: false, tools: false, automations: false, commands: ['read'] };
+    const [app] = await office.apps.install('floor-1', '/apps/b', grants);
+    office.appCommands.prints(`board\n${'x'.repeat(1024 * 1024)}`);
+    await office.apps.run(app!.id, 'read', 'you');
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    const [shown] = snapshot?.apps ?? [];
+    expect({
+      mark: shown?.stateMark,
+      state: shown && 'state' in shown,
+      size: JSON.stringify(snapshot?.apps).length < 10_000,
+    }).toEqual({ mark: { at: TEST_NOW, line: 'board' }, state: false, size: true });
+  });
+
   it('shows each floor’s notebook with what to point out about each entry', async () => {
     // Arrange
     const office = testOffice({

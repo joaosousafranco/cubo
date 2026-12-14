@@ -12,6 +12,7 @@ import { Button } from '../components/primitives/button';
 import { Textarea } from '../components/primitives/textarea';
 import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
+import { useAppState } from './useAppState';
 
 /** An app's commands on the floor it is used on: run each switched on, and see how its last run went. */
 export function AppCommands({ app, floorId }: { app: AppView; floorId: string }) {
@@ -101,6 +102,24 @@ function AskLead({ app, floorId, onStarted }: { app: AppView; floorId: string; o
   );
 }
 
+/** The app's state on the floor as text, for an app that shows no page. */
+function AppStateText({ app, floorId }: { app: AppView; floorId: string }) {
+  const { t } = useTranslation();
+  const state = useAppState(app, floorId);
+  return (
+    <section aria-label={t('apps.state')} className="flex flex-col gap-1">
+      <h3 className="text-sm font-medium">{t('apps.state')}</h3>
+      {state ? (
+        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+          {state}
+        </pre>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('apps.noState')}</p>
+      )}
+    </section>
+  );
+}
+
 /**
  * An app as it is on the floor it is used on: its page with its live state (or the state as text), its commands and
  * its lead. Asking the lead calls onStarted with the task it became.
@@ -116,24 +135,10 @@ export function AppScreen({
   place: AppPlace;
   onStarted(taskId: string): void;
 }) {
-  const { t } = useTranslation();
   const page = app.grants.page && app.page !== undefined;
   return (
     <>
-      {page ? (
-        <AppPage app={app} floorId={floorId} place={place} />
-      ) : (
-        <section aria-label={t('apps.state')} className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">{t('apps.state')}</h3>
-          {app.state ? (
-            <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
-              {app.state}
-            </pre>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('apps.noState')}</p>
-          )}
-        </section>
-      )}
+      {page ? <AppPage app={app} floorId={floorId} place={place} /> : <AppStateText app={app} floorId={floorId} />}
       {app.commands.length > 0 && <AppCommands app={app} floorId={floorId} />}
       {app.lead && app.grants.lead && <AskLead app={app} floorId={floorId} onStarted={onStarted} />}
     </>

@@ -6,7 +6,7 @@ import type { AppView } from '#shared/contract/OfficeSnapshot';
 
 import { PAGE_POLICY } from '../../domain/models/Apps';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
-import { anAgentType, anApp, aSnapshot, NOW } from '../../test/fixtures';
+import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
@@ -36,7 +36,8 @@ describe('AppScreenDialog', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['apps.page'] = Ok('<html><head></head><body>Notes</body></html>');
-    renderScreen(anApp({ state: 'v2', running: ['publish'] }), client);
+    client.appStates['app-1@floor-1'] = 'v2';
+    renderScreen(anApp({ stateMark: aStateMark('v2'), running: ['publish'] }), client);
 
     // Act
     const frame = await screen.findByTitle('Release notes’s page');
@@ -48,13 +49,45 @@ describe('AppScreenDialog', () => {
       sandbox: frame.getAttribute('sandbox'),
       policy: frame.getAttribute('srcdoc')?.includes(PAGE_POLICY),
       sent: post.mock.calls[0],
-      asked: client.commands[0],
+      asked: client.commands,
     }).toEqual({
       sandbox: 'allow-scripts',
       policy: true,
       sent: [{ type: 'cubo:state', state: 'v2', running: ['publish'] }, '*'],
-      asked: { name: 'apps.page', input: { appId: 'app-1' } },
+      asked: [
+        { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
+        { name: 'apps.page', input: { appId: 'app-1' } },
+      ],
     });
+  });
+
+  it('reads the state again when the snapshot’s mark of it changes, and gives the page all of a 1 MB state', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>board</p>');
+    client.appStates['app-1@floor-1'] = 'v1';
+    renderScreen(anApp({ stateMark: aStateMark('v1') }), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const large = `${'x'.repeat(1024 * 1024 - 1)}!`;
+    client.appStates['app-1@floor-1'] = large;
+
+    // Act
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+          apps: [anApp({ stateMark: aStateMark('x', '2026-12-11T10:05:00.000Z') })],
+        }),
+      }),
+    );
+
+    // Assert
+    expect({
+      reads: client.commands.filter((command) => command.name === 'apps.state').length,
+      sent: post.mock.calls.at(-1),
+    }).toEqual({ reads: 2, sent: [{ type: 'cubo:state', state: large, running: [] }, '*'] });
   });
 
   it('runs a command the page asks for when it is switched on, and nothing for another window or one switched off', async () => {
@@ -105,16 +138,41 @@ describe('AppScreenDialog', () => {
     expect({ opening, dialog: screen.queryByRole('dialog') }).toEqual({ opening: 'Opening the page…', dialog: null });
   });
 
+  it('drops a state that comes after the screen closed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.appStates['app-1@floor-1'] = 'late';
+    client.heldCommands.add('apps.state');
+    const { user } = renderScreen(
+      anApp({ grants: { ...anApp().grants, page: false }, stateMark: aStateMark('late') }),
+      client,
+    );
+    await screen.findByRole('dialog', { name: 'Release notes' });
+
+    // Act
+    await user.keyboard('{Escape}');
+    await act(async () => client.releaseCommands());
+
+    // Assert
+    expect({ dialog: screen.queryByRole('dialog'), shown: screen.queryByText('late') }).toEqual({
+      dialog: null,
+      shown: null,
+    });
+  });
+
   it('shows the state without a page, runs a command, and how each last ran', async () => {
     // Arrange
     const app = anApp({
       grants: { ...anApp().grants, page: false },
-      state: 'v2: 3 changes',
+      stateMark: aStateMark('v2: 3 changes'),
       runs: [RAN, { ...RAN, command: 'publish', by: 'you', ok: false, output: '' }],
       running: [],
     });
-    const { user, client } = renderScreen(app);
+    const shown = new FakeOfficeClient();
+    shown.appStates['app-1@floor-1'] = 'v2: 3 changes';
+    const { user, client } = renderScreen(app, shown);
     const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+    await within(dialog).findByText('v2: 3 changes');
     const command = (title: string) => within(dialog).getByRole('listitem', { name: title });
 
     // Act
@@ -138,7 +196,10 @@ describe('AppScreenDialog', () => {
       refresh: expect.stringContaining(', by an automation'),
       ok: true,
       publish: ['Switched off', true, 'It printed nothing.'],
-      sent: [{ name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } }],
+      sent: [
+        { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
+        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+      ],
     });
   });
 
@@ -148,11 +209,14 @@ describe('AppScreenDialog', () => {
       floorId: 'floor-2',
       global: true,
       grants: { ...anApp().grants, page: false },
-      state: 'web state',
-      states: { 'floor-1': 'orders state' },
+      stateMark: aStateMark('web state'),
+      stateMarks: { 'floor-1': aStateMark('orders state') },
     });
-    const { user, client } = renderScreen(app);
+    const shown = new FakeOfficeClient();
+    shown.appStates = { 'app-1@floor-2': 'web state', 'app-1@floor-1': 'orders state' };
+    const { user, client } = renderScreen(app, shown);
     const dialog = await screen.findByRole('dialog', { name: 'Release notes' });
+    await within(dialog).findByText('orders state');
 
     // Act
     const seen = {
@@ -165,7 +229,10 @@ describe('AppScreenDialog', () => {
     expect({ ...seen, sent: client.commands }).toEqual({
       floor: expect.stringContaining('On every floor, used here on orders-api'),
       state: 'orders state',
-      sent: [{ name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } }],
+      sent: [
+        { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
+        { name: 'apps.run', input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1' } },
+      ],
     });
   });
 
