@@ -45,7 +45,7 @@ During development, open the link the server prints, but on port 4518. Vite prox
 
 ## Harnesses
 
-A **harness** is the command that starts an ACP agent over stdio. An **agent type** pairs a harness with instructions and a default run mode. The **Harnesses** page shows each harness. **Probe** starts the agent once and reports its name, version, modes, models, whether it can resume sessions and whether it needs you to sign in. **Sign in** runs the agent's own sign-in methods; terminal-based logins are supported.
+A **harness** is the command that starts an ACP agent over stdio. An **agent type** pairs instructions with a default run mode, and a harness when you pick one; without one it works with any harness, the office's own. Given only its instructions, the office infers its title and description. The **Harnesses** page shows each harness. **Probe** starts the agent once and reports its name, version, modes, models, whether it can resume sessions and whether it needs you to sign in. **Sign in** runs the agent's own sign-in methods; terminal-based logins are supported.
 
 | Harness | Starts with | Notes |
 | --- | --- | --- |

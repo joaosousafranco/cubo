@@ -144,10 +144,33 @@ describe('ManifestDialog', () => {
       officeCommand: client.commands[0]?.input,
       closed: screen.queryByRole('dialog'),
     }).toEqual({
-      template: ['---', 'title: New type', 'harness: claude-code', expect.stringMatching(/^run-mode: /)],
+      template: ['---', 'title: ', expect.stringMatching(/^run-mode: /), '---'],
       floorCommand: true,
-      officeCommand: { text: expect.stringContaining('harness: \n') },
+      officeCommand: { text: expect.not.stringContaining('harness:') },
       closed: null,
+    });
+  });
+
+  it('keeps a type on any harness when its AGENT.md is saved unchanged, and says so', async () => {
+    // Arrange
+    const anyHarness = { ...reviewer, anyHarness: true };
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'manifest', agentTypeId: 'reviewer' }} />, {
+      snapshot: aSnapshot({ agentTypes: [anyHarness] }),
+    });
+    await screen.findByRole('dialog');
+    const harness = definitions().Harness;
+    await user.click(screen.getByRole('radio', { name: 'Source' }));
+    const source = screen.getByLabelText('Source').textContent;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ harness, source, saved: client.commands[0]?.input }).toEqual({
+      harness: 'Any harness (the office’s: Claude Code)',
+      source: expect.not.stringContaining('harness:'),
+      saved: { text: expect.not.stringContaining('harness:'), agentTypeId: 'reviewer' },
     });
   });
 });

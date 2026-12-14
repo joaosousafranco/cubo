@@ -29,7 +29,7 @@ describe('parseAgentManifest', () => {
     expect(input).toEqual(type);
   });
 
-  it('gives every field left out its default, and reads tools: none as no tools', () => {
+  it('gives every field left out its default (no harness: any), and reads tools: none as no tools', () => {
     // Act
     const [input] = parseAgentManifest(manifest('run-mode: yolo', 'tools: none'));
 
@@ -38,7 +38,6 @@ describe('parseAgentManifest', () => {
       title: '',
       description: '',
       instructions: 'Be careful.',
-      harnessId: '',
       defaultRunMode: 'yolo',
       model: '',
       skills: [],
