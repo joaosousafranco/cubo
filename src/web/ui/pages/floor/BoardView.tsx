@@ -1,4 +1,4 @@
-import { EllipsisVertical, NotebookPen, Sofa, UserPlus } from 'lucide-react';
+import { EllipsisVertical, NotebookPen, Sofa, UserPlus, UserX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { FloorView, StaffMemberView } from '#shared/contract/OfficeSnapshot';
@@ -261,6 +261,18 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
             <header className="flex items-center gap-2">
               <Sofa className="size-4 text-muted-foreground" aria-hidden />
               <h3 className="flex-1 truncate text-sm font-semibold">{t('floor.lounge')}</h3>
+              {lounge.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={t('floor.fireLounge')}
+                  title={t('floor.fireLounge')}
+                  onClick={() => openDialog({ kind: 'fireLounge', floorId: floor.id })}
+                >
+                  <UserX />
+                </Button>
+              )}
             </header>
             {lounge.length === 0 ? (
               <p className="px-1 text-sm text-muted-foreground">{t('floor.loungeEmpty')}</p>

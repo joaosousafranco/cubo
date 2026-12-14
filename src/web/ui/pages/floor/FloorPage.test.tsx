@@ -388,6 +388,44 @@ describe('FloorPage', () => {
     expect([waiting, screen.queryByRole('list', { name: 'On this floor' })]).toEqual(['1 waiting for you', null]);
   });
 
+  it('opens the firing of the lounge from the chip of who has no work, and fires them once confirmed', async () => {
+    // Arrange
+    const crowded = { ...snapshot, staff: [...snapshot.staff, aPerson({ id: 'staff-9', name: 'Ida' })] };
+    const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot: crowded });
+    const chip = screen.getByRole('button', { name: 'Fire the people without work' });
+
+    // Act
+    await user.click(chip);
+    const dialog = await screen.findByRole('dialog', { name: 'Fire the 2 people in the lounge?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Fire 2 people' }));
+
+    // Assert
+    expect({
+      text: chip.textContent,
+      title: chip.title,
+      fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
+    }).toEqual({
+      text: '2 without work',
+      title: 'Fire the people without work',
+      fired: [{ name: 'staff.fireLounge', input: { floorId: 'floor-1', staffIds: ['staff-4', 'staff-9'] } }],
+    });
+  });
+
+  it('keeps the chip of who waits for you as plain text, and offers no firing when nobody is without work', () => {
+    // Arrange
+    const onlyWaiting = { ...snapshot, staff: [aPerson()], tasks: [aTask({ status: 'waiting' })] };
+
+    // Act
+    renderWithOffice(<FloorPage />, { ...route, snapshot: onlyWaiting });
+
+    // Assert
+    const counts = screen.getByRole('list', { name: 'On this floor' });
+    expect({
+      buttons: within(counts).queryAllByRole('button'),
+      fire: screen.queryByRole('button', { name: 'Fire the people without work' }),
+    }).toEqual({ buttons: [], fire: null });
+  });
+
   it('shows only the chip of who has no work when nobody waits for you', () => {
     // Arrange
     const onlyIdle = { ...snapshot, staff: [aPerson()], tasks: [] };
@@ -1235,6 +1273,33 @@ describe('FloorPage', () => {
       expect(
         within(screen.getByRole('region', { name: 'Lounge' })).getByText('Everyone has work.'),
       ).toBeInTheDocument();
+    });
+
+    it('fires the lounge from its header once confirmed', async () => {
+      // Arrange
+      const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const lounge = screen.getByRole('region', { name: 'Lounge' });
+
+      // Act
+      await user.click(within(lounge).getByRole('button', { name: 'Fire everyone in the lounge' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Fire 1 person' }));
+
+      // Assert
+      expect(client.commands.filter((command) => command.name === 'staff.fireLounge')).toEqual([
+        { name: 'staff.fireLounge', input: { floorId: 'floor-1', staffIds: ['staff-4'] } },
+      ]);
+    });
+
+    it('offers no firing in the lounge header when everyone has work', () => {
+      // Arrange
+      const busy = { ...snapshot, staff: snapshot.staff.filter((person) => person.name !== 'Barbara') };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Assert
+      expect(within(screen.getByRole('region', { name: 'Lounge' })).queryByRole('button')).toBeNull();
     });
 
     it('says on their card when someone without work leaves', async () => {
