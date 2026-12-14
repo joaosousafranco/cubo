@@ -7,6 +7,7 @@ import {
   MAX_DESIGN_TABS,
   MAX_PEOPLE_TABS,
   MIN_DOCK_WIDTH,
+  namesFit,
   readDock,
   withApp,
   withDesign,
@@ -96,6 +97,20 @@ describe('DockState', () => {
 
     // Assert
     expect(fitted).toBe(kept);
+  });
+
+  it.each([
+    [500, 0, false],
+    [0, 0, false],
+    [500, 501, false],
+    [500, 500, true],
+    [500, 320, true],
+  ])('with %dpx for the sections that need %dpx when named, names them: %s', (available, needed, named) => {
+    // Act
+    const fits = namesFit(available, needed);
+
+    // Assert
+    expect(fits).toBe(named);
   });
 
   it('opens the Apps pane on an app', () => {

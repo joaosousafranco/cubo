@@ -12,6 +12,7 @@ import { Textarea } from '../components/primitives/textarea';
 import { cn } from '../components/primitives/utils';
 import { MicButton } from '../components/speech/MicButton';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
+import { chatTabs } from './DockTabs';
 
 /** The tab of a chat not started yet: its first message starts it. */
 const DRAFT = 'new';
@@ -134,7 +135,7 @@ function ChatConversation({ chat }: { chat: FloorChatView }) {
 export function ChatDock({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const run = useCommand();
-  const chats = useSnapshot().floorChats.filter((chat) => chat.floorId === floor.id && !chat.staffId);
+  const chats = chatTabs(useSnapshot(), floor.id);
   const [chosen, setChosen] = useState<string>();
   const [confirming, setConfirming] = useState<FloorChatView>();
   const current = chosen === DRAFT ? undefined : (chats.find((chat) => chat.id === chosen) ?? chats[0]);
