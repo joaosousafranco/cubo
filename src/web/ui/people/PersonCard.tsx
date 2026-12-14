@@ -120,7 +120,7 @@ function GiveWork({ person }: { person: StaffMemberView }) {
 function CurrentWork({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const run = useCommand();
-  const close = useCloseTask();
+  const { close, closing } = useCloseTask();
   const navigate = useNavigate();
   const step = currentStep(task);
   const active = ACTIVE.has(task.status);
@@ -151,7 +151,7 @@ function CurrentWork({ task }: { task: TaskView }) {
           </Button>
         )}
         {canClose(task) && (
-          <Button size="sm" variant="ghost" onClick={() => close(task)}>
+          <Button size="sm" variant="ghost" disabled={closing} onClick={() => close(task)}>
             <Archive />
             {t('drawer.close')}
           </Button>

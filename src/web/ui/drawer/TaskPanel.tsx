@@ -183,7 +183,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
   const [view, setView] = useState<PanelView>('conversation');
   const agentType = agentTypeById(useSnapshot(), task.agentTypeId);
   const testsInBrowser = !!agentType && officeToolsOf(agentType).includes('browser');
-  const close = useCloseTask();
+  const { close, closing } = useCloseTask();
   const open = onOpenTask ?? ((other: TaskView) => drawer.open({ staffId: other.staffId, taskId: other.id }));
   const models = task.controls?.models ?? [];
   return (
@@ -207,7 +207,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
             </Button>
           )}
           {canClose(task) && (
-            <Button size="sm" variant="ghost" onClick={() => close(task)}>
+            <Button size="sm" variant="ghost" disabled={closing} onClick={() => close(task)}>
               <Archive />
               {t('drawer.close')}
             </Button>
