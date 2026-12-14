@@ -7,6 +7,7 @@ import {
   lineageOf,
   originOf,
   RECENT_CLOSED,
+  subTasksListed,
   subTasksOf,
   taskFilterCounts,
   taskFlow,
@@ -82,15 +83,31 @@ describe('TaskTree', () => {
       expect({ idle, busy }).toEqual({ idle: ['Rui'], busy: [] });
     });
 
-    it('lists who worked on a task: its person, then each sub-task', () => {
+    it('lists a task’s open sub-tasks first and its closed ones last, each oldest first', () => {
       // Arrange
-      const snapshot = snapshotOf([lead(), sub('a')]);
+      const snapshot = snapshotOf([lead(), sub('ccc', { status: 'idle' }), sub('bb', { status: 'closed' }), sub('a')]);
+
+      // Act
+      const subs = subTasksListed(snapshot, 'lead').map((task) => task.id);
+
+      // Assert
+      expect(subs).toEqual(['a', 'ccc', 'bb']);
+    });
+
+    it('lists who worked on a task: its person, then whoever is still on it, then whoever is done', () => {
+      // Arrange
+      const snapshot = snapshotOf([
+        lead(),
+        sub('a', { status: 'closed' }),
+        sub('bb'),
+        sub('ccc', { status: 'closed' }),
+      ]);
 
       // Act
       const who = whoWorked(snapshot, lead()).map((task) => task.id);
 
       // Assert
-      expect(who).toEqual(['lead', 'a']);
+      expect(who).toEqual(['lead', 'bb', 'a', 'ccc']);
     });
   });
 

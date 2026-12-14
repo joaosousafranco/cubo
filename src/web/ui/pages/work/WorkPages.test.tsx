@@ -153,6 +153,81 @@ describe('TasksPage', () => {
     });
   });
 
+  it('lists a task’s open sub-tasks first and its closed ones last', () => {
+    // Arrange
+    const tree = aSnapshot({
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({ id: 'sub-1', title: 'Plan it', parentTaskId: 'task-1', createdAt: '2026-12-11T10:01:00.000Z' }),
+        aTask({
+          id: 'sub-2',
+          title: 'Build it',
+          status: 'closed',
+          parentTaskId: 'task-1',
+          createdAt: '2026-12-11T10:02:00.000Z',
+        }),
+        aTask({ id: 'sub-3', title: 'Test it', parentTaskId: 'task-1', createdAt: '2026-12-11T10:03:00.000Z' }),
+      ],
+    });
+
+    // Act
+    renderWithOffice(<TasksPage />, { ...route, snapshot: tree });
+
+    // Assert
+    expect(titlesIn('Working')).toEqual(['Fix the VAT rounding', 'Plan it', 'Test it', 'Build it']);
+  });
+
+  it('shows the lead, then who is still on the task, then who is done, marked closed', async () => {
+    // Arrange
+    const tree = aSnapshot({
+      staff: [
+        aPerson(),
+        aPerson({ id: 'staff-2', name: 'Rui', agentTypeId: 'tester' }),
+        aPerson({ id: 'staff-3', name: 'Eva', agentTypeId: 'tester' }),
+      ],
+      agentTypes: [anAgentType(), anAgentType({ id: 'tester', title: 'Tester' })],
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({
+          id: 'sub-1',
+          title: 'Plan it',
+          status: 'closed',
+          staffId: 'staff-2',
+          agentTypeId: 'tester',
+          parentTaskId: 'task-1',
+          createdAt: '2026-12-11T10:01:00.000Z',
+        }),
+        aTask({
+          id: 'sub-2',
+          title: 'Test it',
+          staffId: 'staff-3',
+          agentTypeId: 'tester',
+          parentTaskId: 'task-1',
+          createdAt: '2026-12-11T10:02:00.000Z',
+        }),
+      ],
+    });
+    const { user } = renderWithOffice(<TasksPage />, {
+      ...route,
+      route: '/floors/floor-1/tasks?selected=task-1',
+      snapshot: tree,
+    });
+    const chips = () =>
+      within(screen.getByRole('heading', { name: 'Who worked on this task' }).parentElement!)
+        .getAllByRole('button')
+        .map((button) => [button.textContent, button.getAttribute('aria-current')]);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^RuiRuiTesterClosed$/ }));
+
+    // Assert
+    expect(chips()).toEqual([
+      ['AdaAdaLead', null],
+      ['EvaEvaTester', null],
+      ['RuiRuiTesterClosed', 'true'],
+    ]);
+  });
+
   it('opens the lead from its sub-task and from who worked on it', async () => {
     // Arrange
     const tree = aSnapshot({
