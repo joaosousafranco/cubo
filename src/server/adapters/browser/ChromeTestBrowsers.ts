@@ -6,6 +6,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type { BrowserFrame } from '../../domain/models/browser/Browser';
 import { BrowserFailure } from '../../domain/models/browser/failures/BrowserFailure';
 import type { TestBrowser, TestBrowsers, TestRunReport } from '../../domain/ports/TestBrowsers';
+import { type NodeRuntime, nodeRuntime } from '../system/NodeRuntime';
 import { removeQuietly } from '../system/RemoveQuietly';
 import { type CdpConnection, connectTo } from './CdpConnection';
 import { findChrome } from './ChromeLocations';
@@ -46,7 +47,7 @@ export type ChromeTestBrowsersOptions = {
   readonly launch?: (path: string, profileDir: string) => Promise<Result<ChromeLaunch, BrowserFailure>>;
   readonly remove?: (path: string) => Promise<void>;
   readonly cli?: () => string;
-  readonly node?: string;
+  readonly node?: NodeRuntime;
   readonly connect?: (endpoint: string) => Promise<Result<CdpConnection, BrowserFailure>>;
   readonly runTests?: (run: PlaywrightRun) => Promise<Result<TestRunReport, BrowserFailure>>;
   readonly freePort?: () => Promise<number>;
@@ -72,7 +73,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
   private readonly launch: (path: string, profileDir: string) => Promise<Result<ChromeLaunch, BrowserFailure>>;
   private readonly remove: (path: string) => Promise<void>;
   private readonly cli: () => string;
-  private readonly node: string;
+  private readonly node: NodeRuntime;
 
   constructor(
     private readonly root: string,
@@ -81,7 +82,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
       launch = (path, profileDir) => launchChrome(path, profileDir),
       remove = removeQuietly,
       cli = () => playwrightMcpCli(),
-      node = process.execPath,
+      node = nodeRuntime(),
       connect = connectTo,
       runTests = (run) => runPlaywright(run),
       freePort: port = freePort,
@@ -115,7 +116,8 @@ export class ChromeTestBrowsers implements TestBrowsers {
     return Ok({
       server: {
         name: 'browser',
-        command: this.node,
+        command: this.node.command,
+        env: this.node.env,
         args: [
           this.cli(),
           '--cdp-endpoint',
