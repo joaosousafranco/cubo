@@ -1048,7 +1048,6 @@ export const en = {
       title: 'Close “{{task}}”?',
       description: '{{name}} was hired for this task alone and leaves with it, along with the agent type made for it.',
       copy: 'Its own copy of the floor folder is deleted: changes not accepted in Review are lost.',
-      someone: 'Its person',
       confirm: 'Close the task',
     },
     hire: {

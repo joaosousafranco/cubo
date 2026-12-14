@@ -488,10 +488,9 @@ describe('FireLoungeDialog', () => {
 });
 
 describe('CloseTaskDialog', () => {
-  it('names the task’s person, or says its person when they are gone, and stays open when closing fails', async () => {
+  it('names the person hired for the task alone, and stays open when closing fails', async () => {
     // Arrange
     const snapshot = aSnapshot({
-      staff: [],
       tasks: [aTask({ status: 'idle' })],
       agentTypes: [anAgentType({ temporary: true })],
     });
@@ -504,9 +503,51 @@ describe('CloseTaskDialog', () => {
 
     // Assert
     expect({ said: dialog.textContent, open: dialog.isConnected }).toEqual({
-      said: expect.stringContaining('Its person was hired for this task alone'),
+      said: expect.stringContaining('Ada was hired for this task alone and leaves with it'),
       open: true,
     });
+  });
+
+  it('says the person leaves with the task by their own type, even when the task’s type is another', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson({ agentTypeId: 'one-off' })],
+      tasks: [aTask({ status: 'idle', agentTypeId: 'software-engineer' })],
+      agentTypes: [anAgentType(), anAgentType({ id: 'one-off', title: 'One-off', temporary: true })],
+    });
+
+    // Act
+    renderWithOffice(<Open request={{ kind: 'closeTask', taskId: 'task-1' }} />, { snapshot });
+
+    // Assert
+    const dialog = await screen.findByRole('dialog', { name: 'Close “Fix the VAT rounding”?' });
+    expect(dialog.textContent).toContain('Ada was hired for this task alone and leaves with it');
+  });
+
+  it('says nobody leaves when the task’s type is for one task but its person’s is not, or its person is gone', async () => {
+    // Arrange
+    const copy = { taskId: 'task-1', source: '/work/api', path: '/office/copies/task-1/files' };
+    const types = [anAgentType(), anAgentType({ id: 'one-off', title: 'One-off', temporary: true })];
+    const onAnotherType = aSnapshot({
+      tasks: [aTask({ status: 'idle', agentTypeId: 'one-off', copy })],
+      agentTypes: types,
+    });
+    const gone = aSnapshot({
+      staff: [],
+      tasks: [aTask({ status: 'idle', agentTypeId: 'one-off', copy })],
+      agentTypes: types,
+    });
+
+    // Act
+    const said: (string | null)[] = [];
+    for (const snapshot of [onAnotherType, gone]) {
+      const { unmount } = renderWithOffice(<Open request={{ kind: 'closeTask', taskId: 'task-1' }} />, { snapshot });
+      said.push((await screen.findByRole('dialog', { name: 'Close “Fix the VAT rounding”?' })).textContent);
+      unmount();
+    }
+
+    // Assert
+    expect(said.map((text) => text?.includes('hired for this task alone'))).toEqual([false, false]);
   });
 
   it('says a task’s own copy is deleted with it, and its unaccepted changes lost', async () => {
