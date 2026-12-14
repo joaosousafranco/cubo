@@ -4,6 +4,8 @@ import { DEPARTMENT_COLORS } from '#shared/kernel/DepartmentColor';
 import {
   addDepartment,
   createFloor,
+  DIRECTOR_DEPARTMENT,
+  directorDepartment,
   type Floor,
   findDepartment,
   inLiftOrder,
@@ -129,6 +131,41 @@ describe('Floor', () => {
 
         expect(failure).toEqual(new InvalidFloorFailure('A floor needs an absolute folder path.'));
       });
+    });
+  });
+
+  describe('directorDepartment', () => {
+    it("adds the director's office in the first free colour, and gives it back the second time", () => {
+      // Arrange
+      const start = floorWith([{ id: 'dep-1', name: 'Engineering', color: DEPARTMENT_COLORS[0] }]);
+
+      // Act
+      const first = directorDepartment(start, { id: 'dep-d' });
+      const second = directorDepartment(first.floor, { id: 'dep-other' });
+
+      // Assert
+      expect({ first, second: second.department, departments: second.floor.departments.length }).toEqual({
+        first: {
+          floor: { ...start, departments: [...start.departments, first.department] },
+          department: { id: 'dep-d', name: DIRECTOR_DEPARTMENT, color: DEPARTMENT_COLORS[1], director: true },
+        },
+        second: first.department,
+        departments: 2,
+      });
+    });
+
+    it('takes another name when a department of the floor already has it', () => {
+      // Arrange
+      const start = floorWith([
+        { id: 'dep-1', name: DIRECTOR_DEPARTMENT, color: DEPARTMENT_COLORS[0] },
+        { id: 'dep-2', name: `${DIRECTOR_DEPARTMENT} 2`, color: DEPARTMENT_COLORS[1] },
+      ]);
+
+      // Act
+      const { department } = directorDepartment(start, { id: 'dep-d' });
+
+      // Assert
+      expect(department.name).toBe(`${DIRECTOR_DEPARTMENT} 3`);
     });
   });
 

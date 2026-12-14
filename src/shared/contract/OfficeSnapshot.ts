@@ -29,6 +29,8 @@ export type DepartmentView = {
   readonly name: string;
   readonly color: DepartmentColor;
   readonly defaultAgentTypeId?: string;
+  /** The floor director's own department: nobody is hired into it. */
+  readonly director?: true;
 };
 
 export type FloorView = {

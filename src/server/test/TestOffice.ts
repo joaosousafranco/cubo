@@ -35,6 +35,7 @@ import { FilesService } from '../domain/services/files/FilesService';
 import { FloorsService } from '../domain/services/floors/FloorsService';
 import { HarnessesService } from '../domain/services/harnesses/HarnessesService';
 import { FloorInterview } from '../domain/services/interview/FloorInterview';
+import { FloorDirector } from '../domain/services/lead/FloorDirector';
 import { FloorLead } from '../domain/services/lead/FloorLead';
 import { FloorLibraryService } from '../domain/services/library/FloorLibraryService';
 import { FolderSkills } from '../domain/services/library/FolderSkills';
@@ -174,17 +175,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const scratch = new FakeScratchSpace();
   const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch);
   const leadRecords = new InMemoryRepository<LeadEntry>();
-  const lead = new FloorLead(
-    floors,
-    staff,
-    agentTypes,
-    rules,
-    leadRecords,
-    oracle,
-    events,
-    new SequentialIds('lead'),
-    clock,
-  );
   let keys = 0;
   const grants = new ToolGrants(() => `key-${++keys}`);
   grants.listen('http://127.0.0.1:4517/mcp');
@@ -236,6 +226,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns);
   const staffService = new StaffService(staff, floors, agentTypes, journal, runner, notices, ids, names, clock);
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    leadRecords,
+    oracle,
+    events,
+    new SequentialIds('lead'),
+    clock,
+    staffService,
+  );
   const staffing = new TaskStaffing(
     floors,
     staff,
@@ -266,6 +268,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     playbookLibrary,
     settingsProvider,
   );
+  const director = new FloorDirector(lead, floors, staff, journal, tasksService, clock);
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
   const appFolders = new FakeAppFolders();
@@ -501,6 +504,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     actingRecords,
     lead,
     leadRecords,
+    director,
     interview,
     chats,
     chatRecords,

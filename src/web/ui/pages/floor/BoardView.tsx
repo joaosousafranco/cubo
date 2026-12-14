@@ -204,14 +204,16 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
                   aria-hidden
                 />
                 <h3 className="flex-1 truncate text-sm font-semibold">{department.name}</h3>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`${t('floor.hire')}: ${department.name}`}
-                  onClick={() => openDialog({ kind: 'hire', floorId: floor.id, departmentId: department.id })}
-                >
-                  <UserPlus />
-                </Button>
+                {!department.director && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${t('floor.hire')}: ${department.name}`}
+                    onClick={() => openDialog({ kind: 'hire', floorId: floor.id, departmentId: department.id })}
+                  >
+                    <UserPlus />
+                  </Button>
+                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button

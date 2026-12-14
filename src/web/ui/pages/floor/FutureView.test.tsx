@@ -166,7 +166,7 @@ describe('FutureView', () => {
           unit(name).getAttribute('aria-label'),
         ),
       ).toEqual([
-        'Ada, Floor lead, Working, typing, Fix the VAT rounding',
+        'Ada, Floor director, Working, typing, Fix the VAT rounding',
         'Grace, Working, thinking, Ada',
         'Linus, Needs you, Clean the cache',
         expect.stringMatching(/^Barbara, No task, leaves in /),
@@ -553,7 +553,7 @@ describe('FutureView', () => {
 
       // Act
       const ada = read('Ada');
-      const crown = within(readout() as HTMLElement).queryByLabelText('Floor lead') !== null;
+      const crown = within(readout() as HTMLElement).queryByLabelText('Floor director') !== null;
       const steps = [...readout()!.querySelectorAll('[data-step]')].map((step) => step.getAttribute('data-step'));
       const grace = read('Grace');
       const barbara = read('Barbara');

@@ -15,9 +15,22 @@ const RULE_TITLE_CHARS = 60;
 
 /** What the seat is for and what it may not do: the same in every question the lead answers and in its own tasks. */
 export const LEAD_ROLE =
-  'As the floor lead you hand out the work, answer your people’s questions before they reach the user, and propose ' +
+  'As the floor director you hand out the work, answer your people’s questions before they reach the user, and propose ' +
   'rules for the user’s OK. You cannot change rules or the floor’s autonomy, and you never decide for the user what ' +
   'they want.';
+
+/** What the floor director's tasks start with: what the seat is for, and how to use the office's lead tools. */
+export const DIRECTOR_SECTION = `## Your floor
+
+You are the floor director. ${LEAD_ROLE}
+
+- **The leads**: the people leading the floor's tasks. Their questions come to you before the user; answer what you can
+  settle. \`leads_list\` shows their tasks, \`leads_message\` writes to one, \`leads_restart\` restarts a failed or stopped one.
+- **The user's instructions** come to you first. Pass each one to the leads it concerns with \`leads_message\`. An
+  instruction for every future task → propose it as a rule with \`rules_propose\`.
+- **A lead that looks blocked**: the office tells you with a message that starts "[Office]". Look at it with
+  \`leads_list\`, help it, and ask the user only what you cannot settle yourself.
+- Sub-tasks are their leads' business: work through the lead, not around them.`;
 
 export type LeadQuestion = {
   readonly lead: { readonly name: string; readonly instructions?: string | undefined };

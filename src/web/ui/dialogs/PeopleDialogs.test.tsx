@@ -1,5 +1,5 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -8,6 +8,7 @@ import { lookFromSeed } from '#shared/kernel/Look';
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
 import { aFloor, aHarness, anAgentType, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
+import i18n from '../i18n/i18n';
 import { type DialogRequest, useDialogs } from './DialogsContext';
 
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -34,6 +35,8 @@ describe('HireDialog', () => {
     // Act
     await user.type(screen.getByLabelText('Name'), ' Grace ');
     await user.click(screen.getByRole('button', { name: 'Hire' }));
+    // The new person opens once the hire comes back, which a busy machine may take a moment for.
+    await vi.waitFor(() => expect(locationSpy.current).toBe('/?person=staff-9'));
 
     // Assert
     expect({ commands: client.commands, location: locationSpy.current }).toEqual({
@@ -158,6 +161,87 @@ describe('HireDialog', () => {
 
     // Assert
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('HireDirectorDialog', () => {
+  afterEach(() => {
+    void i18n.changeLanguage('en');
+  });
+
+  const hireDirector: DialogRequest = { kind: 'hireDirector', floorId: 'floor-1' };
+  const withDirectorType = aSnapshot({
+    agentTypes: [anAgentType(), anAgentType({ id: 'unit-director', title: 'Unit Director' })],
+  });
+
+  it('hires a Unit Director by default and opens the new director', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={hireDirector} />, { snapshot: withDirectorType });
+    client.commandResults['floors.hireLead'] = Ok({ id: 'staff-9' });
+    await screen.findByRole('dialog', { name: 'Hire a director for orders-api' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Hire director' }));
+    await vi.waitFor(() => expect(locationSpy.current).toBe('/?person=staff-9'));
+
+    // Assert
+    expect({ commands: client.commands, location: locationSpy.current }).toEqual({
+      commands: [{ name: 'floors.hireLead', input: { floorId: 'floor-1', agentTypeId: 'unit-director' } }],
+      location: '/?person=staff-9',
+    });
+  });
+
+  it('hires another type, the first one when the floor has no Unit Director, in Portuguese too', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={hireDirector} />, { snapshot: twoTypes });
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+    await screen.findByRole('dialog', { name: 'Contratar um diretor para orders-api' });
+    const first = (screen.getByLabelText('Tipo de agente') as HTMLSelectElement).value;
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Tipo de agente'), 'Reviewer');
+    await user.click(screen.getByRole('button', { name: 'Contratar diretor' }));
+
+    // Assert
+    expect({ first, commands: client.commands, location: locationSpy.current }).toEqual({
+      first: 'software-engineer',
+      commands: [{ name: 'floors.hireLead', input: { floorId: 'floor-1', agentTypeId: 'reviewer' } }],
+      location: '/',
+    });
+  });
+
+  it('stays open when the floor already has a director', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={hireDirector} />, { snapshot: withDirectorType });
+    client.commandResults['floors.hireLead'] = Fail(new OfficeFailure({ name: 'FloorHasLeadFailure' }));
+    await screen.findByRole('dialog');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Hire director' }));
+
+    // Assert
+    expect({ open: screen.queryByRole('dialog') !== null, location: locationSpy.current }).toEqual({
+      open: true,
+      location: '/',
+    });
+  });
+
+  it('cannot hire without an agent type', async () => {
+    // Act
+    renderWithOffice(<Open request={hireDirector} />, { snapshot: aSnapshot({ agentTypes: [] }) });
+
+    // Assert
+    expect(await screen.findByRole('button', { name: 'Hire director' })).toBeDisabled();
+  });
+
+  it('shows nothing for a floor that is gone', () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'hireDirector', floorId: 'gone' }} />);
+
+    // Assert
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

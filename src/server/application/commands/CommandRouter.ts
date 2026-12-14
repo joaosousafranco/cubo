@@ -74,7 +74,7 @@ export type OfficeServices = {
   readonly notices: Pick<NoticeBoard, 'markRead' | 'markAllRead' | 'clearRead'>;
   readonly review: Pick<ReviewDesk, 'ship' | 'keep' | 'drop' | 'follow' | 'keepAttempt'>;
   readonly rewind: Pick<TaskRewind, 'preview' | 'rewind'>;
-  readonly lead: Pick<FloorLead, 'seat'>;
+  readonly lead: Pick<FloorLead, 'seat' | 'hire'>;
   readonly interview: Pick<FloorInterview, 'read' | 'propose' | 'setUp' | 'skip'>;
   readonly connectors: Pick<ConnectorsService, 'add' | 'update' | 'signIn' | 'refresh' | 'remove'>;
   readonly apps: Pick<
@@ -214,6 +214,9 @@ function routesFor({
       floors.setTypeDial(floorId, agentTypeId, preset),
     ),
     'floors.setLead': route(COMMANDS['floors.setLead'], ({ floorId, staffId }) => lead.seat(floorId, staffId)),
+    'floors.hireLead': route(COMMANDS['floors.hireLead'], ({ floorId, agentTypeId }) =>
+      lead.hire(floorId, agentTypeId),
+    ),
     'floors.interview': route(COMMANDS['floors.interview'], ({ floorId }) => interview.read(floorId)),
     'floors.proposeTeam': route(COMMANDS['floors.proposeTeam'], ({ floorId, found, answers }) =>
       interview.propose(floorId, found, answers),
