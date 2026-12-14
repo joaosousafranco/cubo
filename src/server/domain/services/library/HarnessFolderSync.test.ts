@@ -217,6 +217,34 @@ describe('HarnessFolderSync', () => {
     });
   });
 
+  it('leaves a file the folder already had alone, and never takes it for its own', async () => {
+    // Arrange
+    const files = new FakeFiles();
+    await files.create('/work', '.claude/skills/review/SKILL.md', 'file');
+    await files.write('/work', '.claude/skills/review/SKILL.md', 'Mine.');
+    const first = setup({ files, skills: [aSkill(), aSkill({ id: 'plan' })] });
+    const [, failure] = await first.sync.sync('floor-1', { id: 'claude-code' });
+    const [afterFirst] = await first.manifest.get('floor-1:.claude');
+    // A later run without the review skill must not remove the folder's own file either.
+    const second = new HarnessFolderSync(first.floors, first.agentTypes, { list: () => [] }, files, first.manifest);
+
+    // Act
+    await second.sync('floor-1', { id: 'claude-code' });
+
+    // Assert
+    expect({
+      failure,
+      kept: afterFirst?.paths,
+      review: files.written.get('.claude/skills/review/SKILL.md'),
+      removed: files.removed,
+    }).toEqual({
+      failure: undefined,
+      kept: ['.claude/skills/plan/SKILL.md'],
+      review: 'Mine.',
+      removed: ['.claude/skills/plan/SKILL.md'],
+    });
+  });
+
   it('fails when the floor is gone', async () => {
     // Arrange
     const { sync } = setup();
