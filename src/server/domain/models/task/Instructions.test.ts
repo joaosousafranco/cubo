@@ -1,6 +1,6 @@
 import type { AgentType } from '../agent-type/AgentType';
 import type { Floor } from '../floor/Floor';
-import { LEAD_ROLE } from '../lead/LeadAnswer';
+import { DIRECTOR_SECTION, LEAD_ROLE } from '../lead/LeadAnswer';
 import type { StaffMember } from '../staff/StaffMember';
 import { composeInstructions, RECURRENT_SECTION } from './Instructions';
 
@@ -44,12 +44,16 @@ describe('composeInstructions', () => {
     );
   });
 
-  it('tells the floor’s lead what the seat is for and what it may not do', () => {
+  it('tells the floor director what the seat is for, what it may not do and how to watch the leads', () => {
     // Act
     const text = composeInstructions({ floor: { ...floor, lead: { staffId: 's', since: 'now' } }, agentType, member });
 
     // Assert
-    expect(text).toContain(`## You lead this floor\n${LEAD_ROLE}`);
+    expect({
+      section: text.includes(DIRECTOR_SECTION),
+      role: DIRECTOR_SECTION.includes(LEAD_ROLE),
+      tools: ['leads_list', 'leads_message', 'leads_restart', 'rules_propose'].every((tool) => text.includes(tool)),
+    }).toEqual({ section: true, role: true, tools: true });
   });
 
   it('leaves out what is empty', () => {

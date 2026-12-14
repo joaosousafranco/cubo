@@ -78,6 +78,7 @@ import { FilesService } from '../../domain/services/files/FilesService';
 import { FloorsService } from '../../domain/services/floors/FloorsService';
 import { HarnessesService } from '../../domain/services/harnesses/HarnessesService';
 import { FloorInterview } from '../../domain/services/interview/FloorInterview';
+import { FloorDirector, WATCH_TICK_MS } from '../../domain/services/lead/FloorDirector';
 import { FloorLead } from '../../domain/services/lead/FloorLead';
 import { FloorLibraryService } from '../../domain/services/library/FloorLibraryService';
 import { FolderSkills } from '../../domain/services/library/FolderSkills';
@@ -126,6 +127,7 @@ import { appTools } from '../tools/AppTools';
 import { colleagueTools } from '../tools/ColleagueTools';
 import { connectorTools } from '../tools/ConnectorTools';
 import { designTools } from '../tools/DesignTools';
+import { leadTools } from '../tools/LeadTools';
 import { notebookTools } from '../tools/NotebookTools';
 import { reviewTools } from '../tools/ReviewTools';
 import { ruleTools } from '../tools/RuleTools';
@@ -320,6 +322,7 @@ export function createOffice({
     playbookLibrary,
     settings,
   );
+  const director = new FloorDirector(lead, floors, staff, journal, tasks, clock);
   const temporaryStaff = new TemporaryStaff(agentTypes, staff, journal, staffService, skills, settings, ids, notices);
   const checkCommands = new ShellCheckCommands();
   const apps = new AppsService(
@@ -520,6 +523,7 @@ export function createOffice({
   });
 
   let releaseTimer: ReturnType<typeof setInterval> | undefined;
+  let watchTimer: ReturnType<typeof setInterval> | undefined;
   let repeatTimer: ReturnType<typeof setInterval> | undefined;
   let followTimer: ReturnType<typeof setInterval> | undefined;
   let slotTimer: ReturnType<typeof setInterval> | undefined;
@@ -529,6 +533,7 @@ export function createOffice({
     grants,
     toolbox: new TaskToolbox(journal, agentTypes, [
       ...colleagueTools(teamwork),
+      ...leadTools(director),
       ...ruleTools(rules, journal, staff),
       ...notebookTools(notebook, journal, staff),
       ...scheduleTools(repeats, floorAccess, clock),
@@ -628,6 +633,9 @@ export function createOffice({
       await staffService.releaseIdle();
       releaseTimer = setInterval(() => void staffService.releaseIdle(), RELEASE_CHECK_MS);
       releaseTimer.unref();
+      // Each floor's director hears of the leads that look blocked: every minute.
+      watchTimer = setInterval(() => void director.watch(), WATCH_TICK_MS);
+      watchTimer.unref();
       // How busy the slots are, a sample a minute, for the count the office suggests.
       slotTimer = setInterval(() => slotWatch.sample(), SAMPLE_MS);
       slotTimer.unref();
@@ -636,6 +644,7 @@ export function createOffice({
 
     async stop(): Promise<void> {
       clearInterval(releaseTimer);
+      clearInterval(watchTimer);
       clearInterval(repeatTimer);
       clearInterval(followTimer);
       clearInterval(slotTimer);

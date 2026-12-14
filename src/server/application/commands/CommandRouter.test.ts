@@ -1582,6 +1582,27 @@ describe('CommandRouter', () => {
     });
   });
 
+  describe('the floor director', () => {
+    it('hires a director of a type into the director’s office, and no second one', async () => {
+      // Arrange
+      const office = testOffice();
+      const router = routerFor(office);
+
+      // Act
+      const hired = await router.execute('floors.hireLead', { floorId: 'floor-1', agentTypeId: 'software-engineer' });
+      const [floor] = await office.floors.get('floor-1');
+      const again = await router.execute('floors.hireLead', { floorId: 'floor-1', agentTypeId: 'software-engineer' });
+
+      // Assert
+      expect({
+        hired: hired.ok,
+        seated: floor?.lead?.staffId !== 'staff-1' && floor?.lead !== undefined,
+        office: floor?.departments.some((department) => department.director),
+        again: again.ok ? undefined : again.failure.name,
+      }).toEqual({ hired: true, seated: true, office: true, again: 'FloorHasLeadFailure' });
+    });
+  });
+
   describe('the onboarding interview', () => {
     it('reads a new floor’s folder, then proposes a team from the answers', async () => {
       // Arrange
