@@ -7,7 +7,7 @@ import type { TaskView } from '#shared/contract/OfficeSnapshot';
 
 import { agentTypeById, personById, taskById } from '../../../domain/models/Selectors';
 import {
-  subTasksOf,
+  subTasksListed,
   type TaskFilter,
   taskFilterCounts,
   tasksPageList,
@@ -17,7 +17,7 @@ import {
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { Avatar } from '../../components/people/Avatar';
-import { TaskStatusBadge } from '../../components/people/StatusBadge';
+import { StatusDot, TaskStatusBadge } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
@@ -81,7 +81,7 @@ function TaskEntry({
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const [open, setOpen] = useState(true);
-  const subs = subTasksOf(snapshot, task.id);
+  const subs = subTasksListed(snapshot, task.id);
   return (
     <div>
       <div className="flex items-center">
@@ -112,7 +112,10 @@ function TaskEntry({
   );
 }
 
-/** Who worked on the task: its person, then whoever had each sub-task; each opens their conversation. */
+/**
+ * Who worked on the task: its person, then whoever is still on a sub-task, then whoever is done, quieter; each opens
+ * their conversation.
+ */
 function WhoWorked({
   root,
   selected,
@@ -132,6 +135,9 @@ function WhoWorked({
       <ul className="flex flex-wrap gap-2">
         {workers.map((task) => {
           const person = personById(snapshot, task.staffId);
+          const lead = task.id === root.id;
+          const done = !lead && task.status === 'closed';
+          const quiet = done && task.id !== selected;
           return (
             <li key={task.id}>
               <button
@@ -139,16 +145,24 @@ function WhoWorked({
                 aria-current={task.id === selected ? 'true' : undefined}
                 onClick={() => onSelect(task)}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs hover:bg-accent',
+                  'group flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs hover:bg-accent',
+                  lead && 'font-medium',
+                  quiet && 'border-dashed text-muted-foreground hover:text-foreground',
                   task.id === selected && 'border-primary bg-primary/10',
                 )}
                 title={task.title}
               >
-                {person && <Avatar look={person.look} name={person.name} size={18} />}
+                {!lead && !done && <StatusDot status={task.status} />}
+                {person && (
+                  <span className={cn('flex', quiet && 'opacity-60 group-hover:opacity-100')}>
+                    <Avatar look={person.look} name={person.name} size={18} />
+                  </span>
+                )}
                 <span>{workerName(snapshot, task)}</span>
                 <span className="text-muted-foreground">
-                  {task.id === root.id ? t('tasks.lead') : agentTypeById(snapshot, task.agentTypeId)?.title}
+                  {lead ? t('tasks.lead') : agentTypeById(snapshot, task.agentTypeId)?.title}
                 </span>
+                {done && <span className="sr-only">{t('status.closed')}</span>}
               </button>
             </li>
           );
