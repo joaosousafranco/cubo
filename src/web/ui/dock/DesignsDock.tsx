@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { DesignView, FloorView } from '#shared/contract/OfficeSnapshot';
 import type { DesignKind, MockupLink } from '#shared/kernel/Designs';
 
-import { type DesignFocus, designById, designsOn } from '../../domain/models/Designs';
+import { type DesignFocus, designsOn } from '../../domain/models/Designs';
 import { useSnapshot } from '../app/OfficeHooks';
 import { Button } from '../components/primitives/button';
 import {
@@ -19,6 +19,7 @@ import { MockupView } from '../designs/MockupView';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
 import { designPane, withDesign, withoutDesign } from './DockState';
+import { designTabs } from './DockTabs';
 
 const KIND_ICONS = { mockup: LayoutTemplate, deck: Presentation } as const;
 
@@ -43,10 +44,7 @@ export function DesignsDock({
   const snapshot = useSnapshot();
   const { dock, change } = useDock();
   const pane = designPane(kind);
-  const tabs = dock.designs.flatMap((id) => {
-    const design = designById(snapshot, id);
-    return design?.floorId === floor.id && design.kind === kind ? [design] : [];
-  });
+  const tabs = designTabs(snapshot, dock, floor.id, kind);
   const shownId = kind === 'deck' ? dock.deck : dock.design;
   const shown = tabs.find((design) => design.id === shownId) ?? tabs.at(-1);
   const closed = designsOn(snapshot, floor.id).filter((design) => design.kind === kind && !tabs.includes(design));
