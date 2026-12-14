@@ -166,6 +166,17 @@ describe('AddFloorDialog', () => {
     });
   });
 
+  it('offers to make a new folder in the folder being browsed', async () => {
+    // Arrange
+    const { dialog } = await openDialog();
+
+    // Act
+    const newFolder = within(dialog).queryByRole('button', { name: 'New folder' });
+
+    // Assert
+    expect(newFolder).toBeInTheDocument();
+  });
+
   it('cannot open without a folder', async () => {
     // Arrange
     const { user } = await openDialog();
