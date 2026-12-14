@@ -15,7 +15,11 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
   },
   server: {
+    // The link Cubo prints is on 127.0.0.1; `localhost` alone may listen on the IPv6 loopback only.
+    host: '127.0.0.1',
     port: SERVER_PORT + 1,
+    // A busy port must fail rather than move, or the printed link points at the wrong one.
+    strictPort: true,
     proxy: { '/api': { target: `http://127.0.0.1:${SERVER_PORT}`, ws: true, changeOrigin: true } },
   },
 });
