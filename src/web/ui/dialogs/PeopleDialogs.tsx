@@ -97,6 +97,56 @@ export function HireDialog({ floorId, departmentId }: { floorId: string; departm
   );
 }
 
+/** The agent type a floor director is hired as, unless the user picks another. */
+export const DIRECTOR_TYPE = 'unit-director';
+
+/** Hires a floor director: a person of the chosen type, in a department of their own, seated at the head desk. */
+export function HireDirectorDialog({ floorId }: { floorId: string }) {
+  const { t } = useTranslation();
+  const run = useCommand();
+  const drawer = useDrawer();
+  const snapshot = useSnapshot();
+  const types = listedTypes(snapshot, floorId);
+  const [agentTypeId, setAgentTypeId] = useState(
+    types.find((type) => type.id === DIRECTOR_TYPE)?.id ?? types[0]?.id ?? '',
+  );
+  const floor = floorById(snapshot, floorId);
+  if (!floor) return null;
+
+  const hire = async () => {
+    const [person, failure] = await run('floors.hireLead', { floorId, agentTypeId });
+    if (failure) return false;
+    const parsed = created.safeParse(person);
+    if (parsed.success) drawer.open({ staffId: parsed.data.id });
+    return true;
+  };
+
+  return (
+    <FormDialog
+      title={t('dialogs.hireDirector.title', { floor: floor.name })}
+      description={t('dialogs.hireDirector.about')}
+      submitLabel={t('dialogs.hireDirector.confirm')}
+      canSubmit={agentTypeId !== ''}
+      onSubmit={hire}
+    >
+      <Field label={t('dialogs.hire.agentType')} htmlFor="hire-director-type">
+        <NativeSelect
+          id="hire-director-type"
+          value={agentTypeId}
+          onChange={(event) => setAgentTypeId(event.target.value)}
+        >
+          {types.map((type) => (
+            <option key={type.id} value={type.id}>
+              {type.title}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <TypeSummary agentTypeId={agentTypeId} />
+    </FormDialog>
+  );
+}
+
 /** What a new hire of the type is for, and the library's skills they will use. */
 function TypeSummary({ agentTypeId }: { agentTypeId: string }) {
   const { t } = useTranslation();

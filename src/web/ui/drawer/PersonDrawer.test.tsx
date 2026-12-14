@@ -45,7 +45,7 @@ describe('PersonDrawer', () => {
     // Assert
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
     expect({
-      badge: within(drawer).getAllByText('Floor lead').length,
+      badge: within(drawer).getAllByText('Floor director').length,
       stepDown: within(drawer).getByRole('button', { name: 'Step down' }).isConnected,
     }).toEqual({ badge: 2, stepDown: true });
   });
