@@ -8,6 +8,7 @@ import { InvalidPathFailure } from '../../models/files/failures/InvalidPathFailu
 import type { Floor } from '../../models/floor/Floor';
 import type { MaterializedSet } from '../../models/library/MaterializedSet';
 import type { Skill } from '../../models/library/Skill';
+import { DEFAULT_SETTINGS } from '../../models/office/OfficeSettings';
 import { StorageFailure } from '../../models/shared/failures/StorageFailure';
 import type { FileChangeFailure, FileFailure, WorkspaceFiles } from '../../ports/WorkspaceFiles';
 import { HarnessFolderSync } from './HarnessFolderSync';
@@ -15,6 +16,7 @@ import { HarnessFolderSync } from './HarnessFolderSync';
 type Paths = { readonly paths: readonly string[]; readonly truncated: boolean };
 
 const NOW = '2026-12-14T00:00:00.000Z';
+const SETTINGS = { current: () => ({ ...DEFAULT_SETTINGS, officeHarnessId: 'claude-code' }) };
 
 function aSkill(overrides: Partial<Skill> = {}): Skill {
   return {
@@ -89,7 +91,7 @@ function setup(options: { skills?: Skill[]; agentTypes?: AgentType[]; floor?: Fl
   const manifest = new InMemoryRepository<MaterializedSet>();
   const files = options.files ?? new FakeFiles();
   const skills = { list: () => options.skills ?? [] };
-  const sync = new HarnessFolderSync(floors, agentTypes, skills, files, manifest);
+  const sync = new HarnessFolderSync(floors, agentTypes, skills, files, manifest, SETTINGS);
   return { sync, floors, agentTypes, manifest, files };
 }
 
@@ -187,6 +189,22 @@ describe('HarnessFolderSync', () => {
     }).toEqual({ review: true, gone: false, here: true, hidden: false, temp: false });
   });
 
+  it('writes a type on any harness into the office harness’s folder only', async () => {
+    // Arrange
+    const { harnessId: _harness, ...anyHarness } = anAgentType({ id: 'any' });
+    const { sync, files } = setup({ agentTypes: [anyHarness] });
+
+    // Act
+    await sync.sync('floor-1', { id: 'claude-code' });
+    await sync.sync('floor-1', { id: 'gemini-cli' });
+
+    // Assert
+    expect({
+      office: files.written.has('.claude/agents/any.md'),
+      other: [...files.written.keys()].some((path) => path.startsWith('.agents/agents/')),
+    }).toEqual({ office: true, other: false });
+  });
+
   it('overwrites its earlier files and prunes the ones no longer in the library', async () => {
     // Arrange
     const files = new FakeFiles();
@@ -199,6 +217,7 @@ describe('HarnessFolderSync', () => {
       { list: () => [aSkill({ text: '---\nname: review\ndescription: Reviews\n---\nNew.\n' })] },
       files,
       first.manifest,
+      SETTINGS,
     );
 
     // Act
@@ -226,7 +245,14 @@ describe('HarnessFolderSync', () => {
     const [, failure] = await first.sync.sync('floor-1', { id: 'claude-code' });
     const [afterFirst] = await first.manifest.get('floor-1:.claude');
     // A later run without the review skill must not remove the folder's own file either.
-    const second = new HarnessFolderSync(first.floors, first.agentTypes, { list: () => [] }, files, first.manifest);
+    const second = new HarnessFolderSync(
+      first.floors,
+      first.agentTypes,
+      { list: () => [] },
+      files,
+      first.manifest,
+      SETTINGS,
+    );
 
     // Act
     await second.sync('floor-1', { id: 'claude-code' });

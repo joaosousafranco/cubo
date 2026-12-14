@@ -66,4 +66,12 @@ describe('manifestOf', () => {
       ].join('\n'),
     );
   });
+
+  it('writes no harness line for a type on any harness', () => {
+    // Act
+    const text = manifestOf({ title: 'Analyst', description: '', instructions: 'Count.', defaultRunMode: 'plan' });
+
+    // Assert
+    expect(text).toBe(['---', 'title: Analyst', 'run-mode: plan', '---', '', 'Count.', ''].join('\n'));
+  });
 });

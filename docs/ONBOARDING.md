@@ -108,17 +108,14 @@ them empty to keep the agent's default. Choose **Create**, then **Probe** the ne
 
 ### Make the office use your harness
 
-A new office runs everything on Claude Code. If you use another harness, switch these to it **before you give a
-task**, or Claude Code still starts for the parts you did not switch:
+A new office runs everything on Claude Code. If you use another harness, switch the office to it **before you give a
+task**:
 
 - **Settings** (the gear in the top bar; widen the window if you do not see it) › **The office asks through**: the harness the office asks to pick the agent type for a task, name
-  tasks and seat new hires. It only answers; it never changes anything.
-- **Library** › **Agent types**: each type has a **Harness**. On each type's card choose **Edit agent type**, pick
-  your harness and **Save**. People hired as that type are then run by it.
-
-Switch every agent type the office might use, not only the one you hire: when the office decides who takes a task, it
-can pick or hire any type, and agents give parts of their work to colleagues of other types. If you switch only one
-type, give your tasks to **A specific person** of that type (step 9).
+  tasks and seat new hires. It only answers; it never changes anything. It is also the harness of every agent type on
+  **Any harness**, which the built-in types are, so their people run on it from their next task.
+- **Library** › **Agent types**: a type you tied to a harness of its own keeps it. Its card shows that **Harness**; to
+  move it, choose **Edit agent type**, pick another harness or *Any harness* and **Save**.
 
 ## 6. Create your first floor
 
@@ -198,7 +195,7 @@ You now have a running office. The [README](../README.md#using-the-office) descr
 | The page says to open Cubo from the link it printed | Open the full link with `?token=…` from the terminal where `npm start` runs. |
 | `Cubo could not listen on 127.0.0.1:4517: … EADDRINUSE` | Another program (or another Cubo) uses the port. Stop it, or start with `npm start -- --port 4600`. |
 | A harness stays *Needs sign-in* | Choose its **Sign in: …** button again and finish the sign-in in the window or terminal it opens; then **Probe**. |
-| An agent you did not expect starts on Claude Code | An agent type or *The office asks through* still uses it. Switch them as in [step 5](#make-the-office-use-your-harness). |
+| An agent you did not expect starts on Claude Code | *The office asks through*, or an agent type tied to it, still uses it. Switch them as in [step 5](#make-the-office-use-your-harness). |
 | A task fails at once naming a model | The harness no longer offers that model. Pick another model for the person, or probe the harness again. |
 | A task waits under *In the queue* | Everyone allowed to work at once is working. Raise the limit in the profile menu, or wait. |
 | Terminals fail with `posix_spawnp failed` on macOS | Run `npm install` again: its post-install step fixes the helper's permission. |

@@ -1,6 +1,6 @@
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { AgentType } from '../../models/agent-type/AgentType';
+import { type AgentType, harnessIdOf } from '../../models/agent-type/AgentType';
 import type { Floor } from '../../models/floor/Floor';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import type { Harness } from '../../models/harness/Harness';
@@ -12,6 +12,7 @@ import type { AgentRuntime } from '../../ports/AgentRuntime';
 import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Repository } from '../../ports/Repository';
 import type { Clock } from '../../ports/System';
+import type { SettingsProvider } from '../tasks/TaskRunner';
 import type { NewTaskInput, TaskStart } from '../tasks/TasksService';
 
 /** The sessions the office started: its tasks' and its chats'. */
@@ -51,6 +52,7 @@ export class VisitorsService {
     private readonly tasks: VisitorTaskStarter,
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
+    private readonly settings: SettingsProvider,
   ) {}
 
   /** Every floor's visitors as last seen, leaving those that moved in since. */
@@ -81,7 +83,7 @@ export class VisitorsService {
     if (!visitor.canMoveIn) return Fail(new VisitorFailure('Its harness cannot pick that session up again.'));
     const [type, typeFailure] = await this.agentTypes.get(agentTypeId);
     if (typeFailure) return Fail(typeFailure);
-    if (type?.harnessId !== visitor.harnessId) {
+    if (!type || this.harnessOf(type) !== visitor.harnessId) {
       return Fail(new VisitorFailure('A visitor moves in as an agent type that works on its own harness.'));
     }
     const [started, failure] = await this.tasks.create({
@@ -126,7 +128,11 @@ export class VisitorsService {
     const [types, typesFailure] = await this.agentTypes.list();
     if (typesFailure) return Fail(typesFailure);
     const typeIds = new Set(everyone.filter((member) => member.floorId === floorId).map((m) => m.agentTypeId));
-    return Ok(new Set(types.filter((type) => typeIds.has(type.id)).map((type) => type.harnessId)));
+    return Ok(new Set(types.filter((type) => typeIds.has(type.id)).map((type) => this.harnessOf(type))));
+  }
+
+  private harnessOf(type: AgentType): string {
+    return harnessIdOf(type, this.settings.current().officeHarnessId);
   }
 
   private now(): number {

@@ -1,6 +1,6 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
-import { aHarness, anAgentType, aStaffMember, aTask } from '../../../test/builders';
+import { aHarness, anAgentType, anAnyHarnessAgentType, aStaffMember, aTask } from '../../../test/builders';
 import { flush, testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
@@ -159,6 +159,18 @@ describe('VisitorsService', () => {
         opened: ['outside-1', '/work/orders-api'],
         left: ['outside-2', 'task-session', 'chat-session'],
       });
+    });
+
+    it('moves a visitor of the office’s harness in as a type on any harness', async () => {
+      // Arrange
+      const office = officeWithVisitors({ agentTypes: [anAnyHarnessAgentType()] });
+      await office.visitors.look('floor-1');
+
+      // Act
+      const [moved] = await office.visitors.moveIn('floor-1', 'outside-1', 'software-engineer');
+
+      // Assert
+      expect(moved?.taskId).toBeDefined();
     });
 
     it('refuses a visitor no longer at the door, one its harness cannot pick up, or a type of another harness', async () => {

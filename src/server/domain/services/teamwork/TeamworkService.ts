@@ -1,6 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { AgentType } from '../../models/agent-type/AgentType';
+import { type AgentType, harnessIdOf } from '../../models/agent-type/AgentType';
 import type { Floor } from '../../models/floor/Floor';
 import { autoHireOn } from '../../models/floor/StaffingPolicy';
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
@@ -145,7 +145,7 @@ export class TeamworkService {
       floorId: from.floorId,
       staffId: taken.person.id,
       agentTypeId: target.id,
-      harnessId: target.harnessId,
+      harnessId: harnessIdOf(target, this.settings.current().officeHarnessId),
       prompt: subTaskPrompt(brief, by.who, from.title),
       runMode: from.runMode,
       ...(from.levels ? { levels: from.levels } : {}),

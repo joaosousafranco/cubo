@@ -3,14 +3,18 @@ import { BUILT_IN_SKILLS } from '../library/BuiltInSkills';
 import { fingerprint } from '../shared/Fingerprint';
 import type { AgentType } from './AgentType';
 
-/** A built-in, with the built-in skills that name it. */
+/** A built-in, with the built-in skills that name it. It picks no harness: its people run on the office's own. */
 function builtIn(type: Omit<AgentType, 'builtIn' | 'harnessId' | 'skills'>): AgentType {
   const skills = BUILT_IN_SKILLS.filter((skill) => skill.types.includes(type.id)).map((skill) => skill.id);
-  return { ...type, harnessId: CLAUDE_CODE_HARNESS_ID, builtIn: true, skills };
+  return { ...type, builtIn: true, skills };
 }
 
+/** The harness every built-in ran on before they ran on any: a built-in still on it was never moved by the user. */
+export const EARLIER_BUILT_IN_HARNESS_ID = CLAUDE_CODE_HARNESS_ID;
+
 /**
- * A built-in's fingerprint: FNV-1a of its description and instructions. It tells a built-in still as the office shipped it,
+ * A built-in's fingerprint: FNV-1a of its description and instructions, not its harness, so one the office moved to
+ * any harness is still known as shipped. It tells a built-in still as the office shipped it,
  * which a newer office brings up to date, from one the user changed, which stays theirs.
  */
 export function builtInFingerprint(type: Pick<AgentType, 'description' | 'instructions'>): string {
