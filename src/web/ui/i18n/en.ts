@@ -130,7 +130,6 @@ export const en = {
       waiting: '{{count}} waiting for you',
       queued: '{{count}} queued',
       idle: '{{count}} without work',
-      none: 'Nothing is going on right now.',
     },
     sceneView: 'Office view',
     sceneHint:
@@ -972,6 +971,8 @@ export const en = {
       runApp: 'Run {{title}}: {{command}}',
       agentTypes: 'Open agent types',
       harnesses: 'Open harnesses',
+      addDepartment: 'Add a department',
+      fireLounge: 'Fire everyone in the lounge',
       addFloor: 'Add a floor',
       settings: 'Office settings',
       themeLight: 'Use the light theme',

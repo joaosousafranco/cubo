@@ -94,7 +94,9 @@ describe('AppBar', () => {
     renderWithOffice(<AppBar />, { snapshot: { ...snapshot, settings: { ...snapshot.settings, maxWorking: 2 } } });
 
     // Assert
-    expect(screen.getByTitle('People working at once: 2 of the 2 allowed')).toHaveTextContent('2 of 2 working');
+    expect(screen.getByTitle('Connected · People working at once: 2 of the 2 allowed')).toHaveTextContent(
+      '2 of 2 working',
+    );
   });
 
   it('says how many tasks the office is still starting', async () => {
@@ -134,19 +136,28 @@ describe('AppBar', () => {
     expect(screen.getByRole('button', { name: 'Attention: 1 decision waiting' })).toHaveTextContent('1');
   });
 
-  it('shows whether the office is connected', async () => {
+  it('shows whether the office is connected on the slots meter, with no dot of its own', async () => {
     // Arrange
     const { client } = renderWithOffice(<AppBar />);
-    const online = screen.getByRole('status').getAttribute('aria-label');
+    const online = screen.getByRole('button', { name: /^Connected/ });
+    const dot = online.querySelector('[data-connection]')?.getAttribute('data-connection');
 
     // Act
     client.status('offline');
 
     // Assert
-    expect([online, (await screen.findByRole('status', { name: 'Reconnecting to the office…' })).title]).toEqual([
-      'Connected',
-      'Reconnecting to the office…',
-    ]);
+    const offline = await screen.findByRole('button', { name: /^Reconnecting to the office…/ });
+    expect({
+      dot,
+      title: offline.title,
+      after: offline.querySelector('[data-connection]')?.getAttribute('data-connection'),
+      status: screen.queryByRole('status'),
+    }).toEqual({
+      dot: 'online',
+      title: 'Reconnecting to the office… · People working at once: 0 of the 3 allowed',
+      after: 'offline',
+      status: null,
+    });
   });
 
   it('opens the office settings', async () => {

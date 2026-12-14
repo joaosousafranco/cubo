@@ -1,16 +1,14 @@
-import { Building2, LayoutGrid, Maximize, Minus, Orbit, Plus, SquarePlus, UserX } from 'lucide-react';
+import { Building2, LayoutGrid, Maximize, Minus, Orbit, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
 import type { StaffMemberView } from '#shared/contract/OfficeSnapshot';
 
-import { departmentGroups, floorActivity, loungeOf } from '../../../domain/models/Selectors';
+import { departmentGroups, loungeOf } from '../../../domain/models/Selectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { keepPreference, keptPreference } from '../../app/Preferences';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
-import { InfoTip } from '../../components/InfoTip';
-import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { SurfaceLook } from '../../components/primitives/surface-look';
@@ -19,6 +17,7 @@ import { useDock } from '../../dock/DockControl';
 import { withPerson } from '../../dock/DockState';
 import { BoardView } from './BoardView';
 import { EntranceVisitors } from './EntranceVisitors';
+import { FloorBar } from './FloorBar';
 import { FloorWall } from './FloorWall';
 import { FloorWhiteboard } from './FloorWhiteboard';
 import { FutureView } from './FutureView';
@@ -76,56 +75,22 @@ export function FloorPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:gap-3 sm:px-6">
-        <div className="min-w-48 flex-1">
-          <div className="flex min-w-0 items-center gap-1">
-            <h1 className="truncate text-xl font-semibold">{floor.name}</h1>
-            <InfoTip topic={floor.name}>{t('floor.about')}</InfoTip>
-          </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <p className="truncate font-mono text-xs text-muted-foreground">{floor.path}</p>
-            <Badge variant="outline" title={t(floor.git ? 'floor.gitHint' : 'floor.notGitHint')}>
-              {floor.git?.baseBranch
-                ? t('floor.gitBranch', { branch: floor.git.baseBranch })
-                : t(floor.git ? 'floor.git' : 'floor.notGit')}
-            </Badge>
-          </div>
-          <FloorCounts floorId={floor.id} />
-        </div>
+      <FloorBar floor={floor} loungeCount={lounge.length}>
         <Segmented type="single" value={look} onValueChange={chooseLook} aria-label={t('floor.look')}>
           <SegmentedItem value="office">
-            <Building2 />
-            {t('floor.office')}
+            <Building2 aria-hidden />
+            <span className="sr-only sm:not-sr-only">{t('floor.office')}</span>
           </SegmentedItem>
           <SegmentedItem value="board">
-            <LayoutGrid />
-            {t('floor.board')}
+            <LayoutGrid aria-hidden />
+            <span className="sr-only sm:not-sr-only">{t('floor.board')}</span>
           </SegmentedItem>
           <SegmentedItem value="future">
-            <Orbit />
-            {t('floor.future')}
+            <Orbit aria-hidden />
+            <span className="sr-only sm:not-sr-only">{t('floor.future')}</span>
           </SegmentedItem>
         </Segmented>
-        {lounge.length > 0 && (
-          <Button
-            variant="outline"
-            title={t('floor.fireLoungeHint', { count: lounge.length })}
-            onClick={() => openDialog({ kind: 'fireLounge', floorId: floor.id })}
-          >
-            <UserX />
-            <span className="hidden xl:inline">{t('floor.fireLounge')}</span>
-            <Badge variant="secondary">{lounge.length}</Badge>
-          </Button>
-        )}
-        <Button variant="outline" onClick={() => openDialog({ kind: 'department', floorId: floor.id })}>
-          <SquarePlus />
-          {t('floor.addDepartment')}
-        </Button>
-        <Button onClick={() => openDialog({ kind: 'newTask', floorId: floor.id })}>
-          <Plus />
-          {t('floor.newTask')}
-        </Button>
-      </div>
+      </FloorBar>
       <SurfaceLook.Provider value={future ? 'future' : undefined}>
         <div className="relative min-h-0 flex-1">
           {!future && <QueueTray floorId={floor.id} />}
@@ -205,27 +170,5 @@ export function FloorPage() {
         </div>
       </SurfaceLook.Provider>
     </div>
-  );
-}
-
-/** What the floor is doing now: tasks working, waiting for you and queued, and people without work. */
-function FloorCounts({ floorId }: { readonly floorId: string }) {
-  const { t } = useTranslation();
-  const activity = floorActivity(useSnapshot(), floorId);
-  const counts = [
-    { key: 'floor.counts.working' as const, count: activity.working, tone: '' },
-    { key: 'floor.counts.waiting' as const, count: activity.waiting, tone: 'text-warning' },
-    { key: 'floor.counts.queued' as const, count: activity.queued, tone: '' },
-    { key: 'floor.counts.idle' as const, count: activity.idle, tone: '' },
-  ].filter((each) => each.count > 0);
-  if (counts.length === 0) return <p className="text-xs text-muted-foreground">{t('floor.counts.none')}</p>;
-  return (
-    <ul aria-label={t('floor.counts.label')} className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-      {counts.map(({ key, count, tone }) => (
-        <li key={key} className={tone}>
-          {t(key, { count })}
-        </li>
-      ))}
-    </ul>
   );
 }

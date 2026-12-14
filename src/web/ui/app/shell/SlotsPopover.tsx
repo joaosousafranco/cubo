@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../components/primit
 import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { cn } from '../../components/primitives/utils';
-import { useCommand, useOfficeStore, useSnapshot } from '../OfficeHooks';
+import { useCommand, useOfficeState, useOfficeStore, useSnapshot } from '../OfficeHooks';
 import { useCurrentFloor } from '../useCurrentFloor';
 
 /** The bounds the office keeps: slots and the hours a person stays after their last task. */
@@ -267,28 +267,37 @@ function SlotsPanel({ panel }: { panel: RefObject<HTMLElement | null> }) {
   );
 }
 
-/** The "2 of 4 working" count in the app bar; it opens the slots. */
+/** The "2 of 4 working" count in the app bar, with the office's connection as a dot; it opens the slots. */
 export function SlotsPopover() {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const { connection } = useOfficeState();
   const working = peopleWorking(snapshot);
   const limit = snapshot.settings.maxWorking;
   const panel = useRef<HTMLElement>(null);
+  const online = connection === 'online';
+  const connectionText = t(online ? 'app.online' : 'app.offline');
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="mr-1 hidden items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:inline-flex"
-          title={t('app.workingHint', { count: working, limit })}
+          className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          title={`${connectionText} · ${t('app.workingHint', { count: working, limit })}`}
         >
-          <span className="h-1.5 w-12 overflow-hidden rounded-full bg-muted" aria-hidden>
+          <span className="sr-only">{connectionText}</span>
+          <span
+            data-connection={online ? 'online' : 'offline'}
+            className={cn('size-2 shrink-0 rounded-full', online ? 'bg-success' : 'animate-pulse bg-warning')}
+            aria-hidden
+          />
+          <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
             <span
               className={cn('block h-full rounded-full', working >= limit ? 'bg-warning' : 'bg-primary')}
               style={{ width: `${Math.min(100, (working / Math.max(1, limit)) * 100)}%` }}
             />
           </span>
-          {t('app.working', { working, limit })}
+          <span className="hidden sm:inline">{t('app.working', { working, limit })}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent

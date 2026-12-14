@@ -6,7 +6,6 @@ import { AttentionCenter } from '../../attention/AttentionCenter';
 import { CuboMark } from '../../components/brand/CuboMark';
 import { CuboWordmark } from '../../components/brand/CuboWordmark';
 import { Button } from '../../components/primitives/button';
-import { cn } from '../../components/primitives/utils';
 import { useDialogs } from '../../dialogs/DialogsContext';
 import { CommandPalette } from '../../palette/CommandPalette';
 import { useOfficeState } from '../OfficeHooks';
@@ -19,7 +18,7 @@ import { SlotsPopover } from './SlotsPopover';
 
 export function AppBar() {
   const { t } = useTranslation();
-  const { connection, starting } = useOfficeState();
+  const { starting } = useOfficeState();
   const { openDialog } = useDialogs();
   const { theme, choose } = useTheme();
   const floor = useCurrentFloor();
@@ -41,12 +40,6 @@ export function AppBar() {
           </span>
         )}
         <SlotsPopover />
-        <span
-          role="status"
-          className={cn('size-2 rounded-full', connection === 'online' ? 'bg-success' : 'animate-pulse bg-warning')}
-          title={connection === 'online' ? t('app.online') : t('app.offline')}
-          aria-label={connection === 'online' ? t('app.online') : t('app.offline')}
-        />
         <AttentionCenter />
         {floor && (
           <Button
