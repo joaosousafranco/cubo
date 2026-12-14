@@ -1010,6 +1010,10 @@ export const en = {
       open: 'Open this folder',
       path: 'Folder',
       empty: 'No sub-folders here.',
+      newFolder: 'New folder',
+      newFolderName: 'New folder name',
+      create: 'Create',
+      cancelNewFolder: 'Cancel the new folder',
     },
     renameFloor: { title: 'Rename floor' },
     closeFloor: {
@@ -2202,6 +2206,10 @@ export const en = {
     FolderNotDeletableFailure_floor: 'The office does not delete a folder that holds another floor’s folder.',
     FolderNotDeletableFailure_link: 'The office does not delete a folder reached through a link.',
     FolderNotFoundFailure: 'There is no folder at {{path}}.',
+    FolderExistsFailure: 'There is already something at {{path}}.',
+    FolderNotWritableFailure: 'The office may not make a folder in {{path}}.',
+    InvalidFolderNameFailure:
+      '“{{folderName}}” cannot be a folder name. Use up to 255 characters, without / \\ : * ? " < > |.',
     InvalidFloorFailure: '{{reason}}',
     DepartmentNotFoundFailure: 'That department is gone.',
     DepartmentNameTakenFailure: 'There is already a department called {{departmentName}}.',

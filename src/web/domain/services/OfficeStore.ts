@@ -171,6 +171,10 @@ export class OfficeStore {
     return this.client.folders(path);
   }
 
+  createFolder(path: string, name: string): Promise<Result<FolderListing, OfficeFailure>> {
+    return this.client.createFolder(path, name);
+  }
+
   private async loadTranscript(taskId: string): Promise<void> {
     const [entries] = await this.client.transcript(taskId);
     if (entries) this.update(withLoadedTranscript(this.state, taskId, entries));
