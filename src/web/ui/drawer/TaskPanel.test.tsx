@@ -246,6 +246,17 @@ describe('TaskPanel', () => {
       ]).toEqual([conversation, flow]);
     });
 
+    it('opens on the conversation when the task failed, where it says why', () => {
+      // Act
+      renderPanel(aTask({ status: 'failed', failure: { reason: 'authentication', message: 'no key' } }));
+
+      // Assert
+      expect({
+        conversation: screen.getByRole('radio', { name: 'Conversation' }).getAttribute('aria-checked'),
+        alert: screen.getByRole('alert').textContent,
+      }).toEqual({ conversation: 'true', alert: expect.stringContaining('The agent needs you to sign in.') });
+    });
+
     it('shows the box to answer once the conversation is opened', async () => {
       // Arrange
       const { user } = renderPanel(aTask({ status: 'idle' }));
@@ -255,6 +266,54 @@ describe('TaskPanel', () => {
 
       // Assert
       expect(screen.getByRole('textbox', { name: 'Message Ada…' })).toBeInTheDocument();
+    });
+  });
+
+  describe('waits on the user away from the conversation', () => {
+    const permission = {
+      id: 'perm-1',
+      title: 'Run the tests',
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' as const }],
+      requestedAt: NOW,
+    };
+
+    it.each([
+      ['a permission', aTask({ status: 'waiting', pendingPermission: permission }), 'Turns'],
+      ['questions', aTask({ status: 'idle', needsReply: [{ text: 'Ship it?', options: [] }] }), 'Flow'],
+    ])('says so on another tab when the person waits on %s', async (_case, task, tab) => {
+      // Arrange
+      const { user } = renderPanel(task);
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: tab }));
+
+      // Assert
+      expect(screen.getByRole('status', { name: 'Ada waits on you' })).toHaveTextContent(
+        'Ada waits on you in the conversation.Open the conversation',
+      );
+    });
+
+    it('opens the conversation from the notice, and the notice goes', async () => {
+      // Arrange
+      const { user } = renderPanel(aTask({ status: 'waiting', pendingPermission: permission }));
+      await user.click(screen.getByRole('radio', { name: 'Flow' }));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Open the conversation' }));
+
+      // Assert
+      expect({
+        conversation: screen.getByRole('radio', { name: 'Conversation' }).getAttribute('aria-checked'),
+        notice: screen.queryByRole('status', { name: 'Ada waits on you' }),
+      }).toEqual({ conversation: 'true', notice: null });
+    });
+
+    it('says nothing on another tab when the person does not wait on the user', () => {
+      // Act
+      renderPanel(aTask({ status: 'working', needsReply: [{ text: 'Ship it?', options: [] }] }));
+
+      // Assert
+      expect(screen.queryByRole('status', { name: 'Ada waits on you' })).not.toBeInTheDocument();
     });
   });
 
