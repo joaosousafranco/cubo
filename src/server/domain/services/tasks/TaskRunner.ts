@@ -104,6 +104,10 @@ export class TaskRunner {
   private readonly workspaces = new Map<string, string>();
   /** Checkpoints being taken: the office waits for them before it stops. */
   private readonly taking = new Set<Promise<unknown>>();
+  /** Sessions being opened: the office waits for them before it stops, so none opens or writes once it has. */
+  private readonly opening = new Set<Promise<unknown>>();
+  /** Set on shutdown: no task starts after it. */
+  private closed = false;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -170,26 +174,24 @@ export class TaskRunner {
   }
 
   async start(taskId: string, intent: StartIntent): Promise<Result<void, InvalidTaskTransitionFailure>> {
-    const [starting, failure] = markStarting(this.journal.get(taskId)!, this.clock.now());
+    const task = this.journal.get(taskId)!;
+    if (this.closed) {
+      return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'start'));
+    }
+    const [starting, failure] = markStarting(task, this.clock.now());
     if (failure) {
       return Fail(failure);
     }
     const previousSessionId = starting.sessionId;
-    this.journal.save(starting);
-    await this.journal.transcript(taskId);
-    const live = this.sessions.get(taskId);
-    const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
-    if (connectionFailure) {
-      this.fail(taskId, connectionFailure);
+    const pending = this.open(starting);
+    this.opening.add(pending);
+    const opened = await pending;
+    this.opening.delete(pending);
+    if (!opened) {
       return Ok(undefined);
     }
-    if (this.stopRequests.delete(taskId)) {
-      await this.closeSession(taskId, session);
-      return Ok(undefined);
-    }
-    this.sessions.set(taskId, session);
-    this.journal.save(sessionOpened(this.journal.get(taskId)!, session.id, session.controls, this.clock.now())[0]!);
-    const resumedContext = Boolean(live) || session.resumed;
+    const { session, live } = opened;
+    const resumedContext = live || session.resumed;
     if (previousSessionId && !resumedContext) {
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: 'office:session-not-resumed' });
     }
@@ -364,11 +366,14 @@ export class TaskRunner {
   }
 
   async shutdown(): Promise<void> {
+    this.closed = true;
     for (const task of this.journal.all().filter(isActive)) {
       this.stopRequests.add(task.id);
       this.permissions.cancel(task.id);
       this.journal.save(taskStopped(task, this.clock.now())[0]!);
     }
+    // A task still opening its session is stopped now: it closes that session once it opens.
+    await Promise.all([...this.opening]);
     await Promise.all([...this.sessions.entries()].map(([taskId, session]) => this.closeSession(taskId, session)));
     await this.testBrowsers?.closeAll();
     await Promise.all([...this.taking]);
@@ -387,6 +392,29 @@ export class TaskRunner {
       return undefined;
     }
     return browser;
+  }
+
+  /**
+   * Opens the task's session, or keeps the one it has: none when it cannot open, or when the task was stopped while it
+   * opened, whose session then closes.
+   */
+  private async open(starting: Task): Promise<{ readonly session: AgentSession; readonly live: boolean } | undefined> {
+    const taskId = starting.id;
+    this.journal.save(starting);
+    await this.journal.transcript(taskId);
+    const live = this.sessions.get(taskId);
+    const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
+    if (connectionFailure) {
+      this.fail(taskId, connectionFailure);
+      return undefined;
+    }
+    if (this.stopRequests.delete(taskId)) {
+      await this.closeSession(taskId, session);
+      return undefined;
+    }
+    this.sessions.set(taskId, session);
+    this.journal.save(sessionOpened(this.journal.get(taskId)!, session.id, session.controls, this.clock.now())[0]!);
+    return { session, live: Boolean(live) };
   }
 
   private async connect(

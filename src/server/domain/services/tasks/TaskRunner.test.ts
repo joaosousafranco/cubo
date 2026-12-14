@@ -1417,6 +1417,63 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.status).toBe('stopped');
       expect(runtime.lastSession.closed).toBe(true);
     });
+
+    it('waits on shutdown for a task still opening its session, and closes that session', async () => {
+      // Arrange
+      let release = () => {};
+      const harnessFolders: HarnessFolders = {
+        sync: () => new Promise<void>((resolve) => (release = resolve)),
+      };
+      const { journal, runner, runtime } = setup({ harnessFolders });
+      await journal.load();
+      void runner.start('task-1', { kind: 'first' });
+      await flush();
+
+      // Act
+      let shutDown = false;
+      const shutdown = runner.shutdown().then(() => (shutDown = true));
+      await flush();
+      const beforeOpened = shutDown;
+      release();
+      await shutdown;
+
+      // Assert
+      expect({
+        beforeOpened,
+        status: journal.get('task-1')!.status,
+        closed: runtime.lastSession.closed,
+        prompts: runtime.lastSession.prompts,
+      }).toEqual({ beforeOpened: false, status: 'stopped', closed: true, prompts: [] });
+    });
+
+    it('opens no session for a task started once the runner shut down', async () => {
+      // Arrange
+      const syncs: string[] = [];
+      const harnessFolders: HarnessFolders = {
+        sync: async (floorId) => {
+          syncs.push(floorId);
+        },
+      };
+      const { journal, runner, runtime } = setup({ tasks: [aTask({ status: 'idle' })], harnessFolders });
+      await journal.load();
+      await runner.shutdown();
+
+      // Act
+      const result = await runner.start('task-1', { kind: 'message', text: 'One more thing' });
+
+      // Assert
+      expect({
+        result,
+        status: journal.get('task-1')!.status,
+        requests: runtime.requests,
+        syncs,
+      }).toEqual({
+        result: [undefined, new InvalidTaskTransitionFailure('task-1', 'idle', 'start')],
+        status: 'idle',
+        requests: [],
+        syncs: [],
+      });
+    });
   });
 
   describe('error handling', () => {
