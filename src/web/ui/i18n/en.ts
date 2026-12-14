@@ -1275,6 +1275,8 @@ export const en = {
     ask: 'What should the {{type}} do?',
     askButton: 'Ask its lead',
     page: '{{title}}’s page',
+    resize: 'Resize the app',
+    resizeHint: 'Drag, or use the arrow keys, to resize the app; double-click for its usual height',
     loadingPage: 'Opening the page…',
     inDock: 'Open in the side pane',
     manage: 'Manage in Library',

@@ -10,6 +10,7 @@ import { startedTaskId } from '../../domain/models/Started';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { Button } from '../components/primitives/button';
 import { Textarea } from '../components/primitives/textarea';
+import type { AppPlace } from './AppHeights';
 import { AppPage } from './AppPage';
 
 /** An app's commands on the floor it is used on: run each switched on, and see how its last run went. */
@@ -107,12 +108,12 @@ function AskLead({ app, floorId, onStarted }: { app: AppView; floorId: string; o
 export function AppScreen({
   app,
   floorId,
-  pageClassName,
+  place,
   onStarted,
 }: {
   app: AppView;
   floorId: string;
-  pageClassName: string;
+  place: AppPlace;
   onStarted(taskId: string): void;
 }) {
   const { t } = useTranslation();
@@ -120,7 +121,7 @@ export function AppScreen({
   return (
     <>
       {page ? (
-        <AppPage app={app} floorId={floorId} className={pageClassName} />
+        <AppPage app={app} floorId={floorId} place={place} />
       ) : (
         <section aria-label={t('apps.state')} className="flex flex-col gap-1">
           <h3 className="text-sm font-medium">{t('apps.state')}</h3>

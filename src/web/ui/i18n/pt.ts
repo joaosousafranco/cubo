@@ -1295,6 +1295,8 @@ export const pt: Dictionary = {
     ask: 'O que deve fazer o {{type}}?',
     askButton: 'Pedir ao líder',
     page: 'Página de {{title}}',
+    resize: 'Redimensionar a app',
+    resizeHint: 'Arraste, ou use as setas, para redimensionar a app; faça duplo clique para a altura habitual',
     loadingPage: 'A abrir a página…',
     inDock: 'Abrir no painel lateral',
     manage: 'Gerir na Biblioteca',
