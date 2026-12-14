@@ -1,5 +1,5 @@
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 
 import type { AppView } from '#shared/contract/OfficeSnapshot';
 
@@ -108,6 +108,8 @@ describe('AppsDock', () => {
     await user.click(screen.getByRole('button', { name: 'Ask its lead' }));
 
     // Assert
+    // The task opens once the office answers, which may be after the click returns.
+    await waitFor(() => expect(locationSpy.current).toBe('/floors/floor-1/tasks/task-9'));
     expect({ commands: client.commands, url: locationSpy.current }).toEqual({
       commands: [
         { name: 'apps.run', input: { appId: 'app-2', command: 'refresh', floorId: 'floor-1' } },

@@ -59,6 +59,23 @@ describe('AppRoutes', () => {
     expect(locationSpy.current).toBe('/floors/floor-1');
   });
 
+  it('offers New task exactly once on a floor, in the top bar, and opens its dialog', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppRoutes />, { route: '/floors/floor-1', dialogs: false });
+    await screen.findByRole('heading', { name: 'orders-api' });
+    const buttons = screen.getAllByRole('button', { name: 'New task' });
+
+    // Act
+    await user.click(buttons[0] ?? document.body);
+
+    // Assert
+    expect({
+      count: buttons.length,
+      inTopBar: buttons[0]?.closest('header') !== null,
+      dialog: (await screen.findByRole('dialog', { name: 'New task' })).isConnected,
+    }).toEqual({ count: 1, inTopBar: true, dialog: true });
+  });
+
   it('opens on the floor shown last while it is open, and remembers the floor shown', async () => {
     // Arrange
     localStorage.setItem(LAST_FLOOR_KEY, 'floor-2');

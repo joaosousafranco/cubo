@@ -132,7 +132,6 @@ export const pt: Dictionary = {
       waiting: '{{count}} à sua espera',
       queued: '{{count}} na fila',
       idle: '{{count}} sem trabalho',
-      none: 'Nada a decorrer neste momento.',
     },
     sceneView: 'Vista do escritório',
     sceneHint:
@@ -989,6 +988,8 @@ export const pt: Dictionary = {
       runApp: 'Correr {{title}}: {{command}}',
       agentTypes: 'Abrir tipos de agente',
       harnesses: 'Abrir harnesses',
+      addDepartment: 'Adicionar um departamento',
+      fireLounge: 'Despedir todos os que estão na sala de descanso',
       addFloor: 'Adicionar um piso',
       settings: 'Definições do escritório',
       themeLight: 'Usar o tema claro',

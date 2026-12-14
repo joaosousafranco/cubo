@@ -13,7 +13,7 @@ export function SegmentedItem({ className, ...props }: React.ComponentProps<type
   return (
     <ToggleGroup.Item
       className={cn(
-        "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap pointer-coarse:h-9 text-muted-foreground transition-colors data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:bg-accent [&_svg:not([class*='size-'])]:size-3.5",
+        "inline-flex h-7 cursor-pointer outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap pointer-coarse:h-9 text-muted-foreground transition-colors data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:bg-accent [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}
