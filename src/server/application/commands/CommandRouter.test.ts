@@ -1618,6 +1618,57 @@ describe('CommandRouter', () => {
       });
     });
 
+    it('proposes the office’s own run mode when the model does not say how freely the floor works', async () => {
+      // Arrange
+      const office = testOffice({ settings: { defaultRunMode: 'yolo' } });
+      const router = routerFor(office);
+
+      // Act
+      const proposing = router.execute('floors.proposeTeam', { floorId: 'floor-1', found: 'A shop.', answers: [] });
+      await vi.waitFor(() => expect(office.oracleRuntime.sessions).toHaveLength(1));
+      await answerOracle(office, 'hire: software-engineer | Build | Writes it');
+      const proposed = await proposing;
+
+      // Assert
+      expect(proposed).toMatchObject({ ok: true, value: { autonomy: { preset: 'autopilot' } } });
+    });
+
+    it('lets a task on a floor set up from the interview install packages on its own when the office runs on autopilot', async () => {
+      // Arrange
+      const office = testOffice({ settings: { defaultRunMode: 'yolo' } });
+      const router = routerFor(office);
+      const proposing = router.execute('floors.proposeTeam', { floorId: 'floor-1', found: 'A shop.', answers: [] });
+      await vi.waitFor(() => expect(office.oracleRuntime.sessions).toHaveLength(1));
+      await answerOracle(office, 'hire: software-engineer | Build | Writes it');
+      const proposed = await proposing;
+      await router.execute('floors.setUp', { floorId: 'floor-1', team: proposed.ok ? proposed.value : undefined });
+      await office.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Check a fresh install',
+        target: { kind: 'person', staffId: 'staff-1' },
+      });
+      await flush();
+
+      // Act
+      const decision = office.runtime.lastSession.requestPermission({
+        id: 'p1',
+        title: 'cd /tmp/cubo-fresh && npm install 2>&1 | grep -E "added|up to date|ERR!"',
+        toolKind: 'execute',
+        options: [
+          { id: 'yes', name: 'Yes', kind: 'allow_once' },
+          { id: 'no', name: 'No', kind: 'reject_once' },
+        ],
+      });
+      await flush();
+
+      // Assert
+      expect({
+        runMode: office.journal.get('task-1')?.runMode,
+        status: office.journal.get('task-1')?.status,
+        decision: await Promise.race([decision, flush().then(() => 'still asking')]),
+      }).toEqual({ runMode: 'yolo', status: 'working', decision: { outcome: 'selected', optionId: 'yes' } });
+    });
+
     it('sets a floor up from the team, skips the interview of another, and refuses a team without names', async () => {
       // Arrange
       const office = testOffice({ floors: [aFloor(), aFloor({ id: 'floor-2', path: '/work/billing' })] });

@@ -475,7 +475,7 @@ export function createOffice({
     new NodeWorkspaceFiles(),
     agentTypes,
     oracle,
-    { floors: floorsService, staff: staffService, tasks, repeats, notebook, playbooks: playbookLibrary },
+    { floors: floorsService, staff: staffService, tasks, repeats, notebook, playbooks: playbookLibrary, settings },
     notices,
     clock,
   );

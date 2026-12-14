@@ -343,7 +343,15 @@ export function testOffice(options: TestOfficeOptions = {}) {
     new NodeWorkspaceFiles(),
     agentTypes,
     oracle,
-    { floors: floorsService, staff: staffService, tasks: tasksService, repeats, notebook, playbooks: playbookLibrary },
+    {
+      floors: floorsService,
+      staff: staffService,
+      tasks: tasksService,
+      repeats,
+      notebook,
+      playbooks: playbookLibrary,
+      settings: settingsProvider,
+    },
     notices,
     clock,
   );

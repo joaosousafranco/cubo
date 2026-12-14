@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import type { PlaybookView, RuleView } from '#shared/contract/OfficeSnapshot';
 import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
@@ -122,7 +122,7 @@ describe('CommandPalette', () => {
       expect({
         title: button.getAttribute('title'),
         commands: within(screen.getByRole('group', { name: 'Commands' })).getAllByRole('option').length,
-      }).toEqual({ title: 'Search or do anything (⌘K)', commands: 23 });
+      }).toEqual({ title: 'Search or do anything (⌘K)', commands: 24 });
       agent.mockRestore();
     });
 
@@ -522,6 +522,7 @@ describe('CommandPalette', () => {
     it.each([
       ['New task', 'New task'],
       ['Add a floor', 'Add a floor'],
+      ['Add a department', 'Add a department'],
       ['Office settings', 'Office settings'],
       ['What happened since I left?', 'What happened since you left'],
       ['What happened in the last 4 hours?', 'What happened in the last 4 hours'],
@@ -550,6 +551,48 @@ describe('CommandPalette', () => {
 
       // Assert
       expect(chooseTheme).toHaveBeenCalledWith(theme);
+    });
+
+    it('fires everyone in the lounge of the floor, after asking, and offers it only when someone is there', async () => {
+      // Arrange
+      const lounge = { ...SNAPSHOT, staff: [...SNAPSHOT.staff, aPerson({ id: 'staff-9', name: 'Idle Ida' })] };
+      const { unmount } = await openAndType('Fire everyone');
+      const without = options().map((option) => option.textContent);
+      unmount();
+      await openAndType('Fire everyone', { snapshot: lounge });
+
+      // Act
+      press('Enter');
+
+      // Assert
+      expect({
+        without: without.some((text) => text?.includes('Fire everyone in the lounge')),
+        dialog: (await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected,
+      }).toEqual({ without: false, dialog: true });
+    });
+
+    it('names the department and lounge commands in Portuguese', async () => {
+      // Arrange
+      const crowded = { ...SNAPSHOT, staff: [...SNAPSHOT.staff, aPerson({ id: 'staff-9', name: 'Idle Ida' })] };
+      const { user } = renderPalette({ snapshot: crowded });
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      const box = await screen.findByRole('combobox');
+
+      // Act
+      await user.type(box, 'departamento');
+      const department = options()[0]?.textContent;
+      await user.clear(box);
+      await user.type(box, 'descanso');
+      const lounge = options()[0]?.textContent;
+
+      // Assert
+      expect({ department, lounge }).toEqual({
+        department: 'Adicionar um departamentoComando',
+        lounge: 'Despedir todos os que estão na sala de descansoComando',
+      });
     });
 
     it('opens an app of the floor and runs its commands switched on', async () => {

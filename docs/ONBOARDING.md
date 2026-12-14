@@ -166,7 +166,7 @@ You do not have to hire by hand: a task given to an agent type hires someone of 
 
 A **task** is a piece of work you give to a person.
 
-1. Choose **New task** (top bar, or on the floor).
+1. Choose **New task** (top bar, or on the **Tasks** page).
 2. Under **What should be done?**, describe the work as you would to a colleague. Start small, for example: *Read
    the README and tell me in three lines what this project does.*
 3. Under **Send to**, choose **A specific person** and the person you hired. (**Let the office decide** picks the agent

@@ -1,81 +1,54 @@
-import { PassThrough } from 'node:stream';
+import { AgentProcess, describeExit } from './AgentProcess';
 
-import { toWebReadable } from './AgentProcess';
-
-async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    text = `${text}${decoder.decode(chunk.value, { stream: true })}`;
-  }
-  return `${text}${decoder.decode()}`;
+function nodeRunning(script: string): AgentProcess {
+  return AgentProcess.start({ command: process.execPath, args: ['-e', script], env: {} }, process.cwd());
 }
 
-describe('toWebReadable', () => {
-  it('passes every byte the process writes on to the web stream as Uint8Array chunks', async () => {
+describe('AgentProcess', () => {
+  it("reads the agent's messages from its output until it ends", async () => {
     // Arrange
-    const source = new PassThrough();
-    const stream = toWebReadable(source);
+    const agent = nodeRunning(
+      `process.stdout.write('{"jsonrpc":"2.0","method":"a"}\\n'); process.stdout.write('{"jsonrpc":"2.0","method":"b"}\\n');`,
+    );
+    const messages: unknown[] = [];
 
     // Act
-    source.write('{"jsonrpc":"2.0",');
-    source.end(Buffer.from('"id":1}\n'));
-    const text = await readAll(stream);
+    for await (const message of agent.stream.readable) {
+      messages.push(message);
+    }
 
     // Assert
-    expect(text).toBe('{"jsonrpc":"2.0","id":1}\n');
+    expect(messages).toEqual([
+      { jsonrpc: '2.0', method: 'a' },
+      { jsonrpc: '2.0', method: 'b' },
+    ]);
+    expect(await agent.exited).toEqual({ code: 0, stderr: '' });
   });
 
-  it('errors the web stream when the process stream fails', async () => {
+  it("stops reading the agent's output when the reader cancels", async () => {
     // Arrange
-    const source = new PassThrough();
-    const reader = toWebReadable(source).getReader();
-
-    // Act
-    source.destroy(new Error('pipe broke'));
-    const read = reader.read();
-
-    // Assert
-    await expect(read).rejects.toThrow('pipe broke');
-  });
-
-  it('passes string chunks on as their UTF-8 bytes when the process stream has an encoding', async () => {
-    // Arrange
-    const source = new PassThrough();
-    source.setEncoding('utf8');
-    const stream = toWebReadable(source);
-
-    // Act
-    source.end('{"text":"olá"}\n');
-    const text = await readAll(stream);
-
-    // Assert
-    expect(text).toBe('{"text":"olá"}\n');
-  });
-
-  it('errors the web stream with a premature close when the process stream is destroyed before it ends', async () => {
-    // Arrange
-    const source = new PassThrough();
-    const reader = toWebReadable(source).getReader();
-
-    // Act
-    source.destroy();
-    const read = reader.read();
-
-    // Assert
-    await expect(read).rejects.toMatchObject({ code: 'ERR_STREAM_PREMATURE_CLOSE' });
-  });
-
-  it('releases the process stream when the reader cancels', async () => {
-    // Arrange
-    const source = new PassThrough();
-    const reader = toWebReadable(source).getReader();
+    const agent = nodeRunning(`setInterval(() => process.stdout.write('{"jsonrpc":"2.0","method":"tick"}\\n'), 5);`);
+    const reader = agent.stream.readable.getReader();
+    await reader.read();
 
     // Act
     await reader.cancel();
+    agent.stop();
 
     // Assert
-    expect(source.destroyed).toBe(true);
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    expect((await agent.exited).code).toBeNull();
+  });
+
+  it('keeps the tail of what the agent wrote to its error output', async () => {
+    // Arrange
+    const agent = nodeRunning(`process.stderr.write('boom'); process.exit(3);`);
+
+    // Act
+    const exit = await agent.exited;
+
+    // Assert
+    expect(exit).toEqual({ code: 3, stderr: 'boom' });
+    expect(describeExit(exit)).toBe('The agent stopped (exit code 3).\nboom');
   });
 });

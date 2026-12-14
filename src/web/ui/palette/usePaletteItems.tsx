@@ -28,9 +28,11 @@ import {
   ScrollText,
   Settings,
   Square,
+  SquarePlus,
   Sun,
   User,
   Users,
+  UserX,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -42,7 +44,7 @@ import { appsOn } from '../../domain/models/Apps';
 import type { CatchUpRange } from '../../domain/models/CatchUp';
 import type { PaletteEntry, PaletteMemory } from '../../domain/models/Palette';
 import { canRunNow } from '../../domain/models/Repeats';
-import { agentTypeById, floorById } from '../../domain/models/Selectors';
+import { agentTypeById, floorById, loungeOf } from '../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { LANGUAGE_NAMES } from '../app/shell/MenuSheet';
 import type { Theme } from '../app/useTheme';
@@ -124,6 +126,22 @@ function useCommands(floor: FloorView | undefined, chooseTheme: (theme: Theme) =
           label: t('palette.command.newTask'),
           run: () => openDialog({ kind: 'newTask', floorId: floor.id }),
         },
+        {
+          id: 'addDepartment',
+          icon: SquarePlus,
+          label: t('palette.command.addDepartment'),
+          run: () => openDialog({ kind: 'department', floorId: floor.id }),
+        },
+        ...(loungeOf(snapshot, floor.id).length > 0
+          ? [
+              {
+                id: 'fireLounge',
+                icon: UserX,
+                label: t('palette.command.fireLounge'),
+                run: () => openDialog({ kind: 'fireLounge', floorId: floor.id }),
+              },
+            ]
+          : []),
         { id: 'tasks', icon: ClipboardList, label: t('palette.command.tasks'), run: go(`/floors/${floor.id}/tasks`) },
         {
           id: 'automations',

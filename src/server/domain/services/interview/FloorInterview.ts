@@ -1,5 +1,6 @@
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { autonomyOfRunMode } from '#shared/kernel/Autonomy';
 import type { InterviewAnswer, InterviewReading, StarterTeam } from '#shared/kernel/Interview';
 
 import type { AgentType } from '../../models/agent-type/AgentType';
@@ -7,6 +8,7 @@ import type { Floor } from '../../models/floor/Floor';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import {
   filesToRead,
+  interviewPresetOf,
   parseProposal,
   parseReading,
   proposalInstruction,
@@ -14,6 +16,7 @@ import {
   SURVEY_FILES,
   surveyOf,
 } from '../../models/interview/Interview';
+import type { OfficeSettings } from '../../models/office/OfficeSettings';
 import type { OracleFailure } from '../../models/oracle/failures/OracleFailure';
 import { fitsFloor } from '../../models/playbook/Playbook';
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
@@ -39,6 +42,8 @@ export type InterviewOffice = {
   readonly repeats: Pick<TaskRepeats, 'schedule'>;
   readonly notebook: Pick<NotebookService, 'add'>;
   readonly playbooks: Pick<PlaybookLibrary, 'list'>;
+  /** The office's own run mode, which the proposed dial starts from. */
+  readonly settings: { current(): Pick<OfficeSettings, 'defaultRunMode'> };
 };
 
 /** The floor as the interview set it up: its first task, when it proposed one. */
@@ -100,14 +105,15 @@ export class FloorInterview {
     if (typesFailure) return Fail(typesFailure);
     const types = all.filter((type) => !type.temporary);
     const playbooks = this.office.playbooks.list().filter((playbook) => fitsFloor(playbook, floor));
-    const instruction = proposalInstruction({ floorName: floor.name, found, answers, types, playbooks });
+    const officePreset = interviewPresetOf(this.office.settings.current().defaultRunMode);
+    const instruction = proposalInstruction({ floorName: floor.name, found, answers, types, playbooks, officePreset });
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'interview',
       instruction,
       ...(signal ? { signal } : {}),
     });
     if (oracleFailure) return Fail(oracleFailure);
-    return parseProposal(answer, types, playbooks);
+    return parseProposal(answer, types, playbooks, officePreset);
   }
 
   /**
@@ -137,7 +143,8 @@ export class FloorInterview {
     }
     const [dialed, dialFailure] = await this.office.floors.setAutonomy(floorId, {
       preset: team.autonomy.preset,
-      planFirst: floor.autonomy?.planFirst ?? false,
+      planFirst:
+        floor.autonomy?.planFirst ?? autonomyOfRunMode(this.office.settings.current().defaultRunMode).planFirst,
     });
     if (dialFailure) return Fail(dialFailure);
     const [, doneFailure] = await this.finish(dialed, 'accepted', found);

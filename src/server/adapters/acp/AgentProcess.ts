@@ -1,5 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
-import { finished, type Readable, Writable } from 'node:stream';
+import type { ChildProcessByStdio } from 'node:child_process';
+import { type Readable, Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
 import { spawn } from 'cross-spawn';
@@ -18,23 +18,27 @@ export type ProcessExit = {
 
 const STDERR_TAIL = 4000;
 
+type AgentChild = ChildProcessByStdio<Writable, Readable, Readable>;
+
 /**
- * The process output as the global web stream the ACP SDK reads, whichever `ReadableStream` the compiler's libs
- * declare: `Readable.toWeb` returns the `node:stream/web` type, which the global one does not accept.
- * String chunks (a source with an encoding) are passed on as their UTF-8 bytes. The web stream closes when the
- * source ends and errors when it fails or is destroyed before it ends (`ERR_STREAM_PREMATURE_CLOSE`).
+ * The agent's output as the web stream the ACP SDK reads. `Readable.toWeb` returns the `node:stream/web` type, which
+ * does not match the global `ReadableStream` once the server program also sees the DOM library (the page scripts the
+ * web tools send to the browser need it), so the stream is built from the global constructor: it pulls one chunk at a
+ * time, so the child's output keeps its back-pressure, and cancelling it stops reading.
  */
-export function toWebReadable(source: Readable): ReadableStream<Uint8Array> {
+function bytesFrom(output: Readable): ReadableStream<Uint8Array> {
+  const chunks: AsyncIterator<Uint8Array> = output[Symbol.asyncIterator]();
   return new ReadableStream<Uint8Array>({
-    start(controller) {
-      const encoder = new TextEncoder();
-      source.on('data', (chunk: Buffer | string) =>
-        controller.enqueue(typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk)),
-      );
-      finished(source, (error) => (error ? controller.error(error) : controller.close()));
+    async pull(controller) {
+      const next = await chunks.next();
+      if (next.done) {
+        controller.close();
+      } else {
+        controller.enqueue(next.value);
+      }
     },
     cancel() {
-      source.destroy();
+      output.destroy();
     },
   });
 }
@@ -44,9 +48,9 @@ export class AgentProcess {
   readonly exited: Promise<ProcessExit>;
   private stderr = '';
 
-  private constructor(private readonly child: ChildProcess) {
-    this.stream = acp.ndJsonStream(Writable.toWeb(child.stdin!), toWebReadable(child.stdout!));
-    child.stderr!.on('data', (chunk: Buffer) => {
+  private constructor(private readonly child: AgentChild) {
+    this.stream = acp.ndJsonStream(Writable.toWeb(child.stdin), bytesFrom(child.stdout));
+    child.stderr.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString()}`.slice(-STDERR_TAIL);
     });
     this.exited = new Promise((resolve) => {
