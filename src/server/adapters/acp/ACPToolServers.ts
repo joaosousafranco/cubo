@@ -3,7 +3,12 @@ import type * as acp from '@agentclientprotocol/sdk';
 import type { StdioToolServer, ToolEndpoint } from '../../domain/ports/ToolAccess';
 
 /** A command that bridges the office's MCP server to stdio, for agents that only start MCP servers themselves. */
-export type ToolShim = { readonly command: string; readonly args: readonly string[] };
+export type ToolShim = {
+  readonly command: string;
+  readonly args: readonly string[];
+  /** What the command needs in its environment, such as the desktop app's marker to run as Node.js. */
+  readonly env?: Readonly<Record<string, string>>;
+};
 
 export const SHIM_URL_VARIABLE = 'CUBO_MCP_URL';
 export const SHIM_TOKEN_VARIABLE = 'CUBO_MCP_TOKEN';
@@ -35,6 +40,7 @@ export function toolServersFor(
       command: shim.command,
       args: [...shim.args],
       env: [
+        ...Object.entries(shim.env ?? {}).map(([name, value]) => ({ name, value })),
         { name: SHIM_URL_VARIABLE, value: tools.url },
         { name: SHIM_TOKEN_VARIABLE, value: tools.token },
       ],

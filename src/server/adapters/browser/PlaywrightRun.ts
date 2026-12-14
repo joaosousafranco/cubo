@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { BrowserFailure } from '../../domain/models/browser/failures/BrowserFailure';
 import type { TestRunReport } from '../../domain/ports/TestBrowsers';
+import { type NodeRuntime, nodeRuntime } from '../system/NodeRuntime';
 
 /** The names Playwright looks for, in its own order. */
 export const PLAYWRIGHT_CONFIGS = [
@@ -76,7 +77,7 @@ export type PlaywrightRun = {
 };
 
 export type PlaywrightRunOptions = {
-  readonly node?: string;
+  readonly node?: NodeRuntime;
   readonly timeoutMs?: number;
   readonly resolveFrom?: (cwd: string, request: string) => string | undefined;
 };
@@ -92,7 +93,7 @@ function resolveIn(cwd: string, request: string): string | undefined {
 /** Runs the project's own Playwright tests, with its own Playwright, in its folder; what they printed and how they ended. */
 export async function runPlaywright(
   { cwd, args, port }: PlaywrightRun,
-  { node = process.execPath, timeoutMs = RUN_TIMEOUT_MS, resolveFrom = resolveIn }: PlaywrightRunOptions = {},
+  { node = nodeRuntime(), timeoutMs = RUN_TIMEOUT_MS, resolveFrom = resolveIn }: PlaywrightRunOptions = {},
 ): Promise<Result<TestRunReport, BrowserFailure>> {
   const names = await readdir(cwd).catch(() => []);
   const base = playwrightConfigIn(names);
@@ -104,9 +105,9 @@ export async function runPlaywright(
   await writeFile(configPath, config.source);
   const report = await new Promise<TestRunReport>((resolve) => {
     let output = '';
-    const child = spawn(node, [cli, 'test', '--config', configPath, '--reporter=line', ...args], {
+    const child = spawn(node.command, [cli, 'test', '--config', configPath, '--reporter=line', ...args], {
       cwd,
-      env: { ...process.env, CI: '1', [DEBUG_PORT_VARIABLE]: String(port) },
+      env: { ...process.env, ...node.env, CI: '1', [DEBUG_PORT_VARIABLE]: String(port) },
       windowsHide: true,
     });
     const heard = (data: Buffer) => {
