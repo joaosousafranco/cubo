@@ -152,7 +152,7 @@ export function checkForPerson(
 }
 
 /**
- * Where a hire of the type sits: the department that suggests the type; else the one where people of the type sit; else one
+ * Where a hire of the type sits, never in the director's office: the department that suggests the type; else the one where people of the type sit; else one
  * named for it; else the existing department the office judged fits it; else a new one named for the type.
  */
 export function departmentFor(
@@ -166,11 +166,13 @@ export function departmentFor(
   const seatsType = (d: Department) =>
     staff.some((s) => s.floorId === floor.id && s.departmentId === d.id && s.agentTypeId === agentType.id);
   const name = departmentNameFor(agentType);
+  // The director's office is the head desk's alone: nobody is ever staffed into it.
+  const departments = floor.departments.filter((d) => !d.director);
   return (
-    existing(floor.departments.find((d) => d.defaultAgentTypeId === agentType.id)) ??
-    existing(floor.departments.find(seatsType)) ??
-    existing(floor.departments.find((d) => d.name.toLowerCase() === name.toLowerCase())) ??
-    existing(floor.departments.find((d) => d.id === joinDepartmentId)) ?? { kind: 'new', name }
+    existing(departments.find((d) => d.defaultAgentTypeId === agentType.id)) ??
+    existing(departments.find(seatsType)) ??
+    existing(departments.find((d) => d.name.toLowerCase() === name.toLowerCase())) ??
+    existing(departments.find((d) => d.id === joinDepartmentId)) ?? { kind: 'new', name }
   );
 }
 

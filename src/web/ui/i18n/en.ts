@@ -120,6 +120,7 @@ export const en = {
     future: 'Future',
     newTask: 'New task',
     addDepartment: 'Add department',
+    hireDirector: 'Hire a floor director',
     noDepartments: 'This floor has no departments yet. Add one to start hiring.',
     hire: 'Hire',
     zoomIn: 'Zoom in',
@@ -647,15 +648,15 @@ export const en = {
     retry: 'Try again',
   },
   lead: {
-    badge: 'Floor lead',
-    title: 'Floor lead',
-    make: 'Make floor lead',
+    badge: 'Floor director',
+    title: 'Floor director',
+    make: 'Make floor director',
     stepDown: 'Step down',
     since:
-      'Leads {{floor}} since {{date}}: hands out the work, answers questions before they reach you, and proposes rules for your OK.',
+      'Directs {{floor}} since {{date}}: watches over the leads and helps the blocked ones, answers questions before they reach you, passes your instructions on, and proposes rules for your OK.',
     replaces: 'Takes the head desk from {{name}}.',
     about:
-      'A lead hands out the work, answers their people’s questions before they reach you, and proposes rules for your OK. It cannot change rules or autonomy.',
+      'A floor director sits in a department of their own. They watch over the people leading tasks and help the blocked ones, answer questions before they reach you, pass your instructions on, and propose rules for your OK. They cannot change rules or autonomy.',
     history: 'What the head desk did lately',
     entry: {
       seated: '{{lead}} took the head desk',
@@ -665,6 +666,9 @@ export const en = {
       answered: '{{lead}} answered {{name}} on “{{task}}”',
       passed: '{{lead}} passed {{name}}’s questions on “{{task}}” to you',
       proposed: '{{lead}} proposed a rule: {{text}}',
+      helped: '{{lead}} was told “{{task}}” looks blocked',
+      messaged: '{{lead}} wrote to {{name}} on “{{task}}”',
+      restarted: '{{lead}} restarted “{{task}}”',
     },
   },
   card: {
@@ -1056,6 +1060,12 @@ export const en = {
       description: '{{name}} was hired for this task alone and leaves with it, along with the agent type made for it.',
       copy: 'Its own copy of the floor folder is deleted: changes not accepted in Review are lost.',
       confirm: 'Close the task',
+    },
+    hireDirector: {
+      title: 'Hire a director for {{floor}}',
+      about:
+        'They sit in a department of their own, watch over the people leading tasks, help the ones that look blocked, and answer their questions before they reach you. Write to them to pass instructions on to the leads.',
+      confirm: 'Hire director',
     },
     hire: {
       title: 'Hire into {{department}}',
@@ -2221,7 +2231,8 @@ export const en = {
     InvalidDepartmentNameFailure: 'A department name has 1 to 40 characters.',
     DepartmentHasStaffFailure: 'Move or fire the people in this department first.',
     StaffNotFoundFailure: 'That person is no longer here.',
-    StaffNotOnFloorFailure: 'Only someone who works on the floor can lead it.',
+    StaffNotOnFloorFailure: 'Only someone who works on the floor can direct it.',
+    FloorHasLeadFailure: 'This floor already has a director. Have them step down first.',
     InvalidStaffFailure: '{{reason}}',
     AgentTypeNotFoundFailure: 'That agent type is gone.',
     AgentTypeInUseFailure: 'People on staff still have this agent type ({{staffCount}}). Change them first.',

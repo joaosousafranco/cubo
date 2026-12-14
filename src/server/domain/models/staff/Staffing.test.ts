@@ -298,6 +298,27 @@ describe('Staffing', () => {
       expect(departmentFor(floorWith(other), tester, [], 'gone')).toEqual({ kind: 'new', name: 'Quality' });
     });
 
+    it("never picks the director's office, even one that suggests the type, seats it or is named for it", () => {
+      // Arrange
+      const office = { id: 'd', name: 'Quality', color: 'rose' as const, director: true as const };
+      const suggests = { ...office, defaultAgentTypeId: 'automation-qa' };
+      const staff = [person('t', { agentTypeId: 'automation-qa', departmentId: 'd' })];
+
+      // Act
+      const choices = [
+        departmentFor(floorWith(suggests), tester, []),
+        departmentFor(floorWith(office), tester, staff),
+        departmentFor(floorWith(office), tester, [], 'd'),
+      ];
+
+      // Assert
+      expect(choices).toEqual([
+        { kind: 'new', name: 'Quality' },
+        { kind: 'new', name: 'Quality' },
+        { kind: 'new', name: 'Quality' },
+      ]);
+    });
+
     it('needs a department only when it would make a new one', () => {
       expect([needsDepartment(floorWith(other), tester, []), needsDepartment(floorWith(quality), tester, [])]).toEqual([
         true,
