@@ -1,6 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import { AUTONOMY_PRESETS, type AutonomyPreset } from '#shared/kernel/Autonomy';
+import { AUTONOMY_PRESETS, type AutonomyPreset, presetOfRunMode } from '#shared/kernel/Autonomy';
 import {
   type InterviewAnswer,
   type InterviewReading,
@@ -14,6 +14,7 @@ import {
   type StarterTeam,
 } from '#shared/kernel/Interview';
 import { ENTRY_TEXT_MAX, NOTEBOOK_KINDS } from '#shared/kernel/Notebook';
+import type { RunMode } from '#shared/kernel/RunMode';
 
 import type { AgentType } from '../agent-type/AgentType';
 import { OracleFailure } from '../oracle/failures/OracleFailure';
@@ -122,6 +123,15 @@ const PRESET_HINTS: Readonly<Record<AutonomyPreset, string>> = {
   autopilot: 'people go ahead with everything and tell the user afterwards',
 };
 
+/**
+ * The preset the interview proposes for a new floor: the office's run mode, but never below balanced, so a floor set
+ * up from the interview can edit files and run commands without asking first.
+ */
+export function interviewPresetOf(runMode: RunMode): AutonomyPreset {
+  const preset = presetOfRunMode(runMode);
+  return preset === 'careful' ? 'balanced' : preset;
+}
+
 type Typed = Pick<AgentType, 'id' | 'title' | 'description'>;
 
 /** A playbook the first task may follow: its id, name and what it is for. */
@@ -134,8 +144,11 @@ export function proposalInstruction(input: {
   readonly answers: readonly InterviewAnswer[];
   readonly types: readonly Typed[];
   readonly playbooks?: readonly Playbooked[];
+  /** How freely the office works unless a floor says otherwise. */
+  readonly officePreset?: AutonomyPreset;
 }): string {
   const playbooks = input.playbooks ?? [];
+  const officePreset = input.officePreset ?? 'balanced';
   const answered = input.answers.filter((each) => each.answer.trim());
   const answers =
     answered.length > 0
@@ -150,6 +163,8 @@ export function proposalInstruction(input: {
     ...types.map((type) => `- ${typeName(type)}: ${type.description}`),
     'How freely the floor works:',
     ...AUTONOMY_PRESETS.map((preset) => `- ${preset}: ${PRESET_HINTS[preset]}`),
+    `The office runs on ${officePreset} unless a floor says otherwise; propose ${officePreset} unless the user’s ` +
+      'answers ask for another.',
     `Propose a starter team: 1 to ${MAX_STARTER_HIRES} people, the fewest that cover the work, each in a department ` +
       'named for what it does; how freely they work; a loop only when some work comes back again and again (checking ' +
       'new issues, a nightly report); the first task worth doing; and what a new person here should know.',
@@ -193,9 +208,10 @@ export function parseProposal(
   answer: string,
   types: readonly Typed[],
   playbooks: readonly Playbooked[] = [],
+  officePreset: AutonomyPreset = 'balanced',
 ): Result<StarterTeam, OracleFailure> {
   const hires: StarterHire[] = [];
-  let autonomy: StarterTeam['autonomy'] = { preset: 'balanced', reason: '' };
+  let autonomy: StarterTeam['autonomy'] = { preset: officePreset, reason: '' };
   let loop: StarterLoop | undefined;
   let firstTask: StarterTask | undefined;
   const notes: StarterNote[] = [];
