@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import type { OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
 
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { anAgentEntry, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
 import { renderWithOffice } from '../../test/renderWithOffice';
+import i18n from '../i18n/i18n';
 import { LATEST_ENTRIES } from '../people/PersonCard';
 import { Dock } from './Dock';
 import { DOCK_KEY, type DockState, readDock } from './DockState';
@@ -156,5 +157,115 @@ describe('PeopleDock', () => {
         .map((button) => button.getAttribute('aria-current')),
       shown: within(screen.getByRole('region', { name: 'On now' })).getByText('Write the release notes').textContent,
     }).toEqual({ current: [null, 'true'], shown: 'Write the release notes' });
+  });
+
+  describe('closing the task someone is on', () => {
+    const onNow = () => within(screen.getByRole('region', { name: 'On now' }));
+
+    it('closes it from the side pane, which stays on the person and shows them free', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.transcripts['task-1'] = [];
+      const task = aTask({ status: 'idle' });
+      const { user } = renderPeople({ people: ['staff-1'] }, aSnapshot({ tasks: [task] }), client);
+
+      // Act
+      await user.click(onNow().getByRole('button', { name: 'Close task' }));
+      const sent = [...client.commands];
+      act(() => client.emit({ type: 'snapshot', snapshot: aSnapshot({ tasks: [{ ...task, status: 'closed' }] }) }));
+
+      // Assert
+      expect({
+        sent,
+        tabs: tabs(),
+        shown: screen.getByRole('article').getAttribute('aria-label'),
+        onNow: screen.queryByRole('region', { name: 'On now' }),
+        free: within(screen.getByRole('article')).getByText('Free') instanceof HTMLElement,
+      }).toEqual({
+        sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+        tabs: [['Ada', 'true']],
+        shown: 'Ada',
+        onNow: null,
+        free: true,
+      });
+    });
+
+    it('asks first for a task that works in its own copy, and keeps it when the user cancels', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.transcripts['task-1'] = [];
+      const copy = { taskId: 'task-1', source: '/work/api', path: '/office/copies/task-1/files' };
+      const snapshot = aSnapshot({ tasks: [aTask({ status: 'stopped', copy })] });
+      const { user } = renderPeople({ people: ['staff-1'] }, snapshot, client);
+
+      // Act
+      await user.click(onNow().getByRole('button', { name: 'Close task' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Close “Fix the VAT rounding”?' });
+      const said = dialog.textContent;
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      // Assert
+      expect({
+        said,
+        sent: client.commands,
+        dialog: screen.queryByRole('dialog'),
+        stillOffered: onNow().getByRole('button', { name: 'Close task' }) instanceof HTMLElement,
+      }).toEqual({
+        said: expect.stringContaining('Its own copy of the floor folder is deleted'),
+        sent: [],
+        dialog: null,
+        stillOffered: true,
+      });
+    });
+
+    it('shows their other open task once the one picked is closed', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.transcripts['task-1'] = [];
+      client.transcripts['task-2'] = [];
+      const working = aTask();
+      const notes = aTask({ id: 'task-2', title: 'Write the release notes', status: 'idle' });
+      const { user } = renderPeople({ people: ['staff-1'] }, aSnapshot({ tasks: [working, notes] }), client);
+      await user.click(screen.getByRole('button', { name: /Write the release notes/ }));
+
+      // Act
+      await user.click(onNow().getByRole('button', { name: 'Close task' }));
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ tasks: [working, { ...notes, status: 'closed' }] }),
+        }),
+      );
+
+      // Assert
+      expect({
+        sent: client.commands,
+        picker: screen.queryByRole('navigation', { name: 'Tasks' }),
+        shown: onNow().getByText('Fix the VAT rounding').textContent,
+        closeOffered: onNow().queryByRole('button', { name: 'Close task' }),
+      }).toEqual({
+        sent: [{ name: 'tasks.close', input: { taskId: 'task-2' } }],
+        picker: null,
+        shown: 'Fix the VAT rounding',
+        closeOffered: null,
+      });
+    });
+
+    it('offers it in Portuguese', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.transcripts['task-1'] = [];
+      renderPeople({ people: ['staff-1'] }, aSnapshot({ tasks: [aTask({ status: 'idle' })] }), client);
+
+      // Act
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      expect(
+        within(screen.getByRole('region', { name: 'Agora' })).getByRole('button', { name: 'Fechar tarefa' }),
+      ).toBeInTheDocument();
+    });
   });
 });
