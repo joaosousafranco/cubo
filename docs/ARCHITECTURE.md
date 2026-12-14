@@ -103,7 +103,12 @@ The browser side has the same hexagonal shape:
 An agent type picks a harness only when the user wants it on one. Left out, it runs on **any harness**: its people run
 on the office's own (*The office asks through* in Staffing), resolved by `harnessIdOf` each time a task, hand-over or
 sub-task starts, so a change of the office's harness moves the type's next tasks with it. Stored data keeps the
-`harnessId` it had, so older types need no migration; the built-in types still name Claude Code. The snapshot shows the
+`harnessId` it had, so the user's own types need no migration. The built-in types name no harness either:
+`OfficeBootstrap` moves a stored built-in still on the harness every built-in once shipped with
+(`EARLIER_BUILT_IN_HARNESS_ID`, Claude Code) to any harness, once and idempotently, before it upgrades or succeeds
+built-ins; one the user moved to another harness keeps it, and a successor carries that choice over. The built-in
+fingerprint covers only the description and instructions, so a built-in moved to any harness is still known as
+shipped. The snapshot shows the
 harness a type actually runs on and `anyHarness`, so the web reads one harness id either way. A harness counts as in use
 by every type that runs on it, including those on any harness while it is the office's.
 
