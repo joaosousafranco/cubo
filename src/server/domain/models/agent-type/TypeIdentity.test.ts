@@ -58,6 +58,17 @@ describe('TypeIdentity', () => {
       expect(identity.description?.length).toBe(MAX_TYPE_DESCRIPTION);
     });
 
+    it('keeps a description exactly as long as a type’s description may be', () => {
+      // Arrange
+      const description = 'y'.repeat(MAX_TYPE_DESCRIPTION);
+
+      // Act
+      const identity = parseTypeIdentity(`Description: ${description}`);
+
+      // Assert
+      expect(identity.description).toBe(description);
+    });
+
     it('reads nothing from an empty or unlabelled answer', () => {
       // Act
       const identities = [parseTypeIdentity(''), parseTypeIdentity('A reviewer\nTitle:  \nDescription: ""')];
