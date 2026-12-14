@@ -10,6 +10,7 @@ import { Input } from '../components/primitives/input';
 import { cn } from '../components/primitives/utils';
 import { BrowserView } from './BrowserView';
 import { useDock } from './DockControl';
+import { browserTabs } from './DockTabs';
 import { OpenerTag } from './OpenerTag';
 
 function AddressBar({ tab }: { tab: BrowserTabView }) {
@@ -61,7 +62,7 @@ function AddressBar({ tab }: { tab: BrowserTabView }) {
 export function BrowserDock({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const run = useCommand();
-  const tabs = useSnapshot().browserTabs.filter((tab) => tab.floorId === floor.id);
+  const tabs = browserTabs(useSnapshot(), floor.id);
   const { browserTab: chosen, chooseBrowserTab: setChosen } = useDock();
   const active = tabs.find((tab) => tab.id === chosen) ?? tabs.at(-1);
 
