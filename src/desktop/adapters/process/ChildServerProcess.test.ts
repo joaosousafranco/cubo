@@ -102,7 +102,10 @@ describe('ChildServerProcess', () => {
 
   it('reports its exit soon after, even when a process it left behind still holds its outputs', async () => {
     // Arrange
-    const server = new ChildServerProcess({ command: process.execPath, args: [leaver], env: process.env, cwd: dir }, 50);
+    const server = new ChildServerProcess(
+      { command: process.execPath, args: [leaver], env: process.env, cwd: dir },
+      50,
+    );
     const { heard, exit, listener } = listen();
 
     // Act
