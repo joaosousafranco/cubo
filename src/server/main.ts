@@ -18,6 +18,13 @@ const complain = (text: string): void => void process.stderr.write(`${text}\n`);
 
 async function main(): Promise<void> {
   forgetElectronMarker();
+  // Started by the desktop app: it lets go of this channel to stop the office, the same way on every OS, or when it
+  // dies. Heard from the start: until the office listens there is nothing to stop cleanly, so it just exits.
+  let release = (): void => process.exit(0);
+  if (process.send) {
+    if (!process.connected) process.exit(0);
+    process.on('disconnect', () => release());
+  }
   const options = parseStartupOptions(process.argv.slice(2), process.env);
   if ('message' in options) {
     complain(`${options.message}\n\n${USAGE}`);
@@ -91,8 +98,7 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
-  // Started by the desktop app: it lets go of this channel to stop the office, the same way on every OS, or when it dies.
-  if (process.send) process.on('disconnect', () => void stop());
+  release = () => void stop();
 }
 
 /** The stdio bridge to the office's tools: the built script next to this one, or the source through tsx in development. */
