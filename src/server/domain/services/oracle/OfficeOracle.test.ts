@@ -198,6 +198,82 @@ describe('OfficeOracle', () => {
     });
   });
 
+  it('cancels the turn of a question cancelled while its session opened', async () => {
+    // Arrange
+    const runtime = new FakeAgentRuntime();
+    const cancel = new AbortController();
+    const scratch = new FakeScratchSpace();
+    const cancelling = {
+      create: async (kind: string) => {
+        cancel.abort();
+        return scratch.create(kind);
+      },
+      remove: (path: string) => scratch.remove(path),
+    };
+    const oracle = new OfficeOracle(
+      runtime,
+      new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]),
+      { current: () => DEFAULT_SETTINGS },
+      cancelling,
+    );
+
+    // Act
+    const [, failure] = await oracle.ask({ kind: 'triage', instruction: 'Which type?', signal: cancel.signal });
+
+    // Assert
+    expect({ failure, cancelled: runtime.lastSession.cancelled, closed: runtime.lastSession.closed }).toEqual({
+      failure: new OracleFailure('the question was cancelled'),
+      cancelled: 1,
+      closed: true,
+    });
+  });
+
+  it('on shutdown, cancels the question it is answering and waits until its folder is gone', async () => {
+    // Arrange
+    const { runtime, scratch, oracle } = setup();
+    const answering = oracle.askInLine({ kind: 'reply', instruction: 'Does it ask?' });
+    await flush();
+
+    // Act
+    await oracle.shutdown();
+    const removedOnShutdown = [...scratch.removed];
+
+    // Assert
+    expect({
+      failure: (await answering)[1],
+      cancelled: runtime.lastSession.cancelled,
+      closed: runtime.lastSession.closed,
+      removedOnShutdown,
+    }).toEqual({
+      failure: new OracleFailure('the question was cancelled'),
+      cancelled: 1,
+      closed: true,
+      removedOnShutdown: ['/scratch/reply-1'],
+    });
+  });
+
+  it('asks nothing and makes no folder once shut down, nor for a question that was waiting in line', async () => {
+    // Arrange
+    const { runtime, scratch, oracle } = setup();
+    const first = oracle.askInLine({ kind: 'reply', instruction: 'First' });
+    const waiting = oracle.askInLine({ kind: 'reply', instruction: 'Second' });
+    await flush();
+
+    // Act
+    await oracle.shutdown();
+    const [, later] = await oracle.ask({ kind: 'name', instruction: 'Name it' });
+    await first;
+    const [, inLine] = await waiting;
+
+    // Assert
+    expect({ later, inLine, sessions: runtime.sessions.length, created: scratch.created }).toEqual({
+      later: new OracleFailure('the office is stopping'),
+      inLine: new OracleFailure('the office is stopping'),
+      sessions: 1,
+      created: ['/scratch/reply-1'],
+    });
+  });
+
   it('asks background questions one at a time', async () => {
     // Arrange
     const { runtime, oracle } = setup();
