@@ -34,8 +34,9 @@ export class ElectronDialog implements Dialog {
 }
 
 export class ElectronAppLifecycle implements AppLifecycle {
+  /** Safe to call again: the app claims it before anything slow, and the shell checks it holds it. */
   claimSingleInstance(): boolean {
-    return app.requestSingleInstanceLock();
+    return app.hasSingleInstanceLock() || app.requestSingleInstanceLock();
   }
 
   onSecondInstance(listener: () => void): void {

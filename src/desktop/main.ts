@@ -20,6 +20,13 @@ function trayIconPath(root: string): string {
 }
 
 async function main(): Promise<void> {
+  // A second start quits at once, before the slow work below; the running app opens the office instead.
+  const lifecycle = new ElectronAppLifecycle();
+  if (!lifecycle.claimSingleInstance()) {
+    app.quit();
+    return;
+  }
+
   // The app lives in the tray only: no Dock icon, and no window to close.
   app.dock?.hide();
   app.on('window-all-closed', () => undefined);
@@ -36,7 +43,7 @@ async function main(): Promise<void> {
 
   new DesktopShell({
     server,
-    app: new ElectronAppLifecycle(),
+    app: lifecycle,
     tray: new ElectronTrayIcon(trayIconPath(root)),
     browser: new ElectronBrowser(),
     dialog: new ElectronDialog(),
