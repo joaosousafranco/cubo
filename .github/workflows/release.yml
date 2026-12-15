@@ -1,5 +1,6 @@
-# Desktop packages for every push to main, published as the latest GitHub Release.
+# Desktop packages for every push to main, published as the latest GitHub Release, and the Homebrew tap's cask.
 # No tests here: every change passes the floor's gates before it is merged. See docs/decisions/0001-desktop-distribution.md.
+# A manual run on another branch only builds the packages, as artifacts of the run: only main publishes.
 name: Release
 
 on:
@@ -8,19 +9,33 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: release
+  # One release at a time per branch: a run on another branch never cancels a release from main.
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-
-env:
-  # The version is <major>.<minor> from package.json, and the run number.
-  RELEASE_MINOR: '0.1'
+  contents: read
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # <major>.<minor> from package.json, and the run number.
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          minor="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")"
+          echo "version=${minor}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
   package:
     name: Package (${{ matrix.name }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -47,23 +62,23 @@ jobs:
           node-version: 24
           cache: npm
 
+      # electron-builder needs rpmbuild for the .rpm package.
+      - name: Install rpm (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      # node-pty has no prebuilt binary for Linux: its own install script builds it here, for the terminals.
       - name: Install
         run: npm ci
 
-      # node-pty has no prebuilt binary for Linux: build it here, for the terminals.
-      - name: Build the terminal module (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update && sudo apt-get install -y rpm
-          cd node_modules/node-pty && npx --yes node-gyp rebuild
-
       - name: Set the version
         shell: bash
-        run: npm version "${RELEASE_MINOR}.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+        run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
       - name: Build
         run: npm run build
 
+      # macOS packages are signed ad hoc (electron-builder.yml): no paid certificate, see the decision record.
       - name: Package
         shell: bash
         env:
@@ -83,8 +98,13 @@ jobs:
 
   release:
     name: Publish the release
-    needs: package
+    needs: [version, package]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -96,9 +116,67 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${RELEASE_MINOR}.${{ github.run_number }}" packages/* \
+          gh release create "v${VERSION}" packages/* \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "Cubo ${RELEASE_MINOR}.${{ github.run_number }}" \
+            --title "Cubo ${VERSION}" \
             --latest \
             --generate-notes
+
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [version, release]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # A fine-grained token with contents: write on joaosousafranco/homebrew-tap only. Without it the tap is left as is.
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - name: Look for the tap's token
+        id: token
+        shell: bash
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "No HOMEBREW_TAP_TOKEN secret: the Homebrew tap is not updated." >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - if: steps.token.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-macos-*
+          path: packages
+          merge-multiple: true
+
+      - name: Fill in the cask
+        if: steps.token.outputs.present == 'true'
+        shell: bash
+        run: |
+          arm64="$(sha256sum packages/Cubo-mac-arm64.dmg | cut -d' ' -f1)"
+          x64="$(sha256sum packages/Cubo-mac-x64.dmg | cut -d' ' -f1)"
+          sed -e "s|{{VERSION}}|${VERSION}|" \
+            -e "s|{{SHA256_ARM64}}|${arm64}|" \
+            -e "s|{{SHA256_X64}}|${x64}|" \
+            packaging/homebrew/cubo.rb > cubo.rb
+          if grep -q '{{' cubo.rb; then echo "The cask has a value left to fill in." && exit 1; fi
+
+      - name: Push the cask to the tap
+        if: steps.token.outputs.present == 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/joaosousafranco/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          cp cubo.rb tap/Casks/cubo.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/cubo.rb
+          if git diff --cached --quiet; then echo "The tap already has this cask." && exit 0; fi
+          git commit -m "cubo ${VERSION}"
+          git push
