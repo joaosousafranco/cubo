@@ -72,6 +72,8 @@ export type StaffMemberView = {
   readonly look: Look;
   readonly agentTypeId: string;
   readonly modelId?: string;
+  /** How hard they think: an effort level of their model; left out, the harness's own. */
+  readonly effort?: string;
   readonly notes: string;
   readonly hiredAt: string;
   readonly autoHired: boolean;
@@ -93,6 +95,8 @@ export type AgentTypeView = {
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
   readonly model?: string;
+  /** The effort its new hires get; left out, the harness's own. */
+  readonly effort?: string;
   /** The office tools it was given; the defaults (`officeToolsOf`) when left out. */
   readonly tools?: readonly OfficeToolName[];
   /** The library's skills its people use, by id. */
@@ -213,6 +217,8 @@ export type HarnessProbeView = {
   readonly agentName: string;
   readonly agentVersion?: string;
   readonly models: readonly SelectOption[];
+  /** The effort levels its default model offers, when it lets you choose one. */
+  readonly efforts?: readonly SelectOption[];
   readonly modes: readonly SelectOption[];
   readonly authMethods: readonly { readonly id: string; readonly name: string; readonly description?: string }[];
   readonly supportsResume: boolean;

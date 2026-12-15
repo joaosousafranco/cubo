@@ -265,6 +265,7 @@ export const en = {
     edit: 'Edit',
     fire: 'Fire',
     model: 'Model',
+    effort: 'Effort',
     worktree: 'Worktree {{branch}}',
     noWorktree: 'No worktree',
     noWorktreeHint: 'Works in the floor folder, shared with the floor’s other tasks.',
@@ -291,6 +292,7 @@ export const en = {
     empty: 'The conversation starts when {{name}} picks up the task.',
     failed: 'This task failed: {{message}}',
     personModel: 'Model: {{model}}',
+    personEffort: 'Effort: {{effort}}',
     modelMissing: 'Their model "{{model}}" is not in the catalog now. Choose another on their profile.',
     chooseModel: 'Choose another model',
     signInNeeded: 'The agent needs you to sign in. Open Harnesses to sign in, then restart the task.',
@@ -487,6 +489,14 @@ export const en = {
     tierMap: 'Models per tier',
     tierMapHint:
       "ACP has no tiers: choose the model each tier runs on this harness. A tier without one runs the harness's default model. Test the harness to list its models.",
+  },
+  efforts: {
+    label: 'Effort',
+    other: 'Another effort…',
+    effortId: 'Effort id',
+    typeDefault: "The agent type's default",
+    harnessDefault: "The harness's default",
+    hint: 'How hard the agent thinks. The levels listed are those of the harness’s default model; another model may offer others.',
   },
   harnesses: {
     about:

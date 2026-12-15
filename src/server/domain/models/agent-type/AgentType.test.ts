@@ -116,6 +116,22 @@ describe('AgentType', () => {
       });
     });
 
+    it("sets and clears an agent type's default effort", () => {
+      // Arrange
+      const developer = BUILT_IN_AGENT_TYPES[0]!;
+      const input = { title: 'Dev', defaultRunMode: 'manual' } as const;
+
+      // Act
+      const [withEffort] = updateAgentType(developer, { ...input, effort: ' high ' });
+      const [without] = updateAgentType({ ...developer, effort: 'high' }, { ...input, effort: '' });
+
+      // Assert
+      expect({ effort: withEffort?.effort, cleared: without && 'effort' in without }).toEqual({
+        effort: 'high',
+        cleared: false,
+      });
+    });
+
     it('updates a built-in type and keeps it built-in', () => {
       const developer = BUILT_IN_AGENT_TYPES[0]!;
 

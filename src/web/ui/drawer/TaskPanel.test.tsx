@@ -183,6 +183,36 @@ describe('TaskPanel', () => {
       expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('Opus');
     });
 
+    it('switches the effort the agent uses, and leaves the picker out when its model offers none', async () => {
+      // Arrange
+      const efforts = [
+        { id: 'low', name: 'Low' },
+        { id: 'high', name: 'High' },
+      ];
+      const { user, client, unmount } = renderPanel(
+        aTask({ controls: { modes: [], models: [], efforts, currentEffortId: 'low' } }),
+      );
+
+      // Act
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'High');
+      unmount();
+      renderPanel(aTask({ controls: { modes: [], models: [], efforts: [] } }));
+
+      // Assert
+      expect({ commands: client.commands, picker: screen.queryByRole('combobox', { name: 'Effort' }) }).toEqual({
+        commands: [{ name: 'tasks.setEffort', input: { taskId: 'task-1', effortId: 'high' } }],
+        picker: null,
+      });
+    });
+
+    it('shows the first effort when the agent has not said which it uses', () => {
+      // Act
+      renderPanel(aTask({ controls: { modes: [], models: [], efforts: [{ id: 'low', name: 'Low' }] } }));
+
+      // Assert
+      expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveDisplayValue('Low');
+    });
+
     it('shows the context used and the queued messages', () => {
       // Act
       renderPanel(aTask({ usage: { used: 1200, size: 200000 }, queuedMessages: ['and the tests', 'and the docs'] }));

@@ -68,6 +68,21 @@ describe('StaffService', () => {
       });
     });
 
+    it("gives a hire their agent type's default effort unless one is chosen", async () => {
+      // Arrange
+      const office = testOffice({ agentTypes: [anAgentType({ effort: 'high' })] });
+
+      // Act
+      const [typeDefault] = await office.staffService.hire(HIRE);
+      const [chosen] = await office.staffService.hire({ ...HIRE, effort: 'low' });
+
+      // Assert
+      expect({ typeDefault: typeDefault?.effort, chosen: chosen?.effort }).toEqual({
+        typeDefault: 'high',
+        chosen: 'low',
+      });
+    });
+
     it('skips names already taken on the floor', async () => {
       // Arrange
       const office = testOffice({ staff: [aStaffMember({ name: 'Ada Lovelace' })] });
@@ -142,14 +157,15 @@ describe('StaffService', () => {
       expect(everyone).toEqual([updated]);
     });
 
-    it('opens their sessions afresh when their agent type or model changes, and not for other changes', async () => {
+    it('opens their sessions afresh when their agent type, model or effort changes, and not for other changes', async () => {
       const office = testOffice();
       const recycle = vi.spyOn(office.runner, 'recycle');
 
       await office.staffService.update('staff-1', { notes: 'Prefers small commits' });
       await office.staffService.update('staff-1', { modelId: 'pro' });
+      await office.staffService.update('staff-1', { effort: 'high' });
 
-      expect(recycle.mock.calls).toEqual([['staff-1']]);
+      expect(recycle.mock.calls).toEqual([['staff-1'], ['staff-1']]);
     });
 
     it('fires a person after closing their open tasks', async () => {

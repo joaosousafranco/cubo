@@ -43,6 +43,25 @@ const MODE_OPTION: acp.SessionConfigOption = {
   ],
 };
 
+const EFFORT_OPTION: acp.SessionConfigOption = {
+  id: 'effort',
+  name: 'Effort',
+  type: 'select',
+  category: 'thought_level',
+  currentValue: 'medium',
+  options: [
+    { value: 'low', name: 'Low' },
+    { value: 'medium', name: 'Medium' },
+    { value: 'high', name: 'High' },
+  ],
+};
+
+const EFFORTS = [
+  { id: 'low', name: 'Low' },
+  { id: 'medium', name: 'Medium' },
+  { id: 'high', name: 'High' },
+];
+
 const MODELS = [
   { id: 'opus', name: 'Opus', description: 'Most capable' },
   { id: 'sonnet', name: 'Sonnet' },
@@ -133,9 +152,32 @@ describe('ACPTranslation', () => {
     it('turns mode and config changes into control updates', () => {
       const mode = activitiesFromUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
       const config = activitiesFromUpdate({ sessionUpdate: 'config_option_update', configOptions: [MODEL_OPTION] });
+      const withEffort = activitiesFromUpdate({
+        sessionUpdate: 'config_option_update',
+        configOptions: [MODEL_OPTION, EFFORT_OPTION],
+      });
+      const modeOnly = activitiesFromUpdate({ sessionUpdate: 'config_option_update', configOptions: [MODE_OPTION] });
 
       expect(mode).toEqual([{ type: 'controls', controls: { currentModeId: 'plan' } }]);
-      expect(config).toEqual([{ type: 'controls', controls: { models: MODELS, currentModelId: 'opus' } }]);
+      expect(config).toEqual([{ type: 'controls', controls: { models: MODELS, currentModelId: 'opus', efforts: [] } }]);
+      expect(withEffort).toEqual([
+        {
+          type: 'controls',
+          controls: { models: MODELS, currentModelId: 'opus', efforts: EFFORTS, currentEffortId: 'medium' },
+        },
+      ]);
+      expect(modeOnly).toEqual([
+        {
+          type: 'controls',
+          controls: {
+            modes: [
+              { id: 'ask', name: 'Ask' },
+              { id: 'auto', name: 'Auto' },
+            ],
+            currentModeId: 'ask',
+          },
+        },
+      ]);
     });
 
     it('turns a session title into a title and ignores info without one', () => {
@@ -238,12 +280,27 @@ describe('ACPTranslation', () => {
       });
     });
 
+    it('takes efforts from the thought level option', () => {
+      // Act
+      const controls = controlsFrom(null, [MODEL_OPTION, EFFORT_OPTION]);
+
+      // Assert
+      expect(controls).toEqual({
+        modes: [],
+        models: MODELS,
+        currentModelId: 'opus',
+        efforts: EFFORTS,
+        currentEffortId: 'medium',
+      });
+    });
+
     it('has empty controls when the agent has none', () => {
       expect(controlsFrom(undefined, undefined)).toEqual({ modes: [], models: [] });
     });
 
     it('knows which config options set the mode and the model', () => {
       expect(controlTargets([MODE_OPTION, MODEL_OPTION])).toEqual({ modeConfigId: 'approval', modelConfigId: 'model' });
+      expect(controlTargets([EFFORT_OPTION])).toEqual({ effortConfigId: 'effort' });
       expect(controlTargets(null)).toEqual({});
     });
   });
@@ -471,7 +528,7 @@ describe('ACPTranslation', () => {
             { id: 'key', name: 'API key' },
           ],
         },
-        { sessionId: 's1', configOptions: [MODEL_OPTION] },
+        { sessionId: 's1', configOptions: [MODEL_OPTION, EFFORT_OPTION] },
         false,
       );
 
@@ -479,6 +536,7 @@ describe('ACPTranslation', () => {
         agentName: 'Claude Code',
         agentVersion: '0.117.1',
         models: MODELS,
+        efforts: EFFORTS,
         modes: [],
         authMethods: [
           { id: 'claude-ai-login', name: 'Claude Subscription', description: 'Use Claude subscription' },

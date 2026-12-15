@@ -33,6 +33,7 @@ export type HireInput = {
   readonly agentTypeId: string;
   readonly name?: string;
   readonly modelId?: string;
+  readonly effort?: string;
 };
 
 export type HireFailure =
@@ -57,6 +58,7 @@ export type LoungeFiring = { readonly fired: readonly string[]; readonly kept: r
 const HOUR_MS = 60 * 60 * 1000;
 
 const modelOf = (modelId: string | undefined) => (modelId ? { modelId } : {});
+const effortOf = (effort: string | undefined) => (effort ? { effort } : {});
 
 export class StaffService {
   constructor(
@@ -99,6 +101,7 @@ export class StaffService {
       now: this.clock.now(),
       autoHired,
       ...modelOf(input.modelId ?? agentType.model),
+      ...effortOf(input.effort ?? agentType.effort),
     });
     if (failure) return Fail(failure);
     const [stored, storeFailure] = await this.store(member);
@@ -150,8 +153,12 @@ export class StaffService {
       const [, leftFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
       if (leftFailure) return Fail(leftFailure);
     }
-    // Their sessions were opened as they were: the next turn opens one with the new type's instructions or the new model.
-    if (updated.agentTypeId !== member.agentTypeId || updated.modelId !== member.modelId) {
+    // Their sessions were opened as they were: the next turn opens one with the new type's instructions, model or effort.
+    if (
+      updated.agentTypeId !== member.agentTypeId ||
+      updated.modelId !== member.modelId ||
+      updated.effort !== member.effort
+    ) {
       await this.runner.recycle(staffId);
     }
     return Ok(stored);

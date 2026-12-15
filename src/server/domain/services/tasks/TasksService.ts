@@ -553,6 +553,13 @@ export class TasksService {
     return Ok(undefined);
   }
 
+  async setEffort(taskId: string, effortId: string): Promise<Result<void, TaskNotFoundFailure>> {
+    const [, notFound] = this.find(taskId);
+    if (notFound) return Fail(notFound);
+    await this.runner.setEffort(taskId, effortId);
+    return Ok(undefined);
+  }
+
   /**
    * Something the user does to a task: the task counts the touch first, so the turn it starts sees it, and a review round
    * when its work was a packet or is sent back. What did not go through is not counted.
