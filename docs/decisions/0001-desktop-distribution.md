@@ -78,8 +78,8 @@ the rest are small follow-ups. Each one needs versioned releases, which this cha
   Windows signing through SignPath Foundation stays possible if the project is accepted.
 - **Homebrew tap**: `brew install --cask joaosousafranco/tap/cubo`. The cask (`packaging/homebrew/cubo.rb`) names each
   release's versioned DMGs, so its checksums stay valid; the workflow fills in the version and checksums after each
-  release from `main` and pushes it to the tap with the `HOMEBREW_TAP_TOKEN` secret, and skips it when the secret is
-  missing.
+  release from `main` and pushes it to the tap over SSH with a deploy key (the `HOMEBREW_TAP_DEPLOY_KEY` secret), and
+  skips it when the secret is missing.
 - Linux tray: GNOME shows tray icons only with the AppIndicator extension. The app opens the browser on start anyway,
   so it stays usable without the icon.
 - Agents launched with `npx` (Codex, Gemini) still need Node and npm on the user's machine. The bundled Claude adapter

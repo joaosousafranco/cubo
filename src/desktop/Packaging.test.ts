@@ -186,7 +186,7 @@ describe('Homebrew cask', () => {
     });
   });
 
-  it('has every value it leaves open filled in by the workflow, which skips the tap without its token', () => {
+  it('has every value it leaves open filled in by the workflow, which skips the tap without its deploy key', () => {
     // Arrange
     const cask = read('packaging/homebrew/cubo.rb');
     const { homebrew = '' } = jobs(read('.github/workflows/release.yml'));
@@ -201,9 +201,10 @@ describe('Homebrew cask', () => {
       checksums: ['Cubo-mac-arm64.dmg', 'Cubo-mac-x64.dmg'].map((name) =>
         homebrew.includes(`sha256sum packages/${name}`),
       ),
-      tokenSecret: homebrew.includes('secrets.HOMEBREW_TAP_TOKEN'),
-      skipsWithoutToken: /if \[ -z "\$TAP_TOKEN" \]/.test(homebrew),
-      tap: homebrew.includes('github.com/joaosousafranco/homebrew-tap.git'),
+      deployKeySecret: homebrew.includes('secrets.HOMEBREW_TAP_DEPLOY_KEY'),
+      noToken: !homebrew.includes('TOKEN'),
+      skipsWithoutKey: /if \[ -z "\$TAP_DEPLOY_KEY" \]/.test(homebrew),
+      tapOverSsh: homebrew.includes('git@github.com:joaosousafranco/homebrew-tap.git'),
     };
 
     // Assert
@@ -211,9 +212,42 @@ describe('Homebrew cask', () => {
       filled: open.sort(),
       strayBraces: 0,
       checksums: [true, true],
-      tokenSecret: true,
-      skipsWithoutToken: true,
-      tap: true,
+      deployKeySecret: true,
+      noToken: true,
+      skipsWithoutKey: true,
+      tapOverSsh: true,
+    });
+  });
+
+  it('pushes to the tap with the deploy key only, against GitHub’s pinned host key, and removes the key after', () => {
+    // Arrange
+    const { homebrew = '' } = jobs(read('.github/workflows/release.yml'));
+
+    // Act
+    const facts = {
+      keyFileIsPrivate: homebrew.includes('chmod 600 "$RUNNER_TEMP/tap_deploy_key"'),
+      sshUsesOnlyTheKey:
+        /GIT_SSH_COMMAND: ssh -i \$\{\{ runner\.temp \}\}\/tap_deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=\$\{\{ runner\.temp \}\}\/tap_known_hosts -o StrictHostKeyChecking=yes\n/.test(
+          homebrew,
+        ),
+      pinnedHostKey: homebrew.includes(
+        'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl',
+      ),
+      neverAcceptsNewHosts: !homebrew.includes('accept-new'),
+      removesKeyAlways: /if: always\(\)\n\s+shell: bash\n\s+run: rm -f "\$RUNNER_TEMP\/tap_deploy_key"/.test(homebrew),
+      actionsPinnedToSha: [...homebrew.matchAll(/uses: \S+@(\S+)/g)].every(([, ref = '']) =>
+        /^[0-9a-f]{40}$/.test(ref),
+      ),
+    };
+
+    // Assert
+    expect(facts).toEqual({
+      keyFileIsPrivate: true,
+      sshUsesOnlyTheKey: true,
+      pinnedHostKey: true,
+      neverAcceptsNewHosts: true,
+      removesKeyAlways: true,
+      actionsPinnedToSha: true,
     });
   });
 
