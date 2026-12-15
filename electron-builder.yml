@@ -18,15 +18,20 @@ npmRebuild: false
 publish: null
 
 # Each architecture is packaged on a machine of its own: the bundled agent's CLI is installed for the machine's CPU.
+# So the Mac target lists no architectures: the command line picks one (--arm64 or --x64), and a list here would win.
 mac:
   target:
     - target: dmg
-      arch: [arm64, x64]
   category: public.app-category.developer-tools
   # Each package carries the speech runtime's binaries for its own OS only.
   files:
     - '!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**'
   icon: build/icon.png
+  # Signed ad hoc, which is free: Apple silicon Macs then ask about an unidentified developer instead of calling the
+  # app damaged. No hardened runtime: it is there for notarisation, which needs a paid certificate, and it would stop
+  # the app from loading the native modules and programs it ships.
+  identity: '-'
+  hardenedRuntime: false
   # A tray-only app: no Dock icon, no menu bar of its own.
   extendInfo:
     LSUIElement: true
