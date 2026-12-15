@@ -126,9 +126,10 @@ describe('PersonDrawer', () => {
     });
     const tier = renderWithOffice(<PersonDrawer />, {
       route,
-      snapshot: aSnapshot({ harnesses: [harness], staff: [aPerson({ modelId: 'tier:pro' })] }),
+      snapshot: aSnapshot({ harnesses: [harness], staff: [aPerson({ modelId: 'tier:pro', effort: 'high' })] }),
     });
     const tierLine = screen.getByText('Model: Pro · opus');
+    const effortLine = screen.getByText('Effort: high');
     const tierAlert = screen.queryByRole('alert');
     tier.unmount();
     const { user } = renderWithOffice(<PersonDrawer />, {
@@ -140,7 +141,8 @@ describe('PersonDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Choose another model' }));
 
     // Assert
-    expect({ tierLine: tierLine.textContent, tierAlert, location: locationSpy.current }).toEqual({
+    expect({ tierLine: tierLine.textContent, effortLine, tierAlert, location: locationSpy.current }).toEqual({
+      effortLine: expect.anything(),
       tierLine: 'Model: Pro · opus',
       tierAlert: null,
       location: expect.stringContaining('person=staff-1'),

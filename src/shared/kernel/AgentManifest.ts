@@ -10,6 +10,8 @@ export type AgentManifestFields = {
   readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly model?: string;
+  /** How hard its people think: an effort level of their model; left out, the harness's own. */
+  readonly effort?: string;
   readonly tools?: readonly OfficeToolName[];
   readonly skills?: readonly string[];
   readonly recurrent?: boolean;
@@ -24,6 +26,7 @@ export const MANIFEST_KEYS = [
   'harness',
   'run-mode',
   'model',
+  'effort',
   'skills',
   'tools',
   'may-write',
@@ -45,6 +48,7 @@ export function manifestOf(type: AgentManifestFields): string {
     ['harness', type.harnessId],
     ['run-mode', type.defaultRunMode],
     ['model', type.model],
+    ['effort', type.effort],
     ['skills', type.skills?.length ? type.skills.join(', ') : undefined],
     ['tools', type.tools ? type.tools.join(', ') || 'none' : undefined],
     ['may-write', type.mayWrite === false ? 'false' : undefined],

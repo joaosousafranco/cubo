@@ -12,6 +12,7 @@ import { agentTypeById, harnessById, skillsOnFloor } from '../../domain/models/S
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
 import { HarnessLaunchLine } from '../components/harness/HarnessLaunchLine';
+import { EffortPicker } from '../components/models/EffortPicker';
 import { ModelPicker } from '../components/models/ModelPicker';
 import { TierMapFields } from '../components/models/TierMapFields';
 import { Badge } from '../components/primitives/badge';
@@ -46,10 +47,12 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
   const [harnessId, setHarnessId] = useState(existing && !existing.anyHarness ? existing.harnessId : '');
   const officeHarnessId = snapshot.settings.officeHarnessId;
   const officeHarness = harnessById(snapshot, officeHarnessId);
+  const typeHarness = harnessId ? harnessById(snapshot, harnessId) : officeHarness;
   const [defaultRunMode, setDefaultRunMode] = useState<RunMode>(
     existing?.defaultRunMode ?? snapshot.settings.defaultRunMode,
   );
   const [model, setModel] = useState(existing?.model ?? '');
+  const [effort, setEffort] = useState(existing?.effort ?? '');
   const [tools, setTools] = useState<readonly OfficeToolName[]>(() =>
     existing ? officeToolsOf(existing) : officeToolsOf({ id: '', builtIn: false }),
   );
@@ -92,6 +95,7 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
       ...(harnessId ? { harnessId } : {}),
       defaultRunMode,
       ...(model.trim() ? { model: model.trim() } : {}),
+      ...(effort.trim() ? { effort: effort.trim() } : {}),
       tools: [...tools],
       skills: [...skills],
       recurrent,
@@ -158,8 +162,17 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
             id="type-model"
             value={model}
             onChange={setModel}
-            harness={harnessId ? harnessById(snapshot, harnessId) : officeHarness}
+            harness={typeHarness}
             defaultLabel={t('models.harnessDefault')}
+          />
+        </Field>
+        <Field label={t('efforts.label')} htmlFor="type-effort" hint={t('efforts.hint')}>
+          <EffortPicker
+            id="type-effort"
+            value={effort}
+            onChange={setEffort}
+            harness={typeHarness}
+            defaultLabel={t('efforts.harnessDefault')}
           />
         </Field>
       </div>

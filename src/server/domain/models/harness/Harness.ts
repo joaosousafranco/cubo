@@ -17,6 +17,8 @@ export type HarnessProbe = {
   readonly agentName: string;
   readonly agentVersion?: string;
   readonly models: readonly SelectOption[];
+  /** The effort levels its default model offers, when the harness lets you choose one. */
+  readonly efforts?: readonly SelectOption[];
   readonly modes: readonly SelectOption[];
   readonly authMethods: readonly AuthMethod[];
   readonly supportsResume: boolean;

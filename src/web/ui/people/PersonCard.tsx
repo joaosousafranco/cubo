@@ -18,7 +18,7 @@ import type { TranscriptEntry } from '#shared/kernel/Transcript';
 
 import { minutesSince } from '../../domain/models/Attention';
 import { isLead } from '../../domain/models/Lead';
-import { modelName } from '../../domain/models/ModelChoices';
+import { effortName, modelName } from '../../domain/models/ModelChoices';
 import { conversationBrief, currentStep, elapsed, latestChatOf, recentTasksOf } from '../../domain/models/PersonCard';
 import {
   agentTypeById,
@@ -60,7 +60,7 @@ export const LATEST_ENTRIES = 6;
 /** The question not asked yet: its first message starts a chat. */
 const NEW_QUESTION = 'new';
 
-/** A person's role, department and model, in a line or two. */
+/** A person's role, department, model and effort, in a line or two. */
 function useRole(person: StaffMemberView) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
@@ -68,7 +68,8 @@ function useRole(person: StaffMemberView) {
   const department = floorById(snapshot, person.floorId)?.departments.find((each) => each.id === person.departmentId);
   const harness = harnessById(snapshot, type?.harnessId);
   const model = person.modelId ? modelName(person.modelId, harness, (tier) => t(`models.tier.${tier}`)) : undefined;
-  return { role: [type?.title ?? person.agentTypeId, department?.name].filter(Boolean).join(' · '), model };
+  const effort = person.effort ? effortName(person.effort, harness) : undefined;
+  return { role: [type?.title ?? person.agentTypeId, department?.name].filter(Boolean).join(' · '), model, effort };
 }
 
 /** How long a task has been going, in the largest whole unit. */
@@ -387,7 +388,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const { openDialog } = useDialogs();
-  const { role, model } = useRole(person);
+  const { role, model, effort } = useRole(person);
   const [picked, pick] = useState<string>();
   const tasks = openTasksOf(snapshot, person.id);
   const task = tasks.find((each) => each.id === picked) ?? currentTaskOf(snapshot, person.id);
@@ -403,6 +404,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
             </div>
             <p className="truncate text-xs text-muted-foreground">{role}</p>
             {model && <p className="truncate text-xs text-muted-foreground">{t('drawer.personModel', { model })}</p>}
+            {effort && <p className="truncate text-xs text-muted-foreground">{t('drawer.personEffort', { effort })}</p>}
           </div>
           <IconButton label={t('card.edit')} onClick={() => openDialog({ kind: 'person', staffId: person.id })}>
             <Pencil aria-hidden />

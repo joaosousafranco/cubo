@@ -5,7 +5,7 @@ import { hireStaffMember, type StaffMember, updateStaffMember } from './StaffMem
 const NOW = '2026-12-11T10:00:00.000Z';
 const LOOK = { skin: 1, hair: 2, hairStyle: 3, shirt: 4, accessory: 0 };
 
-function hire(overrides: { name?: string; modelId?: string } = {}): StaffMember {
+function hire(overrides: { name?: string; modelId?: string; effort?: string } = {}): StaffMember {
   const [member] = hireStaffMember({
     id: 's1',
     floorId: 'f1',
@@ -16,6 +16,7 @@ function hire(overrides: { name?: string; modelId?: string } = {}): StaffMember 
     now: NOW,
     autoHired: false,
     ...(overrides.modelId ? { modelId: overrides.modelId } : {}),
+    ...(overrides.effort ? { effort: overrides.effort } : {}),
   });
   return member!;
 }
@@ -23,7 +24,7 @@ function hire(overrides: { name?: string; modelId?: string } = {}): StaffMember 
 describe('StaffMember', () => {
   describe('hireStaffMember', () => {
     it('hires a person', () => {
-      expect(hire({ name: ' Rita ', modelId: 'opus' })).toEqual({
+      expect(hire({ name: ' Rita ', modelId: 'opus', effort: 'high' })).toEqual({
         id: 's1',
         floorId: 'f1',
         departmentId: 'd1',
@@ -31,6 +32,7 @@ describe('StaffMember', () => {
         look: LOOK,
         agentTypeId: 'software-engineer',
         modelId: 'opus',
+        effort: 'high',
         notes: '',
         hiredAt: NOW,
         autoHired: false,
@@ -55,7 +57,7 @@ describe('StaffMember', () => {
 
   describe('updateStaffMember', () => {
     it('changes what is given and keeps the rest', () => {
-      const [updated] = updateStaffMember(hire({ modelId: 'opus' }), {
+      const [updated] = updateStaffMember(hire({ modelId: 'opus', effort: 'high' }), {
         name: 'Rita A.',
         notes: ' Prefers small PRs ',
         agentTypeId: 'tester',
@@ -64,7 +66,7 @@ describe('StaffMember', () => {
       });
 
       expect(updated).toEqual({
-        ...hire({ modelId: 'opus' }),
+        ...hire({ modelId: 'opus', effort: 'high' }),
         name: 'Rita A.',
         notes: 'Prefers small PRs',
         agentTypeId: 'tester',
@@ -79,6 +81,15 @@ describe('StaffMember', () => {
 
       expect(withModel!.modelId).toBe('sonnet');
       expect(withoutModel).toEqual(hire());
+    });
+
+    it('sets and clears the effort', () => {
+      // Act
+      const [withEffort] = updateStaffMember(hire(), { effort: 'high' });
+      const [withoutEffort] = updateStaffMember(withEffort!, { effort: null });
+
+      // Assert
+      expect({ set: withEffort!.effort, cleared: withoutEffort }).toEqual({ set: 'high', cleared: hire() });
     });
 
     it.each([
