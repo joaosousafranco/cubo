@@ -178,6 +178,7 @@ describe('CommandRouter', () => {
     const results = [
       await router.execute('apps.run', { appId, command: 'refresh' }),
       await router.execute('apps.page', { appId }),
+      await router.execute('apps.state', { appId, floorId: 'floor-1' }),
       await router.execute('apps.ask', { appId, request: 'Write them' }),
       await router.execute('apps.grant', { appId, grants: { ...grants, page: false } }),
       await router.execute('apps.reinstall', { appId }),
@@ -204,6 +205,7 @@ describe('CommandRouter', () => {
       results: [
         { ok: true, value: { command: 'refresh', at: expect.any(String), by: 'you', ok: true, output: 'v1' } },
         { ok: true, value: '<p>hi</p>' },
+        { ok: true, value: null },
         { ok: true, value: { taskId: expect.any(String) } },
         { ok: true, value: null },
         { ok: true, value: null },
@@ -441,7 +443,7 @@ describe('CommandRouter', () => {
       { title: '', harnessId: 'harness-1', defaultRunMode: 'plan' },
       {
         ok: false,
-        failure: { name: 'InvalidAgentTypeFailure', reason: 'An agent type needs a title of 1 to 40 characters.' },
+        failure: { name: 'InvalidAgentTypeFailure', reason: 'An agent type needs a title or instructions.' },
       },
     ],
     [
@@ -502,6 +504,29 @@ describe('CommandRouter', () => {
 
     // Assert
     expect(result).toEqual(expected);
+  });
+
+  it('creates an agent type from its instructions alone, named by the office and on any harness', async () => {
+    // Arrange
+    const office = testOffice();
+    const router = routerFor(office);
+
+    // Act
+    const creating = router.execute('agentTypes.create', {
+      instructions: 'Keep the changelog.',
+      defaultRunMode: 'plan',
+    });
+    await answerOracle(office, 'Title: Changelog keeper\nDescription: Keeps the changelog.');
+    const created = await creating;
+    const [types] = await office.agentTypes.list();
+    const last = types?.at(-1);
+
+    // Assert
+    expect({ ok: created.ok, title: last?.title, anyHarness: last !== undefined && !('harnessId' in last) }).toEqual({
+      ok: true,
+      title: 'Changelog keeper',
+      anyHarness: true,
+    });
   });
 
   it('answers tasks.create with the task, how it found its person and the other leads', async () => {
@@ -1579,6 +1604,27 @@ describe('CommandRouter', () => {
         emptied: emptied.ok,
         refused: refused.ok ? undefined : refused.failure.name,
       }).toEqual({ seated: true, lead: 'staff-1', emptied: true, refused: 'FloorNotFoundFailure' });
+    });
+  });
+
+  describe('the floor director', () => {
+    it('hires a director of a type into the director’s office, and no second one', async () => {
+      // Arrange
+      const office = testOffice();
+      const router = routerFor(office);
+
+      // Act
+      const hired = await router.execute('floors.hireLead', { floorId: 'floor-1', agentTypeId: 'software-engineer' });
+      const [floor] = await office.floors.get('floor-1');
+      const again = await router.execute('floors.hireLead', { floorId: 'floor-1', agentTypeId: 'software-engineer' });
+
+      // Assert
+      expect({
+        hired: hired.ok,
+        seated: floor?.lead?.staffId !== 'staff-1' && floor?.lead !== undefined,
+        office: floor?.departments.some((department) => department.director),
+        again: again.ok ? undefined : again.failure.name,
+      }).toEqual({ hired: true, seated: true, office: true, again: 'FloorHasLeadFailure' });
     });
   });
 

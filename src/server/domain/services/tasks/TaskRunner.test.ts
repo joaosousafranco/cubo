@@ -1165,6 +1165,20 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')).toMatchObject({ status: 'queued', agentTypeId: 'tester' });
     });
 
+    it('hands a task over to a type on any harness on the office’s harness', async () => {
+      // Arrange
+      const { runtime, runner, journal, staffer } = await started({ settings: { officeHarnessId: 'office-h' } });
+      runtime.lastSession.finishTurn();
+      await flush();
+      staffer.assignTo = undefined;
+
+      // Act
+      await runner.handOver('task-1', { id: 'tester' });
+
+      // Assert
+      expect(journal.get('task-1')).toMatchObject({ agentTypeId: 'tester', harnessId: 'office-h' });
+    });
+
     it('hands over no task that is working', async () => {
       // Arrange
       const { runner } = await started();
@@ -1404,71 +1418,60 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.closed).toBe(true);
     });
 
-    it('waits on shutdown for a task still connecting, and opens no session for it', async () => {
+    it('waits on shutdown for a task still opening its session, and closes that session', async () => {
       // Arrange
-      let finishSync = () => {};
+      let release = () => {};
       const harnessFolders: HarnessFolders = {
-        sync: () => new Promise<void>((resolve) => (finishSync = resolve)),
+        sync: () => new Promise<void>((resolve) => (release = resolve)),
       };
       const { journal, runner, runtime } = setup({ harnessFolders });
       await journal.load();
-      const starting = runner.start('task-1', { kind: 'first' });
+      void runner.start('task-1', { kind: 'first' });
       await flush();
-      let shutDown = false;
 
       // Act
-      const shuttingDown = runner.shutdown().then(() => (shutDown = true));
+      let shutDown = false;
+      const shutdown = runner.shutdown().then(() => (shutDown = true));
       await flush();
-      const shutDownWhileConnecting = shutDown;
-      finishSync();
-      await shuttingDown;
+      const beforeOpened = shutDown;
+      release();
+      await shutdown;
 
       // Assert
       expect({
-        shutDownWhileConnecting,
-        started: await starting,
-        sessions: runtime.requests.length,
-        open: runner.hasSession('task-1'),
+        beforeOpened,
         status: journal.get('task-1')!.status,
-      }).toEqual({
-        shutDownWhileConnecting: false,
-        started: Ok(undefined),
-        sessions: 0,
-        open: false,
-        status: 'stopped',
-      });
+        closed: runtime.lastSession.closed,
+        prompts: runtime.lastSession.prompts,
+      }).toEqual({ beforeOpened: false, status: 'stopped', closed: true, prompts: [] });
     });
 
-    it('starts no task once shutdown began, nor one its staffer finds a person for after', async () => {
+    it('opens no session for a task started once the runner shut down', async () => {
       // Arrange
-      const tasks = [
-        aTask({ id: 'task-1', createdAt: '2026-12-11T10:00:01.000Z' }),
-        aTask({ id: 'waiting', staffId: undefined, createdAt: '2026-12-11T10:00:02.000Z' }),
-      ];
-      const { journal, runner, runtime, staffer } = setup({ tasks });
-      staffer.hold = true;
+      const syncs: string[] = [];
+      const harnessFolders: HarnessFolders = {
+        sync: async (floorId) => {
+          syncs.push(floorId);
+        },
+      };
+      const { journal, runner, runtime } = setup({ tasks: [aTask({ status: 'idle' })], harnessFolders });
       await journal.load();
-      runner.pump();
       await runner.shutdown();
 
       // Act
-      const started = await runner.start('task-1', { kind: 'first' });
-      staffer.finish();
-      runner.pump();
-      await flush();
+      const result = await runner.start('task-1', { kind: 'message', text: 'One more thing' });
 
       // Assert
       expect({
-        started,
-        sessions: runtime.requests.length,
-        statuses: journal.all().map((t) => [t.id, t.status]),
+        result,
+        status: journal.get('task-1')!.status,
+        requests: runtime.requests,
+        syncs,
       }).toEqual({
-        started: Ok(undefined),
-        sessions: 0,
-        statuses: [
-          ['task-1', 'stopped'],
-          ['waiting', 'queued'],
-        ],
+        result: [undefined, new InvalidTaskTransitionFailure('task-1', 'idle', 'start')],
+        status: 'idle',
+        requests: [],
+        syncs: [],
       });
     });
   });

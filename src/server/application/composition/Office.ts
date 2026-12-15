@@ -65,6 +65,7 @@ import type { Task } from '../../domain/models/task/Task';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import type { Identified } from '../../domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../../domain/services/acting/ActingLog';
+import { AgentTypeNamer } from '../../domain/services/agent-types/AgentTypeNamer';
 import { AgentTypesService } from '../../domain/services/agent-types/AgentTypesService';
 import { AppsService } from '../../domain/services/apps/AppsService';
 import { FloorBrowsers } from '../../domain/services/browsers/FloorBrowsers';
@@ -78,6 +79,7 @@ import { FilesService } from '../../domain/services/files/FilesService';
 import { FloorsService } from '../../domain/services/floors/FloorsService';
 import { HarnessesService } from '../../domain/services/harnesses/HarnessesService';
 import { FloorInterview } from '../../domain/services/interview/FloorInterview';
+import { FloorDirector, WATCH_TICK_MS } from '../../domain/services/lead/FloorDirector';
 import { FloorLead } from '../../domain/services/lead/FloorLead';
 import { FloorLibraryService } from '../../domain/services/library/FloorLibraryService';
 import { FolderSkills } from '../../domain/services/library/FolderSkills';
@@ -126,6 +128,7 @@ import { appTools } from '../tools/AppTools';
 import { colleagueTools } from '../tools/ColleagueTools';
 import { connectorTools } from '../tools/ConnectorTools';
 import { designTools } from '../tools/DesignTools';
+import { leadTools } from '../tools/LeadTools';
 import { notebookTools } from '../tools/NotebookTools';
 import { reviewTools } from '../tools/ReviewTools';
 import { ruleTools } from '../tools/RuleTools';
@@ -217,17 +220,6 @@ export function createOffice({
   const oracle = new OfficeOracle(runtime, harnesses, settings, new NodeScratchSpace(join(dataDir, 'scratch')));
   /** The ends of turns being read: the office waits for them before it stops. */
   const readings = new Set<Promise<void>>();
-  const lead = new FloorLead(
-    floors,
-    staff,
-    agentTypes,
-    rules,
-    new JsonFileRepository<LeadEntry>(join(dataDir, 'lead.json')),
-    oracle,
-    notices,
-    ids,
-    clock,
-  );
   const grants = new ToolGrants(() => randomBytes(32).toString('base64url'));
   const worktrees = new GitWorktrees();
   const attachments = new FileAttachmentStore(join(dataDir, 'attachments'));
@@ -258,7 +250,14 @@ export function createOffice({
   const copies = new NodeTaskCopies(join(dataDir, 'copies'));
   const terminals = new FloorTerminals(floors, new NodePseudoTerminals(), hub, ids, clock);
   const materialized = new JsonFileRepository<MaterializedSet>(join(dataDir, 'materialized.json'));
-  const harnessFolders = new HarnessFolderSync(floors, agentTypes, skills, new NodeWorkspaceFiles(), materialized);
+  const harnessFolders = new HarnessFolderSync(
+    floors,
+    agentTypes,
+    skills,
+    new NodeWorkspaceFiles(),
+    materialized,
+    settings,
+  );
   const runner = new TaskRunner(
     journal,
     contexts,
@@ -297,6 +296,18 @@ export function createOffice({
   );
   const rewind = new TaskRewind(journal, runner, checkpoints, floors);
   const staffService = new StaffService(staff, floors, agentTypes, journal, runner, notices, ids, names, clock);
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    new JsonFileRepository<LeadEntry>(join(dataDir, 'lead.json')),
+    oracle,
+    notices,
+    ids,
+    clock,
+    staffService,
+  );
   const staffing = new TaskStaffing(
     floors,
     staff,
@@ -325,6 +336,7 @@ export function createOffice({
     playbookLibrary,
     settings,
   );
+  const director = new FloorDirector(lead, floors, staff, journal, tasks, clock);
   const temporaryStaff = new TemporaryStaff(agentTypes, staff, journal, staffService, skills, settings, ids, notices);
   const checkCommands = new ShellCheckCommands();
   const apps = new AppsService(
@@ -332,7 +344,7 @@ export function createOffice({
     new NodeAppFolders(),
     floors,
     agentTypes,
-    checkCommands,
+    new ShellCheckCommands(Number.POSITIVE_INFINITY),
     tasks,
     notices,
     clock,
@@ -401,8 +413,15 @@ export function createOffice({
     clock,
     { folders: new NodeFolderRemover(), home: homedir(), officeData: dataDir },
   );
-  const agentTypesService = new AgentTypesService(agentTypes, harnesses, staff, notices, ids);
-  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, ids, clock);
+  const agentTypesService = new AgentTypesService(
+    agentTypes,
+    harnesses,
+    staff,
+    notices,
+    ids,
+    new AgentTypeNamer(oracle),
+  );
+  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, ids, clock, settings);
   const chats = new FloorChats(
     {
       chats: new JsonFileRepository<FloorChat>(join(dataDir, 'floor-chats.json')),
@@ -441,6 +460,7 @@ export function createOffice({
     tasks,
     hub,
     clock,
+    settings,
   );
   const slotWatch = new SlotWatch(journal, settings, new NodeMachine());
   const queries = new OfficeQueries(
@@ -525,6 +545,7 @@ export function createOffice({
   });
 
   let releaseTimer: ReturnType<typeof setInterval> | undefined;
+  let watchTimer: ReturnType<typeof setInterval> | undefined;
   let repeatTimer: ReturnType<typeof setInterval> | undefined;
   let followTimer: ReturnType<typeof setInterval> | undefined;
   let slotTimer: ReturnType<typeof setInterval> | undefined;
@@ -534,6 +555,7 @@ export function createOffice({
     grants,
     toolbox: new TaskToolbox(journal, agentTypes, [
       ...colleagueTools(teamwork),
+      ...leadTools(director),
       ...ruleTools(rules, journal, staff),
       ...notebookTools(notebook, journal, staff),
       ...scheduleTools(repeats, floorAccess, clock),
@@ -633,6 +655,9 @@ export function createOffice({
       await staffService.releaseIdle();
       releaseTimer = setInterval(() => void staffService.releaseIdle(), RELEASE_CHECK_MS);
       releaseTimer.unref();
+      // Each floor's director hears of the leads that look blocked: every minute.
+      watchTimer = setInterval(() => void director.watch(), WATCH_TICK_MS);
+      watchTimer.unref();
       // How busy the slots are, a sample a minute, for the count the office suggests.
       slotTimer = setInterval(() => slotWatch.sample(), SAMPLE_MS);
       slotTimer.unref();
@@ -641,6 +666,7 @@ export function createOffice({
 
     async stop(): Promise<void> {
       clearInterval(releaseTimer);
+      clearInterval(watchTimer);
       clearInterval(repeatTimer);
       clearInterval(followTimer);
       clearInterval(slotTimer);
@@ -648,9 +674,10 @@ export function createOffice({
       await browsers.shutdown();
       await chats.shutdown();
       await workshops.shutdown();
-      // What the office asks its own harness is cancelled, so the turns being read end soon; nothing starts after.
-      await oracle.shutdown();
       await runner.shutdown();
+      // The office's own questions (task names, reading turns) end before the agents do, and none starts after.
+      await oracle.shutdown();
+      // A turn being read then ends soon; what follows its reading (finishing the task, sweeping temporary staff) ends too.
       await Promise.all([...readings]);
       await runtime.shutdown();
       await journal.flush();

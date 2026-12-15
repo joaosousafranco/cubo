@@ -73,6 +73,25 @@ describe('TaskLineage', () => {
 });
 
 describe('PersonFlow', () => {
+  it('starts collapsed, opens on its label and collapses again', async () => {
+    // Arrange
+    const { user } = renderPart(<PersonFlow task={PART} />);
+    const flow = screen.getByRole('group', { name: 'Flow' });
+    const collapsed = flow.hasAttribute('open');
+
+    // Act
+    await user.click(screen.getByText('Flow'));
+    const opened = flow.hasAttribute('open');
+    await user.click(screen.getByText('Flow'));
+
+    // Assert
+    expect({ collapsed, opened, closed: flow.hasAttribute('open') }).toEqual({
+      collapsed: false,
+      opened: true,
+      closed: false,
+    });
+  });
+
   it('shows the flow of the whole work, this person’s line standing out, each line opening its task', async () => {
     // Arrange
     const { user } = renderPart(<PersonFlow task={PART} />);

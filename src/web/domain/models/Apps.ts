@@ -30,6 +30,11 @@ export function readPage(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/** What `apps.state` answers: the app's whole state on the floor, or undefined when it has none. */
+export function readState(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 /** What a page asks for: the name of a command to run. */
 export function readRunRequest(value: unknown): string | undefined {
   const parsed = z.object({ type: z.literal(RUN_MESSAGE), command: z.string().min(1) }).safeParse(value);
@@ -52,12 +57,12 @@ export function availableOn(app: Pick<AppView, 'floorId' | 'global'>, floorId: s
   return app.floorId === floorId || app.global === true;
 }
 
-/** The app as it is on the floor: with what its last state command printed there. */
+/** The app as it is on the floor: with the mark of what its last state command printed there. */
 export function onFloor(app: AppView, floorId: string): AppView {
   if (floorId === app.floorId) return app;
-  const { state: _state, ...rest } = app;
-  const state = app.states?.[floorId];
-  return state === undefined ? rest : { ...rest, state };
+  const { stateMark: _mark, ...rest } = app;
+  const stateMark = app.stateMarks?.[floorId];
+  return stateMark === undefined ? rest : { ...rest, stateMark };
 }
 
 /** The floor an app is used on from the floor the user is on: that floor when the app is there, else its own. */

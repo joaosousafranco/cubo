@@ -2,7 +2,7 @@ import type { TeamworkMode } from '#shared/kernel/Teamwork';
 
 import type { AgentType } from '../agent-type/AgentType';
 import type { Department, Floor } from '../floor/Floor';
-import { LEAD_ROLE } from '../lead/LeadAnswer';
+import { DIRECTOR_SECTION } from '../lead/LeadAnswer';
 import { type Skill, skillsSection } from '../library/Skill';
 import type { StaffMember } from '../staff/StaffMember';
 import { colleaguesSection, SUB_TASK_SECTION } from '../teamwork/Teamwork';
@@ -60,7 +60,7 @@ export function composeInstructions(input: {
     `You are ${member.name}, a ${agentType.title} working${where} at Cubo, on the floor "${floor.name}" (${floor.path}).`,
     agentType.instructions,
     member.notes ? `## Notes for ${member.name}\n${member.notes}` : '',
-    floor.lead?.staffId === member.id ? `## You lead this floor\n${LEAD_ROLE}` : '',
+    floor.lead?.staffId === member.id ? DIRECTOR_SECTION : '',
     teamwork ?? '',
     skillsSection(input.skills ?? []) ?? '',
     abilitiesSection(agentType) ?? '',

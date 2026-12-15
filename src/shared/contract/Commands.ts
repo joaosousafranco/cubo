@@ -75,11 +75,12 @@ const browserInput = z.discriminatedUnion('kind', [
 ]);
 const look = z.object({ skin: lookPart, hair: lookPart, hairStyle: lookPart, shirt: lookPart, accessory: lookPart });
 
+/** A type needs a title or instructions: the office names one given only its instructions. Left out, any harness. */
 const agentTypeInput = {
-  title: text(100),
+  title: text(100).optional(),
   description: text(2000).optional(),
   instructions: text(20000).optional(),
-  harnessId: id,
+  harnessId: id.optional(),
   defaultRunMode: runMode,
   model: text(200).optional(),
   tools: z
@@ -178,6 +179,7 @@ export const COMMANDS = {
   }),
   'floors.close': z.object({ floorId: id, deleteFolder: z.boolean().optional() }),
   'floors.setLead': z.object({ floorId: id, staffId: id.nullable() }),
+  'floors.hireLead': z.object({ floorId: id, agentTypeId: id }),
   'floors.interview': z.object({ floorId: id }),
   'floors.proposeTeam': z.object({
     floorId: id,
@@ -259,6 +261,7 @@ export const COMMANDS = {
   'apps.run': z.object({ appId: id, command: text(80), floorId: id.optional() }),
   'apps.ask': z.object({ appId: id, request: text(4000), floorId: id.optional() }),
   'apps.page': z.object({ appId: id }),
+  'apps.state': z.object({ appId: id, floorId: id }),
   /** Every page of a mock-up or deck, which the snapshot leaves out. */
   'designs.pages': z.object({ designId: id }),
   'designs.vote': z.object({ designId: id, optionId: id, note: z.string().max(MAX_DESIGN_TEXT).optional() }),

@@ -70,7 +70,7 @@ A real ACP agent fixture (`src/server/test/fixtures/fake-acp-agent.ts`) drives t
 
 - Guard rails (`GuardRails`) are kept per floor; `TaskRunner` puts the task's rails ahead of each prompt.
 - Repeats (`TaskRepeats`) live on the task (`Task.repeat`). A 2 s timer in `Office` sends each due run through `TasksService.send`; a check runs first through `ShellCheckCommands`.
-- The office's MCP endpoint serves `colleagues_*`, `guardrails_add`, `schedule_*`, `skills_*`, `terminal_*` and `web_*` tools. `TaskToolbox` gives each task only the tools its agent type uses (`officeToolsOf`). `SkillLibrary` keeps the office's skills (each a `SKILL.md`), seeds the built-ins once, and gives each person a "Your skills" section listing the skills of their type; `skills_read` returns one.
+- The office's MCP endpoint serves `colleagues_*`, `leads_*` (the floor director's: `leads_list`, `leads_message`, `leads_restart`; refused to anyone else), `guardrails_add`, `schedule_*`, `skills_*`, `terminal_*` and `web_*` tools. `TaskToolbox` gives each task only the tools its agent type uses (`officeToolsOf`). `SkillLibrary` keeps the office's skills (each a `SKILL.md`), seeds the built-ins once, and gives each person a "Your skills" section listing the skills of their type; `skills_read` returns one.
 - `FloorBrowsers` runs a headless Chrome per floor over CDP (`ChromeBrowserEngines`). Tabs are screencast, about ten frames a second, to the dock. The `web_*` tools act on the same tabs through page scripts (`PageScripts`), which mark each element the agent may act on with a ref.
 - `ChromeTestBrowsers` gives a task of a type with the `browser` tool a Chrome of its own. The task's session gets `@playwright/mcp` on it as the stdio MCP server `browser`. `PageScreen` follows its newest page, so the drawer can watch it.
 - `FloorChats` holds read-only conversations about a floor. Each runs a session on the office harness in plan mode, with `readOnlyDecision` for permissions and a persona describing the floor. At most three idle agents stay open per floor. Their transcripts use the same `TranscriptBook` as tasks.
@@ -117,6 +117,24 @@ that only owns a tray icon and the server's lifecycle, and never opens a window.
 - `electron-builder.yml` packages it without an asar archive (the office starts programs from its `node_modules`) and
   signs the Mac app ad hoc, and `.github/workflows/release.yml` builds every package on each push to `main`, publishes
   a GitHub Release and updates the Homebrew tap from the cask in `packaging/homebrew/`.
+
+## Agent types and harnesses
+
+An agent type picks a harness only when the user wants it on one. Left out, it runs on **any harness**: its people run
+on the office's own (*The office asks through* in Staffing), resolved by `harnessIdOf` each time a task, hand-over or
+sub-task starts, so a change of the office's harness moves the type's next tasks with it. Stored data keeps the
+`harnessId` it had, so the user's own types need no migration. The built-in types name no harness either:
+`OfficeBootstrap` moves a stored built-in still on the harness every built-in once shipped with
+(`EARLIER_BUILT_IN_HARNESS_ID`, Claude Code) to any harness, once and idempotently, before it upgrades or succeeds
+built-ins; one the user moved to another harness keeps it, and a successor carries that choice over. The built-in
+fingerprint covers only the description and instructions, so a built-in moved to any harness is still known as
+shipped. The snapshot shows the
+harness a type actually runs on and `anyHarness`, so the web reads one harness id either way. A harness counts as in use
+by every type that runs on it, including those on any harness while it is the office's.
+
+A type also needs only its instructions: given no title, `AgentTypeNamer` asks the office's model for a title and a
+description (one-shot, through `OfficeOracle`), and takes the title from the instructions' first sentence when the
+model cannot answer.
 
 ## Why a local web app
 

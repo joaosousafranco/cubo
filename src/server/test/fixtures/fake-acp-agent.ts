@@ -93,6 +93,9 @@ function answerOfficeQuestion(text: string): string | undefined {
     return `type: ${firstType}\nname: Office named task\nsplit: no`;
   }
   if (text.startsWith('Name this task')) return 'Background named task';
+  if (text.startsWith('These are the instructions for a kind of coding agent')) {
+    return '**Title:** Payments developer\nDescription: Builds and fixes the payment flows.';
+  }
   if (text.startsWith('An office library has these skills:')) return /^- ([^:]+):/m.exec(text)?.[1] ?? 'none';
   if (text.startsWith('An office is hiring its first person')) return '0';
   if (text.startsWith('A new floor of an office of coding agents')) return interviewAnswer(text);
@@ -271,7 +274,8 @@ acp
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: officeAnswer } });
       return { stopReason: 'end_turn' };
     }
-    const toolCall = /^call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
+    // The office starts every turn with its rules: the call is the prompt's last paragraph.
+    const toolCall = /(?:^|\n\n)call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
     if (toolCall) {
       const reply = await callOfficeTool(sessionId, toolCall[1]!, toolCall[2] ? JSON.parse(toolCall[2]) : {});
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });

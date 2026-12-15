@@ -19,6 +19,8 @@ export type Department = {
   readonly name: string;
   readonly color: DepartmentColor;
   readonly defaultAgentTypeId?: string;
+  /** The floor director's own department: only the person at the head desk sits there. */
+  readonly director?: true;
 };
 
 export type Floor = {
@@ -123,6 +125,23 @@ export function addDepartment(
     ...(input.defaultAgentTypeId ? { defaultAgentTypeId: input.defaultAgentTypeId } : {}),
   };
   return Ok({ ...floor, departments: [...floor.departments, department] });
+}
+
+/** The name the floor director's department gets. */
+export const DIRECTOR_DEPARTMENT = "Director's office";
+
+/** The floor's director department: the one it has, or a new one in the first free colour, under a name no other has. */
+export function directorDepartment(
+  floor: Floor,
+  input: { id: string },
+): { readonly floor: Floor; readonly department: Department } {
+  const existing = floor.departments.find((department) => department.director);
+  if (existing) return { floor, department: existing };
+  const taken = (name: string) => floor.departments.some((d) => d.name.toLowerCase() === name.toLowerCase());
+  let name = DIRECTOR_DEPARTMENT;
+  for (let n = 2; taken(name); n += 1) name = `${DIRECTOR_DEPARTMENT} ${n}`;
+  const department: Department = { id: input.id, name, color: nextColor(floor), director: true };
+  return { floor: { ...floor, departments: [...floor.departments, department] }, department };
 }
 
 export function updateDepartment(

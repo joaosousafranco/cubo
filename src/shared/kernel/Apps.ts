@@ -36,11 +36,18 @@ export type AppRun = {
   readonly output: string;
 };
 
+/**
+ * What the office snapshot carries of an app's state on a floor, instead of the state itself: when its state command
+ * last printed it (it changes with each print) and its first line. A page reads the whole state with `apps.state`.
+ */
+export type AppStateMark = { readonly at: string; readonly line: string };
+
+/** How much of a state's first line its mark carries. */
+export const MAX_STATE_LINE = 200;
+
 /** The runs an app keeps, newest last. */
 export const MAX_APP_RUNS = 10;
 /** How much of a run's output an app keeps. */
 export const MAX_RUN_OUTPUT = 4000;
-/** How much of what a state command printed the app keeps as its state. */
-export const MAX_APP_STATE = 20_000;
 /** The most commands an app has. */
 export const MAX_APP_COMMANDS = 12;

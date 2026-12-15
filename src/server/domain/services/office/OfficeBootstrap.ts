@@ -5,6 +5,7 @@ import {
   BUILT_IN_AGENT_TYPES,
   BUILT_IN_SUCCESSORS,
   builtInFingerprint,
+  EARLIER_BUILT_IN_HARNESS_ID,
   EARLIER_BUILT_IN_TYPES,
 } from '../../models/agent-type/BuiltInAgentTypes';
 import type { TypeMoves } from '../../models/agent-type/TypeMoves';
@@ -19,7 +20,7 @@ type Moves = { apply(moves: TypeMoves): Promise<Result<void, StorageFailure>> };
  * Seeds the built-in harnesses and agent types. Each built-in type is seeded once, and written down in `seeds`, so one the
  * user removes stays removed; one added in a later version is seeded then. A built-in still as an earlier office shipped
  * it is brought up to date, or moved to the type that took its place, with everything that names it; one the user changed
- * stays theirs.
+ * stays theirs. A built-in still on the harness it shipped with works on any harness: the office's own.
  */
 export class OfficeBootstrap {
   constructor(
@@ -39,8 +40,10 @@ export class OfficeBootstrap {
       );
       if (failure) return Fail(failure);
     }
-    const [types, typeFailure] = await this.agentTypes.list();
+    const [listed, typeFailure] = await this.agentTypes.list();
     if (typeFailure) return Fail(typeFailure);
+    const [types, anyFailure] = await this.onAnyHarness(listed);
+    if (anyFailure) return Fail(anyFailure);
     const [seeded, seedsFailure] = await this.seeds.list();
     if (seedsFailure) return Fail(seedsFailure);
     const done = types.length === 0 ? new Set<string>() : doneBefore(types, seeded);
@@ -61,6 +64,25 @@ export class OfficeBootstrap {
       }
     }
     return this.moves.apply(moves);
+  }
+
+  /**
+   * Each built-in still on the harness every built-in once shipped with moves to any harness, so its people run on the
+   * office's own; one the user moved to another harness, and the user's own types, keep theirs. The types as they are now.
+   */
+  private async onAnyHarness(types: readonly AgentType[]): Promise<Result<AgentType[], StorageFailure>> {
+    const now: AgentType[] = [];
+    for (const type of types) {
+      if (!type.builtIn || type.harnessId !== EARLIER_BUILT_IN_HARNESS_ID) {
+        now.push(type);
+        continue;
+      }
+      const { harnessId: _shipped, ...onAny } = type;
+      const [, failure] = await this.agentTypes.save(onAny);
+      if (failure) return Fail(failure);
+      now.push(onAny);
+    }
+    return Ok(now);
   }
 
   /**

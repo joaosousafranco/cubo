@@ -74,7 +74,9 @@ describe('LibraryPage', () => {
 
     // Assert
     expect({
-      subtitle: screen.getByText('Roles you can hire: each pairs instructions with a harness.').isConnected,
+      subtitle: screen.getByText(
+        'Roles you can hire: each gives its people instructions, on its own harness or the office’s.',
+      ).isConnected,
       create: screen.getByRole('button', { name: 'New agent type' }).isConnected,
     }).toEqual({ subtitle: true, create: true });
   });

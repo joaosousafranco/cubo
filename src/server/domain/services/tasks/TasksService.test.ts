@@ -1,7 +1,7 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
-import { aFloor, anAgentType, aStaffMember, aTask } from '../../../test/builders';
+import { aFloor, anAgentType, anAnyHarnessAgentType, aStaffMember, aTask } from '../../../test/builders';
 import { answerOracle, flush, testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
@@ -42,6 +42,21 @@ async function loaded(options: Parameters<typeof testOffice>[0] = {}) {
 
 describe('TasksService', () => {
   describe('creating a task', () => {
+    it('runs a task of a type on any harness on the office’s harness', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [anAnyHarnessAgentType()],
+        settings: { officeHarnessId: 'harness-1' },
+      });
+
+      // Act
+      const [start] = await office.tasksService.create(FOR_RITA);
+      await flush();
+
+      // Assert
+      expect(start?.task.harnessId).toBe('harness-1');
+    });
+
     it('gives a task to a person and starts it right away', async () => {
       // Arrange
       const office = await loaded();

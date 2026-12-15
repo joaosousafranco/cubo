@@ -198,82 +198,6 @@ describe('OfficeOracle', () => {
     });
   });
 
-  it('cancels the turn of a question cancelled while its session opened', async () => {
-    // Arrange
-    const runtime = new FakeAgentRuntime();
-    const cancel = new AbortController();
-    const scratch = new FakeScratchSpace();
-    const cancelling = {
-      create: async (kind: string) => {
-        cancel.abort();
-        return scratch.create(kind);
-      },
-      remove: (path: string) => scratch.remove(path),
-    };
-    const oracle = new OfficeOracle(
-      runtime,
-      new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]),
-      { current: () => DEFAULT_SETTINGS },
-      cancelling,
-    );
-
-    // Act
-    const [, failure] = await oracle.ask({ kind: 'triage', instruction: 'Which type?', signal: cancel.signal });
-
-    // Assert
-    expect({ failure, cancelled: runtime.lastSession.cancelled, closed: runtime.lastSession.closed }).toEqual({
-      failure: new OracleFailure('the question was cancelled'),
-      cancelled: 1,
-      closed: true,
-    });
-  });
-
-  it('on shutdown, cancels the question it is answering and waits until its folder is gone', async () => {
-    // Arrange
-    const { runtime, scratch, oracle } = setup();
-    const answering = oracle.askInLine({ kind: 'reply', instruction: 'Does it ask?' });
-    await flush();
-
-    // Act
-    await oracle.shutdown();
-    const removedOnShutdown = [...scratch.removed];
-
-    // Assert
-    expect({
-      failure: (await answering)[1],
-      cancelled: runtime.lastSession.cancelled,
-      closed: runtime.lastSession.closed,
-      removedOnShutdown,
-    }).toEqual({
-      failure: new OracleFailure('the question was cancelled'),
-      cancelled: 1,
-      closed: true,
-      removedOnShutdown: ['/scratch/reply-1'],
-    });
-  });
-
-  it('asks nothing and makes no folder once shut down, nor for a question that was waiting in line', async () => {
-    // Arrange
-    const { runtime, scratch, oracle } = setup();
-    const first = oracle.askInLine({ kind: 'reply', instruction: 'First' });
-    const waiting = oracle.askInLine({ kind: 'reply', instruction: 'Second' });
-    await flush();
-
-    // Act
-    await oracle.shutdown();
-    const [, later] = await oracle.ask({ kind: 'name', instruction: 'Name it' });
-    await first;
-    const [, inLine] = await waiting;
-
-    // Assert
-    expect({ later, inLine, sessions: runtime.sessions.length, created: scratch.created }).toEqual({
-      later: new OracleFailure('the office is stopping'),
-      inLine: new OracleFailure('the office is stopping'),
-      sessions: 1,
-      created: ['/scratch/reply-1'],
-    });
-  });
-
   it('asks background questions one at a time', async () => {
     // Arrange
     const { runtime, oracle } = setup();
@@ -295,6 +219,76 @@ describe('OfficeOracle', () => {
       sessionsWhileFirstRuns: 1,
       first: 'One',
       second: 'Two',
+    });
+  });
+
+  it('cancels what it is asking on shutdown, and waits until its scratch folder is gone and the line is empty', async () => {
+    // Arrange
+    const { runtime, scratch, oracle } = setup();
+    const asking = oracle.ask({ kind: 'triage', instruction: 'Which type?' });
+    const naming = oracle.askInLine({ kind: 'name', instruction: 'First' });
+    const queued = oracle.askInLine({ kind: 'name', instruction: 'Second' });
+    await flush();
+
+    // Act
+    const removedOnShutdown = await oracle.shutdown().then(() => [...scratch.removed]);
+
+    // Assert
+    expect({
+      removedOnShutdown,
+      sessions: runtime.sessions.map((session) => ({ cancelled: session.cancelled, closed: session.closed })),
+      asking: (await asking)[1],
+      naming: (await naming)[1],
+      queued: (await queued)[1],
+      created: scratch.created,
+    }).toEqual({
+      removedOnShutdown: ['/scratch/triage-1', '/scratch/name-2'],
+      sessions: [
+        { cancelled: 1, closed: true },
+        { cancelled: 1, closed: true },
+      ],
+      asking: new OracleFailure('the question was cancelled'),
+      naming: new OracleFailure('the question was cancelled'),
+      queued: new OracleFailure('the office is closing'),
+      created: ['/scratch/triage-1', '/scratch/name-2'],
+    });
+  });
+
+  it('asks nothing once shut down', async () => {
+    // Arrange
+    const { runtime, scratch, oracle } = setup();
+    await oracle.shutdown();
+
+    // Act
+    const [, failure] = await oracle.ask({ kind: 'triage', instruction: 'Which type?' });
+
+    // Assert
+    expect({ failure, sessions: runtime.sessions.length, created: scratch.created }).toEqual({
+      failure: new OracleFailure('the office is closing'),
+      sessions: 0,
+      created: [],
+    });
+  });
+
+  it('cancels on shutdown a question still opening its session', async () => {
+    // Arrange
+    const { runtime, scratch, oracle } = setup();
+    const asking = oracle.ask({ kind: 'triage', instruction: 'Which type?' });
+
+    // Act
+    await oracle.shutdown();
+
+    // Assert
+    expect({
+      failure: (await asking)[1],
+      cancelled: runtime.lastSession.cancelled,
+      closed: runtime.lastSession.closed,
+      removed: scratch.removed,
+    }).toEqual({
+      failure: new OracleFailure('the question was cancelled'),
+      cancelled: 1,
+      closed: true,
+      removed: ['/scratch/triage-1'],
     });
   });
 });

@@ -11,6 +11,7 @@ import {
 import { officeToolsOf } from '#shared/kernel/OfficeTools';
 import type { RunMode } from '#shared/kernel/RunMode';
 import { type TurnTokens, withTurn } from '#shared/kernel/Tokens';
+import { harnessIdOf } from '../../models/agent-type/AgentType';
 import { HarnessAuthenticationFailure } from '../../models/harness/failures/HarnessAuthenticationFailure';
 import { type Harness, resolveModeId } from '../../models/harness/Harness';
 import { ModelUnavailableFailure } from '../../models/model/failures/ModelUnavailableFailure';
@@ -103,9 +104,10 @@ export class TaskRunner {
   private readonly workspaces = new Map<string, string>();
   /** Checkpoints being taken: the office waits for them before it stops. */
   private readonly taking = new Set<Promise<unknown>>();
-  /** Sessions being opened: the office waits for them before it stops, and none opens once it began stopping. */
+  /** Sessions being opened: the office waits for them before it stops, so none opens or writes once it has. */
   private readonly opening = new Set<Promise<unknown>>();
-  private down = false;
+  /** Set on shutdown: no task starts after it. */
+  private closed = false;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -147,7 +149,6 @@ export class TaskRunner {
   }
 
   private dispatch(): void {
-    if (this.down) return;
     const { maxWorking } = this.settings.current();
     const queued = this.journal
       .all()
@@ -173,20 +174,25 @@ export class TaskRunner {
   }
 
   async start(taskId: string, intent: StartIntent): Promise<Result<void, InvalidTaskTransitionFailure>> {
-    // The office is stopping: no task starts, so no agent process outlives it.
-    if (this.down) return Ok(undefined);
-    const [starting, failure] = markStarting(this.journal.get(taskId)!, this.clock.now());
+    const task = this.journal.get(taskId)!;
+    if (this.closed) {
+      return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'start'));
+    }
+    const [starting, failure] = markStarting(task, this.clock.now());
     if (failure) {
       return Fail(failure);
     }
-    const connecting = this.open(starting);
-    this.opening.add(connecting);
-    const opened = await connecting;
-    this.opening.delete(connecting);
-    if (!opened) return Ok(undefined);
-    const { session, resumedContext } = opened;
-    this.journal.save(sessionOpened(this.journal.get(taskId)!, session.id, session.controls, this.clock.now())[0]!);
-    if (starting.sessionId && !resumedContext) {
+    const previousSessionId = starting.sessionId;
+    const pending = this.open(starting);
+    this.opening.add(pending);
+    const opened = await pending;
+    this.opening.delete(pending);
+    if (!opened) {
+      return Ok(undefined);
+    }
+    const { session, live } = opened;
+    const resumedContext = live || session.resumed;
+    if (previousSessionId && !resumedContext) {
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: 'office:session-not-resumed' });
     }
     await this.applyRunMode(taskId);
@@ -204,32 +210,6 @@ export class TaskRunner {
     }
     await this.runTurn(taskId, opening, `${recap}${opening}`, true);
     return Ok(undefined);
-  }
-
-  /**
-   * Opens the starting task's session, or takes the one it has: none when it cannot open, when the task was stopped while
-   * it opened (its session closes), or when the office began stopping before the agent started.
-   */
-  private async open(
-    starting: Task,
-  ): Promise<{ readonly session: AgentSession; readonly resumedContext: boolean } | undefined> {
-    const taskId = starting.id;
-    this.journal.save(starting);
-    await this.journal.transcript(taskId);
-    const live = this.sessions.get(taskId);
-    const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
-    if (connectionFailure) {
-      this.fail(taskId, connectionFailure);
-      return undefined;
-    }
-    const stopRequested = this.stopRequests.delete(taskId);
-    if (!session) return undefined;
-    if (stopRequested) {
-      await this.closeSession(taskId, session);
-      return undefined;
-    }
-    this.sessions.set(taskId, session);
-    return { session, resumedContext: Boolean(live) || session.resumed };
   }
 
   async send(taskId: string, text: string): Promise<void> {
@@ -305,9 +285,14 @@ export class TaskRunner {
    */
   async handOver(
     taskId: string,
-    agentType: { readonly id: string; readonly harnessId: string },
+    agentType: { readonly id: string; readonly harnessId?: string },
   ): Promise<Result<void, InvalidTaskTransitionFailure>> {
-    const [queued, failure] = handTaskOver(this.journal.get(taskId)!, agentType, this.clock.now());
+    const harnessId = harnessIdOf(agentType, this.settings.current().officeHarnessId);
+    const [queued, failure] = handTaskOver(
+      this.journal.get(taskId)!,
+      { id: agentType.id, harnessId },
+      this.clock.now(),
+    );
     if (failure) return Fail(failure);
     this.journal.save(queued);
     await this.closeSession(taskId, this.sessions.get(taskId));
@@ -381,13 +366,13 @@ export class TaskRunner {
   }
 
   async shutdown(): Promise<void> {
-    this.down = true;
+    this.closed = true;
     for (const task of this.journal.all().filter(isActive)) {
       this.stopRequests.add(task.id);
       this.permissions.cancel(task.id);
       this.journal.save(taskStopped(task, this.clock.now())[0]!);
     }
-    // A task still starting writes its harness folder and, until now, could open a session: both end before the office does.
+    // A task still opening its session is stopped now: it closes that session once it opens.
     await Promise.all([...this.opening]);
     await Promise.all([...this.sessions.entries()].map(([taskId, session]) => this.closeSession(taskId, session)));
     await this.testBrowsers?.closeAll();
@@ -409,13 +394,33 @@ export class TaskRunner {
     return browser;
   }
 
+  /**
+   * Opens the task's session, or keeps the one it has: none when it cannot open, or when the task was stopped while it
+   * opened, whose session then closes.
+   */
+  private async open(starting: Task): Promise<{ readonly session: AgentSession; readonly live: boolean } | undefined> {
+    const taskId = starting.id;
+    this.journal.save(starting);
+    await this.journal.transcript(taskId);
+    const live = this.sessions.get(taskId);
+    const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
+    if (connectionFailure) {
+      this.fail(taskId, connectionFailure);
+      return undefined;
+    }
+    if (this.stopRequests.delete(taskId)) {
+      await this.closeSession(taskId, session);
+      return undefined;
+    }
+    this.sessions.set(taskId, session);
+    this.journal.save(sessionOpened(this.journal.get(taskId)!, session.id, session.controls, this.clock.now())[0]!);
+    return { session, live: Boolean(live) };
+  }
+
   private async connect(
     task: Task,
   ): Promise<
-    Result<
-      AgentSession | undefined,
-      ConnectionFailure | TaskContextFailure | WorkspaceFailure | ModelUnavailableFailure
-    >
+    Result<AgentSession, ConnectionFailure | TaskContextFailure | WorkspaceFailure | ModelUnavailableFailure>
   > {
     const [context, contextFailure] = await this.contexts.resolve(task);
     if (contextFailure) {
@@ -431,8 +436,6 @@ export class TaskRunner {
     if (this.harnessFolders) {
       await this.harnessFolders.sync(task.floorId, harness).catch(() => undefined);
     }
-    // The office began stopping while the task got ready: its agent never starts.
-    if (this.down) return Ok(undefined);
     const modelId = modelFor(context.member.modelId, harness.tierMap);
     const tools = this.tools.grant(task.id);
     const browser = await this.testBrowserFor(task, context);

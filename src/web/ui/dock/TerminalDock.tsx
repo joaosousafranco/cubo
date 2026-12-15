@@ -7,6 +7,7 @@ import type { FloorView, TerminalTabView } from '#shared/contract/OfficeSnapshot
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { Button } from '../components/primitives/button';
 import { cn } from '../components/primitives/utils';
+import { terminalTabs } from './DockTabs';
 import { OpenerTag } from './OpenerTag';
 import { TerminalPane } from './TerminalPane';
 
@@ -18,7 +19,7 @@ function opener(tab: TerminalTabView, you: string): string {
 export function TerminalDock({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const run = useCommand();
-  const tabs = useSnapshot().terminals.filter((tab) => tab.floorId === floor.id);
+  const tabs = terminalTabs(useSnapshot(), floor.id);
   const [chosen, setChosen] = useState<string>();
   const active = tabs.find((tab) => tab.id === chosen) ?? tabs.at(-1);
 

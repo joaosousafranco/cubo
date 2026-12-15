@@ -81,6 +81,14 @@ export function dockWidth(width: number, windowWidth: number): number {
   return Math.round(Math.max(MIN_DOCK_WIDTH, Math.min(width, windowWidth - MIN_DOCK_WIDTH)));
 }
 
+/**
+ * Whether the side pane names its sections: when the named sections, measured, fit in the width their row has. Before
+ * the named sections were measured (a width of 0), it shows only their icons and badges, which fit in the least width.
+ */
+export function namesFit(available: number, needed: number): boolean {
+  return needed > 0 && needed <= available;
+}
+
 /** The dock opened on a person's tab in the People pane: their tab if it is open, else a new one. */
 export function withPerson(dock: DockState, staffId: string): DockState {
   const people = dock.people.includes(staffId) ? dock.people : [...dock.people, staffId].slice(-MAX_PEOPLE_TABS);

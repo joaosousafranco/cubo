@@ -45,7 +45,7 @@ describe('PersonDrawer', () => {
     // Assert
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
     expect({
-      badge: within(drawer).getAllByText('Floor lead').length,
+      badge: within(drawer).getAllByText('Floor director').length,
       stepDown: within(drawer).getByRole('button', { name: 'Step down' }).isConnected,
     }).toEqual({ badge: 2, stepDown: true });
   });
@@ -218,6 +218,48 @@ describe('PersonDrawer', () => {
         'Write the docs',
       ]);
     });
+
+    it('opens each task on its flow, not on the tab left open in the last one', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<PersonDrawer />, { route, snapshot });
+      const first = screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked');
+      await user.click(screen.getByRole('radio', { name: 'Conversation' }));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: /Write the docs/ }));
+
+      // Assert
+      expect({ first, next: screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked') }).toEqual({
+        first: 'true',
+        next: 'true',
+      });
+    });
+  });
+
+  it('opens a task that waits on the user’s permission on its conversation', () => {
+    // Act
+    renderWithOffice(<PersonDrawer />, {
+      route,
+      snapshot: aSnapshot({
+        tasks: [
+          aTask({
+            status: 'waiting',
+            pendingPermission: {
+              id: 'perm-1',
+              title: 'Run the tests',
+              options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+              requestedAt: NOW,
+            },
+          }),
+        ],
+      }),
+    });
+
+    // Assert
+    expect({
+      conversation: screen.getByRole('radio', { name: 'Conversation' }).getAttribute('aria-checked'),
+      asks: screen.getByRole('region', { name: 'Ada asks' }).isConnected,
+    }).toEqual({ conversation: 'true', asks: true });
   });
 
   it('offers a first task to someone with nothing to do', async () => {
