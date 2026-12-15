@@ -166,7 +166,7 @@ describe('FutureView', () => {
           unit(name).getAttribute('aria-label'),
         ),
       ).toEqual([
-        'Ada, Floor lead, Working, typing, Fix the VAT rounding',
+        'Ada, Floor director, Working, typing, Fix the VAT rounding',
         'Grace, Working, thinking, Ada',
         'Linus, Needs you, Clean the cache',
         expect.stringMatching(/^Barbara, No task, leaves in /),
@@ -553,7 +553,7 @@ describe('FutureView', () => {
 
       // Act
       const ada = read('Ada');
-      const crown = within(readout() as HTMLElement).queryByLabelText('Floor lead') !== null;
+      const crown = within(readout() as HTMLElement).queryByLabelText('Floor director') !== null;
       const steps = [...readout()!.querySelectorAll('[data-step]')].map((step) => step.getAttribute('data-step'));
       const grace = read('Grace');
       const barbara = read('Barbara');
@@ -838,11 +838,14 @@ describe('FutureView', () => {
     });
   });
 
+  // A fixed now: one read when the cases are collected and another when they run drift apart on a loaded machine.
+  const bubbleNow = Date.parse('2026-12-11T10:00:00.000Z');
+
   it.each([
     [{ tone: 'work', says: 'step', step: 'Write it' } as const, 'Write it'],
     [{ tone: 'work', says: 'operation', operation: 'npm test' } as const, 'npm test'],
     [
-      { tone: 'work', says: 'nextRound', at: new Date(Date.now() + 5 * 60_000).toISOString() } as const,
+      { tone: 'work', says: 'nextRound', at: new Date(bubbleNow + 5 * 60_000).toISOString() } as const,
       'next round in 5 min',
     ],
     [{ tone: 'work', says: 'waitingFor', who: 'Grace' } as const, 'waiting for Grace'],
@@ -853,7 +856,7 @@ describe('FutureView', () => {
     const t: TFunction = i18n.getFixedT('en');
 
     // Act
-    const said = bubbleWords(bubble, t, Date.now());
+    const said = bubbleWords(bubble, t, bubbleNow);
 
     // Assert
     expect(said).toBe(words);

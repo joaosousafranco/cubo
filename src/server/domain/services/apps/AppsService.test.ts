@@ -168,6 +168,7 @@ describe('AppsService', () => {
       expect.objectContaining({
         id: appId,
         state: 'v1',
+        stateAt: TEST_NOW,
         grants: { page: false, lead: false, tools: true, automations: true, commands: ['refresh'] },
       }),
     );
@@ -310,6 +311,32 @@ describe('AppsService', () => {
         { command: 'refresh', at: TEST_NOW, by: 'automation', ok: false, output: 'The check did not succeed.' },
       ],
       after: [],
+    });
+  });
+
+  it('keeps all a state command printed as its state, however long, and the end of it as the run', async () => {
+    // Arrange
+    const { apps, appCommands, appId } = await installed();
+    const printed = `${'s'.repeat(1024 * 1024)}end`;
+    appCommands.prints(printed);
+
+    // Act
+    const [run] = await apps.run(appId, 'refresh', 'you');
+    const app = apps.list()[0]!;
+
+    // Assert
+    expect({
+      ran: run?.output === printed,
+      state: app.state === printed,
+      read: apps.state(appId, 'floor-1')[0] === printed,
+      length: app.state?.length,
+      kept: app.runs.at(-1)?.output.length,
+    }).toEqual({
+      ran: true,
+      state: true,
+      read: true,
+      length: 1024 * 1024 + 3,
+      kept: 4000,
     });
   });
 
@@ -540,21 +567,26 @@ describe('AppsService', () => {
     await apps.run(appId, 'refresh', 'you', 'floor-2');
     await apps.run(appId, 'refresh', 'you', 'floor-1');
     const ran = apps.list()[0];
+    const read = [apps.state(appId, 'floor-2')[0], apps.state(appId, 'floor-1')[0]];
     const [local] = await apps.setGlobal(appId, false);
 
     // Assert
     expect({
       global: global?.global,
       cwd: appCommands.calls.map((call) => call.cwd),
-      states: [ran?.state, ran?.states],
+      states: [ran?.state, ran?.states, ran?.stateAt, ran?.statesAt],
+      read,
       local: [local?.global, local?.state, local?.states],
       refused: (await apps.run(appId, 'refresh', 'you', 'floor-2'))[1],
+      unread: [apps.state(appId, 'floor-2')[1], apps.state('nope', 'floor-1')[1]],
     }).toEqual({
       global: true,
       cwd: ['/work/web', '/work/orders-api'],
-      states: ['own state', { 'floor-2': 'web state' }],
+      states: ['own state', { 'floor-2': 'web state' }, TEST_NOW, { 'floor-2': TEST_NOW }],
+      read: ['web state', 'own state'],
       local: [undefined, 'own state', undefined],
       refused: new InvalidAppFailure('Release notes is not on that floor.'),
+      unread: [new InvalidAppFailure('Release notes is not on that floor.'), new AppNotFoundFailure('nope')],
     });
   });
 
@@ -569,7 +601,11 @@ describe('AppsService', () => {
     const [again] = await apps.reinstall(appId);
 
     // Assert
-    expect([again?.global, again?.states]).toEqual([true, { 'floor-2': 'web state' }]);
+    expect([again?.global, again?.states, again?.statesAt]).toEqual([
+      true,
+      { 'floor-2': 'web state' },
+      { 'floor-2': TEST_NOW },
+    ]);
   });
 
   it('refuses to make global an app that is gone, or whose name another floor’s app has', async () => {

@@ -1,6 +1,6 @@
 import type { SourceSync } from '#shared/kernel/SourceSync';
 import type { PlanItem, SelectOption, SessionControls, TaskDoing, ToolKind, Usage } from '../kernel/AgentActivity';
-import type { AppCommand, AppGrants, AppRun } from '../kernel/Apps';
+import type { AppCommand, AppGrants, AppRun, AppStateMark } from '../kernel/Apps';
 import type { AutomationRound, AutomationTrigger, OfficeHours } from '../kernel/Automations';
 import type { ActionKind, AutonomyLevel, AutonomyLevels, AutonomyPreset, FloorAutonomy } from '../kernel/Autonomy';
 import type { ConnectorKind, ConnectorOperation, ConnectorSignIn, WritePolicy } from '../kernel/Connectors';
@@ -29,6 +29,8 @@ export type DepartmentView = {
   readonly name: string;
   readonly color: DepartmentColor;
   readonly defaultAgentTypeId?: string;
+  /** The floor director's own department: nobody is hired into it. */
+  readonly director?: true;
 };
 
 export type FloorView = {
@@ -84,7 +86,10 @@ export type AgentTypeView = {
   readonly title: string;
   readonly description: string;
   readonly instructions: string;
+  /** The harness its people run on: its own, or the office's when it runs on any. */
   readonly harnessId: string;
+  /** True: it picks no harness of its own, so its people run on the office's, whichever that is. */
+  readonly anyHarness?: boolean;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
   readonly model?: string;
@@ -539,7 +544,10 @@ export type AppPreview = {
   readonly commands: readonly AppCommand[];
 };
 
-/** An app on a floor: what it may do, its live state, its last runs and the commands running now. */
+/**
+ * An app on a floor: what it may do, a mark of its live state, its last runs and the commands running now. The state
+ * itself, of any size, is read with `apps.state`, so the snapshot every browser gets on every change stays small.
+ */
 export type AppView = AppPreview & {
   readonly id: string;
   /** The floor it was made on. */
@@ -548,10 +556,10 @@ export type AppView = AppPreview & {
   readonly global?: boolean;
   readonly folder: string;
   readonly grants: AppGrants;
-  /** What its last state command printed on its own floor. */
-  readonly state?: string;
-  /** What its last state command printed on each other floor, by floor id: a global app's. */
-  readonly states?: Readonly<Record<string, string>>;
+  /** Its state on its own floor: when its last state command printed it, and the first line. */
+  readonly stateMark?: AppStateMark;
+  /** Its state on each other floor, by floor id: a global app's. */
+  readonly stateMarks?: Readonly<Record<string, AppStateMark>>;
   readonly runs: readonly AppRun[];
   readonly running: readonly string[];
   readonly installedAt: string;

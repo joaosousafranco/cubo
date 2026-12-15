@@ -4,10 +4,11 @@ import {
   type AppCommand,
   type AppGrants,
   type AppRun,
+  type AppStateMark,
   MAX_APP_COMMANDS,
   MAX_APP_RUNS,
-  MAX_APP_STATE,
   MAX_RUN_OUTPUT,
+  MAX_STATE_LINE,
 } from '#shared/kernel/Apps';
 
 import { frontmatter } from '../library/Skill';
@@ -44,6 +45,10 @@ export type App = AppManifest & {
   readonly state?: string;
   /** What its last state command printed on each other floor, by floor id: a global app's. */
   readonly states?: Readonly<Record<string, string>>;
+  /** When its state on its own floor was last printed. */
+  readonly stateAt?: string;
+  /** When its state on each other floor was last printed, by floor id. */
+  readonly statesAt?: Readonly<Record<string, string>>;
   readonly runs: readonly AppRun[];
   readonly installedAt: string;
   readonly updatedAt: string;
@@ -202,27 +207,56 @@ export function stateOn(app: Pick<App, 'floorId' | 'state' | 'states'>, floorId:
   return floorId === app.floorId ? app.state : app.states?.[floorId];
 }
 
+/** What the office snapshot carries of a state instead of it: when it was printed, and its first line. */
+function markOf(state: string, at: string): AppStateMark {
+  return { at, line: state.split('\n', 1)[0]!.slice(0, MAX_STATE_LINE) };
+}
+
+/**
+ * The app as the office snapshot shows it: without its page or its states, which can be of any size, but with a mark of
+ * each state, so a browser knows when to read one again.
+ */
+export function appView(app: App, running: readonly string[]) {
+  const { pageHtml: _page, state: _state, states: _states, stateAt: _stateAt, statesAt: _statesAt, ...rest } = app;
+  // An app kept before the time of its state was recorded has its install time.
+  const stateMark = app.state === undefined ? undefined : markOf(app.state, app.stateAt ?? app.installedAt);
+  const stateMarks = Object.fromEntries(
+    Object.entries(app.states ?? {}).map(([floorId, state]) => [
+      floorId,
+      markOf(state, app.statesAt?.[floorId] ?? app.installedAt),
+    ]),
+  );
+  return {
+    ...rest,
+    ...(stateMark ? { stateMark } : {}),
+    ...(Object.keys(stateMarks).length > 0 ? { stateMarks } : {}),
+    running,
+  };
+}
+
 /**
  * The app after a run on a floor: the run kept with the last ones, and what a state command printed as its state there.
  */
 export function withRun(app: App, command: AppCommand, run: AppRun, printed: string | undefined, floorId: string): App {
   const runs = [...app.runs, { ...run, output: run.output.slice(-MAX_RUN_OUTPUT) }].slice(-MAX_APP_RUNS);
   if (!command.state || printed === undefined) return { ...app, runs, updatedAt: run.at };
-  const state = printed.slice(0, MAX_APP_STATE);
-  const changed = floorId === app.floorId ? { state } : { states: { ...app.states, [floorId]: state } };
+  const changed =
+    floorId === app.floorId
+      ? { state: printed, stateAt: run.at }
+      : { states: { ...app.states, [floorId]: printed }, statesAt: { ...app.statesAt, [floorId]: run.at } };
   return { ...app, ...changed, runs, updatedAt: run.at };
 }
 
 /** The app made global, or only on its own floor again: then what it printed on the other floors goes. */
 export function withGlobal(app: App, global: boolean, now: string): App {
   if (global) return { ...app, global: true, updatedAt: now };
-  const { states: _states, global: _global, ...rest } = app;
+  const { states: _states, statesAt: _statesAt, global: _global, ...rest } = app;
   return { ...rest, updatedAt: now };
 }
 
 /** A copy of the app on another floor: what it is and what it may do, without its runs or its state. */
 export function copyOf(app: App, id: string, floorId: string, now: string): App {
-  const { global: _global, state: _state, states: _states, ...rest } = app;
+  const { global: _global, state: _state, states: _states, stateAt: _stateAt, statesAt: _statesAt, ...rest } = app;
   return { ...rest, id, floorId, runs: [], installedAt: now, updatedAt: now };
 }
 
@@ -263,7 +297,10 @@ export function appHowTo(place: AppPlace): readonly string[] {
         ? ' Its commands run in the folder of the floor it is used on: keep them to what every project has.'
         : ''),
     '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
-      'message `{ type: "cubo:state", state, running }` and runs a command with ' +
+      'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +
+      'limit, or `null` before one ran; `running` is an array of the names of the commands running now, empty when ' +
+      'none is, so a button is busy while `running.includes("<command name>")`, never while `running` is truthy. ' +
+      'It runs a command with ' +
       '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`. A command\'s name is its title ' +
       'in lower case with hyphens.',
     "4. Try each command in the floor's folder first, then call the office tool `apps_install` with the folder" +

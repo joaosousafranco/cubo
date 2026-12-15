@@ -24,13 +24,16 @@ describe('AgentTypesTab', () => {
     ],
   });
 
-  it('describes each agent type with its harness and run mode', () => {
+  it('describes each agent type with its harness and run mode, and one on any harness as such', () => {
+    // Arrange
+    const anyHarness = anAgentType({ id: 'any', title: 'Any', anyHarness: true });
+
     // Act
-    renderWithOffice(<Section />, { snapshot });
+    renderWithOffice(<Section />, { snapshot: { ...snapshot, agentTypes: [...snapshot.agentTypes, anyHarness] } });
 
     // Assert
     expect(
-      ['Software Engineer', 'Reviewer'].map((title) =>
+      ['Software Engineer', 'Reviewer', 'Any'].map((title) =>
         within(screen.getByRole('generic', { name: title }))
           .getAllByRole('definition')
           .map((value) => value.textContent),
@@ -38,6 +41,7 @@ describe('AgentTypesTab', () => {
     ).toEqual([
       ['Claude Code', 'Careful'],
       ['gone', 'Plan first'],
+      ['Any harness (the office’s: Claude Code)', 'Careful'],
     ]);
   });
 

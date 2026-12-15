@@ -1,6 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { AgentType } from '../../models/agent-type/AgentType';
+import { type AgentType, harnessIdOf } from '../../models/agent-type/AgentType';
 import { agentTypeToMarkdown } from '../../models/agent-type/FolderAgentType';
 import { FileExistsFailure } from '../../models/files/failures/FileExistsFailure';
 import type { Floor } from '../../models/floor/Floor';
@@ -13,6 +13,7 @@ import type { Skill } from '../../models/library/Skill';
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
 import type { Repository } from '../../ports/Repository';
 import type { FileChangeFailure, FileFailure, WorkspaceFiles } from '../../ports/WorkspaceFiles';
+import type { SettingsProvider } from '../tasks/TaskRunner';
 
 type Skills = { list(): readonly Skill[] };
 
@@ -31,6 +32,7 @@ export class HarnessFolderSync {
     private readonly skills: Skills,
     private readonly files: WorkspaceFiles,
     private readonly manifest: Repository<MaterializedSet>,
+    private readonly settings: SettingsProvider,
   ) {}
 
   async sync(floorId: string, harness: Pick<Harness, 'id'>): Promise<Result<void, SyncFailure>> {
@@ -40,6 +42,7 @@ export class HarnessFolderSync {
     const [types, typesFailure] = await this.agentTypes.list();
     if (typesFailure) return Fail(typesFailure);
     const home = harnessHome(harness);
+    const office = this.settings.current().officeHarnessId;
     const desired = new Map<string, string>();
     for (const skill of this.skills.list().filter((one) => skillOnFloor(one, floor))) {
       desired.set(`${home}/skills/${skill.id}/SKILL.md`, skill.text.endsWith('\n') ? skill.text : `${skill.text}\n`);
@@ -48,7 +51,7 @@ export class HarnessFolderSync {
       }
     }
     for (const type of types.filter(
-      (one) => !one.temporary && one.harnessId === harness.id && typeOnFloor(one, floor),
+      (one) => !one.temporary && harnessIdOf(one, office) === harness.id && typeOnFloor(one, floor),
     )) {
       desired.set(`${home}/agents/${type.id}.md`, agentTypeToMarkdown(type));
     }

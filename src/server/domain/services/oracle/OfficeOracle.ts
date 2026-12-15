@@ -33,9 +33,10 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
  */
 export class OfficeOracle {
   private line: Promise<unknown> = Promise.resolve();
-  /** Aborted when the office stops: what it asks then is cancelled. */
-  private readonly stopping = new AbortController();
-  private readonly running = new Set<Promise<unknown>>();
+  /** Questions being asked: the office cancels them and waits for them before it stops. */
+  private readonly asking = new Set<Promise<unknown>>();
+  /** Aborted on shutdown: no question is asked after it, and those being asked are cancelled. */
+  private readonly closing = new AbortController();
 
   constructor(
     private readonly runtime: AgentRuntime,
@@ -55,33 +56,27 @@ export class OfficeOracle {
     return next;
   }
 
-  /**
-   * Cancels the questions being answered and waits until their sessions are closed and their folders gone; from then on
-   * every question fails at once, with no session and no folder.
-   */
+  /** Cancels the questions being asked and waits for them, and for those in line, to end; none is asked after. */
   async shutdown(): Promise<void> {
-    this.stopping.abort();
-    await Promise.all([...this.running]);
+    this.closing.abort();
+    await Promise.all([...this.asking, this.line]);
   }
 
-  private async run(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
-    const running = this.runOnce(question);
-    this.running.add(running);
-    const answer = await running;
-    this.running.delete(running);
-    return answer;
+  private run(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+    if (this.closing.signal.aborted) return Promise.resolve(Fail(new OracleFailure('the office is closing')));
+    const running = this.runNow(question);
+    this.asking.add(running);
+    return running.finally(() => this.asking.delete(running));
   }
 
-  private async runOnce(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  private async runNow(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
     if (question.signal?.aborted) return Fail(new OracleFailure('the question was cancelled'));
-    if (this.stopping.signal.aborted) return Fail(new OracleFailure('the office is stopping'));
     const harnessId = question.harnessId ?? this.settings.current().officeHarnessId;
     const [harness, failure] = await this.harnesses.get(harnessId);
     if (failure) return Fail(new OracleFailure('the office could not read its harnesses'));
     if (!harness) return Fail(new OracleFailure(`the harness "${harnessId}" is not registered`));
     const folder = await this.scratch.create(question.kind);
-    const signal = question.signal ? AbortSignal.any([question.signal, this.stopping.signal]) : this.stopping.signal;
-    const answer = await this.answer(harness, folder, question.instruction, signal);
+    const answer = await this.answer(harness, folder, question);
     await this.scratch.remove(folder);
     return answer;
   }
@@ -89,8 +84,7 @@ export class OfficeOracle {
   private async answer(
     harness: Harness,
     cwd: string,
-    instruction: string,
-    signal: AbortSignal,
+    question: OracleQuestion,
   ): Promise<Result<string, OracleFailure>> {
     let reply = '';
     const [session, failure] = await this.runtime.openSession({
@@ -105,7 +99,11 @@ export class OfficeOracle {
       },
     });
     if (failure) return Fail(new OracleFailure(failure.message));
-    const turn = await limited(session.prompt([{ type: 'text', text: instruction }]), this.timeoutMs, signal);
+    const turn = await limited(
+      session.prompt([{ type: 'text', text: question.instruction }]),
+      this.timeoutMs,
+      question.signal ? AbortSignal.any([question.signal, this.closing.signal]) : this.closing.signal,
+    );
     if ('stopped' in turn) await session.cancel();
     await session.close();
     if ('stopped' in turn) {
@@ -139,7 +137,7 @@ function limited<T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<
     };
     const onAbort = () => finish({ stopped: 'cancelled' });
     const timer = setTimeout(() => finish({ stopped: 'timeout' }), ms);
-    // Cancelled while its session opened: an abort that already happened fires no event.
+    // A question cancelled while its session opened stops at once: an aborted signal fires no more.
     if (signal.aborted) onAbort();
     else signal.addEventListener('abort', onAbort, { once: true });
     void work.then((done) => finish({ done }));

@@ -2,20 +2,19 @@ import { PanelRightClose } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DesignKind } from '#shared/kernel/Designs';
-
 import type { DesignFocus } from '../../domain/models/Designs';
 import { useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
 import { Button } from '../components/primitives/button';
-import { cn } from '../components/primitives/utils';
 import { AppsDock } from './AppsDock';
 import { BrowserDock } from './BrowserDock';
 import { ChatDock } from './ChatDock';
 import { DesignsDock } from './DesignsDock';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
+import { DockSections } from './DockSections';
 import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
+import { browserTabs, designTabs, paneTabCounts, terminalTabs } from './DockTabs';
 import { PeopleDock } from './PeopleDock';
 import { TerminalDock } from './TerminalDock';
 import { useDesignArrivals } from './useDesignArrivals';
@@ -25,7 +24,8 @@ const STEP = 24;
 /**
  * The pane on the right with the floor's terminal, browser, chat, the people the user follows, the floor's apps and the
  * mock-ups and decks agents drew. It opens on the pane chosen, takes the width it is dragged to (or moved to with the
- * arrow keys), and remembers both; Ctrl+` opens and closes the terminal.
+ * arrow keys), and remembers both; Ctrl+` opens and closes the terminal. Its sections are named when the names fit
+ * in the width the pane really has, and show only their icons and badges when they do not (see DockSections).
  */
 export function Dock() {
   const { t } = useTranslation();
@@ -35,7 +35,6 @@ export function Dock() {
   const [focus, setFocus] = useState<Readonly<Record<string, DesignFocus>>>({});
   const focusOn = (designId: string, at: DesignFocus) => setFocus((now) => ({ ...now, [designId]: at }));
   useDesignArrivals(floor?.id);
-
   useEffect(() => {
     const toggle = (event: globalThis.KeyboardEvent) => {
       if (!event.ctrlKey || event.key !== '`') return;
@@ -55,20 +54,16 @@ export function Dock() {
 
   if (!dock.open) {
     // Tabs agents opened on this floor, so a closed dock still shows where they work.
-    const byAgents = (tabs: readonly { floorId: string; openedBy: { kind: string } }[]) =>
-      tabs.filter((tab) => tab.floorId === floor.id && tab.openedBy.kind === 'agent').length;
-    const openDesigns = (kind: DesignKind) =>
-      dock.designs.filter((id) =>
-        snapshot.designs.some((design) => design.id === id && design.floorId === floor.id && design.kind === kind),
-      ).length;
+    const byAgents = (tabs: readonly { openedBy: { kind: string } }[]) =>
+      tabs.filter((tab) => tab.openedBy.kind === 'agent').length;
     const agentTabs = {
-      terminal: byAgents(snapshot.terminals),
-      browser: byAgents(snapshot.browserTabs),
+      terminal: byAgents(terminalTabs(snapshot, floor.id)),
+      browser: byAgents(browserTabs(snapshot, floor.id)),
       chat: 0,
       people: 0,
       apps: 0,
-      designs: openDesigns('mockup'),
-      presentations: openDesigns('deck'),
+      designs: designTabs(snapshot, dock, floor.id, 'mockup').length,
+      presentations: designTabs(snapshot, dock, floor.id, 'deck').length,
     };
     return (
       <nav aria-label={t('dock.title')} className="hidden flex-col gap-1 border-l p-1 md:flex">
@@ -144,27 +139,7 @@ export function Dock() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1 border-b px-1.5 py-1">
-          <div role="tablist" aria-label={t('dock.title')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-            {DOCK_PANES.map((pane) => {
-              const Icon = DOCK_ICONS[pane];
-              return (
-                <button
-                  key={pane}
-                  type="button"
-                  role="tab"
-                  aria-selected={dock.pane === pane}
-                  onClick={() => show(pane)}
-                  className={cn(
-                    'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap hover:bg-accent/60 [&_svg]:size-3.5',
-                    dock.pane === pane && 'bg-accent',
-                  )}
-                >
-                  <Icon />
-                  {t(`dock.${pane}.title`)}
-                </button>
-              );
-            })}
-          </div>
+          <DockSections pane={dock.pane} counts={paneTabCounts(snapshot, dock, floor.id)} onShow={show} />
           <Button
             variant="ghost"
             size="icon"

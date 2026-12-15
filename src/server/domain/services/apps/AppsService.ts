@@ -17,6 +17,7 @@ import {
   madeGrants,
   parseApp,
   regrant,
+  stateOn,
   withGlobal,
   withRun,
 } from '../../models/app/App';
@@ -238,6 +239,14 @@ export class AppsService {
     return Ok(app.pageHtml);
   }
 
+  /** What the app's last state command printed on the floor, or null when none has: its page reads it on its own. */
+  state(appId: string, floorId: string): Result<string | null, AppNotFoundFailure | InvalidAppFailure> {
+    const [app, missing] = this.find(appId);
+    if (missing) return Fail(missing);
+    if (!availableOn(app, floorId)) return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+    return Ok(stateOn(app, floorId) ?? null);
+  }
+
   /**
    * Runs one of the app's commands in its floor's folder, with no model: by the user, by a person's tool or by an
    * automation, each only as far as the user let it. What a state command printed becomes the app's state.
@@ -365,6 +374,8 @@ export class AppsService {
       ...(app.global ? { global: true } : {}),
       ...(app.state === undefined ? {} : { state: app.state }),
       ...(app.states === undefined ? {} : { states: app.states }),
+      ...(app.stateAt === undefined ? {} : { stateAt: app.stateAt }),
+      ...(app.statesAt === undefined ? {} : { statesAt: app.statesAt }),
       grants: regrant(app, read),
       installedAt,
       updatedAt: this.clock.now(),

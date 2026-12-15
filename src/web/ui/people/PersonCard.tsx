@@ -414,9 +414,9 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
             <>
               <CurrentWork task={task} />
               <TaskLineage task={task} />
+              <PersonFlow task={task} />
               <TaskDesigns task={task} />
               <LatestActivity key={task.id} task={task} person={person} />
-              <PersonFlow task={task} />
             </>
           ) : (
             <div className="flex items-center justify-between gap-2">

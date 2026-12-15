@@ -12,6 +12,7 @@ import type {
   TaskView,
 } from '#shared/contract/OfficeSnapshot';
 import type { UsageReportView } from '#shared/contract/Usage';
+import type { AppStateMark } from '#shared/kernel/Apps';
 import type { TranscriptEntry } from '#shared/kernel/Transcript';
 
 export const NOW = '2026-12-11T10:00:00.000Z';
@@ -149,6 +150,11 @@ export function anEntry(overrides: Partial<NotebookEntryView> = {}): NotebookEnt
     broken: false,
     ...overrides,
   };
+}
+
+/** The mark the snapshot carries of an app's state: when it was printed, and its first line. */
+export function aStateMark(line: string, at = NOW): AppStateMark {
+  return { at, line };
 }
 
 export function anApp(overrides: Partial<AppView> = {}): AppView {

@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeSnapshot, WorkshopView } from '#shared/contract/OfficeSnapshot';
+import { appView } from '../domain/models/app/App';
 import { withoutPages } from '../domain/models/design/Design';
 import { releaseDue, staffingPolicy } from '../domain/models/floor/StaffingPolicy';
 import { playbookRecord } from '../domain/models/playbook/Playbook';
@@ -69,6 +70,7 @@ export class OfficeQueries {
     const [connectors, connectorsFailure] = this.connectors ? await this.connectors.list() : Ok([]);
     if (connectorsFailure) return Fail(connectorsFailure);
     const tasks = this.tasks.list();
+    const settings = this.settings.current();
     const today = this.usage?.today();
     const tokens = (from: ReadonlyMap<string, number> | undefined, id: string) => {
       const count = from?.get(id);
@@ -82,10 +84,14 @@ export class OfficeQueries {
         const releaseAt = floor && since ? releaseDue(staffingPolicy(floor), since) : undefined;
         return { ...member, ...(releaseAt ? { releaseAt } : {}), ...tokens(today?.staff, member.id) };
       }),
-      agentTypes,
+      agentTypes: agentTypes.map((type) =>
+        type.harnessId
+          ? { ...type, harnessId: type.harnessId }
+          : { ...type, harnessId: settings.officeHarnessId, anyHarness: true },
+      ),
       harnesses,
       tasks,
-      settings: this.settings.current(),
+      settings,
       notices: this.notices.list(),
       terminals: this.terminals.list(),
       browserTabs: this.browsers.list(),
@@ -114,10 +120,7 @@ export class OfficeQueries {
         const { updatedAt: _updated, ...view } = entry;
         return { ...view, ...this.notebook!.flags(entry) };
       }),
-      apps: (this.apps?.list() ?? []).map(({ pageHtml: _page, ...app }) => ({
-        ...app,
-        running: this.apps!.runningOf(app.id),
-      })),
+      apps: (this.apps?.list() ?? []).map((app) => appView(app, this.apps!.runningOf(app.id))),
       visitors: this.visitors?.list() ?? [],
       designs: (this.designs?.list() ?? []).map(withoutPages),
     });

@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 
 import type { AppView, TaskView } from '#shared/contract/OfficeSnapshot';
 
-import { aFloor, anApp, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
 import { FloorWall } from './FloorWall';
 
@@ -39,7 +39,7 @@ describe('FloorWall', () => {
     // Arrange
     const snapshot = aSnapshot({
       apps: [
-        anApp({ state: 'v2: 3 changes\nmore', grants: { ...anApp().grants, page: false } }),
+        anApp({ stateMark: aStateMark('v2: 3 changes'), grants: { ...anApp().grants, page: false } }),
         anApp({ id: 'app-2', title: 'Board' }),
         anApp({ id: 'app-3', title: 'Elsewhere', floorId: 'floor-2' }),
       ],

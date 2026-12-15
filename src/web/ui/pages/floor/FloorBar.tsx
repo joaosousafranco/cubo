@@ -1,9 +1,10 @@
-import { ChevronDown, SquarePlus, UserX } from 'lucide-react';
+import { ChevronDown, Crown, SquarePlus, UserX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 
+import { leadOf } from '../../../domain/models/Lead';
 import { floorActivity } from '../../../domain/models/Selectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { Badge } from '../../components/primitives/badge';
@@ -45,6 +46,7 @@ export function FloorBar({
 function FloorMenu({ floor, loungeCount }: { readonly floor: FloorView; readonly loungeCount: number }) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
+  const snapshot = useSnapshot();
   return (
     <DropdownMenu>
       <h1 className="flex max-w-64 min-w-0 sm:max-w-80">
@@ -72,6 +74,12 @@ function FloorMenu({ floor, loungeCount }: { readonly floor: FloorView; readonly
           <SquarePlus aria-hidden />
           {t('floor.addDepartment')}
         </DropdownMenuItem>
+        {!leadOf(snapshot, floor.id) && (
+          <DropdownMenuItem onSelect={() => openDialog({ kind: 'hireDirector', floorId: floor.id })}>
+            <Crown aria-hidden />
+            {t('floor.hireDirector')}
+          </DropdownMenuItem>
+        )}
         {loungeCount > 0 && (
           <DropdownMenuItem
             variant="destructive"

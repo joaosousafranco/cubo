@@ -23,6 +23,7 @@ import type { Task } from '../domain/models/task/Task';
 import type { FloorGit } from '../domain/models/workspace/Worktree';
 import type { Identified } from '../domain/ports/Repository';
 import { ActingLog, type ActingRecord } from '../domain/services/acting/ActingLog';
+import { AgentTypeNamer } from '../domain/services/agent-types/AgentTypeNamer';
 import { AgentTypesService } from '../domain/services/agent-types/AgentTypesService';
 import { AppsService } from '../domain/services/apps/AppsService';
 import { FloorBrowsers } from '../domain/services/browsers/FloorBrowsers';
@@ -35,6 +36,7 @@ import { FilesService } from '../domain/services/files/FilesService';
 import { FloorsService } from '../domain/services/floors/FloorsService';
 import { HarnessesService } from '../domain/services/harnesses/HarnessesService';
 import { FloorInterview } from '../domain/services/interview/FloorInterview';
+import { FloorDirector } from '../domain/services/lead/FloorDirector';
 import { FloorLead } from '../domain/services/lead/FloorLead';
 import { FloorLibraryService } from '../domain/services/library/FloorLibraryService';
 import { FolderSkills } from '../domain/services/library/FolderSkills';
@@ -174,17 +176,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const scratch = new FakeScratchSpace();
   const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch);
   const leadRecords = new InMemoryRepository<LeadEntry>();
-  const lead = new FloorLead(
-    floors,
-    staff,
-    agentTypes,
-    rules,
-    leadRecords,
-    oracle,
-    events,
-    new SequentialIds('lead'),
-    clock,
-  );
   let keys = 0;
   const grants = new ToolGrants(() => `key-${++keys}`);
   grants.listen('http://127.0.0.1:4517/mcp');
@@ -236,6 +227,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns);
   const staffService = new StaffService(staff, floors, agentTypes, journal, runner, notices, ids, names, clock);
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    leadRecords,
+    oracle,
+    events,
+    new SequentialIds('lead'),
+    clock,
+    staffService,
+  );
   const staffing = new TaskStaffing(
     floors,
     staff,
@@ -266,6 +269,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     playbookLibrary,
     settingsProvider,
   );
+  const director = new FloorDirector(lead, floors, staff, journal, tasksService, clock);
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
   const appFolders = new FakeAppFolders();
@@ -357,8 +361,23 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const settingsStore = new InMemorySettingsStore();
   const settingsService = new SettingsService(settingsStore, notices);
-  const agentTypesService = new AgentTypesService(agentTypes, harnesses, staff, notices, new SequentialIds('type'));
-  const harnessesService = new HarnessesService(harnesses, agentTypes, runtime, notices, new SequentialIds('h'), clock);
+  const agentTypesService = new AgentTypesService(
+    agentTypes,
+    harnesses,
+    staff,
+    notices,
+    new SequentialIds('type'),
+    new AgentTypeNamer(oracle),
+  );
+  const harnessesService = new HarnessesService(
+    harnesses,
+    agentTypes,
+    runtime,
+    notices,
+    new SequentialIds('h'),
+    clock,
+    settingsProvider,
+  );
   const opened: { root: string; path: string }[] = [];
   const filesService = new FilesService(
     floors,
@@ -413,6 +432,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     tasksService,
     events,
     clock,
+    settingsProvider,
   );
   const connectorRecords = new InMemoryRepository<Connector>();
   const typeSeeds = new InMemoryRepository<Identified>(options.typeSeeds ?? []);
@@ -501,6 +521,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     actingRecords,
     lead,
     leadRecords,
+    director,
     interview,
     chats,
     chatRecords,

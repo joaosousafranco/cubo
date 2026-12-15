@@ -1,5 +1,17 @@
-/** What a floor's lead did, as its seat keeps it. */
-export type LeadEntryKind = 'seated' | 'left' | 'gave' | 'answered' | 'passed' | 'proposed';
+/**
+ * What a floor's director did, as its seat keeps it. `helped` is the office telling the director a lead looks blocked;
+ * `messaged` and `restarted` are what the director did about a lead's task.
+ */
+export type LeadEntryKind =
+  | 'seated'
+  | 'left'
+  | 'gave'
+  | 'answered'
+  | 'passed'
+  | 'proposed'
+  | 'helped'
+  | 'messaged'
+  | 'restarted';
 
 /** A floor's lead: the person at the head desk, and since when. */
 export type LeadSeat = { readonly staffId: string; readonly since: string };

@@ -4,7 +4,7 @@ import { testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import type { AgentType } from '../../models/agent-type/AgentType';
 import { BUILT_IN_AGENT_TYPES } from '../../models/agent-type/BuiltInAgentTypes';
-import { BUILT_IN_HARNESSES } from '../../models/harness/BuiltInHarnesses';
+import { BUILT_IN_HARNESSES, CLAUDE_CODE_HARNESS_ID } from '../../models/harness/BuiltInHarnesses';
 import { StorageFailure } from '../../models/shared/failures/StorageFailure';
 
 const STORAGE = new StorageFailure('disk full');
@@ -111,6 +111,8 @@ describe('OfficeBootstrap', () => {
   });
 
   const current = (id: string) => BUILT_IN_AGENT_TYPES.find((type) => type.id === id)!;
+  /** On a harness the user picked, so seeding does not move it to any harness first. */
+  const onOther = (type: AgentType): AgentType => ({ ...type, harnessId: 'h2' });
   const shipped = (id: string, version: number): AgentType => {
     const old = EARLIER.find((type) => type.id === id)!;
     return { ...old, instructions: version === 0 ? old.instructions : old.instructions.slice(0, version) };
@@ -132,13 +134,16 @@ describe('OfficeBootstrap', () => {
       // Assert
       expect({ failure, types: office.agentTypes.all() }).toEqual({
         failure: undefined,
-        types: [{ ...current('product-owner'), skills: ['mine'], harnessId: 'h2' }, edited],
+        types: [
+          { ...current('product-owner'), skills: ['mine'], harnessId: 'h2' },
+          { ...edited, harnessId: undefined },
+        ],
       });
     });
 
     it('reports a storage failure while bringing a built-in up to date', async () => {
       // Arrange
-      const office = testOffice({ agentTypes: [shipped('product-owner', 0)], typeSeeds: [{ id: 'x' }] });
+      const office = testOffice({ agentTypes: [onOther(shipped('product-owner', 0))], typeSeeds: [{ id: 'x' }] });
       office.agentTypes.failOn('save', STORAGE);
 
       // Act
@@ -195,7 +200,7 @@ describe('OfficeBootstrap', () => {
         writer: office.agentTypes.find('writer'),
         success: office.agentTypes.find('customer-success')?.builtIn,
         staff: office.staff.all().map((member) => member.agentTypeId),
-      }).toEqual({ writer: { ...writer, builtIn: false }, success: true, staff: ['writer'] });
+      }).toEqual({ writer: { ...writer, harnessId: undefined, builtIn: false }, success: true, staff: ['writer'] });
     });
 
     it('does not bring back a successor whose type the user had removed, nor the product owner', async () => {
@@ -232,7 +237,7 @@ describe('OfficeBootstrap', () => {
       ['list', 'staff'],
     ] as const)('reports a storage failure from %s on %s while moving', async (operation, repository) => {
       // Arrange
-      const office = testOffice({ agentTypes: [shipped('developer', 0)] });
+      const office = testOffice({ agentTypes: [onOther(shipped('developer', 0))] });
       office[repository].failOn(operation, STORAGE);
 
       // Act
@@ -244,7 +249,81 @@ describe('OfficeBootstrap', () => {
 
     it('reports a storage failure while keeping a changed one as the user’s own', async () => {
       // Arrange
-      const office = testOffice({ agentTypes: [{ ...shipped('developer', 0), instructions: 'Mine.' }] });
+      const office = testOffice({ agentTypes: [onOther({ ...shipped('developer', 0), instructions: 'Mine.' })] });
+      office.agentTypes.failOn('save', STORAGE);
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect(failure).toEqual(STORAGE);
+    });
+  });
+
+  describe('built-ins on any harness', () => {
+    const allSeeded = BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id }));
+
+    it('moves a built-in still on the harness it shipped with to any harness, and nothing else', async () => {
+      // Arrange
+      const engineer = { ...current('software-engineer'), harnessId: CLAUDE_CODE_HARNESS_ID, model: 'tier:pro' };
+      const reviewer = { ...current('code-reviewer'), harnessId: 'h2' };
+      const mine = anAgentType({ id: 'mine', builtIn: false, harnessId: CLAUDE_CODE_HARNESS_ID });
+      const office = testOffice({ agentTypes: [engineer, reviewer, mine], typeSeeds: allSeeded });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect({ failure, types: office.agentTypes.all() }).toEqual({
+        failure: undefined,
+        types: [{ ...current('software-engineer'), model: 'tier:pro' }, reviewer, mine],
+      });
+    });
+
+    it('leaves the office as it is when it seeds again', async () => {
+      // Arrange
+      const office = testOffice({
+        agentTypes: [{ ...shipped('developer', 0), harnessId: CLAUDE_CODE_HARNESS_ID }, shipped('tester', 0)],
+      });
+      await office.bootstrap.seed();
+      const once = office.agentTypes.all();
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect({ failure, types: office.agentTypes.all() }).toEqual({ failure: undefined, types: once });
+    });
+
+    it.each([
+      [CLAUDE_CODE_HARNESS_ID, undefined],
+      ['h2', 'h2'],
+    ])('gives the successor of a built-in on %s the harness %s', async (harnessId, successorHarness) => {
+      // Arrange
+      const office = testOffice({ agentTypes: [{ ...shipped('developer', 0), harnessId }] });
+
+      // Act
+      await office.bootstrap.seed();
+
+      // Assert
+      expect(office.agentTypes.find('software-engineer')?.harnessId).toBe(successorHarness);
+    });
+
+    it('brings a built-in still as an earlier office shipped it up to date and onto any harness', async () => {
+      // Arrange
+      const office = testOffice({ agentTypes: [shipped('product-owner', 0)], typeSeeds: allSeeded });
+
+      // Act
+      await office.bootstrap.seed();
+
+      // Assert
+      expect(office.agentTypes.all()).toEqual([{ ...current('product-owner'), skills: undefined }]);
+    });
+
+    it('reports a storage failure while moving a built-in to any harness', async () => {
+      // Arrange
+      const engineer = { ...current('software-engineer'), harnessId: CLAUDE_CODE_HARNESS_ID };
+      const office = testOffice({ agentTypes: [engineer], typeSeeds: allSeeded });
       office.agentTypes.failOn('save', STORAGE);
 
       // Act

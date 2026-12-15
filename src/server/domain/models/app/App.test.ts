@@ -5,6 +5,7 @@ import { BUILT_IN_AGENT_TYPES } from '../agent-type/BuiltInAgentTypes';
 import {
   APPS_FOLDER,
   type App,
+  appView,
   availableOn,
   buildBrief,
   copyOf,
@@ -183,7 +184,7 @@ describe('grants', () => {
 });
 
 describe('withRun', () => {
-  it('keeps the last runs, the end of their output, and what a state command printed', () => {
+  it('keeps the last runs, the end of their output, and all a state command printed', () => {
     // Arrange
     const old = Array.from({ length: 10 }, (_, i) => ({
       command: 'publish',
@@ -212,13 +213,15 @@ describe('withRun', () => {
       runs: stated.runs.map((each) => each.at),
       output: stated.runs.at(-1)?.output,
       state: stated.state?.length,
+      stateAt: [stated.stateAt, plain.stateAt],
       updatedAt: stated.updatedAt,
       plain: plain.state,
       failed: failed.state,
     }).toEqual({
       runs: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 'now'],
       output: 'b'.repeat(4000),
-      state: 20_000,
+      state: 30_000,
+      stateAt: ['now', undefined],
       updatedAt: 'now',
       plain: 'before',
       failed: 'before',
@@ -240,22 +243,35 @@ describe('a global app', () => {
     expect({
       on: [availableOn(app, 'floor-1'), availableOn(app, 'floor-9'), availableOn(anApp(), 'floor-9')],
       states: [stateOn(ran, 'floor-1'), stateOn(ran, 'floor-2'), stateOn(ran, 'floor-3'), stateOn(ran, 'floor-4')],
+      statesAt: ran.statesAt,
       updatedAt: app.updatedAt,
-    }).toEqual({ on: [true, true, false], states: ['own', 'web', 'docs', undefined], updatedAt: 'later' });
+    }).toEqual({
+      on: [true, true, false],
+      states: ['own', 'web', 'docs', undefined],
+      statesAt: { 'floor-2': 'now', 'floor-3': 'now' },
+      updatedAt: 'later',
+    });
   });
 
   it('goes back to its own floor, leaving what it printed on the others', () => {
     // Arrange
-    const app = anApp({ global: true, state: 'own', states: { 'floor-2': 'web' } });
+    const app = anApp({ global: true, state: 'own', states: { 'floor-2': 'web' }, statesAt: { 'floor-2': 'then' } });
 
     // Act
     const local = withGlobal(app, false, 'later');
 
     // Assert
-    expect({ global: local.global, state: local.state, states: local.states, at: local.updatedAt }).toEqual({
+    expect({
+      global: local.global,
+      state: local.state,
+      states: local.states,
+      statesAt: local.statesAt,
+      at: local.updatedAt,
+    }).toEqual({
       global: undefined,
       state: 'own',
       states: undefined,
+      statesAt: undefined,
       at: 'later',
     });
   });
@@ -268,6 +284,8 @@ describe('copyOf', () => {
       global: true,
       state: 'own',
       states: { 'floor-2': 'web' },
+      stateAt: 'then',
+      statesAt: { 'floor-2': 'then' },
       runs: [{ command: 'publish', at: 't', by: 'you', ok: true, output: '' }],
     });
 
@@ -283,6 +301,46 @@ describe('copyOf', () => {
       installedAt: 'later',
       updatedAt: 'later',
     });
+  });
+});
+
+describe('appView', () => {
+  it('shows the app without its page or states, with a mark of each state: when it was printed and its first line', () => {
+    // Arrange
+    const app = anApp({
+      global: true,
+      pageHtml: '<p>board</p>',
+      state: `${'o'.repeat(300)}\nsecond line`,
+      stateAt: 'at-own',
+      states: { 'floor-2': 'web\nmore', 'floor-3': 'docs' },
+      statesAt: { 'floor-2': 'at-web' },
+    });
+
+    // Act
+    const view = appView(app, ['refresh-notes']);
+
+    // Assert
+    expect(view).toEqual({
+      ...anApp(),
+      global: true,
+      stateMark: { at: 'at-own', line: 'o'.repeat(200) },
+      stateMarks: {
+        'floor-2': { at: 'at-web', line: 'web' },
+        'floor-3': { at: '2026-12-12T10:00:00.000Z', line: 'docs' },
+      },
+      running: ['refresh-notes'],
+    });
+  });
+
+  it('carries no mark for an app that has printed no state, and its install time for one kept before marks', () => {
+    // Act
+    const views = [appView(anApp(), []), appView(anApp({ state: 'kept' }), [])];
+
+    // Assert
+    expect(views).toEqual([
+      { ...anApp(), running: [] },
+      { ...anApp(), stateMark: { at: '2026-12-12T10:00:00.000Z', line: 'kept' }, running: [] },
+    ]);
   });
 });
 
@@ -315,7 +373,9 @@ describe('buildBrief', () => {
       folder: brief.includes(`${APPS_FOLDER}/<name>/`),
       tool: brief.includes('`apps_install`'),
       messages: ['cubo:state', 'cubo:run'].every((message) => brief.includes(message)),
-    }).toEqual({ start: true, folder: true, tool: true, messages: true });
+      unlimited: brief.includes('with no size limit'),
+      running: brief.includes('`running` is an array of the names of the commands running now'),
+    }).toEqual({ start: true, folder: true, tool: true, messages: true, unlimited: true, running: true });
   });
 });
 

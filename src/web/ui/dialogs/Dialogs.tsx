@@ -7,7 +7,14 @@ import { CatchUpDialog } from './CatchUpDialog';
 import { type DialogRequest, useDialogs } from './DialogsContext';
 import { CloseFloorDialog, DepartmentDialog, RemoveDepartmentDialog, RenameFloorDialog } from './FloorDialogs';
 import { ManifestDialog } from './ManifestDialog';
-import { CloseTaskDialog, FireDialog, FireLoungeDialog, HireDialog, PersonDialog } from './PeopleDialogs';
+import {
+  CloseTaskDialog,
+  FireDialog,
+  FireLoungeDialog,
+  HireDialog,
+  HireDirectorDialog,
+  PersonDialog,
+} from './PeopleDialogs';
 import { NewTaskDialog, SettingsDialog } from './TaskDialogs';
 
 /** The one dialog open at a time, whichever page asked for it, in the look of the view it was opened from. */
@@ -34,6 +41,8 @@ function dialogFor(dialog: DialogRequest | undefined) {
       return <RemoveDepartmentDialog floorId={dialog.floorId} departmentId={dialog.departmentId} />;
     case 'hire':
       return <HireDialog floorId={dialog.floorId} departmentId={dialog.departmentId} />;
+    case 'hireDirector':
+      return <HireDirectorDialog floorId={dialog.floorId} />;
     case 'person':
       return <PersonDialog staffId={dialog.staffId} />;
     case 'fire':

@@ -32,8 +32,12 @@ function flag(fields: Map<string, string>, key: string): Result<boolean | undefi
 /**
  * Reads an agent type's AGENT.md: its frontmatter (title, description, harness, run-mode, model, skills, tools, may-write,
  * may-run, recurrent) and the persona after it. Anything it does not know is refused, so a typo does not go unnoticed.
+ * With no harness, the type runs on any; with no title, the office names it from the persona.
  */
-export function parseAgentManifest(text: string): Result<AgentTypeInput, InvalidAgentTypeFailure> {
+/** What an AGENT.md reads as: a title and persona always there, though either may be empty. */
+export type ManifestInput = AgentTypeInput & { readonly title: string; readonly instructions: string };
+
+export function parseAgentManifest(text: string): Result<ManifestInput, InvalidAgentTypeFailure> {
   const source = text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
   if (source.length > MAX_MANIFEST) return Fail(invalid(`An AGENT.md has at most ${MAX_MANIFEST} characters.`));
   const lines = source.split('\n');
@@ -59,6 +63,7 @@ export function parseAgentManifest(text: string): Result<AgentTypeInput, Invalid
   const [mayRun] = flags.mayRun;
   const [recurrent] = flags.recurrent;
   const model = fields.get('model');
+  const harness = fields.get('harness');
   return Ok({
     title: fields.get('title') ?? '',
     description: fields.get('description') ?? '',
@@ -66,7 +71,7 @@ export function parseAgentManifest(text: string): Result<AgentTypeInput, Invalid
       .slice(end + 1)
       .join('\n')
       .trim(),
-    harnessId: fields.get('harness') ?? '',
+    ...(harness ? { harnessId: harness } : {}),
     defaultRunMode: runMode,
     model: model ?? '',
     skills: listOf(fields.get('skills') ?? ''),

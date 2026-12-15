@@ -1,4 +1,4 @@
-import { aFloor, anApp, aSnapshot } from '../../test/fixtures';
+import { aFloor, anApp, aSnapshot, aStateMark } from '../../test/fixtures';
 import {
   appSteps,
   appsOn,
@@ -113,15 +113,15 @@ describe('Apps', () => {
       id: 'app-g',
       floorId: 'floor-2',
       global: true,
-      state: 'web',
-      states: { 'floor-1': 'orders' },
+      stateMark: aStateMark('web'),
+      stateMarks: { 'floor-1': aStateMark('orders') },
     });
     const snapshot = aSnapshot({ apps: [anApp(), global, anApp({ id: 'app-3', floorId: 'floor-2' })] });
 
     // Act
     const found = {
-      on: appsOn(snapshot, 'floor-1').map((each) => [each.id, each.state]),
-      nowhere: onFloor(global, 'floor-3').state,
+      on: appsOn(snapshot, 'floor-1').map((each) => [each.id, each.stateMark?.line]),
+      nowhere: onFloor(global, 'floor-3').stateMark,
       available: [availableOn(global, 'floor-9'), availableOn(anApp(), 'floor-9')],
       floor: [floorFor(global, 'floor-1'), floorFor(anApp(), 'floor-2'), floorFor(anApp(), undefined)],
     };

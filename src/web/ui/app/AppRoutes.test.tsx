@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 
-import { aFloor, aSnapshot } from '../../test/fixtures';
+import { aFloor, aPerson, aSnapshot, aTask } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
+import { DOCK_KEY } from '../dock/DockState';
 import i18n from '../i18n/i18n';
 import { AppRoutes } from './AppRoutes';
 import { LAST_FLOOR_KEY } from './LastFloor';
@@ -147,6 +148,41 @@ describe('AppRoutes', () => {
     // Assert
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     expect(locationSpy.current).toBe(to);
+  });
+
+  it('leads from the flow on the side pane, collapsed until opened, to a task page that opens on its flow', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' }), aPerson({ id: 'staff-3', name: 'Frances' })],
+      tasks: [
+        aTask({ id: 'lead', staffId: 'staff-3', title: 'RTS game', status: 'idle' }),
+        aTask({ id: 'part', staffId: 'staff-1', title: 'Game logic', parentTaskId: 'lead' }),
+        aTask({ id: 'tests', staffId: 'staff-2', title: 'Contract tests', parentTaskId: 'part', status: 'idle' }),
+      ],
+    });
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({ open: true, pane: 'people', width: 500, people: ['staff-1'], designs: [] }),
+    );
+    const { user } = renderWithOffice(<AppRoutes />, { route: '/floors/floor-1/tasks/tests', snapshot });
+    await user.click(await screen.findByRole('radio', { name: 'Conversation' }));
+    const card = screen.getByRole('article', { name: 'Ada' });
+    const sideFlow = within(card).getByRole('group', { name: 'Flow' });
+    const collapsed = !sideFlow.hasAttribute('open');
+
+    // Act
+    await user.click(within(sideFlow).getByText('Flow'));
+    await user.click(
+      within(within(card).getByRole('region', { name: 'Flow' })).getByRole('button', { name: /RTS game/ }),
+    );
+
+    // Assert
+    expect({
+      collapsed,
+      url: locationSpy.current,
+      title: (await screen.findByRole('heading', { level: 3, name: 'RTS game' })).isConnected,
+      flowTab: screen.getByRole('radio', { name: 'Flow' }).getAttribute('aria-checked'),
+    }).toEqual({ collapsed: true, url: '/floors/floor-1/tasks/lead', title: true, flowTab: 'true' });
   });
 
   it('sends unknown addresses home', async () => {
