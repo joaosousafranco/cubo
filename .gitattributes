@@ -1,0 +1,3 @@
+# Check out text files with LF on every OS. Biome expects LF, so a Windows checkout with CRLF fails `npm run build`.
+# Git detects binary files (images, fonts, icons) itself and leaves them alone.
+* text=auto eol=lf
