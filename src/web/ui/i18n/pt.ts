@@ -489,6 +489,9 @@ export const pt: Dictionary = {
     typeDefault: 'O predefinido do tipo de agente',
     harnessDefault: 'O predefinido do harness',
     notInCatalog: '"{{model}}" não está no catálogo agora.',
+    listModels: 'Listar modelos',
+    listingModels: 'A listar modelos…',
+    noModelsOffered: 'Este harness não ofereceu modelos. Escreva um.',
     tierMap: 'Modelos por nível',
     tierMapHint:
       'O ACP não tem níveis: escolha o modelo de cada nível neste harness. Um nível sem modelo usa o modelo predefinido do harness. Teste o harness para listar os modelos.',
