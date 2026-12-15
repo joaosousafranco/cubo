@@ -19,13 +19,21 @@ running office.
 | Debian, Ubuntu | [Cubo-linux-amd64.deb](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-linux-amd64.deb) |
 | Fedora, RHEL, openSUSE | [Cubo-linux-x86_64.rpm](https://github.com/joaosousafranco/cubo/releases/latest/download/Cubo-linux-x86_64.rpm) |
 
+On macOS you can also install it with Homebrew, which keeps it up to date with `brew upgrade`:
+
+```bash
+brew install --cask joaosousafranco/tap/cubo
+```
+
 Every change to `main` publishes a new [release](https://github.com/joaosousafranco/cubo/releases); the links above
 always point at the latest one.
 
-The packages are not signed yet, so the first start needs one more step:
+Cubo is free and its packages are not signed with a paid certificate, so the first start needs one more step:
 
-- **macOS**: open the app with right-click › **Open**, then **Open** again. Or run
-  `xattr -d com.apple.quarantine /Applications/Cubo.app` once.
+- **macOS**: open Cubo once; macOS says it cannot check it for malicious software. Go to **System Settings** ›
+  **Privacy & Security**, scroll to the message about Cubo, choose **Open Anyway** and confirm. This is needed once,
+  also when you install with Homebrew. (Right-click › **Open** no longer does this since macOS 15 Sequoia.) Or run
+  `xattr -d com.apple.quarantine /Applications/Cubo.app` once instead.
 - **Windows**: SmartScreen says it protected your PC: choose **More info** › **Run anyway**. The installer needs no
   administrator rights.
 - **Linux**: make the AppImage executable (`chmod +x Cubo-linux-x86_64.AppImage`) and run it, or install the `.deb`
