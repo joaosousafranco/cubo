@@ -1403,6 +1403,74 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.status).toBe('stopped');
       expect(runtime.lastSession.closed).toBe(true);
     });
+
+    it('waits on shutdown for a task still connecting, and opens no session for it', async () => {
+      // Arrange
+      let finishSync = () => {};
+      const harnessFolders: HarnessFolders = {
+        sync: () => new Promise<void>((resolve) => (finishSync = resolve)),
+      };
+      const { journal, runner, runtime } = setup({ harnessFolders });
+      await journal.load();
+      const starting = runner.start('task-1', { kind: 'first' });
+      await flush();
+      let shutDown = false;
+
+      // Act
+      const shuttingDown = runner.shutdown().then(() => (shutDown = true));
+      await flush();
+      const shutDownWhileConnecting = shutDown;
+      finishSync();
+      await shuttingDown;
+
+      // Assert
+      expect({
+        shutDownWhileConnecting,
+        started: await starting,
+        sessions: runtime.requests.length,
+        open: runner.hasSession('task-1'),
+        status: journal.get('task-1')!.status,
+      }).toEqual({
+        shutDownWhileConnecting: false,
+        started: Ok(undefined),
+        sessions: 0,
+        open: false,
+        status: 'stopped',
+      });
+    });
+
+    it('starts no task once shutdown began, nor one its staffer finds a person for after', async () => {
+      // Arrange
+      const tasks = [
+        aTask({ id: 'task-1', createdAt: '2026-12-11T10:00:01.000Z' }),
+        aTask({ id: 'waiting', staffId: undefined, createdAt: '2026-12-11T10:00:02.000Z' }),
+      ];
+      const { journal, runner, runtime, staffer } = setup({ tasks });
+      staffer.hold = true;
+      await journal.load();
+      runner.pump();
+      await runner.shutdown();
+
+      // Act
+      const started = await runner.start('task-1', { kind: 'first' });
+      staffer.finish();
+      runner.pump();
+      await flush();
+
+      // Assert
+      expect({
+        started,
+        sessions: runtime.requests.length,
+        statuses: journal.all().map((t) => [t.id, t.status]),
+      }).toEqual({
+        started: Ok(undefined),
+        sessions: 0,
+        statuses: [
+          ['task-1', 'stopped'],
+          ['waiting', 'queued'],
+        ],
+      });
+    });
   });
 
   describe('error handling', () => {
