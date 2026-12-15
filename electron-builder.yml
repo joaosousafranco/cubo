@@ -1,0 +1,72 @@
+# Desktop packages: a tray app that runs the office's server and opens it in the browser.
+# See docs/decisions/0001-desktop-distribution.md.
+appId: dev.cubo.app
+productName: Cubo
+copyright: Copyright © Cubo contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - build/tray/**
+  - package.json
+# No archive: the office starts programs from its node_modules (the agent adapter and its CLI, node-pty's spawn-helper,
+# Playwright), and a program cannot be started from inside one.
+asar: false
+# node-pty and onnxruntime-node ship prebuilt Node-API binaries, which load in Electron as they are.
+npmRebuild: false
+publish: null
+
+# Each architecture is packaged on a machine of its own: the bundled agent's CLI is installed for the machine's CPU.
+# So the Mac target lists no architectures: the command line picks one (--arm64 or --x64), and a list here would win.
+mac:
+  target:
+    - target: dmg
+  category: public.app-category.developer-tools
+  # Each package carries the speech runtime's binaries for its own OS only.
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**'
+  icon: build/icon.png
+  # Signed ad hoc, which is free: Apple silicon Macs then ask about an unidentified developer instead of calling the
+  # app damaged. No hardened runtime: it is there for notarisation, which needs a paid certificate, and it would stop
+  # the app from loading the native modules and programs it ships.
+  identity: '-'
+  hardenedRuntime: false
+  # A tray-only app: no Dock icon, no menu bar of its own.
+  extendInfo:
+    LSUIElement: true
+dmg:
+  artifactName: Cubo-mac-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**'
+  icon: build/icon.png
+nsis:
+  artifactName: Cubo-windows-x64-setup.${ext}
+  oneClick: true
+  perMachine: false
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+  category: Development
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**'
+  icon: build/icon.png
+  maintainer: Cubo contributors <https://github.com/joaosousafranco/cubo>
+  synopsis: An office of AI coding agents
+appImage:
+  artifactName: Cubo-linux-x86_64.${ext}
+deb:
+  artifactName: Cubo-linux-amd64.${ext}
+rpm:
+  artifactName: Cubo-linux-x86_64.${ext}

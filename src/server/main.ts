@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { ToolShim } from './adapters/acp/ACPToolServers';
 import { allowsRemoteAccess, parseStartupOptions, USAGE } from './adapters/cli/StartupOptions';
 import { createHttpServer } from './adapters/http/HttpServer';
 import { MCP_PATH } from './adapters/mcp/McpEndpoint';
 import { loadOrCreateAccessToken } from './adapters/persistence/AccessTokenFile';
 import { openBrowser } from './adapters/system/BrowserLauncher';
 import { NodeFolderBrowser } from './adapters/system/NodeFolderBrowser';
+import { forgetElectronMarker, nodeRuntime } from './adapters/system/NodeRuntime';
 import { createOffice } from './application/composition/Office';
 
 const DEV_WEB_PORT_OFFSET = 1;
@@ -15,6 +17,14 @@ const say = (text: string): void => void process.stdout.write(`${text}\n`);
 const complain = (text: string): void => void process.stderr.write(`${text}\n`);
 
 async function main(): Promise<void> {
+  forgetElectronMarker();
+  // Started by the desktop app: it lets go of this channel to stop the office, the same way on every OS, or when it
+  // dies. Heard from the start: until the office listens there is nothing to stop cleanly, so it just exits.
+  let release = (): void => process.exit(0);
+  if (process.send) {
+    if (!process.connected) process.exit(0);
+    process.on('disconnect', () => release());
+  }
   const options = parseStartupOptions(process.argv.slice(2), process.env);
   if ('message' in options) {
     complain(`${options.message}\n\n${USAGE}`);
@@ -88,15 +98,17 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
+  release = () => void stop();
 }
 
 /** The stdio bridge to the office's tools: the built script next to this one, or the source through tsx in development. */
-function toolShim(): { command: string; args: string[] } | undefined {
+function toolShim(): ToolShim | undefined {
+  const { command, env } = nodeRuntime();
   const built = join(import.meta.dirname, 'mcp-shim.js');
-  if (existsSync(built)) return { command: process.execPath, args: [built] };
+  if (existsSync(built)) return { command, args: [built], env };
   const source = join(import.meta.dirname, 'mcp-shim.ts');
   if (!existsSync(source)) return undefined;
-  return { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), source] };
+  return { command, args: ['--import', import.meta.resolve('tsx'), source], env };
 }
 
 void main();

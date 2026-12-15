@@ -26,4 +26,31 @@ describe('LaunchResolver', () => {
 
     expect(launch.env).toEqual(env);
   });
+
+  it('asks the desktop app to run the bundled adapter as Node.js, keeping the harness environment', () => {
+    // Arrange
+    const runtime = { command: '/Applications/Cubo.app/Contents/MacOS/Cubo', env: { ELECTRON_RUN_AS_NODE: '1' } };
+    const harness = aHarness({ launch: { kind: 'bundled', entry: 'claude-agent-acp' }, env: { A: '1' } });
+
+    // Act
+    const launch = resolveLaunch(harness, runtime);
+
+    // Assert
+    expect({ command: launch.command, env: launch.env }).toEqual({
+      command: '/Applications/Cubo.app/Contents/MacOS/Cubo',
+      env: { ELECTRON_RUN_AS_NODE: '1', A: '1' },
+    });
+  });
+
+  it('leaves a command harness alone inside the desktop app', () => {
+    // Arrange
+    const runtime = { command: '/Applications/Cubo.app/Contents/MacOS/Cubo', env: { ELECTRON_RUN_AS_NODE: '1' } };
+    const harness = aHarness({ launch: { kind: 'command', command: 'gemini', args: ['--acp'] }, env: { A: '1' } });
+
+    // Act
+    const launch = resolveLaunch(harness, runtime);
+
+    // Assert
+    expect(launch).toEqual({ command: 'gemini', args: ['--acp'], env: { A: '1' } });
+  });
 });

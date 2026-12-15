@@ -16,6 +16,8 @@ import { MCP_PATH } from '../../adapters/mcp/McpEndpoint';
 import { NodeFolderBrowser } from '../../adapters/system/NodeFolderBrowser';
 import type { AgentType } from '../../domain/models/agent-type/AgentType';
 import { BUILT_IN_AGENT_TYPES } from '../../domain/models/agent-type/BuiltInAgentTypes';
+import { ReviewDesk } from '../../domain/services/review/ReviewDesk';
+import { TurnReader } from '../../domain/services/tasks/TurnReader';
 import { EARLIER_BUILT_IN_TYPES_AS_SHIPPED } from '../../test/fixtures/earlierBuiltInTypes';
 import { createOffice, type Office } from './Office';
 
@@ -45,6 +47,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
 
   afterEach(async () => {
     await office.stop();
+    vi.restoreAllMocks();
     await rm(dataDir, { recursive: true, force: true });
   });
 
@@ -128,6 +131,67 @@ describe('Office (end to end with a real ACP agent process)', () => {
       expect.stringMatching(/^agent: turn 2 /),
     ]);
     expect(events.some((event) => event.type === 'transcript' && event.taskId === task.id)).toBe(true);
+  }, 20_000);
+
+  it('stops only once the turns being read and what follows their reading have ended', async () => {
+    // Arrange: the reading of the turn waits until the test lets it end.
+    let endReading = (): void => {};
+    const reading = new Promise<void>((resolve) => {
+      endReading = resolve;
+    });
+    const read = vi.spyOn(TurnReader.prototype, 'read').mockReturnValue(reading);
+    const finished = vi.spyOn(ReviewDesk.prototype, 'finishOnItsOwn');
+    await office.start();
+    const { router } = office;
+    const harness = valueIn(
+      await router.execute('harnesses.create', {
+        name: 'Fake',
+        command: process.execPath,
+        args: ['--import', TSX, FIXTURE],
+      }),
+      created,
+    );
+    const agentType = valueIn(
+      await router.execute('agentTypes.create', { title: 'Echo', harnessId: harness.id, defaultRunMode: 'yolo' }),
+      created,
+    );
+    await router.execute('settings.update', { officeHarnessId: harness.id });
+    const floor = valueIn(await router.execute('floors.open', { path: project }), created);
+    const withDepartment = valueIn(
+      await router.execute('departments.add', { floorId: floor.id, name: 'Engineering' }),
+      floorWithDepartment,
+    );
+    const person = valueIn(
+      await router.execute('staff.hire', {
+        floorId: floor.id,
+        departmentId: withDepartment.departments[0].id,
+        agentTypeId: agentType.id,
+        name: 'Ada',
+      }),
+      created,
+    );
+    await router.execute('tasks.create', {
+      floorId: floor.id,
+      prompt: 'hello there',
+      target: { kind: 'person', staffId: person.id },
+    });
+    await vi.waitFor(() => expect(read).toHaveBeenCalled(), { timeout: 15_000 });
+
+    // Act
+    let stopped = false;
+    const stopping = office.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const stoppedWhileReading = stopped;
+    endReading();
+    await stopping;
+
+    // Assert
+    expect({ stoppedWhileReading, finishedBeforeStop: finished.mock.calls.length > 0 }).toEqual({
+      stoppedWhileReading: false,
+      finishedBeforeStop: true,
+    });
   }, 20_000);
 
   it('lets the office pick the agent type and name the task through its own harness', async () => {
