@@ -30,7 +30,7 @@ function flag(fields: Map<string, string>, key: string): Result<boolean | undefi
 }
 
 /**
- * Reads an agent type's AGENT.md: its frontmatter (title, description, harness, run-mode, model, skills, tools, may-write,
+ * Reads an agent type's AGENT.md: its frontmatter (title, description, harness, run-mode, model, effort, skills, tools,
  * may-run, recurrent) and the persona after it. Anything it does not know is refused, so a typo does not go unnoticed.
  * With no harness, the type runs on any; with no title, the office names it from the persona.
  */
@@ -63,6 +63,7 @@ export function parseAgentManifest(text: string): Result<ManifestInput, InvalidA
   const [mayRun] = flags.mayRun;
   const [recurrent] = flags.recurrent;
   const model = fields.get('model');
+  const effort = fields.get('effort');
   const harness = fields.get('harness');
   return Ok({
     title: fields.get('title') ?? '',
@@ -74,6 +75,7 @@ export function parseAgentManifest(text: string): Result<ManifestInput, InvalidA
     ...(harness ? { harnessId: harness } : {}),
     defaultRunMode: runMode,
     model: model ?? '',
+    effort: effort ?? '',
     skills: listOf(fields.get('skills') ?? ''),
     ...(tools ? { tools: tools.filter(isTool) } : {}),
     mayWrite: mayWrite ?? true,

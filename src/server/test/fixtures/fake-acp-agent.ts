@@ -47,6 +47,26 @@ const MODEL_OPTION = (current: string): acp.SessionConfigOption => ({
   ],
 });
 
+const EFFORT_OPTION = (current: string): acp.SessionConfigOption => ({
+  id: 'effort',
+  name: 'Effort',
+  type: 'select',
+  category: 'thought_level',
+  currentValue: current,
+  options: [
+    { value: 'low', name: 'Low' },
+    { value: 'high', name: 'High' },
+  ],
+});
+
+/** With FAKE_ACP_EFFORT, the smart model has an effort to choose, and the fast one has none. */
+const modelOptions = (model: string, effort = 'low'): acp.SessionConfigOption[] =>
+  env.FAKE_ACP_EFFORT === '1' && model === 'smart'
+    ? [MODEL_OPTION(model), EFFORT_OPTION(effort)]
+    : [MODEL_OPTION(model)];
+
+const sessionModels = new Map<string, string>();
+
 const MODE_OPTION = (current: string): acp.SessionConfigOption => ({
   id: 'mode',
   name: 'Mode',
@@ -248,7 +268,11 @@ acp
       sessionModes.set(params.sessionId, String(params.value));
       return { configOptions: [MODE_OPTION(String(params.value)), MODEL_OPTION('fast')] };
     }
-    const configOptions = [MODEL_OPTION(String(params.value))];
+    if (params.configId === 'effort') {
+      return { configOptions: modelOptions(sessionModels.get(params.sessionId) ?? 'fast', String(params.value)) };
+    }
+    sessionModels.set(params.sessionId, String(params.value));
+    const configOptions = modelOptions(String(params.value));
     void client.notify(acp.methods.client.session.update, {
       sessionId: params.sessionId,
       update: { sessionUpdate: 'config_option_update', configOptions },

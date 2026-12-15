@@ -1247,9 +1247,11 @@ Who: software-engineer
 
       await office.tasksService.setRunMode('task-1', 'plan');
       await office.tasksService.setModel('task-1', 'sonnet');
+      await office.tasksService.setEffort('task-1', 'high');
 
       expect(office.runtime.lastSession.modes).toEqual(['plan']);
       expect(office.runtime.lastSession.models).toEqual(['sonnet']);
+      expect(office.runtime.lastSession.efforts).toEqual(['high']);
     });
 
     it.each([
@@ -1409,6 +1411,7 @@ Who: software-engineer
       ['close', (s: ReturnType<typeof testOffice>['tasksService']) => s.close('nope')],
       ['setRunMode', (s: ReturnType<typeof testOffice>['tasksService']) => s.setRunMode('nope', 'plan')],
       ['setModel', (s: ReturnType<typeof testOffice>['tasksService']) => s.setModel('nope', 'opus')],
+      ['setEffort', (s: ReturnType<typeof testOffice>['tasksService']) => s.setEffort('nope', 'high')],
       ['setFinishOnItsOwn', (s: ReturnType<typeof testOffice>['tasksService']) => s.setFinishOnItsOwn('nope', true)],
     ])('refuses to %s an unknown task', async (_, act) => {
       const office = await loaded();

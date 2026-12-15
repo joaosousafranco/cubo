@@ -83,6 +83,7 @@ const agentTypeInput = {
   harnessId: id.optional(),
   defaultRunMode: runMode,
   model: text(200).optional(),
+  effort: text(100).optional(),
   tools: z
     .array(z.enum(OFFICE_TOOLS))
     .max(OFFICE_TOOLS.length * 2)
@@ -208,6 +209,7 @@ export const COMMANDS = {
     agentTypeId: id,
     name: text(100).optional(),
     modelId: id.optional(),
+    effort: id.optional(),
   }),
   'staff.update': z.object({
     staffId: id,
@@ -216,6 +218,7 @@ export const COMMANDS = {
     agentTypeId: id.optional(),
     departmentId: id.optional(),
     modelId: id.nullable().optional(),
+    effort: id.nullable().optional(),
     notes: text(10000).optional(),
   }),
   'staff.fire': z.object({ staffId: id }),
@@ -387,6 +390,7 @@ export const COMMANDS = {
   'tasks.setRunMode': z.object({ taskId: id, runMode }),
   'tasks.setFinishOnItsOwn': z.object({ taskId: id, on: z.boolean() }),
   'tasks.setModel': z.object({ taskId: id, modelId: id }),
+  'tasks.setEffort': z.object({ taskId: id, effortId: id }),
   'files.open': z.object({ floorId: id, workspaceId: id, path: text(4000) }),
   'files.create': z.object({ floorId: id, workspaceId: id, path: text(4000), kind: z.enum(['file', 'folder']) }),
   'files.write': z.object({ floorId: id, workspaceId: id, path: text(4000), text: z.string().max(524288) }),

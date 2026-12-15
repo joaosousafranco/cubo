@@ -211,6 +211,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
   const { close, closing } = useCloseTask();
   const open = onOpenTask ?? ((other: TaskView) => drawer.open({ staffId: other.staffId, taskId: other.id }));
   const models = task.controls?.models ?? [];
+  const efforts = task.controls?.efforts ?? [];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b px-4 py-3 sm:px-5">
@@ -268,6 +269,20 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
               {models.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+          {efforts.length > 0 && (
+            <NativeSelect
+              aria-label={t('drawer.effort')}
+              className="h-8 w-auto text-xs"
+              value={task.controls?.currentEffortId ?? ''}
+              onChange={(event) => void run('tasks.setEffort', { taskId: task.id, effortId: event.target.value })}
+            >
+              {efforts.map((effort) => (
+                <option key={effort.id} value={effort.id}>
+                  {effort.name}
                 </option>
               ))}
             </NativeSelect>

@@ -10,6 +10,8 @@ export type StaffMember = {
   readonly look: Look;
   readonly agentTypeId: string;
   readonly modelId?: string;
+  /** How hard they think: an effort level of their model; left out, the harness's own. */
+  readonly effort?: string;
   readonly notes: string;
   readonly hiredAt: string;
   readonly autoHired: boolean;
@@ -21,6 +23,7 @@ export type StaffChanges = {
   readonly agentTypeId?: string;
   readonly departmentId?: string;
   readonly modelId?: string | null;
+  readonly effort?: string | null;
   readonly notes?: string;
 };
 
@@ -35,6 +38,7 @@ export function hireStaffMember(input: {
   name: string;
   look: Look;
   modelId?: string;
+  effort?: string;
   now: string;
   autoHired: boolean;
 }): Result<StaffMember, InvalidStaffFailure> {
@@ -53,6 +57,7 @@ export function hireStaffMember(input: {
     hiredAt: input.now,
     autoHired: input.autoHired,
     ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
   });
 }
 
@@ -71,8 +76,9 @@ export function updateStaffMember(
   if (notes.length > MAX_NOTES) {
     return Fail(new InvalidStaffFailure(`Personal notes have at most ${MAX_NOTES} characters.`));
   }
-  const { modelId: currentModel, ...rest } = member;
+  const { modelId: currentModel, effort: currentEffort, ...rest } = member;
   const modelId = changes.modelId === undefined ? currentModel : (changes.modelId ?? undefined);
+  const effort = changes.effort === undefined ? currentEffort : (changes.effort ?? undefined);
   return Ok({
     ...rest,
     name,
@@ -81,6 +87,7 @@ export function updateStaffMember(
     agentTypeId: changes.agentTypeId ?? member.agentTypeId,
     departmentId: changes.departmentId ?? member.departmentId,
     ...(modelId ? { modelId } : {}),
+    ...(effort ? { effort } : {}),
   });
 }
 

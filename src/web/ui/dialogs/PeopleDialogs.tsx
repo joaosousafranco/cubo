@@ -19,6 +19,7 @@ import {
 } from '../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { useDrawer } from '../app/useDrawer';
+import { EffortPicker } from '../components/models/EffortPicker';
 import { ModelPicker } from '../components/models/ModelPicker';
 import { Avatar } from '../components/people/Avatar';
 import { LookEditor } from '../components/people/LookEditor';
@@ -42,6 +43,7 @@ export function HireDialog({ floorId, departmentId }: { floorId: string; departm
     department?.defaultAgentTypeId ?? listedTypes(snapshot, floorId)[0]?.id ?? '',
   );
   const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
   if (!department) return null;
   const harness = harnessById(snapshot, agentTypeById(snapshot, agentTypeId)?.harnessId);
 
@@ -52,6 +54,7 @@ export function HireDialog({ floorId, departmentId }: { floorId: string; departm
       agentTypeId,
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(model.trim() ? { modelId: model.trim() } : {}),
+      ...(effort.trim() ? { effort: effort.trim() } : {}),
     });
     if (failure) return false;
     const parsed = created.safeParse(person);
@@ -91,6 +94,15 @@ export function HireDialog({ floorId, departmentId }: { floorId: string; departm
           onChange={setModel}
           harness={harness}
           defaultLabel={t('models.typeDefault')}
+        />
+      </Field>
+      <Field label={t('efforts.label')} htmlFor="hire-effort" hint={t('efforts.hint')}>
+        <EffortPicker
+          id="hire-effort"
+          value={effort}
+          onChange={setEffort}
+          harness={harness}
+          defaultLabel={t('efforts.typeDefault')}
         />
       </Field>
     </FormDialog>
@@ -185,9 +197,11 @@ export function PersonDialog({ staffId }: { staffId: string }) {
   const [agentTypeId, setAgentTypeId] = useState(person?.agentTypeId ?? '');
   const [notes, setNotes] = useState(person?.notes ?? '');
   const [model, setModel] = useState(person?.modelId ?? '');
+  const [effort, setEffort] = useState(person?.effort ?? '');
   const [look, setLook] = useState<Look | undefined>(person?.look);
   const [shuffles, setShuffles] = useState(0);
   if (!person || !look) return null;
+  const harness = harnessById(snapshot, agentTypeById(snapshot, agentTypeId)?.harnessId);
   const departments = floorById(snapshot, person.floorId)?.departments ?? [];
 
   const shuffle = () => {
@@ -202,6 +216,7 @@ export function PersonDialog({ staffId }: { staffId: string }) {
       canSubmit={name.trim().length > 0}
       onSubmit={async () => {
         const modelChange = model.trim() === (person.modelId ?? '') ? {} : { modelId: model.trim() || null };
+        const effortChange = effort.trim() === (person.effort ?? '') ? {} : { effort: effort.trim() || null };
         const [, failure] = await run('staff.update', {
           staffId,
           name,
@@ -210,6 +225,7 @@ export function PersonDialog({ staffId }: { staffId: string }) {
           notes,
           look,
           ...modelChange,
+          ...effortChange,
         });
         return !failure;
       }}
@@ -258,8 +274,17 @@ export function PersonDialog({ staffId }: { staffId: string }) {
           id="person-model"
           value={model}
           onChange={setModel}
-          harness={harnessById(snapshot, agentTypeById(snapshot, agentTypeId)?.harnessId)}
+          harness={harness}
           defaultLabel={t('models.harnessDefault')}
+        />
+      </Field>
+      <Field label={t('efforts.label')} htmlFor="person-effort" hint={t('efforts.hint')}>
+        <EffortPicker
+          id="person-effort"
+          value={effort}
+          onChange={setEffort}
+          harness={harness}
+          defaultLabel={t('efforts.harnessDefault')}
         />
       </Field>
       <Field label={t('dialogs.person.notes')} htmlFor="person-notes">

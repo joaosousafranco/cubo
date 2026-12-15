@@ -267,6 +267,7 @@ export const pt: Dictionary = {
     edit: 'Editar',
     fire: 'Despedir',
     model: 'Modelo',
+    effort: 'Esforço',
     worktree: 'Worktree {{branch}}',
     noWorktree: 'Sem worktree',
     noWorktreeHint: 'Trabalha na pasta do piso, partilhada com as outras tarefas do piso.',
@@ -294,6 +295,7 @@ export const pt: Dictionary = {
     empty: 'A conversa começa quando {{name}} pegar na tarefa.',
     failed: 'Esta tarefa falhou: {{message}}',
     personModel: 'Modelo: {{model}}',
+    personEffort: 'Esforço: {{effort}}',
     modelMissing: 'O modelo "{{model}}" não está no catálogo agora. Escolha outro no perfil.',
     chooseModel: 'Escolher outro modelo',
     signInNeeded: 'O agente precisa que inicie sessão. Abra Harnesses para iniciar sessão e depois recomece a tarefa.',
@@ -492,6 +494,14 @@ export const pt: Dictionary = {
     tierMap: 'Modelos por nível',
     tierMapHint:
       'O ACP não tem níveis: escolha o modelo de cada nível neste harness. Um nível sem modelo usa o modelo predefinido do harness. Teste o harness para listar os modelos.',
+  },
+  efforts: {
+    label: 'Esforço',
+    other: 'Outro esforço…',
+    effortId: 'Id do esforço',
+    typeDefault: 'O predefinido do tipo de agente',
+    harnessDefault: 'O predefinido do harness',
+    hint: 'O quanto o agente pensa. Os níveis listados são os do modelo predefinido do harness; outro modelo pode oferecer outros.',
   },
   harnesses: {
     about:

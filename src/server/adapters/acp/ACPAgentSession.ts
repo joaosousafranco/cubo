@@ -8,7 +8,7 @@ import { AgentTurnFailure } from '../../domain/models/harness/failures/AgentTurn
 import type { AgentSession, PromptContent, TurnEnd } from '../../domain/ports/AgentRuntime';
 import type { ACPConnection } from './ACPConnection';
 import { messageOf } from './ACPErrors';
-import { type ControlTargets, tokensOf } from './ACPTranslation';
+import { type ControlTargets, controlsFrom, controlTargets, tokensOf } from './ACPTranslation';
 
 export type SessionSetup = {
   readonly id: string;
@@ -24,21 +24,26 @@ export class ACPAgentSession implements AgentSession {
   readonly resumed: boolean;
   readonly acceptsImages: boolean;
   private current: SessionControls;
+  private targets: ControlTargets;
   private preamble: string | undefined;
 
   constructor(
     private readonly connection: ACPConnection,
-    private readonly setup: SessionSetup,
+    setup: SessionSetup,
     private readonly onClose: () => void,
   ) {
     this.id = setup.id;
     this.current = setup.controls;
+    this.targets = setup.targets;
     this.resumed = setup.resumed;
     this.acceptsImages = setup.acceptsImages;
     this.preamble = setup.preamble;
   }
 
-  /** The controls as they stand: a successful setMode/setModel updates the current mode or model here too. */
+  /**
+   * The controls as they stand: a successful setMode/setModel/setEffort updates them here too, and a model change brings
+   * the efforts that model offers.
+   */
   get controls(): SessionControls {
     return this.current;
   }
@@ -58,7 +63,7 @@ export class ACPAgentSession implements AgentSession {
   }
 
   async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
-    const { modeConfigId } = this.setup.targets;
+    const { modeConfigId } = this.targets;
     const [, failure] = modeConfigId
       ? await this.connection.setConfigOption(this.id, modeConfigId, modeId)
       : await this.connection.setMode(this.id, modeId);
@@ -68,12 +73,32 @@ export class ACPAgentSession implements AgentSession {
   }
 
   async setModel(modelId: string): Promise<Result<void, AgentRequestFailure>> {
-    const { modelConfigId } = this.setup.targets;
+    const { modelConfigId } = this.targets;
     if (!modelConfigId) return Fail(new AgentRequestFailure('This agent does not let you choose a model.'));
-    const [, failure] = await this.connection.setConfigOption(this.id, modelConfigId, modelId);
+    const [response, failure] = await this.connection.setConfigOption(this.id, modelConfigId, modelId);
     if (failure) return Fail(new AgentRequestFailure(messageOf(failure.error)));
+    this.takeEfforts(response.configOptions);
     this.current = { ...this.current, currentModelId: modelId };
     return Ok(undefined);
+  }
+
+  async setEffort(effortId: string): Promise<Result<void, AgentRequestFailure>> {
+    const { effortConfigId } = this.targets;
+    if (!effortConfigId) return Fail(new AgentRequestFailure('This agent does not let you choose an effort.'));
+    const [, failure] = await this.connection.setConfigOption(this.id, effortConfigId, effortId);
+    if (failure) return Fail(new AgentRequestFailure(messageOf(failure.error)));
+    this.current = { ...this.current, currentEffortId: effortId };
+    return Ok(undefined);
+  }
+
+  /** The efforts the agent offers now, and the option that sets them: a model has levels of its own, or none. */
+  private takeEfforts(configOptions: readonly acp.SessionConfigOption[]): void {
+    const { efforts, currentEffortId } = controlsFrom(null, configOptions);
+    const { effortConfigId } = controlTargets(configOptions);
+    const { efforts: _efforts, currentEffortId: _current, ...controls } = this.current;
+    const { effortConfigId: _target, ...targets } = this.targets;
+    this.current = { ...controls, ...(efforts ? { efforts } : {}), ...(currentEffortId ? { currentEffortId } : {}) };
+    this.targets = { ...targets, ...(effortConfigId ? { effortConfigId } : {}) };
   }
 
   async close(): Promise<void> {

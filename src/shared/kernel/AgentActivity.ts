@@ -35,6 +35,9 @@ export type SessionControls = {
   readonly currentModeId?: string;
   readonly models: readonly SelectOption[];
   readonly currentModelId?: string;
+  /** How hard the agent thinks, when its harness lets you choose: the levels of the current model, lowest first. */
+  readonly efforts?: readonly SelectOption[];
+  readonly currentEffortId?: string;
 };
 
 export type Usage = {

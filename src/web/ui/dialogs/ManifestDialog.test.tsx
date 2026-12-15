@@ -17,6 +17,7 @@ const reviewer = anAgentType({
   id: 'reviewer',
   title: 'Reviewer',
   model: 'strong',
+  effort: 'high',
   skills: ['review'],
   tools: ['web'],
   recurrent: true,
@@ -52,6 +53,7 @@ describe('ManifestDialog', () => {
         Harness: 'Claude Code',
         'Default run mode': expect.any(String),
         Model: 'strong',
+        Effort: 'high',
         'Office tools': 'Floor browser',
         'What its people may do': expect.stringContaining(','),
         'Its work repeats': 'Yes',
@@ -60,7 +62,9 @@ describe('ManifestDialog', () => {
       skills: 'Skillsreview',
       description: 'P',
     });
-    expect(screen.getByLabelText('Source').textContent).toContain('model: strong\nskills: review\ntools: web\n');
+    expect(screen.getByLabelText('Source').textContent).toContain(
+      'model: strong\neffort: high\nskills: review\ntools: web\n',
+    );
   });
 
   it('says what a bare type lacks', async () => {
@@ -85,6 +89,7 @@ describe('ManifestDialog', () => {
         Harness: 'claude-code',
         'Default run mode': expect.any(String),
         Model: expect.any(String),
+        Effort: "The harness's default",
         'Office tools': 'None',
         'What its people may do': 'None',
         'Its work repeats': 'No',

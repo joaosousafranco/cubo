@@ -25,6 +25,7 @@ export class FakeAgentSession implements AgentSession {
   readonly prompts: string[] = [];
   readonly modes: string[] = [];
   readonly models: string[] = [];
+  readonly efforts: string[] = [];
   cancelled = 0;
   closed = false;
   requestFailure: AgentRequestFailure | undefined;
@@ -32,7 +33,7 @@ export class FakeAgentSession implements AgentSession {
 
   constructor(
     readonly id: string,
-    readonly controls: SessionControls,
+    public controls: SessionControls,
     readonly resumed: boolean,
     private readonly listener: AgentSessionListener,
     readonly acceptsImages = true,
@@ -64,6 +65,11 @@ export class FakeAgentSession implements AgentSession {
 
   async setModel(modelId: string): Promise<Result<void, AgentRequestFailure>> {
     this.models.push(modelId);
+    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+  }
+
+  async setEffort(effortId: string): Promise<Result<void, AgentRequestFailure>> {
+    this.efforts.push(effortId);
     return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
   }
 
