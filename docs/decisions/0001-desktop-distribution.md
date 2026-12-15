@@ -1,6 +1,6 @@
 # 0001 — Ship Cubo as a desktop app with a tray icon
 
-Status: proposed · 2026-12-14
+Status: accepted · 2026-12-14 · signing decided 2026-12-15: no paid signing
 
 ## Context
 
@@ -43,8 +43,9 @@ GitHub Release.
 
 - The shell starts the built server as a child process: `process.execPath dist/server/main.js --no-open` with
   `ELECTRON_RUN_AS_NODE=1`, reads its `Cubo is running at <url>` line, opens that URL once, and shows a tray menu:
-  **Open Cubo**, **Quit** (pt-PT: **Abrir o Cubo**, **Sair**). Quit sends SIGTERM to the server, which already stops
-  cleanly.
+  **Open Cubo**, **Quit** (pt-PT: **Abrir o Cubo**, **Sair**). The server runs with an IPC channel; Quit closes it
+  and the server stops cleanly on `disconnect`, the same way on every OS (a signal would end it on Windows without
+  stopping its agents). It also stops when the app dies, and it is killed if it has not stopped after 5 s.
 - Single instance: a second launch opens the browser at the running office and exits.
 - Inside the server, a new `NodeRuntime` adapter says how to run Node: `process.execPath`, plus
   `ELECTRON_RUN_AS_NODE=1` only when it runs inside Electron. The server removes that variable from its own
@@ -57,7 +58,7 @@ GitHub Release.
 
 | OS | Now (this change) | Later (separate tasks) | Not doing |
 |---|---|---|---|
-| macOS | `.dmg` arm64 and x64 on GitHub Releases | Homebrew cask in our own tap (`joaosousafranco/homebrew-tap`), updated by the workflow | Mac App Store (sandbox blocks running agents in user folders) |
+| macOS | `.dmg` arm64 and x64 on GitHub Releases; a Homebrew cask in our own tap (`joaosousafranco/homebrew-tap`), updated by the workflow | | Mac App Store (sandbox blocks running agents in user folders); the official Homebrew cask list (it asks for signed, notarised apps) |
 | Windows | NSIS installer `.exe` x64 on GitHub Releases | winget manifest (`wingetcreate` from the workflow), Scoop bucket | Microsoft Store (same reason) |
 | Linux | `.AppImage`, `.deb`, `.rpm` x86_64 on GitHub Releases | Homebrew on Linux via the same tap; an apt repository if users ask | Snap and Flatpak (their sandboxes block agents from working in arbitrary folders and terminals) |
 
@@ -69,9 +70,16 @@ the rest are small follow-ups. Each one needs versioned releases, which this cha
 - The installers are bigger than a bare Node bundle. This is the price of a reliable tray and of one packaging tool.
 - `electron` and `electron-builder` become dev dependencies, pinned exactly. Electron's Node must satisfy
   `engines.node >=22.12`.
-- **Unsigned builds** for now: macOS Gatekeeper asks the user to right-click › Open (or run `xattr -d com.apple.quarantine`), and
-  Windows SmartScreen shows "More info › Run anyway". The README says so. Signing needs an Apple Developer ID and a
-  Windows code-signing certificate, which the owner has to decide on (see the open questions in the plan).
+- **No paid signing, ever** (owner, 2026-12-15): distribution stays free. macOS packages are signed ad hoc
+  (`mac.identity: '-'`, no hardened runtime), which costs nothing and turns Apple silicon's "Cubo is damaged" into the
+  usual unidentified-developer prompt. The first start then needs System Settings › Privacy & Security › Open Anyway
+  (or `xattr -d com.apple.quarantine`); right-click › Open no longer does it since macOS 15. Windows SmartScreen shows
+  "More info › Run anyway". The README and the cask's caveats say so; the cask does not strip the quarantine. Free
+  Windows signing through SignPath Foundation stays possible if the project is accepted.
+- **Homebrew tap**: `brew install --cask joaosousafranco/tap/cubo`. The cask (`packaging/homebrew/cubo.rb`) names each
+  release's versioned DMGs, so its checksums stay valid; the workflow fills in the version and checksums after each
+  release from `main` and pushes it to the tap with the `HOMEBREW_TAP_TOKEN` secret, and skips it when the secret is
+  missing.
 - Linux tray: GNOME shows tray icons only with the AppIndicator extension. The app opens the browser on start anyway,
   so it stays usable without the icon.
 - Agents launched with `npx` (Codex, Gemini) still need Node and npm on the user's machine. The bundled Claude adapter

@@ -114,8 +114,9 @@ that only owns a tray icon and the server's lifecycle, and never opens a window.
 - Inside the server, `adapters/system/NodeRuntime` says how to run a Node script: `process.execPath`, plus
   `ELECTRON_RUN_AS_NODE=1` under Electron. The bundled Claude adapter, the MCP shim and the Playwright runs use it; the
   server drops the marker from its own environment so terminals and agents do not inherit it.
-- `electron-builder.yml` packages it without an asar archive (the office starts programs from its `node_modules`), and
-  `.github/workflows/release.yml` builds every package on each push to `main` and publishes a GitHub Release.
+- `electron-builder.yml` packages it without an asar archive (the office starts programs from its `node_modules`) and
+  signs the Mac app ad hoc, and `.github/workflows/release.yml` builds every package on each push to `main`, publishes
+  a GitHub Release and updates the Homebrew tap from the cask in `packaging/homebrew/`.
 
 ## Why a local web app
 

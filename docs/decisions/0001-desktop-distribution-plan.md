@@ -24,8 +24,8 @@ AAA. Use the fake ACP agent only.
    Playwright runs all work. A terminal opened in Cubo does not have `ELECTRON_RUN_AS_NODE` in its environment.
 8. `npm start` / `npm run dev` behave exactly as today.
 
-Out of scope: code signing and notarisation, auto-update, start at login, Homebrew, winget and Scoop (follow-ups), and
-Windows and Linux on arm64.
+Out of scope: paid code signing and notarisation (not doing: distribution stays free), auto-update, start at login,
+winget and Scoop (follow-ups), and Windows and Linux on arm64. The Homebrew tap was added in review (see below).
 
 ## Steps
 
@@ -119,10 +119,9 @@ Windows and Linux on arm64.
 | Unsigned builds are blocked by Gatekeeper or SmartScreen | High | Friction at first launch | README steps now; signing as a follow-up |
 | A release on every merge clutters the Releases page | High | Cosmetic | Optional cleanup step that keeps the last 20 releases |
 
-## Open questions for the owner
-1. **Code signing**: buy an Apple Developer ID ($99/year) and a Windows signing service (e.g. Azure Trusted Signing),
-   now or later? The plan assumes later.
-2. **Package managers after GitHub Releases**: which first, Homebrew tap or winget? The plan assumes the Homebrew tap.
+## Owner decisions
+1. **Code signing**: none that costs money, ever (2026-12-15). macOS packages are signed ad hoc, for free.
+2. **Package managers after GitHub Releases**: the Homebrew tap first, in this change; winget and Scoop follow.
 
 ## Changes made while building
 
@@ -139,8 +138,33 @@ Windows and Linux on arm64.
   silicon contains the arm64 binary of the bundled agent's CLI (installed for the build machine's CPU).
 - **onnxruntime-node 1.30 has no Intel-macOS binary.** Speech loads lazily, so on Intel Macs only voice input is
   unavailable. Each package also leaves out the other OSs' ONNX binaries.
-- **Linux terminals.** node-pty has no Linux prebuild, so the workflow compiles it with `node-gyp` on the Ubuntu runner.
+- **Linux terminals.** node-pty has no Linux prebuild, so its own install script compiles it with `node-gyp` during
+  `npm ci` on the Ubuntu runner.
+- **Publishing from `main` only.** A manual run on another branch builds the packages as the run's artifacts and
+  publishes nothing; runs are grouped per branch, so one never cancels a release from `main`. The version's
+  `<major>.<minor>` comes from `package.json`.
+- **Ad-hoc signing on macOS** (`mac.identity: '-'`, `hardenedRuntime: false`): free, and Apple silicon then shows the
+  unidentified-developer prompt instead of "Cubo is damaged". The Mac target lists no architectures, so each runner
+  packages only the one on its command line (a list in the config wins over `--arm64`/`--x64`).
+- **Homebrew tap.** `packaging/homebrew/cubo.rb` is the cask; the workflow's `homebrew` job fills in the version and
+  the two DMGs' checksums and pushes it to `joaosousafranco/homebrew-tap` with the `HOMEBREW_TAP_TOKEN` secret, after
+  each release from `main`. Without the secret it skips. The owner creates the tap repository and the token.
+- **Quit while the server starts** stops it at once: the server listens for the closed channel from its first line, and
+  exits plainly until it listens. The app reports the server's exit at most 1 s after it, even if a process the
+  server left behind keeps its outputs open. A second start claims the single-instance lock before anything slow.
 - Tray icons are PNGs on every OS (`build/tray/tray.png` and `@2x`, `trayTemplate.png` and `@2x` on macOS), rendered
   once with ImageMagick from the brand SVGs. Windows accepts PNG tray icons, so there is no `.ico`.
 - Package size: the macOS DMG is about 370 MB, not ~90 MB above a bare Node bundle. Most of it is the bundled agent's
   CLI binary (~300 MB unpacked), which any packaging would carry.
+
+## Owner steps for the Homebrew tap
+
+The workflow skips the tap until these are done; nothing else depends on them.
+
+1. Create the public repository `joaosousafranco/homebrew-tap` with a first commit (a README is enough). Homebrew finds
+   it as `joaosousafranco/tap`.
+2. Create a fine-grained personal access token with access to that repository only and the **Contents: Read and
+   write** permission.
+3. Add it to `joaosousafranco/cubo` as the Actions secret `HOMEBREW_TAP_TOKEN`.
+4. The next push to `main` publishes a release and writes `Casks/cubo.rb` to the tap. Check it with
+   `brew install --cask joaosousafranco/tap/cubo`.
