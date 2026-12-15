@@ -218,6 +218,8 @@ export function createOffice({
   );
   const contexts = new TaskContextResolver(floors, staff, agentTypes, harnesses, skills);
   const oracle = new OfficeOracle(runtime, harnesses, settings, new NodeScratchSpace(join(dataDir, 'scratch')));
+  /** The ends of turns being read: the office waits for them before it stops. */
+  const readings = new Set<Promise<void>>();
   const grants = new ToolGrants(() => randomBytes(32).toString('base64url'));
   const worktrees = new GitWorktrees();
   const attachments = new FileAttachmentStore(join(dataDir, 'attachments'));
@@ -270,10 +272,14 @@ export function createOffice({
         await playbooks.turnEnded(task);
         await review.turnEnded(task);
         // Only once the reply was read: a task whose person asks the user something does not finish on its own.
-        void reader.read(task).then(async () => {
-          await review.finishOnItsOwn(task);
-          await temporaryStaff.sweep();
-        });
+        const reading = reader
+          .read(task)
+          .then(async () => {
+            await review.finishOnItsOwn(task);
+            await temporaryStaff.sweep();
+          })
+          .finally(() => readings.delete(reading));
+        readings.add(reading);
       },
     },
     grants,
@@ -671,6 +677,8 @@ export function createOffice({
       await runner.shutdown();
       // The office's own questions (task names, reading turns) end before the agents do, and none starts after.
       await oracle.shutdown();
+      // A turn being read then ends soon; what follows its reading (finishing the task, sweeping temporary staff) ends too.
+      await Promise.all([...readings]);
       await runtime.shutdown();
       await journal.flush();
       await hub.flush();

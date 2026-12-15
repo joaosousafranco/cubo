@@ -42,7 +42,7 @@ function setup({ noChrome = false, connectFails = false, failOn = '' } = {}) {
       removed.push(path);
     },
     cli: () => '/office/node_modules/@playwright/mcp/cli.js',
-    node: '/usr/bin/node',
+    node: { command: '/usr/bin/node', env: { ELECTRON_RUN_AS_NODE: '1' } },
     connect: async (endpoint) => {
       if (connectFails) return Fail(new BrowserFailure(`Nothing listens at ${endpoint}.`));
       const socket = new FakeCdpSocket((call) =>
@@ -73,6 +73,7 @@ describe('ChromeTestBrowsers', () => {
         server: {
           name: 'browser',
           command: '/usr/bin/node',
+          env: { ELECTRON_RUN_AS_NODE: '1' },
           args: [
             '/office/node_modules/@playwright/mcp/cli.js',
             '--cdp-endpoint',

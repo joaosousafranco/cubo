@@ -18,7 +18,7 @@ import {
 const STUB_CLI = `
 const fs = require('node:fs');
 const config = process.argv[process.argv.indexOf('--config') + 1];
-console.log(JSON.stringify({ args: process.argv.slice(2), port: process.env.${DEBUG_PORT_VARIABLE}, ci: process.env.CI, configWritten: fs.existsSync(config) }));
+console.log(JSON.stringify({ args: process.argv.slice(2), port: process.env.${DEBUG_PORT_VARIABLE}, ci: process.env.CI, asNode: process.env.ELECTRON_RUN_AS_NODE, configWritten: fs.existsSync(config) }));
 console.error('on stderr');
 if (process.argv.includes('--hang')) setInterval(() => {}, 1000);
 else process.exit(process.argv.includes('--fail') ? 1 : 0);
@@ -168,6 +168,19 @@ describe('PlaywrightRun', () => {
         stderr: true,
         left: ['node_modules', 'playwright.config.ts'],
       });
+    });
+
+    it('runs Playwright with what the office’s Node.js needs, such as the desktop app’s marker', async () => {
+      // Arrange
+      const dir = await project();
+      made.push(dir);
+      const node = { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } };
+
+      // Act
+      const [report] = await runPlaywright({ cwd: dir, args: [], port: 1 }, { resolveFrom: stubResolver, node });
+
+      // Assert
+      expect(JSON.parse(report?.output.split('\n')[0] ?? '{}').asNode).toBe('1');
     });
 
     it('stops a run that takes too long', async () => {

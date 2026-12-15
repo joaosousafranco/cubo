@@ -8,8 +8,10 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "postinstall": "node scripts/postinstall.mjs",
-    "build": "npm run lint:check && npm run typecheck && vite build && vite build --config vite.server.config.ts",
+    "build": "npm run lint:check && npm run typecheck && vite build && vite build --config vite.server.config.ts && vite build --config vite.desktop.config.ts",
     "start": "node dist/server/main.js",
+    "desktop": "npm run build && electron .",
+    "package": "electron-builder --publish never",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "lint": "biome check --write src scripts",
     "lint:check": "biome check src scripts",
@@ -53,6 +55,8 @@
     "@vitest/coverage-v8": "5.1.2",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "i18next": "27.2.12",
     "inversify": "8.3.1",
     "jsdom": "31.2.0",
@@ -86,5 +90,11 @@
   ],
   "engines": {
     "node": ">=22.12"
+  },
+  "main": "dist/desktop/main.js",
+  "homepage": "https://github.com/joaosousafranco/cubo",
+  "author": {
+    "name": "Cubo",
+    "url": "https://github.com/joaosousafranco/cubo"
   }
 }

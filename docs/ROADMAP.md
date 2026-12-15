@@ -275,6 +275,17 @@ task.
 people working, one bell, New task. The Library gathers the Playbooks, Connections and Apps sections with Agent types
 and the floor's Rules; Harnesses and Usage stay under *More*.
 
+## Desktop distribution: next steps
+
+The desktop app ships on GitHub Releases ([decision 0001](decisions/0001-desktop-distribution.md)). Next, each a task
+of its own:
+
+- a winget manifest and a Scoop bucket;
+- free Windows signing via SignPath Foundation, if accepted (distribution stays free: no paid signing);
+- auto-update, and starting at login;
+- Windows and Linux on arm64;
+- cleaning up old releases, keeping the last 20.
+
 ## Status
 
 Built in this order; each row passes the gate before the next starts.
