@@ -15,6 +15,13 @@ if (process.argv.includes('--ignore-stop')) process.removeAllListeners('disconne
 setInterval(() => {}, 1000);
 `;
 
+/** A server that leaves a process of its own behind, holding its outputs open, and exits. */
+const LEAVES_A_CHILD = `
+const { spawn } = require('node:child_process');
+const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+process.stdout.write('left=' + left.pid + '\\n', () => process.exit(3));
+`;
+
 function listen() {
   const heard: string[] = [];
   const complaints: string[] = [];
@@ -37,10 +44,13 @@ const until = async (check: () => boolean): Promise<void> => {
 describe('ChildServerProcess', () => {
   let dir = '';
   let script = '';
+  let leaver = '';
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'cubo-desktop-'));
     script = join(dir, 'server.cjs');
     writeFileSync(script, STUB_SERVER);
+    leaver = join(dir, 'leaver.cjs');
+    writeFileSync(leaver, LEAVES_A_CHILD);
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -88,6 +98,22 @@ describe('ChildServerProcess', () => {
 
     // Assert
     expect({ code, stopped: heard.includes('stopping') }).toEqual({ code: null, stopped: false });
+  });
+
+  it('reports its exit soon after, even when a process it left behind still holds its outputs', async () => {
+    // Arrange
+    const server = new ChildServerProcess({ command: process.execPath, args: [leaver], env: process.env, cwd: dir }, 50);
+    const { heard, exit, listener } = listen();
+
+    // Act
+    server.start(listener);
+    const code = await exit;
+    await until(() => heard.length >= 1);
+    const left = Number(heard[0]?.replace('left=', ''));
+    process.kill(left, 'SIGKILL');
+
+    // Assert
+    expect({ code, left: left > 0 }).toEqual({ code: 3, left: true });
   });
 
   it('reports a server that cannot be started at all', async () => {
