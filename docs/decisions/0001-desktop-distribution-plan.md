@@ -147,8 +147,10 @@ winget and Scoop (follow-ups), and Windows and Linux on arm64. The Homebrew tap 
   unidentified-developer prompt instead of "Cubo is damaged". The Mac target lists no architectures, so each runner
   packages only the one on its command line (a list in the config wins over `--arm64`/`--x64`).
 - **Homebrew tap.** `packaging/homebrew/cubo.rb` is the cask; the workflow's `homebrew` job fills in the version and
-  the two DMGs' checksums and pushes it to `joaosousafranco/homebrew-tap` with the `HOMEBREW_TAP_TOKEN` secret, after
-  each release from `main`. Without the secret it skips. The owner creates the tap repository and the token.
+  the two DMGs' checksums and pushes it to `joaosousafranco/homebrew-tap` over SSH with the deploy key in the
+  `HOMEBREW_TAP_DEPLOY_KEY` secret, after each release from `main`. A deploy key reaches that one repository only and
+  does not expire. The push trusts only GitHub's published ed25519 host key, pinned in the workflow, and the key file is
+  removed at the end of the job. Without the secret it skips.
 - **Quit while the server starts** stops it at once: the server listens for the closed channel from its first line, and
   exits plainly until it listens. The app reports the server's exit at most 1 s after it, even if a process the
   server left behind keeps its outputs open. A second start claims the single-instance lock before anything slow.
@@ -159,12 +161,14 @@ winget and Scoop (follow-ups), and Windows and Linux on arm64. The Homebrew tap 
 
 ## Owner steps for the Homebrew tap
 
-The workflow skips the tap until these are done; nothing else depends on them.
+Done:
 
-1. Create the public repository `joaosousafranco/homebrew-tap` with a first commit (a README is enough). Homebrew finds
-   it as `joaosousafranco/tap`.
-2. Create a fine-grained personal access token with access to that repository only and the **Contents: Read and
-   write** permission.
-3. Add it to `joaosousafranco/cubo` as the Actions secret `HOMEBREW_TAP_TOKEN`.
-4. The next push to `main` publishes a release and writes `Casks/cubo.rb` to the tap. Check it with
+1. The public repository `joaosousafranco/homebrew-tap` exists with a README. Homebrew finds it as
+   `joaosousafranco/tap`.
+2. It has an SSH deploy key with write access; no personal access token is used.
+3. The deploy key's private half is the Actions secret `HOMEBREW_TAP_DEPLOY_KEY` in `joaosousafranco/cubo`.
+
+Left for the owner:
+
+4. After the next push to `main`, which publishes a release and writes `Casks/cubo.rb` to the tap, check it with
    `brew install --cask joaosousafranco/tap/cubo`.
