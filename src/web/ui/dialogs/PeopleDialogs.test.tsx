@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { lookFromSeed } from '#shared/kernel/Look';
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { aFloor, aHarness, anAgentType, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import i18n from '../i18n/i18n';
@@ -450,6 +451,75 @@ describe('models', () => {
 
     // Assert
     expect(screen.getByText(/Takes effect on their next task/)).toBeInTheDocument();
+  });
+
+  it("lists a never-probed harness's models from the profile and pins one of them", async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'person', staffId: 'staff-1' }} />);
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+    await act(async () => client.emit({ type: 'snapshot', snapshot: withCatalog }));
+    await user.selectOptions(screen.getByLabelText('Model'), 'Opus');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({
+      commands: client.commands,
+      listButton: screen.queryByRole('button', { name: 'List models' }),
+    }).toEqual({
+      commands: [
+        { name: 'harnesses.probe', input: { harnessId: 'claude-code' } },
+        { name: 'staff.update', input: expect.objectContaining({ staffId: 'staff-1', modelId: 'opus' }) },
+      ],
+      listButton: null,
+    });
+  });
+
+  it('moves a pinned model from the text box to the list once a never-probed harness lists it', async () => {
+    // Arrange
+    const pinned = aSnapshot({ staff: [aPerson({ modelId: 'opus' })] });
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'person', staffId: 'staff-1' }} />, {
+      snapshot: pinned,
+    });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+    await act(async () =>
+      client.emit({ type: 'snapshot', snapshot: aSnapshot({ ...withCatalog, staff: pinned.staff }) }),
+    );
+
+    // Assert
+    expect({ select: screen.getByLabelText('Model'), typed: screen.queryByLabelText('Model id') }).toEqual({
+      select: expect.objectContaining({ value: 'opus' }),
+      typed: null,
+    });
+  });
+
+  it('hires with a typed model when the harness offers no models', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['harnesses.probe'] = Fail(
+      new OfficeFailure({ name: 'HarnessUnavailableFailure', message: 'no npx' }),
+    );
+    const { user } = renderWithOffice(<Open request={{ kind: 'hire', floorId: 'floor-1', departmentId: 'dep-1' }} />, {
+      client,
+    });
+    await screen.findByRole('dialog', { name: 'Hire into Engineering' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+    await user.selectOptions(screen.getByLabelText('Model'), 'Another model…');
+    await user.type(screen.getByLabelText('Model id'), 'my-model');
+    await user.click(screen.getByRole('button', { name: 'Hire' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'harnesses.probe', input: { harnessId: 'claude-code' } },
+      { name: 'staff.hire', input: expect.objectContaining({ modelId: 'my-model' }) },
+    ]);
   });
 });
 
