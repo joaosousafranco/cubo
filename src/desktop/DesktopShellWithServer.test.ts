@@ -199,6 +199,18 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
     }).toEqual({ exitCode: 0, saidStopping: true, errors: [], answered: false });
   }, 40_000);
 
+  it('ends the server at once, without waiting to end it by force, on Quit while it is still starting', async () => {
+    // Arrange
+    const { app, opened, errors, click } = startShell();
+
+    // Act
+    click('Quit');
+    await vi.waitFor(() => expect(app.quits).toBe(1), { timeout: STARTS_WITHIN_MS });
+
+    // Assert
+    expect({ exitCode: server.exitCode, opened, errors }).toEqual({ exitCode: 0, opened: [], errors: [] });
+  }, 40_000);
+
   it("shows the server's message and quits when the port is already taken", async () => {
     // Arrange
     const taken = createServer();
