@@ -413,6 +413,46 @@ describe('models', () => {
     ]);
   });
 
+  it("lists a never-probed harness's models from an agent type and sets one as its default", async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'agentType', agentTypeId: 'software-engineer' }} />,
+      { snapshot },
+    );
+    await screen.findByRole('dialog', { name: 'Edit agent type' });
+    const listed = aSnapshot({
+      harnesses: [
+        aHarness({
+          probe: {
+            agentName: 'claude',
+            models: [{ id: 'opus', name: 'Opus' }],
+            modes: [],
+            authMethods: [],
+            supportsResume: true,
+            needsSignIn: false,
+            probedAt: NOW,
+          },
+        }),
+        gemini,
+      ],
+    });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+    await act(async () => client.emit({ type: 'snapshot', snapshot: listed }));
+    await user.selectOptions(screen.getByLabelText('Model'), 'Opus');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'harnesses.probe', input: { harnessId: 'claude-code' } },
+      {
+        name: 'agentTypes.update',
+        input: expect.objectContaining({ agentTypeId: 'software-engineer', model: 'opus' }),
+      },
+    ]);
+  });
+
   it('maps tiers to models on a built-in harness after its environment', async () => {
     // Arrange
     const claude = aHarness({ tierMap: { lite: 'haiku' } });

@@ -5,6 +5,8 @@ import type { HarnessView } from '#shared/contract/OfficeSnapshot';
 import { MODEL_TIERS, tierChoice, tierOf } from '#shared/kernel/Models';
 
 import { isModelMissing, modelName } from '../../../domain/models/ModelChoices';
+import { useCommand } from '../../app/OfficeHooks';
+import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { NativeSelect } from '../primitives/select';
 
@@ -21,13 +23,30 @@ type ModelPickerProps = {
 
 /**
  * A model by tier or by name: the tiers the harness maps, the models its catalog lists, or another model typed in when
- * the catalog does not list it (or did not load). A named model that left the catalog says so.
+ * the catalog does not list it (or did not load). A named model that left the catalog says so. A harness with no list
+ * yet is probed to list its models only when the reader asks: opening a dialog never starts an agent.
  */
 export function ModelPicker({ id, value, onChange, harness, defaultLabel }: ModelPickerProps) {
   const { t } = useTranslation();
-  const models = harness?.probe?.models ?? [];
+  const command = useCommand();
+  const catalog = harness?.probe?.models;
+  const models = catalog ?? [];
   const listed = value === '' || tierOf(value) !== undefined || models.some((model) => model.id === value);
   const [other, setOther] = useState(!listed);
+  const [seenCatalog, setSeenCatalog] = useState(catalog);
+  const [listing, setListing] = useState(false);
+  const [listingFailed, setListingFailed] = useState(false);
+  if (seenCatalog !== catalog) {
+    setSeenCatalog(catalog);
+    if (listed && value !== '') setOther(false);
+  }
+  const noModels = harness !== undefined && models.length === 0;
+  const listModels = async (harnessId: string) => {
+    setListing(true);
+    const [, failure] = await command('harnesses.probe', { harnessId });
+    setListing(false);
+    setListingFailed(failure !== undefined);
+  };
   const tierName = (tier: (typeof MODEL_TIERS)[number]) => t(`models.tier.${tier}`);
 
   return (
@@ -69,6 +88,23 @@ export function ModelPicker({ id, value, onChange, harness, defaultLabel }: Mode
           spellCheck={false}
           autoComplete="off"
         />
+      )}
+      {harness && noModels && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          disabled={listing}
+          onClick={() => void listModels(harness.id)}
+        >
+          {listing ? t('models.listingModels') : t('models.listModels')}
+        </Button>
+      )}
+      {noModels && !listing && (listingFailed || harness?.probe !== undefined) && (
+        <p role="alert" className="text-xs text-destructive">
+          {t('models.noModelsOffered')}
+        </p>
       )}
       {isModelMissing(value, harness) && (
         <p role="alert" className="text-xs text-destructive">
