@@ -442,6 +442,10 @@ export function controlsOf(task: Task): SessionControls {
   return mergeControls(task.controls, {});
 }
 
+/** An update that brings efforts replaces the current effort too: a new model has levels of its own, or none. */
 function mergeControls(current: SessionControls | undefined, update: Partial<SessionControls>): SessionControls {
-  return { modes: [], models: [], ...current, ...update };
+  const controls: SessionControls = { modes: [], models: [], ...current };
+  if (!update.efforts) return { ...controls, ...update };
+  const { efforts: _efforts, currentEffortId: _effort, ...rest } = controls;
+  return { ...rest, ...update };
 }

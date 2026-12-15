@@ -453,6 +453,28 @@ describe('models', () => {
     ]);
   });
 
+  it("sets an agent type's default effort", async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'agentType', agentTypeId: 'software-engineer' }} />,
+      { snapshot },
+    );
+    await screen.findByRole('dialog', { name: 'Edit agent type' });
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Effort'), 'Another effort…');
+    await user.type(screen.getByLabelText('Effort id'), ' high ');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      {
+        name: 'agentTypes.update',
+        input: expect.objectContaining({ agentTypeId: 'software-engineer', effort: 'high' }),
+      },
+    ]);
+  });
+
   it('maps tiers to models on a built-in harness after its environment', async () => {
     // Arrange
     const claude = aHarness({ tierMap: { lite: 'haiku' } });

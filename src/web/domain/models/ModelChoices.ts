@@ -8,6 +8,11 @@ export function isModelMissing(choice: string | undefined, harness: HarnessView 
   return !models.some((model) => model.id === choice);
 }
 
+/** How an effort reads: its name from the harness's levels, or its id. */
+export function effortName(effort: string, harness: HarnessView | undefined): string {
+  return harness?.probe?.efforts?.find((level) => level.id === effort)?.name ?? effort;
+}
+
 /** How a model choice reads: a tier with the model it runs on, or the model's name from the catalog, or its id. */
 export function modelName(
   choice: string,

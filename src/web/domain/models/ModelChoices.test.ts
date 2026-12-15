@@ -1,11 +1,12 @@
 import { aHarness, NOW } from '../../test/fixtures';
-import { isModelMissing, modelName } from './ModelChoices';
+import { effortName, isModelMissing, modelName } from './ModelChoices';
 
 const catalog = aHarness({
   tierMap: { pro: 'opus' },
   probe: {
     agentName: 'claude',
     models: [{ id: 'sonnet', name: 'Sonnet' }],
+    efforts: [{ id: 'high', name: 'High' }],
     modes: [],
     authMethods: [],
     supportsResume: true,
@@ -52,5 +53,18 @@ describe('ModelChoices', () => {
 
     // Assert
     expect(names).toEqual(['PRO · opus', 'LITE', 'PRO', 'Sonnet', 'gpt-old', 'gpt-old']);
+  });
+
+  it('names an effort from the harness levels, or by its id', () => {
+    // Act
+    const names = [
+      effortName('high', catalog),
+      effortName('max', catalog),
+      effortName('high', aHarness()),
+      effortName('high', undefined),
+    ];
+
+    // Assert
+    expect(names).toEqual(['High', 'max', 'high', 'high']);
   });
 });

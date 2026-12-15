@@ -17,6 +17,8 @@ export type AgentType = {
   readonly builtIn: boolean;
   /** The model people hired as this type get: a tier or a model's id. People already hired keep theirs. */
   readonly model?: string;
+  /** The effort people hired as this type get: an effort level of their model. People already hired keep theirs. */
+  readonly effort?: string;
   /** The office tools its people get from their next task; the defaults until it is given some. */
   readonly tools?: readonly OfficeToolName[];
   /** The library's skills its people use, by id. */
@@ -46,6 +48,7 @@ export type AgentTypeInput = {
   readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly model?: string;
+  readonly effort?: string;
   /** Left out, a type keeps the tools it has. */
   readonly tools?: readonly OfficeToolName[];
   /** Left out, a type keeps the skills it has. */
@@ -74,7 +77,7 @@ export function updateAgentType(type: AgentType, input: AgentTypeInput): Result<
   if (failure) {
     return Fail(failure);
   }
-  const { model: _old, harnessId: _harness, ...rest } = type;
+  const { model: _old, effort: _effort, harnessId: _harness, ...rest } = type;
   return Ok({ ...rest, ...valid });
 }
 
@@ -89,6 +92,7 @@ function validInput(input: AgentTypeInput): Result<Omit<AgentType, 'id' | 'built
     return Fail(new InvalidAgentTypeFailure(`An agent type needs a title of 1 to ${MAX_TYPE_TITLE} characters.`));
   }
   const model = input.model?.trim();
+  const effort = input.effort?.trim();
   const harnessId = input.harnessId?.trim();
   return Ok({
     title,
@@ -97,6 +101,7 @@ function validInput(input: AgentTypeInput): Result<Omit<AgentType, 'id' | 'built
     ...(harnessId ? { harnessId } : {}),
     defaultRunMode: input.defaultRunMode,
     ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
     ...(input.tools ? { tools: chosenTools(input.tools) } : {}),
     ...(input.recurrent === undefined ? {} : { recurrent: input.recurrent }),
     ...(input.mayWrite === undefined ? {} : { mayWrite: input.mayWrite }),

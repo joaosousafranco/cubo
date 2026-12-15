@@ -107,7 +107,11 @@ function setup(
 }
 
 async function started(options: Parameters<typeof setup>[0] = {}) {
-  const context = setup(options);
+  return startedFrom(setup(options));
+}
+
+/** Starts the first task of a context set up beforehand. */
+async function startedFrom(context: ReturnType<typeof setup>) {
   await context.journal.load();
   void context.runner.start('task-1', { kind: 'first' });
   await flush();
@@ -757,6 +761,48 @@ describe('TaskRunner', () => {
       });
     });
 
+    it("sets the person's effort when their model offers it, and leaves it when the harness offers none", async () => {
+      // Arrange
+      const efforts = [
+        { id: 'low', name: 'Low' },
+        { id: 'high', name: 'High' },
+      ];
+      const offering = setup({ staff: [aStaffMember({ effort: 'high' })] });
+      offering.runtime.controls = { ...offering.runtime.controls, efforts, currentEffortId: 'low' };
+      const already = setup({ staff: [aStaffMember({ effort: 'low' })] });
+      already.runtime.controls = { ...already.runtime.controls, efforts, currentEffortId: 'low' };
+
+      // Act
+      const chosen = await startedFrom(offering);
+      const current = await startedFrom(already);
+      const none = await started({ staff: [aStaffMember({ effort: 'high' })] });
+
+      // Assert
+      expect({
+        chosen: chosen.runtime.lastSession.efforts,
+        current: current.runtime.lastSession.efforts,
+        none: none.runtime.lastSession.efforts,
+      }).toEqual({ chosen: ['high'], current: [], none: [] });
+    });
+
+    it("fails the task, naming the efforts on offer, when the person's effort is not one their model has", async () => {
+      // Arrange
+      const context = setup({ staff: [aStaffMember({ effort: 'max' })] });
+      context.runtime.controls = { ...context.runtime.controls, efforts: [{ id: 'low', name: 'Low' }] };
+
+      // Act
+      const { runtime, journal } = await startedFrom(context);
+
+      // Assert
+      expect({ closed: runtime.lastSession.closed, failure: journal.get('task-1')!.failure }).toEqual({
+        closed: true,
+        failure: {
+          reason: 'model',
+          message: 'The effort "max" is not available for this model. Choose another: Low.',
+        },
+      });
+    });
+
     it('does not change the mode when it is already the current one', async () => {
       const { runtime } = await started();
 
@@ -1274,12 +1320,43 @@ describe('TaskRunner', () => {
       );
     });
 
+    it("changes the effort of a live session, and a model change brings that model's efforts", async () => {
+      // Arrange
+      const { runtime, runner, journal } = await started();
+
+      // Act
+      await runner.setEffort('task-1', 'high');
+      const afterEffort = journal.get('task-1')!.controls;
+      runtime.lastSession.controls = {
+        ...runtime.lastSession.controls,
+        efforts: [{ id: 'low', name: 'Low' }],
+        currentEffortId: 'low',
+      };
+      await runner.setModel('task-1', 'sonnet');
+
+      // Assert
+      expect({
+        efforts: runtime.lastSession.efforts,
+        afterEffort: afterEffort?.currentEffortId,
+        afterModel: journal.get('task-1')!.controls,
+      }).toEqual({
+        efforts: ['high'],
+        afterEffort: 'high',
+        afterModel: expect.objectContaining({
+          currentModelId: 'sonnet',
+          efforts: [{ id: 'low', name: 'Low' }],
+          currentEffortId: 'low',
+        }),
+      });
+    });
+
     it('keeps the run mode when there is no live session', async () => {
       const context = setup();
       await context.journal.load();
 
       await context.runner.setRunMode('task-1', 'yolo');
       await context.runner.setModel('task-1', 'sonnet');
+      await context.runner.setEffort('task-1', 'high');
 
       expect(context.journal.get('task-1')!.runMode).toBe('yolo');
     });
@@ -1531,6 +1608,7 @@ describe('TaskRunner', () => {
 
       await runner.setRunMode('task-1', 'plan');
       await runner.setModel('task-1', 'sonnet');
+      await runner.setEffort('task-1', 'high');
 
       expect(journal.get('task-1')!.controls).toEqual(runtime.controls);
     });

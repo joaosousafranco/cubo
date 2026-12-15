@@ -3,6 +3,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type { SelectOption } from '#shared/kernel/AgentActivity';
 import { type TierMap, tierOf } from '#shared/kernel/Models';
 
+import { EffortUnavailableFailure } from './failures/EffortUnavailableFailure';
 import { ModelUnavailableFailure } from './failures/ModelUnavailableFailure';
 
 /**
@@ -22,6 +23,20 @@ export function checkModel(modelId: string, offered: readonly SelectOption[]): R
     new ModelUnavailableFailure(
       modelId,
       offered.map((model) => model.name),
+    ),
+  );
+}
+
+/** An effort the model does not offer is refused, naming what it offers. */
+export function checkEffort(
+  effortId: string,
+  offered: readonly SelectOption[],
+): Result<void, EffortUnavailableFailure> {
+  if (offered.some((effort) => effort.id === effortId)) return Ok(undefined);
+  return Fail(
+    new EffortUnavailableFailure(
+      effortId,
+      offered.map((effort) => effort.name),
     ),
   );
 }

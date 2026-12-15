@@ -1,5 +1,6 @@
+import { EffortUnavailableFailure } from './failures/EffortUnavailableFailure';
 import { ModelUnavailableFailure } from './failures/ModelUnavailableFailure';
-import { checkModel, modelFor } from './ModelChoice';
+import { checkEffort, checkModel, modelFor } from './ModelChoice';
 
 describe('ModelChoice', () => {
   describe('modelFor', () => {
@@ -43,6 +44,32 @@ describe('ModelChoice', () => {
       expect({ failure, message: failure?.message }).toEqual({
         failure: new ModelUnavailableFailure('gpt-old', ['Opus', 'Sonnet']),
         message: 'The model "gpt-old" is not available now. Choose another: Opus, Sonnet.',
+      });
+    });
+  });
+
+  describe('checkEffort', () => {
+    const offered = [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+    ];
+
+    it('takes an effort the model offers', () => {
+      // Act
+      const [, failure] = checkEffort('high', offered);
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it('refuses an effort the model does not offer, naming what it offers', () => {
+      // Act
+      const [, failure] = checkEffort('max', offered);
+
+      // Assert
+      expect({ failure, message: failure?.message }).toEqual({
+        failure: new EffortUnavailableFailure('max', ['Low', 'High']),
+        message: 'The effort "max" is not available for this model. Choose another: Low, High.',
       });
     });
   });

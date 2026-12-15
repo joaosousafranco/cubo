@@ -284,6 +284,7 @@ describe('ACPAgentRuntime', () => {
             { id: 'smart', name: 'Smart' },
           ],
           currentModelId: 'smart',
+          efforts: [],
         },
       });
       expect(messages(recorder)).toEqual(['turn 1 | mode plan | system You are Rita. | prompt hi']);
@@ -763,6 +764,33 @@ describe('ACPAgentRuntime', () => {
 
       expect(mode).toEqual(new AgentRequestFailure('Invalid params: Unknown mode'));
       expect(model).toEqual(new AgentRequestFailure('Invalid params: Unknown model'));
+    });
+
+    it('changes the effort of a model that has one, with the levels each model offers', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness({ FAKE_ACP_EFFORT: '1' }));
+
+      // Act
+      const [, before] = await session.setEffort('high');
+      await session.setModel('smart');
+      const offered = session.controls.efforts;
+      const [, changed] = await session.setEffort('high');
+      const current = session.controls.currentEffortId;
+      const [, refused] = await session.setEffort('broken');
+      await session.setModel('fast');
+
+      // Assert
+      expect({ before, offered, changed, current, refused, after: session.controls }).toEqual({
+        before: new AgentRequestFailure('This agent does not let you choose an effort.'),
+        offered: [
+          { id: 'low', name: 'Low' },
+          { id: 'high', name: 'High' },
+        ],
+        changed: undefined,
+        current: 'high',
+        refused: new AgentRequestFailure('Invalid params: Unknown model'),
+        after: expect.not.objectContaining({ efforts: expect.anything() }),
+      });
     });
 
     it('refuses a model change when the agent offers no models', async () => {

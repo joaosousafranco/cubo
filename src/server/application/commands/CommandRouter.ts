@@ -473,6 +473,7 @@ function routesFor({
       tasks.setFinishOnItsOwn(taskId, on),
     ),
     'tasks.setModel': route(COMMANDS['tasks.setModel'], ({ taskId, modelId }) => tasks.setModel(taskId, modelId)),
+    'tasks.setEffort': route(COMMANDS['tasks.setEffort'], ({ taskId, effortId }) => tasks.setEffort(taskId, effortId)),
     'files.open': route(COMMANDS['files.open'], ({ floorId, workspaceId, path }) =>
       files.open(floorId, workspaceId, path),
     ),

@@ -116,6 +116,7 @@ function ManifestPreview({ type }: { type: AgentTypeView }) {
     [t('agentTypes.harness'), <TypeHarness key="harness" type={type} />],
     [t('agentTypes.defaultRunMode'), t(`runMode.${type.defaultRunMode}`)],
     [t('models.label'), type.model || t('models.harnessDefault')],
+    [t('efforts.label'), type.effort || t('efforts.harnessDefault')],
     [t('agentTypes.tools'), tools.map((tool) => t(`agentTypes.tool.${tool}`)).join(', ') || none],
     [t('agentTypes.abilities'), abilities.join(', ') || none],
     [t('agentTypes.recurrent'), type.recurrent ? t('agentTypes.manifest.yes') : t('agentTypes.manifest.no')],

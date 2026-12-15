@@ -375,6 +375,10 @@ describe('models', () => {
         probe: {
           agentName: 'claude',
           models: [{ id: 'opus', name: 'Opus' }],
+          efforts: [
+            { id: 'low', name: 'Low' },
+            { id: 'high', name: 'High' },
+          ],
           modes: [],
           authMethods: [],
           supportsResume: true,
@@ -440,6 +444,60 @@ describe('models', () => {
 
     // Assert
     expect(client.commands).toEqual([{ name: 'staff.update', input: expect.objectContaining({ modelId: 'opus' }) }]);
+  });
+
+  it('hires with an effort', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'hire', floorId: 'floor-1', departmentId: 'dep-1' }} />,
+      { snapshot: withCatalog },
+    );
+    await screen.findByRole('dialog', { name: 'Hire into Engineering' });
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Effort'), 'High');
+    await user.click(screen.getByRole('button', { name: 'Hire' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      {
+        name: 'staff.hire',
+        input: { floorId: 'floor-1', departmentId: 'dep-1', agentTypeId: 'software-engineer', effort: 'high' },
+      },
+    ]);
+  });
+
+  it("pins a person's effort on their profile, and clears it", async () => {
+    // Arrange
+    const pinned = aSnapshot({ ...withCatalog, staff: [aPerson({ effort: 'high' })] });
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'person', staffId: 'staff-1' }} />, {
+      snapshot: pinned,
+    });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Effort'), "The harness's default");
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'staff.update', input: expect.objectContaining({ staffId: 'staff-1', effort: null }) },
+    ]);
+  });
+
+  it('pins an effort for someone who had none, and sends no effort when it is unchanged', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'person', staffId: 'staff-1' }} />, {
+      snapshot: withCatalog,
+    });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Effort'), 'Low');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands).toEqual([{ name: 'staff.update', input: expect.objectContaining({ effort: 'low' }) }]);
   });
 
   it('says when a profile model change takes effect', async () => {

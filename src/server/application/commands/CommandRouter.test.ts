@@ -495,6 +495,7 @@ describe('CommandRouter', () => {
     ['tasks.restart', { taskId: 'nope' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.setRunMode', { taskId: 'nope', runMode: 'plan' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.setModel', { taskId: 'nope', modelId: 'm' }, notFound('TaskNotFoundFailure', 'taskId')],
+    ['tasks.setEffort', { taskId: 'nope', effortId: 'high' }, notFound('TaskNotFoundFailure', 'taskId')],
   ])('routes %s to its service', async (name, body, expected) => {
     // Arrange
     const router = routerFor(testOffice());

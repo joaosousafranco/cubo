@@ -450,6 +450,23 @@ describe('Task', () => {
       });
     });
 
+    it('replaces the efforts and the current effort together, as a new model brings its own or none', () => {
+      // Arrange
+      const task = newTask({
+        controls: { modes: [], models: [], efforts: [{ id: 'high', name: 'High' }], currentEffortId: 'high' },
+      });
+
+      // Act
+      const updated = applyTaskActivity(
+        task,
+        { type: 'controls', controls: { currentModelId: 'lite', efforts: [] } },
+        LATER,
+      );
+
+      // Assert
+      expect(updated.controls).toEqual({ modes: [], models: [], currentModelId: 'lite', efforts: [] });
+    });
+
     it('starts controls from empty lists', () => {
       const updated = applyTaskActivity(newTask(), { type: 'controls', controls: { currentModelId: 'opus' } }, LATER);
 

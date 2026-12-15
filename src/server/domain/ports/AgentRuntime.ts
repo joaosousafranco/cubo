@@ -38,6 +38,8 @@ export type AgentSession = {
   cancel(): Promise<void>;
   setMode(modeId: string): Promise<Result<void, AgentRequestFailure>>;
   setModel(modelId: string): Promise<Result<void, AgentRequestFailure>>;
+  /** How hard the agent thinks: one of the efforts its controls offer for the current model. */
+  setEffort(effortId: string): Promise<Result<void, AgentRequestFailure>>;
   close(): Promise<void>;
 };
 

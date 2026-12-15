@@ -75,7 +75,7 @@ describe('PersonCard', () => {
   it('shows who they are and what they are on, and opens and pauses it', async () => {
     // Arrange
     const snapshot = aSnapshot({
-      staff: [aPerson({ modelId: 'tier:pro' })],
+      staff: [aPerson({ modelId: 'tier:pro', effort: 'high' })],
       tasks: [aTask({ plan: PLAN, createdAt: minutesAgo(5) })],
     });
     const { user, client } = renderCard(snapshot);
@@ -89,12 +89,14 @@ describe('PersonCard', () => {
     expect({
       role: screen.getByText('Software Engineer · Engineering'),
       model: screen.getByText(/^Model: /),
+      effort: screen.getByText('Effort: high'),
       step: within(current).getByText('Step: Write the fix · for 5 minutes'),
       commands: client.commands,
       url: locationSpy.current,
     }).toEqual({
       role: expect.anything(),
       model: expect.anything(),
+      effort: expect.anything(),
       step: expect.anything(),
       commands: [{ name: 'tasks.stop', input: { taskId: 'task-1' } }],
       url: '/floors/floor-1/tasks/task-1',

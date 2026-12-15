@@ -1,6 +1,7 @@
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { UsageSource } from '#shared/contract/Usage';
+import type { SessionControls } from '#shared/kernel/AgentActivity';
 import {
   type Attachment,
   attachmentInfo,
@@ -14,8 +15,9 @@ import { type TurnTokens, withTurn } from '#shared/kernel/Tokens';
 import { harnessIdOf } from '../../models/agent-type/AgentType';
 import { HarnessAuthenticationFailure } from '../../models/harness/failures/HarnessAuthenticationFailure';
 import { type Harness, resolveModeId } from '../../models/harness/Harness';
+import { EffortUnavailableFailure } from '../../models/model/failures/EffortUnavailableFailure';
 import { ModelUnavailableFailure } from '../../models/model/failures/ModelUnavailableFailure';
-import { checkModel, modelFor } from '../../models/model/ModelChoice';
+import { checkEffort, checkModel, modelFor } from '../../models/model/ModelChoice';
 import type { OfficeSettings } from '../../models/office/OfficeSettings';
 import { type Rule, type RulePlace, rulesBlock } from '../../models/rule/Rule';
 import { isBusy, peopleWorking } from '../../models/staff/Staffing';
@@ -89,6 +91,14 @@ export type QueueStaffer = {
 /** Writes a floor's library into the folder its harness reads, as a task on that floor and harness starts. */
 export type HarnessFolders = { sync(floorId: string, harness: Harness): Promise<unknown> };
 
+/** A model or effort chosen for a person that their harness does not offer now. */
+type ChoiceFailure = ModelUnavailableFailure | EffortUnavailableFailure;
+
+/** The efforts a session offers now, as a new model brings its own levels or none. */
+function effortsOf(session: AgentSession): Partial<SessionControls> {
+  const { efforts = [], currentEffortId } = session.controls;
+  return { efforts, ...(currentEffortId ? { currentEffortId } : {}) };
+}
 export class TaskRunner {
   private readonly sessions = new Map<string, AgentSession>();
   /** Sessions that already had a turn: their later turns could read the prompt cache. */
@@ -361,7 +371,18 @@ export class TaskRunner {
     }
     const [, failure] = await session.setModel(modelId);
     if (!failure) {
-      this.journal.record(taskId, { type: 'controls', controls: { currentModelId: modelId } });
+      this.journal.record(taskId, { type: 'controls', controls: { currentModelId: modelId, ...effortsOf(session) } });
+    }
+  }
+
+  async setEffort(taskId: string, effortId: string): Promise<void> {
+    const session = this.sessions.get(taskId);
+    if (!session) {
+      return;
+    }
+    const [, failure] = await session.setEffort(effortId);
+    if (!failure) {
+      this.journal.record(taskId, { type: 'controls', controls: { currentEffortId: effortId } });
     }
   }
 
@@ -419,9 +440,7 @@ export class TaskRunner {
 
   private async connect(
     task: Task,
-  ): Promise<
-    Result<AgentSession, ConnectionFailure | TaskContextFailure | WorkspaceFailure | ModelUnavailableFailure>
-  > {
+  ): Promise<Result<AgentSession, ConnectionFailure | TaskContextFailure | WorkspaceFailure | ChoiceFailure>> {
     const [context, contextFailure] = await this.contexts.resolve(task);
     if (contextFailure) {
       return Fail(contextFailure);
@@ -474,6 +493,17 @@ export class TaskRunner {
         return Fail(unavailable);
       }
       await session.setModel(modelId);
+    }
+    const effort = context.member.effort;
+    const efforts = session.controls.efforts ?? [];
+    // A harness or model that offers no effort runs on its own; one that offers them runs the person's.
+    if (effort && efforts.length > 0 && effort !== session.controls.currentEffortId) {
+      const [, unavailable] = checkEffort(effort, efforts);
+      if (unavailable) {
+        await session.close();
+        return Fail(unavailable);
+      }
+      await session.setEffort(effort);
     }
     return Ok(session);
   }
@@ -689,12 +719,12 @@ export class TaskRunner {
 
   private fail(
     taskId: string,
-    failure: ConnectionFailure | TaskContextFailure | WorkspaceFailure | ModelUnavailableFailure | { message: string },
+    failure: ConnectionFailure | TaskContextFailure | WorkspaceFailure | ChoiceFailure | { message: string },
   ): void {
     this.permissions.cancel(taskId);
     const info: TaskFailureInfo = isFailure(HarnessAuthenticationFailure)(failure)
       ? { reason: 'authentication', message: failure.message }
-      : isFailure(ModelUnavailableFailure)(failure)
+      : isFailure(ModelUnavailableFailure)(failure) || isFailure(EffortUnavailableFailure)(failure)
         ? { reason: 'model', message: failure.message }
         : 'message' in failure
           ? {

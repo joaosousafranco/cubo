@@ -49,6 +49,7 @@ export function tokensOf(response: unknown): TurnTokens | undefined {
 export type ControlTargets = {
   readonly modeConfigId?: string;
   readonly modelConfigId?: string;
+  readonly effortConfigId?: string;
 };
 
 export function activitiesFromUpdate(update: acp.SessionUpdate): AgentActivity[] {
@@ -69,7 +70,7 @@ export function activitiesFromUpdate(update: acp.SessionUpdate): AgentActivity[]
     case 'current_mode_update':
       return [{ type: 'controls', controls: { currentModeId: update.currentModeId } }];
     case 'config_option_update':
-      return [{ type: 'controls', controls: controlsFromConfig(update.configOptions) }];
+      return [{ type: 'controls', controls: configUpdate(update.configOptions) }];
     case 'session_info_update':
       return update.title ? [{ type: 'title', title: update.title }] : [];
     case 'usage_update':
@@ -103,13 +104,20 @@ export function controlsFrom(
     ...sessionModes,
     models: fromConfig.models ?? [],
     ...(fromConfig.currentModelId ? { currentModelId: fromConfig.currentModelId } : {}),
+    ...(fromConfig.efforts ? { efforts: fromConfig.efforts } : {}),
+    ...(fromConfig.currentEffortId ? { currentEffortId: fromConfig.currentEffortId } : {}),
   };
 }
 
 export function controlTargets(configOptions: readonly acp.SessionConfigOption[] | null | undefined): ControlTargets {
   const mode = selectWithCategory(configOptions ?? [], 'mode');
   const model = selectWithCategory(configOptions ?? [], 'model');
-  return { ...(mode ? { modeConfigId: mode.id } : {}), ...(model ? { modelConfigId: model.id } : {}) };
+  const effort = selectWithCategory(configOptions ?? [], EFFORT_CATEGORY);
+  return {
+    ...(mode ? { modeConfigId: mode.id } : {}),
+    ...(model ? { modelConfigId: model.id } : {}),
+    ...(effort ? { effortConfigId: effort.id } : {}),
+  };
 }
 
 export function permissionRequestFrom(params: acp.RequestPermissionRequest): Omit<PermissionRequest, 'requestedAt'> {
@@ -248,6 +256,7 @@ export function probeFrom(
     agentName: init.agentInfo?.title ?? init.agentInfo?.name ?? 'ACP agent',
     ...(init.agentInfo?.version ? { agentVersion: init.agentInfo.version } : {}),
     models: controls.models,
+    ...(controls.efforts ? { efforts: controls.efforts } : {}),
     modes: controls.modes,
     authMethods: (init.authMethods ?? []).map(({ id, name, description }) => ({
       id,
@@ -288,11 +297,22 @@ function toolFrom(update: acp.ToolCall | acp.ToolCallUpdate): AgentActivity {
 function controlsFromConfig(configOptions: readonly acp.SessionConfigOption[]): Partial<SessionControls> {
   const mode = selectWithCategory(configOptions, 'mode');
   const model = selectWithCategory(configOptions, 'model');
+  const effort = selectWithCategory(configOptions, EFFORT_CATEGORY);
   return {
     ...(mode ? { modes: flatten(mode.options), currentModeId: mode.currentValue } : {}),
     ...(model ? { models: flatten(model.options), currentModelId: model.currentValue } : {}),
+    ...(effort ? { efforts: flatten(effort.options), currentEffortId: effort.currentValue } : {}),
   };
 }
+
+/** A config change: a model with no effort option has no efforts, so the old model's levels go. */
+function configUpdate(configOptions: readonly acp.SessionConfigOption[]): Partial<SessionControls> {
+  const controls = controlsFromConfig(configOptions);
+  return controls.models && !controls.efforts ? { ...controls, efforts: [] } : controls;
+}
+
+/** ACP's category for the option that sets how hard the agent thinks: its effort. */
+const EFFORT_CATEGORY = 'thought_level';
 
 type SelectConfig = Extract<acp.SessionConfigOption, { type: 'select' }>;
 

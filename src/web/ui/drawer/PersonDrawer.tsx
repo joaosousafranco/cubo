@@ -2,7 +2,7 @@ import { ClipboardPlus, Clock, Pencil, UserMinus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
 import { isLead } from '../../domain/models/Lead';
-import { isModelMissing, modelName } from '../../domain/models/ModelChoices';
+import { effortName, isModelMissing, modelName } from '../../domain/models/ModelChoices';
 import {
   agentTypeById,
   currentTaskOf,
@@ -45,6 +45,7 @@ export function PersonDrawer() {
   const harness = harnessById(snapshot, agentTypeById(snapshot, person.agentTypeId)?.harnessId);
   const model = person.modelId ? modelName(person.modelId, harness, (tier) => t(`models.tier.${tier}`)) : undefined;
   const modelMissing = isModelMissing(person.modelId, harness);
+  const effort = person.effort ? effortName(person.effort, harness) : undefined;
   const oneTask = hereForOneTask(snapshot, person);
 
   return (
@@ -62,6 +63,7 @@ export function PersonDrawer() {
               {department ? ` · ${department.name}` : ''}
             </SheetDescription>
             {model && <p className="truncate text-xs text-muted-foreground">{t('drawer.personModel', { model })}</p>}
+            {effort && <p className="truncate text-xs text-muted-foreground">{t('drawer.personEffort', { effort })}</p>}
             {(person.autoHired || oneTask || leaves) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {person.autoHired && <Badge variant="secondary">{t('drawer.autoHired')}</Badge>}
