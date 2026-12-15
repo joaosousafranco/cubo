@@ -1,30 +1,38 @@
-import { render, screen } from '@testing-library/react';
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
-import type { HarnessView } from '#shared/contract/OfficeSnapshot';
+import type { HarnessProbeView, HarnessView } from '#shared/contract/OfficeSnapshot';
 import type { TierMap } from '#shared/kernel/Models';
 
 import '../../i18n/i18n';
-import { aHarness, NOW } from '../../../test/fixtures';
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+import { aHarness, aSnapshot, NOW } from '../../../test/fixtures';
+import { renderWithOffice } from '../../../test/renderWithOffice';
+import { useSnapshot } from '../../app/OfficeHooks';
 import { ModelPicker } from './ModelPicker';
 import { TierMapFields } from './TierMapFields';
 
-const catalog = aHarness({
-  tierMap: { standard: 'sonnet' },
-  probe: {
-    agentName: 'claude',
-    models: [
-      { id: 'opus', name: 'Opus' },
-      { id: 'sonnet', name: 'Sonnet' },
-    ],
-    modes: [],
-    authMethods: [],
-    supportsResume: true,
-    needsSignIn: false,
-    probedAt: NOW,
-  },
-});
+const PROBE: HarnessProbeView = {
+  agentName: 'claude',
+  models: [
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+  ],
+  modes: [],
+  authMethods: [],
+  supportsResume: true,
+  needsSignIn: false,
+  probedAt: NOW,
+};
+
+const catalog = aHarness({ tierMap: { standard: 'sonnet' }, probe: PROBE });
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
+
+const unlisted = aHarness();
 
 function Picker({ initial, harness, seen }: { initial: string; harness?: HarnessView; seen: string[] }) {
   const [value, setValue] = useState(initial);
@@ -45,10 +53,16 @@ function Picker({ initial, harness, seen }: { initial: string; harness?: Harness
   );
 }
 
+/** A picker on the office's own harness, so a new snapshot brings the list it probed. */
+function OfficePicker({ initial }: { initial: string }) {
+  const harness = useSnapshot().harnesses[0];
+  return <Picker initial={initial} harness={harness} seen={[]} />;
+}
+
 describe('ModelPicker', () => {
   it('offers the default, the tiers with the models they run on, and the catalog', () => {
     // Act
-    render(<Picker initial="" harness={catalog} seen={[]} />);
+    renderWithOffice(<Picker initial="" harness={catalog} seen={[]} />);
 
     // Assert
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -65,8 +79,7 @@ describe('ModelPicker', () => {
   it('picks a tier or a model from the catalog', async () => {
     // Arrange
     const seen: string[] = [];
-    const user = userEvent.setup();
-    render(<Picker initial="" harness={catalog} seen={seen} />);
+    const { user } = renderWithOffice(<Picker initial="" harness={catalog} seen={seen} />);
 
     // Act
     await user.selectOptions(screen.getByLabelText('Model'), 'Pro');
@@ -79,8 +92,7 @@ describe('ModelPicker', () => {
   it('takes another model typed in when the catalog does not list it', async () => {
     // Arrange
     const seen: string[] = [];
-    const user = userEvent.setup();
-    render(<Picker initial="" seen={seen} />);
+    const { user } = renderWithOffice(<Picker initial="" seen={seen} />);
 
     // Act
     await user.selectOptions(screen.getByLabelText('Model'), 'Another model…');
@@ -92,7 +104,114 @@ describe('ModelPicker', () => {
 
   it('says when a chosen model is no longer in the catalog', () => {
     // Act
-    render(<Picker initial="gpt-old" harness={catalog} seen={[]} />);
+    renderWithOffice(<Picker initial="gpt-old" harness={catalog} seen={[]} />);
+
+    // Assert
+    expect({
+      typed: screen.getByLabelText('Model id'),
+      alert: screen.getByRole('alert').textContent,
+    }).toEqual({ typed: expect.objectContaining({ value: 'gpt-old' }), alert: '"gpt-old" is not in the catalog now.' });
+  });
+
+  it('offers to list the models of a harness that has no list yet', () => {
+    // Act
+    renderWithOffice(<Picker initial="opus" harness={unlisted} seen={[]} />);
+
+    // Assert
+    expect({
+      button: screen.getByRole('button', { name: 'List models' }),
+      typed: screen.getByLabelText('Model id'),
+    }).toEqual({
+      button: expect.objectContaining({ disabled: false }),
+      typed: expect.objectContaining({ value: 'opus' }),
+    });
+  });
+
+  it('offers no listing when the harness has a list or there is no harness', () => {
+    // Act
+    renderWithOffice(
+      <>
+        <Picker initial="" harness={catalog} seen={[]} />
+        <Picker initial="" seen={[]} />
+      </>,
+    );
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'List models' })).toBeNull();
+  });
+
+  it('probes the harness to list its models and holds the button while it runs', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('harnesses.probe');
+    const { user } = renderWithOffice(<Picker initial="" harness={unlisted} seen={[]} />, { client });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+
+    // Assert
+    expect({ commands: client.commands, button: screen.getByRole('button', { name: 'Listing models…' }) }).toEqual({
+      commands: [{ name: 'harnesses.probe', input: { harnessId: 'claude-code' } }],
+      button: expect.objectContaining({ disabled: true }),
+    });
+    await act(async () => client.releaseCommands());
+  });
+
+  it('keeps the typed model and says why when the harness offers no models', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['harnesses.probe'] = Fail(
+      new OfficeFailure({ name: 'HarnessUnavailableFailure', message: 'no npx' }),
+    );
+    const { user } = renderWithOffice(<Picker initial="opus" harness={unlisted} seen={[]} />, { client });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'List models' }));
+
+    // Assert
+    expect({
+      typed: screen.getByLabelText('Model id'),
+      alert: screen.getByRole('alert').textContent,
+      button: screen.getByRole('button', { name: 'List models' }),
+    }).toEqual({
+      typed: expect.objectContaining({ value: 'opus' }),
+      alert: 'This harness offered no models. Type one.',
+      button: expect.objectContaining({ disabled: false }),
+    });
+  });
+
+  it('says so when a probed harness offered no models', () => {
+    // Act
+    renderWithOffice(<Picker initial="" harness={aHarness({ probe: { ...PROBE, models: [] } })} seen={[]} />);
+
+    // Assert
+    expect(screen.getByRole('alert').textContent).toBe('This harness offered no models. Type one.');
+  });
+
+  it('picks the typed model in the list once the list arrives', async () => {
+    // Arrange
+    const { client } = renderWithOffice(<OfficePicker initial="opus" />, {
+      snapshot: aSnapshot({ harnesses: [unlisted] }),
+    });
+
+    // Act
+    await act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ harnesses: [catalog] }) }));
+
+    // Assert
+    expect({ select: screen.getByLabelText('Model'), typed: screen.queryByLabelText('Model id') }).toEqual({
+      select: expect.objectContaining({ value: 'opus' }),
+      typed: null,
+    });
+  });
+
+  it('keeps a typed model the arriving list does not have, and says so', async () => {
+    // Arrange
+    const { client } = renderWithOffice(<OfficePicker initial="gpt-old" />, {
+      snapshot: aSnapshot({ harnesses: [unlisted] }),
+    });
+
+    // Act
+    await act(async () => client.emit({ type: 'snapshot', snapshot: aSnapshot({ harnesses: [catalog] }) }));
 
     // Assert
     expect({

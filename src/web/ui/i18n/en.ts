@@ -481,6 +481,9 @@ export const en = {
     typeDefault: "The agent type's default",
     harnessDefault: "The harness's default",
     notInCatalog: '"{{model}}" is not in the catalog now.',
+    listModels: 'List models',
+    listingModels: 'Listing models…',
+    noModelsOffered: 'This harness offered no models. Type one.',
     tierMap: 'Models per tier',
     tierMapHint:
       "ACP has no tiers: choose the model each tier runs on this harness. A tier without one runs the harness's default model. Test the harness to list its models.",
