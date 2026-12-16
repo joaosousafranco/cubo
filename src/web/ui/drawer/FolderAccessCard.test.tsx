@@ -88,6 +88,25 @@ describe('FolderAccessCard', () => {
     }).toEqual({ says: true, copy: command, more: null });
   });
 
+  it('asks for a folder to write in when Cubo may not make the task’s folder', () => {
+    // Act
+    renderCard({
+      folder: '/work',
+      need: 'write',
+      paths: ['/work'],
+      more: 0,
+      system: 'linux',
+      fix: `sudo mkdir -p '/work/orders-api.worktrees'`,
+    });
+
+    // Assert
+    const card = screen.getByRole('region', { name: 'Ada cannot start: Cubo may not make the task’s folder' });
+    expect({
+      where: within(card).getByRole('list', { name: 'Where Cubo may not write' }).textContent,
+      says: card.textContent?.includes('To make the folder for your account'),
+    }).toEqual({ where: '/work', says: true });
+  });
+
   it('copies the fix and says so', async () => {
     // Arrange
     const { user } = renderCard(LINUX);

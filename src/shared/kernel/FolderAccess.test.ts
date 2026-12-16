@@ -1,4 +1,11 @@
-import { accessFixFor, accessSystemOf, folderAccessQuestion, MAX_LISTED_PATHS, shellQuoted } from './FolderAccess';
+import {
+  accessFixFor,
+  accessSystemOf,
+  folderAccessQuestion,
+  MAX_LISTED_PATHS,
+  makeFolderFixFor,
+  shellQuoted,
+} from './FolderAccess';
 
 describe('FolderAccess', () => {
   describe('accessSystemOf', () => {
@@ -41,6 +48,24 @@ describe('FolderAccess', () => {
     });
   });
 
+  describe('makeFolderFixFor', () => {
+    it('makes the folder and gives it to the person, except on Windows or for a bent path', () => {
+      // Act
+      const fixes = [
+        makeFolderFixFor('linux', "/srv/it's.worktrees"),
+        makeFolderFixFor('windows', 'C:\\srv'),
+        makeFolderFixFor('mac', '/srv/x\ny'),
+      ];
+
+      // Assert
+      expect(fixes).toEqual([
+        `sudo mkdir -p '/srv/it'\\''s.worktrees' && sudo chown -R "$USER" '/srv/it'\\''s.worktrees'`,
+        undefined,
+        undefined,
+      ]);
+    });
+  });
+
   describe('folderAccessQuestion', () => {
     it('lists the first paths once each, counts the rest and gives the fix for the listed ones', () => {
       // Arrange
@@ -59,6 +84,18 @@ describe('FolderAccess', () => {
           .slice(0, MAX_LISTED_PATHS)
           .map((path) => `'${path}'`)
           .join(' ')}`,
+      });
+    });
+
+    it('asks for a folder to write in with the fix it is given', () => {
+      // Act
+      const question = folderAccessQuestion('/srv', ['/srv'], 'linux', { need: 'write', fix: 'sudo mkdir …' });
+      const none = folderAccessQuestion('C:\\srv', ['C:\\srv'], 'windows', { need: 'write' });
+
+      // Assert
+      expect({ question, none }).toEqual({
+        question: { folder: '/srv', need: 'write', paths: ['/srv'], more: 0, system: 'linux', fix: 'sudo mkdir …' },
+        none: { folder: 'C:\\srv', need: 'write', paths: ['C:\\srv'], more: 0, system: 'windows' },
       });
     });
 

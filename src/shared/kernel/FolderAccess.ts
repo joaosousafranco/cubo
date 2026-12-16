@@ -27,6 +27,8 @@ export type AccessOptionId = (typeof ACCESS_OPTIONS)[keyof typeof ACCESS_OPTIONS
 export type FolderAccessQuestion = {
   /** The folder the office was preparing for the task. */
   readonly folder: string;
+  /** Set when the office needed to write there (to make the task's folder), not to read. */
+  readonly need?: 'write';
   readonly paths: readonly string[];
   readonly more: number;
   readonly system: AccessSystem;
@@ -61,14 +63,36 @@ export function accessFixFor(system: AccessSystem, paths: readonly string[]): st
   return `sudo chown -R "$USER" ${paths.map(shellQuoted).join(' ')}`;
 }
 
+/**
+ * The command that makes a folder for the person to write in, or gives them the one there: for a folder the office makes
+ * beside the floor's, whose parent the person's account may not write in. None on Windows, nor for a path with control
+ * characters.
+ */
+export function makeFolderFixFor(system: AccessSystem, folder: string): string | undefined {
+  if (system === 'windows' || CONTROL.test(folder)) return undefined;
+  const quoted = shellQuoted(folder);
+  return `sudo mkdir -p ${quoted} && sudo chown -R "$USER" ${quoted}`;
+}
+
+/** What the office needed a folder for, and the fix that gives it, when it is not the usual one for reading. */
+export type AccessNeed = { readonly need?: 'write'; readonly fix?: string };
+
 /** The question for the refused paths of a folder: the first ones listed, the rest counted, with the fix for them. */
 export function folderAccessQuestion(
   folder: string,
   refused: readonly string[],
   system: AccessSystem,
+  { need, fix: given }: AccessNeed = {},
 ): FolderAccessQuestion {
   const paths = [...new Set(refused)];
   const listed = paths.slice(0, MAX_LISTED_PATHS);
-  const fix = accessFixFor(system, listed);
-  return { folder, paths: listed, more: paths.length - listed.length, system, ...(fix ? { fix } : {}) };
+  const fix = need ? given : accessFixFor(system, listed);
+  return {
+    folder,
+    ...(need ? { need } : {}),
+    paths: listed,
+    more: paths.length - listed.length,
+    system,
+    ...(fix ? { fix } : {}),
+  };
 }

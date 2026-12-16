@@ -33,16 +33,19 @@ export function FolderAccessCard({
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
-  const heading = t('drawer.access.heading', { name: personName });
+  const write = access.need === 'write';
+  const heading = t(write ? 'drawer.access.headingWrite' : 'drawer.access.heading', { name: personName });
   return (
     <section aria-label={heading} className="flex flex-col gap-3 rounded-xl border-2 border-warning bg-warning/10 p-4">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <FolderLock className="size-4" />
         {heading}
       </h3>
-      <p className="text-sm">{t('drawer.access.intro', { folder: access.folder })}</p>
+      <p className="text-sm">
+        {t(write ? 'drawer.access.introWrite' : 'drawer.access.intro', { folder: access.folder })}
+      </p>
       <ul
-        aria-label={t('drawer.access.paths')}
+        aria-label={t(write ? 'drawer.access.pathsWrite' : 'drawer.access.paths')}
         className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs"
       >
         {access.paths.map((path) => (
@@ -54,7 +57,7 @@ export function FolderAccessCard({
           <li className="font-sans text-muted-foreground">{t('drawer.access.more', { count: access.more })}</li>
         )}
       </ul>
-      <p className="text-sm">{t(`drawer.access.fix.${access.system}`)}</p>
+      <p className="text-sm">{t(`drawer.access.${write ? 'fixWrite' : 'fix'}.${access.system}`)}</p>
       {access.fix && <FixCommand command={access.fix} />}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option) => (

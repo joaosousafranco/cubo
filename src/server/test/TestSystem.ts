@@ -3,6 +3,7 @@ import type { Notice } from '#shared/contract/Notices';
 
 import type { StorageFailure } from '../domain/models/shared/failures/StorageFailure';
 import { SpeechUnavailableFailure } from '../domain/models/speech/failures/SpeechUnavailableFailure';
+import { type AccessRefusal, FolderAccessFailure } from '../domain/models/workspace/FolderAccessFailure';
 import { WorkspaceFailure } from '../domain/models/workspace/WorkspaceFailure';
 import type { FloorGit, Worktree } from '../domain/models/workspace/Worktree';
 import type { NameTurnStore } from '../domain/ports/NameTurnStore';
@@ -112,6 +113,8 @@ export class FakeWorktrees implements Worktrees {
   readonly made: Worktree[] = [];
   readonly removed: Worktree[] = [];
   readonly tidied: string[] = [];
+  /** Set while the account may not write where the worktrees go, beside the repository. */
+  refused = false;
   private failing: { readonly step: 'create' | 'remove'; readonly message: string } | undefined;
 
   failOn(step: 'create' | 'remove', message: string): void {
@@ -122,8 +125,13 @@ export class FakeWorktrees implements Worktrees {
     repository: string,
     name: { readonly slug: string; readonly branch: string },
     _baseBranch: string | undefined,
-  ): Promise<Result<Worktree, WorkspaceFailure>> {
+  ): Promise<Result<Worktree, WorkspaceFailure | FolderAccessFailure>> {
     if (this.failing?.step === 'create') return Fail(new WorkspaceFailure(this.failing.message));
+    if (this.refused) {
+      const parent = repository.slice(0, repository.lastIndexOf('/'));
+      const refusal: AccessRefusal = { path: '', at: parent, operation: 'create', code: 'EACCES' };
+      return Fail(new FolderAccessFailure(parent, [refusal], 'linux', { need: 'write', fix: 'sudo mkdir …' }));
+    }
     const worktree = { repository, path: `${repository}.worktrees/${name.slug}`, branch: name.branch };
     this.made.push(worktree);
     return Ok(worktree);

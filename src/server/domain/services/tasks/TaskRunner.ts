@@ -543,18 +543,27 @@ export class TaskRunner {
     if (task.parentTaskId) return Ok(ownFolder(this.journal.get(task.parentTaskId)) ?? floor.path);
     // A session that moved in from outside goes on where it began.
     if (task.movedIn || task.inPlace) return Ok(floor.path);
-    if (floor.git) {
-      const [worktree, failure] = await this.worktrees.create(
-        floor.path,
-        worktreeName(member.name, task.id),
-        floor.git.baseBranch,
-      );
-      if (failure) return Fail(failure);
-      this.journal.change(task.id, (current) => withWorktree(current, worktree, this.clock.now()));
-      return Ok(worktree.path);
-    }
+    if (floor.git) return this.worktreeFor(task, floor.path, worktreeName(member.name, task.id), floor.git.baseBranch);
     if (!this.copies || task.turns > 0) return Ok(floor.path);
     return this.copyFor(task, this.copies, floor.path);
+  }
+
+  /** The task's own worktree; when the office may not make it beside the floor's folder, the person says what to do. */
+  private async worktreeFor(
+    task: Task,
+    folder: string,
+    name: ReturnType<typeof worktreeName>,
+    baseBranch: string | undefined,
+  ): Promise<Result<string, FolderFailure>> {
+    const [worktree, failure] = await this.worktrees.create(folder, name, baseBranch);
+    if (failure instanceof FolderAccessFailure) {
+      return this.askForAccess(task, failure, folder, {
+        retry: () => this.worktreeFor(task, folder, name, baseBranch),
+      });
+    }
+    if (failure) return Fail(failure);
+    this.journal.change(task.id, (current) => withWorktree(current, worktree, this.clock.now()));
+    return Ok(worktree.path);
   }
 
   /** The task's own copy of the floor's folder; when the office may not read some of it, the person says what to do. */
@@ -566,7 +575,12 @@ export class TaskRunner {
   ): Promise<Result<string, FolderFailure>> {
     const [copy, failure] = await copies.create(task.id, folder, options);
     if (failure instanceof CopyTooLargeFailure) return this.workInPlace(task, folder, failure);
-    if (failure instanceof FolderAccessFailure) return this.askForAccess(task, copies, failure);
+    if (failure instanceof FolderAccessFailure) {
+      return this.askForAccess(task, failure, folder, {
+        retry: () => this.copyFor(task, copies, folder),
+        leaveOut: () => this.copyFor(task, copies, folder, { leaveOut: true }),
+      });
+    }
     if (failure) return Fail(failure);
     this.journal.change(task.id, (current) => withCopy(current, copy, this.clock.now()));
     if (copy.leftOut) {
@@ -580,47 +594,60 @@ export class TaskRunner {
   }
 
   /**
-   * The office may not read some paths of the floor's folder: the task waits while the person decides, as long as it
-   * takes. They can fix the access and try again, leave those paths out of the copy, work in the folder directly (never
-   * for an attempt of a race, which cannot share it) or stop the task. The office never changes access itself.
+   * The office may not read some paths of the floor's folder, or may not make the task's worktree beside it: the task
+   * waits while the person decides, as long as it takes. They can fix the access and try again, leave the paths out of
+   * a copy, work in the floor's folder directly (never for an attempt of a race, which cannot share it) or stop the
+   * task. The office never changes access itself.
    */
   private async askForAccess(
     task: Task,
-    copies: TaskCopies,
     refused: FolderAccessFailure,
+    floorFolder: string,
+    ways: {
+      readonly retry: () => Promise<Result<string, FolderFailure>>;
+      readonly leaveOut?: () => Promise<Result<string, FolderFailure>>;
+    },
   ): Promise<Result<string, FolderFailure>> {
-    const { folder } = refused;
+    const { folder, need } = refused;
     const access = folderAccessQuestion(
       folder,
       refused.refusals.map((each) => each.at),
       refused.system,
+      need,
     );
     const count = refused.refusals.length;
-    const inPlace: PermissionOption[] = task.race
-      ? []
-      : [{ id: ACCESS_OPTIONS.inPlace, name: 'Work in the folder directly', kind: 'allow_once' }];
+    const inPlace = async (): Promise<Result<string, FolderFailure>> => {
+      this.journal.change(task.id, (current) => ({ ...current, inPlace: true }));
+      const notice = need.need ? 'office:worktree-in-place' : 'office:access-in-place';
+      this.journal.addEntry(task.id, { kind: 'notice', severity: 'warning', text: notice });
+      return Ok(floorFolder);
+    };
+    const offered: PermissionOption[] = [{ id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' }];
+    const handlers = new Map<string, () => Promise<Result<string, FolderFailure>>>([
+      [ACCESS_OPTIONS.retry, ways.retry],
+    ]);
+    if (ways.leaveOut) {
+      offered.push({ id: ACCESS_OPTIONS.leaveOut, name: 'Leave them out of the copy', kind: 'allow_once' });
+      handlers.set(ACCESS_OPTIONS.leaveOut, ways.leaveOut);
+    }
+    if (!task.race) {
+      offered.push({ id: ACCESS_OPTIONS.inPlace, name: 'Work in the folder directly', kind: 'allow_once' });
+      handlers.set(ACCESS_OPTIONS.inPlace, inPlace);
+    }
+    offered.push({ id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' });
     const decision = await this.permissions.ask(task.id, {
       id: `folder-access-${task.id}-${++this.accessAsks}`,
-      title: `Cubo may not read ${count} ${count === 1 ? 'path' : 'paths'} in ${folder}`,
+      title: need.need
+        ? `Cubo may not make the task's folder in ${folder}`
+        : `Cubo may not read ${count} ${count === 1 ? 'path' : 'paths'} in ${folder}`,
       detail: [...access.paths, ...(access.more > 0 ? [`and ${access.more} more`] : [])].join('\n'),
-      options: [
-        { id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' },
-        { id: ACCESS_OPTIONS.leaveOut, name: 'Leave them out of the copy', kind: 'allow_once' },
-        ...inPlace,
-        { id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' },
-      ],
+      options: offered,
       question: true,
       access,
     });
-    const choice = decision.outcome === 'selected' ? decision.optionId : ACCESS_OPTIONS.cancel;
-    if (choice === ACCESS_OPTIONS.retry) return this.copyFor(task, copies, folder);
-    if (choice === ACCESS_OPTIONS.leaveOut) return this.copyFor(task, copies, folder, { leaveOut: true });
-    if (choice === ACCESS_OPTIONS.inPlace) {
-      this.journal.change(task.id, (current) => ({ ...current, inPlace: true }));
-      this.journal.addEntry(task.id, { kind: 'notice', severity: 'warning', text: 'office:access-in-place' });
-      return Ok(folder);
-    }
-    return Fail(new FolderAccessDeclinedFailure(folder));
+    // Cancel, or the question withdrawn as the task stopped: the task stops.
+    const chosen = decision.outcome === 'selected' ? handlers.get(decision.optionId) : undefined;
+    return chosen ? chosen() : Fail(new FolderAccessDeclinedFailure(folder));
   }
 
   /**

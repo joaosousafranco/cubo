@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+
 import type { ToolShim } from './adapters/acp/ACPToolServers';
+import { dataFolderProblem } from './adapters/cli/DataFolderProblem';
 import { allowsRemoteAccess, parseStartupOptions, USAGE } from './adapters/cli/StartupOptions';
 import { createHttpServer } from './adapters/http/HttpServer';
 import { MCP_PATH } from './adapters/mcp/McpEndpoint';
@@ -10,6 +14,7 @@ import { openBrowser } from './adapters/system/BrowserLauncher';
 import { NodeFolderBrowser } from './adapters/system/NodeFolderBrowser';
 import { forgetElectronMarker, nodeRuntime } from './adapters/system/NodeRuntime';
 import { createOffice } from './application/composition/Office';
+import { StorageFailure } from './domain/models/shared/failures/StorageFailure';
 
 const DEV_WEB_PORT_OFFSET = 1;
 
@@ -35,15 +40,19 @@ async function main(): Promise<void> {
     return;
   }
 
+  // A data folder the account may not use stops the office with what to do about it, never a stack trace.
   const office = createOffice({ dataDir: options.dataDir, toolShim: toolShim() });
-  const [, startFailure] = await office.start();
+  const [, startFailure] = await office.start().catch((error: unknown) => Fail(new StorageFailure(error)));
   if (startFailure) {
-    complain(`Cubo could not read its data in ${options.dataDir}: ${JSON.stringify(startFailure)}`);
+    complain(dataFolderProblem(options.dataDir, startFailure, process.platform));
     process.exit(1);
   }
+  const token = await loadOrCreateAccessToken(join(options.dataDir, 'token')).catch((error: unknown) => {
+    complain(dataFolderProblem(options.dataDir, error, process.platform));
+    return process.exit(1);
+  });
 
   const webRoot = resolve(import.meta.dirname, '../web');
-  const token = await loadOrCreateAccessToken(join(options.dataDir, 'token'));
   const app = await createHttpServer({
     router: office.router,
     queries: office.queries,

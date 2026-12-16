@@ -259,6 +259,10 @@ describe('TranscriptEntryView', () => {
         'Left out of this task’s copy, because Cubo may not read them: private.txt, keys. They stay in the floor as they are.',
       ],
       ['office:left-out', 'office:left-out'],
+      [
+        'office:worktree-in-place',
+        'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
+      ],
     ])('explains the notice %s', (text, shown) => {
       // Act
       render({ kind: 'notice', id: 'entry-1', severity: 'warning', text, at: NOW });
