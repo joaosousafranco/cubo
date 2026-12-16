@@ -30,9 +30,16 @@ always point at the latest one.
 
 Cubo is free and its packages are not signed with a paid certificate, so the first start needs one more step:
 
-- **macOS**: open Cubo once; macOS says it cannot check it for malicious software. Go to **System Settings** ›
-  **Privacy & Security**, scroll to the message about Cubo, choose **Open Anyway** and confirm. This is needed once,
-  also when you install with Homebrew. (Right-click › **Open** no longer does this since macOS 15 Sequoia.) Or run
+- **macOS**: the first time you open Cubo, macOS says “Apple could not verify ‘Cubo.app’ is free of malware” and
+  offers only **Done** and **Move to Bin**. Since macOS 15 Sequoia, right-click › **Open** no longer lets you through;
+  approve it once instead:
+  1. Choose **Done** (not **Move to Bin**).
+  2. Open **System Settings** › **Privacy & Security** and scroll down to **Security**.
+  3. Next to the message that “Cubo.app” was blocked, choose **Open Anyway**.
+  4. Confirm with your password or Touch ID, then choose **Open**.
+
+  **Open Anyway** shows for about an hour after the blocked start; if it is missing, open Cubo again first. This is
+  needed once, also when you install with Homebrew. Or, in Terminal, run
   `xattr -d com.apple.quarantine /Applications/Cubo.app` once instead.
 - **Windows**: SmartScreen says it protected your PC: choose **More info** › **Run anyway**. The installer needs no
   administrator rights.
