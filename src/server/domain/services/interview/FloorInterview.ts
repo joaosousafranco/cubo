@@ -17,7 +17,6 @@ import {
   surveyOf,
 } from '../../models/interview/Interview';
 import type { OfficeSettings } from '../../models/office/OfficeSettings';
-import type { OracleFailure } from '../../models/oracle/failures/OracleFailure';
 import { fitsFloor } from '../../models/playbook/Playbook';
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
 import type { OfficeEvents } from '../../ports/OfficeEvents';
@@ -26,13 +25,13 @@ import type { Clock } from '../../ports/System';
 import type { WorkspaceFiles } from '../../ports/WorkspaceFiles';
 import type { FloorsService } from '../floors/FloorsService';
 import type { NotebookService } from '../notebook/NotebookService';
-import type { OfficeOracle } from '../oracle/OfficeOracle';
+import type { OfficeOracle, OracleAskFailure } from '../oracle/OfficeOracle';
 import type { PlaybookLibrary } from '../playbooks/PlaybookLibrary';
 import type { TaskRepeats } from '../repeats/TaskRepeats';
 import type { StaffService } from '../staff/StaffService';
 import type { TasksService } from '../tasks/TasksService';
 
-type AskFailure = FloorNotFoundFailure | StorageFailure | OracleFailure;
+type AskFailure = FloorNotFoundFailure | StorageFailure | OracleAskFailure;
 
 /** What the interview sets up a floor with: its departments, people, dial, notebook, loop and first task. */
 export type InterviewOffice = {

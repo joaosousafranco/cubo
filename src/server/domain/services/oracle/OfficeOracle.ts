@@ -1,5 +1,6 @@
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { HarnessAuthenticationFailure } from '../../models/harness/failures/HarnessAuthenticationFailure';
 import type { Harness } from '../../models/harness/Harness';
 import { OracleFailure } from '../../models/oracle/failures/OracleFailure';
 import type { PermissionDecision } from '../../models/task/PermissionPolicy';
@@ -24,6 +25,9 @@ export const ANSWER_TIMEOUT_MS = 90_000;
 export const ORACLE_INSTRUCTIONS =
   'You answer one short question for an office of coding agents. Use no tools and change nothing: reply only as the question asks.';
 
+/** Why the office got no answer: a sign-in the harness needs is kept apart, so the person is told to sign in. */
+export type OracleAskFailure = OracleFailure | HarnessAuthenticationFailure;
+
 type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancelled' };
 
 /**
@@ -46,11 +50,11 @@ export class OfficeOracle {
     private readonly timeoutMs = ANSWER_TIMEOUT_MS,
   ) {}
 
-  ask(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  ask(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
     return this.run(question);
   }
 
-  askInLine(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  askInLine(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
     const next = this.line.then(() => this.run(question));
     this.line = next;
     return next;
@@ -62,14 +66,14 @@ export class OfficeOracle {
     await Promise.all([...this.asking, this.line]);
   }
 
-  private run(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  private run(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
     if (this.closing.signal.aborted) return Promise.resolve(Fail(new OracleFailure('the office is closing')));
     const running = this.runNow(question);
     this.asking.add(running);
     return running.finally(() => this.asking.delete(running));
   }
 
-  private async runNow(question: OracleQuestion): Promise<Result<string, OracleFailure>> {
+  private async runNow(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
     if (question.signal?.aborted) return Fail(new OracleFailure('the question was cancelled'));
     const harnessId = question.harnessId ?? this.settings.current().officeHarnessId;
     const [harness, failure] = await this.harnesses.get(harnessId);
@@ -85,7 +89,7 @@ export class OfficeOracle {
     harness: Harness,
     cwd: string,
     question: OracleQuestion,
-  ): Promise<Result<string, OracleFailure>> {
+  ): Promise<Result<string, OracleAskFailure>> {
     let reply = '';
     const [session, failure] = await this.runtime.openSession({
       harness,
@@ -98,7 +102,11 @@ export class OfficeOracle {
         onPermission: async (request) => refuse(request),
       },
     });
-    if (failure) return Fail(new OracleFailure(failure.message));
+    if (failure) {
+      // A sign-in the harness needs stays one, so the person is told to sign in; anything else is the office's own failure.
+      const { message } = failure;
+      return Fail(isFailure(HarnessAuthenticationFailure)(failure) ? failure : new OracleFailure(message));
+    }
     const turn = await limited(
       session.prompt([{ type: 'text', text: question.instruction }]),
       this.timeoutMs,
