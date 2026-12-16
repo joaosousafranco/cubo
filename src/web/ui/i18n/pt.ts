@@ -234,6 +234,7 @@ export const pt: Dictionary = {
       done: 'O Cubo compactou o contexto',
       continued: ' e pediu ao agente para continuar',
       failed: 'O Cubo tentou compactar o contexto, mas não ficou mais pequeno',
+      unfinished: 'O Cubo tentou compactar o contexto, mas o agente não concluiu a compactação',
     },
     browser: {
       tab: 'Navegador',

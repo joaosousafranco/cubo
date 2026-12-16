@@ -168,7 +168,7 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
   const { t, i18n } = useTranslation();
   const tokens = (count: number) => formatTokens(count, i18n.language);
   const said = () => {
-    if (entry.failed) return t('drawer.compaction.failed');
+    if (entry.failed) return t(entry.after === undefined ? 'drawer.compaction.unfinished' : 'drawer.compaction.failed');
     const done =
       entry.after === undefined
         ? t('drawer.compaction.done')

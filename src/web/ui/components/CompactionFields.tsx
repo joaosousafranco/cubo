@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { CompactionLimit, CompactionSettings } from '#shared/kernel/Compaction';
+import { type CompactionLimit, type CompactionSettings, MIN_COMPACTION_TOKENS } from '#shared/kernel/Compaction';
 
 import { Input } from './primitives/input';
 import { Switch } from './primitives/switch';
@@ -18,13 +18,20 @@ export function compactionDraft(settings: CompactionSettings): CompactionDraft {
   return { betweenTurns: draft(settings.betweenTurns), midTurn: draft(settings.midTurn) };
 }
 
-/** The limits to save; a size that is not a number reaches the office as such, which refuses it with its reason. */
-export function compactionFrom(draft: CompactionDraft): CompactionSettings {
-  const limit = ({ enabled, thousands }: LimitDraft): CompactionLimit => ({
-    enabled,
-    tokens: Math.round(Number(thousands) * THOUSAND),
-  });
-  return { betweenTurns: limit(draft.betweenTurns), midTurn: limit(draft.midTurn) };
+/**
+ * The limits to save. A size that is not a number reaches the office as such, which refuses it with its reason; a limit
+ * switched off keeps its saved size instead, so a size cleared or mistyped there cannot stop the form from saving.
+ */
+export function compactionFrom(draft: CompactionDraft, saved: CompactionSettings): CompactionSettings {
+  const limit = ({ enabled, thousands }: LimitDraft, was: CompactionLimit): CompactionLimit => {
+    const tokens = Math.round(Number(thousands) * THOUSAND);
+    const usable = Number.isInteger(tokens) && tokens >= MIN_COMPACTION_TOKENS;
+    return { enabled, tokens: enabled || usable ? tokens : was.tokens };
+  };
+  return {
+    betweenTurns: limit(draft.betweenTurns, saved.betweenTurns),
+    midTurn: limit(draft.midTurn, saved.midTurn),
+  };
 }
 
 /** At what context size the office compacts a session, between turns and mid-turn, each with its own switch. */
