@@ -31,7 +31,9 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   async list(root: string, path: string): Promise<Result<Listing, FileFailure>> {
     const [located, failure] = await locate(root, path, 'folder');
     if (failure) return Fail(failure);
-    const names = await readdir(located.absolute, { withFileTypes: true });
+    // A folder the account may not list is said so, like a file it may not open, rather than failing the request.
+    const names = await quietly(readdir(located.absolute, { withFileTypes: true }));
+    if (!names) return Fail(new FileNotReadableFailure(path));
     const entries: FileEntry[] = [];
     for (const dirent of names) {
       if (dirent.name === '.git') continue;

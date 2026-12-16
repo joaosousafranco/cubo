@@ -70,6 +70,26 @@ describe('FilesPage', () => {
       });
     });
 
+    it('says Cubo may not read a folder the account may not list, with its path', async () => {
+      // Arrange
+      const client = aClient();
+      const list = client.listFiles.bind(client);
+      vi.spyOn(client, 'listFiles').mockImplementation((file) =>
+        file.path === 'broken'
+          ? Promise.resolve(Fail(new OfficeFailure({ name: 'FileNotReadableFailure', path: 'broken' })))
+          : list(file),
+      );
+      const { user } = renderPage(client);
+
+      // Act
+      await user.click(await within(tree()).findByRole('treeitem', { name: 'broken' }));
+
+      // Assert
+      expect(
+        await within(tree()).findByText('Cubo may not read broken. Give your account access to it, then try again.'),
+      ).toBeInTheDocument();
+    });
+
     it('opens and closes folders, an empty one and one that cannot be read included', async () => {
       // Arrange
       const { user } = renderPage();
