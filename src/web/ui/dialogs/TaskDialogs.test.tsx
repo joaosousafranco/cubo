@@ -1,8 +1,8 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
-
 import type { PlaybookView, StaffingCheckView } from '#shared/contract/OfficeSnapshot';
+import { DEFAULT_COMPACTION } from '#shared/kernel/Compaction';
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
@@ -563,6 +563,7 @@ describe('NewTaskDialog', () => {
           officeHarnessId: 'claude-code',
           teamwork: 'share',
           finishOnItsOwn: true,
+          compaction: DEFAULT_COMPACTION,
         },
       }),
     });
@@ -623,11 +624,60 @@ describe('SettingsDialog', () => {
       commands: [
         {
           name: 'settings.update',
-          input: { defaultRunMode: 'plan', officeHarnessId: 'gemini', teamwork: 'alone', finishOnItsOwn: false },
+          input: {
+            defaultRunMode: 'plan',
+            officeHarnessId: 'gemini',
+            teamwork: 'alone',
+            finishOnItsOwn: false,
+            compaction: DEFAULT_COMPACTION,
+          },
         },
       ],
       dialog: null,
     });
+  });
+
+  it('shows the compaction limits in thousands of tokens and saves the ones the user chose', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'settings' }} />);
+    await screen.findByRole('dialog', { name: 'Office settings' });
+    const between = screen.getByRole('spinbutton', { name: 'Between turns, at (thousand tokens)' });
+    const midTurn = screen.getByRole('spinbutton', { name: 'Mid-turn, at (thousand tokens)' });
+    const shown = [(between as HTMLInputElement).value, (midTurn as HTMLInputElement).value];
+
+    // Act
+    await user.clear(between);
+    await user.type(between, '120');
+    await user.click(screen.getByRole('switch', { name: 'Compact mid-turn' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ shown, sent: client.commands.at(-1)?.input }).toEqual({
+      shown: ['150', '200'],
+      sent: expect.objectContaining({
+        compaction: {
+          betweenTurns: { enabled: true, tokens: 120_000 },
+          midTurn: { enabled: false, tokens: 200_000 },
+        },
+      }),
+    });
+  });
+
+  it('turns compaction between turns off', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'settings' }} />);
+    await screen.findByRole('dialog', { name: 'Office settings' });
+
+    // Act
+    await user.click(screen.getByRole('switch', { name: 'Compact between turns' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands.at(-1)?.input).toEqual(
+      expect.objectContaining({
+        compaction: { ...DEFAULT_COMPACTION, betweenTurns: { enabled: false, tokens: 150_000 } },
+      }),
+    );
   });
 
   it('shows the office’s teamwork choice and explains what it costs', async () => {

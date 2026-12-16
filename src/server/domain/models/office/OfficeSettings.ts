@@ -1,5 +1,11 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import {
+  type CompactionLimit,
+  type CompactionSettings,
+  DEFAULT_COMPACTION,
+  MIN_COMPACTION_TOKENS,
+} from '#shared/kernel/Compaction';
 import type { Preferences } from '#shared/kernel/Preferences';
 import type { RunMode } from '#shared/kernel/RunMode';
 import type { TeamworkMode } from '#shared/kernel/Teamwork';
@@ -20,6 +26,8 @@ export type OfficeSettings = {
    * accepts the work without asking the user. Each task can change it as it starts and later.
    */
   readonly finishOnItsOwn: boolean;
+  /** At what context size the office compacts a session, between turns and mid-turn. */
+  readonly compaction: CompactionSettings;
   /** What the person chose in the app, so another browser opens the same way. */
   readonly preferences?: Preferences;
 };
@@ -31,6 +39,7 @@ export const DEFAULT_SETTINGS: OfficeSettings = {
   officeHarnessId: CLAUDE_CODE_HARNESS_ID,
   teamwork: 'share',
   finishOnItsOwn: true,
+  compaction: DEFAULT_COMPACTION,
 };
 
 export const MAX_WORKING_LIMIT = 20;
@@ -46,5 +55,20 @@ export function updateSettings(
   if (next.officeHarnessId.trim().length === 0) {
     return Fail(new InvalidSettingsFailure('The office needs a harness to ask its own questions through.'));
   }
-  return Ok(next);
+  return compactionProblem(next.compaction) ?? Ok(next);
+}
+
+const validLimit = (limit: CompactionLimit) => Number.isInteger(limit.tokens) && limit.tokens >= MIN_COMPACTION_TOKENS;
+
+function compactionProblem({
+  betweenTurns,
+  midTurn,
+}: CompactionSettings): Result<never, InvalidSettingsFailure> | undefined {
+  if (!validLimit(betweenTurns) || !validLimit(midTurn)) {
+    return Fail(new InvalidSettingsFailure('A compaction limit is a whole number of at least 10,000 tokens.'));
+  }
+  if (betweenTurns.enabled && midTurn.enabled && midTurn.tokens < betweenTurns.tokens) {
+    return Fail(new InvalidSettingsFailure('The mid-turn limit is at least the between-turns limit.'));
+  }
+  return undefined;
 }

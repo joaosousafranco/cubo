@@ -1,0 +1,80 @@
+import { useTranslation } from 'react-i18next';
+import type { CompactionLimit, CompactionSettings } from '#shared/kernel/Compaction';
+
+import { Input } from './primitives/input';
+import { Switch } from './primitives/switch';
+
+/** A limit as the form edits it: on or off, and its size in thousands of tokens as typed. */
+export type LimitDraft = { readonly enabled: boolean; readonly thousands: string };
+export type CompactionDraft = { readonly betweenTurns: LimitDraft; readonly midTurn: LimitDraft };
+
+const THOUSAND = 1_000;
+
+export function compactionDraft(settings: CompactionSettings): CompactionDraft {
+  const draft = (limit: CompactionLimit): LimitDraft => ({
+    enabled: limit.enabled,
+    thousands: String(limit.tokens / THOUSAND),
+  });
+  return { betweenTurns: draft(settings.betweenTurns), midTurn: draft(settings.midTurn) };
+}
+
+/** The limits to save; a size that is not a number reaches the office as such, which refuses it with its reason. */
+export function compactionFrom(draft: CompactionDraft): CompactionSettings {
+  const limit = ({ enabled, thousands }: LimitDraft): CompactionLimit => ({
+    enabled,
+    tokens: Math.round(Number(thousands) * THOUSAND),
+  });
+  return { betweenTurns: limit(draft.betweenTurns), midTurn: limit(draft.midTurn) };
+}
+
+/** At what context size the office compacts a session, between turns and mid-turn, each with its own switch. */
+export function CompactionFields({
+  value,
+  onChange,
+}: {
+  readonly value: CompactionDraft;
+  readonly onChange: (value: CompactionDraft) => void;
+}) {
+  const { t } = useTranslation();
+  const row = (key: keyof CompactionDraft) => {
+    const limit = value[key];
+    const change = (next: Partial<LimitDraft>) => onChange({ ...value, [key]: { ...limit, ...next } });
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-48 items-center gap-2">
+          <Switch
+            id={`compaction-${key}-on`}
+            checked={limit.enabled}
+            onCheckedChange={(enabled) => change({ enabled })}
+          />
+          <label htmlFor={`compaction-${key}-on`} className="text-sm">
+            {t(`settings.compaction.${key}.switch`)}
+          </label>
+        </div>
+        <label htmlFor={`compaction-${key}-at`} className="sr-only">
+          {t(`settings.compaction.${key}.at`)}
+        </label>
+        <Input
+          id={`compaction-${key}-at`}
+          type="number"
+          inputMode="numeric"
+          min={10}
+          step={10}
+          value={limit.thousands}
+          disabled={!limit.enabled}
+          onChange={(event) => change({ thousands: event.target.value })}
+          className="w-28 tabular-nums"
+        />
+        <span className="text-xs text-muted-foreground">{t('settings.compaction.unit')}</span>
+      </div>
+    );
+  };
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium">{t('settings.compaction.title')}</legend>
+      {row('betweenTurns')}
+      {row('midTurn')}
+      <p className="text-xs text-pretty text-muted-foreground">{t('settings.compaction.hint')}</p>
+    </fieldset>
+  );
+}

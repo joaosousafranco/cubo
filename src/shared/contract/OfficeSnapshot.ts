@@ -3,6 +3,7 @@ import type { PlanItem, SelectOption, SessionControls, TaskDoing, ToolKind, Usag
 import type { AppCommand, AppGrants, AppRun, AppStateMark } from '../kernel/Apps';
 import type { AutomationRound, AutomationTrigger, OfficeHours } from '../kernel/Automations';
 import type { ActionKind, AutonomyLevel, AutonomyLevels, AutonomyPreset, FloorAutonomy } from '../kernel/Autonomy';
+import type { CompactionSettings } from '../kernel/Compaction';
 import type { ConnectorKind, ConnectorOperation, ConnectorSignIn, WritePolicy } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
@@ -370,6 +371,8 @@ export type SettingsView = {
   readonly teamwork: TeamworkMode;
   /** Whether a new task finishes on its own unless the user says otherwise as it starts. */
   readonly finishOnItsOwn: boolean;
+  /** At what context size the office compacts a session, between turns and mid-turn. */
+  readonly compaction: CompactionSettings;
   /** What the person chose in the app; a browser that has not chosen yet starts from these. */
   readonly preferences?: Preferences;
 };

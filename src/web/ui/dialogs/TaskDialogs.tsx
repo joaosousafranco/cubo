@@ -21,6 +21,7 @@ import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { useStartTask } from '../app/useStartTask';
 import { AttachButton, AttachmentChips } from '../components/attachments/AttachmentChips';
 import { insertAt, useAttachments } from '../components/attachments/useAttachments';
+import { CompactionFields, compactionDraft, compactionFrom } from '../components/CompactionFields';
 import { FinishSwitch } from '../components/FinishSwitch';
 import { InfoTip } from '../components/InfoTip';
 import { Button } from '../components/primitives/button';
@@ -372,8 +373,15 @@ export function SettingsDialog() {
   const [officeHarnessId, setOfficeHarnessId] = useState(settings.officeHarnessId);
   const [teamwork, setTeamwork] = useState<TeamworkMode>(settings.teamwork);
   const [finishOnItsOwn, setFinishOnItsOwn] = useState(settings.finishOnItsOwn);
+  const [compaction, setCompaction] = useState(() => compactionDraft(settings.compaction));
   const save = async () => {
-    const [, failure] = await run('settings.update', { defaultRunMode, officeHarnessId, teamwork, finishOnItsOwn });
+    const [, failure] = await run('settings.update', {
+      defaultRunMode,
+      officeHarnessId,
+      teamwork,
+      finishOnItsOwn,
+      compaction: compactionFrom(compaction),
+    });
     return !failure;
   };
   return (
@@ -429,6 +437,7 @@ export function SettingsDialog() {
           ))}
         </NativeSelect>
       </Field>
+      <CompactionFields value={compaction} onChange={setCompaction} />
     </FormDialog>
   );
 }
