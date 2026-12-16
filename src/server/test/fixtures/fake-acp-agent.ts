@@ -403,6 +403,11 @@ acp
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer.outcome.outcome } });
       return { stopReason: 'end_turn' };
     }
+    // Ends the turn, then reports usage once more a little later, as an agent may after the office stopped listening.
+    if (text.includes('late-update')) {
+      setTimeout(() => void say({ sessionUpdate: 'usage_update', used: 777, size: 1000 }), 100);
+      return { stopReason: 'end_turn' };
+    }
     if (text.includes('fail')) throw acp.RequestError.internalError({}, 'The fake agent failed');
     if (text.includes('slow')) {
       cancelled.delete(sessionId);

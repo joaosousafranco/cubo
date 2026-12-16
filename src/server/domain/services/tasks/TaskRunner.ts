@@ -639,7 +639,9 @@ export class TaskRunner {
 
   /** A compaction of the task's context, in the ledger under the task its tokens count for. */
   private compacted(taskId: string, record: CompactionRecord): void {
-    const task = this.journal.get(taskId)!;
+    // Like the journal, a compaction that ends after its task was closed or removed is not counted.
+    const task = this.journal.get(taskId);
+    if (!task || task.status === 'closed') return;
     this.usage?.recordCompaction?.({ floorId: task.floorId, subject: this.subjectOf(task), record });
   }
 
