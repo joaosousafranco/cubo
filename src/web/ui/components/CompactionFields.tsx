@@ -47,8 +47,9 @@ export function CompactionFields({
     const limit = value[key];
     const change = (next: Partial<LimitDraft>) => onChange({ ...value, [key]: { ...limit, ...next } });
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-48 items-center gap-2">
+      // Each row lays its switch, size and unit on the shared grid's columns, so both rows line up.
+      <div key={key} className="contents">
+        <div className="flex items-center gap-2">
           <Switch
             id={`compaction-${key}-on`}
             checked={limit.enabled}
@@ -79,8 +80,10 @@ export function CompactionFields({
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 text-sm font-medium">{t('settings.compaction.title')}</legend>
-      {row('betweenTurns')}
-      {row('midTurn')}
+      <div className="grid grid-cols-[auto_auto_1fr] items-center gap-x-3 gap-y-2">
+        {row('betweenTurns')}
+        {row('midTurn')}
+      </div>
       <p className="text-xs text-pretty text-muted-foreground">{t('settings.compaction.hint')}</p>
     </fieldset>
   );
