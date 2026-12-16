@@ -14,11 +14,13 @@ describe('dataFolderProblem', () => {
       [
         'Cubo may not write in its data folder, /srv/cubo.',
         'Give your account the folder:',
-        `  sudo mkdir -p '/srv/cubo' && sudo chown -R "$USER" '/srv/cubo'`,
+        `  sudo mkdir -p '/srv/cubo' && sudo chown -R "$USER" '/srv/cubo' && sudo chmod -R u+rwX '/srv/cubo'`,
         'or start Cubo with CUBO_HOME set to a folder you own, for example:',
         '  CUBO_HOME="$HOME/cubo-data" cubo',
       ].join('\n'),
-      expect.stringContaining(`sudo mkdir -p '/Users/ana/.cubo' && sudo chown -R "$USER" '/Users/ana/.cubo'`),
+      expect.stringContaining(
+        `sudo mkdir -p '/Users/ana/.cubo' && sudo chown -R "$USER" '/Users/ana/.cubo' && sudo chmod -R u+rwX '/Users/ana/.cubo'`,
+      ),
     ]);
   });
 

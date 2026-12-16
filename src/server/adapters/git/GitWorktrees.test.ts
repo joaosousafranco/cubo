@@ -198,7 +198,7 @@ describe('git workspaces', () => {
 
         // Assert
         await chmod(beside, 0o755);
-        const fix = `sudo mkdir -p '${beside}' && sudo chown -R "$USER" '${beside}'`;
+        const fix = `sudo mkdir -p '${beside}' && sudo chown -R "$USER" '${beside}' && sudo chmod -R u+rwX '${beside}'`;
         expect([cannotMake, cannotWrite]).toEqual([
           new FolderAccessFailure(holder, [{ path: '', at: holder, operation: 'create', code: 'EACCES' }], 'linux', {
             need: 'write',

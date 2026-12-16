@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -258,6 +258,24 @@ describe('HttpServer', () => {
       // Assert
       expect(response.statusCode).toBe(status);
     });
+
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'answers a file the account may not read with 403 and its path',
+      async () => {
+        // Arrange
+        await chmod(join(folder, 'README.md'), 0o000);
+
+        // Act
+        const response = await get('/api/floors/floor-1/workspaces/floor/read?path=README.md');
+
+        // Assert
+        await chmod(join(folder, 'README.md'), 0o644);
+        expect({ status: response.statusCode, body: response.json() }).toEqual({
+          status: 403,
+          body: { name: 'FileNotReadableFailure', path: 'README.md' },
+        });
+      },
+    );
 
     it('reports a floor it cannot read', async () => {
       // Arrange

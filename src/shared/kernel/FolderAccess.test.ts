@@ -1,6 +1,7 @@
 import {
   accessFixFor,
   accessSystemOf,
+  fixPathsFor,
   folderAccessQuestion,
   MAX_LISTED_PATHS,
   makeFolderFixFor,
@@ -29,7 +30,7 @@ describe('FolderAccess', () => {
   });
 
   describe('accessFixFor', () => {
-    it('gives the person ownership of every path on Linux and macOS, and nothing to type on Windows', () => {
+    it('gives the person ownership and their own access to every path on Linux and macOS, and nothing to type on Windows', () => {
       // Act
       const linux = accessFixFor('linux', ['/srv/notes/a b', '/srv/notes/c']);
       const mac = accessFixFor('mac', ['/Users/ana/notes']);
@@ -39,8 +40,8 @@ describe('FolderAccess', () => {
 
       // Assert
       expect([linux, mac, windows, none, bent]).toEqual([
-        `sudo chown -R "$USER" '/srv/notes/a b' '/srv/notes/c'`,
-        `sudo chown -R "$USER" '/Users/ana/notes'`,
+        `sudo chown -R "$USER" '/srv/notes/a b' '/srv/notes/c' && sudo chmod -R u+rwX '/srv/notes/a b' '/srv/notes/c'`,
+        `sudo chown -R "$USER" '/Users/ana/notes' && sudo chmod -R u+rwX '/Users/ana/notes'`,
         undefined,
         undefined,
         undefined,
@@ -59,7 +60,7 @@ describe('FolderAccess', () => {
 
       // Assert
       expect(fixes).toEqual([
-        `sudo mkdir -p '/srv/it'\\''s.worktrees' && sudo chown -R "$USER" '/srv/it'\\''s.worktrees'`,
+        `sudo mkdir -p '/srv/it'\\''s.worktrees' && sudo chown -R "$USER" '/srv/it'\\''s.worktrees' && sudo chmod -R u+rwX '/srv/it'\\''s.worktrees'`,
         undefined,
         undefined,
       ]);
@@ -92,10 +93,10 @@ describe('FolderAccess', () => {
       const fix = accessFixFor('linux', ['/srv/a b']);
 
       // Assert
-      expect(fix).toBe(`sudo chown -R "$USER" '/srv/a b'`);
+      expect(fix).toBe(`sudo chown -R "$USER" '/srv/a b' && sudo chmod -R u+rwX '/srv/a b'`);
     });
 
-    it('lists exactly the limit of paths without counting any more, and the fix covers only those listed', () => {
+    it('lists exactly the limit of paths without counting any more, and the fix names each of them', () => {
       // Arrange
       const refused = Array.from({ length: MAX_LISTED_PATHS }, (_, index) => `/srv/${index}`);
 
@@ -103,25 +104,32 @@ describe('FolderAccess', () => {
       const question = folderAccessQuestion('/srv', refused, 'linux');
 
       // Assert
-      expect({ listed: question.paths.length, more: question.more }).toEqual({ listed: MAX_LISTED_PATHS, more: 0 });
-    });
-
-    it('counts 300 refused paths as 20 listed and 280 more, and keeps the fix for the 20', () => {
-      // Arrange
-      const refused = Array.from({ length: 300 }, (_, index) => `/srv/${index}`);
-
-      // Act
-      const question = folderAccessQuestion('/srv', refused, 'mac');
-
-      // Assert
-      expect({ listed: question.paths, more: question.more, fix: question.fix }).toEqual({
-        listed: refused.slice(0, 20),
-        more: 280,
-        fix: accessFixFor('mac', refused.slice(0, 20)),
+      expect({ listed: question.paths.length, more: question.more, fix: question.fix }).toEqual({
+        listed: MAX_LISTED_PATHS,
+        more: 0,
+        fix: accessFixFor('linux', refused),
       });
     });
 
-    it('gives no fix when a listed path is bent, but not for one past the limit, which the fix never holds', () => {
+    it.each([25, 300])(
+      'lists 20 of %i refused paths and gives a fix for every one: their folder inside the floor',
+      (count) => {
+        // Arrange
+        const refused = Array.from({ length: count }, (_, index) => `/srv/notes/cache/${index}`);
+
+        // Act
+        const question = folderAccessQuestion('/srv/notes', refused, 'mac');
+
+        // Assert
+        expect({ listed: question.paths, more: question.more, fix: question.fix }).toEqual({
+          listed: refused.slice(0, MAX_LISTED_PATHS),
+          more: count - MAX_LISTED_PATHS,
+          fix: accessFixFor('mac', ['/srv/notes/cache']),
+        });
+      },
+    );
+
+    it('gives no fix naming a bent path, but one for the folder that holds it past the limit', () => {
       // Arrange
       const clean = Array.from({ length: MAX_LISTED_PATHS }, (_, index) => `/srv/${index}`);
 
@@ -132,7 +140,7 @@ describe('FolderAccess', () => {
       // Assert
       expect({ listed: bentListed.fix, past: bentPast.fix, more: bentPast.more }).toEqual({
         listed: undefined,
-        past: accessFixFor('linux', clean),
+        past: accessFixFor('linux', ['/srv']),
         more: 1,
       });
     });
@@ -147,7 +155,7 @@ describe('FolderAccess', () => {
   });
 
   describe('folderAccessQuestion', () => {
-    it('lists the first paths once each, counts the rest and gives the fix for the listed ones', () => {
+    it('lists the first paths once each, counts the rest and gives the fix for all of them', () => {
       // Arrange
       const refused = Array.from({ length: MAX_LISTED_PATHS + 3 }, (_, index) => `/srv/notes/${index}`);
 
@@ -160,10 +168,7 @@ describe('FolderAccess', () => {
         paths: refused.slice(0, MAX_LISTED_PATHS),
         more: 3,
         system: 'linux',
-        fix: `sudo chown -R "$USER" ${refused
-          .slice(0, MAX_LISTED_PATHS)
-          .map((path) => `'${path}'`)
-          .join(' ')}`,
+        fix: `sudo chown -R "$USER" '/srv/notes' && sudo chmod -R u+rwX '/srv/notes'`,
       });
     });
 
@@ -185,6 +190,47 @@ describe('FolderAccess', () => {
 
       // Assert
       expect(question).toEqual({ folder: 'C:\\notes', paths: ['C:\\notes\\a'], more: 0, system: 'windows' });
+    });
+  });
+
+  describe('fixPathsFor', () => {
+    it('keeps each refused path once, and none inside another, which the recursive fix already covers', () => {
+      // Act
+      const paths = fixPathsFor('/srv/notes', ['/srv/notes/a', '/srv/notes/a/b', '/srv/notes/ab', '/srv/notes/a']);
+
+      // Assert
+      expect(paths).toEqual(['/srv/notes/a', '/srv/notes/ab']);
+    });
+
+    it('takes the folder the paths share past the limit, and never one above the floor', () => {
+      // Arrange
+      const deep = Array.from({ length: 21 }, (_, index) => `/srv/notes/x/y/${index}`);
+      const spread = Array.from({ length: 21 }, (_, index) => `/srv/notes/${index}/z`);
+
+      // Act
+      const shared = fixPathsFor('/srv/notes/', deep);
+      const floor = fixPathsFor('/srv/notes', spread);
+      const atRoot = fixPathsFor('/', [...spread, '/etc/x']);
+
+      // Assert
+      expect({ shared, floor, atRoot }).toEqual({ shared: ['/srv/notes/x/y'], floor: ['/srv/notes'], atRoot: ['/'] });
+    });
+
+    it('gives none for a path outside the floor or none at all', () => {
+      // Act
+      const outside = fixPathsFor('/srv/notes', ['/srv/notes/a', '/srv/notesx/b']);
+      const none = fixPathsFor('/srv/notes', []);
+
+      // Assert
+      expect({ outside, none }).toEqual({ outside: [], none: [] });
+    });
+
+    it('takes the floor itself when it is the refused path', () => {
+      // Act
+      const paths = fixPathsFor('/srv/notes', ['/srv/notes', '/srv/notes/a']);
+
+      // Assert
+      expect(paths).toEqual(['/srv/notes']);
     });
   });
 });

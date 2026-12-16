@@ -197,7 +197,7 @@ describe('FloorsService', () => {
 
       // Assert
       expect(failure).toEqual(new FolderNotReadableFailure('/srv/notes', 'linux'));
-      expect(failure).toHaveProperty('fix', `sudo chown -R "$USER" '/srv/notes'`);
+      expect(failure).toHaveProperty('fix', `sudo chown -R "$USER" '/srv/notes' && sudo chmod -R u+rwX '/srv/notes'`);
     });
 
     it('opens a folder the person may read but not write, marked so they are warned', async () => {

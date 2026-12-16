@@ -14,6 +14,7 @@ import {
 } from '../../domain/models/files/Files';
 import { FileExistsFailure } from '../../domain/models/files/failures/FileExistsFailure';
 import { FileNotFoundFailure } from '../../domain/models/files/failures/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../domain/models/files/failures/FileNotReadableFailure';
 import { InvalidPathFailure } from '../../domain/models/files/failures/InvalidPathFailure';
 import type { FileChangeFailure, FileFailure, WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 
@@ -50,7 +51,9 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   async read(root: string, path: string): Promise<Result<FileContent, FileFailure>> {
     const [located, failure] = await locate(root, path, 'file');
     if (failure) return Fail(failure);
-    const file = await open(located.absolute, 'r');
+    // A file the account may not open is said so, and a reader of the folder (the floor's interview) goes on without it.
+    const file = await quietly(open(located.absolute, 'r'));
+    if (!file) return Fail(new FileNotReadableFailure(path));
     try {
       const { size } = await file.stat();
       if (size > MAX_READ_BYTES) return Ok(contentOf(new Uint8Array(), size));

@@ -55,12 +55,20 @@ export function shellQuoted(path: string): string {
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /**
- * The command that makes the person the owner of the paths again; none on Windows, which only has its Security tab, and
- * none for a path a command could not hold safely, whose name was made to look like something else.
+ * Gives the person their quoted paths back: makes them the owner, then lets the owner read and write them, and open the
+ * folders among them; the second part is what a path they already own but may not use (chmod 000) needs.
+ */
+function giveBack(quoted: string): string {
+  return `sudo chown -R "$USER" ${quoted} && sudo chmod -R u+rwX ${quoted}`;
+}
+
+/**
+ * The command that gives the person the paths back; none on Windows, which only has its Security tab, and none for a path
+ * a command could not hold safely, whose name was made to look like something else.
  */
 export function accessFixFor(system: AccessSystem, paths: readonly string[]): string | undefined {
   if (system === 'windows' || paths.length === 0 || paths.some((path) => CONTROL.test(path))) return undefined;
-  return `sudo chown -R "$USER" ${paths.map(shellQuoted).join(' ')}`;
+  return giveBack(paths.map(shellQuoted).join(' '));
 }
 
 /**
@@ -71,7 +79,44 @@ export function accessFixFor(system: AccessSystem, paths: readonly string[]): st
 export function makeFolderFixFor(system: AccessSystem, folder: string): string | undefined {
   if (system === 'windows' || CONTROL.test(folder)) return undefined;
   const quoted = shellQuoted(folder);
-  return `sudo mkdir -p ${quoted} && sudo chown -R "$USER" ${quoted}`;
+  return `sudo mkdir -p ${quoted} && ${giveBack(quoted)}`;
+}
+
+/** A folder's path with no "/" at its end, but the root's. */
+function trimmed(path: string): string {
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+}
+
+/** Whether a path is the folder or inside it. */
+function isWithin(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(folder === '/' ? folder : `${folder}/`);
+}
+
+/**
+ * What a fix for refused paths of a folder names, so it covers every one of them: each path once, none inside another
+ * (the fix is recursive), or past the listed limit the deepest folder they share, never above the floor's folder. None
+ * when a path is outside the folder.
+ */
+export function fixPathsFor(folder: string, refused: readonly string[]): readonly string[] {
+  const top = trimmed(folder);
+  const paths = [...new Set(refused.map(trimmed))];
+  if (paths.some((path) => !isWithin(path, top))) return [];
+  const covering = paths.filter((path) => !paths.some((other) => other !== path && isWithin(path, other)));
+  if (covering.length <= MAX_LISTED_PATHS) return covering;
+  // Every path is inside the floor's folder, so the folder they share is too.
+  return [sharedFolder(covering)];
+}
+
+/** The deepest folder some paths share. */
+function sharedFolder(paths: readonly string[]): string {
+  const [first = [], ...rest] = paths.map((path) => path.split('/'));
+  let length = first.length;
+  for (const parts of rest) {
+    let at = 0;
+    while (at < length && parts[at] === first[at]) at += 1;
+    length = at;
+  }
+  return first.slice(0, length).join('/') || '/';
 }
 
 /** What the office needed a folder for, and the fix that gives it, when it is not the usual one for reading. */
@@ -86,7 +131,7 @@ export function folderAccessQuestion(
 ): FolderAccessQuestion {
   const paths = [...new Set(refused)];
   const listed = paths.slice(0, MAX_LISTED_PATHS);
-  const fix = need ? given : accessFixFor(system, listed);
+  const fix = need ? given : accessFixFor(system, fixPathsFor(folder, paths));
   return {
     folder,
     ...(need ? { need } : {}),

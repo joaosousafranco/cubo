@@ -260,6 +260,10 @@ describe('TranscriptEntryView', () => {
       ],
       ['office:left-out', 'office:left-out'],
       [
+        'office:access-cancelled',
+        'You stopped this task: Cubo may not use its folder. Restart it once your account has the access back.',
+      ],
+      [
         'office:worktree-in-place',
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       ],

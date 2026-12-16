@@ -16,6 +16,7 @@ import type { OfficeQueries } from '../../application/OfficeQueries';
 import type { FolderBrowser } from '../../application/ports/FolderBrowser';
 import type { UsageQueries } from '../../application/UsageQueries';
 import { FileNotFoundFailure } from '../../domain/models/files/failures/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../domain/models/files/failures/FileNotReadableFailure';
 import { InvalidPathFailure } from '../../domain/models/files/failures/InvalidPathFailure';
 import { WorkspaceNotFoundFailure } from '../../domain/models/files/failures/WorkspaceNotFoundFailure';
 import { FloorNotFoundFailure } from '../../domain/models/floor/failures/FloorNotFoundFailure';
@@ -218,6 +219,7 @@ function registerTerminals(app: FastifyInstance, terminals: HttpServerOptions['t
 
 function filesStatus(failure: Failure): number {
   if (failure instanceof InvalidPathFailure) return 400;
+  if (failure instanceof FileNotReadableFailure) return 403;
   const missing = [FileNotFoundFailure, WorkspaceNotFoundFailure, FloorNotFoundFailure, TaskNotFoundFailure];
   return missing.some((kind) => failure instanceof kind) ? 404 : 500;
 }

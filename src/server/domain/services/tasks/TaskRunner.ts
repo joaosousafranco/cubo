@@ -645,9 +645,14 @@ export class TaskRunner {
       question: true,
       access,
     });
-    // Cancel, or the question withdrawn as the task stopped: the task stops.
+    // Cancel, or the question withdrawn as the task stopped: the task stops. Cancel says the person stopped it, so the
+    // transcript never reads as if the office had.
     const chosen = decision.outcome === 'selected' ? handlers.get(decision.optionId) : undefined;
-    return chosen ? chosen() : Fail(new FolderAccessDeclinedFailure(folder));
+    if (chosen) return chosen();
+    if (decision.outcome === 'selected') {
+      this.journal.addEntry(task.id, { kind: 'notice', severity: 'info', text: 'office:access-cancelled' });
+    }
+    return Fail(new FolderAccessDeclinedFailure(folder));
   }
 
   /**

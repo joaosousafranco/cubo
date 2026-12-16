@@ -368,6 +368,8 @@ export const pt: Dictionary = {
         'O agente não conseguiu retomar a sessão desta conversa, por isso não se lembra do que foi dito antes.',
       worktreeInPlace:
         'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
+      accessCancelled:
+        'Parou esta tarefa: o Cubo não pode usar a pasta dela. Recomece-a quando a sua conta tiver o acesso de volta.',
       accessInPlace:
         'O Cubo não pode ler alguns ficheiros da pasta do piso: esta tarefa trabalha diretamente nela, ao lado das outras.',
       leftOut_one:
@@ -2400,6 +2402,7 @@ export const pt: Dictionary = {
     HarnessAuthenticationFailure: 'O agente precisa que inicie sessão: {{message}}',
     InvalidSettingsFailure: '{{reason}}',
     FileNotFoundFailure: 'Esse ficheiro já não existe.',
+    FileNotReadableFailure: 'O Cubo não pode ler {{path}}. Dê acesso à sua conta e tente de novo.',
     TerminalNotFoundFailure: 'Esse terminal foi fechado.',
     TerminalFailure: 'O terminal não conseguiu iniciar uma shell: {{message}}',
     BrowserTabNotFoundFailure: 'Esse separador do navegador foi fechado.',

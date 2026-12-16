@@ -12,7 +12,7 @@ describe('FolderNotReadableFailure', () => {
         name: 'FolderNotReadableFailure',
         path: '/srv/notes',
         why: 'linux',
-        fix: `sudo chown -R "$USER" '/srv/notes'`,
+        fix: `sudo chown -R "$USER" '/srv/notes' && sudo chmod -R u+rwX '/srv/notes'`,
       },
       windows: { name: 'FolderNotReadableFailure', path: 'C:\\notes', why: 'windows' },
     });
