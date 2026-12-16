@@ -11,6 +11,7 @@ import type { SettingsStore } from '../../domain/ports/SettingsStore';
 import { JsonFileWriter, readJson } from './JsonFile';
 
 const preference = z.string().max(MAX_PREFERENCE).optional();
+const limit = z.object({ enabled: z.boolean(), tokens: z.number().int() });
 
 const STORED_SETTINGS = z
   .object({
@@ -20,6 +21,7 @@ const STORED_SETTINGS = z
     officeHarnessId: z.string().min(1),
     teamwork: z.enum(TEAMWORK_MODES),
     finishOnItsOwn: z.boolean(),
+    compaction: z.object({ betweenTurns: limit, midTurn: limit }),
     preferences: z.object({
       lastFloor: preference,
       elevator: preference,

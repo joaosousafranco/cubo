@@ -547,6 +547,13 @@ export const pt: Dictionary = {
     signedIn: 'Sessão iniciada.',
   },
   settings: {
+    compaction: {
+      title: 'Compactação automática',
+      betweenTurns: { switch: 'Compactar entre turnos', at: 'Entre turnos, aos (milhares de tokens)' },
+      midTurn: { switch: 'Compactar a meio do turno', at: 'A meio do turno, aos (milhares de tokens)' },
+      unit: 'milhares de tokens',
+      hint: 'O Cubo pede ao agente que compacte o contexto quando este chega a este tamanho. A meio do turno, espera até nenhuma ferramenta estar a correr.',
+    },
     teamwork: 'Trabalho em equipa',
     teamworkMode: {
       share: 'Partilhar o trabalho',

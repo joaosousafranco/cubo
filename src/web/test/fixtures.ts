@@ -13,6 +13,7 @@ import type {
 } from '#shared/contract/OfficeSnapshot';
 import type { UsageReportView } from '#shared/contract/Usage';
 import type { AppStateMark } from '#shared/kernel/Apps';
+import { DEFAULT_COMPACTION } from '#shared/kernel/Compaction';
 import type { TranscriptEntry } from '#shared/kernel/Transcript';
 
 export const NOW = '2026-12-11T10:00:00.000Z';
@@ -116,6 +117,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
       officeHarnessId: 'claude-code',
       teamwork: 'share',
       finishOnItsOwn: true,
+      compaction: DEFAULT_COMPACTION,
     },
     terminals: [],
     browserTabs: [],

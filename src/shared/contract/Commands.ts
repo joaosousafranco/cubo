@@ -73,6 +73,7 @@ const browserInput = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('text'), text: text(10000) }),
 ]);
+const compactionLimit = z.object({ enabled: z.boolean(), tokens: z.number().int() });
 const look = z.object({ skin: lookPart, hair: lookPart, hairStyle: lookPart, shirt: lookPart, accessory: lookPart });
 
 /** A type needs a title or instructions: the office names one given only its instructions. Left out, any harness. */
@@ -331,6 +332,7 @@ export const COMMANDS = {
     officeHarnessId: id.optional(),
     teamwork: z.enum(TEAMWORK_MODES).optional(),
     finishOnItsOwn: z.boolean().optional(),
+    compaction: z.object({ betweenTurns: compactionLimit, midTurn: compactionLimit }).optional(),
   }),
   'tasks.create': z.object({
     floorId: id,

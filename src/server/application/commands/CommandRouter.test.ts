@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
+import { DEFAULT_COMPACTION } from '#shared/kernel/Compaction';
 
 import { aDeck, aDesign, aFloor, aHarness, aStaffMember, aTask } from '../../test/builders';
 import { answerOracle, flush, testOffice } from '../../test/TestOffice';
@@ -395,6 +396,7 @@ describe('CommandRouter', () => {
         officeHarnessId: 'claude-code',
         teamwork: 'share',
         finishOnItsOwn: true,
+        compaction: DEFAULT_COMPACTION,
       },
     });
     expect(pump).toHaveBeenCalledTimes(1);

@@ -1,6 +1,7 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { DEFAULT_COMPACTION } from '#shared/kernel/Compaction';
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
@@ -111,6 +112,7 @@ describe('AgentTypeDialog', () => {
           officeHarnessId: 'claude-code',
           teamwork: 'share',
           finishOnItsOwn: true,
+          compaction: DEFAULT_COMPACTION,
         },
       }),
     });

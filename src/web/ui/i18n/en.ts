@@ -539,6 +539,13 @@ export const en = {
     signedIn: 'Signed in.',
   },
   settings: {
+    compaction: {
+      title: 'Automatic compaction',
+      betweenTurns: { switch: 'Compact between turns', at: 'Between turns, at (thousand tokens)' },
+      midTurn: { switch: 'Compact mid-turn', at: 'Mid-turn, at (thousand tokens)' },
+      unit: 'thousand tokens',
+      hint: 'Cubo asks the agent to compact its context when it reaches this size. Mid-turn, it waits until no tool is running.',
+    },
     teamwork: 'Teamwork',
     teamworkMode: {
       share: 'Share the work',

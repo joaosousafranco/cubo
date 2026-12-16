@@ -163,6 +163,19 @@ describe('JSON persistence', () => {
       });
     });
 
+    it('keeps the compaction limits', async () => {
+      const store = new JsonSettingsStore(join(folder, 'settings.json'));
+      const compaction = {
+        betweenTurns: { enabled: false, tokens: 120_000 },
+        midTurn: { enabled: true, tokens: 250_000 },
+      };
+
+      await store.save({ ...DEFAULT_SETTINGS, compaction });
+      const [after] = await store.load();
+
+      expect(after?.compaction).toEqual(compaction);
+    });
+
     it('reports settings it cannot write', async () => {
       await writeFile(join(folder, 'blocker'), 'x');
       const store = new JsonSettingsStore(join(folder, 'blocker', 'settings.json'));
