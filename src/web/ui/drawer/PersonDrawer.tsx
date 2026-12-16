@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
 import { isLead } from '../../domain/models/Lead';
 import { effortName, isModelMissing, modelName } from '../../domain/models/ModelChoices';
+import { personContext } from '../../domain/models/PersonContext';
 import {
   agentTypeById,
   currentTaskOf,
@@ -23,6 +24,7 @@ import { Button } from '../components/primitives/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/primitives/sheet';
 import { cn } from '../components/primitives/utils';
 import { useDialogs } from '../dialogs/DialogsContext';
+import { ContextSummary } from '../people/ContextSummary';
 import { LeadBadge, LeadSeat } from '../people/LeadSeat';
 import { PersonAsk, PersonRecord } from '../people/PersonCard';
 import { TaskPanel } from './TaskPanel';
@@ -47,6 +49,7 @@ export function PersonDrawer() {
   const modelMissing = isModelMissing(person.modelId, harness);
   const effort = person.effort ? effortName(person.effort, harness) : undefined;
   const oneTask = hereForOneTask(snapshot, person);
+  const context = personContext(snapshot, person);
 
   return (
     <Sheet open onOpenChange={(open) => !open && drawer.close()}>
@@ -64,6 +67,11 @@ export function PersonDrawer() {
             </SheetDescription>
             {model && <p className="truncate text-xs text-muted-foreground">{t('drawer.personModel', { model })}</p>}
             {effort && <p className="truncate text-xs text-muted-foreground">{t('drawer.personEffort', { effort })}</p>}
+            {context && (
+              <div className="mt-2 max-w-sm">
+                <ContextSummary context={context} />
+              </div>
+            )}
             {(person.autoHired || oneTask || leaves) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {person.autoHired && <Badge variant="secondary">{t('drawer.autoHired')}</Badge>}

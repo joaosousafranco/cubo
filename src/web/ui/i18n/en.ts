@@ -713,6 +713,7 @@ export const en = {
       size: '{{used}} / {{size}} context',
       compacted_one: 'Compacted {{count}} time',
       compacted_other: 'Compacted {{count}} times',
+      notCompacted: 'Not compacted yet',
       last: 'last {{ago}}',
       freed: 'freed {{tokens}}',
       cache: '{{share}} from the cache',

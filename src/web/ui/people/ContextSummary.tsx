@@ -24,15 +24,15 @@ export function ContextSummary({ context }: { context: PersonContext }) {
         <div className={`h-full ${BAR_TINTS[context.tone]}`} style={{ width: `${context.fill}%` }} />
       </div>
       <p>{t('card.context.size', { used: tokens(context.usage.used), size: tokens(context.usage.size) })}</p>
-      {last && (
-        <p>
-          {[
-            t('card.context.compacted', { count: context.compactions.length }),
-            t('card.context.last', { ago: agoLabel(Date.now() - Date.parse(last.at), i18n.language) }),
-            t('card.context.freed', { tokens: tokens(contextFreed(context.compactions)) }),
-          ].join(' · ')}
-        </p>
-      )}
+      <p>
+        {last
+          ? [
+              t('card.context.compacted', { count: context.compactions.length }),
+              t('card.context.last', { ago: agoLabel(Date.now() - Date.parse(last.at), i18n.language) }),
+              t('card.context.freed', { tokens: tokens(contextFreed(context.compactions)) }),
+            ].join(' · ')
+          : t('card.context.notCompacted')}
+      </p>
       {share !== undefined && <p>{t('card.context.cache', { share: formatShare(share, i18n.language) })}</p>}
     </div>
   );

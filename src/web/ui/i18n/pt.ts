@@ -723,6 +723,7 @@ export const pt: Dictionary = {
       size: '{{used}} / {{size}} de contexto',
       compacted_one: 'Compactado {{count}} vez',
       compacted_other: 'Compactado {{count}} vezes',
+      notCompacted: 'Ainda não compactado',
       last: 'última {{ago}}',
       freed: 'libertou {{tokens}}',
       cache: '{{share}} vindo da cache',
