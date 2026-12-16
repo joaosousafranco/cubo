@@ -11,6 +11,7 @@ export type PersonContext = {
   /** The share of the window it fills, as a whole percentage. */
   readonly fill: number;
   readonly tone: FillTone;
+  /** The office's compactions of every session the person held, the oldest first. */
   readonly compactions: readonly CompactionRecord[];
   readonly cache?: PromptCache;
   readonly compacting: boolean;
@@ -41,10 +42,21 @@ export function personContext(snapshot: OfficeSnapshot, person: StaffMemberView)
     usage,
     fill,
     tone: fillTone(usage, snapshot.settings.compaction),
-    compactions: session.compactions ?? [],
+    compactions: compactionsOf(snapshot, person.id),
     ...(cache ? { cache } : {}),
     compacting: Boolean(session.compacting),
   };
+}
+
+/**
+ * The office's compactions of all a person's sessions, their tasks and floor chats, the oldest first: the session the
+ * name card follows changes as their tasks do, the count of how often their context was compacted does not go back.
+ */
+function compactionsOf(snapshot: OfficeSnapshot, staffId: string): readonly CompactionRecord[] {
+  return [...snapshot.tasks, ...snapshot.floorChats]
+    .filter((session) => session.staffId === staffId)
+    .flatMap((session) => session.compactions ?? [])
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The context its compactions freed: what each brought it down by, when its harness said. */
