@@ -44,6 +44,7 @@ export const pt: Dictionary = {
   },
   bubble: {
     thinking: 'a pensar…',
+    compacting: 'a compactar…',
     approve: 'aprovar: {{title}}',
     question: 'tem uma pergunta',
     needsYou: 'precisa de si',
@@ -710,6 +711,15 @@ export const pt: Dictionary = {
     },
   },
   card: {
+    context: {
+      label: 'Contexto',
+      size: '{{used}} / {{size}} de contexto',
+      compacted_one: 'Compactado {{count}} vez',
+      compacted_other: 'Compactado {{count}} vezes',
+      last: 'última {{ago}}',
+      freed: 'libertou {{tokens}}',
+      cache: '{{share}} vindo da cache',
+    },
     designs: 'Desenhado para esta tarefa',
     lineage: {
       title: 'Parte de',

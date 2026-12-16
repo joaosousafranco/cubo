@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { FloorView, OfficeSnapshot, StaffMemberView } from '#shared/contract/OfficeSnapshot';
+import type { FillTone } from '#shared/kernel/Compaction';
 import { isLead } from '../../../domain/models/Lead';
 import {
   type BoardColumn,
@@ -17,6 +18,7 @@ import {
 } from '../../../domain/models/LivingFloor';
 import { type CardTone, nameCard } from '../../../domain/models/NameCard';
 import { type BubbleTone, type PersonBubble, personBubble } from '../../../domain/models/PersonBubble';
+import { personContext } from '../../../domain/models/PersonContext';
 import { personStatus } from '../../../domain/models/Selectors';
 import { workSign } from '../../../domain/models/WorkSign';
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -619,20 +621,39 @@ const clipCard = (text: string) => (text.length > MAX_CARD ? `${text.slice(0, MA
  * What a name card says: the name, then the main task's short name tinted by where it stands, or, in small grey, the
  * lead a sub-task reports to (their name alone) or when someone without work leaves.
  */
-type CardContent = { readonly name: string; readonly line?: string; readonly tone?: CardTone };
+type CardContent = {
+  readonly name: string;
+  readonly line?: string;
+  readonly tone?: CardTone;
+  /** How full the context of their work is, as a percentage, and how near the compaction limits. */
+  readonly fill?: { readonly percent: number; readonly tone: FillTone };
+};
+
+const FILL_TINTS: Readonly<Record<FillTone, string>> = {
+  normal: 'var(--muted-foreground)',
+  warning: 'var(--warning)',
+  danger: 'var(--destructive)',
+};
+
+const fillText = (fill: NonNullable<CardContent['fill']>) => ` · ${fill.percent}%`;
 
 function cardContent(snapshot: OfficeSnapshot, person: StaffMemberView, t: TFunction): CardContent {
+  const context = personContext(snapshot, person);
+  const named = { name: person.name, ...(context ? { fill: { percent: context.fill, tone: context.tone } } : {}) };
   const card = nameCard(snapshot, person);
   if (card && 'reportsTo' in card) {
-    return { name: person.name, line: clipCard(card.reportsTo) };
+    return { ...named, line: clipCard(card.reportsTo) };
   }
-  if (card) return { name: person.name, line: clipCard(card.title), tone: card.tone };
+  if (card) return { ...named, line: clipCard(card.title), tone: card.tone };
   const leaves = leavesIn(person.releaseAt, t);
-  return { name: person.name, ...(leaves ? { line: t('floor.leavesIn', { time: leaves }) } : {}) };
+  return { ...named, ...(leaves ? { line: t('floor.leavesIn', { time: leaves }) } : {}) };
 }
 
 const cardWidth = (content: CardContent) =>
-  Math.max(content.name.length * 7 + 16, content.line ? content.line.length * 5.6 + 16 : 0);
+  Math.max(
+    (content.name.length + (content.fill ? fillText(content.fill).length : 0)) * 7 + 16,
+    content.line ? content.line.length * 5.6 + 16 : 0,
+  );
 
 /** The box a name card takes when its first line sits at `at`. */
 const cardBox = (at: Point, content: CardContent) => labelBox(at, cardWidth(content), content.line ? 30 : 17);
@@ -678,6 +699,11 @@ function NameLabel({
       />
       <text x={x} y={y} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--foreground)">
         {content.name}
+        {content.fill && (
+          <tspan fontWeight={500} fill={FILL_TINTS[content.fill.tone]} data-fill-tone={content.fill.tone}>
+            {fillText(content.fill)}
+          </tspan>
+        )}
       </text>
       {content.line && (
         <text

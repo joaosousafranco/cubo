@@ -42,6 +42,7 @@ export const en = {
   },
   bubble: {
     thinking: 'thinking…',
+    compacting: 'compacting…',
     approve: 'approve: {{title}}',
     question: 'has a question',
     needsYou: 'needs you',
@@ -700,6 +701,15 @@ export const en = {
     },
   },
   card: {
+    context: {
+      label: 'Context',
+      size: '{{used}} / {{size}} context',
+      compacted_one: 'Compacted {{count}} time',
+      compacted_other: 'Compacted {{count}} times',
+      last: 'last {{ago}}',
+      freed: 'freed {{tokens}}',
+      cache: '{{share}} from the cache',
+    },
     designs: 'Drawn for this task',
     lineage: {
       title: 'Part of',

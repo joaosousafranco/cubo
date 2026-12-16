@@ -951,6 +951,51 @@ describe('FloorPage', () => {
       ]);
     });
 
+    it('shows on the name card how full the context of each person’s work is, tinted near the limits', () => {
+      // Arrange
+      const filling = {
+        ...snapshot,
+        tasks: [
+          aTask({ usage: { used: 350_000, size: 1_000_000 }, status: 'working' }),
+          aTask({
+            id: 'task-2',
+            staffId: 'staff-2',
+            title: 'Answer me',
+            status: 'working',
+            usage: { used: 160_000, size: 1_000_000 },
+          }),
+          aTask({ id: 'task-3', staffId: 'staff-3', title: 'Broken', status: 'failed' }),
+        ],
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: filling });
+
+      // Assert
+      const fill = (name: string) => container.querySelector(`[data-name-card="${name}"] [data-fill-tone]`);
+      expect({
+        ada: container.querySelector('[data-name-card="Ada"] text')?.textContent,
+        tones: [fill('Ada'), fill('Grace'), fill('Linus')].map((element) => element?.getAttribute('data-fill-tone')),
+      }).toEqual({ ada: 'Ada · 35%', tones: ['danger', 'warning', undefined] });
+    });
+
+    it('says in the bubble that a person’s context is being compacted, in English and Portuguese', () => {
+      // Arrange
+      const compacting = { ...snapshot, tasks: [aTask({ status: 'working', compacting: true })] };
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: compacting });
+      const bubble = () => container.querySelector('[data-bubble]')?.textContent;
+
+      // Act
+      const english = bubble();
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+      const portuguese = bubble();
+
+      // Assert
+      expect([english, portuguese]).toEqual(['compacting…', 'a compactar…']);
+    });
+
     it('draws a bubble for someone just hired, an approval, a wait for a colleague and finished work', () => {
       // Arrange
       const scene = aSnapshot({

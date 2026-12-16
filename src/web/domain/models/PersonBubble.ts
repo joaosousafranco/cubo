@@ -1,5 +1,6 @@
 import type { OfficeSnapshot, StaffMemberView } from '#shared/contract/OfficeSnapshot';
 
+import { latestChatOf } from './PersonContext';
 import { currentTaskOf, needsReply, taskById } from './Selectors';
 import { colleaguesAwaited, workerName } from './TaskTree';
 
@@ -9,6 +10,7 @@ export type BubbleTone = 'work' | 'hand' | 'done' | 'failed' | 'new';
 /** What a person's bubble says, as a text key and its values; the drawing words it in the user's language. */
 export type PersonBubble =
   | { readonly tone: 'work'; readonly says: 'thinking' }
+  | { readonly tone: 'work'; readonly says: 'compacting' }
   | { readonly tone: 'work'; readonly says: 'step'; readonly step: string }
   | { readonly tone: 'work'; readonly says: 'operation'; readonly operation: string }
   | { readonly tone: 'work'; readonly says: 'nextRound'; readonly at: string }
@@ -36,6 +38,7 @@ export function personBubble(snapshot: OfficeSnapshot, person: StaffMemberView, 
     case 'working': {
       const step = task.plan.find((item) => item.status === 'in_progress');
       if (justHired) return { tone: 'new', says: 'new' };
+      if (task.compacting) return { tone: 'work', says: 'compacting' };
       if (task.operation && task.doing !== 'thinking') {
         return { tone: 'work', says: 'operation', operation: task.operation.replace(/`/g, '') };
       }
@@ -58,6 +61,7 @@ export function personBubble(snapshot: OfficeSnapshot, person: StaffMemberView, 
       return { tone: 'done', says: 'done' };
     }
     default:
+      if (!task && latestChatOf(snapshot, person.id)?.compacting) return { tone: 'work', says: 'compacting' };
       return justHired && !task ? { tone: 'new', says: 'new' } : undefined;
   }
 }
