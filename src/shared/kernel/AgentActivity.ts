@@ -1,3 +1,5 @@
+import type { CompactionRecord, SessionCommand } from './Compaction';
+
 export type ToolKind =
   | 'read'
   | 'edit'
@@ -98,4 +100,10 @@ export type AgentActivity =
   | { readonly type: 'usage'; readonly usage: Usage }
   | { readonly type: 'controls'; readonly controls: Partial<SessionControls> }
   | { readonly type: 'title'; readonly title: string }
-  | { readonly type: 'notice'; readonly severity: NoticeSeverity; readonly text: string };
+  | { readonly type: 'notice'; readonly severity: NoticeSeverity; readonly text: string }
+  /** The slash commands the session's harness offers now. */
+  | { readonly type: 'commands'; readonly commands: readonly SessionCommand[] }
+  /** The office started or ended compacting the session's context. */
+  | { readonly type: 'compacting'; readonly active: boolean }
+  /** A compaction the office ran on the session. */
+  | { readonly type: 'compaction'; readonly record: CompactionRecord };

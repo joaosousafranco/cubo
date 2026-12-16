@@ -19,7 +19,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type NewEntry = DistributiveOmit<TranscriptEntry, 'id' | 'at'>;
 
 /** What an agent does that goes into a conversation: what it says, the tools it uses, and the office's notes. */
-export type SpokenActivity = Extract<AgentActivity, { readonly type: 'message' | 'tool' | 'notice' }>;
+export type SpokenActivity = Extract<AgentActivity, { readonly type: 'message' | 'tool' | 'notice' | 'compaction' }>;
 
 /**
  * Conversations as they are written: kept in memory once read, saved after each change, and told to the office as they
@@ -63,6 +63,11 @@ export class TranscriptBook {
       case 'notice':
         this.add(id, { kind: 'notice', severity: activity.severity, text: activity.text });
         break;
+      case 'compaction': {
+        const { at: _at, ...record } = activity.record;
+        this.add(id, { kind: 'compaction', ...record });
+        break;
+      }
     }
   }
 

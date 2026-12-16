@@ -1,5 +1,6 @@
 import type { FileDiff, MessageActivity, NoticeSeverity, ToolActivity, ToolKind, ToolStatus } from './AgentActivity';
 import type { AttachmentInfo } from './Attachments';
+import type { CompactionReason } from './Compaction';
 
 export const MAX_TOOL_OUTPUT = 20_000;
 
@@ -44,6 +45,16 @@ export type TranscriptEntry =
       readonly severity: NoticeSeverity;
       readonly text: string;
       readonly at: string;
+    }
+  | {
+      /** The office compacted the conversation's context: written by the office, never by the user or the agent. */
+      readonly kind: 'compaction';
+      readonly id: string;
+      readonly at: string;
+      readonly reason: CompactionReason;
+      readonly before: number;
+      readonly after?: number;
+      readonly failed?: true;
     }
   | {
       readonly kind: 'permission';
