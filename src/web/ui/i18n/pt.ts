@@ -332,6 +332,10 @@ export const pt: Dictionary = {
         windows:
           'No Explorador de Ficheiros, clique com o botão direito na pasta, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Escrita; depois escolha Tentar de novo.',
       },
+      shared: {
+        title: 'Este comando altera a pasta inteira',
+        body: 'Foram recusados demasiados ficheiros para os nomear um a um, por isso o comando abrange {{folder}}: altera o dono e as permissões de tudo o que está lá dentro, incluindo node_modules, e não só dos ficheiros listados. Para alterar menos, corrija os ficheiros listados um de cada vez.',
+      },
       copy: 'Copiar comando',
       copied: 'Copiado',
       option: {
@@ -706,6 +710,16 @@ export const pt: Dictionary = {
     found: 'O que o escritório encontrou',
     readFiles: 'Leu {{files}}.',
     readNothing: 'Sem documentos para ler: olhou só para os ficheiros.',
+    skipped: {
+      paths: 'Ficheiros que o Cubo não pode ler e que deixou de fora',
+      fix: {
+        linux:
+          'A entrevista continuou sem eles, e as tarefas deste piso vão precisar deles. O Cubo nunca altera permissões: para dar acesso à sua conta, execute isto num terminal (pede a sua palavra-passe):',
+        mac: 'A entrevista continuou sem eles, e as tarefas deste piso vão precisar deles. O Cubo nunca altera permissões: autorize o Cubo em Definições do Sistema > Privacidade e segurança > Ficheiros e pastas, ou execute isto no Terminal:',
+        windows:
+          'A entrevista continuou sem eles, e as tarefas deste piso vão precisar deles. O Cubo nunca altera permissões: no Explorador de Ficheiros, clique com o botão direito em cada um, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Leitura.',
+      },
+    },
     questions: 'Algumas perguntas',
     questionsHint: 'Responda ao que quiser; pode deixar respostas em branco.',
     noQuestions: 'O escritório não tem perguntas.',

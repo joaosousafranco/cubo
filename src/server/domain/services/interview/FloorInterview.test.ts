@@ -1,5 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import type { AccessSystem } from '#shared/kernel/FolderAccess';
 import type { StarterTeam } from '#shared/kernel/Interview';
 import type { RunMode } from '#shared/kernel/RunMode';
 
@@ -7,6 +8,7 @@ import { aFloor, anAgentType, aTask } from '../../../test/builders';
 import { testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import type { FileContent } from '../../models/files/Files';
+import { FileNotFoundFailure } from '../../models/files/failures/FileNotFoundFailure';
 import { FileNotReadableFailure } from '../../models/files/failures/FileNotReadableFailure';
 import { InvalidPathFailure } from '../../models/files/failures/InvalidPathFailure';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
@@ -55,6 +57,8 @@ type Options = {
   readonly create?: (input: NewTaskInput) => Result<TaskStart, InvalidTaskFailure>;
   readonly schedule?: 'fails';
   readonly runMode?: RunMode;
+  /** The system the office runs on. */
+  readonly system?: AccessSystem;
 };
 
 function interview(options: Options = {}) {
@@ -85,6 +89,11 @@ function interview(options: Options = {}) {
         const content = FILES[path];
         return content ? Ok(content) : Fail(new InvalidPathFailure(path));
       },
+      // README.md is a link to docs/README.md, which is where a fix gives access; package.json is gone since it was read.
+      resolve: async (_root, path) => {
+        if (path === 'package.json') return Fail(new FileNotFoundFailure(path));
+        return Ok(path === 'README.md' ? 'docs/README.md' : path);
+      },
     },
     office.agentTypes,
     {
@@ -114,6 +123,7 @@ function interview(options: Options = {}) {
     },
     office.events,
     office.clock,
+    options.system ?? 'linux',
   );
   return { office, service, questions, created, scheduled };
 }
@@ -153,10 +163,63 @@ describe('FloorInterview', () => {
 
       // Assert
       expect({ reading, failure, readme: questions[0]?.instruction.includes('=== README.md ===') }).toEqual({
-        reading: { found: 'A shop.', read: [], questions: ['Who uses it?'] },
+        reading: {
+          found: 'A shop.',
+          read: [],
+          questions: ['Who uses it?'],
+          skipped: {
+            folder: '/work/shop',
+            paths: ['/work/shop/docs/README.md'],
+            more: 0,
+            system: 'linux',
+            fix: `sudo chown -R "$USER" '/work/shop/docs/README.md' && sudo chmod -R u+rwX '/work/shop/docs/README.md'`,
+          },
+        },
         failure: undefined,
         readme: false,
       });
+    });
+
+    it('says which file it skipped with no command on Windows, where it is said to be when its real place is not known', async () => {
+      // Arrange
+      const { service, office } = interview({ unreadable: 'package.json', system: 'windows' });
+      await office.floors.save({ ...NEW_FLOOR, path: 'C:\\work\\shop\\' });
+
+      // Act
+      const [reading] = await service.read('floor-9');
+
+      // Assert
+      expect(reading?.skipped).toEqual({
+        folder: 'C:\\work\\shop\\',
+        paths: ['C:\\work\\shop\\package.json'],
+        more: 0,
+        system: 'windows',
+      });
+    });
+
+    it('fails when the model does not say what it found', async () => {
+      // Arrange
+      const { service } = interview({ reply: Ok('question: Who uses it?') });
+
+      // Act
+      const [reading, failure] = await service.read('floor-9');
+
+      // Assert
+      expect({ reading, failure }).toEqual({
+        reading: undefined,
+        failure: new OracleFailure('the model did not say what it found'),
+      });
+    });
+
+    it('names no skipped files when it read them all', async () => {
+      // Arrange
+      const { service } = interview();
+
+      // Act
+      const [reading] = await service.read('floor-9');
+
+      // Assert
+      expect(reading).not.toHaveProperty('skipped');
     });
 
     it('reads an empty folder when it cannot look through it, and says why the model did not answer', async () => {

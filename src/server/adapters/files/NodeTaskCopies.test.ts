@@ -529,10 +529,12 @@ describe('NodeTaskCopies', () => {
           listed: report?.refused?.paths.length,
           more: report?.refused?.more,
           fix: report?.refused?.fix,
+          shared: report?.refused?.shared,
         }).toEqual({
           listed: 20,
           more: count - 20,
           fix: `sudo chown -R "$USER" '${gen}' && sudo chmod -R u+rwX '${gen}'`,
+          shared: gen,
         });
       },
     );

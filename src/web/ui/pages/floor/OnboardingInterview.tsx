@@ -1,4 +1,4 @@
-import { BookOpen, Loader2, MessageCircleQuestion, Plus, Users, X } from 'lucide-react';
+import { BookOpen, FolderLock, Loader2, MessageCircleQuestion, Plus, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { STARTER_TEAM } from '#shared/contract/Commands';
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 import { AUTONOMY_PRESETS } from '#shared/kernel/Autonomy';
+import type { FolderAccessQuestion } from '#shared/kernel/FolderAccess';
 import {
   type InterviewAnswer,
   type InterviewReading,
@@ -26,8 +27,22 @@ import { Segmented, SegmentedItem } from '../../components/primitives/segmented'
 import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
+import { FixCommand, SharedFixWarning } from '../../drawer/FolderAccessCard';
 
-const READING = z.object({ found: z.string(), read: z.array(z.string()), questions: z.array(z.string()) });
+const SKIPPED = z.object({
+  folder: z.string(),
+  paths: z.array(z.string()),
+  more: z.number(),
+  system: z.enum(['linux', 'mac', 'windows']),
+  fix: z.string().optional(),
+  shared: z.string().optional(),
+});
+const READING = z.object({
+  found: z.string(),
+  read: z.array(z.string()),
+  questions: z.array(z.string()),
+  skipped: SKIPPED.optional(),
+});
 
 const INTERVIEW_STEPS = ['read', 'ask', 'team'] as const;
 
@@ -197,6 +212,7 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
                 ? t('interview.readFiles', { files: reading.read.join(', ') })
                 : t('interview.readNothing')}
             </p>
+            {reading.skipped && <SkippedFiles skipped={reading.skipped} />}
           </section>
         )}
 
@@ -446,6 +462,36 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
           </Button>
         )}
       </section>
+    </div>
+  );
+}
+
+/**
+ * The files the office went on without because the person's account may not read them, and how to give the access back
+ * (the office never changes it) before reading the folder again.
+ */
+function SkippedFiles({ skipped }: { skipped: FolderAccessQuestion }) {
+  const { t } = useTranslation();
+  const label = t('interview.skipped.paths');
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-warning bg-warning/10 p-3">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        <FolderLock className="size-4 text-warning" aria-hidden />
+        {label}
+      </p>
+      <ul aria-label={label} className="flex flex-col gap-0.5">
+        {skipped.paths.map((path) => (
+          <li key={path}>
+            <code className="font-mono text-xs break-all">{path}</code>
+          </li>
+        ))}
+        {skipped.more > 0 && (
+          <li className="text-xs text-muted-foreground">{t('drawer.access.more', { count: skipped.more })}</li>
+        )}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t(`interview.skipped.fix.${skipped.system}`)}</p>
+      {skipped.fix && <FixCommand command={skipped.fix} />}
+      {skipped.fix && skipped.shared && <SharedFixWarning folder={skipped.shared} />}
     </div>
   );
 }

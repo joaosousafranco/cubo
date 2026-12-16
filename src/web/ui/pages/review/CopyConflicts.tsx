@@ -5,7 +5,7 @@ import type { TaskView } from '#shared/contract/OfficeSnapshot';
 import { CONFLICT_PICKS, type ConflictPick } from '#shared/kernel/Review';
 
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
-import { FixCommand } from '../../drawer/FolderAccessCard';
+import { FixCommand, SharedFixWarning } from '../../drawer/FolderAccessCard';
 
 type Review = NonNullable<TaskView['review']>;
 
@@ -98,6 +98,7 @@ export function CopyConflicts({
           </ul>
           <p className="text-sm text-muted-foreground">{t(`review.refusedHint.${refused.system}`)}</p>
           {refused.fix && <FixCommand command={refused.fix} />}
+          {refused.fix && refused.shared && <SharedFixWarning folder={refused.shared} />}
         </div>
       )}
     </section>

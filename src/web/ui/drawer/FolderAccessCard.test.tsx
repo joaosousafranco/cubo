@@ -107,6 +107,25 @@ describe('FolderAccessCard', () => {
     }).toEqual({ where: '/work', says: true });
   });
 
+  it('warns that a fix for the folder the paths share changes everything in it, and offers the paths one at a time', () => {
+    // Act
+    renderCard({ ...LINUX, fix: `sudo chown -R "$USER" '/srv/notes'`, shared: '/srv/notes' });
+
+    // Assert
+    const warning = screen.getByRole('note', { name: 'This command changes the whole folder' });
+    expect(warning).toHaveTextContent(
+      'Too many files were refused to name each, so the command covers /srv/notes: it changes the owner and permissions of everything inside it, node_modules included, not only the files listed. To change less, fix the listed files one at a time instead.',
+    );
+  });
+
+  it('gives no warning while the fix names each path', () => {
+    // Act
+    renderCard(LINUX);
+
+    // Assert
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
   it('copies the fix and says so', async () => {
     // Arrange
     const { user } = renderCard(LINUX);

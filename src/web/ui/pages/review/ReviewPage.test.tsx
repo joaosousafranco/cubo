@@ -697,5 +697,26 @@ describe('ReviewPacket copies', () => {
       says: screen.getByText((text) => text.includes(says)) !== null,
       fix: screen.queryByText(fix) !== null,
     }).toEqual({ paths: ['/work/notes/a.md', 'and 2 more'], says: true, fix: command });
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('warns that a fix for the folder the refused files share changes everything in it', () => {
+    // Arrange
+    const refused = {
+      folder: '/work/notes',
+      paths: ['/work/notes/gen/a.md'],
+      more: 24,
+      system: 'linux' as const,
+      fix: `sudo chown -R "$USER" '/work/notes/gen'`,
+      shared: '/work/notes/gen',
+    };
+
+    // Act
+    renderReview([aPacket({ worktree: undefined, copy: COPY, review: { ...REVIEW, refused } })], { git: false });
+
+    // Assert
+    expect(screen.getByRole('note', { name: 'This command changes the whole folder' })).toHaveTextContent(
+      'the command covers /work/notes/gen: it changes the owner and permissions of everything inside it',
+    );
   });
 });

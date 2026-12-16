@@ -1,4 +1,5 @@
 import type { AutonomyPreset } from './Autonomy';
+import type { FolderAccessQuestion } from './FolderAccess';
 import type { NotebookKind } from './Notebook';
 
 /** The fewest and most minutes between a starter loop's rounds: every few minutes up to once a day. */
@@ -28,6 +29,8 @@ export type InterviewReading = {
   readonly found: string;
   readonly read: readonly string[];
   readonly questions: readonly string[];
+  /** The files the office went on without because the person's account may not read them, with the fix. */
+  readonly skipped?: FolderAccessQuestion;
 };
 
 /** The user's answer to one of the interview's questions. */

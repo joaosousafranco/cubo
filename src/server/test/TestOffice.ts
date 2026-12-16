@@ -362,6 +362,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     },
     notices,
     clock,
+    'linux',
   );
   const settingsStore = new InMemorySettingsStore();
   const settingsService = new SettingsService(settingsStore, notices);

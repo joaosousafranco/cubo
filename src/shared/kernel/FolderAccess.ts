@@ -34,6 +34,11 @@ export type FolderAccessQuestion = {
   readonly system: AccessSystem;
   /** The command that gives the person the paths back, where their system has one to type. */
   readonly fix?: string;
+  /**
+   * Set when too many paths were refused to name each and the fix covers the folder they share instead: it changes the
+   * owner and permissions of everything inside it, not only the refused paths.
+   */
+  readonly shared?: string;
 };
 
 /** The system the office runs on, as it tells a fix; every Unix but macOS takes the Linux fix. */
@@ -87,24 +92,45 @@ function trimmed(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, '') : path;
 }
 
+/**
+ * Where a path of a folder ("/" between its folders) is on disk: after the folder, with the separator the folder's own
+ * path uses (Windows's "\\" when it has no "/").
+ */
+export function pathOnDisk(folder: string, path: string): string {
+  const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+  const top = folder.endsWith(separator) ? folder.slice(0, -separator.length) : folder;
+  return [top, ...path.split('/')].join(separator);
+}
+
 /** Whether a path is the folder or inside it. */
 function isWithin(path: string, folder: string): boolean {
   return path === folder || path.startsWith(folder === '/' ? folder : `${folder}/`);
 }
+
+/** What a fix names, and the folder it covers whole when it could not name each refused path. */
+export type FixPaths = { readonly paths: readonly string[]; readonly shared?: string };
 
 /**
  * What a fix for refused paths of a folder names, so it covers every one of them: each path once, none inside another
  * (the fix is recursive), or past the listed limit the deepest folder they share, never above the floor's folder. None
  * when a path is outside the folder.
  */
-export function fixPathsFor(folder: string, refused: readonly string[]): readonly string[] {
+export function fixPathsFor(folder: string, refused: readonly string[]): FixPaths {
   const top = trimmed(folder);
   const paths = [...new Set(refused.map(trimmed))];
-  if (paths.some((path) => !isWithin(path, top))) return [];
+  if (paths.some((path) => !isWithin(path, top))) return { paths: [] };
   const covering = paths.filter((path) => !paths.some((other) => other !== path && isWithin(path, other)));
-  if (covering.length <= MAX_LISTED_PATHS) return covering;
+  if (covering.length <= MAX_LISTED_PATHS) return { paths: covering };
   // Every path is inside the floor's folder, so the folder they share is too.
-  return [sharedFolder(covering)];
+  const shared = sharedFolder(covering);
+  return { paths: [shared], shared };
+}
+
+/** The fix for what a fix names, and the folder it covers whole, when the person's system has a command for it. */
+export function accessFixOf(system: AccessSystem, targets: FixPaths): Pick<FolderAccessQuestion, 'fix' | 'shared'> {
+  const fix = accessFixFor(system, targets.paths);
+  if (!fix) return {};
+  return { fix, ...(targets.shared ? { shared: targets.shared } : {}) };
 }
 
 /** The deepest folder some paths share. */
@@ -131,13 +157,13 @@ export function folderAccessQuestion(
 ): FolderAccessQuestion {
   const paths = [...new Set(refused)];
   const listed = paths.slice(0, MAX_LISTED_PATHS);
-  const fix = need ? given : accessFixFor(system, fixPathsFor(folder, paths));
+  const fixed = need ? (given ? { fix: given } : {}) : accessFixOf(system, fixPathsFor(folder, paths));
   return {
     folder,
     ...(need ? { need } : {}),
     paths: listed,
     more: paths.length - listed.length,
     system,
-    ...(fix ? { fix } : {}),
+    ...fixed,
   };
 }
