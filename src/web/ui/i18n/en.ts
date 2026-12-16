@@ -201,6 +201,7 @@ export const en = {
     starting: 'Starting',
     stopped: 'Stopped',
     closed: 'Closed',
+    cancelled: 'Cancelled',
     withColleagues: 'With colleagues',
     withColleaguesHint: 'Waiting for {{names}}',
   },

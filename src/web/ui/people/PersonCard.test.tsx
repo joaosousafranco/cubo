@@ -501,6 +501,23 @@ describe('PersonAsk', () => {
 });
 
 describe('PersonMiniCard', () => {
+  it.each([
+    [{ cancelledAt: minutesAgo(1) }, 'Cancelled', 'Done'],
+    [{}, 'Done', 'Cancelled'],
+  ])('says a person whose task stopped %j is %s, never %s', (fields, said, notSaid) => {
+    // Arrange
+    const snapshot = aSnapshot({ tasks: [aTask({ status: 'stopped', ...fields })] });
+
+    // Act
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect({ said: screen.getByText(said), notSaid: screen.queryByText(notSaid) }).toEqual({
+      said: expect.anything(),
+      notSaid: null,
+    });
+  });
+
   it('shows who they are, what they are on and their tokens today', () => {
     // Arrange
     const snapshot = aSnapshot({ staff: [aPerson({ tokensToday: 1200 })], tasks: [aTask({ plan: PLAN })] });

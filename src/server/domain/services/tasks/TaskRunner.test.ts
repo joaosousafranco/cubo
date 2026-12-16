@@ -652,10 +652,11 @@ describe('TaskRunner', () => {
         // Assert
         expect({
           status: context.journal.get('task-1')?.status,
+          cancelled: context.journal.get('task-1')?.cancelledAt !== undefined,
           failure: context.journal.get('task-1')?.failure,
           made: context.worktrees.made,
           opened: context.runtime.requests.length,
-        }).toEqual({ status: 'stopped', failure: undefined, made: [], opened: 0 });
+        }).toEqual({ status: 'stopped', cancelled: true, failure: undefined, made: [], opened: 0 });
         expect((await transcriptOf(context.journal)).at(-1)).toMatchObject({
           kind: 'notice',
           severity: 'info',
@@ -1084,12 +1085,13 @@ describe('TaskRunner', () => {
           expect(
             [cancelled, stopped].map((context) => ({
               status: context.journal.get('task-1')?.status,
+              cancelledAt: context.journal.get('task-1')?.cancelledAt,
               opened: context.runtime.requests.length,
               failure: context.journal.get('task-1')?.failure,
             })),
           ).toEqual([
-            { status: 'stopped', opened: 0, failure: undefined },
-            { status: 'stopped', opened: 0, failure: undefined },
+            { status: 'stopped', cancelledAt: expect.any(String), opened: 0, failure: undefined },
+            { status: 'stopped', cancelledAt: undefined, opened: 0, failure: undefined },
           ]);
           expect(stopped.runner.hasSession('task-1')).toBe(false);
           const notices = async (context: typeof cancelled) =>

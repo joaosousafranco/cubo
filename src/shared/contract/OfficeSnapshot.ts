@@ -300,6 +300,8 @@ export type TaskView = {
   readonly controls?: SessionControls;
   /** When the office stopped the task by shutting down while it ran; gone once it starts again. */
   readonly interruptedAt?: string;
+  /** When the person stopped the task by cancelling a question the office asked before it could start. */
+  readonly cancelledAt?: string;
   readonly failure?: { readonly reason: 'authentication' | 'connection' | 'turn' | 'model'; readonly message: string };
   /** The task's own checkout, on a git floor. */
   readonly worktree?: { readonly repository: string; readonly path: string; readonly branch: string };

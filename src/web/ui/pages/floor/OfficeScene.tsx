@@ -19,7 +19,7 @@ import {
 import { type CardTone, nameCard } from '../../../domain/models/NameCard';
 import { type BubbleTone, type PersonBubble, personBubble } from '../../../domain/models/PersonBubble';
 import { personContext } from '../../../domain/models/PersonContext';
-import { personStatus } from '../../../domain/models/Selectors';
+import { personChip } from '../../../domain/models/Selectors';
 import { workSign } from '../../../domain/models/WorkSign';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
@@ -556,7 +556,7 @@ function PersonMark({
 }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
-  const status = personStatus(snapshot, person.id);
+  const status = personChip(snapshot, person.id);
   const leads = isLead(snapshot, person);
   const pose = atDesk ? poseOf(snapshot, person) : undefined;
   const sign = workSign(snapshot, person);

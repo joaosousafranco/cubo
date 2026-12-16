@@ -40,6 +40,7 @@ import {
   sessionOpened,
   type Task,
   type TaskFailureInfo,
+  taskCancelled,
   taskFailed,
   taskStopped,
   turnEnded,
@@ -440,7 +441,8 @@ export class TaskRunner {
     // Stopped while it waited on a question about its folder, or the person chose to stop it there.
     if (connectionFailure instanceof FolderAccessDeclinedFailure) {
       this.stopRequests.delete(taskId);
-      const [stopped] = taskStopped(this.journal.get(taskId)!, this.clock.now());
+      const stop = connectionFailure.cancelled ? taskCancelled : taskStopped;
+      const [stopped] = stop(this.journal.get(taskId)!, this.clock.now());
       if (stopped) this.journal.save(stopped);
       this.pump();
       return undefined;
@@ -649,10 +651,11 @@ export class TaskRunner {
     // transcript never reads as if the office had.
     const chosen = decision.outcome === 'selected' ? handlers.get(decision.optionId) : undefined;
     if (chosen) return chosen();
-    if (decision.outcome === 'selected') {
+    const cancelled = decision.outcome === 'selected';
+    if (cancelled) {
       this.journal.addEntry(task.id, { kind: 'notice', severity: 'info', text: 'office:access-cancelled' });
     }
-    return Fail(new FolderAccessDeclinedFailure(folder));
+    return Fail(new FolderAccessDeclinedFailure(folder, cancelled));
   }
 
   /**

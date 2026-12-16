@@ -28,7 +28,7 @@ import {
   harnessById,
   hereForOneTask,
   openTasksOf,
-  personStatus,
+  personChip,
 } from '../../domain/models/Selectors';
 import { formatTokens } from '../../domain/models/Usage';
 import { useCommand, useOfficeState, useOfficeStore, useSnapshot } from '../app/OfficeHooks';
@@ -461,7 +461,7 @@ export function PersonMiniCard({ person }: { person: StaffMemberView }) {
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
         {isLead(snapshot, person) && <LeadBadge />}
-        <StatusBadge status={personStatus(snapshot, person.id)} />
+        <StatusBadge status={personChip(snapshot, person.id)} />
       </div>
       <p className="truncate text-xs text-muted-foreground">
         {role}

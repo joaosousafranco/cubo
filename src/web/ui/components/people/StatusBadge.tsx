@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { TaskStatusView, TaskView } from '#shared/contract/OfficeSnapshot';
 
 import type { PersonStatus } from '../../../domain/models/Selectors';
+import { taskChip } from '../../../domain/models/Selectors';
 import { colleaguesAwaited } from '../../../domain/models/TaskTree';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { cn } from '../primitives/utils';
 
-type Status = PersonStatus | TaskStatusView | 'withColleagues';
+type Status = PersonStatus | TaskStatusView | 'cancelled' | 'withColleagues';
 
 const TONE: Record<Status, string> = {
   waiting: 'bg-warning/20 text-foreground [&>i]:bg-warning',
@@ -17,6 +18,7 @@ const TONE: Record<Status, string> = {
   queued: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/60',
   idle: 'bg-success/15 text-foreground [&>i]:bg-success',
   stopped: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground',
+  cancelled: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground',
   closed: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/40',
   free: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/40',
   withColleagues: 'bg-primary/10 text-foreground [&>i]:bg-primary/60',
@@ -59,7 +61,7 @@ export function StatusDot({ status }: { status: TaskStatusView }) {
 export function TaskStatusBadge({ task, className }: { task: TaskView; className?: string }) {
   const { t } = useTranslation();
   const names = colleaguesAwaited(useSnapshot(), task);
-  if (names.length === 0) return <StatusBadge status={task.status} className={className} />;
+  if (names.length === 0) return <StatusBadge status={taskChip(task)} className={className} />;
   return (
     <StatusBadge
       status="withColleagues"

@@ -144,6 +144,18 @@ export function personStatus(snapshot: OfficeSnapshot, staffId: string): PersonS
   return match?.[0] ?? 'free';
 }
 
+/** A task's status as its chip says it: a stopped task the person cancelled says so, not that it stopped. */
+export function taskChip(task: Pick<TaskView, 'status' | 'cancelledAt'>): TaskStatusView | 'cancelled' {
+  return task.status === 'stopped' && task.cancelledAt !== undefined ? 'cancelled' : task.status;
+}
+
+/** A person's status as their chip says it: done, unless the task they stand by is one the person cancelled. */
+export function personChip(snapshot: OfficeSnapshot, staffId: string): PersonStatus | 'cancelled' {
+  const status = personStatus(snapshot, staffId);
+  const task = currentTaskOf(snapshot, staffId);
+  return task && status === 'idle' && taskChip(task) === 'cancelled' ? 'cancelled' : status;
+}
+
 /** The task a person is busy with: the one asking for attention first, then the latest. */
 export function currentTaskOf(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
   const tasks = openTasksOf(snapshot, staffId);

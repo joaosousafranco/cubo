@@ -203,6 +203,7 @@ export const pt: Dictionary = {
     starting: 'A arrancar',
     stopped: 'Parado',
     closed: 'Fechado',
+    cancelled: 'Cancelado',
     withColleagues: 'Com colegas',
     withColleaguesHint: 'À espera de {{names}}',
   },
