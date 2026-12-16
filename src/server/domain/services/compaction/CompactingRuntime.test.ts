@@ -9,8 +9,9 @@ import { FixedClock, TEST_NOW } from '../../../test/TestSystem';
 import { HarnessUnavailableFailure } from '../../models/harness/failures/HarnessUnavailableFailure';
 import type { Harness } from '../../models/harness/Harness';
 import { DEFAULT_SETTINGS } from '../../models/office/OfficeSettings';
+import type { PermissionDecision } from '../../models/task/PermissionPolicy';
 import type { AgentSession } from '../../ports/AgentRuntime';
-import { addTokens, CompactingRuntime } from './CompactingRuntime';
+import { addTokens, CONTINUE_MESSAGE, CompactingRuntime } from './CompactingRuntime';
 
 const BETWEEN_ONLY: CompactionSettings = {
   betweenTurns: { enabled: true, tokens: 150_000 },
@@ -28,6 +29,11 @@ const PROBED = {
   probedAt: TEST_NOW,
 };
 
+const MID_ONLY: CompactionSettings = {
+  betweenTurns: { enabled: false, tokens: 150_000 },
+  midTurn: { enabled: true, tokens: 200_000 },
+};
+
 const tokens = (total: number): TurnTokens => ({ input: total, output: 0, cachedRead: 0, cachedWrite: 0, total });
 
 type Setup = {
@@ -41,6 +47,7 @@ type Setup = {
 async function setup(
   compaction: CompactionSettings = BETWEEN_ONLY,
   harness: Harness = aHarness({ probe: PROBED }),
+  onPermission: () => Promise<PermissionDecision> = async () => ({ outcome: 'cancelled' }),
 ): Promise<Setup> {
   const inner = new FakeAgentRuntime();
   const runtime = new CompactingRuntime(
@@ -55,7 +62,7 @@ async function setup(
     instructions: 'You are Rita.',
     listener: {
       onActivity: (activity) => activities.push(activity),
-      onPermission: async () => ({ outcome: 'cancelled' }),
+      onPermission,
     },
   });
   return { session: session!, fake: inner.lastSession, activities, inner, runtime };
@@ -353,6 +360,213 @@ describe('CompactingRuntime', () => {
 
       // Assert
       expect(decision).toEqual({ outcome: 'cancelled' });
+    });
+  });
+
+  describe('mid-turn', () => {
+    const ours = (activities: AgentActivity[]) =>
+      activities.filter((activity) => activity.type === 'compacting' || activity.type === 'compaction');
+
+    it('cancels at the first safe point after the limit, compacts and continues', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+
+      // Act
+      fake.emit({ type: 'tool', toolCallId: 't1', status: 'in_progress' });
+      fake.emit({ type: 'tool', toolCallId: 't2', status: 'pending' });
+      fake.emit(usage(210_000));
+      fake.emit({ type: 'tool', toolCallId: 't2', status: 'failed' });
+      fake.emit({ type: 'tool', toolCallId: 't1', title: 'Reading' });
+      const waiting = fake.cancelled;
+      fake.emit({ type: 'tool', toolCallId: 't1', status: 'completed' });
+      await prompted(fake, 2);
+      fake.emit(usage(40_000));
+      fake.finishTurn('end_turn', tokens(3));
+      await prompted(fake, 3);
+      fake.finishTurn('max_tokens', tokens(4));
+      const [end] = await turn;
+
+      // Assert
+      expect({ waiting, cancelled: fake.cancelled, prompts: fake.prompts, end, ours: ours(activities) }).toEqual({
+        waiting: 0,
+        cancelled: 1,
+        prompts: ['work', '/compact', CONTINUE_MESSAGE],
+        end: { stopReason: 'max_tokens', tokens: tokens(7) },
+        ours: [
+          { type: 'compacting', active: true },
+          { type: 'compaction', record: { at: TEST_NOW, reason: 'mid-turn', before: 210_000, after: 40_000 } },
+          { type: 'compacting', active: false },
+        ],
+      });
+    });
+
+    it('waits while a permission question is open', async () => {
+      // Arrange
+      let answer: (decision: PermissionDecision) => void = () => undefined;
+      const { session, fake } = await setup(MID_ONLY, aHarness({ probe: PROBED }), () => {
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      });
+      void session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      const question = fake.requestPermission({ id: 'p-1', title: 'Run tests', options: [] });
+
+      // Act
+      fake.emit(usage(210_000));
+      const waiting = fake.cancelled;
+      answer({ outcome: 'cancelled' });
+      await question;
+
+      // Assert
+      expect({ waiting, cancelled: fake.cancelled }).toEqual({ waiting: 0, cancelled: 1 });
+    });
+
+    it('drops the echo of the continue message, and keeps what the agent says when it continues', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+      fake.emit(usage(40_000));
+      fake.finishTurn();
+      await prompted(fake, 3);
+
+      // Act
+      fake.emit({ type: 'message', role: 'user', text: CONTINUE_MESSAGE });
+      fake.emit({ type: 'message', role: 'agent', text: 'Carrying on.' });
+      fake.finishTurn();
+      await turn;
+
+      // Assert
+      expect(activities.filter((activity) => activity.type === 'message')).toEqual([
+        { type: 'message', role: 'agent', text: 'Carrying on.' },
+      ]);
+    });
+
+    it('ends the prompt cancelled when the user stops it while it compacts', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+
+      // Act
+      await session.cancel();
+      const [end] = await turn;
+
+      // Assert
+      expect({ end, prompts: fake.prompts, last: activities.at(-1) }).toEqual({
+        end: { stopReason: 'cancelled' },
+        prompts: ['work', '/compact'],
+        last: { type: 'compacting', active: false },
+      });
+    });
+
+    it('does not take the user’s cancel for its own', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+
+      // Act
+      await session.cancel();
+      const [end] = await turn;
+
+      // Assert
+      expect({ end, prompts: fake.prompts, ours: ours(activities) }).toEqual({
+        end: { stopReason: 'cancelled' },
+        prompts: ['work'],
+        ours: [],
+      });
+    });
+
+    it('does not compact when the turn ends on its own before its cancel lands', async () => {
+      // Arrange
+      const { session, fake } = await setup(MID_ONLY);
+      fake.holdCancel = true;
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+
+      // Act
+      fake.emit(usage(210_000));
+      fake.finishTurn('end_turn');
+      const [end] = await turn;
+
+      // Assert
+      expect({ cancelled: fake.cancelled, end, prompts: fake.prompts }).toEqual({
+        cancelled: 1,
+        end: { stopReason: 'end_turn' },
+        prompts: ['work'],
+      });
+    });
+
+    it('continues when the compaction failed, and waits for the context to grow before trying again', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      void session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+      fake.failTurn('The agent failed');
+      await prompted(fake, 3);
+
+      // Act
+      fake.emit(usage(249_999));
+      const waiting = fake.cancelled;
+      fake.emit(usage(250_000));
+
+      // Assert
+      expect({
+        prompts: fake.prompts,
+        waiting,
+        cancelled: fake.cancelled,
+        failed: activities.find((activity) => activity.type === 'compaction'),
+      }).toEqual({
+        prompts: ['work', '/compact', CONTINUE_MESSAGE],
+        waiting: 1,
+        cancelled: 2,
+        failed: { type: 'compaction', record: { at: TEST_NOW, reason: 'mid-turn', before: 210_000, failed: true } },
+      });
+    });
+
+    it('compacts again only when the context passes the limit again', async () => {
+      // Arrange
+      const { session, fake } = await setup(MID_ONLY);
+      void session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+      fake.emit(usage(40_000));
+      fake.finishTurn();
+      await prompted(fake, 3);
+
+      // Act
+      fake.emit(usage(150_000));
+      const waiting = fake.cancelled;
+      fake.emit(usage(205_000));
+      await prompted(fake, 4);
+
+      // Assert
+      expect({ waiting, prompts: fake.prompts }).toEqual({
+        waiting: 1,
+        prompts: ['work', '/compact', CONTINUE_MESSAGE, '/compact'],
+      });
+    });
+
+    it('does not cancel for a report between turns', async () => {
+      // Arrange
+      const { fake } = await setup(MID_ONLY);
+
+      // Act
+      fake.emit(usage(210_000));
+
+      // Assert
+      expect(fake.cancelled).toBe(0);
     });
   });
 

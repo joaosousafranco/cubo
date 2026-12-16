@@ -13,10 +13,7 @@ import type { Clock } from '../../ports/System';
 import type { SettingsProvider } from '../tasks/TaskRunner';
 import { CompactingSession, ContextWatch } from './CompactingSession';
 
-export { addTokens } from './CompactingSession';
-
-/** What the office tells an agent after it compacted the agent's context in the middle of a turn. */
-export const CONTINUE_MESSAGE = 'Your context was compacted to save space. Continue the task where you left off.';
+export { addTokens, CONTINUE_MESSAGE } from './CompactingSession';
 
 /** The agent runtime whose sessions compact their context when it grows over the user's limits. */
 export class CompactingRuntime implements AgentRuntime {
