@@ -265,6 +265,9 @@ function routesFor({
     'harnesses.setTierMap': route(COMMANDS['harnesses.setTierMap'], ({ harnessId, tierMap }) =>
       harnesses.setTierMap(harnessId, tierMap),
     ),
+    'harnesses.setCompaction': route(COMMANDS['harnesses.setCompaction'], ({ harnessId, compaction }) =>
+      harnesses.setCompaction(harnessId, compaction),
+    ),
     'harnesses.remove': route(COMMANDS['harnesses.remove'], ({ harnessId }) => harnesses.remove(harnessId)),
     'harnesses.probe': route(COMMANDS['harnesses.probe'], ({ harnessId }) => harnesses.probe(harnessId)),
     'harnesses.authenticate': route(COMMANDS['harnesses.authenticate'], ({ harnessId, methodId }) =>

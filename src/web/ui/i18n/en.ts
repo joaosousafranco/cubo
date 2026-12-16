@@ -499,6 +499,13 @@ export const en = {
     hint: 'How hard the agent thinks. The levels listed are those of the harness’s default model; another model may offer others.',
   },
   harnesses: {
+    compaction: {
+      label: 'Compaction',
+      mode: { auto: 'Automatic', command: 'This command', off: 'Off' },
+      command: 'Compact command',
+      detected: 'Detected: /{{command}}',
+      none: 'No compact command advertised',
+    },
     about:
       'A harness is the program that runs an agent and speaks the Agent Client Protocol. Probe one to check that it starts, see the models and modes it offers, and sign in when it asks. Environment values given to a harness are kept on this computer only.',
     title: 'Harnesses',

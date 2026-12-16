@@ -11,6 +11,12 @@ import { RUN_MODES, type RunMode } from '#shared/kernel/RunMode';
 import { agentTypeById, harnessById, skillsOnFloor } from '../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
+import {
+  type CompactionChoice,
+  compactionChoice,
+  compactionOf,
+  HarnessCompactionField,
+} from '../components/HarnessCompactionField';
 import { HarnessLaunchLine } from '../components/harness/HarnessLaunchLine';
 import { EffortPicker } from '../components/models/EffortPicker';
 import { ModelPicker } from '../components/models/ModelPicker';
@@ -360,10 +366,11 @@ function BuiltInHarnessDialog({ harness }: { harness: HarnessView }) {
   const run = useCommand();
   const [env, setEnv] = useState(envText(harness.env));
   const [tierMap, setTierMap] = useState<TierMap>(harness.tierMap ?? {});
+  const [compaction, setCompaction] = useState(() => compactionChoice(harness));
 
   const save = async () => {
     const [, failure] = await run('harnesses.setEnvironment', { harnessId: harness.id, env: parseEnv(env) });
-    return !failure && (await saveTierMap(run, harness, tierMap));
+    return !failure && (await saveTierMap(run, harness, tierMap)) && (await saveCompaction(run, harness, compaction));
   };
 
   return (
@@ -379,8 +386,17 @@ function BuiltInHarnessDialog({ harness }: { harness: HarnessView }) {
       </div>
       <EnvironmentField value={env} onChange={setEnv} />
       <TierMapFields harness={harness} value={tierMap} onChange={setTierMap} />
+      <HarnessCompactionField harness={harness} value={compaction} onChange={setCompaction} />
     </FormDialog>
   );
+}
+
+/** Sends how the harness compacts only when it changed. */
+async function saveCompaction(run: ReturnType<typeof useCommand>, harness: HarnessView, choice: CompactionChoice) {
+  const compaction = compactionOf(choice);
+  if (JSON.stringify(compaction) === JSON.stringify(compactionOf(compactionChoice(harness)))) return true;
+  const [, failure] = await run('harnesses.setCompaction', { harnessId: harness.id, compaction });
+  return !failure;
 }
 
 /** Sends the tier map only when it changed. */
@@ -407,13 +423,16 @@ function CustomHarnessDialog({ existing }: { existing: HarnessView | undefined }
   const [env, setEnv] = useState(envText(existing?.env ?? {}));
   const [modeMap, setModeMap] = useState<Partial<Record<RunMode, string>>>(existing?.modeMap ?? {});
   const [tierMap, setTierMap] = useState<TierMap>(existing?.tierMap ?? {});
+  const [compaction, setCompaction] = useState<CompactionChoice>(() =>
+    existing ? compactionChoice(existing) : { mode: 'auto', command: '' },
+  );
 
   const save = async () => {
     const cleanModes = Object.fromEntries(Object.entries(modeMap).filter(([, value]) => value?.trim()));
     const input = { name, description, command, args: lines(args), env: parseEnv(env), modeMap: cleanModes };
     if (!existing) return !(await run('harnesses.create', input))[1];
     const [, failure] = await run('harnesses.update', { harnessId: existing.id, ...input });
-    return !failure && (await saveTierMap(run, existing, tierMap));
+    return !failure && (await saveTierMap(run, existing, tierMap)) && (await saveCompaction(run, existing, compaction));
   };
 
   const modes = existing?.probe?.modes ?? [];
@@ -479,6 +498,7 @@ function CustomHarnessDialog({ existing }: { existing: HarnessView | undefined }
         </div>
       </fieldset>
       {existing && <TierMapFields harness={existing} value={tierMap} onChange={setTierMap} />}
+      {existing && <HarnessCompactionField harness={existing} value={compaction} onChange={setCompaction} />}
     </FormDialog>
   );
 }

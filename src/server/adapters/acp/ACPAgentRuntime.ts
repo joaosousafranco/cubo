@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 
 import type * as acp from '@agentclientprotocol/sdk';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import type { SessionCommand } from '#shared/kernel/Compaction';
 import type { HarnessSignIn } from '#shared/kernel/HarnessSignIn';
 import { HarnessAuthenticationFailure } from '../../domain/models/harness/failures/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/harness/failures/HarnessUnavailableFailure';
@@ -96,12 +97,13 @@ export class ACPAgentRuntime implements AgentRuntime {
     const [connection, failure] = await this.connect(harness);
     if (failure) return Fail(failure);
     const [session, sessionFailure] = await connection.newSession({ cwd: tmpdir(), mcpServers: [] });
+    const commands = session ? await offeredCommands(connection, session.sessionId) : [];
     if (session) await connection.closeSession(session.sessionId);
     connection.stop();
     if (sessionFailure && !isAuthRequired(sessionFailure.error)) {
       return Fail(this.connectionFailure(harness, sessionFailure));
     }
-    return Ok(probeFrom(connection.init, session, Boolean(sessionFailure)));
+    return Ok(probeFrom(connection.init, session, Boolean(sessionFailure), commands));
   }
 
   async authenticate(harness: Harness, methodId: string): Promise<Result<void, ConnectionFailure>> {
@@ -252,4 +254,22 @@ function listedSession(info: acp.SessionInfo): ListedSession {
     ...(info.title ? { title: info.title } : {}),
     ...(info.updatedAt ? { updatedAt: info.updatedAt } : {}),
   };
+}
+
+/** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
+const COMMANDS_WAIT_MS = 500;
+
+/** The slash commands an agent offers in a new session, as its first update about them says. */
+function offeredCommands(connection: ACPConnection, sessionId: string): Promise<readonly SessionCommand[]> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve([]), COMMANDS_WAIT_MS);
+    connection.attach(sessionId, {
+      onUpdate: (update) => {
+        const [first] = activitiesFromUpdate(update);
+        if (first?.type !== 'commands') return;
+        clearTimeout(timer);
+        resolve(first.commands);
+      },
+    });
+  });
 }

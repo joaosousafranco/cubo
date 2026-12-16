@@ -563,6 +563,87 @@ describe('HarnessDialog', () => {
     });
   });
 
+  it('shows the compact command a built-in harness advertises and keeps one the user names instead', async () => {
+    // Arrange
+    const claude = aHarness({
+      probe: {
+        agentName: 'Agent',
+        models: [],
+        modes: [],
+        authMethods: [],
+        supportsResume: true,
+        needsSignIn: false,
+        commands: [{ name: 'review' }, { name: 'compact' }],
+        probedAt: '2026-12-16T10:00:00.000Z',
+      },
+    });
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
+      snapshot: aSnapshot({ harnesses: [claude] }),
+    });
+    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
+    const detected = screen.getByText('Detected: /compact').textContent;
+
+    // Act
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Compaction' }), 'This command');
+    await user.type(screen.getByLabelText('Compact command'), 'squash');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({
+      detected,
+      commands: client.commands.map((command) => command.name),
+      last: client.commands.at(-1),
+    }).toEqual({
+      detected: 'Detected: /compact',
+      commands: ['harnesses.setEnvironment', 'harnesses.setCompaction'],
+      last: {
+        name: 'harnesses.setCompaction',
+        input: { harnessId: 'claude-code', compaction: { mode: 'command', command: 'squash' } },
+      },
+    });
+  });
+
+  it('turns compaction off on a custom harness that advertises no compact command', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'gemini' }} />, {
+      snapshot,
+    });
+    await screen.findByRole('dialog', { name: 'Edit harness' });
+    const shown = screen.getByText('No compact command advertised').textContent;
+
+    // Act
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Compaction' }), 'Off');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ shown, last: client.commands.at(-1) }).toEqual({
+      shown: 'No compact command advertised',
+      last: { name: 'harnesses.setCompaction', input: { harnessId: 'gemini', compaction: { mode: 'off' } } },
+    });
+  });
+
+  it('shows the command a harness was given and stays open when the change is refused', async () => {
+    // Arrange
+    const claude = aHarness({ compaction: { mode: 'command', command: 'squash' } });
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
+      snapshot: aSnapshot({ harnesses: [claude] }),
+    });
+    client.commandResults['harnesses.setCompaction'] = Fail(new OfficeFailure({ name: 'InvalidHarnessFailure' }));
+    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
+    const shown = (screen.getByLabelText('Compact command') as HTMLInputElement).value;
+
+    // Act
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Compaction' }), 'Automatic');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ shown, last: client.commands.at(-1)?.input, open: screen.queryByRole('dialog') !== null }).toEqual({
+      shown: 'squash',
+      last: { harnessId: 'claude-code', compaction: { mode: 'auto' } },
+      open: true,
+    });
+  });
+
   it('edits a harness, suggesting the modes its agent offers', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'gemini' }} />, {

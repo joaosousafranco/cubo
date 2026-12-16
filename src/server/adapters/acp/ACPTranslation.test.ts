@@ -202,6 +202,23 @@ describe('ACPTranslation', () => {
       expect(without).toEqual([{ type: 'usage', usage: { used: 10, size: 100 } }]);
     });
 
+    it('turns the commands a session offers into commands', () => {
+      const activities = activitiesFromUpdate({
+        sessionUpdate: 'available_commands_update',
+        availableCommands: [
+          { name: 'compact', description: 'Compact the conversation' },
+          { name: 'review', description: '' },
+        ],
+      });
+
+      expect(activities).toEqual([
+        {
+          type: 'commands',
+          commands: [{ name: 'compact', description: 'Compact the conversation' }, { name: 'review' }],
+        },
+      ]);
+    });
+
     it.each([
       ['warning', 'warning'],
       ['error', 'error'],
@@ -218,7 +235,7 @@ describe('ACPTranslation', () => {
     });
 
     it('ignores updates the office does not show', () => {
-      expect(activitiesFromUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [] })).toEqual([]);
+      expect(activitiesFromUpdate({ sessionUpdate: 'plan_removed', planId: 'plan-1' })).toEqual([]);
     });
   });
 
@@ -545,6 +562,12 @@ describe('ACPTranslation', () => {
         supportsResume: true,
         needsSignIn: false,
       });
+    });
+
+    it('keeps the commands the agent offered', () => {
+      const probe = probeFrom({ protocolVersion: 1 }, undefined, false, [{ name: 'compact' }]);
+
+      expect(probe.commands).toEqual([{ name: 'compact' }]);
     });
 
     it('describes an agent that says little about itself', () => {

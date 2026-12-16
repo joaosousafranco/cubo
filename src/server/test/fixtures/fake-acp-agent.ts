@@ -35,6 +35,11 @@ if (env.FAKE_ACP_CRASH_ON_START === '1') {
   process.exit(3);
 }
 
+const COMMANDS: acp.AvailableCommand[] = [
+  { name: 'compact', description: 'Compact the conversation' },
+  { name: 'review', description: 'Review' },
+];
+
 const MODEL_OPTION = (current: string): acp.SessionConfigOption => ({
   id: 'model',
   name: 'Model',
@@ -213,11 +218,22 @@ acp
     signedIn = false;
     return {};
   })
-  .onRequest(acp.methods.agent.session.new, ({ params }) => {
+  .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     requireSignIn();
     if (env.FAKE_ACP_NEW_FAILS === '1') throw acp.RequestError.internalError({}, 'No sessions today');
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
+    // Before the answer, the earliest an agent could: the client has no handler for the session yet.
+    if (env.FAKE_ACP_COMMANDS === '1') {
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: { sessionUpdate: 'session_info_update', title: 'New session' },
+      });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS },
+      });
+    }
     sessionModes.set(sessionId, 'ask');
     rememberSystemPrompt(sessionId, params.systemPrompt);
     toolServers.set(sessionId, params.mcpServers);
@@ -343,6 +359,10 @@ acp
         }
       })();
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+      return { stopReason: 'end_turn' };
+    }
+    if (text === '/compact') {
+      await say({ sessionUpdate: 'usage_update', used: 50, size: 1000 });
       return { stopReason: 'end_turn' };
     }
     if (text.includes('crash')) process.exit(7);

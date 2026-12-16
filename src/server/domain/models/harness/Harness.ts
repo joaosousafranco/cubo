@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { SelectOption } from '#shared/kernel/AgentActivity';
+import type { HarnessCompaction, SessionCommand } from '#shared/kernel/Compaction';
 import { MODEL_TIERS, type TierMap } from '#shared/kernel/Models';
 import type { RunMode } from '#shared/kernel/RunMode';
 
@@ -23,6 +24,8 @@ export type HarnessProbe = {
   readonly authMethods: readonly AuthMethod[];
   readonly supportsResume: boolean;
   readonly needsSignIn: boolean;
+  /** The slash commands it offered in a new session, such as the one that compacts its context. */
+  readonly commands?: readonly SessionCommand[];
   readonly probedAt: string;
 };
 
@@ -37,6 +40,8 @@ export type Harness = {
   readonly probe?: HarnessProbe;
   /** The model each tier runs on this harness; a tier without one runs the harness's default model. */
   readonly tierMap?: TierMap;
+  /** How the office compacts its sessions; left out, with the compact command the harness advertises. */
+  readonly compaction?: HarnessCompaction;
 };
 
 export type HarnessInput = {
@@ -118,6 +123,20 @@ export function setTierMap(harness: Harness, rawMap: TierMap): Result<Harness, I
   }
   const { tierMap: _old, ...rest } = harness;
   return Ok(entries.length > 0 ? { ...rest, tierMap: Object.fromEntries(entries) } : rest);
+}
+
+const MAX_COMPACT_COMMAND = 100;
+
+/** How the office compacts the harness's sessions; automatic, the default, is not kept. */
+export function setCompaction(harness: Harness, compaction: HarnessCompaction): Result<Harness, InvalidHarnessFailure> {
+  const { compaction: _old, ...rest } = harness;
+  if (compaction.mode === 'auto') return Ok(rest);
+  if (compaction.mode === 'off') return Ok({ ...rest, compaction });
+  const command = compaction.command.trim().replace(/^\//, '').trim();
+  if (command.length === 0 || command.length > MAX_COMPACT_COMMAND) {
+    return Fail(new InvalidHarnessFailure(`A compact command has 1 to ${MAX_COMPACT_COMMAND} characters.`));
+  }
+  return Ok({ ...rest, compaction: { mode: 'command', command } });
 }
 
 function withoutProbe(harness: Harness): Harness {

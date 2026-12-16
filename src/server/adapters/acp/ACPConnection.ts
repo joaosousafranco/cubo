@@ -12,8 +12,10 @@ import { AgentProcess, describeExit, type LaunchCommand } from './AgentProcess';
 
 export type SessionHandlers = {
   onUpdate(update: acp.SessionUpdate): void;
-  onPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
-  onElicitation(params: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
+  /** Left out, the agent's permission requests are cancelled. */
+  onPermission?(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
+  /** Left out, the agent's questions are declined. */
+  onElicitation?(params: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
   /** Where the session's commands run; a session without terminals is refused them. */
   readonly terminals?: AgentTerminals;
 };
@@ -23,7 +25,23 @@ type Call<T> = Promise<Result<T, ACPRequestFailure>>;
 type Routing = {
   readonly handlers: Map<string, SessionHandlers>;
   readonly muted: Set<string>;
+  /** Updates for a session nobody listens to yet, such as the commands an agent sends as the session opens. */
+  readonly early: Map<string, acp.SessionUpdate[]>;
 };
+
+/** At most this many updates wait for a session's handler. */
+const MAX_EARLY_UPDATES = 50;
+
+function route(routing: Routing, sessionId: string, update: acp.SessionUpdate): void {
+  if (routing.muted.has(sessionId)) return;
+  const handlers = routing.handlers.get(sessionId);
+  if (handlers) {
+    handlers.onUpdate(update);
+    return;
+  }
+  const waiting = routing.early.get(sessionId) ?? [];
+  routing.early.set(sessionId, [...waiting, update].slice(-MAX_EARLY_UPDATES));
+}
 
 const CLIENT_INFO = { name: 'cubo', title: 'Cubo', version: '0.1.0' };
 const CANCELLED: acp.RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
@@ -67,21 +85,21 @@ export class ACPConnection {
 
   static async open(launch: LaunchCommand): Promise<Result<ACPConnection, ACPRequestFailure>> {
     const process = AgentProcess.start(launch, homedir());
-    const routing: Routing = { handlers: new Map(), muted: new Set() };
+    const routing: Routing = { handlers: new Map(), muted: new Set(), early: new Map() };
     const connection = acp
       .client({ name: CLIENT_INFO.name })
-      .onNotification(acp.methods.client.session.update, ({ params }) => {
-        if (!routing.muted.has(params.sessionId)) routing.handlers.get(params.sessionId)?.onUpdate(params.update);
-      })
+      .onNotification(acp.methods.client.session.update, ({ params }) =>
+        route(routing, params.sessionId, params.update),
+      )
       .onRequest(
         acp.methods.client.session.requestPermission,
-        ({ params }) => routing.handlers.get(params.sessionId)?.onPermission(params) ?? CANCELLED,
+        ({ params }) => routing.handlers.get(params.sessionId)?.onPermission?.(params) ?? CANCELLED,
       )
       // Only a session's own questions reach a person; one asked outside any session is declined.
       .onRequest(acp.methods.client.elicitation.create, ({ params }) => {
         const sessionId = 'sessionId' in params ? params.sessionId : undefined;
         const handlers = typeof sessionId === 'string' ? routing.handlers.get(sessionId) : undefined;
-        return handlers?.onElicitation(params) ?? DECLINED;
+        return handlers?.onElicitation?.(params) ?? DECLINED;
       })
       .onRequest(acp.methods.client.terminal.create, ({ params }) =>
         onTerminal(routing, params.sessionId, async (terminals) => {
@@ -141,12 +159,17 @@ export class ACPConnection {
     this.exitListeners.push(listener);
   }
 
+  /** Routes the session's updates to `handlers`, first the ones that came before anybody listened. */
   attach(sessionId: string, handlers: SessionHandlers): void {
     this.routing.handlers.set(sessionId, handlers);
+    const waiting = this.routing.early.get(sessionId) ?? [];
+    this.routing.early.delete(sessionId);
+    for (const update of waiting) handlers.onUpdate(update);
   }
 
   detach(sessionId: string): void {
     this.routing.handlers.delete(sessionId);
+    this.routing.early.delete(sessionId);
   }
 
   newSession(params: acp.NewSessionRequest): Call<acp.NewSessionResponse> {

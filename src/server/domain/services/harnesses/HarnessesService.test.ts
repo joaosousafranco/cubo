@@ -86,6 +86,27 @@ describe('HarnessesService', () => {
       expect(harness).toEqual(office.harnesses.find('claude-code'));
     });
 
+    it('keeps how a harness compacts', async () => {
+      // Arrange
+      const office = testOffice({ harnesses: [BUILT_IN_HARNESSES[0]!] });
+
+      // Act
+      const [harness] = await office.harnessesService.setCompaction('claude-code', {
+        mode: 'command',
+        command: '/squash',
+      });
+      const [, invalid] = await office.harnessesService.setCompaction('claude-code', { mode: 'command', command: ' ' });
+      const [, missing] = await office.harnessesService.setCompaction('nope', { mode: 'off' });
+
+      // Assert
+      expect({ stored: office.harnesses.find('claude-code'), invalid, missing }).toEqual({
+        stored: { ...BUILT_IN_HARNESSES[0]!, compaction: { mode: 'command', command: 'squash' } },
+        invalid: new InvalidHarnessFailure('A compact command has 1 to 100 characters.'),
+        missing: new HarnessNotFoundFailure('nope'),
+      });
+      expect(harness).toEqual(office.harnesses.find('claude-code'));
+    });
+
     it('probes a harness and keeps what it learned', async () => {
       const office = testOffice();
 

@@ -550,6 +550,46 @@ describe('ACPAgentRuntime', () => {
       expect(failure).toBeInstanceOf(HarnessUnavailableFailure);
     });
 
+    it('passes on the commands an agent offers before the office listens to the session', async () => {
+      const runtime = newRuntime();
+
+      const { session, recorder } = await opened(runtime, fakeHarness({ FAKE_ACP_COMMANDS: '1' }));
+      await session.prompt([{ type: 'text', text: 'hello' }]);
+
+      expect(recorder.activities.slice(0, 2)).toEqual([
+        { type: 'title', title: 'New session' },
+        {
+          type: 'commands',
+          commands: [
+            { name: 'compact', description: 'Compact the conversation' },
+            { name: 'review', description: 'Review' },
+          ],
+        },
+      ]);
+    });
+
+    it('compacts when it is sent the compact command', async () => {
+      const runtime = newRuntime();
+      const { session, recorder } = await opened(runtime, fakeHarness({ FAKE_ACP_COMMANDS: '1' }));
+
+      const [end] = await session.prompt([{ type: 'text', text: '/compact' }]);
+
+      expect({ end: end?.stopReason, said: messages(recorder), last: recorder.activities.at(-1) }).toEqual({
+        end: 'end_turn',
+        said: [],
+        last: { type: 'usage', usage: { used: 50, size: 1000 } },
+      });
+    });
+
+    it('probes the commands a harness offers', async () => {
+      const [probe] = await newRuntime().probe(fakeHarness({ FAKE_ACP_COMMANDS: '1' }));
+
+      expect(probe?.commands).toEqual([
+        { name: 'compact', description: 'Compact the conversation' },
+        { name: 'review', description: 'Review' },
+      ]);
+    });
+
     it('probes what a harness offers', async () => {
       const [probe] = await newRuntime().probe(fakeHarness());
 

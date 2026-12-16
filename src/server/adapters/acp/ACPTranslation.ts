@@ -8,6 +8,7 @@ import type {
   SelectOption,
   SessionControls,
 } from '#shared/kernel/AgentActivity';
+import type { SessionCommand } from '#shared/kernel/Compaction';
 import type { HarnessSignIn, SignInState } from '#shared/kernel/HarnessSignIn';
 import type { TurnTokens } from '#shared/kernel/Tokens';
 
@@ -83,6 +84,16 @@ export function activitiesFromUpdate(update: acp.SessionUpdate): AgentActivity[]
     case 'notice':
       return [
         { type: 'notice', severity: severityOf(update.severity), text: joinText([update.title, update.description]) },
+      ];
+    case 'available_commands_update':
+      return [
+        {
+          type: 'commands',
+          commands: update.availableCommands.map(({ name, description }) => ({
+            name,
+            ...(description ? { description } : {}),
+          })),
+        },
       ];
     default:
       return [];
@@ -249,6 +260,7 @@ export function probeFrom(
   init: acp.InitializeResponse,
   session: acp.NewSessionResponse | undefined,
   needsSignIn: boolean,
+  commands: readonly SessionCommand[] = [],
 ): Omit<HarnessProbe, 'probedAt'> {
   const controls = session ? controlsFrom(session.modes, session.configOptions) : { modes: [], models: [] };
   const capabilities = init.agentCapabilities;
@@ -265,6 +277,7 @@ export function probeFrom(
     })),
     supportsResume: Boolean(capabilities?.loadSession || capabilities?.sessionCapabilities?.resume),
     needsSignIn,
+    ...(commands.length > 0 ? { commands } : {}),
   };
 }
 
