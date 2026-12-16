@@ -14,6 +14,9 @@ const asRoot = process.getuid?.() === 0;
 /** A copy into this path fails with this error code, as a full or locked disk would: the rest copy as they are. */
 const failingCopy = vi.hoisted(() => ({ to: '', code: '' }));
 
+/** Opening this file fails with this error code, as one another program holds would: the rest open as they are. */
+const failingOpen = vi.hoisted(() => ({ path: '', code: '' }));
+
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
@@ -21,6 +24,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     copyFile: async (...args: Parameters<typeof actual.copyFile>) => {
       if (args[1] === failingCopy.to) throw Object.assign(new Error(failingCopy.code), { code: failingCopy.code });
       return actual.copyFile(...args);
+    },
+    open: async (...args: Parameters<typeof actual.open>) => {
+      if (args[0] === failingOpen.path) throw Object.assign(new Error(failingOpen.code), { code: failingOpen.code });
+      return actual.open(...args);
     },
   };
 });
@@ -47,6 +54,7 @@ describe('NodeTaskCopies', () => {
 
   afterEach(async () => {
     failingCopy.to = '';
+    failingOpen.path = '';
     await chmod(join(floor, 'docs'), 0o755).catch(() => undefined);
     await chmod(join(floor, 'src', 'app.ts'), 0o644).catch(() => undefined);
     await chmod(join(floor, 'src'), 0o755).catch(() => undefined);
@@ -352,7 +360,7 @@ describe('NodeTaskCopies', () => {
     });
 
     it.skipIf(asRoot || process.platform === 'win32')(
-      'writes nothing while a file it would write is locked or may not be written',
+      'writes nothing while a file it would write may not be written, and says how to give it access',
       async () => {
         // Arrange
         const copy = await made();
@@ -364,13 +372,60 @@ describe('NodeTaskCopies', () => {
         const [report] = await copies.accept(copy, {});
 
         // Assert
-        expect(report).toEqual({ conflicts: [], locked: ['README.md'], written: 0 });
+        const system = process.platform === 'darwin' ? 'mac' : 'linux';
+        const readme = join(floor, 'README.md');
+        expect(report).toEqual({
+          conflicts: [],
+          locked: [],
+          refused: { folder: floor, paths: [readme], more: 0, system, fix: `sudo chown -R "$USER" '${readme}'` },
+          written: 0,
+        });
         expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
       },
     );
 
+    it.each([
+      ['EBUSY', 'linux', 'locked'],
+      ['EPERM', 'win32', 'locked'],
+      ['EPERM', 'linux', 'refused'],
+      ['EACCES', 'win32', 'refused'],
+    ] as const)('takes %s on %s for a file that is %s', async (code, platform, block) => {
+      // Arrange
+      const on = new NodeTaskCopies(join(data, 'copies'), undefined, platform);
+      const [copy] = await on.create('task-1', floor);
+      await writeFile(join(copy!.path, 'README.md'), 'changed\n');
+      failingOpen.path = join(floor, 'README.md');
+      failingOpen.code = code;
+
+      // Act
+      const [report] = await on.accept(copy!, {});
+
+      // Assert
+      expect({ locked: report?.locked, refused: report?.refused?.paths }).toEqual(
+        block === 'locked'
+          ? { locked: ['README.md'], refused: undefined }
+          : { locked: [], refused: [join(floor, 'README.md')] },
+      );
+    });
+
+    it('writes the others when a file turns out held by another program only as it is written', async () => {
+      // Arrange
+      const copy = await made();
+      await writeFile(join(copy.path, 'src', 'new.ts'), 'new\n');
+      await writeFile(join(copy.path, 'README.md'), 'changed\n');
+      failingCopy.to = join(floor, 'src', 'new.ts');
+      failingCopy.code = 'EBUSY';
+
+      // Act
+      const [report] = await copies.accept(copy, {});
+
+      // Assert
+      expect(report).toEqual({ conflicts: [], locked: ['src/new.ts'], written: 1 });
+      expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('changed\n');
+    });
+
     it.skipIf(asRoot || process.platform === 'win32')(
-      'reports a file that turns out locked only as it is written, and writes the others',
+      'reports a file that turns out not writable only as it is written, and writes the others',
       async () => {
         // Arrange
         const copy = await made();
@@ -382,7 +437,11 @@ describe('NodeTaskCopies', () => {
         const [report] = await copies.accept(copy, {});
 
         // Assert
-        expect(report).toEqual({ conflicts: [], locked: ['src/new.ts'], written: 1 });
+        expect({ locked: report?.locked, refused: report?.refused?.paths, written: report?.written }).toEqual({
+          locked: [],
+          refused: [join(floor, 'src', 'new.ts')],
+          written: 1,
+        });
         expect(await readFile(join(floor, 'README.md'), 'utf8')).toBe('changed\n');
       },
     );

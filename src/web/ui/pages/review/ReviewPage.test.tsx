@@ -670,4 +670,32 @@ describe('ReviewPacket copies', () => {
       commands: [{ name: 'tasks.ship', input: { taskId: 'task-1', way: 'accept' } }],
     });
   });
+
+  it.each([
+    ['linux', 'run this in a terminal', true],
+    ['windows', 'Properties > Security > Edit', false],
+  ] as const)('lists the files Cubo may not write on %s, with how to give access', (system, says, command) => {
+    // Arrange
+    const fix = `sudo chown -R "$USER" '/work/notes/a.md'`;
+    const refused = {
+      folder: '/work/notes',
+      paths: ['/work/notes/a.md'],
+      more: 2,
+      system,
+      ...(command ? { fix } : {}),
+    };
+
+    // Act
+    renderReview([aPacket({ worktree: undefined, copy: COPY, review: { ...REVIEW, refused } })], { git: false });
+
+    // Assert
+    const list = screen.getByRole('list', { name: 'Cubo may not write these files' });
+    expect({
+      paths: within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+      says: screen.getByText((text) => text.includes(says)) !== null,
+      fix: screen.queryByText(fix) !== null,
+    }).toEqual({ paths: ['/work/notes/a.md', 'and 2 more'], says: true, fix: command });
+  });
 });

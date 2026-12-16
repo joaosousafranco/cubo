@@ -1,3 +1,4 @@
+import type { FolderAccessQuestion } from '#shared/kernel/FolderAccess';
 import type { DeliveryReport, TaskOutcome } from '#shared/kernel/Review';
 
 import { CopyBlockedFailure } from '../workspace/CopyBlockedFailure';
@@ -21,8 +22,10 @@ export type TaskReview = {
   readonly checks: readonly CheckRun[];
   /** Accepting a task's copy found files the floor changed too that the user must pick a version of. */
   readonly conflicts?: readonly CopyConflict[];
-  /** Accepting a task's copy found files another program holds, or that may not be written. */
+  /** Accepting a task's copy found files another program holds. */
   readonly locked?: readonly string[];
+  /** Accepting a task's copy found files the person's account may not write, with the fix for them. */
+  readonly refused?: FolderAccessQuestion;
 };
 
 /**
@@ -85,8 +88,9 @@ export function pullRequestMessage(branch: string, base: string | undefined): st
  * Why accepting a task's copy did not finish: files the floor changed too that need a pick, or files another program
  * holds; undefined once it went through.
  */
-export function acceptBlocked({ conflicts, locked }: AcceptReport): CopyBlockedFailure | undefined {
+export function acceptBlocked({ conflicts, locked, refused }: AcceptReport): CopyBlockedFailure | undefined {
   if (conflicts.length > 0) return new CopyBlockedFailure('conflicts', conflicts.length);
   if (locked.length > 0) return new CopyBlockedFailure('locked', locked.length);
+  if (refused) return new CopyBlockedFailure('refused', refused.paths.length + refused.more);
   return undefined;
 }

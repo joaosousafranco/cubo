@@ -1,5 +1,7 @@
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
+import type { AccessSystem } from '#shared/kernel/FolderAccess';
+
 import type { StorageFailure } from '../models/shared/failures/StorageFailure';
 import type { FloorGit } from '../models/workspace/Worktree';
 
@@ -11,8 +13,13 @@ export type IdGenerator = {
   newId(): string;
 };
 
+/** What the person's account may do with a folder: nothing (it is not one, or not there), open it, or also write in it. */
+export type FolderAccessLevel = 'missing' | 'unreadable' | 'readOnly' | 'full';
+
 export type FolderInspector = {
-  isDirectory(path: string): Promise<boolean>;
+  /** The system the office runs on, for the fix it tells when a folder may not be opened. */
+  readonly system: AccessSystem;
+  access(path: string): Promise<FolderAccessLevel>;
   /** The folder as a git floor, when it is the top of a repository. */
   repository(path: string): Promise<FloorGit | undefined>;
 };

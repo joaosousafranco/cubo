@@ -1,10 +1,11 @@
-import { FileWarning, Lock } from 'lucide-react';
+import { FileWarning, FolderLock, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
 import { CONFLICT_PICKS, type ConflictPick } from '#shared/kernel/Review';
 
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
+import { FixCommand } from '../../drawer/FolderAccessCard';
 
 type Review = NonNullable<TaskView['review']>;
 
@@ -28,7 +29,8 @@ export function CopyConflicts({
   const { t } = useTranslation();
   const conflicts = review.conflicts ?? [];
   const locked = review.locked ?? [];
-  if (conflicts.length === 0 && locked.length === 0) return null;
+  const { refused } = review;
+  if (conflicts.length === 0 && locked.length === 0 && !refused) return null;
   return (
     <section aria-label={t('review.blocked')} className="flex flex-col gap-3 rounded-lg border border-warning/50 p-4">
       {conflicts.length > 0 && (
@@ -76,6 +78,26 @@ export function CopyConflicts({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {refused && (
+        <div className="flex flex-col gap-1.5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <FolderLock className="size-4 text-warning" />
+            {t('review.refused')}
+          </h3>
+          <ul aria-label={t('review.refused')} className="flex flex-col gap-0.5">
+            {refused.paths.map((path) => (
+              <li key={path}>
+                <code className="font-mono text-sm break-all">{path}</code>
+              </li>
+            ))}
+            {refused.more > 0 && (
+              <li className="text-sm text-muted-foreground">{t('drawer.access.more', { count: refused.more })}</li>
+            )}
+          </ul>
+          <p className="text-sm text-muted-foreground">{t(`review.refusedHint.${refused.system}`)}</p>
+          {refused.fix && <FixCommand command={refused.fix} />}
         </div>
       )}
     </section>

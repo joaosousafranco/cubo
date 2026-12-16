@@ -1,4 +1,5 @@
 import { Failure } from '@jsfsi-core/ts-crossplatform';
+import type { FolderAccessQuestion } from '#shared/kernel/FolderAccess';
 import type { ConflictKind, ConflictPick } from '#shared/kernel/Review';
 
 import type { TaskArtifact } from '../files/Files';
@@ -101,10 +102,14 @@ export type { ConflictKind, ConflictPick } from '#shared/kernel/Review';
 
 export type CopyConflict = { readonly path: string; readonly kind: ConflictKind };
 
-/** What accepting a copy did: nothing while files conflict or are locked, else how many files it wrote to the floor. */
+/**
+ * What accepting a copy did: nothing while files conflict, are locked or may not be written, else how many files it wrote
+ * to the floor. `refused` lists the files the person's account may not write, with the fix for them.
+ */
 export type AcceptReport = {
   readonly conflicts: readonly CopyConflict[];
   readonly locked: readonly string[];
+  readonly refused?: FolderAccessQuestion;
   readonly written: number;
 };
 

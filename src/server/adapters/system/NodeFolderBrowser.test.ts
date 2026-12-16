@@ -1,12 +1,15 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { FolderExistsFailure } from '../../domain/models/floor/failures/FolderExistsFailure';
 import { FolderNotFoundFailure } from '../../domain/models/floor/failures/FolderNotFoundFailure';
+import { FolderNotReadableFailure } from '../../domain/models/floor/failures/FolderNotReadableFailure';
 import { FolderNotWritableFailure } from '../../domain/models/floor/failures/FolderNotWritableFailure';
 import { InvalidFolderNameFailure } from '../../domain/models/floor/failures/InvalidFolderNameFailure';
 import { NodeFolderBrowser, pathExists } from './NodeFolderBrowser';
+
+const asRoot = process.getuid?.() === 0;
 
 describe('NodeFolderBrowser', () => {
   let root: string;
@@ -73,6 +76,23 @@ describe('NodeFolderBrowser', () => {
     // Assert
     expect(failure).toEqual(new FolderNotFoundFailure(missing));
   });
+
+  it.skipIf(asRoot || process.platform === 'win32')(
+    'says a folder the account may not open is there, with how to give it access',
+    async () => {
+      // Arrange
+      const browser = new NodeFolderBrowser({ platform: 'linux' });
+      const closed = join(root, 'zeta');
+      await chmod(closed, 0o000);
+
+      // Act
+      const [, failure] = await browser.list(closed);
+
+      // Assert
+      await chmod(closed, 0o755);
+      expect(failure).toEqual(new FolderNotReadableFailure(closed, 'linux'));
+    },
+  );
 
   it('offers the drives that exist on Windows', async () => {
     // Arrange

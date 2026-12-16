@@ -17,6 +17,16 @@ describe('acceptBlocked', () => {
       new CopyBlockedFailure('conflicts', 2),
     ],
     ['has locked files', { conflicts: [], locked: ['a.md'], written: 1 }, new CopyBlockedFailure('locked', 1)],
+    [
+      'has files the account may not write',
+      {
+        conflicts: [],
+        locked: [],
+        refused: { folder: '/srv', paths: ['/srv/a.md'], more: 2, system: 'linux' as const },
+        written: 0,
+      },
+      new CopyBlockedFailure('refused', 3),
+    ],
   ])('says why an accept that %s did not finish', (_, report, expected) => {
     // Act
     const failure = acceptBlocked(report);

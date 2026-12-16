@@ -8,7 +8,7 @@ import type { FloorGit, Worktree } from '../domain/models/workspace/Worktree';
 import type { NameTurnStore } from '../domain/ports/NameTurnStore';
 import type { OfficeEvent, OfficeEvents } from '../domain/ports/OfficeEvents';
 import type { SpeechModel } from '../domain/ports/Speech';
-import type { Clock, FolderInspector, FolderRemover, IdGenerator } from '../domain/ports/System';
+import type { Clock, FolderAccessLevel, FolderInspector, FolderRemover, IdGenerator } from '../domain/ports/System';
 import type { Worktrees } from '../domain/ports/Worktrees';
 
 export const TEST_NOW = '2026-12-11T10:00:00.000Z';
@@ -69,13 +69,20 @@ export class RecordingEvents implements OfficeEvents {
 }
 
 export class FakeFolders implements FolderInspector {
+  readonly system = 'linux';
+  /** Folders the person's account may open but not write in, and those it may not open. */
+  readonly readOnly = new Set<string>();
+  readonly unreadable = new Set<string>();
+
   constructor(
     private readonly folders: readonly string[] = [],
     private readonly repositories: Readonly<Record<string, FloorGit>> = {},
   ) {}
 
-  async isDirectory(path: string): Promise<boolean> {
-    return this.folders.includes(path);
+  async access(path: string): Promise<FolderAccessLevel> {
+    if (this.unreadable.has(path)) return 'unreadable';
+    if (!this.folders.includes(path)) return 'missing';
+    return this.readOnly.has(path) ? 'readOnly' : 'full';
   }
 
   async repository(path: string): Promise<FloorGit | undefined> {

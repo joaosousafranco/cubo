@@ -1091,6 +1091,8 @@ export const en = {
     save: 'Save',
     create: 'Create',
     addFloor: {
+      readOnly:
+        'Cubo may read {{path}} but not write in it: tasks can work, but their changes cannot be saved there until your account may write in it.',
       title: 'Add a floor',
       description: 'Pick the project folder this floor works in.',
       name: 'Floor name',
@@ -2215,6 +2217,14 @@ export const en = {
     takeTask: 'Take {{name}}’s',
     locked: 'Files in use',
     lockedHint: 'Another program holds these files, or they may not be written. Close it, then accept again.',
+    refused: 'Cubo may not write these files',
+    refusedHint: {
+      linux:
+        'Your account may not write them in the floor’s folder. Cubo never changes permissions: run this in a terminal (it asks for your password), then accept again.',
+      mac: 'Your account may not write them in the floor’s folder. Cubo never changes permissions: allow Cubo in System Settings > Privacy & Security > Files and Folders, or run this in Terminal, then accept again.',
+      windows:
+        'Your account may not write them in the floor’s folder. Cubo never changes permissions: in File Explorer, right-click each one, choose Properties > Security > Edit and give your account Write access, then accept again.',
+    },
   },
   attention: {
     title: 'Attention',
@@ -2281,6 +2291,10 @@ export const en = {
     CopyBlockedFailure_locked_one: 'Another program holds 1 file, or it may not be written: close it and accept again.',
     CopyBlockedFailure_locked_other:
       'Another program holds {{count}} files, or they may not be written: close it and accept again.',
+    CopyBlockedFailure_refused_one:
+      'Cubo may not write 1 file in the floor’s folder: see Review for how to give your account access, then accept again.',
+    CopyBlockedFailure_refused_other:
+      'Cubo may not write {{count}} files in the floor’s folder: see Review for how to give your account access, then accept again.',
     InvalidAudioFailure: 'The recording is not audio the office can read.',
     InvalidAudioFailure_long: 'The recording is longer than two minutes. Record a shorter one.',
     SpeechUnavailableFailure: 'Speech to text is not available: {{reason}}',
@@ -2312,6 +2326,13 @@ export const en = {
     FolderNotDeletableFailure_link: 'The office does not delete a folder reached through a link.',
     FolderNotFoundFailure: 'There is no folder at {{path}}.',
     FolderExistsFailure: 'There is already something at {{path}}.',
+    FolderNotReadableFailure: 'Cubo may not open {{path}}. Give your account access to it, then try again.',
+    FolderNotReadableFailure_linux:
+      'Cubo may not open {{path}}. To give your account access, run this in a terminal, then try again: {{fix}}',
+    FolderNotReadableFailure_mac:
+      'Cubo may not open {{path}}. Allow Cubo in System Settings > Privacy & Security > Files and Folders. If the folder belongs to another account, run this in Terminal, then try again: {{fix}}',
+    FolderNotReadableFailure_windows:
+      'Cubo may not open {{path}}. In File Explorer, right-click it, choose Properties > Security > Edit and give your account Read access, then try again.',
     FolderNotWritableFailure: 'The office may not make a folder in {{path}}.',
     InvalidFolderNameFailure:
       '“{{folderName}}” cannot be a folder name. Use up to 255 characters, without / \\ : * ? " < > |.',

@@ -234,8 +234,9 @@ export class ReviewDesk {
     if (failure) return Fail(failure);
     const blocked = acceptBlocked(report);
     if (!blocked) return Ok(undefined);
-    const { conflicts, locked } = report;
-    this.journal.save({ ...task, review: { ...task.review, conflicts, locked } });
+    const { conflicts, locked, refused } = report;
+    const { refused: _earlier, ...review } = task.review;
+    this.journal.save({ ...task, review: { ...review, conflicts, locked, ...(refused ? { refused } : {}) } });
     return Fail(blocked);
   }
 

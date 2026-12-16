@@ -20,6 +20,7 @@ import { FloorAlreadyOpenFailure } from '../../models/floor/failures/FloorAlread
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import { FolderNotDeletableFailure } from '../../models/floor/failures/FolderNotDeletableFailure';
 import { FolderNotFoundFailure } from '../../models/floor/failures/FolderNotFoundFailure';
+import { FolderNotReadableFailure } from '../../models/floor/failures/FolderNotReadableFailure';
 import type { InvalidFloorFailure } from '../../models/floor/failures/InvalidFloorFailure';
 import { type StaffingChanges, setStaffing } from '../../models/floor/StaffingPolicy';
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
@@ -81,10 +82,19 @@ export class FloorsService {
     return Ok(undefined);
   }
 
+  /**
+   * Opens a folder as a new floor. A folder the person's account may not open is refused with how to give it access; one
+   * it may open but not write in opens, marked `readOnly`, so the person is warned that changes cannot be saved there.
+   */
   async open(
     path: string,
     name?: string,
-  ): Promise<Result<Floor, InvalidFloorFailure | FolderNotFoundFailure | FloorAlreadyOpenFailure | StorageFailure>> {
+  ): Promise<
+    Result<
+      OpenedFloor,
+      InvalidFloorFailure | FolderNotFoundFailure | FolderNotReadableFailure | FloorAlreadyOpenFailure | StorageFailure
+    >
+  > {
     const [floor, failure] = createFloor({
       id: this.ids.newId(),
       path,
@@ -92,12 +102,16 @@ export class FloorsService {
       ...(name ? { name } : {}),
     });
     if (failure) return Fail(failure);
-    if (!(await this.folders.isDirectory(floor.path))) return Fail(new FolderNotFoundFailure(floor.path));
+    const access = await this.folders.access(floor.path);
+    if (access === 'missing') return Fail(new FolderNotFoundFailure(floor.path));
+    if (access === 'unreadable') return Fail(new FolderNotReadableFailure(floor.path, this.folders.system));
     const [existing, listFailure] = await this.floors.list();
     if (listFailure) return Fail(listFailure);
     if (existing.some((f) => samePath(f.path, floor.path))) return Fail(new FloorAlreadyOpenFailure(floor.path));
     const git = await this.folders.repository(floor.path);
-    return this.store(git ? { ...floor, git } : floor);
+    const [stored, storeFailure] = await this.store(git ? { ...floor, git } : floor);
+    if (storeFailure) return Fail(storeFailure);
+    return Ok(access === 'readOnly' ? { ...stored, readOnly: true } : stored);
   }
 
   rename(floorId: string, name: string) {
@@ -235,6 +249,9 @@ export class FloorsService {
     return Ok(floor);
   }
 }
+
+/** A floor just opened; `readOnly` when the person's account may not write in its folder. */
+export type OpenedFloor = Floor & { readonly readOnly?: true };
 
 function samePath(a: string, b: string): boolean {
   const normal = (path: string) => path.replace(/[\\/]+$/, '').toLowerCase();

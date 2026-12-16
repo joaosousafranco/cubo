@@ -73,7 +73,7 @@ export function FolderAccessCard({
 }
 
 /** The command that gives the access back, to copy into a terminal. */
-function FixCommand({ command }: { command: string }) {
+export function FixCommand({ command }: { command: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const copy = () =>

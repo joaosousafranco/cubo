@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 
-import { accessSystemOf } from '#shared/kernel/FolderAccess';
+import { accessSystemOf, folderAccessQuestion } from '#shared/kernel/FolderAccess';
 
 import {
   contentOf,
@@ -63,8 +63,8 @@ import {
 
 const NAME = /^[\w-]+$/;
 
-/** What another program holding a file open, or a file that may not be written, looks like. */
-const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
+/** Why a file of the floor cannot be written: another program holds it, or the person's account may not write it. */
+type WriteBlock = 'locked' | 'refused';
 
 const baseSchema = z.object({
   source: z.string(),
@@ -150,20 +150,28 @@ export class NodeTaskCopies implements TaskCopies {
         if (outcome.kind === 'take') writes.push({ path });
         if (outcome.kind === 'write') writes.push({ path, text: outcome.text });
       }
-      const locked = await lockedOf(base.source, writes);
-      if (conflicts.length > 0 || locked.length > 0) return Ok({ conflicts, locked, written: 0 });
-      // A file that turns out locked only now is reported, and the others are still written: accepting again finds
-      // those already as the task left them.
-      const failed: string[] = [];
+      const blocked: Record<WriteBlock, string[]> = { locked: [], refused: [] };
+      for (const { path } of writes) {
+        const block = await this.blockOn(onDisk(base.source, path));
+        if (block) blocked[block].push(path);
+      }
+      if (conflicts.length > 0 || blocked.locked.length > 0 || blocked.refused.length > 0) {
+        return Ok(this.report(base.source, conflicts, blocked, 0));
+      }
+      // A file that turns out locked or refused only now is reported, and the others are still written: accepting again
+      // finds those already as the task left them.
+      const failed: Record<WriteBlock, string[]> = { locked: [], refused: [] };
       for (const write of writes) {
         try {
           await writeBack(copy.path, base.source, write, copyHashes[write.path]);
         } catch (error) {
-          if (!LOCKED.has(codeOf(error))) throw error;
-          failed.push(write.path);
+          const block = this.blockOf(codeOf(error));
+          if (!block) throw error;
+          failed[block].push(write.path);
         }
       }
-      return Ok({ conflicts: [], locked: failed, written: writes.length - failed.length });
+      const written = writes.length - failed.locked.length - failed.refused.length;
+      return Ok(this.report(base.source, [], failed, written));
     });
   }
 
@@ -225,6 +233,36 @@ export class NodeTaskCopies implements TaskCopies {
     return Ok({ taskId, source, path, ...(leftOut.length > 0 ? { leftOut } : {}) });
   }
 
+  /** What accepting did: with the files the account may not write, and the fix for them, when there are any. */
+  private report(
+    source: string,
+    conflicts: readonly CopyConflict[],
+    { locked, refused }: Readonly<Record<WriteBlock, readonly string[]>>,
+    written: number,
+  ): AcceptReport {
+    if (refused.length === 0) return { conflicts, locked, written };
+    const paths = refused.map((path) => onDisk(source, path));
+    return { conflicts, locked, written, refused: folderAccessQuestion(source, paths, accessSystemOf(this.platform)) };
+  }
+
+  /** Why a floor's file about to be written cannot be, if it cannot: tried by opening it for writing. */
+  private async blockOn(file: string): Promise<WriteBlock | undefined> {
+    return open(file, 'r+').then(
+      (handle) => handle.close().then(() => undefined),
+      (error: unknown) => this.blockOf(codeOf(error)),
+    );
+  }
+
+  /**
+   * What an error writing a file says: another program holds it (EBUSY; EPERM on Windows, where a held file answers so),
+   * or the account may not write it (EACCES; EPERM elsewhere).
+   */
+  private blockOf(code: string): WriteBlock | undefined {
+    if (code === 'EBUSY') return 'locked';
+    if (code === 'EPERM') return this.platform === 'win32' ? 'locked' : 'refused';
+    return code === 'EACCES' ? 'refused' : undefined;
+  }
+
   private async base(copy: TaskCopy): Promise<Base> {
     return baseSchema.parse(JSON.parse(await readFile(join(dirname(copy.path), 'base.json'), 'utf8')));
   }
@@ -282,19 +320,6 @@ function textOf(bytes: Buffer): string | null {
   } catch {
     return null;
   }
-}
-
-/** The floor's files about to be written that another program holds, or that may not be written. */
-async function lockedOf(root: string, writes: readonly Write[]): Promise<string[]> {
-  const locked: string[] = [];
-  for (const { path } of writes) {
-    try {
-      await (await open(onDisk(root, path), 'r+')).close();
-    } catch (error) {
-      if (LOCKED.has(codeOf(error))) locked.push(path);
-    }
-  }
-  return locked;
 }
 
 /** Writes one of the task's files to the floor: its merged text, or its version as it is (deleted when it deleted it). */
