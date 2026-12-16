@@ -519,7 +519,7 @@ describe('PersonMiniCard', () => {
       size: screen.getByText('352K / 1M context'),
       compacted: screen.getByText('Compacted 3 times · last 12 minutes ago · freed 310K'),
       cache: screen.getByText('90% from the cache'),
-      bar: screen.getByRole('meter', { name: 'Context' }).getAttribute('aria-valuenow'),
+      bar: screen.getByRole('progressbar', { name: 'Context' }).getAttribute('aria-valuenow'),
     }).toEqual({ size: expect.anything(), compacted: expect.anything(), cache: expect.anything(), bar: '35' });
   });
 

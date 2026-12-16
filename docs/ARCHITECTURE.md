@@ -56,6 +56,8 @@ src/
 - translation of ACP session updates into the office's transcript entries, plans, usage and tool calls with diffs;
 - terminal-based sign-in methods and an `auth_required` failure that surfaces as "needs sign-in".
 
+**Automatic compaction.** `CompactingRuntime` decorates the `AgentRuntime` port: `createOffice` wraps the ACP runtime in it, so every session (a task's, a floor chat's, a workshop's) goes through it. Its `CompactingSession` watches the session's `usage` and `commands` activities and reads the limits from the settings on every check. Before a prompt over the between-turns limit it sends the harness's compact command as a turn of its own. When a turn passes the mid-turn limit it cancels the turn at the first safe point, compacts and sends a continue message, and `prompt()` resolves only when the agent's work is done. What the agent says during the compact turn, and the echo of the continue message, stay inside the decorator. It tells the office through three activities: `commands`, `compacting` and `compaction`. The task journal, the chats and the workshops keep these like any other activity.
+
 `PermissionPolicy` decides which permission requests a run mode allows automatically. Everything else becomes a question for you.
 
 A real ACP agent fixture (`src/server/test/fixtures/fake-acp-agent.ts`) drives the end-to-end tests, so they never touch real credentials.

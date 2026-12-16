@@ -577,7 +577,7 @@ describe('ACPAgentRuntime', () => {
       expect({ end: end?.stopReason, said: messages(recorder), last: recorder.activities.at(-1) }).toEqual({
         end: 'end_turn',
         said: [],
-        last: { type: 'usage', usage: { used: 50, size: 1000 } },
+        last: { type: 'usage', usage: { used: 50_000, size: 1_000_000 } },
       });
     });
 
