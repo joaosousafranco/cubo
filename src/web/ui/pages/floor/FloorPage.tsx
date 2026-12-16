@@ -108,7 +108,7 @@ export function FloorPage() {
                 tabIndex={0}
                 aria-label={t('floor.sceneView')}
                 aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"
-                title={t('floor.sceneHint')}
+                aria-description={t('floor.sceneHint')}
                 {...navigation}
                 className="flex h-full cursor-grab touch-none overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing bg-[radial-gradient(circle_at_center,var(--color-accent)_1px,transparent_1px)] bg-[length:22px_22px] p-4 sm:p-6"
               >

@@ -576,6 +576,18 @@ describe('FloorPage', () => {
   describe('moving around the scene', () => {
     const view = () => screen.getByRole('region', { name: 'Office view' });
 
+    it('shows no tooltip over the scene, and tells a screen reader how to move around', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect({ tooltip: view().getAttribute('title'), description: view().getAttribute('aria-description') }).toEqual({
+        tooltip: null,
+        description:
+          'Drag to move around, scroll or pinch to zoom. With the view selected: arrow keys move, + and − zoom, 0 resets.',
+      });
+    });
+
     it('zooms around the pointer with the wheel, as far as four times the size', async () => {
       // Arrange
       renderWithOffice(<FloorPage />, { ...route, snapshot });
