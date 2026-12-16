@@ -264,10 +264,15 @@ describe('AppScreenDialog', () => {
     await user.type(request, 'Write the notes');
 
     // Act
+    // The dialog acts on the office's answer after the click returns: wait for each answer, not for the click.
     await user.click(screen.getByRole('button', { name: 'Ask its lead' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Ask its lead' }).hasAttribute('disabled')).toBe(false),
+    );
     const stayed = screen.getByRole('dialog', { name: 'Release notes' });
     client.commandResults['apps.ask'] = Ok({ taskId: 'task-9' });
     await user.click(screen.getByRole('button', { name: 'Ask its lead' }));
+    await vi.waitFor(() => expect(locationSpy.current).toBe('/floors/floor-1/tasks/task-9'));
 
     // Assert
     expect({
