@@ -54,6 +54,21 @@ describe('NodeWorkspaceFiles', () => {
       expect(listing?.entries).toEqual([{ name: 'app.ts', path: 'src/app.ts', kind: 'file', size: 11 }]);
     });
 
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'says it may not read a folder the account may not list, rather than failing the request',
+      async () => {
+        // Arrange
+        await mkdir(join(root, 'locked'));
+        await chmod(join(root, 'locked'), 0o000);
+
+        // Act
+        const [listing, failure] = await files.list(root, 'locked');
+
+        // Assert
+        expect({ listing, failure }).toEqual({ listing: undefined, failure: new FileNotReadableFailure('locked') });
+      },
+    );
+
     it(`shows at most ${MAX_ENTRIES} entries`, async () => {
       // Arrange
       const many = join(root, 'many');

@@ -260,6 +260,25 @@ describe('HttpServer', () => {
     });
 
     it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'answers a folder the account may not list with 403 and its path',
+      async () => {
+        // Arrange
+        await mkdir(join(folder, 'locked'));
+        await chmod(join(folder, 'locked'), 0o000);
+
+        // Act
+        const response = await get('/api/floors/floor-1/workspaces/floor/list?path=locked');
+
+        // Assert
+        await chmod(join(folder, 'locked'), 0o755);
+        expect({ status: response.statusCode, body: response.json() }).toEqual({
+          status: 403,
+          body: { name: 'FileNotReadableFailure', path: 'locked' },
+        });
+      },
+    );
+
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
       'answers a file the account may not read with 403 and its path',
       async () => {
         // Arrange

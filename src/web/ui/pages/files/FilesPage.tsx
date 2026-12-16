@@ -13,7 +13,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useSearchParams } from 'react-router';
-
+import type { FailureView } from '#shared/contract/Commands';
 import {
   type ChangeKind,
   type FileChangeView,
@@ -40,11 +40,12 @@ import {
 import { Input } from '../../components/primitives/input';
 import { NativeSelect } from '../../components/primitives/select';
 import { cn } from '../../components/primitives/utils';
+import { failureMessage } from '../../failures/failureMessage';
 import { PageHeader } from '../PageHeader';
 
 type FolderState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'failed' }
+  | { readonly kind: 'failed'; readonly why: FailureView }
   | { readonly kind: 'ready'; readonly entries: readonly FileEntryView[]; readonly truncated: boolean };
 
 const INDENT = 14;
@@ -218,7 +219,10 @@ function FolderItems({
     </p>
   );
   if (!folder || folder.kind === 'loading') return note(t('files.loading'));
-  if (folder.kind === 'failed') return note(t('files.failed'));
+  if (folder.kind === 'failed') {
+    // A folder the account may not list says so, with its path; any other failure is said in general words.
+    return note(folder.why.name === 'FileNotReadableFailure' ? failureMessage(folder.why, t) : t('files.failed'));
+  }
   const creating = naming?.kind === 'create' && naming.folder === path && (
     <NameInput
       label={t(`files.newName.${naming.what}`)}
@@ -411,8 +415,11 @@ export function FilesPage() {
   const load = useCallback(
     async (path: string) => {
       setFolders((now) => ({ ...now, [path]: { kind: 'loading' } }));
-      const [listing] = await files.listFiles({ floorId, workspaceId, path });
-      setFolders((now) => ({ ...now, [path]: listing ? { kind: 'ready', ...listing } : { kind: 'failed' } }));
+      const [listing, failure] = await files.listFiles({ floorId, workspaceId, path });
+      setFolders((now) => ({
+        ...now,
+        [path]: failure ? { kind: 'failed', why: failure.view } : { kind: 'ready', ...listing },
+      }));
     },
     [files, floorId, workspaceId],
   );
