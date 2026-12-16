@@ -438,3 +438,22 @@ Plus in `Transcript.test.ts`/`TranscriptBook.test.ts`: `record(id, { type: 'comp
 - [ ] **Step 4: Run the full gate.** `npx biome check src`, `npm run typecheck`, `npx vitest run --coverage` (100%
   on every metric), `npm run build`. Each must pass with no errors.
 - [ ] **Step 5: Commit.** `git commit -m "Prove automatic compaction end to end and document it"`
+
+### Task 11: Compactions on the Usage page (added by the user during execution)
+
+**Files:**
+- Modify: `src/server/domain/services/usage/UsageLedger.ts` (+ test), the usage store schema, `src/server/application/` usage report (+ test)
+- Modify: `src/web/ui/pages/usage/UsagePage.tsx` (+ test), `src/web/domain/models/Usage.ts`, i18n
+
+**Interfaces:**
+- Consumes: the `compaction` activity (Task 1), handled where `TaskRunner`, `FloorChats` and `Workshops` already
+  record tokens.
+- Produces: usage rows gain `compactions?: number` and `freed?: number` (the sum of `before - after` over compactions
+  with a known `after`). `UsageLedger.recordCompaction({ floorId, subject, record })` adds to that day's row for the
+  subject. Rows without the fields read as 0.
+
+- [ ] **Step 1: Write failing tests.** The ledger counts two compactions, 310k + 150k freed, on one task's row, and one
+  with an unknown after counts but frees nothing. The report sums them per agent type and per person like tokens.
+  The Usage page shows "Compactions 3 · 460k context freed" in the totals and per row, in English and pt-PT.
+- [ ] **Step 2: Run them to see them fail.** Then implement, and run them to see them pass.
+- [ ] **Step 3: Commit.** `git commit -m "Show compactions and freed context on the Usage page"`
