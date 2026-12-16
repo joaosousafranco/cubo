@@ -407,6 +407,17 @@ describe('TaskPanel', () => {
       expect(screen.getByText('Ada is working…')).toBeInTheDocument();
     });
 
+    it('says the office compacts the person’s context while it does', async () => {
+      // Act
+      await renderConversation(aTask({ status: 'working', compacting: true }));
+
+      // Assert
+      expect({ compacting: screen.getByText('Compacting…'), working: screen.queryByText('Ada is working…') }).toEqual({
+        compacting: expect.anything(),
+        working: null,
+      });
+    });
+
     it('waits quietly for an active task to start talking', async () => {
       // Act
       await renderConversation(aTask({ status: 'starting' }));

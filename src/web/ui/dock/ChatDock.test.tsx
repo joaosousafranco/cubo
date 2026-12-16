@@ -170,6 +170,34 @@ describe('ChatDock', () => {
     }).toEqual({ sent: [['chats.stop', { chatId: 'chat-1' }]], thinking: 'Thinking…', dot: 'SPAN', send: null });
   });
 
+  it('shows how full the chat’s context is, and says when the office compacts it', async () => {
+    // Act
+    renderChats([
+      aChat({
+        working: true,
+        compacting: true,
+        usage: { used: 160_000, size: 200_000 },
+        compactions: [{ at: '2026-12-11T09:00:00.000Z', reason: 'between-turns', before: 180_000, after: 40_000 }],
+      }),
+    ]);
+
+    // Assert
+    expect({
+      meter: (await screen.findByRole('progressbar', { name: 'Context in use' })).getAttribute('aria-valuenow'),
+      compacting: screen.getByText('Compacting…'),
+      thinking: screen.queryByText('Thinking…'),
+    }).toEqual({ meter: '80', compacting: expect.anything(), thinking: null });
+  });
+
+  it('shows no meter for a chat whose agent reported no context', async () => {
+    // Act
+    renderChats([aChat()]);
+
+    // Assert
+    await screen.findByText('Use a cache');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
   it('sends a message at once while the chat answers', async () => {
     // Arrange
     const { user, client } = renderChats([aChat({ working: true })]);

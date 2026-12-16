@@ -40,7 +40,7 @@ import { RunModeSelect } from './RunModeSelect';
 import { TaskBrowser } from './TaskBrowser';
 import { TaskFiles } from './TaskFiles';
 import { TaskFlowView } from './TaskFlowView';
-import { ContextMeter, FinishButton, HowItEnds, OnItNow } from './TaskRoomParts';
+import { ContextMeter, FinishButton, HowItEnds, OnItNow, taskMeter } from './TaskRoomParts';
 import { TaskTurns } from './TaskTurns';
 import { TranscriptEntryView } from './TranscriptEntryView';
 
@@ -73,7 +73,7 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
       )}
       {task.status === 'working' && (
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          {t('drawer.working', { name: person.name })}
+          {task.compacting ? t('room.compacting') : t('drawer.working', { name: person.name })}
         </p>
       )}
       {task.failure && (
@@ -288,7 +288,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
             </NativeSelect>
           )}
           {task.queuedMessages.length > 0 && <span>{t('drawer.queued', { count: task.queuedMessages.length })}</span>}
-          <ContextMeter task={task} />
+          <ContextMeter {...taskMeter(task)} />
         </div>
         <PlaybookSteps task={task} />
         <PlanList items={task.plan} />

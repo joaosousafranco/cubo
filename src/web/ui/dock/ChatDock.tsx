@@ -11,6 +11,7 @@ import { Button } from '../components/primitives/button';
 import { Textarea } from '../components/primitives/textarea';
 import { cn } from '../components/primitives/utils';
 import { MicButton } from '../components/speech/MicButton';
+import { ContextMeter } from '../drawer/TaskRoomParts';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
 import { chatTabs } from './DockTabs';
 
@@ -114,13 +115,22 @@ function ChatConversation({ chat }: { chat: FloorChatView }) {
 
   return (
     <>
+      {chat.usage && (
+        <div className="flex border-b px-4 py-1.5 text-xs">
+          <ContextMeter usage={chat.usage} compactions={chat.compactions} />
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4" aria-live="polite">
         {entries === undefined ? (
           <p className="text-sm text-muted-foreground">{t('drawer.loading')}</p>
         ) : (
           entries.map((entry) => <TranscriptEntryView key={entry.id} entry={entry} />)
         )}
-        {chat.working && <p className="text-xs text-muted-foreground">{t('dock.chat.thinking')}</p>}
+        {chat.working && (
+          <p className="text-xs text-muted-foreground">
+            {chat.compacting ? t('room.compacting') : t('dock.chat.thinking')}
+          </p>
+        )}
         <div ref={end} />
       </div>
       <ChatComposer working={chat.working} onSend={send} onStop={() => void run('chats.stop', { chatId: chat.id })} />

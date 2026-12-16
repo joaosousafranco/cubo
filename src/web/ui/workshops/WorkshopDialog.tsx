@@ -15,6 +15,7 @@ import { cn } from '../components/primitives/utils';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { ChatComposer } from '../dock/ChatDock';
 import { RequestCard } from '../drawer/PermissionCard';
+import { ContextMeter } from '../drawer/TaskRoomParts';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
 
 const startedWorkshop = z.object({ id: z.string() });
@@ -127,6 +128,11 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
   return (
     <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">
       <section aria-label={t('workshops.conversation')} className="flex min-h-0 flex-col rounded-lg border">
+        {workshop.usage && (
+          <div className="flex border-b px-3 py-1.5 text-xs">
+            <ContextMeter usage={workshop.usage} compactions={workshop.compactions} />
+          </div>
+        )}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3" aria-live="polite">
           {(entries ?? []).map((entry) => (
             <TranscriptEntryView key={entry.id} entry={entry} />
@@ -141,7 +147,7 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
           {workshop.working && !workshop.question && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <LoaderCircle className="size-3 animate-spin" />
-              {t('workshops.writing')}
+              {workshop.compacting ? t('room.compacting') : t('workshops.writing')}
             </p>
           )}
           <div ref={end} />

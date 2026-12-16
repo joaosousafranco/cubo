@@ -229,6 +229,12 @@ export const pt: Dictionary = {
     tooLargeTogether: 'Os anexos de uma mensagem podem ter no máximo {{maxMb}} MB no total.',
   },
   drawer: {
+    compaction: {
+      sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
+      done: 'O Cubo compactou o contexto',
+      continued: ' e pediu ao agente para continuar',
+      failed: 'O Cubo tentou compactar o contexto, mas não ficou mais pequeno',
+    },
     browser: {
       tab: 'Navegador',
       live: 'Em direto',
@@ -2065,6 +2071,12 @@ export const pt: Dictionary = {
     delegatedAnon: '{{name}} ({{type}}) recebeu uma subtarefa',
   },
   room: {
+    compacting: 'A compactar…',
+    contextHistory: 'Histórico do contexto',
+    noCompactions: 'Ainda sem compactações.',
+    compactionFailed: 'Falhou',
+    compactionUnknown: 'Contexto compactado',
+    compactionReason: { 'between-turns': 'Entre turnos', 'mid-turn': 'A meio do turno' },
     openAsPage: 'Abrir a sala da tarefa numa página',
     backToTasks: 'Tarefas',
     onItNow: 'A trabalhar agora',

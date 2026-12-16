@@ -22,6 +22,7 @@ import type { ColleagueOrigin, TranscriptEntry } from '#shared/kernel/Transcript
 import { colleagueMessage } from '../../domain/models/ColleagueMessages';
 import { lineDiff } from '../../domain/models/LineDiff';
 import { scheduledRun } from '../../domain/models/Repeats';
+import { formatTokens } from '../../domain/models/Usage';
 import { SentAttachments } from '../components/attachments/AttachmentChips';
 import { Markdown } from '../components/Markdown';
 import { cn } from '../components/primitives/utils';
@@ -162,6 +163,29 @@ function ScheduledRunMarker({ number, instruction }: { number: number; instructi
   );
 }
 
+/** A compaction the office ran, as a line by Cubo: how much smaller the context got, and whether the agent went on. */
+function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'compaction' }> }) {
+  const { t, i18n } = useTranslation();
+  const tokens = (count: number) => formatTokens(count, i18n.language);
+  const said = () => {
+    if (entry.failed) return t('drawer.compaction.failed');
+    const done =
+      entry.after === undefined
+        ? t('drawer.compaction.done')
+        : t('drawer.compaction.sized', { before: tokens(entry.before), after: tokens(entry.after) });
+    return entry.reason === 'mid-turn' ? `${done}${t('drawer.compaction.continued')}` : done;
+  };
+  return (
+    <p
+      data-office-entry=""
+      className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground"
+    >
+      <Building2 className="size-3.5 shrink-0" />
+      {said()}
+    </p>
+  );
+}
+
 export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
   const { t } = useTranslation();
   switch (entry.kind) {
@@ -205,6 +229,8 @@ export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
         </p>
       );
     }
+    case 'compaction':
+      return <CompactionLine entry={entry} />;
     case 'permission':
       return (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">

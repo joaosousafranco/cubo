@@ -1,12 +1,13 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
+import { DEFAULT_COMPACTION } from '#shared/kernel/Compaction';
 
 import { FINISH_MESSAGE } from '../../domain/models/TaskRoom';
 import { aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
-import { ContextMeter, FinishButton, HowItEnds, OnItNow } from './TaskRoomParts';
+import { ContextMeter, FinishButton, HowItEnds, OnItNow, taskMeter } from './TaskRoomParts';
 
 const ADA = aPerson();
 const REVIEW = { since: NOW, summary: 'Done.', checks: [] };
@@ -67,7 +68,7 @@ describe('ContextMeter', () => {
     const task = aTask({ id: 'now', usage: { used: 900, size: 1000 }, tokens: 1_500_000 });
 
     // Act
-    renderPart(<ContextMeter task={task} />, [task, ...USUAL]);
+    renderPart(<ContextMeter {...taskMeter(task)} />, [task, ...USUAL]);
 
     // Assert
     const meter = screen.getByRole('progressbar', { name: 'Context in use' });
@@ -97,7 +98,7 @@ describe('ContextMeter', () => {
     renderPart(
       <div>
         {tasks.map((task) => (
-          <ContextMeter key={task.id} task={task} />
+          <ContextMeter key={task.id} {...taskMeter(task)} />
         ))}
       </div>,
       tasks,
@@ -121,7 +122,7 @@ describe('ContextMeter', () => {
     const task = aTask({ usage: { used: 650, size: 1000 } });
 
     // Act
-    renderPart(<ContextMeter task={task} />, [task]);
+    renderPart(<ContextMeter {...taskMeter(task)} />, [task]);
 
     // Assert
     expect({
@@ -136,7 +137,7 @@ describe('ContextMeter', () => {
     const task = aTask({ id: 'now', usage: { used: 100, size: 0 }, tokens: 400_000 });
 
     // Act
-    renderPart(<ContextMeter task={task} />, [task, ...USUAL]);
+    renderPart(<ContextMeter {...taskMeter(task)} />, [task, ...USUAL]);
 
     // Assert
     expect({
@@ -151,7 +152,7 @@ describe('ContextMeter', () => {
     const task = aTask({ tokens: 2000 });
 
     // Act
-    renderPart(<ContextMeter task={task} />, [task]);
+    renderPart(<ContextMeter {...taskMeter(task)} />, [task]);
 
     // Assert
     expect({ tokens: screen.getByText('2K tokens'), meter: screen.queryByRole('progressbar') }).toEqual({
@@ -160,12 +161,75 @@ describe('ContextMeter', () => {
     });
   });
 
+  it('marks where the office compacts on the bar, for each limit that is on', () => {
+    // Arrange
+    const task = aTask({ usage: { used: 100_000, size: 1_000_000 } });
+    const settings = {
+      ...aSnapshot().settings,
+      compaction: { ...DEFAULT_COMPACTION, midTurn: { enabled: false, tokens: 200_000 } },
+    };
+
+    // Act
+    const { container } = renderWithOffice(<ContextMeter {...taskMeter(task)} />, {
+      snapshot: aSnapshot({ staff: [ADA], tasks: [task], settings }),
+    });
+
+    // Assert
+    expect(
+      Array.from(container.querySelectorAll('[data-limit]')).map((tick) => [
+        tick.getAttribute('data-limit'),
+        (tick as HTMLElement).style.left,
+      ]),
+    ).toEqual([['between-turns', '15%']]);
+  });
+
+  it('lists the office’s compactions, newest first, and the cache share when the bar is opened', async () => {
+    // Arrange
+    const task = aTask({
+      usage: { used: 41_000, size: 1_000_000 },
+      cache: { read: 80, input: 100 },
+      compactions: [
+        { at: '2026-12-11T09:00:00.000Z', reason: 'between-turns', before: 352_000, after: 41_000 },
+        { at: '2026-12-11T09:30:00.000Z', reason: 'mid-turn', before: 210_000, failed: true },
+        { at: '2026-12-11T09:45:00.000Z', reason: 'mid-turn', before: 220_000 },
+      ],
+    });
+    const { user } = renderPart(<ContextMeter {...taskMeter(task)} />, [task]);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Context history' }));
+
+    // Assert
+    const history = await screen.findByRole('dialog', { name: 'Context history' });
+    expect({
+      rows: within(history)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent?.replace(/^\d{1,2}:\d{2}( [AP]M)?/, 'HH:MM')),
+      cache: within(history).getByText('80% from cache'),
+    }).toEqual({
+      rows: ['HH:MM · Mid-turn · Context compacted', 'HH:MM · Mid-turn · Failed', 'HH:MM · Between turns · 352K → 41K'],
+      cache: expect.anything(),
+    });
+  });
+
+  it('says there were no compactions yet', async () => {
+    // Arrange
+    const task = aTask({ usage: { used: 41_000, size: 1_000_000 } });
+    const { user } = renderPart(<ContextMeter {...taskMeter(task)} />, [task]);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Context history' }));
+
+    // Assert
+    expect(await screen.findByText('No compactions yet.')).toBeTruthy();
+  });
+
   it('shows nothing before the harness reports usage', () => {
     // Arrange
     const task = aTask();
 
     // Act
-    renderPart(<ContextMeter task={task} />, [task]);
+    renderPart(<ContextMeter {...taskMeter(task)} />, [task]);
 
     // Assert
     expect(screen.queryByRole('progressbar')).toBeNull();
