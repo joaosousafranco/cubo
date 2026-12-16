@@ -51,6 +51,22 @@ describe('PersonCard', () => {
     }).toEqual({ header: 2, everywhere: 3 });
   });
 
+  it('shows how full the context of their work is, even before the office compacted it', () => {
+    // Arrange
+    const snapshot = aSnapshot({ tasks: [aTask({ usage: { used: 197_700, size: 1_000_000 } })] });
+
+    // Act
+    renderCard(snapshot);
+
+    // Assert
+    const card = within(screen.getByRole('article', { name: 'Ada' }));
+    expect({
+      bar: card.getByRole('progressbar', { name: 'Context' }).getAttribute('aria-valuenow'),
+      size: card.getByText('197.7K / 1M context').textContent,
+      compacted: card.getByText('Not compacted yet').textContent,
+    }).toEqual({ bar: '20', size: '197.7K / 1M context', compacted: 'Not compacted yet' });
+  });
+
   it('shows the flow of the work their task is part of right after it, collapsed', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -521,6 +537,17 @@ describe('PersonMiniCard', () => {
       cache: screen.getByText('90% from the cache'),
       bar: screen.getByRole('progressbar', { name: 'Context' }).getAttribute('aria-valuenow'),
     }).toEqual({ size: expect.anything(), compacted: expect.anything(), cache: expect.anything(), bar: '35' });
+  });
+
+  it('says the office has not compacted their context yet when it never did', () => {
+    // Arrange
+    const snapshot = aSnapshot({ tasks: [aTask({ usage: { used: 197_700, size: 1_000_000 } })] });
+
+    // Act
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect(screen.getByText('Not compacted yet').textContent).toBe('Not compacted yet');
   });
 
   it('says when someone is here for one task', () => {

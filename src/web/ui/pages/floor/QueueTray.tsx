@@ -1,4 +1,5 @@
-import { Clock } from 'lucide-react';
+import { ChevronDown, Clock } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { agentTypeById, personById, queuedOnFloor } from '../../../domain/models/Selectors';
@@ -48,14 +49,26 @@ export function QueueTray({ floorId }: { floorId: string }) {
 
 type QueuedItem = { readonly id: string; readonly title: string; readonly waiting: string; readonly open: () => void };
 
+/** The waiting tasks, folded away until the user opens them so a long queue does not cover the floor. */
 function QueuedList({ title, items }: { title: string; items: readonly QueuedItem[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        <Clock className="size-3.5" />
-        {title}
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen(!open)}
+          className="flex w-full cursor-pointer items-center gap-2 rounded-md text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground"
+        >
+          <Clock className="size-3.5" aria-hidden />
+          <span className="flex-1 text-left">{title}</span>
+          <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
       </h3>
-      <ul className="flex flex-col gap-1">
+      <ul id={listId} hidden={!open} className="flex flex-col gap-1">
         {items.map((item) => (
           <li key={item.id}>
             <button

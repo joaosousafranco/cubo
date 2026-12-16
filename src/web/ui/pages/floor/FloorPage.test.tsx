@@ -1656,23 +1656,41 @@ describe('FloorPage', () => {
       ],
     });
 
-    it('lists the tasks waiting for someone, oldest first', () => {
+    it('starts collapsed, saying only how many tasks wait', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
 
       // Assert
       const tray = screen.getByRole('complementary', { name: 'Queue' });
-      expect([
-        within(tray).getByRole('heading').textContent,
-        ...within(tray)
-          .getAllByRole('button')
-          .map((button) => button.textContent),
-      ]).toEqual(['Queue · 2', 'OlderWaiting for …', 'NewerWaiting for Ada']);
+      expect({
+        toggle: within(tray).getByRole('button', { name: 'Queue · 2' }).getAttribute('aria-expanded'),
+        buttons: within(tray).getAllByRole('button').length,
+      }).toEqual({ toggle: 'false', buttons: 1 });
+    });
+
+    it('lists the tasks waiting for someone, oldest first, once opened, and folds them away again', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+      const tray = screen.getByRole('complementary', { name: 'Queue' });
+
+      // Act
+      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+      const opened = within(tray)
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+
+      // Assert
+      expect({ opened, closed: within(tray).getAllByRole('button').length }).toEqual({
+        opened: ['Queue · 2', 'OlderWaiting for …', 'NewerWaiting for Ada'],
+        closed: 1,
+      });
     });
 
     it('opens a queued task', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+      await user.click(screen.getByRole('button', { name: 'Queue · 2' }));
 
       // Act
       await user.click(screen.getByRole('button', { name: /Newer/ }));
@@ -1699,8 +1717,10 @@ describe('FloorPage', () => {
         }),
       });
 
+      await user.click(screen.getByRole('button', { name: 'Queue · 2' }));
+
       // Act
-      await user.click(screen.getByRole('button', { name: /Typed/ }));
+      await user.click(screen.getByRole('button', { name: /^Typed/ }));
 
       // Assert
       expect({

@@ -35,6 +35,25 @@ describe('PersonDrawer', () => {
     }).toEqual({ description: 'Software Engineer · Engineering', task: 'Fix the VAT rounding' });
   });
 
+  it('shows how full the context of their work is and how often the office compacted it', () => {
+    // Arrange
+    const task = aTask({
+      usage: { used: 115_700, size: 1_000_000 },
+      compactions: [{ at: NOW, reason: 'mid-turn', before: 300_000, after: 100_000 }],
+    });
+
+    // Act
+    renderWithOffice(<PersonDrawer />, { route, snapshot: aSnapshot({ tasks: [task] }) });
+
+    // Assert
+    const drawer = screen.getByRole('dialog', { name: 'Ada' });
+    expect({
+      bar: within(drawer).getByRole('progressbar', { name: 'Context' }).getAttribute('aria-valuenow'),
+      size: within(drawer).getByText('115.7K / 1M context').textContent,
+      compacted: within(drawer).getByText(/^Compacted 1 time · /).textContent,
+    }).toEqual({ bar: '12', size: '115.7K / 1M context', compacted: expect.stringContaining('freed 200K') });
+  });
+
   it('marks the floor’s lead and shows their head desk', () => {
     // Act
     renderWithOffice(<PersonDrawer />, {

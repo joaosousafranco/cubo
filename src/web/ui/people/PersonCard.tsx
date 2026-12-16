@@ -394,6 +394,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
   const [picked, pick] = useState<string>();
   const tasks = openTasksOf(snapshot, person.id);
   const task = tasks.find((each) => each.id === picked) ?? currentTaskOf(snapshot, person.id);
+  const context = personContext(snapshot, person);
   return (
     <article aria-label={person.name} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -413,6 +414,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
           </IconButton>
         </header>
         <div className="flex flex-col gap-3 p-3">
+          {context && <ContextSummary context={context} />}
           {task && tasks.length > 1 && <TaskPicker tasks={tasks} shown={task} pick={(each) => pick(each.id)} />}
           {task ? (
             <>
