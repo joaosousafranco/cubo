@@ -4,6 +4,7 @@ import { FakeAgentRuntime } from '../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../test/FakeScratchSpace';
 import { InMemoryRepository } from '../../../test/InMemoryRepository';
 import { flush } from '../../../test/TestOffice';
+import { HarnessAuthenticationFailure } from '../../models/harness/failures/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../models/harness/failures/HarnessUnavailableFailure';
 import type { Harness } from '../../models/harness/Harness';
 import { OracleFailure } from '../../models/oracle/failures/OracleFailure';
@@ -118,6 +119,18 @@ describe('OfficeOracle', () => {
       failure: new OracleFailure('not installed'),
       removed: ['/scratch/name-1'],
     });
+  });
+
+  it('tells that the harness needs a sign-in, so the person can sign in, instead of a bare message', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    runtime.nextFailure = new HarnessAuthenticationFailure('claude-code', 'Authentication required');
+
+    // Act
+    const [, failure] = await oracle.ask({ kind: 'interview', instruction: 'What is in the folder?' });
+
+    // Assert
+    expect(failure).toEqual(new HarnessAuthenticationFailure('claude-code', 'Authentication required'));
   });
 
   it('fails when the office harness is not registered', async () => {
