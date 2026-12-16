@@ -246,6 +246,19 @@ describe('TranscriptEntryView', () => {
         'The agent could not resume its previous session, so it starts fresh with the task again.',
       ],
       ['The agent said something odd.', 'The agent said something odd.'],
+      [
+        'office:access-in-place',
+        'Cubo may not read some files of the floor’s folder: this task works in it directly, alongside the others.',
+      ],
+      [
+        'office:left-out\nprivate.txt',
+        'Left out of this task’s copy, because Cubo may not read it: private.txt. It stays in the floor as it is.',
+      ],
+      [
+        'office:left-out\nprivate.txt\nkeys',
+        'Left out of this task’s copy, because Cubo may not read them: private.txt, keys. They stay in the floor as they are.',
+      ],
+      ['office:left-out', 'office:left-out'],
     ])('explains the notice %s', (text, shown) => {
       // Act
       render({ kind: 'notice', id: 'entry-1', severity: 'warning', text, at: NOW });

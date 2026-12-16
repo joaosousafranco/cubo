@@ -1,4 +1,5 @@
 import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { ACCESS_OPTIONS } from '#shared/kernel/FolderAccess';
 import { ToolGrants } from '../../../application/tools/ToolGrants';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../test/builders';
 import { FakeAgentRuntime } from '../../../test/FakeAgentRuntime';
@@ -704,6 +705,177 @@ describe('TaskRunner', () => {
           },
           { reason: 'connection', message: 'The task’s copy could not be made: no space' },
         ]);
+      });
+
+      describe('when the office may not read some of the folder', () => {
+        const refused = Array.from({ length: 21 }, (_, index) => `private/${index}.txt`);
+
+        it('waits on a question listing the first paths, with the fix and the ways forward', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = refused;
+
+          // Act
+          const { runtime, journal } = await started({ copies });
+
+          // Assert
+          const listed = refused.slice(0, 20).map((path) => `/work/orders-api/${path}`);
+          expect({ status: journal.get('task-1')?.status, opened: runtime.requests.length }).toEqual({
+            status: 'waiting',
+            opened: 0,
+          });
+          expect(journal.get('task-1')?.pendingPermission).toEqual({
+            id: 'folder-access-task-1-1',
+            title: 'Cubo may not read 21 paths in /work/orders-api',
+            detail: [...listed, 'and 1 more'].join('\n'),
+            options: [
+              { id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.leaveOut, name: 'Leave them out of the copy', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.inPlace, name: 'Work in the folder directly', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' },
+            ],
+            question: true,
+            access: {
+              folder: '/work/orders-api',
+              paths: listed,
+              more: 1,
+              system: 'linux',
+              fix: `sudo chown -R "$USER" ${listed.map((path) => `"${path}"`).join(' ')}`,
+            },
+            requestedAt: TEST_NOW,
+            beforeSession: true,
+          });
+        });
+
+        it('copies the folder again once the person fixed the access and tries again', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runtime, journal, permissions } = await started({ copies });
+          const title = journal.get('task-1')?.pendingPermission?.title;
+          copies.refused = [];
+
+          // Act
+          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          await flush();
+
+          // Assert
+          expect({
+            title,
+            asked: copies.asked,
+            cwd: runtime.requests[0]?.cwd,
+            status: journal.get('task-1')?.status,
+          }).toEqual({
+            title: 'Cubo may not read 1 path in /work/orders-api',
+            asked: [{}, {}],
+            cwd: '/office/copies/task-1/files',
+            status: 'working',
+          });
+        });
+
+        it('leaves the paths out of the copy when the person says so, and lists them in the task', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt', 'keys'];
+          const { runtime, journal, permissions } = await started({ copies });
+
+          // Act
+          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          await flush();
+
+          // Assert
+          expect({
+            asked: copies.asked,
+            cwd: runtime.requests[0]?.cwd,
+            leftOut: journal.get('task-1')?.copy?.leftOut,
+            notice: (await transcriptOf(journal)).find((entry) => entry.kind === 'notice'),
+          }).toEqual({
+            asked: [{}, { leaveOut: true }],
+            cwd: '/office/copies/task-1/files',
+            leftOut: ['private.txt', 'keys'],
+            notice: expect.objectContaining({ severity: 'warning', text: 'office:left-out\nprivate.txt\nkeys' }),
+          });
+        });
+
+        it('works in the floor’s folder directly when the person says so', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runtime, journal, permissions } = await started({ copies });
+
+          // Act
+          permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+          await flush();
+
+          // Assert
+          expect({
+            cwd: runtime.requests[0]?.cwd,
+            inPlace: journal.get('task-1')?.inPlace,
+            notice: (await transcriptOf(journal)).find((entry) => entry.kind === 'notice'),
+          }).toEqual({
+            cwd: '/work/orders-api',
+            inPlace: true,
+            notice: expect.objectContaining({ severity: 'warning', text: 'office:access-in-place' }),
+          });
+        });
+
+        it('never offers an attempt of a race the floor’s folder, which it cannot share', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+
+          // Act
+          const { journal } = await started({ copies, tasks: [aTask({ race: { id: 'race-1', attempt: 1, of: 2 } })] });
+
+          // Assert
+          expect(journal.get('task-1')?.pendingPermission?.options.map((option) => option.id)).toEqual([
+            ACCESS_OPTIONS.retry,
+            ACCESS_OPTIONS.leaveOut,
+            ACCESS_OPTIONS.cancel,
+          ]);
+        });
+
+        it('stops the task when the person cancels, or stops it while it waits', async () => {
+          // Arrange
+          const cancelling = new FakeTaskCopies();
+          const stopping = new FakeTaskCopies();
+          cancelling.refused = ['private.txt'];
+          stopping.refused = ['private.txt'];
+          const cancelled = await started({ copies: cancelling });
+          const stopped = await started({ copies: stopping });
+
+          // Act
+          cancelled.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+          await stopped.runner.stop('task-1');
+          await flush();
+
+          // Assert
+          expect(
+            [cancelled, stopped].map((context) => ({
+              status: context.journal.get('task-1')?.status,
+              opened: context.runtime.requests.length,
+              failure: context.journal.get('task-1')?.failure,
+            })),
+          ).toEqual([
+            { status: 'stopped', opened: 0, failure: undefined },
+            { status: 'stopped', opened: 0, failure: undefined },
+          ]);
+          expect(stopped.runner.hasSession('task-1')).toBe(false);
+        });
+
+        it('leaves a task dismissed while it waits closed', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runner, journal } = await started({ copies });
+
+          // Act
+          await runner.dismiss('task-1');
+          await flush();
+
+          // Assert
+          expect(journal.get('task-1')?.status).toBe('closed');
+        });
       });
 
       it('works a sub-task in its task’s copy', async () => {

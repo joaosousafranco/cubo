@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ToolKind } from '#shared/kernel/AgentActivity';
+import { LEFT_OUT_NOTICE } from '#shared/kernel/FolderAccess';
 import type { ColleagueOrigin, TranscriptEntry } from '#shared/kernel/Transcript';
 import { colleagueMessage } from '../../domain/models/ColleagueMessages';
 import { lineDiff } from '../../domain/models/LineDiff';
@@ -45,9 +46,23 @@ const NOTICE_KEYS = {
   'office:rewound': 'drawer.notice.rewound',
   'office:chat-stopped': 'drawer.notice.chatStopped',
   'office:chat-not-resumed': 'drawer.notice.chatNotResumed',
+  'office:access-in-place': 'drawer.notice.accessInPlace',
 } as const;
 
 const isNoticeCode = (text: string): text is keyof typeof NOTICE_KEYS => Object.hasOwn(NOTICE_KEYS, text);
+
+/** A notice in the reader's language: one of the office's codes, the paths left out of a copy, or the text as it is. */
+function useNoticeText(): (text: string) => string {
+  const { t } = useTranslation();
+  return (text) => {
+    if (isNoticeCode(text)) return t(NOTICE_KEYS[text]);
+    const [code, ...paths] = text.split('\n');
+    if (code === LEFT_OUT_NOTICE && paths.length > 0) {
+      return t('drawer.notice.leftOut', { count: paths.length, paths: paths.join(', ') });
+    }
+    return text;
+  };
+}
 
 type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
 
@@ -188,6 +203,7 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
 
 export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
   const { t } = useTranslation();
+  const noticeText = useNoticeText();
   switch (entry.kind) {
     case 'user': {
       if (entry.from?.kind === 'office') return <OfficeNote text={entry.text} />;
@@ -225,7 +241,7 @@ export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
           )}
         >
           <Icon className="size-3.5 shrink-0" />
-          {isNoticeCode(entry.text) ? t(NOTICE_KEYS[entry.text]) : entry.text}
+          {noticeText(entry.text)}
         </p>
       );
     }

@@ -4,11 +4,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { MAX_READ_BYTES } from '../../domain/models/files/Files';
+import { FolderAccessFailure } from '../../domain/models/workspace/FolderAccessFailure';
 import { CopyTooLargeFailure, type TaskCopy } from '../../domain/models/workspace/TaskCopy';
 import { WorkspaceFailure } from '../../domain/models/workspace/WorkspaceFailure';
 import { NodeTaskCopies } from './NodeTaskCopies';
 
 const asRoot = process.getuid?.() === 0;
+
+/** A copy into this path fails with this error code, as a full or locked disk would: the rest copy as they are. */
+const failingCopy = vi.hoisted(() => ({ to: '', code: '' }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    copyFile: async (...args: Parameters<typeof actual.copyFile>) => {
+      if (args[1] === failingCopy.to) throw Object.assign(new Error(failingCopy.code), { code: failingCopy.code });
+      return actual.copyFile(...args);
+    },
+  };
+});
 
 describe('NodeTaskCopies', () => {
   let parent: string;
@@ -31,6 +46,9 @@ describe('NodeTaskCopies', () => {
   });
 
   afterEach(async () => {
+    failingCopy.to = '';
+    await chmod(join(floor, 'docs'), 0o755).catch(() => undefined);
+    await chmod(join(floor, 'src', 'app.ts'), 0o644).catch(() => undefined);
     await chmod(join(floor, 'src'), 0o755).catch(() => undefined);
     await chmod(join(floor, 'README.md'), 0o644).catch(() => undefined);
     await rm(parent, { recursive: true, force: true });
@@ -99,6 +117,74 @@ describe('NodeTaskCopies', () => {
       expect(failure).toMatchObject({ message: expect.stringMatching(/^The task’s copy could not be made: /) });
       expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
     });
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'refuses a folder with paths it may not read, listing each once, and leaves nothing behind',
+      async () => {
+        // Arrange
+        await chmod(join(floor, 'src', 'app.ts'), 0o000);
+        await chmod(join(floor, 'docs'), 0o000);
+
+        // Act
+        const [, failure] = await copies.create('task-1', floor);
+
+        // Assert
+        expect(failure).toEqual(
+          new FolderAccessFailure(
+            floor,
+            [
+              { path: 'docs', at: join(floor, 'docs'), operation: 'list', code: 'EACCES' },
+              { path: 'src/app.ts', at: join(floor, 'src', 'app.ts'), operation: 'read', code: 'EACCES' },
+            ],
+            process.platform === 'darwin' ? 'mac' : 'linux',
+          ),
+        );
+        expect(failure).toHaveProperty(
+          'message',
+          `Cubo may not use 2 path(s) in ${floor}: ${join(floor, 'docs')}, ${join(floor, 'src', 'app.ts')}`,
+        );
+        expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+      },
+    );
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'leaves out what it may not read when asked, and never writes those paths back',
+      async () => {
+        // Arrange
+        await chmod(join(floor, 'src', 'app.ts'), 0o000);
+
+        // Act
+        const [copy] = await copies.create('task-1', floor, { leaveOut: true });
+        await writeFile(join(copy!.path, 'src', 'app.ts'), 'the task’s\n');
+        await writeFile(join(copy!.path, 'README.md'), 'changed\n');
+        const [changes] = await copies.changes(copy!);
+        const [report] = await copies.accept(copy!, {});
+
+        // Assert
+        await chmod(join(floor, 'src', 'app.ts'), 0o644);
+        expect({ leftOut: copy?.leftOut, changes, report }).toEqual({
+          leftOut: ['src/app.ts'],
+          changes: [{ path: 'README.md', change: 'changed' }],
+          report: { conflicts: [], locked: [], written: 1 },
+        });
+        expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
+      },
+    );
+
+    it.each(['EACCES', 'EIO'])(
+      'fails as before when a file cannot be copied for another reason than its own access (%s)',
+      async (code) => {
+        // Arrange
+        failingCopy.to = join(data, 'copies', 'task-1', 'files', 'README.md');
+        failingCopy.code = code;
+
+        // Act
+        const [, failure] = await copies.create('task-1', floor);
+
+        // Assert
+        expect(failure).toEqual(new WorkspaceFailure(`The task’s copy could not be made: ${code}`));
+      },
+    );
   });
 
   describe('changes', () => {

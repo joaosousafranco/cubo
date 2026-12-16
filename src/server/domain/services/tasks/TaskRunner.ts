@@ -10,6 +10,7 @@ import {
   imageMediaType,
 } from '#shared/kernel/Attachments';
 import type { CompactionRecord } from '#shared/kernel/Compaction';
+import { ACCESS_OPTIONS, folderAccessQuestion, LEFT_OUT_NOTICE } from '#shared/kernel/FolderAccess';
 import { officeToolsOf } from '#shared/kernel/OfficeTools';
 import type { RunMode } from '#shared/kernel/RunMode';
 import { type TurnTokens, withTurn } from '#shared/kernel/Tokens';
@@ -35,6 +36,7 @@ import {
   isActive,
   markStarting,
   ownFolder,
+  type PermissionOption,
   sessionOpened,
   type Task,
   type TaskFailureInfo,
@@ -47,6 +49,7 @@ import {
 } from '../../models/task/Task';
 import { originOf } from '../../models/teamwork/Teamwork';
 import type { UsageSubject } from '../../models/usage/UsageEntry';
+import { FolderAccessDeclinedFailure, FolderAccessFailure } from '../../models/workspace/FolderAccessFailure';
 import { CopyTooLargeFailure } from '../../models/workspace/TaskCopy';
 import { WorkspaceFailure } from '../../models/workspace/WorkspaceFailure';
 import { worktreeName } from '../../models/workspace/Worktree';
@@ -60,7 +63,7 @@ import type {
 import type { AttachmentStore } from '../../ports/AttachmentStore';
 import type { Checkpoints } from '../../ports/Checkpoints';
 import type { Clock } from '../../ports/System';
-import type { TaskCopies } from '../../ports/TaskCopies';
+import type { CopyOptions, TaskCopies } from '../../ports/TaskCopies';
 import type { TestBrowser, TestBrowsers } from '../../ports/TestBrowsers';
 import type { ToolAccess } from '../../ports/ToolAccess';
 import type { Worktrees } from '../../ports/Worktrees';
@@ -97,6 +100,9 @@ export type HarnessFolders = { sync(floorId: string, harness: Harness): Promise<
 /** A model or effort chosen for a person that their harness does not offer now. */
 type ChoiceFailure = ModelUnavailableFailure | EffortUnavailableFailure;
 
+/** Why a task gets no folder to work in: the folder could not be made, or the person chose to stop it. */
+type FolderFailure = WorkspaceFailure | FolderAccessDeclinedFailure;
+
 /** The efforts a session offers now, as a new model brings its own levels or none. */
 function effortsOf(session: AgentSession): Partial<SessionControls> {
   const { efforts = [], currentEffortId } = session.controls;
@@ -121,6 +127,8 @@ export class TaskRunner {
   private readonly opening = new Set<Promise<unknown>>();
   /** Set on shutdown: no task starts after it. */
   private closed = false;
+  /** Questions asked about folder access, to give each its own id. */
+  private accessAsks = 0;
 
   constructor(
     private readonly journal: TaskJournal,
@@ -429,6 +437,14 @@ export class TaskRunner {
     await this.journal.transcript(taskId);
     const live = this.sessions.get(taskId);
     const [session, connectionFailure] = live ? Ok(live) : await this.connect(starting);
+    // Stopped while it waited on a question about its folder, or the person chose to stop it there.
+    if (connectionFailure instanceof FolderAccessDeclinedFailure) {
+      this.stopRequests.delete(taskId);
+      const [stopped] = taskStopped(this.journal.get(taskId)!, this.clock.now());
+      if (stopped) this.journal.save(stopped);
+      this.pump();
+      return undefined;
+    }
     if (connectionFailure) {
       this.fail(taskId, connectionFailure);
       return undefined;
@@ -444,7 +460,7 @@ export class TaskRunner {
 
   private async connect(
     task: Task,
-  ): Promise<Result<AgentSession, ConnectionFailure | TaskContextFailure | WorkspaceFailure | ChoiceFailure>> {
+  ): Promise<Result<AgentSession, ConnectionFailure | TaskContextFailure | FolderFailure | ChoiceFailure>> {
     const [context, contextFailure] = await this.contexts.resolve(task);
     if (contextFailure) {
       return Fail(contextFailure);
@@ -520,7 +536,7 @@ export class TaskRunner {
    * else the floor's folder, where a session that moved in stays, and so does a task whose copy would be too large or that
    * already began there.
    */
-  private async workspaceFor(task: Task, { floor, member }: TaskContext): Promise<Result<string, WorkspaceFailure>> {
+  private async workspaceFor(task: Task, { floor, member }: TaskContext): Promise<Result<string, FolderFailure>> {
     const own = ownFolder(task);
     if (own) return Ok(own);
     // A sub-task works in its task's folder: the task's worktree or copy, or the floor's folder.
@@ -538,11 +554,73 @@ export class TaskRunner {
       return Ok(worktree.path);
     }
     if (!this.copies || task.turns > 0) return Ok(floor.path);
-    const [copy, failure] = await this.copies.create(task.id, floor.path);
-    if (failure instanceof CopyTooLargeFailure) return this.workInPlace(task, floor.path, failure);
+    return this.copyFor(task, this.copies, floor.path);
+  }
+
+  /** The task's own copy of the floor's folder; when the office may not read some of it, the person says what to do. */
+  private async copyFor(
+    task: Task,
+    copies: TaskCopies,
+    folder: string,
+    options: CopyOptions = {},
+  ): Promise<Result<string, FolderFailure>> {
+    const [copy, failure] = await copies.create(task.id, folder, options);
+    if (failure instanceof CopyTooLargeFailure) return this.workInPlace(task, folder, failure);
+    if (failure instanceof FolderAccessFailure) return this.askForAccess(task, copies, failure);
     if (failure) return Fail(failure);
     this.journal.change(task.id, (current) => withCopy(current, copy, this.clock.now()));
+    if (copy.leftOut) {
+      this.journal.addEntry(task.id, {
+        kind: 'notice',
+        severity: 'warning',
+        text: [LEFT_OUT_NOTICE, ...copy.leftOut].join('\n'),
+      });
+    }
     return Ok(copy.path);
+  }
+
+  /**
+   * The office may not read some paths of the floor's folder: the task waits while the person decides, as long as it
+   * takes. They can fix the access and try again, leave those paths out of the copy, work in the folder directly (never
+   * for an attempt of a race, which cannot share it) or stop the task. The office never changes access itself.
+   */
+  private async askForAccess(
+    task: Task,
+    copies: TaskCopies,
+    refused: FolderAccessFailure,
+  ): Promise<Result<string, FolderFailure>> {
+    const { folder } = refused;
+    const access = folderAccessQuestion(
+      folder,
+      refused.refusals.map((each) => each.at),
+      refused.system,
+    );
+    const count = refused.refusals.length;
+    const inPlace: PermissionOption[] = task.race
+      ? []
+      : [{ id: ACCESS_OPTIONS.inPlace, name: 'Work in the folder directly', kind: 'allow_once' }];
+    const decision = await this.permissions.ask(task.id, {
+      id: `folder-access-${task.id}-${++this.accessAsks}`,
+      title: `Cubo may not read ${count} ${count === 1 ? 'path' : 'paths'} in ${folder}`,
+      detail: [...access.paths, ...(access.more > 0 ? [`and ${access.more} more`] : [])].join('\n'),
+      options: [
+        { id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' },
+        { id: ACCESS_OPTIONS.leaveOut, name: 'Leave them out of the copy', kind: 'allow_once' },
+        ...inPlace,
+        { id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' },
+      ],
+      question: true,
+      access,
+    });
+    const choice = decision.outcome === 'selected' ? decision.optionId : ACCESS_OPTIONS.cancel;
+    if (choice === ACCESS_OPTIONS.retry) return this.copyFor(task, copies, folder);
+    if (choice === ACCESS_OPTIONS.leaveOut) return this.copyFor(task, copies, folder, { leaveOut: true });
+    if (choice === ACCESS_OPTIONS.inPlace) {
+      this.journal.change(task.id, (current) => ({ ...current, inPlace: true }));
+      this.journal.addEntry(task.id, { kind: 'notice', severity: 'warning', text: 'office:access-in-place' });
+      return Ok(folder);
+    }
+    return Fail(new FolderAccessDeclinedFailure(folder));
   }
 
   /**

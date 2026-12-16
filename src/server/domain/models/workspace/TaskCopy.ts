@@ -8,7 +8,18 @@ import { mergeLines } from './LineMerge';
  * A task's own copy of a floor without git, in the office's data folder: it works there while the floor stays as it was,
  * and its changes go back to the floor once the user accepts them.
  */
-export type TaskCopy = { readonly taskId: string; readonly source: string; readonly path: string };
+export type TaskCopy = {
+  readonly taskId: string;
+  readonly source: string;
+  readonly path: string;
+  /** Paths of the floor the office could not read, left out of the copy at the person's word; never written back. */
+  readonly leftOut?: readonly string[];
+};
+
+/** Whether a path is one of the paths left out of a copy, or inside one; "" leaves out the whole folder. */
+export function isLeftOut(path: string, leftOut: readonly string[]): boolean {
+  return leftOut.some((each) => each === '' || path === each || path.startsWith(`${each}/`));
+}
 
 /**
  * Folders a copy links to instead of copying, at any depth: installed packages, caches and build output, which are large,
@@ -54,9 +65,11 @@ export class CopyTooLargeFailure extends Failure {
 /** Each file's content hash, by its path in the folder with "/" between folders. */
 export type Hashes = Readonly<Record<string, string>>;
 
-/** What the task changed of its base, by path, in path order. */
-export function changesOf(base: Hashes, now: Hashes): TaskArtifact[] {
-  const paths = [...new Set([...Object.keys(base), ...Object.keys(now)])].sort();
+/** What the task changed of its base, by path, in path order; nothing at a path left out of its copy. */
+export function changesOf(base: Hashes, now: Hashes, leftOut: readonly string[] = []): TaskArtifact[] {
+  const paths = [...new Set([...Object.keys(base), ...Object.keys(now)])]
+    .filter((path) => !isLeftOut(path, leftOut))
+    .sort();
   return paths.flatMap((path): TaskArtifact[] => {
     const before = base[path];
     const after = now[path];

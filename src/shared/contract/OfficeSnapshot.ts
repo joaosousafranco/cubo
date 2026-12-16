@@ -7,6 +7,7 @@ import type { CompactionRecord, CompactionSettings, HarnessCompaction, SessionCo
 import type { ConnectorKind, ConnectorOperation, ConnectorSignIn, WritePolicy } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
+import type { FolderAccessQuestion } from '../kernel/FolderAccess';
 import type { FloorInterview } from '../kernel/Interview';
 import type { LeadEntry, LeadSeat } from '../kernel/Lead';
 import type { Look } from '../kernel/Look';
@@ -259,6 +260,8 @@ export type PermissionRequestView = {
   readonly requestedAt: string;
   /** The agent asks you to pick one of the options; not a permission. */
   readonly question?: boolean;
+  /** The office asks what to do about paths of the floor's folder it may not use; its options are the office's own. */
+  readonly access?: FolderAccessQuestion;
 };
 
 export type TaskView = {
