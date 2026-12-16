@@ -1108,6 +1108,8 @@ export const pt: Dictionary = {
     save: 'Guardar',
     create: 'Criar',
     addFloor: {
+      readOnly:
+        'O Cubo pode ler {{path}}, mas não escrever nela: as tarefas podem trabalhar, mas as alterações não podem ser guardadas aí até a sua conta poder escrever nela.',
       title: 'Adicionar um piso',
       description: 'Escolha a pasta de projeto onde este piso trabalha.',
       name: 'Nome do piso',
@@ -2244,6 +2246,14 @@ export const pt: Dictionary = {
     takeTask: 'Ficar com a de {{name}}',
     locked: 'Ficheiros em uso',
     lockedHint: 'Outro programa tem estes ficheiros abertos, ou não podem ser escritos. Feche-o e aceite outra vez.',
+    refused: 'O Cubo não pode escrever estes ficheiros',
+    refusedHint: {
+      linux:
+        'A sua conta não pode escrevê-los na pasta do piso. O Cubo nunca altera permissões: execute isto num terminal (pede a sua palavra-passe) e aceite outra vez.',
+      mac: 'A sua conta não pode escrevê-los na pasta do piso. O Cubo nunca altera permissões: autorize o Cubo em Definições do Sistema > Privacidade e segurança > Ficheiros e pastas, ou execute isto no Terminal, e aceite outra vez.',
+      windows:
+        'A sua conta não pode escrevê-los na pasta do piso. O Cubo nunca altera permissões: no Explorador de Ficheiros, clique com o botão direito em cada um, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Escrita; depois aceite outra vez.',
+    },
   },
   attention: {
     title: 'Atenção',
@@ -2311,6 +2321,10 @@ export const pt: Dictionary = {
       'Outro programa tem 1 ficheiro aberto, ou não pode ser escrito: feche-o e aceite de novo.',
     CopyBlockedFailure_locked_other:
       'Outro programa tem {{count}} ficheiros abertos, ou não podem ser escritos: feche-o e aceite de novo.',
+    CopyBlockedFailure_refused_one:
+      'O Cubo não pode escrever 1 ficheiro na pasta do piso: veja em Revisão como dar acesso à sua conta e aceite de novo.',
+    CopyBlockedFailure_refused_other:
+      'O Cubo não pode escrever {{count}} ficheiros na pasta do piso: veja em Revisão como dar acesso à sua conta e aceite de novo.',
     InvalidAudioFailure: 'A gravação não é áudio que o escritório consiga ler.',
     InvalidAudioFailure_long: 'A gravação tem mais de dois minutos. Grave uma mais curta.',
     SpeechUnavailableFailure: 'A conversão de voz em texto não está disponível: {{reason}}',
@@ -2342,6 +2356,13 @@ export const pt: Dictionary = {
     FolderNotDeletableFailure_link: 'O escritório não apaga uma pasta a que se chega por uma ligação.',
     FolderNotFoundFailure: 'Não existe nenhuma pasta em {{path}}.',
     FolderExistsFailure: 'Já existe algo em {{path}}.',
+    FolderNotReadableFailure: 'O Cubo não pode abrir {{path}}. Dê acesso à sua conta e tente de novo.',
+    FolderNotReadableFailure_linux:
+      'O Cubo não pode abrir {{path}}. Para dar acesso à sua conta, execute isto num terminal e tente de novo: {{fix}}',
+    FolderNotReadableFailure_mac:
+      'O Cubo não pode abrir {{path}}. Autorize o Cubo em Definições do Sistema > Privacidade e segurança > Ficheiros e pastas. Se a pasta pertencer a outra conta, execute isto no Terminal e tente de novo: {{fix}}',
+    FolderNotReadableFailure_windows:
+      'O Cubo não pode abrir {{path}}. No Explorador de Ficheiros, clique com o botão direito na pasta, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Leitura; depois tente de novo.',
     FolderNotWritableFailure: 'O escritório não pode criar uma pasta em {{path}}.',
     InvalidFolderNameFailure:
       '«{{folderName}}» não pode ser o nome de uma pasta. Use até 255 caracteres, sem / \\ : * ? " < > |.',

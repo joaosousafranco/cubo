@@ -418,6 +418,31 @@ describe('ReviewDesk', () => {
       });
     });
 
+    it('keeps the packet with the files the account may not write and their fix, in place of the earlier ones', async () => {
+      // Arrange
+      const earlier = { folder: '/work', paths: ['/work/old.md'], more: 0, system: 'linux' as const };
+      const refused = { folder: '/work', paths: ['/work/notes.md'], more: 0, system: 'linux' as const, fix: 'sudo …' };
+      const built = await office([aTask({ status: 'idle', copy: COPY, review: { ...PACKET, refused: earlier } })]);
+      const twice = await office([aTask({ status: 'idle', copy: COPY, review: { ...PACKET, refused: earlier } })]);
+      built.copies.report = { conflicts: [], locked: [], refused, written: 0 };
+      twice.copies.report = { conflicts: [], locked: ['busy.md'], written: 0 };
+
+      // Act
+      const [, failure] = await built.review.ship('task-1', 'accept');
+      await twice.review.ship('task-1', 'accept');
+
+      // Assert
+      expect({
+        failure,
+        review: built.journal.get('task-1')?.review,
+        after: twice.journal.get('task-1')?.review,
+      }).toEqual({
+        failure: new CopyBlockedFailure('refused', 1),
+        review: { ...PACKET, conflicts: [], locked: [], refused },
+        after: { ...PACKET, conflicts: [], locked: ['busy.md'] },
+      });
+    });
+
     it('keeps the packet when the copy cannot be read', async () => {
       // Arrange
       const built = await office([aTask({ status: 'idle', copy: COPY, review: PACKET })]);

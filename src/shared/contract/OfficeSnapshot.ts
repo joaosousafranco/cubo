@@ -357,6 +357,8 @@ export type ReviewView = {
   readonly conflicts?: readonly { readonly path: string; readonly kind: 'lines' | 'deleted' | 'whole' }[];
   /** Files another program holds, or that may not be written, which kept the task's copy from being accepted. */
   readonly locked?: readonly string[];
+  /** Files the person's account may not write, with the fix for them. */
+  readonly refused?: FolderAccessQuestion;
 };
 
 /** A task that repeats itself, as its person decided; the user can pause it, run it now or end it. */

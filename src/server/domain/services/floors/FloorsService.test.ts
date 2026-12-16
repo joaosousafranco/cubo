@@ -7,6 +7,7 @@ import { FloorAlreadyOpenFailure } from '../../models/floor/failures/FloorAlread
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import { FolderNotDeletableFailure } from '../../models/floor/failures/FolderNotDeletableFailure';
 import { FolderNotFoundFailure } from '../../models/floor/failures/FolderNotFoundFailure';
+import { FolderNotReadableFailure } from '../../models/floor/failures/FolderNotReadableFailure';
 import { InvalidFloorFailure } from '../../models/floor/failures/InvalidFloorFailure';
 import { StorageFailure } from '../../models/shared/failures/StorageFailure';
 
@@ -184,6 +185,36 @@ describe('FloorsService', () => {
       expect(relative).toEqual(new InvalidFloorFailure('A floor needs an absolute folder path.'));
       expect(missing).toEqual(new FolderNotFoundFailure('/nowhere'));
       expect(open).toEqual(new FloorAlreadyOpenFailure('/work/orders-api/'));
+    });
+
+    it('refuses a folder the person may not open, saying how to give it access', async () => {
+      // Arrange
+      const office = testOffice({ floors: [] });
+      office.folderInspector.unreadable.add('/srv/notes');
+
+      // Act
+      const [, failure] = await office.floorsService.open('/srv/notes');
+
+      // Assert
+      expect(failure).toEqual(new FolderNotReadableFailure('/srv/notes', 'linux'));
+      expect(failure).toHaveProperty('fix', `sudo chown -R "$USER" '/srv/notes'`);
+    });
+
+    it('opens a folder the person may read but not write, marked so they are warned', async () => {
+      // Arrange
+      const office = testOffice({ floors: [] });
+      office.folderInspector.readOnly.add('/work/billing');
+
+      // Act
+      const [floor] = await office.floorsService.open('/work/billing');
+      const [floors] = await office.floorsService.list();
+
+      // Assert
+      expect({ readOnly: floor?.readOnly, stored: floors?.[0]?.path }).toEqual({
+        readOnly: true,
+        stored: '/work/billing',
+      });
+      expect(floors?.[0]).not.toHaveProperty('readOnly');
     });
 
     it.each(['list', 'save'] as const)('reports a storage failure from floors.%s when opening', async (operation) => {

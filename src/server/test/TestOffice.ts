@@ -330,12 +330,16 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
   );
   const folderRemover = new FakeFolderRemover();
+  const folderInspector = new FakeFolders(
+    options.folders ?? ['/work/orders-api', '/work/billing'],
+    options.repositories,
+  );
   const floorsService = new FloorsService(
     floors,
     staff,
     journal,
     runner,
-    new FakeFolders(options.folders ?? ['/work/orders-api', '/work/billing'], options.repositories),
+    folderInspector,
     worktrees,
     notices,
     new SequentialIds('f'),
@@ -541,6 +545,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     copies,
     rewind,
     floorsService,
+    folderInspector,
     folderRemover,
     settingsStore,
     settingsService,

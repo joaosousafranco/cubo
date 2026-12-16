@@ -4,11 +4,21 @@ import { dirname, join, resolve } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { CreateFolderFailure, FolderBrowser, FolderListing } from '../../application/ports/FolderBrowser';
+import { accessSystemOf } from '#shared/kernel/FolderAccess';
+
+import type {
+  CreateFolderFailure,
+  FolderBrowser,
+  FolderListing,
+  ListFolderFailure,
+} from '../../application/ports/FolderBrowser';
 import { FolderExistsFailure } from '../../domain/models/floor/failures/FolderExistsFailure';
 import { FolderNotFoundFailure } from '../../domain/models/floor/failures/FolderNotFoundFailure';
+import { FolderNotReadableFailure } from '../../domain/models/floor/failures/FolderNotReadableFailure';
 import { FolderNotWritableFailure } from '../../domain/models/floor/failures/FolderNotWritableFailure';
 import { InvalidFolderNameFailure } from '../../domain/models/floor/failures/InvalidFolderNameFailure';
+import { isAccessRefused } from '../../domain/models/workspace/FolderAccessFailure';
+import { codeOf as errorCode } from '../files/FolderSnapshot';
 
 const DRIVE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -50,10 +60,19 @@ export class NodeFolderBrowser implements FolderBrowser {
     this.makeFolder = options.makeFolder ?? mkdir;
   }
 
-  async list(path?: string): Promise<Result<FolderListing, FolderNotFoundFailure>> {
+  async list(path?: string): Promise<Result<FolderListing, ListFolderFailure>> {
     const folder = resolve(path?.trim() || this.home);
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => undefined);
-    if (!entries) return Fail(new FolderNotFoundFailure(folder));
+    const listed = await readdir(folder, { withFileTypes: true }).then(
+      (entries) => ({ entries }),
+      (error: unknown) => ({ code: errorCode(error) }),
+    );
+    if ('code' in listed) {
+      // A folder the person's account may not open is there: saying it is missing would send them looking elsewhere.
+      if (isAccessRefused(listed.code))
+        return Fail(new FolderNotReadableFailure(folder, accessSystemOf(this.platform)));
+      return Fail(new FolderNotFoundFailure(folder));
+    }
+    const { entries } = listed;
     const folders = entries
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
       .map((entry) => ({ name: entry.name, path: join(folder, entry.name) }))

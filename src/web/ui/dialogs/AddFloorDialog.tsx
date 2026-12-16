@@ -2,6 +2,7 @@ import { ArrowUp, Folder, FolderPlus, HardDrive, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { toast } from 'sonner';
 import { z } from 'zod';
 
 import type { FolderListing } from '#shared/contract/Folders';
@@ -12,7 +13,7 @@ import { Input } from '../components/primitives/input';
 import { failureMessage } from '../failures/failureMessage';
 import { Field, FormDialog } from './FormDialog';
 
-const created = z.object({ id: z.string() });
+const created = z.object({ id: z.string(), readOnly: z.literal(true).optional() });
 
 /** Picks a project folder on the computer running the office, through the server. */
 export function AddFloorDialog() {
@@ -63,7 +64,10 @@ export function AddFloorDialog() {
     const [floor, failure] = await run('floors.open', { path, ...(name.trim() ? { name: name.trim() } : {}) });
     if (failure) return false;
     const parsed = created.safeParse(floor);
-    if (parsed.success) void navigate(`/floors/${parsed.data.id}`);
+    if (!parsed.success) return true;
+    // The floor opens, but nothing its tasks change can be saved to a folder the account may not write in.
+    if (parsed.data.readOnly) toast.warning(t('dialogs.addFloor.readOnly', { path }));
+    void navigate(`/floors/${parsed.data.id}`);
     return true;
   };
 

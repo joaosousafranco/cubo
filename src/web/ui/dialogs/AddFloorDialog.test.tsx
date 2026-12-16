@@ -1,11 +1,14 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { useDialogs } from './DialogsContext';
+
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 function OpenAddFloor() {
   const { openDialog } = useDialogs();
@@ -132,6 +135,47 @@ describe('AddFloorDialog', () => {
       commands: [{ name: 'floors.open', input: { path: '/home/ada', name: 'billing' } }],
       location: '/floors/floor-9',
       dialog: null,
+    });
+  });
+
+  it('says how to give the account access to a folder Cubo may not open', async () => {
+    // Arrange
+    const { user, client } = await openDialog();
+    client.folderFailure = new OfficeFailure({
+      name: 'FolderNotReadableFailure',
+      path: '/srv/notes',
+      why: 'linux',
+      fix: `sudo chown -R "$USER" '/srv/notes'`,
+    });
+    const path = screen.getByLabelText('Folder');
+    await user.clear(path);
+
+    // Act
+    await user.type(path, '/srv/notes{Enter}');
+
+    // Assert
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      `Cubo may not open /srv/notes. To give your account access, run this in a terminal, then try again: sudo chown -R "$USER" '/srv/notes'`,
+    );
+  });
+
+  it('warns that a folder Cubo may only read keeps no changes, and still opens it', async () => {
+    // Arrange
+    const { user, client } = await openDialog();
+    client.commandResults['floors.open'] = Ok({ id: 'floor-9', readOnly: true });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open this folder' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Assert
+    expect({ location: locationSpy.current, warned: vi.mocked(toast.warning).mock.calls }).toEqual({
+      location: '/floors/floor-9',
+      warned: [
+        [
+          'Cubo may read /home/ada but not write in it: tasks can work, but their changes cannot be saved there until your account may write in it.',
+        ],
+      ],
     });
   });
 
