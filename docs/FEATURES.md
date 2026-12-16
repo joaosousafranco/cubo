@@ -310,6 +310,15 @@ types and the floor's Rules.
 | S5 | **Slide decks that point to mock-ups.** An agent draws a plan, an analysis or a report as slides at 16:9 with speaker notes; a slide about a screen opens its mock-up. They have their own *Presentations* pane in the side pane, a tab per deck. Present full screen, move with the keys. | Done | `MCP` `deck_draw`; feedback names the slide. |
 | S6 | **Export a deck.** Slides (.pptx, a picture of each slide with its notes), PDF (a page per slide, its mock-up links working), or one web page that plays the deck and carries the mock-up screens it points to. | Done | `SRV` (`DeckExports`): the web page needs nothing; the PDF and the slides are drawn by a headless Chrome, Chromium or Edge on this computer (`ChromeDeckRenderer`), and the slides file is written with `pptxgenjs`. |
 
+## T. Automatic compaction
+
+| # | Feature (what the user sees) | Status | Notes and ACP mapping |
+| --- | --- | --- | --- |
+| T1 | **The office compacts a growing context on its own.** Before a prompt, when the session's context is at the between-turns limit, Cubo first sends the harness's compact command as a turn of its own. During a turn, when it passes the mid-turn limit, Cubo stops the turn at the first safe point (no tool call running, no question open), compacts, and asks the agent to continue. Tasks, floor chats and workshops all do this. Neither the compact command nor the continue message shows as yours: the transcript has a line by Cubo, "Cubo compacted the context: 352K → 41K". A compaction that does not help is not tried again until the context has grown by a fifth of the limit. | Done | `ACP`: the compact command is an ordinary `session/prompt` with the command as its only text, the stop is `session/cancel`, and the sizes come from `usage_update`. `CompactingRuntime` decorates the `AgentRuntime` port (`server/domain/services/compaction`). |
+| T2 | **You choose when.** Settings has *Compact between turns* (150 thousand tokens to start with) and *Compact mid-turn* (200 thousand), each with a switch; no limit goes past 80% of the model's window. | Done | `SRV` (`OfficeSettings.compaction`, `CompactionFields`). |
+| T3 | **The compact command of each harness.** Cubo learns it from the slash commands the harness advertises; the harness dialog shows what it found and lets you name another command or turn compaction off for that harness. | Done | `ACP`: `available_commands_update`, kept even when it comes before the session is ready (`ACPConnection` holds early updates); `harnesses.setCompaction`. |
+| T4 | **See the context.** The name card on the floor reads "Alan Turing · 35%", tinted at the limits; the hover card shows the size with a bar, how often Cubo compacted it and how much it freed, and the cache share; the bubble says "compacting…" while it runs. The task room, the chat dock and the workshop dialog show a meter with ticks at the two limits, and opening it lists the compactions. | Done | `SRV` (`PersonContext`, `ContextMeter`, `ContextSummary`). |
+
 ## Totals
 
 | Area | Done | Partial | Missing |
@@ -332,7 +341,8 @@ types and the floor's Rules.
 | P. Account and settings (4) | 4 | 0 | 0 |
 | R. A team that delivers (20) | 20 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
-| **All 162** | **162** | **0** | **0** |
+| T. Automatic compaction (4) | 4 | 0 | 0 |
+| **All 166** | **166** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 
@@ -340,7 +350,7 @@ types and the floor's Rules.
 
 | How it is done | Features |
 | --- | --- |
-| **ACP as it is** | E5 and E6 (`session/cancel`), C4 (session recycle with a new `systemPrompt`), H3–H6 (config options for the model category), I1 (prompt content blocks), J1 (the `cwd` of each worktree), K8 (Playwright MCP as a stdio `mcpServers` entry), K10 (plan mode + reject policy), L14 and L15 (workshops as scratch-folder sessions), M3 (prompt prefix), G2 (`elicitation`), K3 (client `terminal` capability), P2 and P3 (`auth/status` and `logout`). |
+| **ACP as it is** | E5 and E6 (`session/cancel`), C4 (session recycle with a new `systemPrompt`), H3–H6 (config options for the model category), I1 (prompt content blocks), J1 (the `cwd` of each worktree), K8 (Playwright MCP as a stdio `mcpServers` entry), K10 (plan mode + reject policy), L14 and L15 (workshops as scratch-folder sessions), M3 (prompt prefix), G2 (`elicitation`), K3 (client `terminal` capability), P2 and P3 (`auth/status` and `logout`), T1 and T3 (`session/cancel`, `usage_update`, `available_commands_update` and the harness's own compact command). |
 | **The office's MCP server** | F1, F2, F5 and D3 (`colleagues_*`), M4 (`guardrails_add`), N1 (`schedule_*`), K3 (`terminal_*`), K5 (`web_*`), K8 (`browser_run_tests`), L5 (`skills_list`, `skills_read`, and MCP prompts for user-invocable skills), R1 (`delivery_report`), S3–S5 (`mockup_draw`, `deck_draw`, `designs_list`, `design_read`). |
 | **One-shot office LLM calls** | D1 triage, D2 naming, D3 split detection, D6 department fit, G3 turn reader (and G4 answer options), L8 skill suggestions. |
 | **Permission policy** | L9 (a type's people may not write files or run commands: the office refuses those requests; it does not hold when the harness never asks). |

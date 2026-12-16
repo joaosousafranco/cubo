@@ -24,6 +24,10 @@ const systemPrompts = new Map<string, string>();
 const promptsSeen = new Map<string, number>();
 const toolServers = new Map<string, acp.McpServer[]>();
 const cancelled = new Set<string>();
+/** How full each session's context is, for the prompts that grow and compact it. */
+const contextUsed = new Map<string, number>();
+const CONTEXT_WINDOW = 1_000_000;
+const GROW_STEP = 100_000;
 
 if (process.argv.includes('--login')) {
   process.stdout.write('Signed in.\n');
@@ -362,7 +366,31 @@ acp
       return { stopReason: 'end_turn' };
     }
     if (text === '/compact') {
-      await say({ sessionUpdate: 'usage_update', used: 50, size: 1000 });
+      contextUsed.set(sessionId, 50_000);
+      await say({ sessionUpdate: 'usage_update', used: 50_000, size: CONTEXT_WINDOW });
+      return { stopReason: 'end_turn' };
+    }
+    // Works in steps, each a tool call that adds to the context, and stops between steps once cancelled.
+    const grow = /grow-context(?: (\d+))?/.exec(text);
+    if (grow) {
+      cancelled.delete(sessionId);
+      for (let step = 1; step <= Number(grow[1] ?? 10); step++) {
+        const toolCallId = `grow-${turn}-${step}`;
+        await say({
+          sessionUpdate: 'tool_call',
+          toolCallId,
+          title: 'Read a file',
+          kind: 'read',
+          status: 'in_progress',
+        });
+        const used = (contextUsed.get(sessionId) ?? 0) + GROW_STEP;
+        contextUsed.set(sessionId, used);
+        await say({ sessionUpdate: 'usage_update', used, size: CONTEXT_WINDOW });
+        await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+        await sleep(20);
+        if (cancelled.delete(sessionId)) return { stopReason: 'cancelled' };
+      }
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Grown.' } });
       return { stopReason: 'end_turn' };
     }
     if (text.includes('crash')) process.exit(7);

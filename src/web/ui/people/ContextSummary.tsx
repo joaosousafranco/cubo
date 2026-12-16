@@ -14,7 +14,7 @@ export function ContextSummary({ context }: { context: PersonContext }) {
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground tabular-nums">
       <div
-        role="meter"
+        role="progressbar"
         aria-label={t('card.context.label')}
         aria-valuemin={0}
         aria-valuemax={100}
