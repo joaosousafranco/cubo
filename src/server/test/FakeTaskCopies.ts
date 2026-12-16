@@ -1,6 +1,7 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { FileContent, TaskArtifact } from '../domain/models/files/Files';
+import { type AccessRefusal, FolderAccessFailure } from '../domain/models/workspace/FolderAccessFailure';
 import {
   type AcceptReport,
   type ConflictPick,
@@ -8,7 +9,7 @@ import {
   type TaskCopy,
 } from '../domain/models/workspace/TaskCopy';
 import { WorkspaceFailure } from '../domain/models/workspace/WorkspaceFailure';
-import type { TaskCopies } from '../domain/ports/TaskCopies';
+import type { CopyOptions, TaskCopies } from '../domain/ports/TaskCopies';
 
 type Step = 'create' | 'changes' | 'atBase' | 'accept' | 'remove';
 
@@ -25,17 +26,34 @@ export class FakeTaskCopies implements TaskCopies {
   report: AcceptReport = { conflicts: [], locked: [], written: 1 };
   /** Folders too large to copy. */
   tooLarge = false;
+  /** Paths inside every folder the office may not read: a copy fails on them, or leaves them out when asked. */
+  refused: readonly string[] = [];
+  /** The options of each copy asked for. */
+  readonly asked: CopyOptions[] = [];
   private failing: { readonly step: Step; readonly message: string } | undefined;
 
   failOn(step: Step, message: string): void {
     this.failing = { step, message };
   }
 
-  async create(taskId: string, source: string): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure>> {
+  async create(
+    taskId: string,
+    source: string,
+    options: CopyOptions = {},
+  ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>> {
+    this.asked.push(options);
     if (this.tooLarge) return Fail(new CopyTooLargeFailure(60_000, 3_000_000_000));
     const failure = this.failure('create');
     if (failure) return Fail(failure);
-    const copy = { taskId, source, path: `/office/copies/${taskId}/files` };
+    const refusals: AccessRefusal[] = this.refused.map((path) => ({
+      path,
+      at: `${source}/${path}`,
+      operation: 'read',
+      code: 'EACCES',
+    }));
+    if (refusals.length > 0 && !options.leaveOut) return Fail(new FolderAccessFailure(source, refusals, 'linux'));
+    const leftOut = refusals.length > 0 ? { leftOut: this.refused } : {};
+    const copy = { taskId, source, path: `/office/copies/${taskId}/files`, ...leftOut };
     this.made.push(copy);
     return Ok(copy);
   }

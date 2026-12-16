@@ -221,6 +221,21 @@ describe('Task', () => {
       expect(idle!.status).toBe('idle');
     });
 
+    it('waits on a question asked while it starts, and goes on starting once it is answered', () => {
+      // Arrange
+      const [starting] = markStarting(newTask(), LATER);
+
+      // Act
+      const [waiting] = permissionRequested(starting!, REQUEST, LATER);
+      const [settled] = permissionSettled(waiting!, LATER);
+
+      // Assert
+      expect({ waiting: waiting!.pendingPermission, status: settled!.status }).toEqual({
+        waiting: { ...REQUEST, beforeSession: true },
+        status: 'starting',
+      });
+    });
+
     it('starts another turn from idle', () => {
       const [working] = turnStarted(newTask({ status: 'idle', turns: 1 }), LATER);
 

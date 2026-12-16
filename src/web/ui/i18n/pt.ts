@@ -307,6 +307,29 @@ export const pt: Dictionary = {
     modelMissing: 'O modelo "{{model}}" não está no catálogo agora. Escolha outro no perfil.',
     chooseModel: 'Escolher outro modelo',
     signInNeeded: 'O agente precisa que inicie sessão. Abra Harnesses para iniciar sessão e depois recomece a tarefa.',
+    access: {
+      heading: '{{name}} não pode começar: o Cubo não pode ler estes ficheiros',
+      intro:
+        'O sistema operativo não deixa o Cubo ler alguns ficheiros em {{folder}}, por isso não consegue copiar a pasta para esta tarefa. O Cubo nunca altera permissões.',
+      paths: 'Ficheiros que o Cubo não pode ler',
+      more_one: 'e mais {{count}}',
+      more_other: 'e mais {{count}}',
+      fix: {
+        linux:
+          'Para dar acesso à sua conta, execute isto num terminal (pede a sua palavra-passe) e depois escolha Tentar de novo:',
+        mac: 'Autorize o Cubo em Definições do Sistema > Privacidade e segurança > Ficheiros e pastas (ou Acesso total ao disco). Se os ficheiros pertencerem a outra conta, execute isto no Terminal e depois escolha Tentar de novo:',
+        windows:
+          'No Explorador de Ficheiros, clique com o botão direito em cada ficheiro ou pasta, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Leitura; depois escolha Tentar de novo.',
+      },
+      copy: 'Copiar comando',
+      copied: 'Copiado',
+      option: {
+        retry: 'Tentar de novo',
+        leaveOut: 'Deixá-los fora da cópia',
+        inPlace: 'Trabalhar diretamente na pasta',
+        cancel: 'Cancelar',
+      },
+    },
     permission: '{{name}} pergunta',
     question: '{{name}} pede-lhe que escolha',
     permissionOutcome: {
@@ -332,6 +355,12 @@ export const pt: Dictionary = {
       chatStopped: 'Parado. Escreva de novo quando quiser.',
       chatNotResumed:
         'O agente não conseguiu retomar a sessão desta conversa, por isso não se lembra do que foi dito antes.',
+      accessInPlace:
+        'O Cubo não pode ler alguns ficheiros da pasta do piso: esta tarefa trabalha diretamente nela, ao lado das outras.',
+      leftOut_one:
+        'Deixado fora da cópia desta tarefa, porque o Cubo não o pode ler: {{paths}}. Fica no piso como está.',
+      leftOut_other:
+        'Deixados fora da cópia desta tarefa, porque o Cubo não os pode ler: {{paths}}. Ficam no piso como estão.',
     },
     queuedTask: 'Tarefa em fila',
     queuedHint: 'Começa com o primeiro {{type}} que ficar livre.',

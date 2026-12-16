@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-
+import { type AccessRefusal, isAccessRefused } from '../../domain/models/workspace/FolderAccessFailure';
 import {
   type CopyLimits,
   CopyTooLargeFailure,
@@ -45,10 +45,17 @@ export function onDisk(root: string, path: string): string {
   return join(root, ...path.split('/'));
 }
 
-/** Walks a folder; stops as soon as it holds more files or bytes than a copy takes. */
-export async function scanFolder(root: string, limits: CopyLimits): Promise<Result<FolderScan, CopyTooLargeFailure>> {
-  const { scan, tooLarge } = await walk(root, limits);
-  return tooLarge ? Fail(tooLarge) : Ok(scan);
+/** A folder walked for a copy, with the paths the system would not let the office read or list, each once. */
+export type CopyScan = FolderScan & { readonly refused: readonly AccessRefusal[] };
+
+/**
+ * Walks a folder; stops as soon as it holds more files or bytes than a copy takes. A path the office may not read or
+ * list is set aside as refused and the walk goes on; a folder that cannot be listed is not entered.
+ */
+export async function scanFolder(root: string, limits: CopyLimits): Promise<Result<CopyScan, CopyTooLargeFailure>> {
+  const refused: AccessRefusal[] = [];
+  const { scan, tooLarge } = await walk(root, limits, refused);
+  return tooLarge ? Fail(tooLarge) : Ok({ ...scan, refused });
 }
 
 /** Walks a folder, all of it. */
@@ -59,14 +66,31 @@ export async function walkFolder(root: string): Promise<FolderScan> {
 async function walk(
   root: string,
   limits?: CopyLimits,
+  refused?: AccessRefusal[],
 ): Promise<{ readonly scan: FolderScan; readonly tooLarge?: CopyTooLargeFailure }> {
   const files: FoundFile[] = [];
   const folders: string[] = [];
   const linked: string[] = [];
   let bytes = 0;
   const pending = [''];
+  // Without a list to set them aside in, a refused path fails the walk as any other error does.
+  const settle = async <T>(
+    path: string,
+    operation: 'read' | 'list',
+    work: () => Promise<T>,
+  ): Promise<T | undefined> => {
+    try {
+      return await work();
+    } catch (error) {
+      const code = codeOf(error);
+      if (!refused || !isAccessRefused(code)) throw error;
+      refused.push({ path, at: onDisk(root, path), operation, code });
+      return undefined;
+    }
+  };
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
-    for (const entry of await readdir(onDisk(root, folder), { withFileTypes: true })) {
+    const entries = await settle(folder, 'list', () => readdir(onDisk(root, folder), { withFileTypes: true }));
+    for (const entry of entries ?? []) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
       const directory = entry.isDirectory();
       if (directory && LEFT_OUT_FOLDERS.includes(entry.name)) continue;
@@ -81,7 +105,9 @@ async function walk(
         continue;
       }
       if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-      const info = await lstat(onDisk(root, path));
+      // A folder the office may list but not enter gives no file's details.
+      const info = await settle(path, 'read', () => lstat(onDisk(root, path)));
+      if (!info) continue;
       const link = entry.isSymbolicLink() ? await readlink(onDisk(root, path)) : undefined;
       files.push({ path, size: info.size, mtimeMs: info.mtimeMs, ...(link === undefined ? {} : { link }) });
       bytes += link === undefined ? info.size : 0;

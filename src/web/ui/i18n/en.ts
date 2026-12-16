@@ -304,6 +304,29 @@ export const en = {
     modelMissing: 'Their model "{{model}}" is not in the catalog now. Choose another on their profile.',
     chooseModel: 'Choose another model',
     signInNeeded: 'The agent needs you to sign in. Open Harnesses to sign in, then restart the task.',
+    access: {
+      heading: '{{name}} cannot start: Cubo may not read these files',
+      intro:
+        'The operating system does not let Cubo read some files in {{folder}}, so it cannot copy the folder for this task. Cubo never changes permissions itself.',
+      paths: 'Files Cubo may not read',
+      more_one: 'and {{count}} more',
+      more_other: 'and {{count}} more',
+      fix: {
+        linux:
+          'To give your account access, run this in a terminal (it asks for your password), then choose Try again:',
+        mac: 'Allow Cubo in System Settings > Privacy & Security > Files and Folders (or Full Disk Access). If the files belong to another account, run this in Terminal, then choose Try again:',
+        windows:
+          'In File Explorer, right-click each file or folder, choose Properties > Security > Edit and give your account Read access, then choose Try again.',
+      },
+      copy: 'Copy command',
+      copied: 'Copied',
+      option: {
+        retry: 'Try again',
+        leaveOut: 'Leave them out of the copy',
+        inPlace: 'Work in the folder directly',
+        cancel: 'Cancel',
+      },
+    },
     permission: '{{name}} asks',
     question: '{{name}} asks you to choose',
     permissionOutcome: {
@@ -328,6 +351,12 @@ export const en = {
       notResumed: 'The agent could not resume its previous session, so it starts fresh with the task again.',
       chatStopped: 'Stopped. Write again when you are ready.',
       chatNotResumed: 'The agent could not resume this chat’s session, so it does not remember what was said before.',
+      accessInPlace:
+        'Cubo may not read some files of the floor’s folder: this task works in it directly, alongside the others.',
+      leftOut_one:
+        'Left out of this task’s copy, because Cubo may not read it: {{paths}}. It stays in the floor as it is.',
+      leftOut_other:
+        'Left out of this task’s copy, because Cubo may not read them: {{paths}}. They stay in the floor as they are.',
     },
     queuedTask: 'Queued task',
     queuedHint: 'It starts with the first {{type}} who is free.',

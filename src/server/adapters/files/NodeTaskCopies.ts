@@ -1,8 +1,22 @@
-import { constants, copyFile, lstat, mkdir, open, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  constants,
+  copyFile,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
+
+import { accessSystemOf } from '#shared/kernel/FolderAccess';
 
 import {
   contentOf,
@@ -12,6 +26,11 @@ import {
   type TaskArtifact,
 } from '../../domain/models/files/Files';
 import {
+  type AccessRefusal,
+  FolderAccessFailure,
+  isAccessRefused,
+} from '../../domain/models/workspace/FolderAccessFailure';
+import {
   type AcceptReport,
   type ConflictPick,
   type CopyConflict,
@@ -19,6 +38,7 @@ import {
   type CopyTooLargeFailure,
   changesOf,
   type Hashes,
+  isLeftOut,
   MAX_COPY_BYTES,
   MAX_COPY_FILES,
   type MergeSide,
@@ -27,7 +47,7 @@ import {
   type TaskCopy,
 } from '../../domain/models/workspace/TaskCopy';
 import { WorkspaceFailure } from '../../domain/models/workspace/WorkspaceFailure';
-import type { TaskCopies } from '../../domain/ports/TaskCopies';
+import type { CopyOptions, TaskCopies } from '../../domain/ports/TaskCopies';
 import {
   attempt,
   ContentStore,
@@ -49,9 +69,10 @@ const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
 const baseSchema = z.object({
   source: z.string(),
   manifest: z.record(z.string(), z.object({ hash: z.string(), size: z.number(), mtimeMs: z.number() })),
+  leftOut: z.array(z.string()).optional(),
 });
 
-type Base = { readonly source: string; readonly manifest: Manifest };
+type Base = { readonly source: string; readonly manifest: Manifest; readonly leftOut?: readonly string[] };
 
 /** A file to write to the floor: the task's version as it is, or a merged text. */
 type Write = { readonly path: string; readonly text?: string };
@@ -68,11 +89,15 @@ export class NodeTaskCopies implements TaskCopies {
     private readonly platform: NodeJS.Platform = process.platform,
   ) {}
 
-  async create(taskId: string, source: string): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure>> {
+  async create(
+    taskId: string,
+    source: string,
+    options: CopyOptions = {},
+  ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>> {
     if (!NAME.test(taskId)) return Fail(new WorkspaceFailure('That task cannot have a copy.'));
     const folder = join(this.root, taskId);
     const [copy, failure] = await attempt('The task’s copy could not be made', () =>
-      this.copy(taskId, resolve(source), folder),
+      this.copy(taskId, resolve(source), folder, options),
     );
     if (!failure) return Ok(copy);
     await attempt('', async () => Ok(await rm(folder, { recursive: true, force: true })));
@@ -83,7 +108,7 @@ export class NodeTaskCopies implements TaskCopies {
     return attempt('The task’s changes could not be read', async () => {
       const base = await this.base(copy);
       const now = await stampFolder(copy.path, await walkFolder(copy.path), base.manifest);
-      return Ok(changesOf(hashesOf(base.manifest), hashesOf(now)));
+      return Ok(changesOf(hashesOf(base.manifest), hashesOf(now), base.leftOut));
     });
   }
 
@@ -104,7 +129,11 @@ export class NodeTaskCopies implements TaskCopies {
     return attempt('The task’s changes could not be accepted', async () => {
       const base = await this.base(copy);
       const baseHashes = hashesOf(base.manifest);
-      const copyHashes = hashesOf(await stampFolder(copy.path, await walkFolder(copy.path), base.manifest));
+      // What was left out of the copy stays in the floor as it is: never deleted or overwritten.
+      const copyHashes = withoutLeftOut(
+        hashesOf(await stampFolder(copy.path, await walkFolder(copy.path), base.manifest)),
+        base.leftOut ?? [],
+      );
       const touched = changesOf(baseHashes, copyHashes).map((change) => change.path);
       const floorHashes = await hashesAt(base.source, touched);
       const plan = planAccept(baseHashes, copyHashes, floorHashes);
@@ -145,17 +174,39 @@ export class NodeTaskCopies implements TaskCopies {
     );
   }
 
-  private async copy(taskId: string, source: string, folder: string): Promise<Result<TaskCopy, CopyTooLargeFailure>> {
+  /**
+   * Copies the folder; a path the office may not read is refused, and the copy fails listing every one of them, unless
+   * the person chose to leave them out.
+   */
+  private async copy(
+    taskId: string,
+    source: string,
+    folder: string,
+    { leaveOut = false }: CopyOptions,
+  ): Promise<Result<TaskCopy, CopyTooLargeFailure | FolderAccessFailure>> {
     const [scan, tooLarge] = await scanFolder(source, this.limits);
     if (tooLarge) return Fail(tooLarge);
+    const refused: AccessRefusal[] = [...scan.refused];
     await rm(folder, { recursive: true, force: true });
     const path = join(folder, 'files');
     await mkdir(path, { recursive: true });
     for (const each of scan.folders) await mkdir(onDisk(path, each), { recursive: true });
     for (const file of scan.files) {
-      if (file.link === undefined) {
-        await copyFile(onDisk(source, file.path), onDisk(path, file.path), constants.COPYFILE_FICLONE);
-      } else await symlink(file.link, onDisk(path, file.path));
+      if (file.link !== undefined) {
+        await symlink(file.link, onDisk(path, file.path));
+        continue;
+      }
+      const from = onDisk(source, file.path);
+      try {
+        await copyFile(from, onDisk(path, file.path), constants.COPYFILE_FICLONE);
+      } catch (error) {
+        // The copy is written in the office's own folder: a refusal there is not the floor's, and fails the copy.
+        if (!isAccessRefused(codeOf(error)) || (await readable(from))) throw error;
+        refused.push({ path: file.path, at: from, operation: 'read', code: codeOf(error) });
+      }
+    }
+    if (refused.length > 0 && !leaveOut) {
+      return Fail(new FolderAccessFailure(source, refused, accessSystemOf(this.platform)));
     }
     const kind = this.platform === 'win32' ? 'junction' : 'dir';
     for (const each of scan.linked) await symlink(onDisk(source, each), onDisk(path, each), kind);
@@ -166,8 +217,12 @@ export class NodeTaskCopies implements TaskCopies {
       if (stamp.size <= MAX_READ_BYTES && !stamp.hash.startsWith('link:'))
         await store.put(onDisk(path, file), stamp.hash);
     }
-    await writeFile(join(folder, 'base.json'), JSON.stringify({ source, manifest }));
-    return Ok({ taskId, source, path });
+    const leftOut = refused.map((each) => each.path);
+    await writeFile(
+      join(folder, 'base.json'),
+      JSON.stringify({ source, manifest, ...(leftOut.length > 0 ? { leftOut } : {}) }),
+    );
+    return Ok({ taskId, source, path, ...(leftOut.length > 0 ? { leftOut } : {}) });
   }
 
   private async base(copy: TaskCopy): Promise<Base> {
@@ -184,6 +239,19 @@ export class NodeTaskCopies implements TaskCopies {
     const store = this.store(copy);
     return store.has(stamp.hash) ? textOf(await store.read(stamp.hash)) : null;
   }
+}
+
+/** The hashes but those of paths left out of the copy. */
+function withoutLeftOut(hashes: Hashes, leftOut: readonly string[]): Hashes {
+  return Object.fromEntries(Object.entries(hashes).filter(([path]) => !isLeftOut(path, leftOut)));
+}
+
+/** Whether the office may read a file. */
+async function readable(file: string): Promise<boolean> {
+  return access(file, constants.R_OK).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** The hashes of the files at some paths of a folder, those it has. */

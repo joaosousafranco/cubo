@@ -5,6 +5,7 @@ import type { PermissionRequestView } from '#shared/contract/OfficeSnapshot';
 
 import { useCommand } from '../app/OfficeHooks';
 import { Button } from '../components/primitives/button';
+import { FolderAccessCard } from './FolderAccessCard';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
 export function PermissionCard({
@@ -37,6 +38,9 @@ export function RequestCard({
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
+  if (request.access) {
+    return <FolderAccessCard request={request} access={request.access} personName={personName} onAnswer={onAnswer} />;
+  }
   const heading = t(request.question ? 'drawer.question' : 'drawer.permission', { name: personName });
   const Icon = request.question ? MessageCircleQuestion : ShieldQuestion;
   // A question's choices weigh the same; a permission's allow stands out.

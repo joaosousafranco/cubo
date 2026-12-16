@@ -16,6 +16,18 @@ describe('changesOf', () => {
       { path: 'd.txt', change: 'deleted' },
     ]);
   });
+
+  it('leaves out the paths left out of the copy and everything inside them', () => {
+    // Arrange
+    const now = { 'secret/key.pem': 'h1', secret: 'h2', 'secrets.txt': 'h3', 'locked.txt': 'h4' };
+
+    // Act
+    const changes = changesOf({}, now, ['secret', 'locked.txt']);
+    const whole = changesOf({}, now, ['']);
+
+    // Assert
+    expect({ changes, whole }).toEqual({ changes: [{ path: 'secrets.txt', change: 'new' }], whole: [] });
+  });
 });
 
 describe('planAccept', () => {

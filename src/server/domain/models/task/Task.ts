@@ -9,6 +9,7 @@ import type {
 } from '#shared/kernel/AgentActivity';
 import type { AutonomyLevels } from '#shared/kernel/Autonomy';
 import { type CompactionRecord, keepCompaction } from '#shared/kernel/Compaction';
+import type { FolderAccessQuestion } from '#shared/kernel/FolderAccess';
 import type { TaskPlaybook } from '#shared/kernel/Playbooks';
 import type { TaskRace, TurnCheckpoint } from '#shared/kernel/Rewind';
 import type { RunMode } from '#shared/kernel/RunMode';
@@ -45,6 +46,10 @@ export type PermissionRequest = {
   readonly requestedAt: string;
   /** Not a permission: the agent asks the user to pick one of the options. Always the user's to answer. */
   readonly question?: boolean;
+  /** The office asks what to do about paths of the floor's folder it may not use, as it prepares the task's folder. */
+  readonly access?: FolderAccessQuestion;
+  /** Asked before the task's session opened: once answered, the task goes on starting. */
+  readonly beforeSession?: true;
 };
 
 export type TaskFailureReason = 'authentication' | 'connection' | 'turn' | 'model';
@@ -277,11 +282,12 @@ export function turnStarted(task: Task, now: string): Transition {
   }));
 }
 
+/** The task waits on the user; asked while it starts, it goes on starting once answered. */
 export function permissionRequested(task: Task, request: PermissionRequest, now: string): Transition {
-  return transition(task, 'request permission', ['working', 'waiting'], (t) => ({
+  return transition(task, 'request permission', ['starting', 'working', 'waiting'], (t) => ({
     ...t,
     status: 'waiting',
-    pendingPermission: request,
+    pendingPermission: t.status === 'starting' ? { ...request, beforeSession: true } : request,
     updatedAt: now,
   }));
 }
@@ -289,7 +295,7 @@ export function permissionRequested(task: Task, request: PermissionRequest, now:
 export function permissionSettled(task: Task, now: string): Transition {
   return transition(task, 'settle permission', ['waiting'], (t) => ({
     ...withoutTransientState(t),
-    status: 'working',
+    status: t.pendingPermission?.beforeSession ? 'starting' : 'working',
     updatedAt: now,
   }));
 }

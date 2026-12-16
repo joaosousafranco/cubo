@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,8 @@ import {
   walkFolder,
 } from './FolderSnapshot';
 
+const asRoot = process.getuid?.() === 0;
+
 describe('FolderSnapshot', () => {
   let root: string;
 
@@ -35,6 +37,8 @@ describe('FolderSnapshot', () => {
   });
 
   afterEach(async () => {
+    await chmod(join(root, 'src'), 0o755).catch(() => undefined);
+    await chmod(join(root, 'packages'), 0o755).catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   });
 
@@ -100,6 +104,40 @@ describe('FolderSnapshot', () => {
 
       // Assert
       expect(failure).toBeInstanceOf(CopyTooLargeFailure);
+    });
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'sets aside a folder it may not list once, and the files of one it may list but not enter, and goes on',
+      async () => {
+        // Arrange
+        await chmod(join(root, 'packages'), 0o000);
+        await chmod(join(root, 'src'), 0o444);
+
+        // Act
+        const [scan] = await scanFolder(root, { files: 10, bytes: 1000 });
+
+        // Assert
+        expect({ files: scan?.files.map((file) => file.path), refused: scan?.refused }).toEqual({
+          files: ['README.md'],
+          refused: expect.arrayContaining([
+            { path: 'packages', at: join(root, 'packages'), operation: 'list', code: 'EACCES' },
+            { path: 'src/app.ts', at: join(root, 'src', 'app.ts'), operation: 'read', code: 'EACCES' },
+            { path: 'src/empty', at: join(root, 'src', 'empty'), operation: 'list', code: 'EACCES' },
+          ]),
+        });
+        expect(scan?.refused).toHaveLength(4);
+      },
+    );
+
+    it.skipIf(asRoot || process.platform === 'win32')('fails a whole walk on a folder it may not list', async () => {
+      // Arrange
+      await chmod(join(root, 'packages'), 0o000);
+
+      // Act
+      const walking = walkFolder(root);
+
+      // Assert
+      await expect(walking).rejects.toMatchObject({ code: 'EACCES' });
     });
   });
 
