@@ -86,6 +86,29 @@ describe('TranscriptEntryView', () => {
     );
   });
 
+  it.each([
+    [{ reason: 'between-turns', before: 352_000, after: 41_000 }, 'Cubo compacted the context: 352K → 41K'],
+    [
+      { reason: 'mid-turn', before: 352_000, after: 41_000 },
+      'Cubo compacted the context: 352K → 41K, then asked the agent to continue',
+    ],
+    [{ reason: 'between-turns', before: 352_000 }, 'Cubo compacted the context'],
+    [{ reason: 'mid-turn', before: 352_000 }, 'Cubo compacted the context, then asked the agent to continue'],
+    [
+      { reason: 'between-turns', before: 352_000, after: 352_000, failed: true },
+      'Cubo tried to compact the context, but it did not get smaller',
+    ],
+  ] as const)('shows the office’s compaction as Cubo’s own line: %o', (record, text) => {
+    // Act
+    const { container } = render({ kind: 'compaction', id: 'c', at: NOW, ...record });
+
+    // Assert
+    expect({ text: container.textContent, office: container.querySelector('[data-office-entry]') !== null }).toEqual({
+      text,
+      office: true,
+    });
+  });
+
   it('folds the agent thinking away', () => {
     // Act
     render({ kind: 'thought', id: 'entry-1', text: 'Maybe the rounding mode.', at: NOW });

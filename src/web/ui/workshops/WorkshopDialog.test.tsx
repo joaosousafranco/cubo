@@ -72,6 +72,29 @@ describe('WorkshopDialog', () => {
     }).toEqual({ sent: { kind: 'agentType', text: 'Shorter', targetId: 'software-engineer' }, kept: 'Shorter' });
   });
 
+  it('shows how full the workshop’s context is, and says when the office compacts it', async () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />, {
+      snapshot: aSnapshot({
+        workshops: [
+          aWorkshop({
+            working: true,
+            compacting: true,
+            usage: { used: 50_000, size: 200_000 },
+            compactions: [{ at: '2026-12-11T09:00:00.000Z', reason: 'mid-turn', before: 180_000, after: 40_000 }],
+          }),
+        ],
+      }),
+    });
+
+    // Assert
+    expect({
+      meter: (await screen.findByRole('progressbar', { name: 'Context in use' })).getAttribute('aria-valuenow'),
+      compacting: screen.getByText('Compacting…'),
+      writing: screen.queryByText('Writing…'),
+    }).toEqual({ meter: '25', compacting: expect.anything(), writing: null });
+  });
+
   it('talks to the agent, stops it, and shows the draft while it writes', async () => {
     // Arrange
     const client = new FakeOfficeClient();

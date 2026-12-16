@@ -3,7 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { StaffMemberView, TaskView } from '#shared/contract/OfficeSnapshot';
-import { cacheHitRate } from '#shared/kernel/Tokens';
+import type { Usage } from '#shared/kernel/AgentActivity';
+import {
+  type CompactionLimit,
+  type CompactionReason,
+  type CompactionRecord,
+  type CompactionSettings,
+  contextFill,
+  effectiveLimit,
+} from '#shared/kernel/Compaction';
+import { cacheHitRate, type PromptCache } from '#shared/kernel/Tokens';
 
 import { personById } from '../../domain/models/Selectors';
 import { FINISH_MESSAGE, onItNow } from '../../domain/models/TaskRoom';
@@ -13,6 +22,7 @@ import { useDrawer } from '../app/useDrawer';
 import { Avatar } from '../components/people/Avatar';
 import { TaskStatusBadge } from '../components/people/StatusBadge';
 import { Button } from '../components/primitives/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/primitives/popover';
 import { Switch } from '../components/primitives/switch';
 import { cn } from '../components/primitives/utils';
 
@@ -60,7 +70,7 @@ const LOW_CACHE = 0.5;
 const CACHE_MARK_FROM = 20_000;
 
 /** How much of the task's input came from the prompt cache, which costs less; marked when low. */
-export function CacheRate({ cache }: { cache: TaskView['cache'] }) {
+export function CacheRate({ cache }: { cache: PromptCache | undefined }) {
   const { t, i18n } = useTranslation();
   const rate = cacheHitRate(cache);
   if (rate === undefined) return null;
@@ -75,37 +85,93 @@ export function CacheRate({ cache }: { cache: TaskView['cache'] }) {
   );
 }
 
-/** How full the conversation's context is, and the task's tokens against what a finished task of its type usually took. */
-export function ContextMeter({ task }: { task: TaskView }) {
+/** What the context meter shows: a session's context, its compactions and cache, and for a task its tokens. */
+export type ContextMeterProps = {
+  readonly usage?: Usage;
+  readonly compactions?: readonly CompactionRecord[] | undefined;
+  readonly cache?: PromptCache;
+  /** A task's tokens, against what a finished task of its type usually took. */
+  readonly tokens?: number;
+  readonly agentTypeId?: string;
+};
+
+/** The meter's view of a task. */
+export function taskMeter(task: TaskView): ContextMeterProps {
+  return {
+    ...(task.usage ? { usage: task.usage } : {}),
+    ...(task.compactions ? { compactions: task.compactions } : {}),
+    ...(task.cache ? { cache: task.cache } : {}),
+    ...(task.tokens !== undefined ? { tokens: task.tokens } : {}),
+    agentTypeId: task.agentTypeId,
+  };
+}
+
+const LIMITS: readonly {
+  readonly reason: CompactionReason;
+  readonly limit: (settings: CompactionSettings) => CompactionLimit;
+}[] = [
+  { reason: 'between-turns', limit: (settings) => settings.betweenTurns },
+  { reason: 'mid-turn', limit: (settings) => settings.midTurn },
+];
+
+/**
+ * How full the conversation's context is, with ticks where the office compacts it, and, for a task, its tokens against
+ * what a finished task of its type usually took. Opening the bar lists the office's compactions.
+ */
+export function ContextMeter({ usage, compactions = [], cache, tokens: spent, agentTypeId }: ContextMeterProps) {
   const { t, i18n } = useTranslation();
-  const usual = usualRange(useSnapshot(), task.agentTypeId);
-  if (!task.usage && task.tokens === undefined) return null;
+  const snapshot = useSnapshot();
+  const usual = agentTypeId ? usualRange(snapshot, agentTypeId) : undefined;
+  if (!usage && spent === undefined) return null;
   const tokens = (count: number) => formatTokens(count, i18n.language);
-  const full =
-    task.usage && task.usage.size > 0 ? Math.min(100, Math.round((task.usage.used / task.usage.size) * 100)) : 0;
+  const full = contextFill(usage) ?? 0;
   return (
     <span className="ml-auto flex items-center gap-2 tabular-nums">
-      {task.usage && (
-        <>
-          <div
-            role="progressbar"
-            aria-label={t('room.context')}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={full}
-            className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"
-          >
-            <div
-              className={cn('h-full', full >= 80 ? 'bg-destructive' : full >= 60 ? 'bg-warning' : 'bg-primary')}
-              style={{ width: `${full}%` }}
-            />
-          </div>
-          <span>{t('drawer.usage', { used: task.usage.used, size: task.usage.size })}</span>
-        </>
+      {usage && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={t('room.contextHistory')}
+              className="flex cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div
+                role="progressbar"
+                aria-label={t('room.context')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={full}
+                className="relative h-1.5 w-16 overflow-hidden rounded-full bg-muted"
+              >
+                <div
+                  className={cn('h-full', full >= 80 ? 'bg-destructive' : full >= 60 ? 'bg-warning' : 'bg-primary')}
+                  style={{ width: `${full}%` }}
+                />
+                {usage.size > 0 &&
+                  LIMITS.map(({ reason, limit }) => {
+                    const at = effectiveLimit(limit(snapshot.settings.compaction), usage.size);
+                    return at === undefined ? null : (
+                      <span
+                        key={reason}
+                        data-limit={reason}
+                        className="absolute top-0 h-full w-px bg-foreground/70"
+                        style={{ left: `${Math.round((at / usage.size) * 100)}%` }}
+                      />
+                    );
+                  })}
+              </div>
+              <span>{t('drawer.usage', { used: usage.used, size: usage.size })}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent aria-label={t('room.contextHistory')} className="w-72 text-xs">
+            <CompactionHistory compactions={compactions} />
+            <CacheRate cache={cache} />
+          </PopoverContent>
+        </Popover>
       )}
-      {task.tokens !== undefined && (
-        <span className={cn(usual && task.tokens > usual.high * 2 && 'text-warning')}>
-          {t('room.tokens', { tokens: tokens(task.tokens) })}
+      {spent !== undefined && (
+        <span className={cn(usual && spent > usual.high * 2 && 'text-warning')}>
+          {t('room.tokens', { tokens: tokens(spent) })}
         </span>
       )}
       {usual && (
@@ -113,8 +179,30 @@ export function ContextMeter({ task }: { task: TaskView }) {
           {t('room.usually', { low: tokens(usual.low), high: tokens(usual.high) })}
         </span>
       )}
-      <CacheRate cache={task.cache} />
+      <CacheRate cache={cache} />
     </span>
+  );
+}
+
+/** The office's compactions of a context, newest first: when, why, and how much smaller it got. */
+function CompactionHistory({ compactions }: { compactions: readonly CompactionRecord[] }) {
+  const { t, i18n } = useTranslation();
+  const tokens = (count: number) => formatTokens(count, i18n.language);
+  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' });
+  if (compactions.length === 0) return <p className="mb-2 text-muted-foreground">{t('room.noCompactions')}</p>;
+  const outcome = (record: CompactionRecord) => {
+    if (record.failed) return t('room.compactionFailed');
+    if (record.after === undefined) return t('room.compactionUnknown');
+    return `${tokens(record.before)} → ${tokens(record.after)}`;
+  };
+  return (
+    <ul className="mb-2 flex flex-col gap-1">
+      {[...compactions].reverse().map((record) => (
+        <li key={record.at} className="tabular-nums">
+          {[time.format(new Date(record.at)), t(`room.compactionReason.${record.reason}`), outcome(record)].join(' · ')}
+        </li>
+      ))}
+    </ul>
   );
 }
 

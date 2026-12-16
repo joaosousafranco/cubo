@@ -227,6 +227,12 @@ export const en = {
     tooLargeTogether: 'A message’s attachments can be at most {{maxMb}} MB together.',
   },
   drawer: {
+    compaction: {
+      sized: 'Cubo compacted the context: {{before}} → {{after}}',
+      done: 'Cubo compacted the context',
+      continued: ', then asked the agent to continue',
+      failed: 'Cubo tried to compact the context, but it did not get smaller',
+    },
     browser: {
       tab: 'Browser',
       live: 'Live',
@@ -2042,6 +2048,12 @@ export const en = {
     delegatedAnon: '{{name}} ({{type}}) took a sub-task',
   },
   room: {
+    compacting: 'Compacting…',
+    contextHistory: 'Context history',
+    noCompactions: 'No compactions yet.',
+    compactionFailed: 'Failed',
+    compactionUnknown: 'Context compacted',
+    compactionReason: { 'between-turns': 'Between turns', 'mid-turn': 'Mid-turn' },
     openAsPage: 'Open the task room as a page',
     backToTasks: 'Tasks',
     onItNow: 'On it now',
