@@ -1,11 +1,14 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { FolderAccessFailure } from '../../domain/models/workspace/FolderAccessFailure';
 import { NodeFolderInspector } from '../system/NodeFolderInspector';
 import { runGit } from './GitCommand';
 import { GitWorktrees } from './GitWorktrees';
+
+const asRoot = process.getuid?.() === 0;
 
 async function git(folder: string, ...args: string[]) {
   const [output, failure] = await runGit(folder, args);
@@ -174,6 +177,64 @@ describe('git workspaces', () => {
         taken: expect.stringMatching(/^git worktree add failed: .*office\/ada-1/),
       });
     });
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'asks for the folder of worktrees when the account may not make it beside the repository, or write in it',
+      async () => {
+        // Arrange
+        const holder = join(parent, 'holder');
+        await mkdir(holder);
+        const folder = await repository(holder);
+        const worktrees = new GitWorktrees('git', 'linux');
+        const beside = join(holder, 'orders-api.worktrees');
+        await chmod(holder, 0o555);
+        const [, cannotMake] = await worktrees.create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
+        await chmod(holder, 0o755);
+        await mkdir(beside);
+        await chmod(beside, 0o555);
+
+        // Act
+        const [, cannotWrite] = await worktrees.create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
+
+        // Assert
+        await chmod(beside, 0o755);
+        const fix = `sudo mkdir -p '${beside}' && sudo chown -R "$USER" '${beside}'`;
+        expect([cannotMake, cannotWrite]).toEqual([
+          new FolderAccessFailure(holder, [{ path: '', at: holder, operation: 'create', code: 'EACCES' }], 'linux', {
+            need: 'write',
+            fix,
+          }),
+          new FolderAccessFailure(beside, [{ path: '', at: beside, operation: 'write', code: 'EACCES' }], 'linux', {
+            need: 'write',
+            fix,
+          }),
+        ]);
+      },
+    );
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'offers no fix when the folder of worktrees is a link',
+      async () => {
+        // Arrange
+        const folder = await repository(parent);
+        const elsewhere = join(parent, 'elsewhere');
+        await mkdir(elsewhere);
+        await symlink(elsewhere, join(parent, 'orders-api.worktrees'));
+        await chmod(elsewhere, 0o555);
+
+        // Act
+        const [, failure] = await new GitWorktrees().create(
+          folder,
+          { slug: 'ada-1', branch: 'office/ada-1' },
+          undefined,
+        );
+
+        // Assert
+        await chmod(elsewhere, 0o755);
+        expect(failure).toBeInstanceOf(FolderAccessFailure);
+        expect(failure).toHaveProperty('need', { need: 'write' });
+      },
+    );
 
     it('keeps a worktree that has changes nobody committed', async () => {
       // Arrange

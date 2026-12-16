@@ -321,6 +321,17 @@ export const pt: Dictionary = {
         windows:
           'No Explorador de Ficheiros, clique com o botão direito em cada ficheiro ou pasta, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Leitura; depois escolha Tentar de novo.',
       },
+      headingWrite: '{{name}} não pode começar: o Cubo não pode criar a pasta da tarefa',
+      introWrite:
+        'O sistema operativo não deixa o Cubo escrever em {{folder}}, onde cria uma pasta para cada tarefa ao lado da do piso. O Cubo nunca altera permissões.',
+      pathsWrite: 'Onde o Cubo não pode escrever',
+      fixWrite: {
+        linux:
+          'Para criar a pasta para a sua conta, execute isto num terminal (pede a sua palavra-passe) e depois escolha Tentar de novo:',
+        mac: 'Se o Cubo não estiver autorizado em Definições do Sistema > Privacidade e segurança > Ficheiros e pastas, autorize-o aí. Caso contrário, execute isto no Terminal e depois escolha Tentar de novo:',
+        windows:
+          'No Explorador de Ficheiros, clique com o botão direito na pasta, escolha Propriedades > Segurança > Editar e dê à sua conta acesso de Escrita; depois escolha Tentar de novo.',
+      },
       copy: 'Copiar comando',
       copied: 'Copiado',
       option: {
@@ -355,6 +366,8 @@ export const pt: Dictionary = {
       chatStopped: 'Parado. Escreva de novo quando quiser.',
       chatNotResumed:
         'O agente não conseguiu retomar a sessão desta conversa, por isso não se lembra do que foi dito antes.',
+      worktreeInPlace:
+        'O Cubo não pode criar a pasta própria desta tarefa ao lado da do piso: esta tarefa trabalha diretamente na pasta do piso, ao lado das outras.',
       accessInPlace:
         'O Cubo não pode ler alguns ficheiros da pasta do piso: esta tarefa trabalha diretamente nela, ao lado das outras.',
       leftOut_one:

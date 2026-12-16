@@ -566,6 +566,54 @@ describe('TaskRunner', () => {
         expect({ made: worktrees.made, cwd: runtime.requests[0]!.cwd }).toEqual({ made: [], cwd: worktree.path });
       });
 
+      it('asks when it may not make the worktree beside the repository, and makes it once the person fixed it', async () => {
+        // Arrange
+        const context = setup({ floor: gitFloor });
+        context.worktrees.refused = true;
+        await startedFrom(context);
+        const asked = context.journal.get('task-1')?.pendingPermission;
+        context.worktrees.refused = false;
+
+        // Act
+        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        await flush();
+
+        // Assert
+        expect({
+          title: asked?.title,
+          options: asked?.options.map((option) => option.id),
+          access: asked?.access,
+          cwd: context.runtime.requests[0]?.cwd,
+        }).toEqual({
+          title: "Cubo may not make the task's folder in /work",
+          options: [ACCESS_OPTIONS.retry, ACCESS_OPTIONS.inPlace, ACCESS_OPTIONS.cancel],
+          access: { folder: '/work', need: 'write', paths: ['/work'], more: 0, system: 'linux', fix: 'sudo mkdir …' },
+          cwd: worktree.path,
+        });
+      });
+
+      it('works in the floor’s folder directly when it may not make the worktree and the person says so', async () => {
+        // Arrange
+        const context = setup({ floor: gitFloor });
+        context.worktrees.refused = true;
+        await startedFrom(context);
+
+        // Act
+        context.permissions.answer('task-1', ACCESS_OPTIONS.inPlace);
+        await flush();
+
+        // Assert
+        expect({
+          cwd: context.runtime.requests[0]?.cwd,
+          inPlace: context.journal.get('task-1')?.inPlace,
+          notice: (await transcriptOf(context.journal)).find((entry) => entry.kind === 'notice'),
+        }).toEqual({
+          cwd: '/work/orders-api',
+          inPlace: true,
+          notice: expect.objectContaining({ text: 'office:worktree-in-place' }),
+        });
+      });
+
       it('fails the task when git cannot make its worktree', async () => {
         // Arrange
         const context = setup({ floor: gitFloor });

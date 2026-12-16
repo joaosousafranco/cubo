@@ -318,6 +318,17 @@ export const en = {
         windows:
           'In File Explorer, right-click each file or folder, choose Properties > Security > Edit and give your account Read access, then choose Try again.',
       },
+      headingWrite: '{{name}} cannot start: Cubo may not make the task’s folder',
+      introWrite:
+        'The operating system does not let Cubo write in {{folder}}, where it makes a folder for each task beside the floor’s. Cubo never changes permissions itself.',
+      pathsWrite: 'Where Cubo may not write',
+      fixWrite: {
+        linux:
+          'To make the folder for your account, run this in a terminal (it asks for your password), then choose Try again:',
+        mac: 'If Cubo is not allowed in System Settings > Privacy & Security > Files and Folders, allow it there. Otherwise run this in Terminal, then choose Try again:',
+        windows:
+          'In File Explorer, right-click the folder, choose Properties > Security > Edit and give your account Write access, then choose Try again.',
+      },
       copy: 'Copy command',
       copied: 'Copied',
       option: {
@@ -351,6 +362,8 @@ export const en = {
       notResumed: 'The agent could not resume its previous session, so it starts fresh with the task again.',
       chatStopped: 'Stopped. Write again when you are ready.',
       chatNotResumed: 'The agent could not resume this chat’s session, so it does not remember what was said before.',
+      worktreeInPlace:
+        'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
       accessInPlace:
         'Cubo may not read some files of the floor’s folder: this task works in it directly, alongside the others.',
       leftOut_one:
