@@ -740,7 +740,7 @@ describe('TaskRunner', () => {
               paths: listed,
               more: 1,
               system: 'linux',
-              fix: `sudo chown -R "$USER" ${listed.map((path) => `"${path}"`).join(' ')}`,
+              fix: `sudo chown -R "$USER" ${listed.map((path) => `'${path}'`).join(' ')}`,
             },
             requestedAt: TEST_NOW,
             beforeSession: true,
