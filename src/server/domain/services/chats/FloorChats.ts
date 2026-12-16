@@ -21,6 +21,7 @@ import type { AgentRuntime, AgentSession, ConnectionFailure } from '../../ports/
 import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Repository } from '../../ports/Repository';
 import type { Clock, IdGenerator } from '../../ports/System';
+import { type SessionContext, SessionContexts } from '../compaction/SessionContexts';
 import { noticeForStopReason } from '../tasks/TaskPrompts';
 import { type SettingsProvider, STEER_PREFIX } from '../tasks/TaskRunner';
 import type { TranscriptBook } from '../transcripts/TranscriptBook';
@@ -29,7 +30,7 @@ import type { TokenRecorder } from '../usage/UsageLedger';
 /** A floor keeps at most this many chats' agents open; opening one more closes the one used longest ago. */
 export const MAX_OPEN_CHATS_PER_FLOOR = 3;
 
-export type FloorChatState = FloorChat & { readonly working: boolean };
+export type FloorChatState = FloorChat & SessionContext & { readonly working: boolean };
 
 type OpenFailure = FloorNotFoundFailure | HarnessNotFoundFailure | StorageFailure | ConnectionFailure;
 
@@ -59,6 +60,7 @@ export class FloorChats {
   /** The open agents, the one used longest ago first. */
   private readonly engines = new Map<string, Engine>();
   private readonly working = new Set<string>();
+  private readonly contexts = new SessionContexts();
   /** What the user added while a chat answered: it goes once the answer it cut short ends. */
   private readonly steers = new Map<string, string>();
   /** Agents that already answered once: their later turns could read the prompt cache. */
@@ -89,7 +91,7 @@ export class FloorChats {
     return [...this.chats.values()]
       .filter((chat) => !floorId || chat.floorId === floorId)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-      .map((chat) => ({ ...chat, working: this.working.has(chat.id) }));
+      .map((chat) => ({ ...chat, ...this.contexts.of(chat.id), working: this.working.has(chat.id) }));
   }
 
   transcript(chatId: string): Promise<Result<readonly TranscriptEntry[], FloorChatNotFoundFailure | StorageFailure>> {
@@ -178,6 +180,7 @@ export class FloorChats {
     if (chat.sessionId && !session.resumed) {
       this.book.record(chat.id, { type: 'notice', severity: 'warning', text: 'office:chat-not-resumed' });
     }
+    if (!session.resumed) this.contexts.startedOver(chat.id);
     this.keep(chat, session);
     return Ok(session);
   }
@@ -213,6 +216,10 @@ export class FloorChats {
           if (activity.type === 'message' || activity.type === 'tool' || activity.type === 'notice') {
             this.book.record(chat.id, activity);
           }
+          // Before the chat is kept its agent says nothing of its context; a deleted chat's agent may still report.
+          if (!this.chats.has(chat.id)) return;
+          if (activity.type === 'compaction') this.book.record(chat.id, activity);
+          if (this.contexts.apply(chat.id, activity)) this.events.publish({ type: 'office.changed' });
         },
         onPermission: async (request) => readOnlyDecision(request),
       },
@@ -293,6 +300,7 @@ export class FloorChats {
   private async release(chatId: string): Promise<void> {
     const engine = this.engines.get(chatId);
     this.engines.delete(chatId);
+    this.contexts.closed(chatId);
     await engine?.session.close();
   }
 
@@ -301,6 +309,7 @@ export class FloorChats {
     this.working.delete(chatId);
     this.steers.delete(chatId);
     await this.release(chatId);
+    this.contexts.remove(chatId);
     this.book.remove(chatId);
     void this.sources.chats.remove(chatId);
   }
