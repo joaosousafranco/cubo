@@ -446,6 +446,58 @@ describe('NodeTaskCopies', () => {
       },
     );
 
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'offers no fix for a file it may not write that is a link, or reached through one that leads out of the floor',
+      async () => {
+        // Arrange
+        const outside = join(parent, 'outside');
+        await mkdir(outside);
+        await writeFile(join(outside, 'target.md'), 'theirs\n');
+        await writeFile(join(outside, 'app.ts'), 'export {};\n');
+        await symlink(join(outside, 'target.md'), join(floor, 'linked.md'));
+        const copy = await made();
+        await rm(join(copy.path, 'linked.md'));
+        await writeFile(join(copy.path, 'linked.md'), 'mine\n');
+        await writeFile(join(copy.path, 'src', 'app.ts'), 'mine\n');
+        await rm(join(floor, 'src'), { recursive: true });
+        await symlink(outside, join(floor, 'src'));
+        await chmod(join(outside, 'target.md'), 0o444);
+        await chmod(join(outside, 'app.ts'), 0o444);
+
+        // Act
+        const [report] = await copies.accept(copy, {});
+
+        // Assert
+        await chmod(join(outside, 'target.md'), 0o644);
+        await chmod(join(outside, 'app.ts'), 0o644);
+        expect(report?.refused).toEqual({
+          folder: floor,
+          paths: [join(floor, 'linked.md'), join(floor, 'src', 'app.ts')],
+          more: 0,
+          system: process.platform === 'darwin' ? 'mac' : 'linux',
+        });
+      },
+    );
+
+    it.skipIf(asRoot || process.platform === 'win32')(
+      'gives the fix for the folder a new file may not be made in',
+      async () => {
+        // Arrange
+        const copy = await made();
+        await mkdir(join(copy.path, 'src', 'deep'));
+        await writeFile(join(copy.path, 'src', 'deep', 'new.md'), 'new\n');
+        await chmod(join(floor, 'src'), 0o555);
+
+        // Act
+        const [report] = await copies.accept(copy, {});
+
+        // Assert
+        const path = join(floor, 'src', 'deep', 'new.md');
+        const src = join(floor, 'src');
+        expect(report?.refused).toMatchObject({ paths: [path], fix: `sudo chown -R "$USER" '${src}'` });
+      },
+    );
+
     it('fails when writing goes wrong for another reason', async () => {
       // Arrange
       const copy = await made();

@@ -7,16 +7,17 @@ import {
   open,
   readFile,
   readlink,
+  realpath,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 
-import { accessSystemOf, folderAccessQuestion } from '#shared/kernel/FolderAccess';
+import { accessFixFor, accessSystemOf, folderAccessQuestion } from '#shared/kernel/FolderAccess';
 
 import {
   contentOf,
@@ -156,7 +157,7 @@ export class NodeTaskCopies implements TaskCopies {
         if (block) blocked[block].push(path);
       }
       if (conflicts.length > 0 || blocked.locked.length > 0 || blocked.refused.length > 0) {
-        return Ok(this.report(base.source, conflicts, blocked, 0));
+        return Ok(await this.report(base.source, conflicts, blocked, 0));
       }
       // A file that turns out locked or refused only now is reported, and the others are still written: accepting again
       // finds those already as the task left them.
@@ -171,7 +172,7 @@ export class NodeTaskCopies implements TaskCopies {
         }
       }
       const written = writes.length - failed.locked.length - failed.refused.length;
-      return Ok(this.report(base.source, [], failed, written));
+      return Ok(await this.report(base.source, [], failed, written));
     });
   }
 
@@ -233,16 +234,27 @@ export class NodeTaskCopies implements TaskCopies {
     return Ok({ taskId, source, path, ...(leftOut.length > 0 ? { leftOut } : {}) });
   }
 
-  /** What accepting did: with the files the account may not write, and the fix for them, when there are any. */
-  private report(
+  /**
+   * What accepting did: with the files the account may not write, and the fix for them, when there are any. A path that
+   * is a link, or leads outside the floor through one, gets no fix: the command would hand over whatever it leads to.
+   */
+  private async report(
     source: string,
     conflicts: readonly CopyConflict[],
     { locked, refused }: Readonly<Record<WriteBlock, readonly string[]>>,
     written: number,
-  ): AcceptReport {
+  ): Promise<AcceptReport> {
     if (refused.length === 0) return { conflicts, locked, written };
-    const paths = refused.map((path) => onDisk(source, path));
-    return { conflicts, locked, written, refused: folderAccessQuestion(source, paths, accessSystemOf(this.platform)) };
+    const system = accessSystemOf(this.platform);
+    const question = folderAccessQuestion(
+      source,
+      refused.map((path) => onDisk(source, path)),
+      system,
+    );
+    const { fix: _forThePaths, ...withoutFix } = question;
+    const targets = await fixTargets(source, question.paths);
+    const fix = targets && accessFixFor(system, targets);
+    return { conflicts, locked, written, refused: fix ? { ...withoutFix, fix } : withoutFix };
   }
 
   /** Why a floor's file about to be written cannot be, if it cannot: tried by opening it for writing. */
@@ -282,6 +294,35 @@ export class NodeTaskCopies implements TaskCopies {
 /** The hashes but those of paths left out of the copy. */
 function withoutLeftOut(hashes: Hashes, leftOut: readonly string[]): Hashes {
   return Object.fromEntries(Object.entries(hashes).filter(([path]) => !isLeftOut(path, leftOut)));
+}
+
+/**
+ * What a fix gives the person for paths they may not write: each path, or for one not there yet the nearest folder above it
+ * that is. None when a path is a link, or leads out of the folder through one: the fix would hand over what it leads to.
+ */
+async function fixTargets(root: string, paths: readonly string[]): Promise<string[] | undefined> {
+  const top = await realpath(root);
+  const targets = new Set<string>();
+  for (const path of paths) {
+    const target = await nearestThere(path);
+    const from = relative(top, await realpath(target));
+    if ((await lstat(target)).isSymbolicLink() || from.startsWith('..') || isAbsolute(from)) return undefined;
+    targets.add(target);
+  }
+  return [...targets];
+}
+
+/** The path, or the nearest folder above it that is there, for one not made yet. */
+async function nearestThere(path: string): Promise<string> {
+  for (let at = path; ; at = dirname(at)) {
+    if (
+      await lstat(at).then(
+        () => true,
+        () => false,
+      )
+    )
+      return at;
+  }
 }
 
 /** Whether the office may read a file. */
