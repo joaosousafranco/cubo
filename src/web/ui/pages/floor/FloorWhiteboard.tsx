@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 import { type BoardCard, type BoardColumn, countdownLabel, floorBoard } from '../../../domain/models/LivingFloor';
+import { taskChip } from '../../../domain/models/Selectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { Button } from '../../components/primitives/button';
@@ -24,7 +25,7 @@ function CardDetail({ card, now }: { card: BoardCard; now: number }) {
   const { t } = useTranslation();
   if (card.at !== undefined) return <>{t('bubble.nextRound', { time: countdownLabel(Date.parse(card.at) - now) })}</>;
   if (card.step) return <>{t('living.step', { step: card.step, done: card.done, total: card.total })}</>;
-  return <>{t(`status.${card.task.status}`)}</>;
+  return <>{t(`status.${taskChip(card.task)}`)}</>;
 }
 
 /** One piece of work on the board: its title, who leads it, and its detail; a lead's card peeks at their work. */

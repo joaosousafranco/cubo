@@ -44,7 +44,7 @@ import { appsOn } from '../../domain/models/Apps';
 import type { CatchUpRange } from '../../domain/models/CatchUp';
 import type { PaletteEntry, PaletteMemory } from '../../domain/models/Palette';
 import { canRunNow } from '../../domain/models/Repeats';
-import { agentTypeById, floorById, loungeOf } from '../../domain/models/Selectors';
+import { agentTypeById, floorById, loungeOf, taskChip } from '../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../app/OfficeHooks';
 import { LANGUAGE_NAMES } from '../app/shell/MenuSheet';
 import type { Theme } from '../app/useTheme';
@@ -226,7 +226,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
         return {
           icon: ClipboardList,
           title: item.text,
-          detail: [t(`status.${item.task.status}`), floorName(item.task.floorId)].filter(Boolean).join(' · '),
+          detail: [t(`status.${taskChip(item.task)}`), floorName(item.task.floorId)].filter(Boolean).join(' · '),
         };
       case 'automation':
         return {

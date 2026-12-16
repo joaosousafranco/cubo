@@ -44,4 +44,18 @@ describe('StatusBadge', () => {
     // Assert
     expect(screen.getByText('Needs you')).toBeInTheDocument();
   });
+
+  it('says a task the person cancelled is cancelled, in English and Portuguese', async () => {
+    // Act
+    const { unmount } = render(<StatusBadge status="cancelled" />);
+    const english = screen.getByText('Cancelled');
+    unmount();
+    await i18n.changeLanguage('pt-PT');
+    render(<StatusBadge status="cancelled" />);
+    const portuguese = screen.getByText('Cancelado');
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect({ english, portuguese }).toEqual({ english: expect.anything(), portuguese: expect.anything() });
+  });
 });

@@ -13,6 +13,7 @@ import {
   openTasksOf,
   openTasksOnFloor,
   personById,
+  personChip,
   personStatus,
   playbooksFor,
   queuedOnFloor,
@@ -21,6 +22,7 @@ import {
   skillsRemovedFrom,
   staffOnFloor,
   taskById,
+  taskChip,
 } from './Selectors';
 
 describe('Selectors', () => {
@@ -135,6 +137,44 @@ describe('Selectors', () => {
 
     // Assert
     expect(status).toBe(expected);
+  });
+
+  it.each([
+    [{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }, 'cancelled'],
+    [{ status: 'stopped' }, 'stopped'],
+    [{ status: 'idle' }, 'idle'],
+  ] as const)('a task %j shows %s on its chip', (fields, expected) => {
+    // Arrange
+    const task = aTask(fields);
+
+    // Act
+    const chip = taskChip(task);
+
+    // Assert
+    expect(chip).toBe(expected);
+  });
+
+  it.each([
+    [[{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }], 'cancelled'],
+    [[{ status: 'stopped' }], 'idle'],
+    [
+      [
+        { status: 'idle', updatedAt: '2026-12-11T12:00:00.000Z' },
+        { status: 'stopped', cancelledAt: '2026-12-11T09:00:00.000Z', updatedAt: '2026-12-11T09:00:00.000Z' },
+      ],
+      'idle',
+    ],
+    [[{ status: 'working' }, { status: 'stopped', cancelledAt: '2026-12-11T09:00:00.000Z' }], 'working'],
+    [[], 'free'],
+  ] as const)('a person with tasks %j shows %s on their chip', (tasks, expected) => {
+    // Arrange
+    const snapshot = aSnapshot({ tasks: tasks.map((fields, index) => aTask({ id: `t${index}`, ...fields })) });
+
+    // Act
+    const chip = personChip(snapshot, 'staff-1');
+
+    // Assert
+    expect(chip).toBe(expected);
   });
 
   it('picks the task that needs the person most', () => {

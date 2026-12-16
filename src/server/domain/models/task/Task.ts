@@ -96,6 +96,8 @@ export type Task = {
   readonly failure?: TaskFailureInfo;
   /** When the office stopped the task by shutting down while it ran: the user is offered to restart it. Gone once it starts. */
   readonly interruptedAt?: string;
+  /** When the person stopped the task by cancelling a question the office asked before it could start. Gone once it starts. */
+  readonly cancelledAt?: string;
   /** On a git floor: the task's own checkout, kept until the task closes. */
   readonly worktree?: Worktree;
   /** On a floor without git: the task's own copy of the floor's folder, kept until the task closes. */
@@ -245,6 +247,7 @@ function withoutTransientState(task: Task): Task {
     pendingPermission: _permission,
     failure: _failure,
     interruptedAt: _interruptedAt,
+    cancelledAt: _cancelledAt,
     needsReply: _needsReply,
     review: _review,
     doing: _doing,
@@ -337,6 +340,13 @@ export function taskStopped(task: Task, now: string): Transition {
     queuedMessages: [],
     updatedAt: now,
   }));
+}
+
+/** The person cancelled the task: it stops, and says the person stopped it, not the office or its work. */
+export function taskCancelled(task: Task, now: string): Transition {
+  const [stopped, failure] = taskStopped(task, now);
+  if (failure) return Fail(failure);
+  return Ok({ ...stopped, cancelledAt: now });
 }
 
 export function taskFailed(task: Task, failure: TaskFailureInfo, now: string): Transition {

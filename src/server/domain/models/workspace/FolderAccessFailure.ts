@@ -42,7 +42,11 @@ export class FolderAccessFailure extends Failure {
 
 /** The person chose not to go on with a task whose folder the office may not use; the task stops. */
 export class FolderAccessDeclinedFailure extends Failure {
-  constructor(public readonly folder: string) {
+  /** `cancelled`: the person chose Cancel; else the question was withdrawn as the task stopped. */
+  constructor(
+    public readonly folder: string,
+    public readonly cancelled: boolean,
+  ) {
     super();
   }
 }

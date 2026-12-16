@@ -27,6 +27,7 @@ import {
   type Task,
   type TaskStatus,
   takeQueuedMessages,
+  taskCancelled,
   taskFailed,
   taskStopped,
   titleFrom,
@@ -267,6 +268,34 @@ describe('Task', () => {
       expect(stopped!.status).toBe('stopped');
       expect(stopped!.pendingPermission).toBeUndefined();
       expect(stopped!.queuedMessages).toEqual([]);
+    });
+
+    it('stops a task the person cancelled, and says so until it starts again', () => {
+      // Arrange
+      const starting = newTask({ status: 'starting', queuedMessages: ['more'] });
+
+      // Act
+      const [cancelled] = taskCancelled(starting, LATER);
+      const [restarted] = markStarting(cancelled!, LATER);
+
+      // Assert
+      expect({
+        status: cancelled!.status,
+        cancelledAt: cancelled!.cancelledAt,
+        queuedMessages: cancelled!.queuedMessages,
+        restarted: restarted!.cancelledAt,
+      }).toEqual({ status: 'stopped', cancelledAt: LATER, queuedMessages: [], restarted: undefined });
+    });
+
+    it('refuses to cancel a task that is not active', () => {
+      // Arrange
+      const closed = newTask({ status: 'closed' });
+
+      // Act
+      const [, failure] = taskCancelled(closed, LATER);
+
+      // Assert
+      expect(failure).toBeInstanceOf(InvalidTaskTransitionFailure);
     });
 
     it('fails with the reason', () => {

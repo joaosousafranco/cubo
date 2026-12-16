@@ -769,6 +769,25 @@ describe('RunModeSelect', () => {
       });
     });
 
+    it('says a task the person cancelled is cancelled, and one stopped otherwise is stopped', () => {
+      // Arrange
+      const cancelled = { ...LEAD, status: 'stopped' as const, cancelledAt: '2026-12-11T12:00:00.000Z' };
+      const stopped = { ...LEAD, id: 'other', status: 'stopped' as const };
+
+      // Act
+      const { unmount } = renderTree(cancelled, [cancelled]);
+      const saysCancelled = screen.queryByText('Cancelled') !== null;
+      unmount();
+      renderTree(stopped, [stopped]);
+
+      // Assert
+      expect({
+        saysCancelled,
+        saysStopped: screen.queryByText('Stopped') !== null,
+        stoppedSaysCancelled: screen.queryByText('Cancelled'),
+      }).toEqual({ saysCancelled: true, saysStopped: true, stoppedSaysCancelled: null });
+    });
+
     it('shows a task waiting for its colleagues, and who they are', () => {
       // Act
       renderTree(LEAD, [LEAD, SUB]);
