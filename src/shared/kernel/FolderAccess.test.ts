@@ -12,12 +12,12 @@ describe('FolderAccess', () => {
   });
 
   describe('shellQuoted', () => {
-    it('quotes a path and escapes what the shell would expand in it', () => {
+    it('quotes a path so the shell expands nothing in it, and escapes its quotes', () => {
       // Act
-      const quoted = shellQuoted('/home/ana/my "notes"/$HOME/`id`/back\\slash');
+      const quoted = shellQuoted('/home/ana/it\'s "$HOME"/`id`/!!/back\\slash');
 
       // Assert
-      expect(quoted).toBe('"/home/ana/my \\"notes\\"/\\$HOME/\\`id\\`/back\\\\slash"');
+      expect(quoted).toBe("'/home/ana/it'\\''s \"$HOME\"/`id`/!!/back\\slash'");
     });
   });
 
@@ -28,11 +28,13 @@ describe('FolderAccess', () => {
       const mac = accessFixFor('mac', ['/Users/ana/notes']);
       const windows = accessFixFor('windows', ['C:\\notes']);
       const none = accessFixFor('linux', []);
+      const bent = accessFixFor('linux', ['/srv/notes/ok', '/srv/notes/x\nrm -rf ~']);
 
       // Assert
-      expect([linux, mac, windows, none]).toEqual([
-        'sudo chown -R "$USER" "/srv/notes/a b" "/srv/notes/c"',
-        'sudo chown -R "$USER" "/Users/ana/notes"',
+      expect([linux, mac, windows, none, bent]).toEqual([
+        `sudo chown -R "$USER" '/srv/notes/a b' '/srv/notes/c'`,
+        `sudo chown -R "$USER" '/Users/ana/notes'`,
+        undefined,
         undefined,
         undefined,
       ]);
@@ -55,7 +57,7 @@ describe('FolderAccess', () => {
         system: 'linux',
         fix: `sudo chown -R "$USER" ${refused
           .slice(0, MAX_LISTED_PATHS)
-          .map((path) => `"${path}"`)
+          .map((path) => `'${path}'`)
           .join(' ')}`,
       });
     });

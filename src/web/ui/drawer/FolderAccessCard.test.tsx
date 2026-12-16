@@ -13,7 +13,7 @@ const LINUX: FolderAccessQuestion = {
   paths: ['/srv/notes/private.txt', '/srv/notes/keys'],
   more: 3,
   system: 'linux',
-  fix: 'sudo chown -R "$USER" "/srv/notes/private.txt" "/srv/notes/keys"',
+  fix: `sudo chown -R "$USER" '/srv/notes/private.txt' '/srv/notes/keys'`,
 };
 
 function aRequest(access: FolderAccessQuestion): PermissionRequestView {

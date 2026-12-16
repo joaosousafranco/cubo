@@ -40,14 +40,24 @@ export function accessSystemOf(platform: string): AccessSystem {
   return platform === 'darwin' ? 'mac' : 'linux';
 }
 
-/** A path in double quotes for a POSIX shell, with what the shell would expand inside them escaped. */
+/**
+ * A path in single quotes for a POSIX shell, where nothing expands (not even history's "!"); a quote in it closes the
+ * quotes, is escaped and opens them again.
+ */
 export function shellQuoted(path: string): string {
-  return `"${path.replace(/[\\"$`]/g, (character) => `\\${character}`)}"`;
+  return `'${path.replaceAll("'", "'\\''")}'`;
 }
 
-/** The command that makes the person the owner of the paths again; Windows has none to type, only its Security tab. */
+/** Control characters, a line break among them, which would end or bend a command typed with the path in it. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what a path to type must not hold.
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/**
+ * The command that makes the person the owner of the paths again; none on Windows, which only has its Security tab, and
+ * none for a path a command could not hold safely, whose name was made to look like something else.
+ */
 export function accessFixFor(system: AccessSystem, paths: readonly string[]): string | undefined {
-  if (system === 'windows' || paths.length === 0) return undefined;
+  if (system === 'windows' || paths.length === 0 || paths.some((path) => CONTROL.test(path))) return undefined;
   return `sudo chown -R "$USER" ${paths.map(shellQuoted).join(' ')}`;
 }
 
