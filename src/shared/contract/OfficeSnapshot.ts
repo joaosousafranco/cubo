@@ -3,7 +3,7 @@ import type { PlanItem, SelectOption, SessionControls, TaskDoing, ToolKind, Usag
 import type { AppCommand, AppGrants, AppRun, AppStateMark } from '../kernel/Apps';
 import type { AutomationRound, AutomationTrigger, OfficeHours } from '../kernel/Automations';
 import type { ActionKind, AutonomyLevel, AutonomyLevels, AutonomyPreset, FloorAutonomy } from '../kernel/Autonomy';
-import type { CompactionSettings, HarnessCompaction, SessionCommand } from '../kernel/Compaction';
+import type { CompactionRecord, CompactionSettings, HarnessCompaction, SessionCommand } from '../kernel/Compaction';
 import type { ConnectorKind, ConnectorOperation, ConnectorSignIn, WritePolicy } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
@@ -281,6 +281,10 @@ export type TaskView = {
   readonly queuedMessages: readonly string[];
   readonly plan: readonly PlanItem[];
   readonly usage?: Usage;
+  /** The office is compacting its session's context. */
+  readonly compacting?: true;
+  /** The office's latest compactions of its context, the newest last. */
+  readonly compactions?: readonly CompactionRecord[];
   /** Every turn's tokens added up, as its agent reported them. */
   readonly tokens?: number;
   /** The prompt cache over every turn: input read from it, of all the input sent. */

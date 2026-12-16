@@ -28,6 +28,7 @@ import {
   abandonTask,
   changeRunMode,
   closeTask,
+  contextStartedOver,
   controlsOf,
   handTaskOver,
   isActive,
@@ -205,6 +206,7 @@ export class TaskRunner {
     if (previousSessionId && !resumedContext) {
       this.journal.record(taskId, { type: 'notice', severity: 'warning', text: 'office:session-not-resumed' });
     }
+    if (!resumedContext && this.journal.get(taskId)!.usage) this.journal.change(taskId, contextStartedOver);
     await this.applyRunMode(taskId);
     // Dismissed while its run mode was set: the task is closed and its session gone, so no turn starts.
     if (this.journal.get(taskId)!.status === 'closed') {

@@ -140,6 +140,47 @@ describe('TaskJournal', () => {
       expect(events.ofType('task.changed')).toHaveLength(2);
     });
 
+    it('keeps a compaction on the task and in its transcript as the office’s, and the compacting mark while it runs', async () => {
+      // Arrange
+      const { journal } = setup([aTask({ id: 't1', status: 'working' })]);
+      await journal.load();
+      const record = { at: TEST_NOW, reason: 'between-turns', before: 160_000, after: 30_000 } as const;
+
+      // Act
+      journal.record('t1', { type: 'compacting', active: true });
+      const compacting = journal.get('t1')?.compacting;
+      journal.record('t1', { type: 'compaction', record });
+      journal.record('t1', { type: 'compacting', active: false });
+
+      // Assert
+      const [entries] = await journal.transcript('t1');
+      expect({ compacting, task: journal.get('t1'), entries }).toEqual({
+        compacting: true,
+        task: expect.not.objectContaining({ compacting: expect.anything() }),
+        entries: [
+          { kind: 'compaction', id: 'e-1', reason: 'between-turns', before: 160_000, after: 30_000, at: TEST_NOW },
+        ],
+      });
+      expect(journal.get('t1')?.compactions).toEqual([record]);
+    });
+
+    it('writes nothing for a compaction that ends after its task closed', async () => {
+      // Arrange
+      const { journal } = setup([aTask({ id: 't1', status: 'closed' })]);
+      await journal.load();
+
+      // Act
+      journal.record('t1', { type: 'compaction', record: { at: TEST_NOW, reason: 'mid-turn', before: 210_000 } });
+      journal.record('t1', { type: 'compacting', active: true });
+
+      // Assert
+      const [entries] = await journal.transcript('t1');
+      expect({ entries, task: journal.get('t1') }).toEqual({
+        entries: [],
+        task: aTask({ id: 't1', status: 'closed' }),
+      });
+    });
+
     it('ignores task activities for unknown tasks', () => {
       const { journal, events } = setup();
 
