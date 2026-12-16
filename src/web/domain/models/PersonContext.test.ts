@@ -64,6 +64,25 @@ describe('personContext', () => {
     });
   });
 
+  it('counts the compactions of every session the person held, oldest first, whichever one the card follows', () => {
+    // Arrange
+    const first = { ...record, at: '2026-12-11T08:00:00.000Z' };
+    const second = { ...record, at: '2026-12-11T08:30:00.000Z' };
+    const third = { ...record, at: '2026-12-11T09:00:00.000Z' };
+    const tasks = [
+      aTask({ id: 'now', status: 'working', usage: { used: 10, size: 100 } }),
+      aTask({ id: 'earlier', status: 'closed', compactions: [third, first] }),
+      aTask({ id: 'someone-else', staffId: 'staff-9', status: 'working', compactions: [record] }),
+    ];
+    const chats = [aChat({ compactions: [second] })];
+
+    // Act
+    const context = personContext(aSnapshot({ staff: [ADA], tasks, floorChats: chats }), ADA);
+
+    // Assert
+    expect(context?.compactions).toEqual([first, second, third]);
+  });
+
   it.each([
     ['no session', aSnapshot({ staff: [ADA] })],
     ['a task with no usage', aSnapshot({ staff: [ADA], tasks: [aTask({ status: 'working' })] })],
