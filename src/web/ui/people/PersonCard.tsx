@@ -20,6 +20,7 @@ import { minutesSince } from '../../domain/models/Attention';
 import { isLead } from '../../domain/models/Lead';
 import { effortName, modelName } from '../../domain/models/ModelChoices';
 import { conversationBrief, currentStep, elapsed, latestChatOf, recentTasksOf } from '../../domain/models/PersonCard';
+import { personContext } from '../../domain/models/PersonContext';
 import {
   agentTypeById,
   currentTaskOf,
@@ -46,6 +47,7 @@ import { Composer } from '../drawer/Composer';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { PermissionCard } from '../drawer/PermissionCard';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
+import { ContextSummary } from './ContextSummary';
 import { LeadBadge, LeadSeat } from './LeadSeat';
 import { PersonFlow, TaskDesigns, TaskLineage } from './TaskLineage';
 
@@ -451,6 +453,7 @@ export function PersonMiniCard({ person }: { person: StaffMemberView }) {
   const task = currentTaskOf(snapshot, person.id);
   const step = task ? currentStep(task) : undefined;
   const tokens = person.tokensToday ?? 0;
+  const context = personContext(snapshot, person);
   return (
     <div className="flex w-60 flex-col gap-1.5 p-3 text-sm">
       <div className="flex items-center gap-2">
@@ -469,6 +472,7 @@ export function PersonMiniCard({ person }: { person: StaffMemberView }) {
           {t('card.tokensTodayShort', { tokens: formatTokens(tokens, i18n.language) })}
         </p>
       )}
+      {context && <ContextSummary context={context} />}
     </div>
   );
 }

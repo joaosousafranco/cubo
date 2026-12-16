@@ -500,6 +500,29 @@ describe('PersonMiniCard', () => {
     }).toEqual({ task: expect.anything(), step: expect.anything(), tokens: expect.anything() });
   });
 
+  it('shows how full the context of their work is, how often the office compacted it and the cache share', () => {
+    // Arrange
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const compactions = [
+      { at: ago(90), reason: 'between-turns', before: 300_000, after: 100_000 },
+      { at: ago(40), reason: 'mid-turn', before: 210_000 },
+      { at: ago(12), reason: 'mid-turn', before: 220_000, after: 110_000 },
+    ] as const;
+    const task = aTask({ usage: { used: 352_000, size: 1_000_000 }, compactions, cache: { read: 90, input: 100 } });
+    const snapshot = aSnapshot({ tasks: [task] });
+
+    // Act
+    renderWithOffice(<PersonMiniCard person={snapshot.staff[0]!} />, { snapshot });
+
+    // Assert
+    expect({
+      size: screen.getByText('352K / 1M context'),
+      compacted: screen.getByText('Compacted 3 times · last 12 minutes ago · freed 310K'),
+      cache: screen.getByText('90% from the cache'),
+      bar: screen.getByRole('meter', { name: 'Context' }).getAttribute('aria-valuenow'),
+    }).toEqual({ size: expect.anything(), compacted: expect.anything(), cache: expect.anything(), bar: '35' });
+  });
+
   it('says when someone is here for one task', () => {
     // Arrange
     const snapshot = aSnapshot({ agentTypes: [anAgentType({ temporary: true })] });

@@ -13,6 +13,11 @@ describe('personBubble', () => {
   it.each([
     ['thinks while it works without a plan', [aTask({ status: 'working' })], { tone: 'work', says: 'thinking' }],
     [
+      'says it compacts, ahead of what it is doing',
+      [aTask({ status: 'working', compacting: true, operation: 'Edit app.ts', doing: 'typing' })],
+      { tone: 'work', says: 'compacting' },
+    ],
+    [
       'shows the plan step under way',
       [
         aTask({
@@ -169,5 +174,30 @@ describe('personBubble', () => {
       waiting: { tone: 'new', says: 'new' },
       later: undefined,
     });
+  });
+
+  it('says a person compacts while their latest floor chat does, when they have no open task', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [ADA],
+      floorChats: [
+        {
+          id: 'chat-1',
+          floorId: 'floor-1',
+          title: 'Ideas',
+          staffId: ADA.id,
+          startedAt: '2026-12-12T11:00:00.000Z',
+          updatedAt: '2026-12-12T11:00:00.000Z',
+          working: true,
+          compacting: true,
+        },
+      ],
+    });
+
+    // Act
+    const bubble = personBubble(snapshot, ADA, NOW);
+
+    // Assert
+    expect(bubble).toEqual({ tone: 'work', says: 'compacting' });
   });
 });
