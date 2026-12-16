@@ -9,6 +9,7 @@ import {
   composeWithLegend,
   imageMediaType,
 } from '#shared/kernel/Attachments';
+import type { CompactionRecord } from '#shared/kernel/Compaction';
 import { officeToolsOf } from '#shared/kernel/OfficeTools';
 import type { RunMode } from '#shared/kernel/RunMode';
 import { type TurnTokens, withTurn } from '#shared/kernel/Tokens';
@@ -45,6 +46,7 @@ import {
   withWorktree,
 } from '../../models/task/Task';
 import { originOf } from '../../models/teamwork/Teamwork';
+import type { UsageSubject } from '../../models/usage/UsageEntry';
 import { CopyTooLargeFailure } from '../../models/workspace/TaskCopy';
 import { WorkspaceFailure } from '../../models/workspace/WorkspaceFailure';
 import { worktreeName } from '../../models/workspace/Worktree';
@@ -466,7 +468,10 @@ export class TaskRunner {
       cwd,
       instructions: browser ? `${instructions}\n\n${browser.guide}` : instructions,
       listener: {
-        onActivity: (activity) => this.journal.record(task.id, activity),
+        onActivity: (activity) => {
+          this.journal.record(task.id, activity);
+          if (activity.type === 'compaction') this.compacted(task.id, activity.record);
+        },
         onPermission: (request) => this.permissions.ask(task.id, request),
       },
       ...(task.sessionId ? { resumeSessionId: task.sessionId } : {}),
@@ -628,19 +633,24 @@ export class TaskRunner {
   private counted(taskId: string, session: AgentSession, tokens: TurnTokens): void {
     const task = this.journal.get(taskId)!;
     this.journal.save({ ...task, tokens: (task.tokens ?? 0) + tokens.total, cache: withTurn(task.cache, tokens) });
-    this.usage?.record({
-      floorId: task.floorId,
-      subject: {
-        kind: this.sourceOf(task),
-        id: task.id,
-        title: task.title,
-        agentTypeId: task.agentTypeId,
-        ...(task.staffId ? { staffId: task.staffId } : {}),
-      },
-      tokens,
-      warm: this.warm.has(session),
-    });
+    this.usage?.record({ floorId: task.floorId, subject: this.subjectOf(task), tokens, warm: this.warm.has(session) });
     this.warm.add(session);
+  }
+
+  /** A compaction of the task's context, in the ledger under the task its tokens count for. */
+  private compacted(taskId: string, record: CompactionRecord): void {
+    const task = this.journal.get(taskId)!;
+    this.usage?.recordCompaction?.({ floorId: task.floorId, subject: this.subjectOf(task), record });
+  }
+
+  private subjectOf(task: Task): UsageSubject {
+    return {
+      kind: this.sourceOf(task),
+      id: task.id,
+      title: task.title,
+      agentTypeId: task.agentTypeId,
+      ...(task.staffId ? { staffId: task.staffId } : {}),
+    };
   }
 
   /**

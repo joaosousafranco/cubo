@@ -278,6 +278,45 @@ describe('TaskRunner', () => {
       });
     });
 
+    it('counts the office’s compactions of a task in the ledger, under the task its tokens count for', async () => {
+      // Arrange
+      const compactions: Parameters<NonNullable<TokenRecorder['recordCompaction']>>[0][] = [];
+      const { runtime } = await started({
+        usage: { record: () => undefined, recordCompaction: (compaction) => compactions.push(compaction) },
+      });
+      const record = { at: TEST_NOW, reason: 'mid-turn', before: 210_000, after: 40_000 } as const;
+
+      // Act
+      runtime.lastSession.emit({ type: 'compaction', record });
+      runtime.lastSession.emit({ type: 'usage', usage: { used: 40_000, size: 200_000 } });
+
+      // Assert
+      expect(compactions).toEqual([
+        {
+          floorId: 'floor-1',
+          subject: {
+            kind: 'task',
+            id: 'task-1',
+            title: 'Fix the bug',
+            agentTypeId: 'software-engineer',
+            staffId: 'staff-1',
+          },
+          record,
+        },
+      ]);
+    });
+
+    it('counts no compaction without a ledger that takes them', async () => {
+      // Arrange
+      const { runtime, journal } = await started({ usage: { record: () => undefined } });
+
+      // Act
+      runtime.lastSession.emit({ type: 'compaction', record: { at: TEST_NOW, reason: 'mid-turn', before: 210_000 } });
+
+      // Assert
+      expect(journal.get('task-1')!.compactions).toHaveLength(1);
+    });
+
     it('counts a turn without a ledger, and one of a task without its person', async () => {
       // Arrange
       const turns: Parameters<TokenRecorder['record']>[0][] = [];

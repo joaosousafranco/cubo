@@ -41,8 +41,29 @@ type Row = {
   readonly tokens: number;
   /** The share of the row's input read from the prompt cache, when it sent any. */
   readonly cacheHitRate?: number;
+  /** The office's compactions in the row, and the context they freed. */
+  readonly compacted?: { readonly compactions: number; readonly freed: number };
   readonly note?: ReactNode;
 };
+
+/** The usage fields a row takes from a line of the report, leaving out what the line does not have. */
+function measured(row: { cacheHitRate?: number; compactions?: number; freed?: number }) {
+  return {
+    ...(row.cacheHitRate === undefined ? {} : { cacheHitRate: row.cacheHitRate }),
+    ...(row.compactions === undefined ? {} : { compacted: { compactions: row.compactions, freed: row.freed ?? 0 } }),
+  };
+}
+
+/** How often the office compacted a row's context, and what that freed when it freed anything. */
+function Compacted({ compactions, freed }: { compactions: number; freed: number }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <span data-testid="compacted" className="text-xs tabular-nums text-muted-foreground">
+      {t('usage.compactedRow', { count: compactions })}
+      {freed > 0 && t('usage.freedRow', { count: freed, tokens: formatTokens(freed, i18n.language) })}
+    </span>
+  );
+}
 
 /** How much of a row's input the prompt cache read, beside its tokens. */
 function Cached({ share }: { share: number }) {
@@ -80,6 +101,7 @@ function BarList({ title, rows }: { title: string; rows: readonly Row[] }) {
                 <span className="min-w-0 flex-1 truncate">{row.label}</span>
                 <span className="tabular-nums text-muted-foreground">{formatTokens(row.tokens, i18n.language)}</span>
                 {row.cacheHitRate !== undefined && <Cached share={row.cacheHitRate} />}
+                {row.compacted && <Compacted {...row.compacted} />}
               </span>
               <span className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
                 <span
@@ -119,7 +141,7 @@ function Report({ report }: { report: UsageReportView }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat
           label={t('usage.total')}
           value={tokens(report.total)}
@@ -143,6 +165,11 @@ function Report({ report }: { report: UsageReportView }) {
           note={t('usage.cacheHitNote', { tokens: tokens(input) })}
         />
         <Stat label={t('usage.resent')} value={tokens(report.resent)} note={t('usage.resentNote')} />
+        <Stat
+          label={t('usage.compactions')}
+          value={tokens(report.compactions)}
+          note={t('usage.freed', { count: report.freed, tokens: tokens(report.freed) })}
+        />
       </dl>
       <HistoryChart report={report} />
       <div className="grid gap-4 lg:grid-cols-2">
@@ -151,7 +178,7 @@ function Report({ report }: { report: UsageReportView }) {
           rows={report.tasks.map((task) => ({
             key: task.taskId,
             tokens: task.tokens,
-            ...(task.cacheHitRate === undefined ? {} : { cacheHitRate: task.cacheHitRate }),
+            ...measured(task),
             label: (
               <Link to={`/floors/${task.floorId}/tasks/${task.taskId}`} className="hover:underline">
                 {task.title}
@@ -171,7 +198,7 @@ function Report({ report }: { report: UsageReportView }) {
             rows={report.people.map((person) => ({
               key: person.staffId,
               tokens: person.tokens,
-              ...(person.cacheHitRate === undefined ? {} : { cacheHitRate: person.cacheHitRate }),
+              ...measured(person),
               label: personById(snapshot, person.staffId)?.name ?? someone,
             }))}
           />
@@ -180,7 +207,7 @@ function Report({ report }: { report: UsageReportView }) {
             rows={report.types.map((type) => ({
               key: type.agentTypeId,
               tokens: type.tokens,
-              ...(type.cacheHitRate === undefined ? {} : { cacheHitRate: type.cacheHitRate }),
+              ...measured(type),
               label: agentTypeById(snapshot, type.agentTypeId)?.title ?? type.agentTypeId,
             }))}
           />
@@ -189,7 +216,7 @@ function Report({ report }: { report: UsageReportView }) {
             rows={report.sources.map((source) => ({
               key: source.kind,
               tokens: source.tokens,
-              ...(source.cacheHitRate === undefined ? {} : { cacheHitRate: source.cacheHitRate }),
+              ...measured(source),
               label: t(`usage.source.${source.kind}`),
             }))}
           />

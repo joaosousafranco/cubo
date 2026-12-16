@@ -27,6 +27,8 @@ const entrySchema = z.object({
   cachedWrite: count,
   total: count,
   resent: count,
+  compactions: count.optional(),
+  freed: count.optional(),
 });
 
 /** The token ledger in a private JSON file; entries it cannot read are left out. */

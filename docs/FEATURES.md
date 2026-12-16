@@ -318,6 +318,7 @@ types and the floor's Rules.
 | T2 | **You choose when.** Settings has *Compact between turns* (150 thousand tokens to start with) and *Compact mid-turn* (200 thousand), each with a switch; no limit goes past 80% of the model's window. | Done | `SRV` (`OfficeSettings.compaction`, `CompactionFields`). |
 | T3 | **The compact command of each harness.** Cubo learns it from the slash commands the harness advertises; the harness dialog shows what it found and lets you name another command or turn compaction off for that harness. | Done | `ACP`: `available_commands_update`, kept even when it comes before the session is ready (`ACPConnection` holds early updates); `harnesses.setCompaction`. |
 | T4 | **See the context.** The name card on the floor reads "Alan Turing · 35%", tinted at the limits; the hover card shows the size with a bar, how often Cubo compacted it and how much it freed, and the cache share; the bubble says "compacting…" while it runs. The task room, the chat dock and the workshop dialog show a meter with ticks at the two limits, and opening it lists the compactions. | Done | `SRV` (`PersonContext`, `ContextMeter`, `ContextSummary`). |
+| T5 | **Compactions on the Usage page.** Next to the tokens, the Usage page counts Cubo's compactions in the period and the context they freed ("Compactions 3 · 460K of context freed"), and each task, person, agent type and source says how often its context was compacted. | Done | `SRV`: `UsageLedger.recordCompaction` adds to the subject's row for the day; tasks and floor chats send each `compaction` activity. |
 
 ## Totals
 
@@ -341,8 +342,8 @@ types and the floor's Rules.
 | P. Account and settings (4) | 4 | 0 | 0 |
 | R. A team that delivers (20) | 20 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
-| T. Automatic compaction (4) | 4 | 0 | 0 |
-| **All 166** | **166** | **0** | **0** |
+| T. Automatic compaction (5) | 5 | 0 | 0 |
+| **All 167** | **167** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 

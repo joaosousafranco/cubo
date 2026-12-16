@@ -37,6 +37,8 @@ const REPORT = {
   cachedRead: 0,
   cachedWrite: 50,
   resent: 0,
+  compactions: 0,
+  freed: 0,
   delivered: { count: 0, tokens: 0 },
   history: [{ start: '2026-12-12', tokens: 110 }],
   average: 110,

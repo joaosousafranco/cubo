@@ -3,7 +3,15 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import type { UsageQuery, UsageReportView } from '#shared/contract/Usage';
 
 import type { StorageFailure } from '../../models/shared/failures/StorageFailure';
-import { addTurn, entryKey, localDay, type UsageEntry, type UsageTurn } from '../../models/usage/UsageEntry';
+import {
+  addCompaction,
+  addTurn,
+  entryKey,
+  localDay,
+  type UsageCompaction,
+  type UsageEntry,
+  type UsageTurn,
+} from '../../models/usage/UsageEntry';
 import { type DeliveredTask, usageReport } from '../../models/usage/UsageReport';
 import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Clock } from '../../ports/System';
@@ -20,8 +28,11 @@ export type TokensToday = {
   readonly floors: ReadonlyMap<string, number>;
 };
 
-/** Takes the tokens of each turn. */
-export type TokenRecorder = { record(turn: Omit<UsageTurn, 'at'>): void };
+/** Takes the tokens of each turn, and the office's compactions of each subject's context. */
+export type TokenRecorder = {
+  record(turn: Omit<UsageTurn, 'at'>): void;
+  recordCompaction?(compaction: Omit<UsageCompaction, 'at'>): void;
+};
 
 /**
  * The token ledger: every turn's tokens, by subject and day, for any period. Tokens are watched, never limited: the ledger
@@ -51,6 +62,15 @@ export class UsageLedger implements TokenRecorder {
     const at = this.clock.now();
     const key = entryKey(localDay(at), turn.subject);
     this.entries.set(key, addTurn(this.entries.get(key), { ...turn, at }));
+    void this.store.save([...this.entries.values()]);
+    this.events.publish({ type: 'office.changed' });
+  }
+
+  /** A compaction, on the day it ended, for the subject whose tokens the same day's row counts. */
+  recordCompaction(compaction: Omit<UsageCompaction, 'at'>): void {
+    const at = this.clock.now();
+    const key = entryKey(localDay(at), compaction.subject);
+    this.entries.set(key, addCompaction(this.entries.get(key), { ...compaction, at }));
     void this.store.save([...this.entries.values()]);
     this.events.publish({ type: 'office.changed' });
   }

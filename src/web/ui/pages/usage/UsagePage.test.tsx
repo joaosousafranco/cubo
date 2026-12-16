@@ -1,5 +1,5 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import type { UsageReportView } from '#shared/contract/Usage';
 
@@ -7,6 +7,7 @@ import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aFloor, aPerson, aSnapshot } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { ROWS_PER_PAGE, UsagePage } from './UsagePage';
 
 function aReport(overrides: Partial<UsageReportView> = {}): UsageReportView {
@@ -23,6 +24,8 @@ function aReport(overrides: Partial<UsageReportView> = {}): UsageReportView {
     cachedWrite: 100_000,
     cacheHitRate: 0.6,
     resent: 250_000,
+    compactions: 0,
+    freed: 0,
     delivered: { count: 2, tokens: 800_000, perTask: 400_000 },
     history: [
       { start: '2026-12-06', tokens: 0 },
@@ -127,6 +130,8 @@ describe('UsagePage', () => {
         'Of 1M input tokens',
         '250K',
         'Input sent again in full on later turns',
+        '0',
+        '0 of context freed',
       ],
       bars: ['Dec 6: 0 tokens', 'Dec 7: 500K tokens, 75% of the input from cache', 'Dec 8: 1M tokens'],
       average: expect.anything(),
@@ -144,6 +149,61 @@ describe('UsagePage', () => {
         'Apps120K',
         'Chats100K',
       ],
+    });
+  });
+
+  it('shows how often Cubo compacted a context and what it freed, in all and on each row, in English and Portuguese', async () => {
+    // Arrange
+    const compacted = { compactions: 3, freed: 460_000 };
+    const client = clientWith(
+      aReport({
+        ...compacted,
+        tasks: [
+          {
+            taskId: 'task-1',
+            title: 'Fix it',
+            floorId: 'floor-1',
+            agentTypeId: 'software-engineer',
+            tokens: 9,
+            unusual: false,
+            ...compacted,
+          },
+        ],
+        people: [{ staffId: 'staff-1', tokens: 9, compactions: 1 }],
+      }),
+    );
+    renderUsage(client);
+    await screen.findByRole('region', { name: 'Tokens by day' });
+    const read = () => ({
+      stat: screen
+        .getAllByRole('definition')
+        .map((each) => each.textContent)
+        .slice(-2),
+      task: within(screen.getAllByRole('listitem').find((item) => item.textContent?.startsWith('Fix it'))!).getByTestId(
+        'compacted',
+      ).textContent,
+      person: within(screen.getAllByRole('listitem').find((item) => item.textContent?.startsWith('Ada'))!).getByTestId(
+        'compacted',
+      ).textContent,
+    });
+    const english = read();
+
+    // Act
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+
+    // Assert
+    expect({ english, portuguese: read() }).toEqual({
+      english: { stat: ['3', '460K of context freed'], task: '3 compactions · 460K freed', person: '1 compaction' },
+      portuguese: {
+        stat: ['3', '460\u00a0mil de contexto libertado'],
+        task: '3 compactações · 460\u00a0mil libertados',
+        person: '1 compactação',
+      },
+    });
+    act(() => {
+      void i18n.changeLanguage('en');
     });
   });
 

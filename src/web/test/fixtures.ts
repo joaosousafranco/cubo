@@ -217,6 +217,8 @@ export function aUsageReport(overrides: Partial<UsageReportView> = {}): UsageRep
     cachedRead: 0,
     cachedWrite: 0,
     resent: 0,
+    compactions: 0,
+    freed: 0,
     delivered: { count: 0, tokens: 0 },
     history: [],
     average: 0,
