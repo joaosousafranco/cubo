@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { MAX_ENTRIES, MAX_READ_BYTES } from '../../domain/models/files/Files';
 import { FileExistsFailure } from '../../domain/models/files/failures/FileExistsFailure';
 import { FileNotFoundFailure } from '../../domain/models/files/failures/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../domain/models/files/failures/FileNotReadableFailure';
 import { InvalidPathFailure } from '../../domain/models/files/failures/InvalidPathFailure';
 import { NodeWorkspaceFiles } from './NodeWorkspaceFiles';
 
@@ -136,6 +137,21 @@ describe('NodeWorkspaceFiles', () => {
       // Assert
       expect([outside, folder]).toEqual([new InvalidPathFailure('secret.txt'), new FileNotFoundFailure('src')]);
     });
+
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'says it may not read a file the account may not open, rather than failing the request',
+      async () => {
+        // Arrange
+        await chmod(join(root, 'README.md'), 0o000);
+
+        // Act
+        const [, failure] = await files.read(root, 'README.md');
+
+        // Assert
+        await chmod(join(root, 'README.md'), 0o644);
+        expect(failure).toEqual(new FileNotReadableFailure('README.md'));
+      },
+    );
   });
 
   describe('resolve', () => {

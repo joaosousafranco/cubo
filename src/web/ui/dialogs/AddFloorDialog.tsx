@@ -65,8 +65,14 @@ export function AddFloorDialog() {
     if (failure) return false;
     const parsed = created.safeParse(floor);
     if (!parsed.success) return true;
-    // The floor opens, but nothing its tasks change can be saved to a folder the account may not write in.
-    if (parsed.data.readOnly) toast.warning(t('dialogs.addFloor.readOnly', { path }));
+    // The floor opens, but nothing its tasks change can be saved to a folder the account may not write in: the warning
+    // stays until the person dismisses it, so it is not missed as the floor opens.
+    if (parsed.data.readOnly) {
+      toast.warning(t('dialogs.addFloor.readOnly', { path }), {
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      });
+    }
     void navigate(`/floors/${parsed.data.id}`);
     return true;
   };

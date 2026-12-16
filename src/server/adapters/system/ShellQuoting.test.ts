@@ -32,10 +32,12 @@ describe('the access fix, read by a real shell', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'gives the command as one word per path, with sudo and chown unquoted',
+    'gives the command as one word per path, in both of its parts, with sudo, chown and chmod unquoted',
     () => {
       // Arrange
-      const command = accessFixFor('linux', hostile)?.replace(/^sudo chown -R "\$USER" /, 'printf "%s\\n" ');
+      const command = accessFixFor('linux', hostile)
+        ?.replace(/^sudo chown -R "\$USER" /, 'printf "%s\\n" ')
+        .replace(' && sudo chmod -R u+rwX ', ' && printf "%s\\n" ');
       const cwd = mkdtempSync(join(tmpdir(), 'xp-quote-'));
 
       // Act
@@ -45,7 +47,7 @@ describe('the access fix, read by a real shell', () => {
         .split('\n');
 
       // Assert
-      expect(lines).toEqual(hostile);
+      expect(lines).toEqual([...hostile, ...hostile]);
       expect(readdirSync(cwd)).toEqual([]);
       rmSync(cwd, { recursive: true, force: true });
     },

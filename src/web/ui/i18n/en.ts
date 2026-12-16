@@ -364,6 +364,8 @@ export const en = {
       chatNotResumed: 'The agent could not resume this chat’s session, so it does not remember what was said before.',
       worktreeInPlace:
         'Cubo may not make this task’s own folder beside the floor’s: this task works in the floor’s folder directly, alongside the others.',
+      accessCancelled:
+        'You stopped this task: Cubo may not use its folder. Restart it once your account has the access back.',
       accessInPlace:
         'Cubo may not read some files of the floor’s folder: this task works in it directly, alongside the others.',
       leftOut_one:
@@ -2369,6 +2371,7 @@ export const en = {
     HarnessAuthenticationFailure: 'The agent needs you to sign in: {{message}}',
     InvalidSettingsFailure: '{{reason}}',
     FileNotFoundFailure: 'That file is gone.',
+    FileNotReadableFailure: 'Cubo may not read {{path}}. Give your account access to it, then try again.',
     TerminalNotFoundFailure: 'That terminal was closed.',
     TerminalFailure: 'The terminal could not start a shell: {{message}}',
     BrowserTabNotFoundFailure: 'That browser tab was closed.',

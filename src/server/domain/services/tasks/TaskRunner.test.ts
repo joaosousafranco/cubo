@@ -656,6 +656,11 @@ describe('TaskRunner', () => {
           made: context.worktrees.made,
           opened: context.runtime.requests.length,
         }).toEqual({ status: 'stopped', failure: undefined, made: [], opened: 0 });
+        expect((await transcriptOf(context.journal)).at(-1)).toMatchObject({
+          kind: 'notice',
+          severity: 'info',
+          text: 'office:access-cancelled',
+        });
       });
 
       it('never offers an attempt of a race the floor’s folder when it may not make its worktree', async () => {
@@ -850,7 +855,7 @@ describe('TaskRunner', () => {
               paths: listed,
               more: 1,
               system: 'linux',
-              fix: `sudo chown -R "$USER" ${listed.map((path) => `'${path}'`).join(' ')}`,
+              fix: `sudo chown -R "$USER" '/work/orders-api/private' && sudo chmod -R u+rwX '/work/orders-api/private'`,
             },
             requestedAt: TEST_NOW,
             beforeSession: true,
@@ -1086,6 +1091,12 @@ describe('TaskRunner', () => {
             { status: 'stopped', opened: 0, failure: undefined },
           ]);
           expect(stopped.runner.hasSession('task-1')).toBe(false);
+          const notices = async (context: typeof cancelled) =>
+            (await transcriptOf(context.journal)).flatMap((entry) => (entry.kind === 'notice' ? [entry.text] : []));
+          expect({ cancelled: await notices(cancelled), stopped: await notices(stopped) }).toEqual({
+            cancelled: ['office:access-cancelled'],
+            stopped: [],
+          });
         });
 
         it('leaves a task dismissed while it waits closed', async () => {

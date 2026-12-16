@@ -377,7 +377,13 @@ describe('NodeTaskCopies', () => {
         expect(report).toEqual({
           conflicts: [],
           locked: [],
-          refused: { folder: floor, paths: [readme], more: 0, system, fix: `sudo chown -R "$USER" '${readme}'` },
+          refused: {
+            folder: floor,
+            paths: [readme],
+            more: 0,
+            system,
+            fix: `sudo chown -R "$USER" '${readme}' && sudo chmod -R u+rwX '${readme}'`,
+          },
           written: 0,
         });
         expect(await readFile(join(floor, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
@@ -494,9 +500,66 @@ describe('NodeTaskCopies', () => {
         // Assert
         const path = join(floor, 'src', 'deep', 'new.md');
         const src = join(floor, 'src');
-        expect(report?.refused).toMatchObject({ paths: [path], fix: `sudo chown -R "$USER" '${src}'` });
+        expect(report?.refused).toMatchObject({
+          paths: [path],
+          fix: `sudo chown -R "$USER" '${src}' && sudo chmod -R u+rwX '${src}'`,
+        });
       },
     );
+
+    it.skipIf(asRoot || process.platform === 'win32').each([25, 300])(
+      'gives a fix that covers all %i files it may not write, not only those listed: the folder they share',
+      async (count) => {
+        // Arrange
+        const gen = join(floor, 'src', 'gen');
+        await mkdir(gen);
+        const names = Array.from({ length: count }, (_, index) => `${index}.ts`);
+        for (const name of names) await writeFile(join(gen, name), 'old\n');
+        const copy = await made();
+        for (const name of names) {
+          await writeFile(join(copy.path, 'src', 'gen', name), 'new\n');
+          await chmod(join(gen, name), 0o444);
+        }
+
+        // Act
+        const [report] = await copies.accept(copy, {});
+
+        // Assert
+        expect({
+          listed: report?.refused?.paths.length,
+          more: report?.refused?.more,
+          fix: report?.refused?.fix,
+        }).toEqual({
+          listed: 20,
+          more: count - 20,
+          fix: `sudo chown -R "$USER" '${gen}' && sudo chmod -R u+rwX '${gen}'`,
+        });
+      },
+    );
+
+    it('offers no fix, and still reports, for a file it may not write that is a link leading nowhere', async () => {
+      // Arrange
+      await symlink(join(parent, 'gone.md'), join(floor, 'dangling.md'));
+      const copy = await made();
+      await rm(join(copy.path, 'dangling.md'));
+      await writeFile(join(copy.path, 'dangling.md'), 'mine\n');
+      failingOpen.path = join(floor, 'dangling.md');
+      failingOpen.code = 'EACCES';
+
+      // Act
+      const [report, failure] = await copies.accept(copy, {});
+
+      // Assert
+      expect({ failure, refused: report?.refused }).toEqual({
+        failure: undefined,
+        refused: {
+          folder: floor,
+          paths: [join(floor, 'dangling.md')],
+          more: 0,
+          system: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux',
+        },
+      });
+    });
 
     it('fails when writing goes wrong for another reason', async () => {
       // Arrange

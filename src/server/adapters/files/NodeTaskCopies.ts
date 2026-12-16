@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 
-import { accessFixFor, accessSystemOf, folderAccessQuestion } from '#shared/kernel/FolderAccess';
+import { accessFixFor, accessSystemOf, fixPathsFor, folderAccessQuestion } from '#shared/kernel/FolderAccess';
 
 import {
   contentOf,
@@ -246,14 +246,9 @@ export class NodeTaskCopies implements TaskCopies {
   ): Promise<AcceptReport> {
     if (refused.length === 0) return { conflicts, locked, written };
     const system = accessSystemOf(this.platform);
-    const question = folderAccessQuestion(
-      source,
-      refused.map((path) => onDisk(source, path)),
-      system,
-    );
-    const { fix: _forThePaths, ...withoutFix } = question;
-    const targets = await fixTargets(source, question.paths);
-    const fix = targets && accessFixFor(system, targets);
+    const paths = refused.map((path) => onDisk(source, path));
+    const { fix: _forThePaths, ...withoutFix } = folderAccessQuestion(source, paths, system);
+    const fix = accessFixFor(system, await fixTargets(source, paths));
     return { conflicts, locked, written, refused: fix ? { ...withoutFix, fix } : withoutFix };
   }
 
@@ -297,19 +292,29 @@ function withoutLeftOut(hashes: Hashes, leftOut: readonly string[]): Hashes {
 }
 
 /**
- * What a fix gives the person for paths they may not write: each path, or for one not there yet the nearest folder above it
- * that is. None when a path is a link, or leads out of the folder through one: the fix would hand over what it leads to.
+ * What a fix gives the person for paths they may not write, every one of them: each path, or for one not there yet the
+ * nearest folder above it that is, or past the listed limit the folder they share. None when a path, or what the fix
+ * names, is a link, leads out of the folder through one, or cannot be followed: the fix would hand over what it leads to.
  */
-async function fixTargets(root: string, paths: readonly string[]): Promise<string[] | undefined> {
+async function fixTargets(root: string, paths: readonly string[]): Promise<readonly string[]> {
   const top = await realpath(root);
-  const targets = new Set<string>();
-  for (const path of paths) {
-    const target = await nearestThere(path);
-    const from = relative(top, await realpath(target));
-    if ((await lstat(target)).isSymbolicLink() || from.startsWith('..') || isAbsolute(from)) return undefined;
-    targets.add(target);
+  const targets: string[] = [];
+  for (const path of paths) targets.push(await nearestThere(path));
+  const named = fixPathsFor(root, targets);
+  for (const target of new Set([...targets, ...named])) {
+    if (!(await insideThrough(top, target))) return [];
   }
-  return [...targets];
+  return named;
+}
+
+/** Whether a path is no link and its real place is inside a folder; not when it cannot be followed (a link to nowhere). */
+async function insideThrough(top: string, path: string): Promise<boolean> {
+  try {
+    const from = relative(top, await realpath(path));
+    return !(await lstat(path)).isSymbolicLink() && !from.startsWith('..') && !isAbsolute(from);
+  } catch {
+    return false;
+  }
 }
 
 /** The path, or the nearest folder above it that is there, for one not made yet. */

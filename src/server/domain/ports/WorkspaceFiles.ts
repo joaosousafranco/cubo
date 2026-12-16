@@ -2,9 +2,10 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { FileContent, Listing } from '../models/files/Files';
 import type { FileExistsFailure } from '../models/files/failures/FileExistsFailure';
 import type { FileNotFoundFailure } from '../models/files/failures/FileNotFoundFailure';
+import type { FileNotReadableFailure } from '../models/files/failures/FileNotReadableFailure';
 import type { InvalidPathFailure } from '../models/files/failures/InvalidPathFailure';
 
-export type FileFailure = InvalidPathFailure | FileNotFoundFailure;
+export type FileFailure = InvalidPathFailure | FileNotFoundFailure | FileNotReadableFailure;
 
 export type FileChangeFailure = FileFailure | FileExistsFailure;
 

@@ -7,6 +7,7 @@ import { aFloor, anAgentType, aTask } from '../../../test/builders';
 import { testOffice } from '../../../test/TestOffice';
 import { TEST_NOW } from '../../../test/TestSystem';
 import type { FileContent } from '../../models/files/Files';
+import { FileNotReadableFailure } from '../../models/files/failures/FileNotReadableFailure';
 import { InvalidPathFailure } from '../../models/files/failures/InvalidPathFailure';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import { InvalidNotebookEntryFailure } from '../../models/notebook/failures/InvalidNotebookEntryFailure';
@@ -49,6 +50,8 @@ const TEAM: StarterTeam = {
 type Options = {
   readonly reply?: Result<string, OracleFailure>;
   readonly listing?: 'fails';
+  /** A file the account may not read. */
+  readonly unreadable?: string;
   readonly create?: (input: NewTaskInput) => Result<TaskStart, InvalidTaskFailure>;
   readonly schedule?: 'fails';
   readonly runMode?: RunMode;
@@ -78,6 +81,7 @@ function interview(options: Options = {}) {
       find: async () =>
         options.listing ? Fail(new InvalidPathFailure('')) : Ok({ paths: Object.keys(FILES), truncated: false }),
       read: async (_root, path) => {
+        if (path === options.unreadable) return Fail(new FileNotReadableFailure(path));
         const content = FILES[path];
         return content ? Ok(content) : Fail(new InvalidPathFailure(path));
       },
@@ -137,6 +141,21 @@ describe('FloorInterview', () => {
         signal: true,
         files: true,
         survey: true,
+      });
+    });
+
+    it('goes on without a file the account may not read, and still answers', async () => {
+      // Arrange
+      const { service, questions } = interview({ unreadable: 'README.md' });
+
+      // Act
+      const [reading, failure] = await service.read('floor-9');
+
+      // Assert
+      expect({ reading, failure, readme: questions[0]?.instruction.includes('=== README.md ===') }).toEqual({
+        reading: { found: 'A shop.', read: [], questions: ['Who uses it?'] },
+        failure: undefined,
+        readme: false,
       });
     });
 

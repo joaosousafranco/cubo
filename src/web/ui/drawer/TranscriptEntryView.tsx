@@ -48,6 +48,7 @@ const NOTICE_KEYS = {
   'office:chat-not-resumed': 'drawer.notice.chatNotResumed',
   'office:access-in-place': 'drawer.notice.accessInPlace',
   'office:worktree-in-place': 'drawer.notice.worktreeInPlace',
+  'office:access-cancelled': 'drawer.notice.accessCancelled',
 } as const;
 
 const isNoticeCode = (text: string): text is keyof typeof NOTICE_KEYS => Object.hasOwn(NOTICE_KEYS, text);

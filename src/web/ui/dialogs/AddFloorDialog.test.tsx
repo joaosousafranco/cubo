@@ -159,7 +159,7 @@ describe('AddFloorDialog', () => {
     );
   });
 
-  it('warns that a folder Cubo may only read keeps no changes, and still opens it', async () => {
+  it('warns until dismissed that a folder Cubo may only read keeps no changes, and still opens it', async () => {
     // Arrange
     const { user, client } = await openDialog();
     client.commandResults['floors.open'] = Ok({ id: 'floor-9', readOnly: true });
@@ -174,6 +174,7 @@ describe('AddFloorDialog', () => {
       warned: [
         [
           'Cubo may read /home/ada but not write in it: tasks can work, but their changes cannot be saved there until your account may write in it.',
+          { duration: Number.POSITIVE_INFINITY, closeButton: true },
         ],
       ],
     });
