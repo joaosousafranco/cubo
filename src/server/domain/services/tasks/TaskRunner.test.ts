@@ -856,6 +856,7 @@ describe('TaskRunner', () => {
               more: 1,
               system: 'linux',
               fix: `sudo chown -R "$USER" '/work/orders-api/private' && sudo chmod -R u+rwX '/work/orders-api/private'`,
+              shared: '/work/orders-api/private',
             },
             requestedAt: TEST_NOW,
             beforeSession: true,

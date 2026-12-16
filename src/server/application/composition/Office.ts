@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { accessSystemOf } from '#shared/kernel/FolderAccess';
 import type { LeadEntry } from '#shared/kernel/Lead';
 import { ACPAgentRuntime } from '../../adapters/acp/ACPAgentRuntime';
 import type { ToolShim } from '../../adapters/acp/ACPToolServers';
@@ -507,6 +508,7 @@ export function createOffice({
     { floors: floorsService, staff: staffService, tasks, repeats, notebook, playbooks: playbookLibrary, settings },
     notices,
     clock,
+    accessSystemOf(process.platform),
   );
   const router = new CommandRouter({
     floors: floorsService,

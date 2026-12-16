@@ -17,7 +17,13 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 
-import { accessFixFor, accessSystemOf, fixPathsFor, folderAccessQuestion } from '#shared/kernel/FolderAccess';
+import {
+  accessFixOf,
+  accessSystemOf,
+  type FixPaths,
+  fixPathsFor,
+  folderAccessQuestion,
+} from '#shared/kernel/FolderAccess';
 
 import {
   contentOf,
@@ -247,9 +253,9 @@ export class NodeTaskCopies implements TaskCopies {
     if (refused.length === 0) return { conflicts, locked, written };
     const system = accessSystemOf(this.platform);
     const paths = refused.map((path) => onDisk(source, path));
-    const { fix: _forThePaths, ...withoutFix } = folderAccessQuestion(source, paths, system);
-    const fix = accessFixFor(system, await fixTargets(source, paths));
-    return { conflicts, locked, written, refused: fix ? { ...withoutFix, fix } : withoutFix };
+    const { fix: _forThePaths, shared: _sharedByThem, ...withoutFix } = folderAccessQuestion(source, paths, system);
+    const fixed = accessFixOf(system, await fixTargets(source, paths));
+    return { conflicts, locked, written, refused: { ...withoutFix, ...fixed } };
   }
 
   /** Why a floor's file about to be written cannot be, if it cannot: tried by opening it for writing. */
@@ -296,13 +302,13 @@ function withoutLeftOut(hashes: Hashes, leftOut: readonly string[]): Hashes {
  * nearest folder above it that is, or past the listed limit the folder they share. None when a path, or what the fix
  * names, is a link, leads out of the folder through one, or cannot be followed: the fix would hand over what it leads to.
  */
-async function fixTargets(root: string, paths: readonly string[]): Promise<readonly string[]> {
+async function fixTargets(root: string, paths: readonly string[]): Promise<FixPaths> {
   const top = await realpath(root);
   const targets: string[] = [];
   for (const path of paths) targets.push(await nearestThere(path));
   const named = fixPathsFor(root, targets);
-  for (const target of new Set([...targets, ...named])) {
-    if (!(await insideThrough(top, target))) return [];
+  for (const target of new Set([...targets, ...named.paths])) {
+    if (!(await insideThrough(top, target))) return { paths: [] };
   }
   return named;
 }

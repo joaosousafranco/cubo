@@ -1,4 +1,4 @@
-import { Check, Copy, FolderLock } from 'lucide-react';
+import { AlertTriangle, Check, Copy, FolderLock } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -59,6 +59,7 @@ export function FolderAccessCard({
       </ul>
       <p className="text-sm">{t(`drawer.access.${write ? 'fixWrite' : 'fix'}.${access.system}`)}</p>
       {access.fix && <FixCommand command={access.fix} />}
+      {access.fix && access.shared && <SharedFixWarning folder={access.shared} />}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option) => (
           <Button
@@ -72,6 +73,28 @@ export function FolderAccessCard({
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The fix covers the folder the refused paths share, not each of them: it changes the owner and permissions of all it
+ * holds, so the reader is told so before they run it, and how to change less.
+ */
+export function SharedFixWarning({ folder }: { folder: string }) {
+  const { t } = useTranslation();
+  const title = t('drawer.access.shared.title');
+  return (
+    <div
+      role="note"
+      aria-label={title}
+      className="flex items-start gap-2 rounded-md border border-warning bg-background p-2 text-sm"
+    >
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+      <p>
+        <span className="font-semibold">{title}. </span>
+        {t('drawer.access.shared.body', { folder })}
+      </p>
+    </div>
   );
 }
 

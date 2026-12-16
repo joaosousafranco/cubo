@@ -329,6 +329,10 @@ export const en = {
         windows:
           'In File Explorer, right-click the folder, choose Properties > Security > Edit and give your account Write access, then choose Try again.',
       },
+      shared: {
+        title: 'This command changes the whole folder',
+        body: 'Too many files were refused to name each, so the command covers {{folder}}: it changes the owner and permissions of everything inside it, node_modules included, not only the files listed. To change less, fix the listed files one at a time instead.',
+      },
       copy: 'Copy command',
       copied: 'Copied',
       option: {
@@ -696,6 +700,16 @@ export const en = {
     found: 'What the office found',
     readFiles: 'Read {{files}}.',
     readNothing: 'No documents to read: it looked at the files only.',
+    skipped: {
+      paths: 'Files Cubo may not read, which it went on without',
+      fix: {
+        linux:
+          'The interview went on without them, and tasks on this floor will need them. Cubo never changes permissions: to give your account access, run this in a terminal (it asks for your password):',
+        mac: 'The interview went on without them, and tasks on this floor will need them. Cubo never changes permissions: allow Cubo in System Settings > Privacy & Security > Files and Folders, or run this in Terminal:',
+        windows:
+          'The interview went on without them, and tasks on this floor will need them. Cubo never changes permissions: in File Explorer, right-click each one, choose Properties > Security > Edit and give your account Read access.',
+      },
+    },
     questions: 'A few questions',
     questionsHint: 'Answer what you like; blank answers are fine.',
     noQuestions: 'The office has no questions.',

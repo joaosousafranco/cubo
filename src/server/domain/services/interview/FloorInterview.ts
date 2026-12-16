@@ -1,9 +1,11 @@
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { autonomyOfRunMode } from '#shared/kernel/Autonomy';
+import { type AccessSystem, folderAccessQuestion, pathOnDisk } from '#shared/kernel/FolderAccess';
 import type { InterviewAnswer, InterviewReading, StarterTeam } from '#shared/kernel/Interview';
 
 import type { AgentType } from '../../models/agent-type/AgentType';
+import { FileNotReadableFailure } from '../../models/files/failures/FileNotReadableFailure';
 import type { Floor } from '../../models/floor/Floor';
 import { FloorNotFoundFailure } from '../../models/floor/failures/FloorNotFoundFailure';
 import {
@@ -55,23 +57,30 @@ export type FloorSetUp = { readonly taskId?: string };
 export class FloorInterview {
   constructor(
     private readonly floors: Repository<Floor>,
-    private readonly files: Pick<WorkspaceFiles, 'find' | 'read'>,
+    private readonly files: Pick<WorkspaceFiles, 'find' | 'read' | 'resolve'>,
     private readonly agentTypes: Repository<AgentType>,
     private readonly oracle: Pick<OfficeOracle, 'ask'>,
     private readonly office: InterviewOffice,
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
+    /** The system the office runs on, whose fix the interview tells for a file it may not read. */
+    private readonly system: AccessSystem,
   ) {}
 
-  /** Reads what it can in the floor's folder: what it found, the files it read and its questions. */
+  /**
+   * Reads what it can in the floor's folder: what it found, the files it read and its questions, and the files it went
+   * on without because the person's account may not read them, with the fix.
+   */
   async read(floorId: string, signal?: AbortSignal): Promise<Result<InterviewReading, AskFailure>> {
     const [floor, failure] = await this.floor(floorId);
     if (failure) return Fail(failure);
     const [listed] = await this.files.find(floor.path, [], SURVEY_FILES);
     const paths = listed?.paths ?? [];
     const read: { path: string; text: string }[] = [];
+    const skipped: string[] = [];
     for (const path of filesToRead(paths)) {
-      const [content] = await this.files.read(floor.path, path);
+      const [content, readFailure] = await this.files.read(floor.path, path);
+      if (readFailure instanceof FileNotReadableFailure) skipped.push(await this.onDisk(floor.path, path));
       if (content?.kind === 'text' && content.text.trim()) read.push({ path, text: content.text });
     }
     const instruction = readingInstruction({
@@ -85,10 +94,22 @@ export class FloorInterview {
       ...(signal ? { signal } : {}),
     });
     if (oracleFailure) return Fail(oracleFailure);
-    return parseReading(
+    const [reading, parseFailure] = parseReading(
       answer,
       read.map((file) => file.path),
     );
+    if (parseFailure) return Fail(parseFailure);
+    if (skipped.length === 0) return Ok(reading);
+    return Ok({ ...reading, skipped: folderAccessQuestion(floor.path, skipped, this.system) });
+  }
+
+  /**
+   * Where a file the account may not read is on disk: its real place, links followed, which is what a fix must give
+   * access to; a file just read was found inside the folder, so its real place is known.
+   */
+  private async onDisk(folder: string, path: string): Promise<string> {
+    const [real] = await this.files.resolve(folder, path);
+    return pathOnDisk(folder, real ?? path);
   }
 
   /** Proposes a starter team from what the office found and what the user answered. */

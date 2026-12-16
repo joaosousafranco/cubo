@@ -5,6 +5,7 @@ import {
   folderAccessQuestion,
   MAX_LISTED_PATHS,
   makeFolderFixFor,
+  pathOnDisk,
   shellQuoted,
 } from './FolderAccess';
 
@@ -169,7 +170,33 @@ describe('FolderAccess', () => {
         more: 3,
         system: 'linux',
         fix: `sudo chown -R "$USER" '/srv/notes' && sudo chmod -R u+rwX '/srv/notes'`,
+        shared: '/srv/notes',
       });
+    });
+
+    it('names no shared folder while the fix names each refused path', () => {
+      // Act
+      const question = folderAccessQuestion('/srv/notes', ['/srv/notes/a', '/srv/notes/b'], 'linux');
+
+      // Assert
+      expect(question).toEqual({
+        folder: '/srv/notes',
+        paths: ['/srv/notes/a', '/srv/notes/b'],
+        more: 0,
+        system: 'linux',
+        fix: `sudo chown -R "$USER" '/srv/notes/a' '/srv/notes/b' && sudo chmod -R u+rwX '/srv/notes/a' '/srv/notes/b'`,
+      });
+    });
+
+    it('names no shared folder on Windows, which has no command', () => {
+      // Arrange
+      const refused = Array.from({ length: MAX_LISTED_PATHS + 1 }, (_, index) => `C:\\notes\\${index}`);
+
+      // Act
+      const question = folderAccessQuestion('C:\\notes', refused, 'windows');
+
+      // Assert
+      expect(question).not.toHaveProperty('shared');
     });
 
     it('asks for a folder to write in with the fix it is given', () => {
@@ -193,13 +220,28 @@ describe('FolderAccess', () => {
     });
   });
 
+  describe('pathOnDisk', () => {
+    it('puts a path of the folder after the folder, with the separator the folder uses', () => {
+      // Act
+      const paths = [
+        pathOnDisk('/srv/notes', 'docs/a.md'),
+        pathOnDisk('/srv/notes/', 'a.md'),
+        pathOnDisk('/', 'a.md'),
+        pathOnDisk('C:\\notes\\', 'docs/a.md'),
+      ];
+
+      // Assert
+      expect(paths).toEqual(['/srv/notes/docs/a.md', '/srv/notes/a.md', '/a.md', 'C:\\notes\\docs\\a.md']);
+    });
+  });
+
   describe('fixPathsFor', () => {
     it('keeps each refused path once, and none inside another, which the recursive fix already covers', () => {
       // Act
       const paths = fixPathsFor('/srv/notes', ['/srv/notes/a', '/srv/notes/a/b', '/srv/notes/ab', '/srv/notes/a']);
 
       // Assert
-      expect(paths).toEqual(['/srv/notes/a', '/srv/notes/ab']);
+      expect(paths).toEqual({ paths: ['/srv/notes/a', '/srv/notes/ab'] });
     });
 
     it('takes the folder the paths share past the limit, and never one above the floor', () => {
@@ -213,7 +255,11 @@ describe('FolderAccess', () => {
       const atRoot = fixPathsFor('/', [...spread, '/etc/x']);
 
       // Assert
-      expect({ shared, floor, atRoot }).toEqual({ shared: ['/srv/notes/x/y'], floor: ['/srv/notes'], atRoot: ['/'] });
+      expect({ shared, floor, atRoot }).toEqual({
+        shared: { paths: ['/srv/notes/x/y'], shared: '/srv/notes/x/y' },
+        floor: { paths: ['/srv/notes'], shared: '/srv/notes' },
+        atRoot: { paths: ['/'], shared: '/' },
+      });
     });
 
     it('gives none for a path outside the floor or none at all', () => {
@@ -222,7 +268,7 @@ describe('FolderAccess', () => {
       const none = fixPathsFor('/srv/notes', []);
 
       // Assert
-      expect({ outside, none }).toEqual({ outside: [], none: [] });
+      expect({ outside, none }).toEqual({ outside: { paths: [] }, none: { paths: [] } });
     });
 
     it('takes the floor itself when it is the refused path', () => {
@@ -230,7 +276,7 @@ describe('FolderAccess', () => {
       const paths = fixPathsFor('/srv/notes', ['/srv/notes', '/srv/notes/a']);
 
       // Assert
-      expect(paths).toEqual(['/srv/notes']);
+      expect(paths).toEqual({ paths: ['/srv/notes'] });
     });
   });
 });

@@ -59,6 +59,61 @@ const sent = (client: FakeOfficeClient, name: string) =>
   client.commands.filter((command) => command.name === name).map((command) => command.input);
 
 describe('OnboardingInterview', () => {
+  it('says which files it skipped because it may not read them, with the command that gives access', async () => {
+    // Arrange
+    const fix = `sudo chown -R "$USER" '/work/shop/.env'`;
+    const skipped = { folder: '/work/shop', paths: ['/work/shop/.env'], more: 0, system: 'linux' as const, fix };
+
+    // Act
+    interview({ 'floors.interview': Ok({ ...READING, skipped }) });
+
+    // Assert
+    const list = await screen.findByRole('list', { name: 'Files Cubo may not read, which it went on without' });
+    expect({
+      paths: within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+      says: screen.getByText((text) => text.includes('run this in a terminal')) !== null,
+      fix: screen.getByText(fix).tagName,
+    }).toEqual({ paths: ['/work/shop/.env'], says: true, fix: 'PRE' });
+  });
+
+  it('says how to give access on Windows, with no command, and how many more it skipped', async () => {
+    // Arrange
+    const skipped = { folder: 'C:\\shop', paths: ['C:\\shop\\a.md'], more: 2, system: 'windows' as const };
+
+    // Act
+    interview({ 'floors.interview': Ok({ ...READING, skipped }) });
+
+    // Assert
+    const list = await screen.findByRole('list', { name: 'Files Cubo may not read, which it went on without' });
+    expect({
+      paths: within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+      says: screen.getByText((text) => text.includes('Properties > Security > Edit')) !== null,
+      copy: screen.queryByRole('button', { name: 'Copy command' }),
+    }).toEqual({ paths: ['C:\\shop\\a.md', 'and 2 more'], says: true, copy: null });
+  });
+
+  it('warns when the command gives access to a whole folder', async () => {
+    // Arrange
+    const skipped = {
+      folder: '/work/shop',
+      paths: ['/work/shop/a.md'],
+      more: 0,
+      system: 'linux' as const,
+      fix: `sudo chown -R "$USER" '/work/shop'`,
+      shared: '/work/shop',
+    };
+
+    // Act
+    interview({ 'floors.interview': Ok({ ...READING, skipped }) });
+
+    // Assert
+    expect(await screen.findByRole('note', { name: 'This command changes the whole folder' })).toBeInTheDocument();
+  });
+
   it('reads the folder, says what it found, takes the answers and proposes a team', async () => {
     // Arrange
     const { user, client } = interview();
