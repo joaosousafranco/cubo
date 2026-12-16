@@ -1,5 +1,5 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import type { AgentActivity, SessionControls, Usage } from '#shared/kernel/AgentActivity';
+import type { AgentActivity, SessionControls, ToolStatus, Usage } from '#shared/kernel/AgentActivity';
 import {
   type CompactionLimit,
   type CompactionReason,
@@ -20,8 +20,17 @@ import type { SettingsProvider } from '../tasks/TaskRunner';
 /** After a compaction that did not help, the context grows by this share of the limit before the office tries again. */
 const BACKOFF_SHARE = 0.2;
 
+/** What the office tells an agent after it compacted the agent's context in the middle of a turn. */
+export const CONTINUE_MESSAGE = 'Your context was compacted to save space. Continue the task where you left off.';
+
 /** What still reaches the office while it compacts: what the agent says and does then is its own business. */
 const KEPT_WHILE_COMPACTING: ReadonlySet<AgentActivity['type']> = new Set(['usage', 'commands', 'controls', 'title']);
+
+const OPEN_TOOL: ReadonlySet<ToolStatus | undefined> = new Set(['pending', 'in_progress']);
+const CLOSED_TOOL: ReadonlySet<ToolStatus | undefined> = new Set(['completed', 'failed']);
+
+/** The office's own prompts: the compact command, hidden; the continue message, whose turn is the agent's own work. */
+type OwnPrompt = 'compact' | 'continue';
 
 /** Adds two turns' tokens; either alone when the other is unknown. */
 export function addTokens(a: TurnTokens | undefined, b: TurnTokens | undefined): TurnTokens | undefined {
@@ -35,14 +44,25 @@ export function addTokens(a: TurnTokens | undefined, b: TurnTokens | undefined):
   };
 }
 
+const withTokens = (stopReason: TurnEnd['stopReason'], tokens: TurnTokens | undefined): TurnEnd => ({
+  stopReason,
+  ...(tokens ? { tokens } : {}),
+});
+
 /** What the office knows of a session's context: its last usage report and the commands its agent offers. */
 export class ContextWatch {
   usage: Usage | undefined;
   advertised: readonly SessionCommand[];
-  /** True while the office's own prompt runs. */
-  private own = false;
+  /** The office's own prompt that runs, if one does. */
+  private own: OwnPrompt | undefined;
   /** The last usage report during the office's own prompt. */
   private seen: Usage | undefined;
+  /** The tool calls of the running turn that have not finished. */
+  readonly openTools = new Set<string>();
+  /** The permission questions the agent is waiting on. */
+  openQuestions = 0;
+  /** Called after each activity and answered question, so the session can see whether it may stop the turn now. */
+  onChange: (() => void) | undefined;
   readonly listener: AgentSessionListener;
 
   constructor(
@@ -52,19 +72,30 @@ export class ContextWatch {
     this.advertised = harness.probe?.commands ?? [];
     this.listener = {
       onActivity: (activity) => this.observe(activity),
-      onPermission: (request) => outer.onPermission(request),
+      onPermission: async (request) => {
+        this.openQuestions += 1;
+        const decision = await outer.onPermission(request);
+        this.openQuestions -= 1;
+        this.onChange?.();
+        return decision;
+      },
     };
   }
 
-  /** The office's own prompt starts: from now until it ends, what the agent says stays here. */
-  beginOwn(): void {
-    this.own = true;
+  /** True while the office runs the compact command. */
+  get compacting(): boolean {
+    return this.own === 'compact';
+  }
+
+  /** The office's own prompt starts: until it ends, the agent's echo of it, and with the compact command all it says, stay here. */
+  beginOwn(own: OwnPrompt): void {
+    this.own = own;
     this.seen = undefined;
   }
 
   /** The office's own prompt ended; the last usage reported while it ran. */
   endOwn(): Usage | undefined {
-    this.own = false;
+    this.own = undefined;
     return this.seen;
   }
 
@@ -74,10 +105,24 @@ export class ContextWatch {
       if (this.own) this.seen = activity.usage;
     }
     if (activity.type === 'commands') this.advertised = activity.commands;
-    if (this.own && !KEPT_WHILE_COMPACTING.has(activity.type)) return;
-    this.outer.onActivity(activity);
+    if (activity.type === 'tool') this.track(activity.toolCallId, activity.status);
+    if (this.shows(activity)) this.outer.onActivity(activity);
+    this.onChange?.();
+  }
+
+  private track(toolCallId: string, status: ToolStatus | undefined): void {
+    if (OPEN_TOOL.has(status)) this.openTools.add(toolCallId);
+    if (CLOSED_TOOL.has(status)) this.openTools.delete(toolCallId);
+  }
+
+  private shows(activity: AgentActivity): boolean {
+    if (this.own === 'compact') return KEPT_WHILE_COMPACTING.has(activity.type);
+    return !(this.own === 'continue' && activity.type === 'message' && activity.role === 'user');
   }
 }
+
+/** A compaction that is due: the context's size, the limit it is over and the command to compact with. */
+type Due = { readonly before: number; readonly limit: number; readonly command: string };
 
 /** How the office's compaction turn ended: compacted (its tokens), or stopped by the user. */
 type Compacted =
@@ -87,6 +132,12 @@ type Compacted =
 /** An agent's session that compacts its context when it grows over the user's limits; otherwise it is the session. */
 export class CompactingSession implements AgentSession {
   private readonly backoff: Partial<Record<CompactionReason, number>> = {};
+  /** True while a turn of the agent's own work runs: the user's prompt, or its continuation. */
+  private working = false;
+  /** The mid-turn compaction the office stopped the running turn for. */
+  private stoppedFor: Due | undefined;
+  /** The user stopped the prompt. */
+  private userCancel = false;
 
   constructor(
     private readonly inner: AgentSession,
@@ -94,7 +145,9 @@ export class CompactingSession implements AgentSession {
     private readonly harness: Harness,
     private readonly settings: SettingsProvider,
     private readonly clock: Clock,
-  ) {}
+  ) {
+    watch.onChange = () => this.trySafePoint();
+  }
 
   get id(): string {
     return this.inner.id;
@@ -112,17 +165,36 @@ export class CompactingSession implements AgentSession {
     return this.inner.acceptsImages;
   }
 
+  /**
+   * Sends `content`, compacting first when the context is over the between-turns limit. When it passes the mid-turn limit
+   * while the agent works, the office stops the turn at a safe point, compacts and asks the agent to continue: the prompt
+   * ends with the last of those turns, and their tokens add up.
+   */
   async prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, AgentTurnFailure>> {
+    this.userCancel = false;
     const compacted = await this.compactIfDue('between-turns', this.settings.current().compaction.betweenTurns);
     if (compacted?.stopped) return Ok(compacted.end);
-    const [end, failure] = await this.inner.prompt(content);
-    if (failure) return Fail(failure);
-    const tokens = addTokens(compacted?.tokens, end.tokens);
-    return Ok({ stopReason: end.stopReason, ...(tokens ? { tokens } : {}) });
+    let tokens = compacted?.tokens;
+    let next = content;
+    let continuing = false;
+    for (;;) {
+      const [end, failure] = await this.work(next, continuing);
+      if (failure) return Fail(failure);
+      tokens = addTokens(tokens, end.tokens);
+      const due = this.stoppedFor;
+      this.stoppedFor = undefined;
+      if (!due || end.stopReason !== 'cancelled' || this.userCancel) return Ok(withTokens(end.stopReason, tokens));
+      const midTurn = await this.compact('mid-turn', due);
+      if (midTurn.stopped) return Ok(withTokens('cancelled', tokens));
+      tokens = addTokens(tokens, midTurn.tokens);
+      next = [{ type: 'text', text: CONTINUE_MESSAGE }];
+      continuing = true;
+    }
   }
 
-  cancel(): Promise<void> {
-    return this.inner.cancel();
+  async cancel(): Promise<void> {
+    this.userCancel = true;
+    await this.inner.cancel();
   }
 
   setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
@@ -142,10 +214,7 @@ export class CompactingSession implements AgentSession {
   }
 
   /** The context's size, the limit it is over and the command to compact with, when a compaction for `reason` is due. */
-  private due(
-    reason: CompactionReason,
-    setting: CompactionLimit,
-  ): { before: number; limit: number; command: string } | undefined {
+  private due(reason: CompactionReason, setting: CompactionLimit): Due | undefined {
     const usage = this.watch.usage;
     if (!usage) return undefined;
     const limit = effectiveLimit(setting, usage.size);
@@ -156,11 +225,38 @@ export class CompactingSession implements AgentSession {
     return command ? { before: usage.used, limit, command } : undefined;
   }
 
+  /** One turn of the agent's work: the user's prompt, or after a mid-turn compaction the continue message. */
+  private async work(
+    content: readonly PromptContent[],
+    continuing: boolean,
+  ): Promise<Result<TurnEnd, AgentTurnFailure>> {
+    this.watch.openTools.clear();
+    this.working = true;
+    if (continuing) this.watch.beginOwn('continue');
+    const result = await this.inner.prompt(content);
+    if (continuing) this.watch.endOwn();
+    this.working = false;
+    return result;
+  }
+
+  /** Stops the running turn for a mid-turn compaction when one is due and the agent is between tool calls and questions. */
+  private trySafePoint(): void {
+    if (!this.working || this.stoppedFor || this.watch.compacting) return;
+    if (this.watch.openTools.size > 0 || this.watch.openQuestions > 0) return;
+    const due = this.due('mid-turn', this.settings.current().compaction.midTurn);
+    if (!due) return;
+    this.stoppedFor = due;
+    void this.inner.cancel();
+  }
+
   private async compactIfDue(reason: CompactionReason, setting: CompactionLimit): Promise<Compacted | undefined> {
     const due = this.due(reason, setting);
-    if (!due) return undefined;
+    return due ? this.compact(reason, due) : undefined;
+  }
+
+  private async compact(reason: CompactionReason, due: Due): Promise<Compacted> {
     this.watch.outer.onActivity({ type: 'compacting', active: true });
-    this.watch.beginOwn();
+    this.watch.beginOwn('compact');
     const [end, failure] = await this.inner.prompt([{ type: 'text', text: `/${due.command}` }]);
     const seen = this.watch.endOwn();
     if (end?.stopReason === 'cancelled') {
