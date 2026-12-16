@@ -380,7 +380,7 @@ export function SettingsDialog() {
       officeHarnessId,
       teamwork,
       finishOnItsOwn,
-      compaction: compactionFrom(compaction),
+      compaction: compactionFrom(compaction, settings.compaction),
     });
     return !failure;
   };

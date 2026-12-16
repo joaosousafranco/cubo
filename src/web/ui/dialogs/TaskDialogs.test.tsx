@@ -663,6 +663,30 @@ describe('SettingsDialog', () => {
     });
   });
 
+  it('keeps the saved size of a limit the user switched off after clearing or mistyping it', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={{ kind: 'settings' }} />);
+    await screen.findByRole('dialog', { name: 'Office settings' });
+
+    // Act
+    await user.clear(screen.getByRole('spinbutton', { name: 'Mid-turn, at (thousand tokens)' }));
+    await user.click(screen.getByRole('switch', { name: 'Compact mid-turn' }));
+    await user.clear(screen.getByRole('spinbutton', { name: 'Between turns, at (thousand tokens)' }));
+    await user.type(screen.getByRole('spinbutton', { name: 'Between turns, at (thousand tokens)' }), '5');
+    await user.click(screen.getByRole('switch', { name: 'Compact between turns' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands.at(-1)?.input).toEqual(
+      expect.objectContaining({
+        compaction: {
+          betweenTurns: { enabled: false, tokens: 150_000 },
+          midTurn: { enabled: false, tokens: 200_000 },
+        },
+      }),
+    );
+  });
+
   it('turns compaction between turns off', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={{ kind: 'settings' }} />);

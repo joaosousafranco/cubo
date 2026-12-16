@@ -98,6 +98,10 @@ describe('TranscriptEntryView', () => {
       { reason: 'between-turns', before: 352_000, after: 352_000, failed: true },
       'Cubo tried to compact the context, but it did not get smaller',
     ],
+    [
+      { reason: 'mid-turn', before: 352_000, failed: true },
+      'Cubo tried to compact the context, but the agent did not finish the compaction',
+    ],
   ] as const)('shows the office’s compaction as Cubo’s own line: %o', (record, text) => {
     // Act
     const { container } = render({ kind: 'compaction', id: 'c', at: NOW, ...record });

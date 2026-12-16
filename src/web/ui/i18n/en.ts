@@ -232,6 +232,7 @@ export const en = {
       done: 'Cubo compacted the context',
       continued: ', then asked the agent to continue',
       failed: 'Cubo tried to compact the context, but it did not get smaller',
+      unfinished: 'Cubo tried to compact the context, but the agent did not finish the compaction',
     },
     browser: {
       tab: 'Browser',

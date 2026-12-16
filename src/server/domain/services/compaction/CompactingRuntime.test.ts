@@ -571,6 +571,58 @@ describe('CompactingRuntime', () => {
       });
     });
 
+    it('counts the tokens of the work and of the compaction the user stopped', async () => {
+      // Arrange
+      const { session, fake } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.holdCancel = true;
+      fake.emit(usage(210_000));
+      fake.finishTurn('cancelled', tokens(100));
+      await prompted(fake, 2);
+
+      // Act
+      await session.cancel();
+      fake.finishTurn('cancelled', tokens(7));
+      const [end] = await turn;
+
+      // Assert
+      expect(end).toEqual({ stopReason: 'cancelled', tokens: tokens(107) });
+    });
+
+    it('waits for the context to grow before compacting between turns after a mid-turn compaction that stayed over that limit', async () => {
+      // Arrange
+      const both: CompactionSettings = {
+        betweenTurns: { enabled: true, tokens: 150_000 },
+        midTurn: { enabled: true, tokens: 200_000 },
+      };
+      const { session, fake } = await setup(both);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+      fake.emit(usage(160_000));
+      fake.finishTurn('end_turn');
+      await prompted(fake, 3);
+      fake.finishTurn('end_turn');
+      await turn;
+
+      // Act
+      void session.prompt([{ type: 'text', text: 'next' }]);
+      await prompted(fake, 4);
+      fake.emit(usage(189_999));
+      fake.finishTurn('end_turn');
+      void session.prompt([{ type: 'text', text: 'then' }]);
+      await prompted(fake, 5);
+      fake.emit(usage(190_000));
+      fake.finishTurn('end_turn');
+      void session.prompt([{ type: 'text', text: 'last' }]);
+      await prompted(fake, 6);
+
+      // Assert
+      expect(fake.prompts).toEqual(['work', '/compact', CONTINUE_MESSAGE, 'next', 'then', '/compact']);
+    });
+
     it('does not take the user’s cancel for its own', async () => {
       // Arrange
       const { session, fake, activities } = await setup(MID_ONLY);

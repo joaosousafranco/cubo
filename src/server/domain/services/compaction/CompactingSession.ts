@@ -189,7 +189,7 @@ export class CompactingSession implements AgentSession {
       this.stoppedFor = undefined;
       if (!due || end.stopReason !== 'cancelled' || this.userCancel) return Ok(withTokens(end.stopReason, tokens));
       const midTurn = await this.compact('mid-turn', due);
-      if (midTurn.stopped) return Ok(withTokens('cancelled', tokens));
+      if (midTurn.stopped) return Ok(withTokens('cancelled', addTokens(tokens, midTurn.end.tokens)));
       tokens = addTokens(tokens, midTurn.tokens);
       if (this.userCancel) return Ok(withTokens('cancelled', tokens));
       next = [{ type: 'text', text: CONTINUE_MESSAGE }];
@@ -280,6 +280,12 @@ export class CompactingSession implements AgentSession {
     };
     if (failed) this.backoff[reason] = after ?? due.before;
     else delete this.backoff[reason];
+    // A mid-turn compaction that left the context over the between-turns limit would be tried again before the next
+    // prompt: that limit waits for the context to grow, as after a failed compaction.
+    if (reason === 'mid-turn' && seen) {
+      const betweenTurns = effectiveLimit(this.settings.current().compaction.betweenTurns, seen.size);
+      if (betweenTurns !== undefined && seen.used >= betweenTurns) this.backoff['between-turns'] = seen.used;
+    }
     // With no report since, the last one is from before the compaction: wait for the next before judging again.
     if (after === undefined) this.watch.usage = undefined;
     this.watch.outer.onActivity({ type: 'compaction', record });

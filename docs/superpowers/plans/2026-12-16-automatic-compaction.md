@@ -39,7 +39,8 @@ the command is detected from what the harness advertises over ACP, with a per-ha
 
 1. **The user stops or interrupts during a compaction** → the turn ends `cancelled`, no continue message is sent, and
    `compacting` goes back to off. Test in Task 5.
-2. **A harness that never reports usage, or reports `size: 0`** → never compacts, shows no percentage, no errors.
+2. **A harness that never reports usage, or reports `size: 0`** → one that never reports usage never compacts; one that
+   reports `size: 0` compacts at the user's limit alone (no 80% cap); neither shows a percentage, and there are no errors.
    Tests in Tasks 1 and 4.
 3. **Cubo's own cancel races with the turn ending naturally (`end_turn`)** → no compaction and no continue message.
    The next prompt's between-turns check takes over. Test in Task 5.
