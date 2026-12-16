@@ -614,6 +614,68 @@ describe('TaskRunner', () => {
         });
       });
 
+      it('asks again when the worktree still cannot be made after trying again, and never offers to leave anything out', async () => {
+        // Arrange
+        const context = setup({ floor: gitFloor });
+        context.worktrees.refused = true;
+        await startedFrom(context);
+
+        // Act
+        context.permissions.answer('task-1', ACCESS_OPTIONS.retry);
+        await flush();
+
+        // Assert
+        const asked = context.journal.get('task-1')?.pendingPermission;
+        expect({
+          id: asked?.id,
+          options: asked?.options.map((option) => option.id),
+          status: context.journal.get('task-1')?.status,
+          opened: context.runtime.requests.length,
+        }).toEqual({
+          id: 'folder-access-task-1-2',
+          options: [ACCESS_OPTIONS.retry, ACCESS_OPTIONS.inPlace, ACCESS_OPTIONS.cancel],
+          status: 'waiting',
+          opened: 0,
+        });
+      });
+
+      it('stops the task when the person cancels the question about its worktree, leaving no worktree', async () => {
+        // Arrange
+        const context = setup({ floor: gitFloor });
+        context.worktrees.refused = true;
+        await startedFrom(context);
+
+        // Act
+        context.permissions.answer('task-1', ACCESS_OPTIONS.cancel);
+        await flush();
+
+        // Assert
+        expect({
+          status: context.journal.get('task-1')?.status,
+          failure: context.journal.get('task-1')?.failure,
+          made: context.worktrees.made,
+          opened: context.runtime.requests.length,
+        }).toEqual({ status: 'stopped', failure: undefined, made: [], opened: 0 });
+      });
+
+      it('never offers an attempt of a race the floor’s folder when it may not make its worktree', async () => {
+        // Arrange
+        const context = setup({
+          floor: gitFloor,
+          tasks: [aTask({ race: { id: 'race-1', attempt: 1, of: 2 } })],
+        });
+        context.worktrees.refused = true;
+
+        // Act
+        await startedFrom(context);
+
+        // Assert
+        expect(context.journal.get('task-1')?.pendingPermission?.options.map((option) => option.id)).toEqual([
+          ACCESS_OPTIONS.retry,
+          ACCESS_OPTIONS.cancel,
+        ]);
+      });
+
       it('fails the task when git cannot make its worktree', async () => {
         // Arrange
         const context = setup({ floor: gitFloor });
@@ -792,6 +854,121 @@ describe('TaskRunner', () => {
             },
             requestedAt: TEST_NOW,
             beforeSession: true,
+          });
+        });
+
+        it('counts 300 refused paths in the title, lists 20 and says how many more', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = Array.from({ length: 300 }, (_, index) => `private/${index}.txt`);
+
+          // Act
+          const { journal } = await started({ copies });
+
+          // Assert
+          const asked = journal.get('task-1')?.pendingPermission;
+          expect({
+            title: asked?.title,
+            lines: asked?.detail?.split('\n').length,
+            last: asked?.detail?.split('\n').at(-1),
+            more: asked?.access?.more,
+            listed: asked?.access?.paths.length,
+          }).toEqual({
+            title: 'Cubo may not read 300 paths in /work/orders-api',
+            lines: 21,
+            last: 'and 280 more',
+            more: 280,
+            listed: 20,
+          });
+        });
+
+        it('asks again, with a question of its own, while the access is still refused after trying again', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runtime, journal, permissions } = await started({ copies });
+          const first = journal.get('task-1')?.pendingPermission?.id;
+
+          // Act
+          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          await flush();
+          const second = journal.get('task-1')?.pendingPermission?.id;
+          copies.refused = [];
+          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          await flush();
+
+          // Assert
+          expect({
+            ids: [first, second],
+            asked: copies.asked.length,
+            cwd: runtime.requests[0]?.cwd,
+            status: journal.get('task-1')?.status,
+            pending: journal.get('task-1')?.pendingPermission,
+          }).toEqual({
+            ids: ['folder-access-task-1-1', 'folder-access-task-1-2'],
+            asked: 3,
+            cwd: '/office/copies/task-1/files',
+            status: 'working',
+            pending: undefined,
+          });
+        });
+
+        it('can still leave the paths out after trying again found them refused', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runtime, permissions } = await started({ copies });
+          permissions.answer('task-1', ACCESS_OPTIONS.retry);
+          await flush();
+
+          // Act
+          permissions.answer('task-1', ACCESS_OPTIONS.leaveOut);
+          await flush();
+
+          // Assert
+          expect({ asked: copies.asked, cwd: runtime.requests[0]?.cwd }).toEqual({
+            asked: [{}, {}, { leaveOut: true }],
+            cwd: '/office/copies/task-1/files',
+          });
+        });
+
+        it('keeps the task waiting, and the session unopened, for as long as nobody answers', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          const { runtime, journal } = await started({ copies });
+
+          // Act
+          await flush();
+          await flush();
+
+          // Assert
+          expect({
+            status: journal.get('task-1')?.status,
+            failure: journal.get('task-1')?.failure,
+            opened: runtime.requests.length,
+            asked: copies.asked.length,
+          }).toEqual({ status: 'waiting', failure: undefined, opened: 0, asked: 1 });
+        });
+
+        it('fails the task, without a question, when the copy fails for a reason that is not a refusal', async () => {
+          // Arrange
+          const copies = new FakeTaskCopies();
+          copies.refused = ['private.txt'];
+          copies.failOn('create', 'The task’s copy could not be made: EIO');
+
+          // Act
+          const { journal, runtime } = await started({ copies });
+
+          // Assert
+          expect({
+            pending: journal.get('task-1')?.pendingPermission,
+            failure: journal.get('task-1')?.failure,
+            opened: runtime.requests.length,
+          }).toEqual({
+            pending: undefined,
+            failure: { reason: 'connection', message: 'The task’s copy could not be made: EIO' },
+            opened: 0,
           });
         });
 
