@@ -8,6 +8,7 @@ import type {
   Usage,
 } from '#shared/kernel/AgentActivity';
 import type { AutonomyLevels } from '#shared/kernel/Autonomy';
+import { type CompactionRecord, keepCompaction } from '#shared/kernel/Compaction';
 import type { TaskPlaybook } from '#shared/kernel/Playbooks';
 import type { TaskRace, TurnCheckpoint } from '#shared/kernel/Rewind';
 import type { RunMode } from '#shared/kernel/RunMode';
@@ -115,6 +116,10 @@ export type Task = {
   readonly doing?: TaskDoing;
   /** The operation its person is on now, while it works, as their harness names its latest tool call. */
   readonly operation?: string;
+  /** The office is compacting its session's context. */
+  readonly compacting?: true;
+  /** The office's latest compactions of its context, the newest last. */
+  readonly compactions?: readonly CompactionRecord[];
   /** Set when its person decided to repeat it: the office sends the instruction back after each turn. */
   readonly repeat?: TaskRepeat;
   /** The turn ended with the work done: a packet for the user to review. The next turn, or closing, clears it. */
@@ -239,6 +244,7 @@ function withoutTransientState(task: Task): Task {
     review: _review,
     doing: _doing,
     operation: _operation,
+    compacting: _compacting,
     ...rest
   } = task;
   return rest;
@@ -417,9 +423,24 @@ export function applyTaskActivity(task: Task, activity: AgentActivity, now: stri
       return { ...task, controls: mergeControls(task.controls, activity.controls), updatedAt: now };
     case 'title':
       return activity.title.trim() ? { ...task, title: titleFrom(activity.title), updatedAt: now } : task;
+    case 'compacting':
+      return withCompacting(task, activity.active, now);
+    case 'compaction':
+      return { ...task, compactions: keepCompaction(task.compactions, activity.record), updatedAt: now };
     default:
       return task;
   }
+}
+
+function withCompacting(task: Task, active: boolean, now: string): Task {
+  const { compacting: _compacting, ...rest } = task;
+  return active ? { ...rest, compacting: true, updatedAt: now } : { ...rest, updatedAt: now };
+}
+
+/** Its session starts over without its conversation: the context it reported is gone, its compactions stay. */
+export function contextStartedOver(task: Task): Task {
+  const { usage: _usage, ...rest } = task;
+  return rest;
 }
 
 /** The longest operation a task keeps, as a bubble shows it. */

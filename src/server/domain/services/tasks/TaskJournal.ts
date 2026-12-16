@@ -89,6 +89,15 @@ export class TaskJournal {
       case 'notice':
         this.book.record(taskId, activity);
         break;
+      case 'compaction':
+      case 'compacting': {
+        // A compaction that ends after its task closed belongs to a session that is gone.
+        const task = this.tasks.get(taskId);
+        if (!task || task.status === 'closed') break;
+        if (activity.type === 'compaction') this.book.record(taskId, activity);
+        this.save(applyTaskActivity(task, activity, this.clock.now()));
+        break;
+      }
       default: {
         const task = this.tasks.get(taskId);
         if (task) {

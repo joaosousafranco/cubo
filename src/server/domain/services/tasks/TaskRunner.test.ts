@@ -1159,6 +1159,31 @@ describe('TaskRunner', () => {
       expect((await transcriptOf(journal)).some((e) => e.kind === 'notice')).toBe(false);
     });
 
+    it('forgets the context size of a session that starts over, and keeps its compactions', async () => {
+      // Arrange
+      const compactions = [{ at: TEST_NOW, reason: 'between-turns', before: 160_000, after: 30_000 }] as const;
+      const context = setup({
+        tasks: [
+          aTask({ status: 'stopped', sessionId: 'old-session', usage: { used: 160_000, size: 200_000 }, compactions }),
+        ],
+      });
+      context.runtime.supportsResume = false;
+      await context.journal.load();
+
+      // Act
+      void context.runner.start('task-1', { kind: 'message', text: 'and add tests' });
+      await flush();
+
+      // Assert
+      expect({
+        usage: context.journal.get('task-1')!.usage,
+        compactions: context.journal.get('task-1')!.compactions,
+      }).toEqual({
+        usage: undefined,
+        compactions,
+      });
+    });
+
     it('starts over with the original prompt and says so when the harness cannot resume', async () => {
       const context = setup({ tasks: [aTask({ status: 'stopped', sessionId: 'old-session' })] });
       context.runtime.supportsResume = false;

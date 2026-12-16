@@ -1,6 +1,7 @@
 import { InvalidTaskFailure } from './failures/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from './failures/InvalidTaskTransitionFailure';
 import {
+  abandonTask,
   applyTaskActivity,
   askForReply,
   assignTask,
@@ -428,6 +429,37 @@ describe('Task', () => {
       const items = [{ content: 'Read', status: 'completed', priority: 'high' }] as const;
 
       expect(applyTaskActivity(newTask(), { type: 'plan', items }, LATER).plan).toEqual(items);
+    });
+
+    it('marks the task compacting while the office compacts its context, and drops the mark after', () => {
+      // Act
+      const on = applyTaskActivity(newTask(), { type: 'compacting', active: true }, LATER);
+      const off = applyTaskActivity(on, { type: 'compacting', active: false }, LATER);
+
+      // Assert
+      expect({ on: on.compacting, off: 'compacting' in off }).toEqual({ on: true, off: false });
+    });
+
+    it('keeps the compactions, the latest last', () => {
+      // Arrange
+      const first = { at: NOW, reason: 'between-turns', before: 160_000, after: 30_000 } as const;
+      const second = { at: LATER, reason: 'mid-turn', before: 210_000, failed: true } as const;
+
+      // Act
+      const once = applyTaskActivity(newTask(), { type: 'compaction', record: first }, LATER);
+      const twice = applyTaskActivity(once, { type: 'compaction', record: second }, LATER);
+
+      // Assert
+      expect(twice.compactions).toEqual([first, second]);
+    });
+
+    it('forgets the compacting mark when the task closes', () => {
+      // Act
+      const [closed] = closeTask(newTask({ status: 'idle', compacting: true }), LATER);
+      const abandoned = abandonTask(newTask({ status: 'working', compacting: true }), LATER);
+
+      // Assert
+      expect(['compacting' in closed!, 'compacting' in abandoned]).toEqual([false, false]);
     });
 
     it('keeps the usage', () => {

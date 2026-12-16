@@ -72,6 +72,7 @@ import { FloorBrowsers } from '../../domain/services/browsers/FloorBrowsers';
 import { SidePaneTestBrowsers } from '../../domain/services/browsers/SidePaneTestBrowsers';
 import { TaskBrowserWatches } from '../../domain/services/browsers/TaskBrowserWatches';
 import { FloorChats } from '../../domain/services/chats/FloorChats';
+import { CompactingRuntime } from '../../domain/services/compaction/CompactingRuntime';
 import { type ConnectorSecret, ConnectorsService } from '../../domain/services/connectors/ConnectorsService';
 import { DeckExports } from '../../domain/services/designs/DeckExports';
 import { DesignStudio } from '../../domain/services/designs/DesignStudio';
@@ -157,7 +158,7 @@ const RELEASE_CHECK_MS = 60 * 60 * 1000;
 export function createOffice({
   dataDir,
   toolShim,
-  runtime = new ACPAgentRuntime(toolShim ? { toolShim } : {}),
+  runtime: agentRuntime = new ACPAgentRuntime(toolShim ? { toolShim } : {}),
 }: OfficeOptions) {
   const floors = new JsonFileRepository<Floor>(join(dataDir, 'floors.json'));
   const staff = new JsonFileRepository<StaffMember>(join(dataDir, 'staff.json'));
@@ -172,6 +173,8 @@ export function createOffice({
   const hub = new OfficeEventHub(() => queries.snapshot());
   const notices = new NoticeBoard(hub, new JsonNoticeStore(join(dataDir, 'notices.json')), ids, clock);
   const settings = new SettingsService(new JsonSettingsStore(join(dataDir, 'settings.json')), notices);
+  // Every session, a task's, a chat's or a workshop's, compacts its context when it grows over the user's limits.
+  const runtime = new CompactingRuntime(agentRuntime, settings, clock);
   const journal = new TaskJournal(taskRecords, transcripts, notices, clock, ids);
   const ruleRecords = new JsonFileRepository<Rule>(join(dataDir, 'rules.json'));
   const connectorRecords = new JsonFileRepository<Connector>(join(dataDir, 'connectors.json'));
