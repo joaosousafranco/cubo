@@ -64,7 +64,13 @@ const sum = (entries: readonly UsageEntry[], pick: (entry: UsageEntry) => number
   entries.reduce((total, entry) => total + pick(entry), 0);
 
 /** Tokens, and what of their input the prompt cache read: input read from it, of all the input sent. */
-type Tally = { readonly tokens: number; readonly read: number; readonly fed: number };
+type Tally = {
+  readonly tokens: number;
+  readonly read: number;
+  readonly fed: number;
+  readonly compactions: number;
+  readonly freed: number;
+};
 
 const fedOf = (entry: UsageEntry) => entry.input + entry.cachedRead + entry.cachedWrite;
 
@@ -78,15 +84,26 @@ function totalsBy<K extends string>(entries: readonly UsageEntry[], keyOf: (entr
       tokens: (known?.tokens ?? 0) + entry.total,
       read: (known?.read ?? 0) + entry.cachedRead,
       fed: (known?.fed ?? 0) + fedOf(entry),
+      compactions: (known?.compactions ?? 0) + (entry.compactions ?? 0),
+      freed: (known?.freed ?? 0) + (entry.freed ?? 0),
     });
   }
   return totals;
 }
 
-/** A tally's tokens, with the share of its input read from the cache when it sent any. */
-function tokensOf(tally: Tally | undefined): { tokens: number; cacheHitRate?: number } {
+/** A tally's tokens, with the share of its input read from the cache when it sent any, and its compactions when any. */
+function tokensOf(tally: Tally | undefined): {
+  tokens: number;
+  cacheHitRate?: number;
+  compactions?: number;
+  freed?: number;
+} {
   if (!tally) return { tokens: 0 };
-  return { tokens: tally.tokens, ...(tally.fed > 0 ? { cacheHitRate: tally.read / tally.fed } : {}) };
+  return {
+    tokens: tally.tokens,
+    ...(tally.fed > 0 ? { cacheHitRate: tally.read / tally.fed } : {}),
+    ...(tally.compactions > 0 ? { compactions: tally.compactions, freed: tally.freed } : {}),
+  };
 }
 
 function median(values: readonly number[]): number {
@@ -195,6 +212,8 @@ export function usageReport(
     cachedWrite,
     ...(fed > 0 ? { cacheHitRate: cachedRead / fed } : {}),
     resent: sum(inPeriod, (entry) => entry.resent),
+    compactions: sum(inPeriod, (entry) => entry.compactions ?? 0),
+    freed: sum(inPeriod, (entry) => entry.freed ?? 0),
     delivered: {
       count: delivered.length,
       tokens: deliveredTokens,

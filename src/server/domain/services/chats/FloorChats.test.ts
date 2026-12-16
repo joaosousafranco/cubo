@@ -610,6 +610,29 @@ describe('FloorChats', () => {
       });
     });
 
+    it('counts the office’s compactions of a chat in the ledger, under the chat and the person asked', async () => {
+      // Arrange
+      const compactions: Parameters<NonNullable<TokenRecorder['recordCompaction']>>[0][] = [];
+      const { chats, runtime, repositories } = setup([], {
+        record: () => undefined,
+        recordCompaction: (each) => compactions.push(each),
+      });
+      await repositories.staff.save(aStaffMember({ id: 'tess', name: 'Tess' }));
+      await chats.start('floor-1', 'Hi');
+      await chats.start('floor-1', 'And you?', 'tess');
+
+      // Act
+      runtime.sessions[0]!.emit({ type: 'compaction', record });
+      runtime.sessions[1]!.emit({ type: 'compaction', record });
+
+      // Assert
+      expect(compactions.map((each) => each.subject)).toEqual([
+        { kind: 'chat', id: 'chat-1', title: 'Hi' },
+        { kind: 'chat', id: 'chat-2', title: 'And you?', staffId: 'tess' },
+      ]);
+      expect(compactions[0]).toEqual({ floorId: 'floor-1', subject: expect.anything(), record });
+    });
+
     it('forgets the compacting mark of a chat whose agent closes', async () => {
       // Arrange
       const { chats, runtime } = setup();

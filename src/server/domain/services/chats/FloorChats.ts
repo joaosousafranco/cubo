@@ -1,5 +1,5 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-
+import type { CompactionRecord } from '#shared/kernel/Compaction';
 import type { TurnTokens } from '#shared/kernel/Tokens';
 import type { TranscriptEntry } from '#shared/kernel/Transcript';
 
@@ -218,7 +218,10 @@ export class FloorChats {
           }
           // Before the chat is kept its agent says nothing of its context; a deleted chat's agent may still report.
           if (!this.chats.has(chat.id)) return;
-          if (activity.type === 'compaction') this.book.record(chat.id, activity);
+          if (activity.type === 'compaction') {
+            this.book.record(chat.id, activity);
+            this.compacted(chat.id, activity.record);
+          }
           if (this.contexts.apply(chat.id, activity)) this.events.publish({ type: 'office.changed' });
         },
         onPermission: async (request) => readOnlyDecision(request),
@@ -287,6 +290,16 @@ export class FloorChats {
       warm: this.warm.has(session),
     });
     this.warm.add(session);
+  }
+
+  /** A compaction of the chat's context, in the ledger under the chat. */
+  private compacted(chatId: string, record: CompactionRecord): void {
+    const chat = this.chats.get(chatId)!;
+    this.usage?.recordCompaction?.({
+      floorId: chat.floorId,
+      subject: { kind: 'chat', id: chat.id, title: chat.title, ...(chat.staffId ? { staffId: chat.staffId } : {}) },
+      record,
+    });
   }
 
   private changed(chatId: string, change: Partial<Pick<FloorChat, 'sessionId' | 'updatedAt'>>): void {

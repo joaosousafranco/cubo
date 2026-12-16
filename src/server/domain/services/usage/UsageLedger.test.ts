@@ -37,6 +37,62 @@ describe('UsageLedger', () => {
     });
   });
 
+  it('counts the office’s compactions on the subject’s day, and what they freed when the size after is known', () => {
+    // Arrange
+    const { ledger, store, events } = aLedger();
+    const { subject, floorId } = turn();
+    const at = '2026-12-11T10:00:00.000Z';
+
+    // Act
+    ledger.recordCompaction({
+      floorId,
+      subject,
+      record: { at, reason: 'between-turns', before: 360_000, after: 50_000 },
+    });
+    ledger.record(turn());
+    ledger.recordCompaction({ floorId, subject, record: { at, reason: 'mid-turn', before: 200_000, after: 50_000 } });
+    ledger.recordCompaction({ floorId, subject, record: { at, reason: 'mid-turn', before: 210_000 } });
+
+    // Assert
+    expect({ saved: store.saved, changes: events.ofType('office.changed').length }).toEqual({
+      saved: [expect.objectContaining({ turns: 1, total: 15, compactions: 3, freed: 460_000 })],
+      changes: 4,
+    });
+  });
+
+  it('adds up the compactions and what they freed in the report, in all and by person and type', () => {
+    // Arrange
+    const { ledger } = aLedger();
+    const { subject, floorId } = turn();
+    const record = { at: '2026-12-11T10:00:00.000Z', reason: 'mid-turn', before: 360_000, after: 50_000 } as const;
+    ledger.record(turn());
+    ledger.record(turn({ subject: { ...subject, id: 'task-2', staffId: 'staff-2' } }));
+    ledger.recordCompaction({ floorId, subject, record });
+    ledger.recordCompaction({ floorId, subject, record });
+
+    // Act
+    const report = ledger.report({ period: 'week' }, []);
+
+    // Assert
+    expect({
+      all: [report.compactions, report.freed],
+      people: report.people.map((row) => [row.staffId, row.compactions, row.freed]),
+      types: report.types.map((row) => [row.agentTypeId, row.compactions, row.freed]),
+      tasks: report.tasks.map((row) => [row.taskId, row.compactions, row.freed]),
+    }).toEqual({
+      all: [2, 620_000],
+      people: [
+        ['staff-1', 2, 620_000],
+        ['staff-2', undefined, undefined],
+      ],
+      types: [['software-engineer', 2, 620_000]],
+      tasks: [
+        ['task-1', 2, 620_000],
+        ['task-2', undefined, undefined],
+      ],
+    });
+  });
+
   it('adds up today’s tokens by person and by floor', () => {
     // Arrange
     const { ledger, clock } = aLedger();

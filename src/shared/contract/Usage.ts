@@ -28,10 +28,19 @@ export type UsageTaskView = {
   readonly usual?: number;
   /** Far more than usual: pointed out, never stopped. */
   readonly unusual: boolean;
+  /** The office's compactions of its context in the period, and the context they freed. */
+  readonly compactions?: number;
+  readonly freed?: number;
 };
 
 /** What a row of the report used: its tokens, and the share of its input read from the prompt cache when it sent any. */
-export type UsageTally<Row> = Row & { readonly tokens: number; readonly cacheHitRate?: number };
+export type UsageTally<Row> = Row & {
+  readonly tokens: number;
+  readonly cacheHitRate?: number;
+  /** The office's compactions in the row, and the context they freed; left out when there were none. */
+  readonly compactions?: number;
+  readonly freed?: number;
+};
 
 /** Where the tokens of a period went, and how they compare with the office's own history. */
 export type UsageReportView = {
@@ -51,6 +60,9 @@ export type UsageReportView = {
   readonly cacheHitRate?: number;
   /** Input sent again in full on a conversation's later turns, which a warm cache would have read. */
   readonly resent: number;
+  /** The office's compactions in the period, and the context they freed where the size after was known. */
+  readonly compactions: number;
+  readonly freed: number;
   readonly delivered: { readonly count: number; readonly tokens: number; readonly perTask?: number };
   readonly history: readonly UsageTally<{ readonly start: string }>[];
   /** What a bucket usually takes, across everything recorded. */

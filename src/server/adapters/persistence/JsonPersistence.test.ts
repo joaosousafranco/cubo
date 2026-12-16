@@ -284,6 +284,8 @@ describe('JSON persistence', () => {
       cachedWrite: 0,
       total: 15,
       resent: 0,
+      compactions: 2,
+      freed: 460_000,
     };
 
     it('has no entries until they are saved, then reads them back', async () => {

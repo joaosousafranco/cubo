@@ -34,6 +34,9 @@ export const transcriptSchema = z.array(
 const count = z.number().nonnegative();
 const cacheShare = z.number().min(0).max(1).optional();
 
+/** The office's compactions in a row of the usage report, and the context they freed. */
+const compacted = { compactions: count.optional(), freed: count.optional() };
+
 export const usageReportSchema: z.ZodType<UsageReportView> = z.object({
   period: z.enum(USAGE_PERIODS),
   by: z.enum(USAGE_BUCKETS),
@@ -47,6 +50,8 @@ export const usageReportSchema: z.ZodType<UsageReportView> = z.object({
   cachedWrite: count,
   cacheHitRate: z.number().optional(),
   resent: count,
+  compactions: count,
+  freed: count,
   delivered: z.object({ count, tokens: count, perTask: z.number().optional() }),
   history: z.array(z.object({ start: z.string(), tokens: count, cacheHitRate: cacheShare })),
   average: count,
@@ -61,11 +66,12 @@ export const usageReportSchema: z.ZodType<UsageReportView> = z.object({
       cacheHitRate: cacheShare,
       usual: z.number().optional(),
       unusual: z.boolean(),
+      ...compacted,
     }),
   ),
-  people: z.array(z.object({ staffId: z.string(), tokens: count, cacheHitRate: cacheShare })),
-  types: z.array(z.object({ agentTypeId: z.string(), tokens: count, cacheHitRate: cacheShare })),
-  sources: z.array(z.object({ kind: z.enum(USAGE_SOURCES), tokens: count, cacheHitRate: cacheShare })),
+  people: z.array(z.object({ staffId: z.string(), tokens: count, cacheHitRate: cacheShare, ...compacted })),
+  types: z.array(z.object({ agentTypeId: z.string(), tokens: count, cacheHitRate: cacheShare, ...compacted })),
+  sources: z.array(z.object({ kind: z.enum(USAGE_SOURCES), tokens: count, cacheHitRate: cacheShare, ...compacted })),
 });
 
 export const slotsSchema: z.ZodType<SlotsView> = z.object({
