@@ -474,6 +474,11 @@ describe('CommandRouter', () => {
       { harnessId: 'nope', tierMap: { pro: 'opus' } },
       notFound('HarnessNotFoundFailure', 'harnessId'),
     ],
+    [
+      'harnesses.setCompaction',
+      { harnessId: 'nope', compaction: { mode: 'off' } },
+      notFound('HarnessNotFoundFailure', 'harnessId'),
+    ],
     ['harnesses.remove', { harnessId: 'nope' }, notFound('HarnessNotFoundFailure', 'harnessId')],
     ['harnesses.probe', { harnessId: 'nope' }, notFound('HarnessNotFoundFailure', 'harnessId')],
     ['harnesses.authenticate', { harnessId: 'nope', methodId: 'm' }, notFound('HarnessNotFoundFailure', 'harnessId')],

@@ -7,6 +7,7 @@ import {
   type Harness,
   recordProbe,
   resolveModeId,
+  setCompaction,
   setTierMap,
   splitCommandLine,
   updateHarness,
@@ -130,6 +131,40 @@ describe('Harness', () => {
       const [, failure] = configureEnvironment(claude, { [name]: 'x' });
 
       expect(failure).toEqual(new InvalidHarnessFailure(`"${name}" is not a valid environment variable name.`));
+    });
+  });
+
+  describe('setCompaction', () => {
+    it('keeps a named command without its slash', () => {
+      // Act
+      const [set] = setCompaction(claude, { mode: 'command', command: ' /squash ' });
+
+      // Assert
+      expect(set).toEqual({ ...claude, compaction: { mode: 'command', command: 'squash' } });
+    });
+
+    it('keeps compaction turned off', () => {
+      // Act
+      const [set] = setCompaction(claude, { mode: 'off' });
+
+      // Assert
+      expect(set).toEqual({ ...claude, compaction: { mode: 'off' } });
+    });
+
+    it('forgets the setting in automatic mode', () => {
+      // Act
+      const [set] = setCompaction({ ...claude, compaction: { mode: 'off' } }, { mode: 'auto' });
+
+      // Assert
+      expect(set).toEqual(claude);
+    });
+
+    it.each(['  /  ', 'x'.repeat(101)])('refuses the command %j', (command) => {
+      // Act
+      const [, failure] = setCompaction(claude, { mode: 'command', command });
+
+      // Assert
+      expect(failure).toEqual(new InvalidHarnessFailure('A compact command has 1 to 100 characters.'));
     });
   });
 

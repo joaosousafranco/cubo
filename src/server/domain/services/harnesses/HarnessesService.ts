@@ -1,5 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import type { HarnessCompaction } from '#shared/kernel/Compaction';
 import type { HarnessSignInView } from '#shared/kernel/HarnessSignIn';
 import type { TierMap } from '#shared/kernel/Models';
 
@@ -14,6 +15,7 @@ import {
   type Harness,
   type HarnessInput,
   recordProbe,
+  setCompaction,
   setTierMap,
   updateHarness,
 } from '../../models/harness/Harness';
@@ -79,6 +81,17 @@ export class HarnessesService {
     const [current, lookupFailure] = await this.find(harnessId);
     if (lookupFailure) return Fail(lookupFailure);
     const [harness, failure] = setTierMap(current, tierMap);
+    if (failure) return Fail(failure);
+    return this.store(harness);
+  }
+
+  async setCompaction(
+    harnessId: string,
+    compaction: HarnessCompaction,
+  ): Promise<Result<Harness, HarnessNotFoundFailure | InvalidHarnessFailure | StorageFailure>> {
+    const [current, lookupFailure] = await this.find(harnessId);
+    if (lookupFailure) return Fail(lookupFailure);
+    const [harness, failure] = setCompaction(current, compaction);
     if (failure) return Fail(failure);
     return this.store(harness);
   }

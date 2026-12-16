@@ -317,6 +317,14 @@ export const COMMANDS = {
   'harnesses.update': z.object({ harnessId: id, ...harnessInput }),
   'harnesses.setEnvironment': z.object({ harnessId: id, env: z.record(z.string(), text(10000)) }),
   'harnesses.setTierMap': z.object({ harnessId: id, tierMap: z.partialRecord(z.enum(MODEL_TIERS), text(1000)) }),
+  'harnesses.setCompaction': z.object({
+    harnessId: id,
+    compaction: z.discriminatedUnion('mode', [
+      z.object({ mode: z.literal('auto') }),
+      z.object({ mode: z.literal('command'), command: text(200) }),
+      z.object({ mode: z.literal('off') }),
+    ]),
+  }),
   'harnesses.remove': z.object({ harnessId: id }),
   'harnesses.probe': z.object({ harnessId: id }),
   'harnesses.authenticate': z.object({ harnessId: id, methodId: id }),

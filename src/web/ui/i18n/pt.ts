@@ -507,6 +507,13 @@ export const pt: Dictionary = {
     hint: 'O quanto o agente pensa. Os níveis listados são os do modelo predefinido do harness; outro modelo pode oferecer outros.',
   },
   harnesses: {
+    compaction: {
+      label: 'Compactação',
+      mode: { auto: 'Automática', command: 'Este comando', off: 'Desligada' },
+      command: 'Comando de compactação',
+      detected: 'Detetado: /{{command}}',
+      none: 'Nenhum comando de compactação anunciado',
+    },
     about:
       'Um harness é o programa que corre um agente e fala o Agent Client Protocol. Teste um para ver se arranca, que modelos e modos oferece, e inicie sessão quando o pedir. Os valores de ambiente dados a um harness ficam apenas neste computador.',
     title: 'Harnesses',

@@ -3,7 +3,7 @@ import type { PlanItem, SelectOption, SessionControls, TaskDoing, ToolKind, Usag
 import type { AppCommand, AppGrants, AppRun, AppStateMark } from '../kernel/Apps';
 import type { AutomationRound, AutomationTrigger, OfficeHours } from '../kernel/Automations';
 import type { ActionKind, AutonomyLevel, AutonomyLevels, AutonomyPreset, FloorAutonomy } from '../kernel/Autonomy';
-import type { CompactionSettings } from '../kernel/Compaction';
+import type { CompactionSettings, HarnessCompaction, SessionCommand } from '../kernel/Compaction';
 import type { ConnectorKind, ConnectorOperation, ConnectorSignIn, WritePolicy } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
@@ -224,6 +224,8 @@ export type HarnessProbeView = {
   readonly authMethods: readonly { readonly id: string; readonly name: string; readonly description?: string }[];
   readonly supportsResume: boolean;
   readonly needsSignIn: boolean;
+  /** The slash commands it offered in a new session. */
+  readonly commands?: readonly SessionCommand[];
   readonly probedAt: string;
 };
 
@@ -237,6 +239,8 @@ export type HarnessView = {
   readonly builtIn: boolean;
   readonly probe?: HarnessProbeView;
   readonly tierMap?: TierMap;
+  /** How the office compacts its sessions; left out, with the command it advertises. */
+  readonly compaction?: HarnessCompaction;
 };
 
 export type TaskStatusView = 'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
