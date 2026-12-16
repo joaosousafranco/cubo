@@ -27,13 +27,15 @@ type Routing = {
   readonly muted: Set<string>;
   /** Updates for a session nobody listens to yet, such as the commands an agent sends as the session opens. */
   readonly early: Map<string, acp.SessionUpdate[]>;
+  /** Sessions the office stopped listening to: what the agent still sends them is dropped, until one is opened again. */
+  readonly detached: Set<string>;
 };
 
 /** At most this many updates wait for a session's handler. */
 const MAX_EARLY_UPDATES = 50;
 
 function route(routing: Routing, sessionId: string, update: acp.SessionUpdate): void {
-  if (routing.muted.has(sessionId)) return;
+  if (routing.muted.has(sessionId) || routing.detached.has(sessionId)) return;
   const handlers = routing.handlers.get(sessionId);
   if (handlers) {
     handlers.onUpdate(update);
@@ -85,7 +87,7 @@ export class ACPConnection {
 
   static async open(launch: LaunchCommand): Promise<Result<ACPConnection, ACPRequestFailure>> {
     const process = AgentProcess.start(launch, homedir());
-    const routing: Routing = { handlers: new Map(), muted: new Set(), early: new Map() };
+    const routing: Routing = { handlers: new Map(), muted: new Set(), early: new Map(), detached: new Set() };
     const connection = acp
       .client({ name: CLIENT_INFO.name })
       .onNotification(acp.methods.client.session.update, ({ params }) =>
@@ -170,6 +172,7 @@ export class ACPConnection {
   detach(sessionId: string): void {
     this.routing.handlers.delete(sessionId);
     this.routing.early.delete(sessionId);
+    this.routing.detached.add(sessionId);
   }
 
   newSession(params: acp.NewSessionRequest): Call<acp.NewSessionResponse> {
@@ -181,10 +184,12 @@ export class ACPConnection {
   }
 
   resumeSession(params: acp.ResumeSessionRequest): Call<acp.ResumeSessionResponse> {
+    this.routing.detached.delete(params.sessionId);
     return this.call(() => this.agent.request(acp.methods.agent.session.resume, params));
   }
 
   async loadSession(params: acp.LoadSessionRequest): Call<acp.LoadSessionResponse> {
+    this.routing.detached.delete(params.sessionId);
     this.routing.muted.add(params.sessionId);
     const result = await this.call(() => this.agent.request(acp.methods.agent.session.load, params));
     this.routing.muted.delete(params.sessionId);

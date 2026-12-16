@@ -138,6 +138,8 @@ export class CompactingSession implements AgentSession {
   private stoppedFor: Due | undefined;
   /** The user stopped the prompt. */
   private userCancel = false;
+  /** Closed by its owner: a compaction that ends after this records nothing and sends nothing more. */
+  private closed = false;
 
   constructor(
     private readonly inner: AgentSession,
@@ -175,6 +177,8 @@ export class CompactingSession implements AgentSession {
     const compacted = await this.compactIfDue('between-turns', this.settings.current().compaction.betweenTurns);
     if (compacted?.stopped) return Ok(compacted.end);
     let tokens = compacted?.tokens;
+    // The user's stop may lose the race to a compaction that finished anyway: the prompt is still not sent.
+    if (compacted && this.userCancel) return Ok(withTokens('cancelled', tokens));
     let next = content;
     let continuing = false;
     for (;;) {
@@ -187,6 +191,7 @@ export class CompactingSession implements AgentSession {
       const midTurn = await this.compact('mid-turn', due);
       if (midTurn.stopped) return Ok(withTokens('cancelled', tokens));
       tokens = addTokens(tokens, midTurn.tokens);
+      if (this.userCancel) return Ok(withTokens('cancelled', tokens));
       next = [{ type: 'text', text: CONTINUE_MESSAGE }];
       continuing = true;
     }
@@ -210,6 +215,7 @@ export class CompactingSession implements AgentSession {
   }
 
   close(): Promise<void> {
+    this.closed = true;
     return this.inner.close();
   }
 
@@ -259,9 +265,9 @@ export class CompactingSession implements AgentSession {
     this.watch.beginOwn('compact');
     const [end, failure] = await this.inner.prompt([{ type: 'text', text: `/${due.command}` }]);
     const seen = this.watch.endOwn();
-    if (end?.stopReason === 'cancelled') {
+    if (end?.stopReason === 'cancelled' || this.closed) {
       this.watch.outer.onActivity({ type: 'compacting', active: false });
-      return { stopped: true, end };
+      return { stopped: true, end: end?.stopReason === 'cancelled' ? end : { stopReason: 'cancelled' } };
     }
     const after = seen?.used;
     const failed = Boolean(failure) || end?.stopReason !== 'end_turn' || (after !== undefined && after >= due.limit);

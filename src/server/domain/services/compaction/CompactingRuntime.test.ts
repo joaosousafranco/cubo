@@ -337,6 +337,61 @@ describe('CompactingRuntime', () => {
       });
     });
 
+    it('does not send the prompt when the user stopped while it compacted, even if the compaction finished', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup();
+      fake.emit(usage(150_000));
+      fake.holdCancel = true;
+      const turn = session.prompt([{ type: 'text', text: 'next' }]);
+      await prompted(fake, 1);
+
+      // Act
+      await session.cancel();
+      fake.emit(usage(40_000));
+      fake.finishTurn('end_turn', tokens(10));
+      const [end] = await turn;
+
+      // Assert
+      expect({
+        prompts: fake.prompts,
+        end,
+        compactions: activities.filter((activity) => activity.type === 'compaction').length,
+        last: activities.at(-1),
+      }).toEqual({
+        prompts: ['/compact'],
+        end: { stopReason: 'cancelled', tokens: tokens(10) },
+        compactions: 1,
+        last: { type: 'compacting', active: false },
+      });
+    });
+
+    it('records nothing and sends nothing more when its session closes while it compacts', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup();
+      fake.emit(usage(150_000));
+      const turn = session.prompt([{ type: 'text', text: 'next' }]);
+      await prompted(fake, 1);
+
+      // Act
+      await session.close();
+      fake.failTurn('The session closed');
+      const [end] = await turn;
+
+      // Assert
+      expect({
+        prompts: fake.prompts,
+        end,
+        ours: activities.filter((activity) => activity.type === 'compacting' || activity.type === 'compaction'),
+      }).toEqual({
+        prompts: ['/compact'],
+        end: { stopReason: 'cancelled' },
+        ours: [
+          { type: 'compacting', active: true },
+          { type: 'compacting', active: false },
+        ],
+      });
+    });
+
     it('passes a failed prompt on', async () => {
       // Arrange
       const { session, fake } = await setup();
@@ -463,6 +518,55 @@ describe('CompactingRuntime', () => {
       expect({ end, prompts: fake.prompts, last: activities.at(-1) }).toEqual({
         end: { stopReason: 'cancelled' },
         prompts: ['work', '/compact'],
+        last: { type: 'compacting', active: false },
+      });
+    });
+
+    it('does not ask the agent to continue when the user stopped while it compacted, even if the compaction finished', async () => {
+      // Arrange
+      const { session, fake } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+      fake.holdCancel = true;
+
+      // Act
+      await session.cancel();
+      fake.emit(usage(40_000));
+      fake.finishTurn('end_turn');
+      const [end] = await turn;
+
+      // Assert
+      expect({ end, prompts: fake.prompts }).toEqual({
+        end: { stopReason: 'cancelled' },
+        prompts: ['work', '/compact'],
+      });
+    });
+
+    it('does not ask the agent to continue when its session closes while it compacts', async () => {
+      // Arrange
+      const { session, fake, activities } = await setup(MID_ONLY);
+      const turn = session.prompt([{ type: 'text', text: 'work' }]);
+      await prompted(fake, 1);
+      fake.emit(usage(210_000));
+      await prompted(fake, 2);
+
+      // Act
+      await session.close();
+      fake.failTurn('The session closed');
+      const [end] = await turn;
+
+      // Assert
+      expect({
+        end,
+        prompts: fake.prompts,
+        compactions: activities.filter((activity) => activity.type === 'compaction').length,
+        last: activities.at(-1),
+      }).toEqual({
+        end: { stopReason: 'cancelled' },
+        prompts: ['work', '/compact'],
+        compactions: 0,
         last: { type: 'compacting', active: false },
       });
     });

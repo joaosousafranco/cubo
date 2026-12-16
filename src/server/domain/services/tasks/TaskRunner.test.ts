@@ -317,6 +317,25 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.compactions).toHaveLength(1);
     });
 
+    it('counts no compaction that ends after its task was closed or removed', async () => {
+      // Arrange
+      const compactions: unknown[] = [];
+      const { runtime, journal } = await started({
+        usage: { record: () => undefined, recordCompaction: (compaction) => compactions.push(compaction) },
+      });
+      const session = runtime.lastSession;
+      const record = { at: TEST_NOW, reason: 'mid-turn', before: 210_000 } as const;
+
+      // Act
+      journal.save({ ...journal.get('task-1')!, status: 'closed' });
+      session.emit({ type: 'compaction', record });
+      journal.remove('task-1');
+      session.emit({ type: 'compaction', record });
+
+      // Assert
+      expect(compactions).toEqual([]);
+    });
+
     it('counts a turn without a ledger, and one of a task without its person', async () => {
       // Arrange
       const turns: Parameters<TokenRecorder['record']>[0][] = [];

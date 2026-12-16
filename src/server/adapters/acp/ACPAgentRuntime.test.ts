@@ -379,6 +379,26 @@ describe('ACPAgentRuntime', () => {
       expect(messages(recorder)).toEqual(['turn 1 | mode ask | system You are Rita. | prompt again']);
     });
 
+    it('does not hand a resumed session what the agent sent its earlier life after it closed', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      // Another session keeps the agent's process, so the resumed one opens on the same connection.
+      await opened(runtime, fakeHarness());
+      const { session } = await opened(runtime, fakeHarness());
+      await session.prompt([{ type: 'text', text: 'late-update' }]);
+      await session.close();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      // Act
+      const { session: resumed, recorder } = await opened(runtime, fakeHarness(), { resumeSessionId: session.id });
+
+      // Assert
+      expect({ resumed: resumed.resumed, usage: recorder.activities.filter((each) => each.type === 'usage') }).toEqual({
+        resumed: true,
+        usage: [],
+      });
+    });
+
     it('loads a saved session without replaying its history into the office', async () => {
       const { session, recorder } = await opened(
         newRuntime(),
