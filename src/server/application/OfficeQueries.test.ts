@@ -144,6 +144,30 @@ describe('OfficeQueries', () => {
     });
   });
 
+  it('shows the context of workshops and floor chats', async () => {
+    // Arrange
+    const office = testOffice();
+    const usage = { type: 'usage', usage: { used: 160_000, size: 200_000 } } as const;
+    const compaction = {
+      type: 'compaction',
+      record: { at: TEST_NOW, reason: 'between-turns', before: 160_000 },
+    } as const;
+    await office.workshops.start('skill', 'A lint skill');
+    office.runtime.lastSession.emit(usage);
+    office.runtime.lastSession.emit(compaction);
+    await office.chats.start('floor-1', 'Ideas');
+    office.runtime.lastSession.emit({ type: 'compacting', active: true });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({
+      workshop: [snapshot?.workshops?.[0]?.usage, snapshot?.workshops?.[0]?.compactions],
+      chat: snapshot?.floorChats[0]?.compacting,
+    }).toEqual({ workshop: [usage.usage, [compaction.record]], chat: true });
+  });
+
   it('lists the floor chats without their agent’s session', async () => {
     // Arrange
     const chat = { id: 'c1', floorId: 'floor-1', title: 'Ideas', startedAt: TEST_NOW, updatedAt: TEST_NOW };

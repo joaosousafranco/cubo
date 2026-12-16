@@ -344,6 +344,51 @@ describe('Workshops', () => {
     });
   });
 
+  it('keeps a workshop’s context size, compacting mark and compactions, and shows a compaction as the office’s', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A skill for SQL');
+    const session = runtime.lastSession;
+    const record = { at: TEST_NOW, reason: 'mid-turn', before: 210_000, after: 40_000 } as const;
+
+    // Act
+    session.emit({ type: 'usage', usage: { used: 210_000, size: 1_000_000 } });
+    session.emit({ type: 'compacting', active: true });
+    const compacting = workshops.list()[0]?.compacting;
+    session.emit({ type: 'compaction', record });
+    session.emit({ type: 'compacting', active: false });
+
+    // Assert
+    const workshop = workshops.list()[0]!;
+    expect({
+      compacting,
+      context: [workshop.usage, 'compacting' in workshop, workshop.compactions],
+      said: await said('workshop-1'),
+    }).toEqual({
+      compacting: true,
+      context: [{ used: 210_000, size: 1_000_000 }, false, [record]],
+      said: ['user', 'compaction'],
+    });
+  });
+
+  it('forgets a closed workshop’s context and ignores what its agent still reports', async () => {
+    // Arrange
+    const { workshops, runtime } = setup();
+    await workshops.start('skill', 'One');
+    const session = runtime.lastSession;
+    session.emit({ type: 'compacting', active: true });
+
+    // Act
+    await workshops.close('workshop-1');
+    session.emit({ type: 'usage', usage: { used: 10, size: 100 } });
+    await workshops.start('skill', 'Two');
+
+    // Assert
+    expect(workshops.list().map((workshop) => [workshop.id, workshop.usage, workshop.compacting])).toEqual([
+      ['workshop-2', undefined, undefined],
+    ]);
+  });
+
   it('ends a turn quietly for a workshop closed while it answered, or while its draft was read', async () => {
     // Arrange
     const { workshops, folders, runtime } = setup();

@@ -193,7 +193,12 @@ export type WorkshopView = {
   /** What the agent has written so far. */
   readonly draft?: string;
   /** The question its agent waits on the user to pick an answer for. */
-  readonly question?: PermissionRequestView;
+  readonly question?: PermissionRequestView /** Its session's context, as its agent last reported it. */;
+  readonly usage?: Usage;
+  /** The office is compacting its session's context. */
+  readonly compacting?: true;
+  /** The office's latest compactions of its context, the newest last. */
+  readonly compactions?: readonly CompactionRecord[];
 };
 
 export type SkillView = {
@@ -457,7 +462,12 @@ export type FloorChatView = {
   readonly startedAt: string;
   readonly updatedAt: string;
   /** Its agent is writing an answer. */
-  readonly working: boolean;
+  readonly working: boolean /** Its session's context, as its agent last reported it. */;
+  readonly usage?: Usage;
+  /** The office is compacting its session's context. */
+  readonly compacting?: true;
+  /** The office's latest compactions of its context, the newest last. */
+  readonly compactions?: readonly CompactionRecord[];
 };
 
 /** What a terminal tab printed so far; live output follows, numbered after `seq`. */

@@ -27,6 +27,7 @@ import type { OfficeEvents } from '../../ports/OfficeEvents';
 import type { Repository } from '../../ports/Repository';
 import type { Clock, IdGenerator } from '../../ports/System';
 import type { WorkshopFolders } from '../../ports/WorkshopFolders';
+import { type SessionContext, SessionContexts } from '../compaction/SessionContexts';
 import { noticeForStopReason } from '../tasks/TaskPrompts';
 import type { SettingsProvider } from '../tasks/TaskRunner';
 import type { TranscriptBook } from '../transcripts/TranscriptBook';
@@ -40,7 +41,8 @@ export type WorkshopLibrary = {
 };
 
 /** What a workshop shows: whether its agent is answering, and the question it waits on the user for, if any. */
-export type WorkshopState = Workshop & { readonly working: boolean; readonly question?: PermissionRequest };
+export type WorkshopState = Workshop &
+  SessionContext & { readonly working: boolean; readonly question?: PermissionRequest };
 
 type Pending = { readonly question: PermissionRequest; readonly resolve: (decision: PermissionDecision) => void };
 
@@ -57,6 +59,7 @@ export class Workshops {
   private readonly workshops = new Map<string, Workshop>();
   private readonly sessions = new Map<string, AgentSession>();
   private readonly working = new Set<string>();
+  private readonly contexts = new SessionContexts();
   private readonly questions = new Map<string, Pending>();
 
   constructor(
@@ -84,6 +87,7 @@ export class Workshops {
         const pending = this.questions.get(workshop.id);
         return {
           ...workshop,
+          ...this.contexts.of(workshop.id),
           working: this.working.has(workshop.id),
           ...(pending ? { question: pending.question } : {}),
         };
@@ -131,6 +135,10 @@ export class Workshops {
           if (activity.type === 'message' || activity.type === 'tool' || activity.type === 'notice') {
             this.book.record(id, activity);
           }
+          // Before the workshop is kept its agent says nothing of its context; after it closed, what it says is moot.
+          if (!this.workshops.has(id)) return;
+          if (activity.type === 'compaction') this.book.record(id, activity);
+          if (this.contexts.apply(id, activity)) this.events.publish({ type: 'office.changed' });
         },
         onPermission: async (request) =>
           request.question ? this.asked(id, request) : workshopDecision(request, folder),
@@ -268,6 +276,7 @@ export class Workshops {
     this.workshops.delete(workshopId);
     this.sessions.delete(workshopId);
     this.working.delete(workshopId);
+    this.contexts.remove(workshopId);
     this.answered(workshopId, { outcome: 'cancelled' });
     await session.close();
     await this.folders.remove(workshop.folder);

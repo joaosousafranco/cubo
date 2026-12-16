@@ -578,6 +578,89 @@ describe('FloorChats', () => {
     });
   });
 
+  describe('context', () => {
+    const record = { at: TEST_NOW, reason: 'between-turns', before: 160_000, after: 30_000 } as const;
+
+    it('keeps a chat’s context size, compacting mark and compactions, and shows a compaction as the office’s', async () => {
+      // Arrange
+      const { chats, runtime, events, said } = setup();
+      await chats.start('floor-1', 'Hi');
+      const session = runtime.lastSession;
+      const published = events.ofType('office.changed').length;
+
+      // Act
+      session.emit({ type: 'usage', usage: { used: 160_000, size: 200_000 } });
+      session.emit({ type: 'compacting', active: true });
+      const compacting = chats.list()[0]?.compacting;
+      session.emit({ type: 'compaction', record });
+      session.emit({ type: 'compacting', active: false });
+
+      // Assert
+      const chat = chats.list()[0]!;
+      expect({
+        compacting,
+        context: [chat.usage, 'compacting' in chat, chat.compactions],
+        published: events.ofType('office.changed').length - published,
+        said: await said('chat-1'),
+      }).toEqual({
+        compacting: true,
+        context: [{ used: 160_000, size: 200_000 }, false, [record]],
+        published: 4,
+        said: ['user', 'compaction'],
+      });
+    });
+
+    it('forgets the compacting mark of a chat whose agent closes', async () => {
+      // Arrange
+      const { chats, runtime } = setup();
+      await chats.start('floor-1', 'Hi');
+      runtime.lastSession.emit({ type: 'compacting', active: true });
+
+      // Act
+      runtime.lastSession.failTurn('The agent failed');
+      await settle();
+
+      // Assert
+      expect({ closed: runtime.lastSession.closed, compacting: chats.list()[0]?.compacting }).toEqual({
+        closed: true,
+        compacting: undefined,
+      });
+    });
+
+    it('ignores what the agent of a deleted chat still reports', async () => {
+      // Arrange
+      const { chats, runtime, events } = setup();
+      await chats.start('floor-1', 'Hi');
+      await chats.delete('chat-1');
+      const published = events.events.length;
+
+      // Act
+      runtime.lastSession.emit({ type: 'compaction', record });
+      runtime.lastSession.emit({ type: 'usage', usage: { used: 10, size: 100 } });
+
+      // Assert
+      expect({ published: events.events.length - published, list: chats.list() }).toEqual({ published: 0, list: [] });
+    });
+
+    it('forgets the context size of a chat whose session starts over', async () => {
+      // Arrange
+      const { chats, runtime } = setup([aChat()]);
+      runtime.supportsResume = false;
+      await chats.load();
+      await chats.send('old', 'Hi');
+      runtime.lastSession.emit({ type: 'usage', usage: { used: 10, size: 100 } });
+      runtime.lastSession.failTurn('The agent failed');
+      await settle();
+      const before = chats.list()[0]?.usage;
+
+      // Act
+      await chats.send('old', 'Again');
+
+      // Assert
+      expect({ before, after: chats.list()[0]?.usage }).toEqual({ before: { used: 10, size: 100 }, after: undefined });
+    });
+  });
+
   describe('stop, delete and close', () => {
     it('stops the answer being written, and does nothing when there is none', async () => {
       // Arrange
