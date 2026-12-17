@@ -114,7 +114,7 @@ function FloorButton({
           </span>
           <span className={cn('min-w-0 flex-1', collapsed && 'hidden')}>
             <span className="block truncate text-sm font-medium">{floor.name}</span>
-            <span className="flex flex-wrap gap-x-2 text-[11px] text-rail-foreground/60">
+            <span className="flex flex-wrap gap-x-2 text-[11px] text-rail-foreground/80">
               {activity.working > 0 && <span>{t('elevator.working', { count: activity.working })}</span>}
               {activity.waiting > 0 && (
                 <span className="text-warning">{t('elevator.waiting', { count: activity.waiting })}</span>
@@ -194,7 +194,7 @@ export function Elevator({ className, collapsible = false }: { className?: strin
       <div className={cn('flex items-center justify-between gap-1 px-1 pt-1', collapsed && 'flex-col px-0')}>
         <h2
           className={cn(
-            'truncate text-xs font-semibold tracking-widest whitespace-nowrap text-rail-foreground/60 uppercase',
+            'truncate text-xs font-semibold tracking-widest whitespace-nowrap text-rail-foreground/80 uppercase',
             collapsed && 'sr-only',
           )}
         >
