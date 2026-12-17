@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useSearchParams } from 'react-router';
 
@@ -167,9 +167,17 @@ function DoneFace({
   const name = workerName(snapshot, task);
   const type = agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId;
   const chosen = task.id === selected;
+  const face = useRef<HTMLButtonElement>(null);
+
+  // The strip is capped and scrolls, so the chosen face is brought into it; only the strip moves, not the page.
+  useEffect(() => {
+    if (chosen) face.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [chosen]);
+
   return (
     <Tooltip content={`${name} · ${type}`}>
       <button
+        ref={face}
         type="button"
         aria-label={`${name}, ${type}, ${t('status.closed')}`}
         aria-current={chosen ? 'true' : undefined}
@@ -179,18 +187,18 @@ function DoneFace({
           chosen && 'ring-2 ring-primary',
         )}
       >
-        {person && (
-          <span
-            aria-hidden="true"
-            className={cn(
-              'flex transition',
-              !chosen &&
-                'opacity-50 grayscale group-hover:opacity-100 group-hover:grayscale-0 group-focus-visible:opacity-100 group-focus-visible:grayscale-0',
-            )}
-          >
-            <Avatar look={person.look} name={person.name} size={24} />
-          </span>
-        )}
+        <span
+          aria-hidden="true"
+          className={cn(
+            'flex transition',
+            !person &&
+              'size-6 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground',
+            !chosen &&
+              'opacity-50 grayscale group-hover:opacity-100 group-hover:grayscale-0 group-focus-visible:opacity-100 group-focus-visible:grayscale-0',
+          )}
+        >
+          {person ? <Avatar look={person.look} name={person.name} size={24} /> : name.charAt(0).toUpperCase()}
+        </span>
       </button>
     </Tooltip>
   );

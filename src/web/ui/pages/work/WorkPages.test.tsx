@@ -482,6 +482,27 @@ describe('TasksPage', () => {
       }).toEqual({ name: 'Rui, Tester, Closed', avatarHidden: true, srOnly: 0, named: 1 });
     });
 
+    it('shows a closed colleague who has left as a grey initial, named the same way', () => {
+      // Arrange
+      const gone = team('idle');
+
+      // Act
+      renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: { ...gone, staff: gone.staff.filter((person) => person.id !== 'staff-2') },
+      });
+
+      // Assert
+      const face = screen.getByRole('button', { name: 'Tester, Tester, Closed' });
+      const initial = face.querySelector('[aria-hidden="true"]');
+      expect({
+        letter: initial?.textContent,
+        sized: initial?.classList.contains('size-6'),
+        grey: initial?.classList.contains('grayscale'),
+      }).toEqual({ letter: 'T', sized: true, grey: true });
+    });
+
     it('caps the strip height and scrolls it, keeping every face, when many colleagues are done', () => {
       // Arrange
       const many = Array.from({ length: 30 }, (_, index) => index + 2);
@@ -569,6 +590,34 @@ describe('TasksPage', () => {
         at: locationSpy.current,
         current: screen.getByRole('button', { name: 'Rui, Tester, Closed' }).getAttribute('aria-current'),
       }).toEqual({ at: '/floors/floor-1/tasks?selected=sub-1', current: 'true' });
+    });
+
+    it('scrolls the strip to the chosen closed colleague when opened and when the choice changes', async () => {
+      // Arrange
+      const scrollIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const inStrip = () =>
+        scrollIntoView.mock.contexts
+          .map((element, index) => ({ element, options: scrollIntoView.mock.calls[index]?.[0] }))
+          .filter(({ element }) => strip().contains(element))
+          .map(({ element, options }) => [element.getAttribute('aria-label'), options]);
+      const { user } = renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=sub-2',
+        snapshot: team('closed'),
+      });
+      const onOpen = inStrip();
+      scrollIntoView.mockClear();
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Rui, Tester, Closed' }));
+
+      // Assert
+      expect({ onOpen, onChange: inStrip() }).toEqual({
+        onOpen: [['Eva, Tester, Closed', { block: 'nearest' }]],
+        onChange: [['Rui, Tester, Closed', { block: 'nearest' }]],
+      });
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
 
     it('hides when only the lead worked on the task', () => {
