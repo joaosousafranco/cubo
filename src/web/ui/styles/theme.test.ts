@@ -85,6 +85,10 @@ const KEPT_SCENE = /^scene-(sky-|skyline$|leaf|glass$|city-light$)/;
 const STATUS =
   /^(sign-|destructive$|destructive-foreground$|success$|success-foreground$|warning$|warning-foreground$)/;
 
+/** Plain white in any spelling a status fill could be written with: a class, a style value or an SVG attribute. */
+const PLAIN_WHITE =
+  /fg: 'white'|\btext-white\b|text-\[#fff(?:fff)?\]|(?:color|fg|fill): ["']#fff(?:fff)?["']|(?:color|fill)=["'](?:white|#fff(?:fff)?)["']/i;
+
 /** The foreground/background token pairs, with the ratio they must reach. */
 const TEXT_PAIRS: [string, string, number][] = [
   ['foreground', 'background', 4.5],
@@ -336,11 +340,12 @@ describe('the Indigo Ink theme in global.css', () => {
 
   it('writes on status fills with their foreground tokens, never in plain white', () => {
     // Arrange
-    const plainWhite = /fg: 'white'|\btext-white\b/;
+    // Avatar art draws faces, not status, and may use white for eyes or highlights.
+    const art = /\/components\/people\/Avatar\.tsx$/;
 
     // Act
     const offenders = Object.entries(uiSources)
-      .filter(([, source]) => plainWhite.test(source))
+      .filter(([path, source]) => !art.test(path) && PLAIN_WHITE.test(source))
       .map(([path]) => path);
 
     // Assert
@@ -348,5 +353,57 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(offenders).toEqual([]);
     expect(officeScene).toContain("done: { bg: 'var(--success)', fg: 'var(--success-foreground)' }");
     expect(officeScene).toContain("failed: { bg: 'var(--destructive)', fg: 'var(--destructive-foreground)' }");
+  });
+
+  it('catches every spelling of plain white the status scan forbids', () => {
+    // Arrange
+    const spellings = [
+      "fg: 'white'",
+      'text-white',
+      'text-[#fff]',
+      'text-[#FFFFFF]',
+      "color: '#fff'",
+      "color: '#ffffff'",
+      "fill: '#fff'",
+      'fill="white"',
+      "fill='#ffffff'",
+    ];
+    const fine = ['whitespace-nowrap', "color: 'var(--success-foreground)'", 'fill="#1f2937"', "background: '#ffffff'"];
+
+    // Act
+    const caught = spellings.filter((spelling) => PLAIN_WHITE.test(spelling));
+    const flagged = fine.filter((spelling) => PLAIN_WHITE.test(spelling));
+
+    // Assert
+    expect(caught).toEqual(spellings);
+    expect(flagged).toEqual([]);
+  });
+
+  it('never writes amber text on a warning tint, since a tint is not a solid fill and amber misses 4.5:1 on it in light', () => {
+    // Arrange
+    const amberOnTint = /bg-warning\/\d+[^'"`]*\btext-warning\b(?!-)|\btext-warning\b(?!-)[^'"`]*bg-warning\/\d+/;
+    const measure = (selector: ':root' | '.dark') => {
+      const tokens = { ...themeTokens(':root'), ...themeTokens(selector) };
+      const warning = tokens.warning ?? '';
+      const tints = [tokens.card ?? '', tokens.background ?? ''].map((surface) => over(warning, 0.15, surface));
+      return {
+        amber: Math.min(...tints.map((tint) => contrast(warning, tint))),
+        ink: Math.min(...tints.map((tint) => contrast(tokens.foreground ?? '', tint))),
+      };
+    };
+
+    // Act
+    const offenders = Object.entries(uiSources)
+      .filter(([, source]) => amberOnTint.test(source))
+      .map(([path]) => path);
+    const light = measure(':root');
+    const dark = measure('.dark');
+
+    // Assert
+    expect(offenders).toEqual([]);
+    expect({
+      amberReads: [light.amber >= 4.5, dark.amber >= 4.5],
+      inkReads: [light.ink >= 4.5, dark.ink >= 4.5],
+    }).toEqual({ amberReads: [false, true], inkReads: [true, true] });
   });
 });
