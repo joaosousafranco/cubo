@@ -1,4 +1,5 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useNavigate } from 'react-router';
 
 import type { FloorChatView, OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
 
@@ -278,6 +279,327 @@ describe('EmptyFloorCard', () => {
           .map((button) => button.textContent),
     ).toEqual(['Trocar ideias na conversa', 'Dar uma tarefa']);
     expect(shown && within(shown).getByRole('heading').textContent).toBe('Ainda ninguém trabalha em orders-api');
+  });
+});
+
+function Hop({ to }: { to: string }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(to)}>
+      go {to}
+    </button>
+  );
+}
+
+function renderHopping(snapshot: OfficeSnapshot) {
+  return renderWithOffice(
+    <>
+      <Hop to="/floors/floor-1" />
+      <Hop to="/floors/floor-2" />
+      <FloorPage />
+      <Dock />
+    </>,
+    { snapshot, route: '/floors/floor-1', path: '/floors/:floorId' },
+  );
+}
+
+const title = () => card()?.querySelector('h2')?.textContent ?? null;
+const hired = (floorId: string) => aPerson({ id: `staff-${floorId}`, floorId });
+
+describe('EmptyFloorCard edges', () => {
+  afterEach(() => {
+    localStorage.clear();
+    void i18n.changeLanguage('en');
+  });
+
+  it.each([
+    ['not JSON', '[floor-1'],
+    ['an object', '{"floor-1":true}'],
+    ['a number', '42'],
+    ['null', 'null'],
+    ['a list of other values', '[1, null, {}]'],
+  ])('still leads to the chat and glows when the kept floors are %s', (_, kept) => {
+    // Arrange
+    localStorage.setItem(CHAT_SUGGESTION_KEY, kept);
+
+    // Act
+    renderFloor();
+
+    // Assert
+    expect({ card: card() !== null, glowing: glowing() }).toEqual({ card: true, glowing: true });
+  });
+
+  it('writes a clean list over corrupt kept floors once the glow ends', async () => {
+    // Arrange
+    localStorage.setItem(CHAT_SUGGESTION_KEY, '[floor-1');
+    const { user } = renderFloor();
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Brainstorm in the chat' }));
+
+    // Assert
+    expect(readEndedSuggestions(localStorage)).toEqual(['floor-1']);
+  });
+
+  it.each([
+    ['its own key', CHAT_SUGGESTION_KEY],
+    ['the key an older office kept it under', 'xp-office.chatSuggestionEnded'],
+  ])('keeps the card but not the glow on a floor ended under %s', (_, key) => {
+    // Arrange
+    localStorage.setItem(key, JSON.stringify(['floor-1']));
+
+    // Act
+    renderFloor();
+
+    // Assert
+    expect({ card: card() !== null, glowing: glowing() }).toEqual({ card: true, glowing: false });
+  });
+
+  it('follows the floor when switching floors while the card shows', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [hired('floor-3')],
+      floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing' }), aFloor({ id: 'floor-3', name: 'search' })],
+    });
+    const { user } = renderHopping(snapshot);
+    const seen = [{ title: title(), glowing: glowing() }];
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Brainstorm in the chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+    seen.push({ title: title(), glowing: glowing() });
+    await user.click(screen.getByRole('button', { name: 'go /floors/floor-2' }));
+    seen.push({ title: title(), glowing: glowing() });
+
+    // Assert
+    expect(seen).toEqual([
+      { title: 'Nobody works on orders-api yet', glowing: true },
+      { title: 'Nobody works on orders-api yet', glowing: false },
+      { title: 'Nobody works on billing yet', glowing: true },
+    ]);
+  });
+
+  it('ends the suggestion on the floor switched to while the chat stays open, as the chat opened there by any route', async () => {
+    // Arrange
+    const { user } = renderHopping(twoEmptyFloors);
+    await user.click(screen.getByRole('button', { name: 'Brainstorm in the chat' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'go /floors/floor-2' }));
+
+    // Assert
+    expect({ title: title(), ended: readEndedSuggestions(localStorage) }).toEqual({
+      title: 'Nobody works on billing yet',
+      ended: ['floor-1', 'floor-2'],
+    });
+  });
+
+  it('does not bring the glow back on a floor ended when coming back to it, and the card names it again', async () => {
+    // Arrange
+    const { user } = renderHopping(twoEmptyFloors);
+    await user.click(screen.getByRole('button', { name: 'Brainstorm in the chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+    await user.click(screen.getByRole('button', { name: 'go /floors/floor-2' }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'go /floors/floor-1' }));
+
+    // Assert
+    expect({ title: title(), glowing: glowing() }).toEqual({
+      title: 'Nobody works on orders-api yet',
+      glowing: false,
+    });
+  });
+
+  it('shows no card after switching to a floor with staff, and the first floor’s glow does not follow', async () => {
+    // Arrange
+    const { user } = renderHopping(aSnapshot({ staff: [hired('floor-2')], floors: twoEmptyFloors.floors }));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'go /floors/floor-2' }));
+
+    // Assert
+    expect({ card: card(), glowing: glowing() }).toEqual({ card: null, glowing: false });
+  });
+
+  it('ends the suggestion of another floor where someone is hired live, while this floor keeps glowing', () => {
+    // Arrange
+    const { client } = renderFloor(twoEmptyFloors);
+
+    // Act
+    act(() =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({ staff: [hired('floor-2')], floors: twoEmptyFloors.floors }),
+      }),
+    );
+
+    // Assert
+    expect({ glowing: glowing(), card: card() !== null, ended: readEndedSuggestions(localStorage) }).toEqual({
+      glowing: true,
+      card: true,
+      ended: ['floor-2'],
+    });
+  });
+
+  it('brings the card back each time everyone leaves, and the glow never', () => {
+    // Arrange
+    const { client } = renderFloor();
+    const states: unknown[] = [];
+
+    // Act
+    for (const snapshot of [aSnapshot(), empty, aSnapshot(), empty]) {
+      act(() => client.emit({ type: 'snapshot', snapshot }));
+      states.push({ card: card() !== null, glowing: glowing() });
+    }
+
+    // Assert
+    expect(states).toEqual([
+      { card: false, glowing: false },
+      { card: true, glowing: false },
+      { card: false, glowing: false },
+      { card: true, glowing: false },
+    ]);
+  });
+
+  it('keeps the glow when the snapshot changes without anyone hired or a chat started', () => {
+    // Arrange
+    const { client } = renderFloor();
+
+    // Act
+    act(() =>
+      client.emit({ type: 'snapshot', snapshot: aSnapshot({ staff: [], floors: [aFloor({ name: 'orders' })] }) }),
+    );
+
+    // Assert
+    expect({ title: title(), glowing: glowing(), ended: readEndedSuggestions(localStorage) }).toEqual({
+      title: 'Nobody works on orders yet',
+      glowing: true,
+      ended: [],
+    });
+  });
+
+  it('does not take the focus when it shows, and floats over a floor that still scrolls and zooms', async () => {
+    // Arrange
+    const { user } = renderFloor();
+
+    // Act
+    const zoom = screen.getByRole('button', { name: 'Zoom in' });
+    await user.click(zoom);
+
+    // Assert
+    expect({
+      focusInCard: card()?.contains(document.activeElement),
+      passThrough: card()?.parentElement?.className.includes('pointer-events-none'),
+      zoomed: screen.queryByText('100%') === null,
+    }).toEqual({ focusInCard: false, passThrough: true, zoomed: true });
+  });
+
+  it('leaves Ctrl+` and the dock’s width as they were while the card shows', async () => {
+    // Arrange
+    renderFloor();
+
+    // Act
+    fireEvent.keyDown(window, { key: '`', ctrlKey: true });
+    const opened = readDock(localStorage);
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Dock width' }), { key: 'ArrowLeft' });
+
+    // Assert
+    expect({ open: opened.open, pane: opened.pane, widened: readDock(localStorage).width > opened.width }).toEqual({
+      open: true,
+      pane: 'terminal',
+      widened: true,
+    });
+  });
+
+  it('takes the focus once: closing and reopening the chat later does not pull it back to the message box', async () => {
+    // Arrange
+    const { user } = renderFloor();
+    await user.click(screen.getByRole('button', { name: 'Brainstorm in the chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+    await user.click(screen.getByRole('button', { name: 'Give a task' }));
+    await user.keyboard('{Escape}');
+
+    // Act
+    await user.click(railChat());
+
+    // Assert
+    expect(document.activeElement).not.toBe(
+      screen.queryByRole('textbox', { name: 'Ask about the floor, or think out loud…' }),
+    );
+  });
+
+  it('lets the buttons come in reading order and describes the card by its heading and body', () => {
+    // Arrange
+    renderFloor();
+
+    // Act
+    const shown = card();
+    const order = [...(shown?.querySelectorAll('h2, p, button') ?? [])].map((node) => node.tagName.toLowerCase());
+    const labelled = shown?.getAttribute('aria-labelledby');
+    const described = shown?.getAttribute('aria-describedby');
+
+    // Assert
+    expect({
+      order,
+      labelledBy: labelled && document.getElementById(labelled)?.tagName,
+      describedBy: described && document.getElementById(described)?.textContent?.startsWith('Start by brainstorming'),
+      tabbable: shown?.querySelectorAll('[tabindex]').length,
+    }).toEqual({
+      order: ['h2', 'p', 'button', 'button', 'p'],
+      labelledBy: 'H2',
+      describedBy: true,
+      tabbable: 0,
+    });
+  });
+
+  it('leaves no description on the rail, the sections or the menu once the glow ends', async () => {
+    // Arrange
+    localStorage.setItem(DOCK_KEY, JSON.stringify({ open: true, pane: 'terminal', width: 480 }));
+    const { user } = renderFloor();
+    const tab = () => within(screen.getByRole('tablist', { name: 'Dock' })).getByRole('tab', { name: 'Chat' });
+    const before = [tab().hasAttribute('aria-description'), tab().className.includes('suggest-pulse')];
+
+    // Act
+    await user.click(tab());
+
+    // Assert
+    expect({
+      before,
+      tab: [tab().hasAttribute('aria-description'), tab().className.includes('suggest-pulse')],
+      menu: screen.getByRole('button', { name: 'Open the menu' }).hasAttribute('aria-description'),
+      dot: screen.queryByTestId('menu-suggestion'),
+    }).toEqual({ before: [true, true], tab: [false, false], menu: false, dot: null });
+  });
+
+  it('describes the suggestion in Portuguese on the rail and the menu', async () => {
+    // Arrange
+    renderFloor();
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect({
+      rail: screen.getByRole('button', { name: /conversa do piso/i }).getAttribute('aria-description'),
+      menu: screen.getByRole('button', { name: /menu/i }).getAttribute('aria-description'),
+    }).toEqual({
+      rail: 'Sugestão: comece aqui a trocar ideias sobre o piso',
+      menu: 'Sugestão: a conversa do piso',
+    });
+  });
+
+  it('says the chat is open in Portuguese and names the floor in the card after switching language', async () => {
+    // Arrange
+    const { user } = renderFloor();
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Trocar ideias na conversa' }));
+
+    // Assert
+    expect(screen.getByRole('button', { name: /A conversa está aberta/ }).hasAttribute('disabled')).toBe(true);
   });
 });
 
