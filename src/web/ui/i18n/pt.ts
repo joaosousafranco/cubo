@@ -36,6 +36,7 @@ export const pt: Dictionary = {
     main: 'Principal',
     menu: 'Menu',
     openMenu: 'Abrir o menu',
+    menuSuggestion: 'Sugestão: a conversa do piso',
     language: 'Idioma',
     theme: 'Tema',
     themeLight: 'Claro',
@@ -125,6 +126,15 @@ export const pt: Dictionary = {
     addDepartment: 'Adicionar departamento',
     hireDirector: 'Contratar um diretor do piso',
     noDepartments: 'Este piso ainda não tem departamentos. Adicione um para começar a contratar.',
+    empty: {
+      title: 'Ainda ninguém trabalha em {{floor}}',
+      body: 'Comece por trocar ideias na conversa: pergunte sobre o projeto e o seu código, explore ideias ou prepare o seu primeiro pedido antes de o dar a alguém. Nada muda até dar uma tarefa.',
+      brainstorm: 'Trocar ideias na conversa',
+      chatOpen: 'A conversa está aberta, à direita',
+      giveTask: 'Dar uma tarefa',
+      whereSide: 'A conversa está no painel lateral, à direita.',
+      whereMenu: 'A conversa está no menu.',
+    },
     hire: 'Contratar',
     zoomIn: 'Aproximar',
     zoomOut: 'Afastar',
@@ -1999,6 +2009,8 @@ export const pt: Dictionary = {
       introTitle: 'Troque ideias sobre o piso',
       introBody:
         'Pergunte sobre {{floor}}, o seu código e o seu trabalho, explore ideias ou prepare um pedido antes de o dar a alguém. Nenhuma tarefa começa e nada muda.',
+      suggested: 'Sugestão: comece aqui a trocar ideias sobre o piso',
+      suggestedBadge: 'Sugerido',
     },
   },
   taskFiles: {

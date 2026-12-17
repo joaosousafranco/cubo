@@ -1,11 +1,11 @@
 import { Building2, LayoutGrid, Maximize, Minus, Orbit, Plus } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
 import type { StaffMemberView } from '#shared/contract/OfficeSnapshot';
 
-import { departmentGroups, loungeOf } from '../../../domain/models/Selectors';
+import { departmentGroups, loungeOf, staffOnFloor } from '../../../domain/models/Selectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { keepPreference, keptPreference } from '../../app/Preferences';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
@@ -13,9 +13,11 @@ import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { SurfaceLook } from '../../components/primitives/surface-look';
 import { useDialogs } from '../../dialogs/DialogsContext';
+import { useChatSuggestion } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 import { withPerson } from '../../dock/DockState';
 import { BoardView } from './BoardView';
+import { EmptyFloorCard } from './EmptyFloorCard';
 import { EntranceVisitors } from './EntranceVisitors';
 import { FloorBar } from './FloorBar';
 import { FloorWall } from './FloorWall';
@@ -53,6 +55,18 @@ export function FloorPage() {
   const groups = useMemo(() => (floor ? departmentGroups(snapshot, floor) : []), [snapshot, floor]);
   const lounge = useMemo(() => (floor ? loungeOf(snapshot, floor.id) : []), [snapshot, floor]);
   const layout = useMemo(() => layoutOffice(groups, lounge), [groups, lounge]);
+  const { show: showSuggestion } = useChatSuggestion();
+  /**
+   * Nobody hired on a furnished floor: the Office and Board views say where to start (queued tasks, visitors and agent tabs
+   * do not count). The Future view keeps its own look.
+   */
+  const furnished = floor !== undefined && floor.interview?.state !== 'pending' && floor.departments.length > 0;
+  const empty = furnished && look !== 'future' && staffOnFloor(snapshot, floor.id).length === 0;
+  const emptyOn = empty ? floor.id : undefined;
+  useEffect(() => {
+    showSuggestion(emptyOn);
+    return () => showSuggestion(undefined);
+  }, [emptyOn, showSuggestion]);
 
   if (!floor) return <Navigate to="/" replace />;
 
@@ -69,7 +83,6 @@ export function FloorPage() {
    * The Future look shows the queue and the visitors in its own glass, so the plain ones stay out of it; whatever opens
    * from it (a person's hover card and what opens from there) takes its look.
    */
-  const furnished = floor.interview?.state !== 'pending' && floor.departments.length > 0;
   const future = look === 'future' && furnished;
   const office = look === 'office' && furnished;
 
@@ -161,6 +174,7 @@ export function FloorPage() {
               <BoardView floor={floor} groups={groups} lounge={lounge} onPerson={openPerson} onOpenBoard={openBoard} />
             </div>
           )}
+          {empty && <EmptyFloorCard floor={floor} />}
           {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
           {/* The door and the wall share the corner, one above the other, so neither hides the other. */}
           <div className="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-stretch gap-2">
