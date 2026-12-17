@@ -1986,9 +1986,9 @@ export const en = {
   },
   needs: {
     title: '{{name}} needs your reply',
-    yes: 'Yes',
-    no: 'No',
     other: 'Other',
+    recommends: '★ {{name}} recommends this one. Pick another answer to change it.',
+    recommended: '★ {{name}} recommended “{{answer}}”.',
     otherAnswer: 'Your own answer to: {{question}}',
     otherHint: 'Write your own answer',
     send_one: 'Send this answer',
