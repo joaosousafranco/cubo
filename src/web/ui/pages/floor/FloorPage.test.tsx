@@ -808,7 +808,7 @@ describe('FloorPage', () => {
         .find((label) => !WALL.includes(label ?? ''));
       expect({
         first: firstPerson,
-        crown: lead.querySelectorAll('path[fill="var(--warning)"]').length,
+        crown: lead.querySelectorAll('path[fill="var(--primary)"]').length,
       }).toEqual({ first: 'Grace, Floor director, Needs you, waiting', crown: 1 });
     });
 

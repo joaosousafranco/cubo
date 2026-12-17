@@ -74,7 +74,7 @@ function ClockDial({ now }: { now: number }) {
         strokeLinecap="round"
         transform={`rotate(${minute})`}
       />
-      <circle r={1.4} fill="var(--warning)" />
+      <circle r={1.4} fill="var(--primary)" />
     </svg>
   );
 }
