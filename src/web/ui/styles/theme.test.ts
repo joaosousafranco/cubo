@@ -153,6 +153,31 @@ describe('the Indigo Ink theme in global.css', () => {
     },
   );
 
+  it('reads "N waiting" on the rail: the current floor in full rail text, amber on other floors only where it reaches 4.5:1', () => {
+    // Arrange
+    const measure = (selector: ':root' | '.dark') => {
+      const tokens = { ...themeTokens(':root'), ...themeTokens(selector) };
+      const rail = tokens.rail ?? '';
+      const text = tokens['rail-foreground'] ?? '';
+      const warning = tokens.warning ?? '';
+      const hovered = over(text, 0.1, rail);
+      return {
+        current: contrast(text, over(text, 0.12, rail)),
+        amberOnRail: Math.min(contrast(warning, rail), contrast(warning, hovered)),
+      };
+    };
+
+    // Act
+    const light = measure(':root');
+    const dark = measure('.dark');
+
+    // Assert
+    expect({
+      current: [light.current >= 4.5, dark.current >= 4.5],
+      amberReads: [light.amberOnRail >= 4.5, dark.amberOnRail >= 4.5],
+    }).toEqual({ current: [true, true], amberReads: [false, true] });
+  });
+
   it('measures contrast and hue correctly', () => {
     // Arrange / Act
     const blackOnWhite = contrast('#000000', '#ffffff');
