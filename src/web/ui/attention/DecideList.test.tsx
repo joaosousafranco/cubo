@@ -249,6 +249,32 @@ describe('DecideList', () => {
     });
   });
 
+  it('opens a question in place with the answer its person recommends picked and starred', () => {
+    // Arrange
+    render({
+      tasks: [
+        aTask({
+          status: 'idle',
+          needsReply: [{ text: 'Which way?', options: ['Per line', 'Per invoice'], recommended: 'Per invoice' }],
+        }),
+      ],
+    });
+
+    // Act
+    const pressed = screen.getAllByRole('button', { pressed: true }).map((button) => button.textContent);
+
+    // Assert
+    expect({
+      pressed,
+      note: screen.getByText('★ Ada recommends this one. Pick another answer to change it.').textContent,
+      send: screen.getByRole('button', { name: 'Send this answer' }).hasAttribute('disabled'),
+    }).toEqual({
+      pressed: ['★Per invoice'],
+      note: '★ Ada recommends this one. Pick another answer to change it.',
+      send: false,
+    });
+  });
+
   it('restarts a failed task, with why it failed when it says', async () => {
     // Arrange
     const { user, client } = render({
