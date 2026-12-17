@@ -48,7 +48,8 @@ export function ChatSuggestionProvider({ children }: { children: ReactNode }) {
   const focusTaken = useCallback(() => setFocusRequested(false), []);
 
   useEffect(() => {
-    if (!snapshot) return;
+    // A snapshot with no floors at all (a reset, a restart) is no proof every floor was deleted: forget none on it.
+    if (!snapshot || snapshot.floors.length === 0) return;
     const live = snapshot.floors.map((floor) => floor.id);
     const busy = snapshot.floors
       .filter((floor) => staffOnFloor(snapshot, floor.id).length > 0 || chatTabs(snapshot, floor.id).length > 0)

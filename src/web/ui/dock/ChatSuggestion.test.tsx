@@ -73,6 +73,22 @@ describe('ChatSuggestionProvider', () => {
     });
   });
 
+  it('forgets no floor when a snapshot comes with no floors at all', () => {
+    // Arrange
+    localStorage.setItem(CHAT_SUGGESTION_KEY, JSON.stringify(['floor-1', 'floor-2']));
+    const twoFloors = aSnapshot({ staff: [], floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing' })] });
+    const { client } = renderWithOffice(<Ended />, { snapshot: twoFloors });
+
+    // Act
+    act(() => client.emit({ type: 'snapshot', snapshot: aSnapshot({ staff: [], floors: [] }) }));
+
+    // Assert
+    expect({ kept: readEndedSuggestions(localStorage), shown: screen.getByLabelText('ended').textContent }).toEqual({
+      kept: ['floor-1', 'floor-2'],
+      shown: 'floor-1,floor-2',
+    });
+  });
+
   it('writes nothing while the floors ended stay the same', () => {
     // Arrange
     localStorage.setItem(CHAT_SUGGESTION_KEY, '[ "floor-1" ]');
