@@ -68,9 +68,13 @@ export function RequestCard({
             variant={variant(option.kind)}
             aria-describedby={option.recommended ? note : undefined}
             onClick={() => onAnswer(option.id)}
+            className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
           >
-            {option.recommended && <span aria-hidden="true">★</span>}
-            {option.name}
+            {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
+            <span>
+              {option.recommended && <span aria-hidden="true">★</span>}
+              {option.name}
+            </span>
           </Button>
         ))}
       </div>
