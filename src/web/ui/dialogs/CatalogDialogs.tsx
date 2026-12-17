@@ -360,23 +360,23 @@ function EnvironmentField({ value, onChange }: { value: string; onChange: (value
   );
 }
 
-/** A built-in harness always starts the same way; only the variables its agent starts with can change. */
+/**
+ * A built-in harness always starts the same way: its settings are the model each tier runs on and how it compacts; the
+ * variables its agent starts with are set on its card, beside its sign-in.
+ */
 function BuiltInHarnessDialog({ harness }: { harness: HarnessView }) {
   const { t } = useTranslation();
   const run = useCommand();
-  const [env, setEnv] = useState(envText(harness.env));
   const [tierMap, setTierMap] = useState<TierMap>(harness.tierMap ?? {});
   const [compaction, setCompaction] = useState(() => compactionChoice(harness));
 
-  const save = async () => {
-    const [, failure] = await run('harnesses.setEnvironment', { harnessId: harness.id, env: parseEnv(env) });
-    return !failure && (await saveTierMap(run, harness, tierMap)) && (await saveCompaction(run, harness, compaction));
-  };
+  const save = async () =>
+    (await saveTierMap(run, harness, tierMap)) && (await saveCompaction(run, harness, compaction));
 
   return (
     <FormDialog
-      title={t('harnesses.environmentTitle', { name: harness.name })}
-      description={t('harnesses.environmentDescription')}
+      title={t('harnesses.settingsTitle', { name: harness.name })}
+      description={t('harnesses.settingsDescription')}
       submitLabel={t('dialogs.save')}
       onSubmit={save}
     >
@@ -384,7 +384,6 @@ function BuiltInHarnessDialog({ harness }: { harness: HarnessView }) {
         <HarnessLaunchLine harness={harness} />
         <p className="text-xs text-muted-foreground">{t('harnesses.builtInLaunch')}</p>
       </div>
-      <EnvironmentField value={env} onChange={setEnv} />
       <TierMapFields harness={harness} value={tierMap} onChange={setTierMap} />
       <HarnessCompactionField harness={harness} value={compaction} onChange={setCompaction} />
     </FormDialog>
