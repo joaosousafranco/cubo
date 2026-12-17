@@ -1437,6 +1437,7 @@ export const pt: Dictionary = {
       add: 'Adicionar uma app à parede',
       copyFrom: 'Copiar de outro piso',
       copyEntry: '{{title}} · de {{floor}}',
+      fromFloor: 'de {{floor}}',
       nothingToCopy: 'Não há apps noutros pisos para copiar',
       copyFailed: 'Não foi possível copiar a app. Tente de novo.',
       create: 'Criar uma app…',

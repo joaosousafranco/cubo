@@ -10,7 +10,7 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -112,6 +112,12 @@ function AddApp({ floorId }: { floorId: string }) {
   const copyable = copyableTo(useSnapshot(), floorId);
   const [creating, setCreating] = useState(false);
   const closeCreate = useCallback(() => setCreating(false), []);
+  // The dialog opens from a menu entry that is gone by the time it closes, so focus goes back to the + by hand.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focusTrigger = (event: Event) => {
+    event.preventDefault();
+    trigger.current?.focus();
+  };
   const [copying, setCopying] = useState(false);
   const copy = async (appId: string) => {
     setCopying(true);
@@ -129,20 +135,33 @@ function AddApp({ floorId }: { floorId: string }) {
       <DropdownMenu>
         <Tooltip content={label}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={label}>
+            <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={label}>
               <Plus />
             </Button>
           </DropdownMenuTrigger>
         </Tooltip>
-        <DropdownMenuContent align="end" className="max-w-72">
+        <DropdownMenuContent
+          align="end"
+          className="max-h-(--radix-dropdown-menu-content-available-height) max-w-72 overflow-y-auto"
+        >
           <DropdownMenuLabel>{t('apps.wall.copyFrom')}</DropdownMenuLabel>
           {copyable.length === 0 ? (
             <p className="px-2 pb-1.5 text-xs text-muted-foreground">{t('apps.wall.nothingToCopy')}</p>
           ) : (
             copyable.map(({ app, floor }) => (
-              <DropdownMenuItem key={app.id} disabled={copying} onSelect={() => void copy(app.id)}>
-                <Monitor className="text-muted-foreground" aria-hidden />
-                <span className="truncate">{t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}</span>
+              <DropdownMenuItem
+                key={app.id}
+                disabled={copying}
+                aria-label={t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}
+                onSelect={() => void copy(app.id)}
+              >
+                <Monitor className="shrink-0 text-muted-foreground" aria-hidden />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{app.title}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {t('apps.wall.fromFloor', { floor: floor.name })}
+                  </span>
+                </span>
               </DropdownMenuItem>
             ))
           )}
@@ -152,7 +171,7 @@ function AddApp({ floorId }: { floorId: string }) {
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent aria-describedby={undefined} onCloseAutoFocus={focusTrigger}>
           <DialogHeader>
             <DialogTitle>{t('apps.add')}</DialogTitle>
           </DialogHeader>
@@ -183,9 +202,9 @@ export function FloorWall({ floor }: { floor: FloorView }) {
   return (
     <section
       aria-label={t('living.wall')}
-      className="flex w-72 max-w-full flex-col rounded-lg border bg-card/95 text-sm shadow-sm backdrop-blur"
+      className="flex min-h-0 w-72 max-w-full flex-col rounded-lg border bg-card/95 text-sm shadow-sm backdrop-blur"
     >
-      <div className="flex items-center gap-1 px-2 py-1">
+      <div className="flex shrink-0 items-center gap-1 px-2 py-1">
         <h2 className="flex-1 px-1 text-xs font-medium text-muted-foreground">{t('living.wall')}</h2>
         <Legend />
         <AddApp floorId={floor.id} />
@@ -202,7 +221,7 @@ export function FloorWall({ floor }: { floor: FloorView }) {
         )}
       </div>
       {open && hasBody && (
-        <div className="flex flex-col gap-3 border-t p-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t p-3">
           {screens.length > 0 && (
             <section aria-label={t('apps.screens')} className="rounded-md border bg-background p-2">
               <h3 className="mb-1 text-[11px] font-medium text-muted-foreground">{t('apps.screens')}</h3>

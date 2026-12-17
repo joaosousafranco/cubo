@@ -30,7 +30,9 @@ function renderFloorB(apps: AppView[], client = new FakeOfficeClient(), tasks: T
 }
 
 const addButton = () => screen.getByRole('button', { name: 'Add an app to the wall' });
-const menuItems = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+const menuItems = () =>
+  screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent);
+const focusedEntry = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
 const emitSnapshot = (client: FakeOfficeClient, snapshot: OfficeSnapshot) =>
   act(() => client.emit({ type: 'snapshot', snapshot }));
 
@@ -319,9 +321,9 @@ describe('FloorWall', () => {
     await user.tab();
     const focused = document.activeElement?.getAttribute('aria-label');
     await user.keyboard('{Enter}');
-    const first = document.activeElement?.textContent;
+    const first = focusedEntry();
     await user.keyboard('{ArrowDown}');
-    const next = document.activeElement?.textContent;
+    const next = focusedEntry();
     await user.keyboard('{ArrowUp}{Enter}');
     const closed = screen.queryByRole('menu');
     emitSnapshot(
@@ -346,6 +348,72 @@ describe('FloorWall', () => {
       closed: null,
       sent: [{ appId: 'board-a', floorId: 'b' }],
       commands: [true, false],
+    });
+  });
+
+  it('fits the add menu to the room on screen and scrolls it, with each copy’s floor on a line of its own', async () => {
+    // Arrange
+    const { user } = renderFloorB([BOARD]);
+
+    // Act
+    await user.click(addButton());
+
+    // Assert
+    const menu = screen.getByRole('menu');
+    const entry = screen.getByRole('menuitem', { name: 'PR board · from A' });
+    expect({
+      fits: menu.classList.contains('max-h-(--radix-dropdown-menu-content-available-height)'),
+      scrolls: menu.classList.contains('overflow-y-auto'),
+      icon: entry.querySelector('svg')?.classList.contains('shrink-0'),
+      title: within(entry).getByText('PR board').classList.contains('truncate'),
+      floor: within(entry).getByText('from A').classList.contains('truncate'),
+    }).toEqual({ fits: true, scrolls: true, icon: true, title: true, floor: true });
+  });
+
+  it('scrolls the wall’s body inside its own height, so its header stays in sight', () => {
+    // Act
+    renderWall([], [anApp()]);
+
+    // Assert
+    const wall = screen.getByRole('region', { name: 'The wall' });
+    const body = screen.getByRole('region', { name: 'Screens' }).parentElement;
+    expect({
+      wall: wall.classList.contains('min-h-0'),
+      header: wall.firstElementChild?.classList.contains('shrink-0'),
+      body: ['min-h-0', 'overflow-y-auto'].map((name) => body?.classList.contains(name)),
+    }).toEqual({ wall: true, header: true, body: [true, true] });
+  });
+
+  it('gives focus back to the add button when the create dialog closes with Escape', async () => {
+    // Arrange
+    const { user } = renderFloorB([]);
+    await user.click(addButton());
+    await user.click(screen.getByRole('menuitem', { name: 'Create an app…' }));
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    expect({ dialog: screen.queryByRole('dialog'), focused: document.activeElement === addButton() }).toEqual({
+      dialog: null,
+      focused: true,
+    });
+  });
+
+  it('gives focus back to the add button when the create dialog, opened by keyboard, is cancelled', async () => {
+    // Arrange
+    const { user } = renderFloorB([]);
+    addButton().focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect({ dialog: screen.queryByRole('dialog'), focused: document.activeElement === addButton() }).toEqual({
+      dialog: null,
+      focused: true,
     });
   });
 
@@ -421,11 +489,15 @@ describe('FloorWall', () => {
     // Act
     await user.click(screen.getByRole('button', { name: 'Adicionar uma app à parede' }));
     const withApp = menuItems();
+    const floorLine = within(screen.getByRole('menuitem', { name: 'PR board · de A' })).getByText('de A').isConnected;
     await user.keyboard('{Escape}');
     await act(() => i18n.changeLanguage('en'));
 
     // Assert
-    expect(withApp).toEqual(['PR board · de A', 'Criar uma app…', 'Gerir na Biblioteca']);
+    expect({ withApp, floorLine }).toEqual({
+      withApp: ['PR board · de A', 'Criar uma app…', 'Gerir na Biblioteca'],
+      floorLine: true,
+    });
   });
 
   it('says in Portuguese when there is nothing to copy', async () => {

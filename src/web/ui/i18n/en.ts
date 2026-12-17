@@ -1415,6 +1415,7 @@ export const en = {
       add: 'Add an app to the wall',
       copyFrom: 'Copy from another floor',
       copyEntry: '{{title}} · from {{floor}}',
+      fromFloor: 'from {{floor}}',
       nothingToCopy: 'No apps on other floors to copy',
       copyFailed: "Couldn't copy the app. Try again.",
       create: 'Create an app…',
