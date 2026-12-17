@@ -85,7 +85,13 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 `--destructive` fill uses `--destructive-foreground` (`text-destructive-foreground`): white in light, dark ink
 (`#1F0A0C`) in dark. Text on a solid `--success` fill uses `--success-foreground` (`text-success-foreground`): dark
 ink in both themes (`#010604` in light, `#04140C` in dark), because white reaches only 4.33:1 on the light `#1F8A5B`.
-Never write plain white (`text-white`, `fg: 'white'`) on a status fill; a test in `theme.test.ts` forbids it.
+Never write plain white (`text-white`, `text-[#fff]`, `fg: 'white'`, `color: '#fff'`, `fill="white"`) on a status
+fill; a test in `theme.test.ts` forbids it (avatar art is exempt).
+
+A tint such as `bg-warning/15` is not a solid fill: text on it uses `text-foreground`, as `StatusBadge` does, and the
+status colour goes in an icon or a dot beside it. Amber text on a warning tint is not allowed: in light it reaches only
+4.08:1 over `--card` and 3.83:1 over `--background`. A test in `theme.test.ts` forbids `text-warning` together with
+`bg-warning/NN` and pins those ratios.
 
 ### Contrast
 
