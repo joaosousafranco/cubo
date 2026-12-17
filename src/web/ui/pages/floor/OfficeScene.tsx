@@ -575,7 +575,7 @@ function PersonMark({
         ].join(', ')}
         onClick={(event) => open(event.currentTarget)}
         onKeyDown={activate(open)}
-        className="cursor-pointer outline-none [&:focus-visible_.halo]:opacity-100 [&:hover_.halo]:opacity-100"
+        className="cursor-pointer outline-none [&:focus-visible_.halo]:opacity-100 [&:focus-visible_.focus-ring]:opacity-100 [&:hover_.halo]:opacity-100"
       >
         <circle
           className="halo opacity-0 transition-opacity"
@@ -585,6 +585,11 @@ function PersonMark({
           fill="var(--primary)"
           fillOpacity={0.25}
         />
+        {/* Keyboard focus only: a solid ring in the focus colour, edged in the page colour so it reads on any furniture. */}
+        <g className="focus-ring opacity-0" fill="none">
+          <circle cx={seat.x} cy={seat.y - 20} r={26.5} stroke="var(--background)" strokeWidth={6} />
+          <circle cx={seat.x} cy={seat.y - 20} r={26.5} stroke="var(--ring)" strokeWidth={3} />
+        </g>
         <g className={sway ? 'lounge-sway' : undefined}>
           <g transform={`translate(${seat.x - 20} ${seat.y - 40})${mirror ? ' translate(40 0) scale(-1 1)' : ''}`}>
             <Avatar look={person.look} name={person.name} size={40} className="bg-transparent" />
@@ -922,7 +927,7 @@ const SOFA = '#8a6f99';
 const SOFA_TOP = '#a58bb3';
 const TABLE = 'var(--scene-table)';
 const TABLE_TOP = 'var(--scene-table-top)';
-const BEANBAGS = ['#818cf8', '#5f8fbf'] as const;
+const BEANBAGS = ['var(--scene-rug-edge)', '#5f8fbf'] as const;
 
 /** The lounge's furniture, each piece with the depth it is drawn at, from its corner. */
 function loungeFurniture(lounge: Lounge): { depth: number; node: React.ReactNode }[] {
