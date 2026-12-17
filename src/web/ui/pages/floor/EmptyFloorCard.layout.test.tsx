@@ -102,24 +102,65 @@ describe('EmptyFloorCard and the floor’s controls', () => {
     });
   });
 
-  it('becomes one line on a short window: its title and two buttons, with the body, the hint and the icon dropped', () => {
+  it('becomes one line on a short window in a wide column: its title and two buttons, with the body, the hint and the icon dropped', () => {
     // Arrange
     renderEmptyFloor();
     const region = card();
 
     // Act
-    const shortHidden = (element: Element | null | undefined) =>
-      element?.className.split(' ').includes('short:hidden') ?? false;
+    const shortWideHidden = (element: Element | null | undefined) => {
+      const names = element?.className.split(' ') ?? [];
+      return names.includes('short:@2xl:hidden') || names.includes('short:hidden');
+    };
 
     // Assert
     expect({
-      body: shortHidden(within(region).getByText(/^Start by brainstorming/)),
-      hint: shortHidden(within(region).getByText('The chat is in the menu.').parentElement),
-      icon: shortHidden(region.querySelector('svg')?.parentElement),
-      title: shortHidden(within(region).getByRole('heading')),
+      row: region.className.split(' ').includes('short:@2xl:flex-row'),
+      body: shortWideHidden(within(region).getByText(/^Start by brainstorming/)),
+      hint: shortWideHidden(within(region).getByText('The chat is in the menu.').parentElement),
+      icon: shortWideHidden(region.querySelector('svg')?.parentElement),
+      title: shortWideHidden(within(region).getByRole('heading')),
       buttons: within(region)
         .getAllByRole('button')
-        .map((button) => shortHidden(button) || shortHidden(button.parentElement)),
-    }).toEqual({ body: true, hint: true, icon: true, title: false, buttons: [false, false] });
+        .map((button) => shortWideHidden(button) || shortWideHidden(button.parentElement)),
+    }).toEqual({ row: true, body: true, hint: true, icon: true, title: false, buttons: [false, false] });
+  });
+
+  /*
+   * On a short window in a narrow column (390×600, or 1280×600 with a side pane open), a one-line card would put the
+   * title beside the buttons and squeeze it to a word per line. So the short window's rules that make the card one line
+   * and drop the hint only apply when the column is wide too, and there the title keeps a real starting width beside the
+   * buttons. The browser check measured 390×600 and 1280×600 with the side pane at about 750px and 900px wide.
+   */
+  it('stays stacked on a short window in a narrow column: title, hint and buttons, with the body and the icon dropped', () => {
+    // Arrange
+    renderEmptyFloor();
+    const region = card();
+    const classes = (element: Element | null | undefined) => [...(element?.classList ?? [])];
+    const narrowShortHidden = (element: Element | null | undefined) =>
+      classes(element).some((name) => name === '@max-2xl:hidden' || name === 'short:hidden');
+    const heading = within(region).getByRole('heading');
+
+    // Act
+    const shortOnly = [region, ...region.querySelectorAll('*')].flatMap((element) =>
+      classes(element).filter((name) => name.startsWith('short:') && !name.startsWith('short:@2xl:')),
+    );
+
+    // Assert
+    expect({
+      shortOnly,
+      body: narrowShortHidden(within(region).getByText(/^Start by brainstorming/)),
+      hint: narrowShortHidden(within(region).getByText('The chat is in the menu.').parentElement),
+      icon: narrowShortHidden(region.querySelector('svg')?.parentElement),
+      title: narrowShortHidden(heading) || narrowShortHidden(heading.parentElement),
+      titleWidth: classes(heading.parentElement).includes('short:@2xl:basis-48'),
+    }).toEqual({
+      shortOnly: ['short:py-2', 'short:hidden', 'short:hidden'],
+      body: true,
+      hint: false,
+      icon: true,
+      title: false,
+      titleWidth: true,
+    });
   });
 });

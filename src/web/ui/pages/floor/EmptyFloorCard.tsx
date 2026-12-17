@@ -14,7 +14,8 @@ import { useDock } from '../../dock/DockControl';
  * row below the floor instead of floating over it, so it never covers a floor control (a Hire button, the zoom, the
  * door) at any size, zoom or scroll, and it takes no focus. Its layout follows the floor's column (an `@container`), not
  * the window, so it stays compact beside an open chat, and its row takes at most two fifths of the column. On a short
- * window it is one line: its title and buttons.
+ * window in a wide column it is one line: its title, with a real starting width, and its buttons; in a narrow column it
+ * stays stacked, so the title is never squeezed beside the buttons.
  */
 export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
@@ -35,19 +36,19 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
       <section
         aria-labelledby={title}
         aria-describedby={body}
-        className="mx-auto flex max-w-3xl flex-col items-center gap-2 rounded-2xl border bg-card p-3 text-center text-card-foreground shadow-sm @2xl:flex-row @2xl:gap-4 @2xl:p-4 @2xl:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
+        className="mx-auto flex max-w-3xl flex-col items-center gap-2 rounded-2xl border bg-card p-3 text-center text-card-foreground shadow-sm @2xl:flex-row @2xl:gap-4 @2xl:p-4 @2xl:text-left short:py-2 short:@2xl:flex-row short:@2xl:flex-wrap short:@2xl:justify-center"
       >
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary @max-2xl:hidden short:hidden">
           <MessagesSquare aria-hidden className="size-5" />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 short:@2xl:basis-48">
           <h2 id={title} className="font-display text-base font-semibold text-balance">
             {t('floor.empty.title', { floor: floor.name })}
           </h2>
           <p id={body} className="mt-1 text-sm text-muted-foreground @max-2xl:hidden short:hidden">
             {t('floor.empty.body')}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground short:hidden">
+          <p className="mt-1 text-xs text-muted-foreground short:@2xl:hidden">
             <span className="md:hidden">{t('floor.empty.whereMenu')}</span>
             <span className="max-md:hidden lg:hidden">{t('floor.empty.whereRail')}</span>
             <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
