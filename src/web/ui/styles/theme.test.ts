@@ -1,3 +1,4 @@
+import officeScene from '../pages/floor/OfficeScene.tsx?raw';
 import css from './global.css?raw';
 
 /** The custom properties a theme block of global.css sets, by name. */
@@ -7,7 +8,167 @@ function themeTokens(selector: ':root' | '.dark'): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/\n {2}--([a-z0-9-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]));
 }
 
+type Rgb = [number, number, number];
+type Oklch = { l: number; c: number; h: number };
+
+function srgbToLinear(channel: number): number {
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+/** The sRGB channels (0 to 1) of a #rrggbb colour, or undefined for any other value. */
+function hexToRgb(value: string): Rgb | undefined {
+  const hex = value.trim();
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+    return undefined;
+  }
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function rgbToOklch([r, g, b]: Rgb): Oklch {
+  const [lr, lg, lb] = [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)];
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return {
+    l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    c: Math.hypot(a, bb),
+    h: ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360,
+  };
+}
+
+/** The OKLCH form of a hex or oklch() value, or undefined when the value is not a colour (var(), url()). */
+function toOklch(value: string): Oklch | undefined {
+  const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*[\d.]+\s*)?\)$/.exec(value.trim());
+  if (oklch) {
+    return { l: Number(oklch[1]), c: Number(oklch[2]), h: Number(oklch[3]) };
+  }
+  const rgb = hexToRgb(value);
+  return rgb ? rgbToOklch(rgb) : undefined;
+}
+
+/** WCAG relative luminance of a #rrggbb colour; NaN when it is not one, so a contrast check fails. */
+function luminance(hex: string): number {
+  const rgb = hexToRgb(hex);
+  if (!rgb) {
+    return Number.NaN;
+  }
+  const [r, g, b] = rgb;
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+function contrast(foreground: string, background: string): number {
+  const [a, b] = [luminance(foreground), luminance(background)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+const KEPT_SCENE = /^scene-(sky-|skyline$|leaf|glass$|city-light$)/;
+const STATUS = /^(sign-|destructive$|success$|warning$|warning-foreground$)/;
+
+/** The foreground/background token pairs, with the ratio they must reach. */
+const TEXT_PAIRS: [string, string, number][] = [
+  ['foreground', 'background', 4.5],
+  ['muted-foreground', 'background', 4.5],
+  ['muted-foreground', 'card', 4.5],
+  ['muted-foreground', 'muted', 4.5],
+  ['muted-foreground', 'accent', 4.5],
+  ['primary-foreground', 'primary', 4.5],
+  ['accent-foreground', 'accent', 4.5],
+  ['brand', 'background', 4.5],
+  ['brand', 'card', 4.5],
+  ['brand', 'muted', 4.5],
+  ['secondary-foreground', 'secondary', 4.5],
+  ['rail-foreground', 'rail', 4.5],
+  ['screen-foreground', 'screen', 4.5],
+  ['warning-foreground', 'warning', 4.5],
+  ['ring', 'background', 3],
+  ['ring', 'card', 3],
+  ['input', 'background', 3],
+  ['input', 'card', 3],
+];
+
 describe('the Indigo Ink theme in global.css', () => {
+  it.each([':root', '.dark'] as const)(
+    'has no warm hue left outside the scene keep list and status tokens in %s',
+    (selector) => {
+      // Arrange
+      const tokens = Object.entries(themeTokens(selector)).filter(
+        ([name]) => !KEPT_SCENE.test(name) && !STATUS.test(name),
+      );
+
+      // Act
+      const warm = tokens.filter(([, value]) => {
+        const colour = toOklch(value);
+        return colour !== undefined && colour.c > 0.03 && colour.h >= 20 && colour.h <= 75;
+      });
+
+      // Assert
+      expect(tokens.length).toBeGreaterThan(30);
+      expect(warm).toEqual([]);
+    },
+  );
+
+  it.each([':root', '.dark'] as const)('reaches the contrast ratios of its text and focus pairs in %s', (selector) => {
+    // Arrange
+    const tokens = { ...themeTokens(':root'), ...themeTokens(selector) };
+
+    // Act
+    const failing = TEXT_PAIRS.map(([fg, bg, minimum]) => ({
+      pair: `${fg} on ${bg}`,
+      minimum,
+      ratio: contrast(tokens[fg] ?? '', tokens[bg] ?? ''),
+    })).filter(({ ratio, minimum }) => !(ratio >= minimum));
+
+    // Assert
+    expect(failing).toEqual([]);
+  });
+
+  it('measures contrast and hue correctly', () => {
+    // Arrange / Act
+    const blackOnWhite = contrast('#000000', '#ffffff');
+    const orange = toOklch('#c0703a');
+    const grey = toOklch('#808080');
+    const alpha = toOklch('oklch(0.85 0.14 85 / 0.85)');
+
+    // Assert
+    expect(blackOnWhite).toBeCloseTo(21, 5);
+    expect(orange?.h).toBeGreaterThan(20);
+    expect(orange?.h).toBeLessThan(75);
+    expect(orange?.c).toBeGreaterThan(0.03);
+    expect(grey?.c).toBeLessThan(0.001);
+    expect(alpha).toEqual({ l: 0.85, c: 0.14, h: 85 });
+    expect(toOklch('var(--foreground)')).toBeUndefined();
+  });
+
+  it('draws the office scene without the old warm hex colours, from the --scene-table tokens', () => {
+    // Arrange
+    const oldWarm = ['#c0703a', '#b98d62', '#e2c39b', '#d9714f'];
+
+    // Act
+    const left = oldWarm.filter((hex) => officeScene.toLowerCase().includes(hex));
+
+    // Assert
+    expect(left).toEqual([]);
+    expect(officeScene).toContain("'var(--scene-table)'");
+    expect(officeScene).toContain("'var(--scene-table-top)'");
+    expect(officeScene).toContain('var(--scene-planter)');
+  });
+
+  it('has no warm hex colour in the office scene', () => {
+    // Arrange
+    const hexes = officeScene.match(/#[0-9a-fA-F]{6}\b/g) ?? [];
+
+    // Act
+    const warm = hexes.filter((hex) => {
+      const colour = toOklch(hex);
+      return colour !== undefined && colour.c > 0.03 && colour.h >= 20 && colour.h <= 75;
+    });
+
+    // Assert
+    expect(warm).toEqual([]);
+  });
   it('sets the light and dark surface, text and brand colours of the palette', () => {
     // Arrange
     const palette = {
