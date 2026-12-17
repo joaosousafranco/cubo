@@ -1,5 +1,5 @@
-import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 
 import type { AppView, OfficeSnapshot, TaskView } from '#shared/contract/OfficeSnapshot';
@@ -24,8 +24,8 @@ const FLOORS = [aFloor({ id: 'a', name: 'A' }), FLOOR_B, aFloor({ id: 'c', name:
 const BOARD = anApp({ id: 'board-a', floorId: 'a', name: 'pr-board', title: 'PR board' });
 
 /** The wall of floor B, among floors A, B and C with these apps. */
-function renderFloorB(apps: AppView[], client = new FakeOfficeClient()) {
-  const snapshot = aSnapshot({ floors: FLOORS, apps });
+function renderFloorB(apps: AppView[], client = new FakeOfficeClient(), tasks: TaskView[] = []) {
+  const snapshot = aSnapshot({ floors: FLOORS, apps, tasks });
   return renderWithOffice(<FloorWall floor={FLOOR_B} />, { snapshot, client });
 }
 
@@ -204,10 +204,10 @@ describe('FloorWall', () => {
       after: menuItems(),
       errors: vi.mocked(toast.error).mock.calls,
     }).toEqual({
-      offered: ['PR board · from A', 'Manage in Library'],
+      offered: ['PR board · from A', 'Create an app…', 'Manage in Library'],
       sent: [['apps.copy', { appId: 'board-a', floorId: 'b' }]],
       tiles: ['PR boardNo state yet.'],
-      after: ['Manage in Library'],
+      after: ['Create an app…', 'Manage in Library'],
       errors: [],
     });
   });
@@ -226,7 +226,7 @@ describe('FloorWall', () => {
     await user.click(addButton());
 
     // Assert
-    expect(menuItems()).toEqual(['PR board · from A', 'PR board · from C', 'Manage in Library']);
+    expect(menuItems()).toEqual(['PR board · from A', 'PR board · from C', 'Create an app…', 'Manage in Library']);
   });
 
   it('says when there is nothing to copy, and still leads to the Library', async () => {
@@ -259,7 +259,7 @@ describe('FloorWall', () => {
       errors: vi.mocked(toast.error).mock.calls.length,
       screens: screen.queryByRole('region', { name: 'Screens' }),
       menu: menuItems(),
-    }).toEqual({ errors: 1, screens: null, menu: ['PR board · from A', 'Manage in Library'] });
+    }).toEqual({ errors: 1, screens: null, menu: ['PR board · from A', 'Create an app…', 'Manage in Library'] });
   });
 
   it('copies an app with commands and no page by keyboard alone, and its screen opens its commands', async () => {
@@ -296,7 +296,7 @@ describe('FloorWall', () => {
         .map((item) => item.textContent?.startsWith('Refresh')),
     }).toEqual({
       focused: 'Add an app to the wall',
-      highlighted: ['PR board · from A', 'Manage in Library'],
+      highlighted: ['PR board · from A', 'Create an app…'],
       closed: null,
       sent: [{ appId: 'board-a', floorId: 'b' }],
       commands: [true, false],
@@ -314,5 +314,56 @@ describe('FloorWall', () => {
 
     // Assert
     expect({ menu: screen.queryByRole('menu'), sent: client.commands }).toEqual({ menu: null, sent: [] });
+  });
+
+  it('creates an app on this floor from the wall, and opens the task it starts', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.create'] = Ok({ taskId: 'task-9' });
+    const { user } = renderFloorB([], client, [aTask({ id: 'task-9', floorId: 'b' })]);
+    await user.click(addButton());
+
+    // Act
+    await user.click(screen.getByRole('menuitem', { name: 'Create an app…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create an app' });
+    const floor = within(dialog).getByLabelText<HTMLSelectElement>('Make it on').value;
+    const folder = within(dialog).queryByRole('button', { name: 'Install from a folder instead' });
+    await user.type(within(dialog).getByLabelText('What should the app do?'), 'A board of the open pull requests');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(locationSpy.current).toBe('/floors/b/tasks/task-9'));
+
+    // Assert
+    expect({
+      floor,
+      folder,
+      sent: client.commands.map((command) => [command.name, command.input]),
+      dialog: screen.queryByRole('dialog'),
+    }).toEqual({
+      floor: 'b',
+      folder: null,
+      sent: [['apps.create', { floorId: 'b', request: 'A board of the open pull requests' }]],
+      dialog: null,
+    });
+  });
+
+  it('cancels creating an app from the wall, running nothing', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderFloorB([], client);
+    await user.click(addButton());
+    await user.click(screen.getByRole('menuitem', { name: 'Create an app…' }));
+    await user.type(screen.getByLabelText('What should the app do?'), 'A board');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = screen.queryByRole('dialog');
+    await user.click(addButton());
+
+    // Assert
+    expect({ dialog, sent: client.commands, menu: menuItems() }).toEqual({
+      dialog: null,
+      sent: [],
+      menu: ['Create an app…', 'Manage in Library'],
+    });
   });
 });
