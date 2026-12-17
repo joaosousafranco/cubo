@@ -174,7 +174,6 @@ export function FloorPage() {
               <BoardView floor={floor} groups={groups} lounge={lounge} onPerson={openPerson} onOpenBoard={openBoard} />
             </div>
           )}
-          {empty && <EmptyFloorCard floor={floor} />}
           {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
           {/* The door and the wall share the corner, one above the other, so neither hides the other. */}
           <div className="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-stretch gap-2">
@@ -182,6 +181,8 @@ export function FloorPage() {
             {office && <FloorWall floor={floor} />}
           </div>
         </div>
+        {/* Its own row below the floor, so it never covers a floor control. */}
+        {empty && <EmptyFloorCard floor={floor} />}
       </SurfaceLook.Provider>
     </div>
   );

@@ -10,8 +10,9 @@ import { useChatSuggestionActions } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 
 /**
- * What an empty floor says while nobody works on it: brainstorm in the floor chat first, or give a task. It sits in the
- * middle of the floor without blocking it: outside the card the floor still scrolls and zooms, and it takes no focus.
+ * What an empty floor says while nobody works on it: brainstorm in the floor chat first, or give a task. It takes its own
+ * row below the floor instead of floating over it, so it never covers a floor control (a Hire button, the zoom, the
+ * door) at any size, zoom or scroll, and it takes no focus. On a short window it is one line: its title and buttons.
  */
 export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
@@ -28,22 +29,29 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-y-auto p-4">
+    <div data-floor-row className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4 short:pb-2">
       <section
         aria-labelledby={title}
         aria-describedby={body}
-        className="pointer-events-auto w-full max-w-md rounded-2xl border bg-card p-5 text-center text-card-foreground shadow-lg sm:p-7"
+        className="mx-auto flex max-w-3xl flex-col items-center gap-3 rounded-2xl border bg-card p-4 text-center text-card-foreground shadow-sm sm:flex-row sm:gap-4 sm:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
       >
-        <div className="mx-auto mb-3 grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
-          <MessagesSquare aria-hidden className="size-6" />
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary short:hidden">
+          <MessagesSquare aria-hidden className="size-5" />
         </div>
-        <h2 id={title} className="mb-2 font-display text-lg font-semibold text-balance">
-          {t('floor.empty.title', { floor: floor.name })}
-        </h2>
-        <p id={body} className="mb-5 text-sm text-muted-foreground">
-          {t('floor.empty.body')}
-        </p>
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 id={title} className="font-display text-base font-semibold text-balance">
+            {t('floor.empty.title', { floor: floor.name })}
+          </h2>
+          <p id={body} className="mt-1 text-sm text-muted-foreground short:hidden">
+            {t('floor.empty.body')}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground short:hidden">
+            <span className="md:hidden">{t('floor.empty.whereMenu')}</span>
+            <span className="max-md:hidden lg:hidden">{t('floor.empty.whereRail')}</span>
+            <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-center gap-2">
           <Button disabled={chatOpen} onClick={brainstorm}>
             <MessagesSquare aria-hidden />
             {chatOpen ? t('floor.empty.chatOpen') : t('floor.empty.brainstorm')}
@@ -52,11 +60,6 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
             {t('floor.empty.giveTask')}
           </Button>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          <span className="md:hidden">{t('floor.empty.whereMenu')}</span>
-          <span className="max-md:hidden lg:hidden">{t('floor.empty.whereRail')}</span>
-          <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
-        </p>
       </section>
     </div>
   );
