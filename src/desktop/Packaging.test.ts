@@ -34,7 +34,7 @@ function jobs(workflow: string): Record<string, string> {
 /** The file names electron-builder gives each target, from its `artifactName` templates and the listed architectures. */
 function packagedNames(config: string): string[] {
   const names: string[] = [];
-  for (const [, target, template] of config.matchAll(/^(\w+):\n(?:\s+.*\n)*?\s+artifactName: (\S+)$/gm)) {
+  for (const [, target, template] of config.matchAll(/^(\w+):\n(?:[ \t][^\n]*\n)*?[ \t]+artifactName: (\S+)$/gm)) {
     const ext = target === 'nsis' ? 'exe' : target === 'appImage' ? 'AppImage' : String(target);
     const arches = target === 'dmg' ? ['arm64', 'x64'] : ['x64'];
     for (const arch of arches)
