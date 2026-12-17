@@ -3,7 +3,6 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useSta
 import type { WorkshopKind } from '#shared/kernel/Workshops';
 
 import type { CatchUpRange } from '../../domain/models/CatchUp';
-import { useSurfaceLook } from '../components/primitives/surface-look';
 
 export type DialogRequest =
   | { readonly kind: 'addFloor' }
@@ -34,33 +33,23 @@ export type DialogRequest =
 
 type Dialogs = {
   readonly dialog: DialogRequest | undefined;
-  /** The look of the view the dialog was opened from, which it takes on. */
-  readonly look: string | undefined;
   openDialog(dialog: DialogRequest): void;
   closeDialog(): void;
 };
 
-type Store = Omit<Dialogs, 'openDialog'> & { open(dialog: DialogRequest, look: string | undefined): void };
-
-const DialogsContext = createContext<Store | undefined>(undefined);
+const DialogsContext = createContext<Dialogs | undefined>(undefined);
 
 export function DialogsProvider({ children }: { children: ReactNode }) {
-  const [opened, setOpened] = useState<{ dialog: DialogRequest; look: string | undefined } | undefined>(undefined);
-  const open = useCallback((dialog: DialogRequest, look: string | undefined) => setOpened({ dialog, look }), []);
-  const closeDialog = useCallback(() => setOpened(undefined), []);
-  const value = useMemo(
-    () => ({ dialog: opened?.dialog, look: opened?.look, open, closeDialog }),
-    [opened, open, closeDialog],
-  );
+  const [dialog, setDialog] = useState<DialogRequest | undefined>(undefined);
+  const openDialog = useCallback((request: DialogRequest) => setDialog(request), []);
+  const closeDialog = useCallback(() => setDialog(undefined), []);
+  const value = useMemo(() => ({ dialog, openDialog, closeDialog }), [dialog, openDialog, closeDialog]);
   return <DialogsContext.Provider value={value}>{children}</DialogsContext.Provider>;
 }
 
-/** The dialog open now, and opening one that takes on the look of the view it is opened from. */
+/** The dialog open now, and opening or closing one. */
 export function useDialogs(): Dialogs {
   const dialogs = useContext(DialogsContext);
   if (!dialogs) throw new Error('useDialogs needs a DialogsProvider above it.');
-  const look = useSurfaceLook();
-  const { open } = dialogs;
-  const openDialog = useCallback((dialog: DialogRequest) => open(dialog, look), [open, look]);
-  return { dialog: dialogs.dialog, look: dialogs.look, openDialog, closeDialog: dialogs.closeDialog };
+  return dialogs;
 }

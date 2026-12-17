@@ -1,9 +1,10 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import type { AppView, TaskView } from '#shared/contract/OfficeSnapshot';
 
 import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { FloorWall } from './FloorWall';
 
 const WALL_KEY = 'cubo.floorWall';
@@ -18,7 +19,10 @@ function renderWall(tasks: TaskView[], apps: AppView[] = []) {
 }
 
 describe('FloorWall', () => {
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    void i18n.changeLanguage('en');
+  });
 
   it('lists the hand-overs and who works together', () => {
     // Act
@@ -91,6 +95,24 @@ describe('FloorWall', () => {
         'in a browser',
       ],
     });
+  });
+
+  it('names every sign state in Portuguese as it always has', async () => {
+    // Arrange
+    const { user } = renderWall([]);
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^Legenda/ }));
+
+    // Assert
+    const legend = await screen.findByRole('dialog');
+    expect(
+      within(within(legend).getByRole('list', { name: /^Sinais/ }))
+        .getAllByRole('listitem')
+        .slice(0, 6)
+        .map((item) => item.textContent),
+    ).toEqual(['A trabalhar', 'Precisa de si', 'Concluído, para rever', 'Falhou', 'Na fila ou parado', 'Sem tarefa']);
   });
 
   it('hides and shows the wall, and remembers it', async () => {
