@@ -2000,14 +2000,39 @@ describe('TaskRunner', () => {
       process.on('unhandledRejection', onUnhandled);
 
       // Act
-      await runner.shutdown();
-      runtime.lastSession.finishTurn('end_turn');
-      await turn.catch((error: unknown) => unhandled.push(error));
-      await flush();
-      process.off('unhandledRejection', onUnhandled);
+      try {
+        await runner.shutdown();
+        runtime.lastSession.finishTurn('end_turn');
+        await turn.catch((error: unknown) => unhandled.push(error));
+        await flush();
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
 
       // Assert
-      expect({ status: journal.get('task-1')!.status, unhandled }).toEqual({ status: 'stopped', unhandled: [] });
+      expect({ status: journal.get('task-1')!.status, closed: runtime.lastSession.closed, unhandled }).toEqual({
+        status: 'stopped',
+        closed: true,
+        unhandled: [],
+      });
+    });
+
+    it('leaves a task that failed while its turn ran failed when the turn ends cancelled', async () => {
+      // Arrange
+      const { journal, runner, runtime } = setup();
+      await journal.load();
+      const turn = runner.start('task-1', { kind: 'first' });
+      await flush();
+      const unhandled: unknown[] = [];
+
+      // Act
+      journal.save({ ...journal.get('task-1')!, status: 'failed' });
+      runtime.lastSession.finishTurn('cancelled');
+      await turn.catch((error: unknown) => unhandled.push(error));
+      await flush();
+
+      // Assert
+      expect({ status: journal.get('task-1')!.status, unhandled }).toEqual({ status: 'failed', unhandled: [] });
     });
 
     it('waits on shutdown for a task still opening its session, and closes that session', async () => {
