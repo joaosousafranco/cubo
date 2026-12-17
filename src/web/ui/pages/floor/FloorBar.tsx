@@ -124,7 +124,7 @@ function FloorChips({ floorId }: { readonly floorId: string }) {
             onClick={() => openDialog({ kind: 'fireLounge', floorId })}
             className={cn(
               chip,
-              'bg-muted text-muted-foreground outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              'bg-muted text-muted-foreground outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring',
             )}
           >
             {t('floor.counts.idle', { count: activity.idle })}

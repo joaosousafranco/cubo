@@ -78,7 +78,7 @@ export function HistoryChart({ report }: { report: UsageReportView }) {
                     <button
                       type="button"
                       aria-label={describe(bucket)}
-                      className="group flex h-full w-full max-w-6 items-end outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="group flex h-full w-full max-w-6 items-end outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span
                         className="block w-full rounded-t-[4px] bg-primary transition-opacity group-hover:opacity-80"
