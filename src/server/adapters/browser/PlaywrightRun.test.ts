@@ -38,7 +38,12 @@ const stubResolver = (cwd: string) => join(cwd, 'node_modules', '@playwright', '
 
 describe('PlaywrightRun', () => {
   const made: string[] = [];
+  beforeEach(() => {
+    // The desktop app's marker must reach Playwright only when the office's Node.js asks for it, never from the shell.
+    vi.stubEnv('ELECTRON_RUN_AS_NODE', undefined);
+  });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
