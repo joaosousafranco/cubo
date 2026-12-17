@@ -13,7 +13,7 @@ import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { SurfaceLook } from '../../components/primitives/surface-look';
 import { useDialogs } from '../../dialogs/DialogsContext';
-import { useChatSuggestion } from '../../dock/ChatSuggestion';
+import { useChatSuggestionActions } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 import { withPerson } from '../../dock/DockState';
 import { BoardView } from './BoardView';
@@ -55,7 +55,7 @@ export function FloorPage() {
   const groups = useMemo(() => (floor ? departmentGroups(snapshot, floor) : []), [snapshot, floor]);
   const lounge = useMemo(() => (floor ? loungeOf(snapshot, floor.id) : []), [snapshot, floor]);
   const layout = useMemo(() => layoutOffice(groups, lounge), [groups, lounge]);
-  const { show: showSuggestion } = useChatSuggestion();
+  const { show: showSuggestion } = useChatSuggestionActions();
   /**
    * Nobody hired on a furnished floor: the Office and Board views say where to start (queued tasks, visitors and agent tabs
    * do not count). The Future view keeps its own look.

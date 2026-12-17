@@ -1,4 +1,10 @@
-import { CHAT_SUGGESTION_KEY, readEndedSuggestions, withEnded, writeEndedSuggestions } from './ChatSuggestionStore';
+import {
+  CHAT_SUGGESTION_KEY,
+  pruned,
+  readEndedSuggestions,
+  withEnded,
+  writeEndedSuggestions,
+} from './ChatSuggestionStore';
 
 describe('ChatSuggestionStore', () => {
   afterEach(() => localStorage.clear());
@@ -50,6 +56,28 @@ describe('ChatSuggestionStore', () => {
 
     // Act
     const next = withEnded(ended, ['floor-2']);
+
+    // Assert
+    expect(next).toBe(ended);
+  });
+
+  it('drops the floors that no longer exist', () => {
+    // Arrange
+    const ended = ['floor-1', 'deleted', 'floor-2'];
+
+    // Act
+    const next = pruned(ended, ['floor-2', 'floor-1', 'floor-3']);
+
+    // Assert
+    expect(next).toEqual(['floor-1', 'floor-2']);
+  });
+
+  it('gives back the very same list when every floor ended still exists', () => {
+    // Arrange
+    const ended = ['floor-1', 'floor-2'];
+
+    // Act
+    const next = pruned(ended, ['floor-2', 'floor-1']);
 
     // Assert
     expect(next).toBe(ended);

@@ -134,6 +134,7 @@ export const pt: Dictionary = {
       giveTask: 'Dar uma tarefa',
       whereSide: 'A conversa está no painel lateral, à direita.',
       whereMenu: 'A conversa está no menu.',
+      whereRail: 'A conversa está na barra à direita e abre por cima do piso.',
     },
     hire: 'Contratar',
     zoomIn: 'Aproximar',

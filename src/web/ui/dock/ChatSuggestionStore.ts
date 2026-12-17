@@ -29,3 +29,9 @@ export function withEnded(ended: readonly string[], floorIds: readonly string[])
   const added = [...new Set(floorIds)].filter((id) => !ended.includes(id));
   return added.length === 0 ? ended : [...ended, ...added];
 }
+
+/** The floors ended that still exist; the very same list when none was deleted, so nothing is written needlessly. */
+export function pruned(ended: readonly string[], liveIds: readonly string[]): readonly string[] {
+  const kept = ended.filter((id) => liveIds.includes(id));
+  return kept.length === ended.length ? ended : kept;
+}
