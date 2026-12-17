@@ -27,7 +27,11 @@ describe('AgentProcess', () => {
 
   it("stops reading the agent's output when the reader cancels", async () => {
     // Arrange
-    const agent = nodeRunning(`setInterval(() => process.stdout.write('{"jsonrpc":"2.0","method":"tick"}\\n'), 5);`);
+    // The agent ignores a broken output pipe: left to itself it would die of EPIPE (exit code 1) as soon as the
+    // reader cancels, racing the kill signal. Ignoring it leaves stop() as the only thing that ends the process.
+    const agent = nodeRunning(
+      `process.stdout.on('error', () => {}); setInterval(() => process.stdout.write('{"jsonrpc":"2.0","method":"tick"}\\n'), 5);`,
+    );
     const reader = agent.stream.readable.getReader();
     await reader.read();
 
