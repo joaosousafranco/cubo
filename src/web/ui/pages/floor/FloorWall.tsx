@@ -10,7 +10,7 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -20,7 +20,9 @@ import { appsOn, copyableTo } from '../../../domain/models/Apps';
 import { FLOOR_CUES, type FloorCue, handoffs, huddles } from '../../../domain/models/LivingFloor';
 import { SIGN_STATES, WORK_POSES } from '../../../domain/models/WorkSign';
 import { useCommand, useSnapshot } from '../../app/OfficeHooks';
+import { CreateAppForm } from '../../apps/CreateAppForm';
 import { Button } from '../../components/primitives/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/primitives/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -98,40 +100,54 @@ function Legend() {
 }
 
 /**
- * Puts an app on the floor from its wall: a copy of an app of another floor without one of its name here, or a way to
- * the Library's apps. A failed copy shows the office's usual error.
+ * Puts an app on the floor from its wall: a copy of an app of another floor without one of its name here, a new one made
+ * from a description (on this floor unless the user picks another), or a way to the Library's apps. A failed copy shows
+ * the office's usual error.
  */
 function AddApp({ floorId }: { floorId: string }) {
   const { t } = useTranslation();
   const run = useCommand();
   const navigate = useNavigate();
   const copyable = copyableTo(useSnapshot(), floorId);
+  const [creating, setCreating] = useState(false);
+  const closeCreate = useCallback(() => setCreating(false), []);
   const label = t('apps.wall.add');
   return (
-    <DropdownMenu>
-      <Tooltip content={label}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={label}>
-            <Plus />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="max-w-72">
-        <DropdownMenuLabel>{t('apps.wall.copyFrom')}</DropdownMenuLabel>
-        {copyable.length === 0 ? (
-          <p className="px-2 pb-1.5 text-xs text-muted-foreground">{t('apps.wall.nothingToCopy')}</p>
-        ) : (
-          copyable.map(({ app, floor }) => (
-            <DropdownMenuItem key={app.id} onSelect={() => void run('apps.copy', { appId: app.id, floorId })}>
-              <Monitor className="text-muted-foreground" aria-hidden />
-              <span className="truncate">{t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}</span>
-            </DropdownMenuItem>
-          ))
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void navigate('/library?tab=apps')}>{t('apps.manage')}</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <Tooltip content={label}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={label}>
+              <Plus />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="max-w-72">
+          <DropdownMenuLabel>{t('apps.wall.copyFrom')}</DropdownMenuLabel>
+          {copyable.length === 0 ? (
+            <p className="px-2 pb-1.5 text-xs text-muted-foreground">{t('apps.wall.nothingToCopy')}</p>
+          ) : (
+            copyable.map(({ app, floor }) => (
+              <DropdownMenuItem key={app.id} onSelect={() => void run('apps.copy', { appId: app.id, floorId })}>
+                <Monitor className="text-muted-foreground" aria-hidden />
+                <span className="truncate">{t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}</span>
+              </DropdownMenuItem>
+            ))
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setCreating(true)}>{t('apps.wall.create')}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void navigate('/library?tab=apps')}>{t('apps.manage')}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{t('apps.add')}</DialogTitle>
+          </DialogHeader>
+          {creating && <CreateAppForm floorId={floorId} onDone={closeCreate} className="border-0 bg-transparent p-0" />}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
