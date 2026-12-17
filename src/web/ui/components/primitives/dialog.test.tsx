@@ -252,6 +252,34 @@ describe('DialogContent', () => {
     label.remove();
   });
 
+  it('keeps the focus where the menu’s label passed it on, when the label gives it to something inside', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    const label = document.createElement('div');
+    label.id = 'floor-menu-wrapper';
+    const inner = document.createElement('button');
+    label.append(inner);
+    label.focus = () => inner.focus();
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-labelledby', 'floor-menu-wrapper');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(label, menu);
+    item.focus();
+    render(<OpenAtOnceWithTrigger />);
+    menu.remove();
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(inner);
+    label.remove();
+  });
+
   it('leaves the focus where something else put it as the dialog closed', async () => {
     // Arrange
     const user = userEvent.setup();
