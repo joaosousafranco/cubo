@@ -5,6 +5,7 @@ import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aFloor, anAgentType, anApp, aSnapshot, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import { LAST_FLOOR_KEY } from '../../app/LastFloor';
 import { LibraryPage } from './LibraryPage';
 
 const PREVIEW = {
@@ -347,6 +348,38 @@ describe('AppsTab', () => {
       sent: [{ floorId: 'floor-1', request: 'A changelog board', global: true }],
       waiting: true,
       url: '/library?tab=apps',
+    });
+  });
+
+  it('starts the create form on the floor shown last, offers the folder link, and makes a global app there, then opens its task', async () => {
+    // Arrange
+    localStorage.setItem(LAST_FLOOR_KEY, 'floor-2');
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.create'] = Ok({ taskId: 'task-9' });
+    const { user } = renderWithOffice(<LibraryPage />, {
+      client,
+      route: '/library?tab=apps',
+      snapshot: aSnapshot({
+        floors: [aFloor(), aFloor({ id: 'floor-2', name: 'web' })],
+        tasks: [aTask({ id: 'task-9', floorId: 'floor-2' })],
+      }),
+    });
+    await user.click(screen.getByRole('button', { name: 'Create an app' }));
+    const form = screen.getByRole('form', { name: 'Create an app' });
+    const floor = within(form).getByLabelText<HTMLSelectElement>('Make it on').value;
+    const folder = Boolean(within(form).queryByRole('button', { name: 'Install from a folder instead' }));
+    await user.type(within(form).getByLabelText('What should the app do?'), 'A changelog board');
+    await user.click(within(form).getByRole('switch', { name: 'Global app' }));
+
+    // Act
+    await user.click(within(form).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(locationSpy.current).toBe('/floors/floor-2/tasks/task-9'));
+
+    // Assert
+    expect({ floor, folder, sent: appCommands(client).map((command) => command.input) }).toEqual({
+      floor: 'floor-2',
+      folder: true,
+      sent: [{ floorId: 'floor-2', request: 'A changelog board', global: true }],
     });
   });
 
