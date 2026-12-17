@@ -694,6 +694,17 @@ describe('ACPAgentRuntime', () => {
       expect(probe).toEqual(expect.objectContaining({ needsSignIn: true, models: [] }));
     });
 
+    it('reports a sign-in a prompt needs, as an agent whose sign-in ran out asks once its session is open', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness({ FAKE_ACP_AUTH: 'expired' }));
+
+      // Act
+      const [, failure] = await session.prompt([{ type: 'text', text: 'hello' }]);
+
+      // Assert
+      expect(failure).toEqual(new HarnessAuthenticationFailure('harness-1', 'Authentication required'));
+    });
+
     it('reports a sign-in to a resumed session that needs one', async () => {
       const { sessionRequest } = request(fakeHarness({ FAKE_ACP_AUTH: 'required' }), {
         resumeSessionId: 'fake-session-1',
