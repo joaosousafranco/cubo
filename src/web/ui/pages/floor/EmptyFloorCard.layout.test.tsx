@@ -62,6 +62,46 @@ describe('EmptyFloorCard and the floor’s controls', () => {
     }).toEqual({ rowInPage: true, rowAfterFloor: true, lifted: [], controlsInFloor: true, hires: true });
   });
 
+  /*
+   * With the chat open beside the floor at 1280×800, the floor's column is about 530px wide while the window is wide, so
+   * the card follows the column's width, not the window's: below 42rem it keeps its title, where the chat is and its
+   * buttons, and its row never takes more than two fifths of the column. The browser check measured it at 1280×800,
+   * 1280×700 and 1024×700 with the chat open.
+   */
+  it('follows the width of the floor’s column, not the window: in a narrow column it drops its icon and body', () => {
+    // Arrange
+    renderEmptyFloor();
+    const region = card();
+    const classes = (element: Element | null | undefined) => element?.className.split(' ') ?? [];
+    const compactHidden = (element: Element | null | undefined) => classes(element).includes('@max-2xl:hidden');
+
+    // Act
+    const row = region.closest('[data-floor-row]');
+
+    // Assert
+    expect({
+      container: classes(row?.parentElement).includes('@container'),
+      capped: classes(row).includes('max-h-2/5') && classes(row).includes('overflow-y-auto'),
+      windowLayout: [...classes(row), ...classes(region)].filter((name) => /^(max-)?(sm|md|lg):/.test(name)),
+      body: compactHidden(within(region).getByText(/^Start by brainstorming/)),
+      hint: compactHidden(within(region).getByText('The chat is in the menu.').parentElement),
+      icon: compactHidden(region.querySelector('svg')?.parentElement),
+      title: compactHidden(within(region).getByRole('heading')),
+      buttons: within(region)
+        .getAllByRole('button')
+        .map((button) => compactHidden(button) || compactHidden(button.parentElement)),
+    }).toEqual({
+      container: true,
+      capped: true,
+      windowLayout: [],
+      body: true,
+      hint: false,
+      icon: true,
+      title: false,
+      buttons: [false, false],
+    });
+  });
+
   it('becomes one line on a short window: its title and two buttons, with the body, the hint and the icon dropped', () => {
     // Arrange
     renderEmptyFloor();

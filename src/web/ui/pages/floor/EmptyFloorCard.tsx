@@ -12,7 +12,9 @@ import { useDock } from '../../dock/DockControl';
 /**
  * What an empty floor says while nobody works on it: brainstorm in the floor chat first, or give a task. It takes its own
  * row below the floor instead of floating over it, so it never covers a floor control (a Hire button, the zoom, the
- * door) at any size, zoom or scroll, and it takes no focus. On a short window it is one line: its title and buttons.
+ * door) at any size, zoom or scroll, and it takes no focus. Its layout follows the floor's column (an `@container`), not
+ * the window, so it stays compact beside an open chat, and its row takes at most two fifths of the column. On a short
+ * window it is one line: its title and buttons.
  */
 export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
@@ -29,20 +31,20 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   };
 
   return (
-    <div data-floor-row className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4 short:pb-2">
+    <div data-floor-row className="max-h-2/5 shrink-0 overflow-y-auto px-3 pb-3 @2xl:px-4 @2xl:pb-4 short:pb-2">
       <section
         aria-labelledby={title}
         aria-describedby={body}
-        className="mx-auto flex max-w-3xl flex-col items-center gap-2 rounded-2xl border bg-card p-3 text-center text-card-foreground shadow-sm sm:flex-row sm:gap-4 sm:p-4 sm:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
+        className="mx-auto flex max-w-3xl flex-col items-center gap-2 rounded-2xl border bg-card p-3 text-center text-card-foreground shadow-sm @2xl:flex-row @2xl:gap-4 @2xl:p-4 @2xl:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
       >
-        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary max-sm:hidden short:hidden">
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary @max-2xl:hidden short:hidden">
           <MessagesSquare aria-hidden className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 id={title} className="font-display text-base font-semibold text-balance">
             {t('floor.empty.title', { floor: floor.name })}
           </h2>
-          <p id={body} className="mt-1 text-sm text-muted-foreground max-sm:hidden short:hidden">
+          <p id={body} className="mt-1 text-sm text-muted-foreground @max-2xl:hidden short:hidden">
             {t('floor.empty.body')}
           </p>
           <p className="mt-1 text-xs text-muted-foreground short:hidden">
