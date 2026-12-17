@@ -372,6 +372,158 @@ describe('TasksPage', () => {
     ]);
   });
 
+  describe('the strip of who worked on the task', () => {
+    const team = (leadStatus: 'idle' | 'closed') =>
+      aSnapshot({
+        staff: [
+          aPerson(),
+          aPerson({ id: 'staff-2', name: 'Rui', agentTypeId: 'tester' }),
+          aPerson({ id: 'staff-3', name: 'Eva', agentTypeId: 'tester' }),
+        ],
+        agentTypes: [anAgentType(), anAgentType({ id: 'tester', title: 'Tester' })],
+        tasks: [
+          aTask({ status: leadStatus }),
+          aTask({
+            id: 'sub-1',
+            title: 'Plan it',
+            status: 'closed',
+            staffId: 'staff-2',
+            agentTypeId: 'tester',
+            parentTaskId: 'task-1',
+            createdAt: '2026-12-11T10:01:00.000Z',
+          }),
+          aTask({
+            id: 'sub-2',
+            title: 'Test it',
+            status: leadStatus === 'closed' ? 'closed' : 'working',
+            staffId: 'staff-3',
+            agentTypeId: 'tester',
+            parentTaskId: 'task-1',
+            createdAt: '2026-12-11T10:02:00.000Z',
+          }),
+        ],
+      });
+    const strip = () => screen.getByRole('heading', { name: 'Who worked on this task' }).parentElement!;
+    const items = () =>
+      Array.from(strip().querySelectorAll('li')).map((item) => item.getAttribute('data-worker') ?? 'chevron');
+    const visibleText = (item: Element) =>
+      Array.from(item.querySelectorAll('span'))
+        .filter((span) => !span.classList.contains('sr-only') && span.children.length === 0)
+        .map((span) => span.textContent)
+        .filter(Boolean);
+
+    it('shows the lead first with its status, a chevron, who is still working, then who is done', () => {
+      // Act
+      renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: team('idle'),
+      });
+
+      // Assert
+      const lead = strip().querySelector('[data-worker="lead"]')!;
+      const working = strip().querySelector('[data-worker="working"]')!;
+      expect({
+        items: items(),
+        leadDot: lead.querySelector('i[aria-hidden]') !== null,
+        working: visibleText(working),
+        chevron: strip().querySelector('li:not([data-worker])')?.getAttribute('aria-hidden'),
+      }).toEqual({
+        items: ['lead', 'chevron', 'working', 'done'],
+        leadDot: true,
+        working: ['Eva', 'Tester'],
+        chevron: 'true',
+      });
+    });
+
+    it('keeps a closed lead strong, with its status, and shows a closed colleague only as a face', () => {
+      // Act
+      renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: team('closed'),
+      });
+
+      // Assert
+      const lead = strip().querySelector('[data-worker="lead"]')!;
+      const done = strip().querySelectorAll('[data-worker="done"]');
+      expect({
+        items: items(),
+        leadDot: lead.querySelector('i[aria-hidden]') !== null,
+        leadText: visibleText(lead),
+        doneText: Array.from(done).map(visibleText),
+        names: Array.from(done).map((item) => within(item as HTMLElement).getByRole('button').textContent),
+      }).toEqual({
+        items: ['lead', 'chevron', 'done', 'done'],
+        leadDot: true,
+        leadText: ['Ada', 'Lead'],
+        doneText: [[], []],
+        names: ['RuiRuiTesterClosed', 'EvaEvaTesterClosed'],
+      });
+    });
+
+    it('names a closed colleague in a tooltip on hover', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: team('idle'),
+      });
+
+      // Act
+      await user.hover(screen.getByRole('button', { name: /^RuiRuiTesterClosed$/ }));
+
+      // Assert
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Rui · Tester');
+    });
+
+    it('names a closed colleague by their type id when the type is gone', async () => {
+      // Arrange
+      const gone = team('idle');
+      const { user } = renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: { ...gone, agentTypes: gone.agentTypes.filter((type) => type.id !== 'tester') },
+      });
+
+      // Act
+      await user.hover(screen.getByRole('button', { name: /^RuiRuitesterClosed$/ }));
+
+      // Assert
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Rui · tester');
+    });
+
+    it('opens a closed colleague from their face', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot: team('idle'),
+      });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: /^RuiRuiTesterClosed$/ }));
+
+      // Assert
+      expect({
+        at: locationSpy.current,
+        current: screen.getByRole('button', { name: /^RuiRuiTesterClosed$/ }).getAttribute('aria-current'),
+      }).toEqual({ at: '/floors/floor-1/tasks?selected=sub-1', current: 'true' });
+    });
+
+    it('hides when only the lead worked on the task', () => {
+      // Act
+      renderWithOffice(<TasksPage />, {
+        ...route,
+        route: '/floors/floor-1/tasks?selected=task-1',
+        snapshot,
+      });
+
+      // Assert
+      expect(screen.queryByRole('heading', { name: 'Who worked on this task' })).toBeNull();
+    });
+  });
+
   it('opens the lead from its sub-task and from who worked on it', async () => {
     // Arrange
     const tree = aSnapshot({

@@ -11,7 +11,7 @@ import {
   type TaskFilter,
   taskFilterCounts,
   tasksPageList,
-  whoWorked,
+  taskTeam,
   workerName,
 } from '../../../domain/models/TaskTree';
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -21,6 +21,7 @@ import { StatusDot, TaskStatusBadge } from '../../components/people/StatusBadge'
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
+import { Tooltip } from '../../components/primitives/tooltip';
 import { cn } from '../../components/primitives/utils';
 import { RepeatTag } from '../../components/repeat/RepeatBar';
 import { useDialogs } from '../../dialogs/DialogsContext';
@@ -112,9 +113,93 @@ function TaskEntry({
   );
 }
 
+/** One of who worked on a task, as a pill: status, face, name, and the lead's role or the agent type. */
+function WorkerPill({
+  task,
+  lead,
+  selected,
+  onSelect,
+}: {
+  task: TaskView;
+  lead: boolean;
+  selected: string;
+  onSelect: (task: TaskView) => void;
+}) {
+  const { t } = useTranslation();
+  const snapshot = useSnapshot();
+  const person = personById(snapshot, task.staffId);
+  return (
+    <button
+      type="button"
+      aria-current={task.id === selected ? 'true' : undefined}
+      onClick={() => onSelect(task)}
+      className={cn(
+        'flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs hover:bg-accent',
+        lead && 'border-primary/60 bg-primary/10 font-medium hover:bg-primary/15',
+        task.id === selected && 'border-primary bg-primary/10',
+        lead && task.id === selected && 'bg-primary/20 ring-1 ring-primary',
+      )}
+      title={task.title}
+    >
+      <StatusDot status={task.status} />
+      {person && <Avatar look={person.look} name={person.name} size={18} />}
+      <span>{workerName(snapshot, task)}</span>
+      <span className="text-muted-foreground">
+        {lead ? t('tasks.lead') : agentTypeById(snapshot, task.agentTypeId)?.title}
+      </span>
+    </button>
+  );
+}
+
+/** A colleague done with their sub-task, as a grey face that names them on hover and opens their conversation. */
+function DoneFace({
+  task,
+  selected,
+  onSelect,
+}: {
+  task: TaskView;
+  selected: string;
+  onSelect: (task: TaskView) => void;
+}) {
+  const { t } = useTranslation();
+  const snapshot = useSnapshot();
+  const person = personById(snapshot, task.staffId);
+  const name = workerName(snapshot, task);
+  const type = agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId;
+  const chosen = task.id === selected;
+  return (
+    <Tooltip content={`${name} · ${type}`}>
+      <button
+        type="button"
+        aria-current={chosen ? 'true' : undefined}
+        onClick={() => onSelect(task)}
+        className={cn(
+          'group flex cursor-pointer rounded-full p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          chosen && 'ring-2 ring-primary',
+        )}
+      >
+        {person && (
+          <span
+            className={cn(
+              'flex transition',
+              !chosen &&
+                'opacity-50 grayscale group-hover:opacity-100 group-hover:grayscale-0 group-focus-visible:opacity-100 group-focus-visible:grayscale-0',
+            )}
+          >
+            <Avatar look={person.look} name={person.name} size={24} />
+          </span>
+        )}
+        <span className="sr-only">{name}</span>
+        <span className="sr-only">{type}</span>
+        <span className="sr-only">{t('status.closed')}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
 /**
- * Who worked on the task: its person, then whoever is still on a sub-task, then whoever is done, quieter; each opens
- * their conversation.
+ * Who worked on the task: its lead first and strong, whatever its status; then, after a chevron, whoever is still on a
+ * sub-task, as pills; then whoever is done, as grey faces. Each opens their conversation.
  */
 function WhoWorked({
   root,
@@ -127,46 +212,28 @@ function WhoWorked({
 }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
-  const workers = whoWorked(snapshot, root);
-  if (workers.length < 2) return null;
+  const { lead, working, done } = taskTeam(snapshot, root);
+  if (working.length + done.length === 0) return null;
   return (
     <section className="border-b px-5 py-3">
       <h4 className="mb-2 text-xs font-medium text-muted-foreground">{t('tasks.whoWorked')}</h4>
-      <ul className="flex flex-wrap gap-2">
-        {workers.map((task) => {
-          const person = personById(snapshot, task.staffId);
-          const lead = task.id === root.id;
-          const done = !lead && task.status === 'closed';
-          const quiet = done && task.id !== selected;
-          return (
-            <li key={task.id}>
-              <button
-                type="button"
-                aria-current={task.id === selected ? 'true' : undefined}
-                onClick={() => onSelect(task)}
-                className={cn(
-                  'group flex cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs hover:bg-accent',
-                  lead && 'font-medium',
-                  quiet && 'border-dashed text-muted-foreground hover:text-foreground',
-                  task.id === selected && 'border-primary bg-primary/10',
-                )}
-                title={task.title}
-              >
-                {!lead && !done && <StatusDot status={task.status} />}
-                {person && (
-                  <span className={cn('flex', quiet && 'opacity-60 group-hover:opacity-100')}>
-                    <Avatar look={person.look} name={person.name} size={18} />
-                  </span>
-                )}
-                <span>{workerName(snapshot, task)}</span>
-                <span className="text-muted-foreground">
-                  {lead ? t('tasks.lead') : agentTypeById(snapshot, task.agentTypeId)?.title}
-                </span>
-                {done && <span className="sr-only">{t('status.closed')}</span>}
-              </button>
-            </li>
-          );
-        })}
+      <ul className="flex flex-wrap items-center gap-2">
+        <li data-worker="lead">
+          <WorkerPill task={lead} lead selected={selected} onSelect={onSelect} />
+        </li>
+        <li aria-hidden="true" className="flex">
+          <ChevronRight className="size-4 text-muted-foreground" />
+        </li>
+        {working.map((task) => (
+          <li key={task.id} data-worker="working">
+            <WorkerPill task={task} lead={false} selected={selected} onSelect={onSelect} />
+          </li>
+        ))}
+        {done.map((task) => (
+          <li key={task.id} data-worker="done">
+            <DoneFace task={task} selected={selected} onSelect={onSelect} />
+          </li>
+        ))}
       </ul>
     </section>
   );
