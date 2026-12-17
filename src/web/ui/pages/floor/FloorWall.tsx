@@ -67,7 +67,7 @@ function Legend() {
             return (
               <li key={state} data-legend={state} className="flex items-center gap-1.5">
                 <Icon className="size-3.5 shrink-0" style={{ color: SIGN_HUE[state] }} aria-hidden />
-                {t(`future.state.${state}`)}
+                {t(`workSign.state.${state}`)}
               </li>
             );
           })}

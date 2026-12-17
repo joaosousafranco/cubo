@@ -346,6 +346,57 @@ describe('FloorPage', () => {
   });
 
   describe('look', () => {
+    it('offers only the office and the board', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const looks = screen.getByRole('radiogroup', { name: 'Floor look' });
+      const english = within(looks)
+        .getAllByRole('radio')
+        .map((look) => look.textContent);
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+      const portuguese = within(looks)
+        .getAllByRole('radio')
+        .map((look) => look.textContent);
+
+      // Assert
+      expect({ english, portuguese }).toEqual({ english: ['Office', 'Board'], portuguese: ['Escritório', 'Quadro'] });
+    });
+
+    it.each(['future', 'nonsense'])('opens on the office when the look kept is %s', (kept) => {
+      // Arrange
+      localStorage.setItem(LOOK_KEY, kept);
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      expect({
+        scene: screen.queryByRole('group', { name: 'The office on orders-api' }) !== null,
+        chosen: screen.getByRole('radio', { checked: true }).textContent,
+      }).toEqual({ scene: true, chosen: 'Office' });
+    });
+
+    it.each([
+      ['office', true],
+      ['board', false],
+    ])('shows the queue and the visitors on the %s look, with the floor wall only on the office', (look, wall) => {
+      // Arrange
+      localStorage.setItem(LOOK_KEY, look);
+      const queued = { ...snapshot, tasks: [...snapshot.tasks, aTask({ id: 'task-queued', status: 'queued' })] };
+
+      // Act
+      const { client } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+
+      // Assert
+      expect({
+        tray: screen.queryByRole('complementary', { name: 'Queue' }) !== null,
+        visitors: client.commands.some((command) => command.name === 'visitors.look'),
+        wall: screen.queryByRole('region', { name: 'The wall' }) !== null,
+      }).toEqual({ tray: true, visitors: true, wall });
+    });
+
     it('opens on the look the reader chose last time', () => {
       // Arrange
       localStorage.setItem(LOOK_KEY, 'board');
@@ -473,9 +524,9 @@ describe('FloorPage', () => {
     expect((await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected).toBe(true);
   });
 
-  it.each(['board', 'future'])('offers the firing from the chip of who has no work on the %s look', async (look) => {
+  it('offers the firing from the chip of who has no work on the board look', async () => {
     // Arrange
-    localStorage.setItem(LOOK_KEY, look);
+    localStorage.setItem(LOOK_KEY, 'board');
     const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
 
     // Act
@@ -794,7 +845,7 @@ describe('FloorPage', () => {
       });
     });
 
-    it('marks everyone with the sign the Future look shows, named, with a tooltip, in its state’s colour', () => {
+    it('marks everyone with their work sign, named, with a tooltip, in its state’s colour', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 

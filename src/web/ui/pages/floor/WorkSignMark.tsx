@@ -47,7 +47,7 @@ export const SIGN_HUE: Readonly<Record<SignState, string>> = {
 
 /** What a sign says in words: the state, then what someone at work is doing, if anything. */
 export function signLabel(t: TFunction, sign: WorkSign): string {
-  const state = t(`future.state.${sign.state}`);
+  const state = t(`workSign.state.${sign.state}`);
   return sign.pose ? `${state}, ${t(`living.pose.${sign.pose}`)}` : state;
 }
 
@@ -115,7 +115,7 @@ export function SignPill({ sign, className }: { sign: WorkSign; className?: stri
         style={{ background: hue }}
         aria-hidden
       />
-      {t(`future.state.${sign.state}`)}
+      {t(`workSign.state.${sign.state}`)}
     </span>
   );
 }
