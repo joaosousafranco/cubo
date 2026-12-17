@@ -751,6 +751,12 @@ export const pt: Dictionary = {
     failedRead: 'O escritório não conseguiu ler a pasta.',
     failedPropose: 'O escritório não conseguiu propor uma equipa.',
     retry: 'Tentar de novo',
+    signIn: {
+      read: 'O {{harness}} precisa que inicie sessão antes de o escritório poder ler a pasta.',
+      propose: 'O {{harness}} precisa que inicie sessão antes de o escritório poder propor uma equipa.',
+      hint: 'Não é um problema de acesso à pasta: o agente a quem o escritório pergunta não tem sessão iniciada, ou a sessão expirou. Inicie sessão e o escritório tenta de novo.',
+      open: 'Abrir Harnesses',
+    },
   },
   lead: {
     badge: 'Diretor do piso',

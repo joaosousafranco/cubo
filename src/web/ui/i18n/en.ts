@@ -741,6 +741,12 @@ export const en = {
     failedRead: 'The office could not read the folder.',
     failedPropose: 'The office could not propose a team.',
     retry: 'Try again',
+    signIn: {
+      read: '{{harness}} needs you to sign in before the office can read the folder.',
+      propose: '{{harness}} needs you to sign in before the office can propose a team.',
+      hint: "It is not about the folder's access: the agent the office asks is not signed in, or its sign-in ran out. Sign in, and the office tries again.",
+      open: 'Open Harnesses',
+    },
   },
   lead: {
     badge: 'Floor director',

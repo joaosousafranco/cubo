@@ -1,9 +1,10 @@
-import { BookOpen, FolderLock, Loader2, MessageCircleQuestion, Plus, Users, X } from 'lucide-react';
+import { BookOpen, FolderLock, KeyRound, Loader2, MessageCircleQuestion, Plus, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { z } from 'zod';
 
-import { STARTER_TEAM } from '#shared/contract/Commands';
+import { type FailureView, STARTER_TEAM } from '#shared/contract/Commands';
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 import { AUTONOMY_PRESETS } from '#shared/kernel/Autonomy';
 import type { FolderAccessQuestion } from '#shared/kernel/FolderAccess';
@@ -21,6 +22,7 @@ import {
 
 import { listedTypes, playbooksFor } from '../../../domain/models/Selectors';
 import { useCommand, useSnapshot } from '../../app/OfficeHooks';
+import { useHarnessSignIn } from '../../components/harness/useHarnessSignIn';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
@@ -28,6 +30,7 @@ import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
 import { FixCommand, SharedFixWarning } from '../../drawer/FolderAccessCard';
+import { failureMessage } from '../../failures/failureMessage';
 
 const SKIPPED = z.object({
   folder: z.string(),
@@ -47,6 +50,9 @@ const READING = z.object({
 const INTERVIEW_STEPS = ['read', 'ask', 'team'] as const;
 
 type Busy = 'reading' | 'proposing' | 'settingUp';
+
+/** Why the last step failed: the office's failure, when it said one, or an answer the page could not use. */
+type Failed = { readonly view?: FailureView };
 
 /** The team as the user edits it: the loop and the first task can be switched off and on again without losing them. */
 type Draft = {
@@ -104,7 +110,7 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
   const types = listedTypes(snapshot, floor.id);
   const playbooks = playbooksFor(snapshot, floor.id);
   const [busy, setBusy] = useState<Busy | undefined>('reading');
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Failed | undefined>(undefined);
   const [reading, setReading] = useState<InterviewReading | undefined>(undefined);
   const [answers, setAnswers] = useState<readonly InterviewAnswer[]>([]);
   const [draft, setDraft] = useState<Draft | undefined>(undefined);
@@ -112,11 +118,11 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
 
   const read = async () => {
     setBusy('reading');
-    setFailed(false);
+    setFailed(undefined);
     const [value, failure] = await run('floors.interview', { floorId: floor.id });
     const parsed = READING.safeParse(value);
     setBusy(undefined);
-    if (failure || !parsed.success) return setFailed(true);
+    if (failure || !parsed.success) return setFailed(failure ? { view: failure.view } : {});
     setReading(parsed.data);
     setAnswers(parsed.data.questions.map((question) => ({ question, answer: '' })));
   };
@@ -129,7 +135,7 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
 
   const propose = async (found: string) => {
     setBusy('proposing');
-    setFailed(false);
+    setFailed(undefined);
     const [value, failure] = await run('floors.proposeTeam', {
       floorId: floor.id,
       found,
@@ -137,7 +143,7 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
     });
     const parsed = STARTER_TEAM.safeParse(value);
     setBusy(undefined);
-    if (failure || !parsed.success) return setFailed(true);
+    if (failure || !parsed.success) return setFailed(failure ? { view: failure.view } : {});
     setDraft(draftOf(parsed.data));
   };
 
@@ -158,6 +164,11 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
         },
     );
   const step = draft ? 2 : reading ? 1 : 0;
+  const retry = () => void (reading ? propose(reading.found) : read());
+  const signInTo =
+    failed?.view?.name === 'HarnessAuthenticationFailure'
+      ? harnessOf(failed.view, snapshot.settings.officeHarnessId)
+      : undefined;
 
   return (
     <div className="h-full overflow-auto">
@@ -191,13 +202,22 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
           </p>
         )}
 
-        {failed && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
-            <span className="flex-1">{t(reading ? 'interview.failedPropose' : 'interview.failedRead')}</span>
-            <Button size="sm" variant="outline" onClick={() => void (reading ? propose(reading.found) : read())}>
-              {t('interview.retry')}
-            </Button>
-          </div>
+        {signInTo !== undefined ? (
+          <SignInFirst harnessId={signInTo} step={reading ? 'propose' : 'read'} onRetry={retry} />
+        ) : (
+          failed && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span>{t(reading ? 'interview.failedPropose' : 'interview.failedRead')}</span>
+                {failed.view && (
+                  <span className="text-xs text-muted-foreground wrap-anywhere">{failureMessage(failed.view, t)}</span>
+                )}
+              </div>
+              <Button size="sm" variant="outline" onClick={retry}>
+                {t('interview.retry')}
+              </Button>
+            </div>
+          )
         )}
 
         {reading && (
@@ -462,6 +482,63 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
           </Button>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The harness a sign-in failure names, which the person signs in to: the office's own when it names none. */
+function harnessOf(view: FailureView, officeHarnessId: string): string {
+  return typeof view.harnessId === 'string' ? view.harnessId : officeHarnessId;
+}
+
+/**
+ * The office's agent needs a sign-in before the step can go on, which is not about the folder's access: the sign-ins
+ * its harness offers, which try the step again once one works, or the way to Harnesses when it offers none here.
+ */
+function SignInFirst({
+  harnessId,
+  step,
+  onRetry,
+}: {
+  harnessId: string;
+  step: 'read' | 'propose';
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const harness = useSnapshot().harnesses.find((each) => each.id === harnessId);
+  const { signingIn, signIn } = useHarnessSignIn(harnessId);
+  const methods = harness?.probe?.authMethods ?? [];
+  return (
+    <div role="alert" className="flex flex-col gap-2 rounded-md border border-warning bg-warning/10 p-3 text-sm">
+      <p className="flex items-center gap-2 font-medium">
+        <KeyRound className="size-4 shrink-0 text-warning" aria-hidden />
+        {t(`interview.signIn.${step}`, { harness: harness?.name ?? harnessId })}
+      </p>
+      <p className="text-xs text-muted-foreground">{t('interview.signIn.hint')}</p>
+      <div className="flex flex-wrap gap-2">
+        {methods.map((method) => (
+          <Button
+            key={method.id}
+            size="sm"
+            disabled={signingIn !== undefined}
+            title={method.description}
+            onClick={async () => {
+              if (await signIn(method.id)) onRetry();
+            }}
+          >
+            <KeyRound />
+            {signingIn === method.id ? t('harnesses.signingIn') : t('harnesses.signInWith', { method: method.name })}
+          </Button>
+        ))}
+        {methods.length === 0 && (
+          <Button asChild size="sm">
+            <Link to="/harnesses">{t('interview.signIn.open')}</Link>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" disabled={signingIn !== undefined} onClick={onRetry}>
+          {t('interview.retry')}
+        </Button>
+      </div>
     </div>
   );
 }
