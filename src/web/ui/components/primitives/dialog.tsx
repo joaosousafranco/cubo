@@ -9,13 +9,29 @@ import { cn } from './utils';
 
 export const DialogClose = DialogPrimitive.Close;
 
-/** What has the focus now, when that is something to give it back to: not a page where nothing has it. */
-function focusedElement(): HTMLElement | undefined {
-  const focused = document.activeElement;
-  return focused instanceof HTMLElement && focused !== document.body ? focused : undefined;
+type Focusable = HTMLElement | SVGElement;
+
+/** Something the focus can go to: an element in HTML or drawn in SVG, other than the page itself. */
+function focusable(element: Element | null | undefined): element is Focusable {
+  return (element instanceof HTMLElement || element instanceof SVGElement) && element !== document.body;
 }
 
-const OpenerContext = createContext<HTMLElement | undefined>(undefined);
+/** Where the focus goes back to when the dialog closes, and where instead when that has left the page. */
+type Opener = { readonly element?: Focusable; readonly fallback?: Focusable };
+
+/**
+ * What has the focus as the dialog opens, if anything does. A menu item leaves with its menu as the dialog opens, so for
+ * one the menu's own button, which labels the menu, is kept to go back to instead.
+ */
+function currentOpener(): Opener {
+  const focused = document.activeElement;
+  if (!focusable(focused)) return {};
+  const menuButton = focused.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+  const fallback = menuButton ? document.getElementById(menuButton) : null;
+  return { element: focused, fallback: focusable(fallback) ? fallback : undefined };
+}
+
+const OpenerContext = createContext<Opener>({});
 
 /**
  * The office opens its dialogs from anywhere, with no trigger for the dialog to give the focus back to, so on closing it
@@ -23,8 +39,8 @@ const OpenerContext = createContext<HTMLElement | undefined>(undefined);
  * field in it takes the focus: some dialogs stay rendered while they close and open again.
  */
 export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  const [opening, setOpening] = useState(() => ({ open, opener: open ? focusedElement() : undefined }));
-  if (opening.open !== open) setOpening({ open, opener: open ? focusedElement() : opening.opener });
+  const [opening, setOpening] = useState(() => ({ open, opener: open ? currentOpener() : {} }));
+  if (opening.open !== open) setOpening({ open, opener: open ? currentOpener() : opening.opener });
   return (
     <OpenerContext.Provider value={opening.opener}>
       <DialogPrimitive.Root open={open} {...props} />
@@ -32,13 +48,21 @@ export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPri
   );
 }
 
+/**
+ * On closing, the focus goes back to the opener, or to its fallback when the opener has left the page; but not when
+ * something else (a field the close showed, say) has taken the focus meanwhile. The dialog has left the page by then,
+ * so focus that was in it is already back on the page itself.
+ */
 function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
-  const opener = useContext(OpenerContext);
+  const { element, fallback } = useContext(OpenerContext);
   return (event: Event) => {
     onCloseAutoFocus?.(event);
-    if (event.defaultPrevented || !opener) return;
+    if (event.defaultPrevented) return;
+    if (focusable(document.activeElement)) return;
+    const target = [element, fallback].find((candidate) => candidate?.isConnected);
+    if (!target) return;
     event.preventDefault();
-    opener.focus();
+    target.focus();
   };
 }
 
