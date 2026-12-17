@@ -601,6 +601,32 @@ describe('EmptyFloorCard edges', () => {
     // Assert
     expect(screen.getByRole('button', { name: /A conversa está aberta/ }).hasAttribute('disabled')).toBe(true);
   });
+
+  /*
+   * jsdom lays nothing out, so this rests on the classes; the browser check measured the card at 390×700, down from 262px
+   * to the height given in the commit.
+   */
+  it('is compact on a phone: its title, where the chat is and two buttons, with the icon and the body dropped', () => {
+    // Arrange
+    renderFloor();
+    const shown = card();
+    const phoneHidden = (element: Element | null | undefined) =>
+      element?.className.split(' ').includes('max-sm:hidden') ?? false;
+
+    // Act
+    const hidden = shown && {
+      icon: phoneHidden(shown.querySelector('svg')?.parentElement),
+      where: phoneHidden(within(shown).getByText('The chat is in the menu.').parentElement),
+      title: phoneHidden(within(shown).getByRole('heading')),
+      body: phoneHidden(within(shown).getByText(/^Start by brainstorming/)),
+      buttons: within(shown)
+        .getAllByRole('button')
+        .map((button) => phoneHidden(button) || phoneHidden(button.parentElement)),
+    };
+
+    // Assert
+    expect(hidden).toEqual({ icon: true, where: false, title: false, body: true, buttons: [false, false] });
+  });
 });
 
 function Reader() {
