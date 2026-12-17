@@ -1989,6 +1989,27 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.closed).toBe(true);
     });
 
+    it('lets a turn that ends after shutdown stopped it leave the task stopped', async () => {
+      // Arrange
+      const { journal, runner, runtime } = setup();
+      await journal.load();
+      const turn = runner.start('task-1', { kind: 'first' });
+      await flush();
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+
+      // Act
+      await runner.shutdown();
+      runtime.lastSession.finishTurn('end_turn');
+      await turn.catch((error: unknown) => unhandled.push(error));
+      await flush();
+      process.off('unhandledRejection', onUnhandled);
+
+      // Assert
+      expect({ status: journal.get('task-1')!.status, unhandled }).toEqual({ status: 'stopped', unhandled: [] });
+    });
+
     it('waits on shutdown for a task still opening its session, and closes that session', async () => {
       // Arrange
       let release = () => {};

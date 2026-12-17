@@ -591,6 +591,7 @@ describe('FireDialog', () => {
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Fire' }));
+    await vi.waitFor(() => expect(locationSpy.current).toBe('/'));
 
     // Assert
     expect({ commands: client.commands, location: locationSpy.current }).toEqual({
