@@ -8,6 +8,7 @@ import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { FloorWall } from './FloorWall';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
@@ -345,3 +346,33 @@ describe('FloorWall', () => {
     });
   });
 });
+
+  it('speaks Portuguese: the add button, the copy entry, the empty line and the create and Library entries', async () => {
+    // Arrange
+    const { user } = renderFloorB([BOARD]);
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Adicionar uma app à parede' }));
+    const withApp = menuItems();
+    await user.keyboard('{Escape}');
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(withApp).toEqual(['PR board · de A', 'Criar uma app…', 'Gerir na Biblioteca']);
+  });
+
+  it('says in Portuguese when there is nothing to copy', async () => {
+    // Arrange
+    const { user } = renderFloorB([]);
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Adicionar uma app à parede' }));
+    const line = screen.getByText('Não há apps noutros pisos para copiar').isConnected;
+    await user.keyboard('{Escape}');
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(line).toBe(true);
+  });
