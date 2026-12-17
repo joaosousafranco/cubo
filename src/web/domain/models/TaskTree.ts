@@ -106,9 +106,21 @@ export function taskFilterCounts(snapshot: OfficeSnapshot, floorId: string, quer
   return { all: count('all'), open: count('open'), closed: count('closed') };
 }
 
-/** Who worked on a task: its own person first, then whoever is still on a sub-task, then whoever is done. */
-export function whoWorked(snapshot: OfficeSnapshot, task: TaskView): TaskView[] {
-  return [task, ...subTasksListed(snapshot, task.id)];
+/** Who worked on a task: its lead, whoever is still on a sub-task and whoever is done with theirs. */
+export type TaskTeam = {
+  readonly lead: TaskView;
+  readonly working: readonly TaskView[];
+  readonly done: readonly TaskView[];
+};
+
+/** The team of a task: the task itself leads, even closed; its sub-tasks are working until they close, oldest first. */
+export function taskTeam(snapshot: OfficeSnapshot, task: TaskView): TaskTeam {
+  const subs = subTasksOf(snapshot, task.id);
+  return {
+    lead: task,
+    working: subs.filter((sub) => sub.status !== 'closed'),
+    done: subs.filter((sub) => sub.status === 'closed'),
+  };
 }
 
 /**
