@@ -13,6 +13,7 @@ import {
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
+import { toast } from 'sonner';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 import { keptItem, localKey } from '../../../adapters/LocalStore';
@@ -102,7 +103,7 @@ function Legend() {
 /**
  * Puts an app on the floor from its wall: a copy of an app of another floor without one of its name here, a new one made
  * from a description (on this floor unless the user picks another), or a way to the Library's apps. A failed copy shows
- * the office's usual error; while a copy runs, the copy entries are disabled so a second pick sends nothing.
+ * the office's usual error, and a copy that cannot be sent says so; while a copy runs, the copy entries are disabled so a second pick sends nothing.
  */
 function AddApp({ floorId }: { floorId: string }) {
   const { t } = useTranslation();
@@ -116,6 +117,8 @@ function AddApp({ floorId }: { floorId: string }) {
     setCopying(true);
     try {
       await run('apps.copy', { appId, floorId });
+    } catch {
+      toast.error(t('apps.wall.copyFailed'));
     } finally {
       setCopying(false);
     }
