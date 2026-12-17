@@ -83,7 +83,9 @@ Status colours stay away from indigo so they never read as the brand.
 
 Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-foreground`). Text on a solid
 `--destructive` fill uses `--destructive-foreground` (`text-destructive-foreground`): white in light, dark ink
-(`#1F0A0C`) in dark.
+(`#1F0A0C`) in dark. Text on a solid `--success` fill uses `--success-foreground` (`text-success-foreground`): dark
+ink in both themes (`#010604` in light, `#04140C` in dark), because white reaches only 4.33:1 on the light `#1F8A5B`.
+Never write plain white (`text-white`, `fg: 'white'`) on a status fill; a test in `theme.test.ts` forbids it.
 
 ### Contrast
 

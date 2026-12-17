@@ -1,6 +1,13 @@
 import officeScene from '../pages/floor/OfficeScene.tsx?raw';
 import css from './global.css?raw';
 
+/** The source of every UI module outside the tests, by path. */
+const uiSources: Record<string, string> = import.meta.glob(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 /** The custom properties a theme block of global.css sets, by name. */
 function themeTokens(selector: ':root' | '.dark'): Record<string, string> {
   const start = css.indexOf(`${selector} {`);
@@ -75,7 +82,8 @@ function contrast(foreground: string, background: string): number {
 }
 
 const KEPT_SCENE = /^scene-(sky-|skyline$|leaf|glass$|city-light$)/;
-const STATUS = /^(sign-|destructive$|destructive-foreground$|success$|warning$|warning-foreground$)/;
+const STATUS =
+  /^(sign-|destructive$|destructive-foreground$|success$|success-foreground$|warning$|warning-foreground$)/;
 
 /** The foreground/background token pairs, with the ratio they must reach. */
 const TEXT_PAIRS: [string, string, number][] = [
@@ -94,6 +102,7 @@ const TEXT_PAIRS: [string, string, number][] = [
   ['screen-foreground', 'screen', 4.5],
   ['warning-foreground', 'warning', 4.5],
   ['destructive-foreground', 'destructive', 4.5],
+  ['success-foreground', 'success', 4.5],
   ['ring', 'background', 3],
   ['ring', 'card', 3],
   ['input', 'background', 3],
@@ -303,5 +312,41 @@ describe('the Indigo Ink theme in global.css', () => {
       ink: ['#ffffff', '#1f0a0c'],
       readable: true,
     });
+  });
+
+  it('writes on the success colour in dark ink in light and in dark, both readable, since white reaches only 4.33:1 on it', () => {
+    // Arrange
+    const light = themeTokens(':root');
+    const dark = themeTokens('.dark');
+
+    // Act
+    const ink = [light['success-foreground'], dark['success-foreground']];
+    const ratios = [
+      contrast(light['success-foreground'] ?? '', light.success ?? ''),
+      contrast(dark['success-foreground'] ?? '', dark.success ?? ''),
+    ];
+
+    // Assert
+    expect(contrast('#ffffff', light.success ?? '')).toBeLessThan(4.5);
+    expect({ ink, readable: ratios.every((ratio) => ratio >= 4.5) }).toEqual({
+      ink: ['#010604', '#04140c'],
+      readable: true,
+    });
+  });
+
+  it('writes on status fills with their foreground tokens, never in plain white', () => {
+    // Arrange
+    const plainWhite = /fg: 'white'|\btext-white\b/;
+
+    // Act
+    const offenders = Object.entries(uiSources)
+      .filter(([, source]) => plainWhite.test(source))
+      .map(([path]) => path);
+
+    // Assert
+    expect(Object.keys(uiSources).length).toBeGreaterThan(50);
+    expect(offenders).toEqual([]);
+    expect(officeScene).toContain("done: { bg: 'var(--success)', fg: 'var(--success-foreground)' }");
+    expect(officeScene).toContain("failed: { bg: 'var(--destructive)', fg: 'var(--destructive-foreground)' }");
   });
 });
