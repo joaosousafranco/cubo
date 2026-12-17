@@ -371,7 +371,6 @@ describe('FloorWall', () => {
       menu: ['Create an app…', 'Manage in Library'],
     });
   });
-});
 
   it('speaks Portuguese: the add button, the copy entry, the empty line and the create and Library entries', async () => {
     // Arrange
@@ -402,3 +401,4 @@ describe('FloorWall', () => {
     // Assert
     expect(line).toBe(true);
   });
+});
