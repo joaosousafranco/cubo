@@ -241,6 +241,32 @@ describe('FloorWall', () => {
     }).toEqual({ errors: 1, screens: null, menu: ['PR board · from A', 'Create an app…', 'Manage in Library'] });
   });
 
+  it('sends one copy for a second pick while the first runs, and offers the copy again once it answers', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('apps.copy');
+    const { user } = renderFloorB([BOARD], client);
+    const entry = () => screen.getByRole('menuitem', { name: 'PR board · from A' });
+    await user.click(addButton());
+    await user.click(entry());
+
+    // Act
+    await user.click(addButton());
+    const whileCopying = entry().getAttribute('aria-disabled');
+    await user.click(entry());
+    await user.keyboard('{Escape}');
+    await act(async () => client.releaseCommands());
+    await user.click(addButton());
+    const afterwards = entry().getAttribute('aria-disabled');
+
+    // Assert
+    expect({
+      sent: client.commands.filter(({ name }) => name === 'apps.copy').length,
+      whileCopying,
+      afterwards,
+    }).toEqual({ sent: 1, whileCopying: 'true', afterwards: null });
+  });
+
   it('copies an app with commands and no page by keyboard alone, and its screen opens its commands', async () => {
     // Arrange
     const client = new FakeOfficeClient();
