@@ -481,7 +481,6 @@ export const pt: Dictionary = {
     instructionsHint: 'Dadas a todos os agentes deste tipo antes da primeira tarefa.',
     harness: 'Harness',
     anyHarness: 'Qualquer harness (o do escritório: {{name}})',
-    inferred: 'Inferido das instruções',
     defaultRunMode: 'Modo de execução predefinido',
     abilities: 'O que as suas pessoas podem fazer',
     abilitiesHint: 'Ler e pesquisar estão sempre ligados.',
