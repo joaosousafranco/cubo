@@ -94,11 +94,7 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
     setTools((now) => chosenTools(on ? [...now, tool] : now.filter((one) => one !== tool)));
 
   const save = async () => {
-    const input = {
-      title,
-      description,
-      instructions,
-      ...(harnessId ? { harnessId } : {}),
+    const settings = {
       defaultRunMode,
       ...(model.trim() ? { model: model.trim() } : {}),
       ...(effort.trim() ? { effort: effort.trim() } : {}),
@@ -108,9 +104,17 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
       mayWrite,
       mayRun,
     };
+    /** A new type is named from its instructions and runs on the office's harness: the server does both. */
     const [, failure] = existing
-      ? await run('agentTypes.update', { agentTypeId: existing.id, ...input })
-      : await run('agentTypes.create', { ...input, ...(floor ? { floorId: floor.id } : {}) });
+      ? await run('agentTypes.update', {
+          agentTypeId: existing.id,
+          title,
+          description,
+          instructions,
+          ...(harnessId ? { harnessId } : {}),
+          ...settings,
+        })
+      : await run('agentTypes.create', { instructions, ...settings, ...(floor ? { floorId: floor.id } : {}) });
     return !failure;
   };
 
@@ -118,45 +122,39 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
     <FormDialog
       title={existing ? t('agentTypes.edit') : t('agentTypes.create')}
       submitLabel={existing ? t('dialogs.save') : t('dialogs.create')}
-      canSubmit={title.trim().length > 0 || instructions.trim().length > 0}
+      canSubmit={instructions.trim().length > 0 || (existing !== undefined && title.trim().length > 0)}
       onSubmit={save}
       wide
     >
-      <div className="grid grid-cols-2 gap-4">
-        <Field label={t('agentTypes.titleLabel')} htmlFor="type-title">
-          <Input
-            id="type-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={t('agentTypes.inferred')}
-            autoFocus
-          />
-        </Field>
-        <Field label={t('agentTypes.harness')} htmlFor="type-harness">
-          <NativeSelect id="type-harness" value={harnessId} onChange={(event) => setHarnessId(event.target.value)}>
-            <option value="">{t('agentTypes.anyHarness', { name: officeHarness?.name ?? officeHarnessId })}</option>
-            {snapshot.harnesses.map((harness) => (
-              <option key={harness.id} value={harness.id}>
-                {harness.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
-      <Field label={t('agentTypes.description')} htmlFor="type-description">
-        <Input
-          id="type-description"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder={t('agentTypes.inferred')}
-        />
-      </Field>
+      {existing && (
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label={t('agentTypes.titleLabel')} htmlFor="type-title">
+              <Input id="type-title" value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
+            </Field>
+            <Field label={t('agentTypes.harness')} htmlFor="type-harness">
+              <NativeSelect id="type-harness" value={harnessId} onChange={(event) => setHarnessId(event.target.value)}>
+                <option value="">{t('agentTypes.anyHarness', { name: officeHarness?.name ?? officeHarnessId })}</option>
+                {snapshot.harnesses.map((harness) => (
+                  <option key={harness.id} value={harness.id}>
+                    {harness.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+          <Field label={t('agentTypes.description')} htmlFor="type-description">
+            <Input id="type-description" value={description} onChange={(event) => setDescription(event.target.value)} />
+          </Field>
+        </>
+      )}
       <Field label={t('agentTypes.instructions')} htmlFor="type-instructions" hint={t('agentTypes.instructionsHint')}>
         <Textarea
           id="type-instructions"
           value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
           className="min-h-40 font-mono text-xs"
+          autoFocus={!existing}
         />
       </Field>
       <div className="grid grid-cols-2 gap-4">
@@ -236,7 +234,7 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
               type="button"
               size="sm"
               variant="outline"
-              disabled={suggesting || !title.trim()}
+              disabled={suggesting || (!title.trim() && !instructions.trim())}
               onClick={() => void suggestSkills()}
             >
               {suggesting ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
