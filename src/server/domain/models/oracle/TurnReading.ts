@@ -14,8 +14,17 @@ export const MAX_OPTIONS = 4;
 /** The mark the office's model puts before the answer a reply recommends: the same in every language. */
 export const RECOMMENDED_MARK = '[recommended]';
 
-/** A tag a model may copy from the reply onto the recommended answer, which the label never shows. */
-const COPIED_TAG = /\s*\((?:recommended|recomendad[oa])\)$/i;
+/** The mark anywhere in an answer, with a colon or dash after it and the spaces around it. */
+const MARK = /\s*\[recommended\](?:\s*[:\-–—](?=\s|$))?\s*/gi;
+
+/** The tag a reply may write beside the answer it recommends, which a model may copy: in English and Portuguese. */
+const TAG = String.raw`\((?:recommended|recomendad[oa])\)`;
+
+/**
+ * A copied tag before an answer, with a colon or dash after it, or after it, with the punctuation that closes it. The
+ * reply said it, so it counts as a recommendation; the label never shows it.
+ */
+const COPIED_TAG = new RegExp(String.raw`^\s*${TAG}(?:\s*[:\-–—](?=\s|$))?\s*|\s*${TAG}[\s.,;:!?]*$`, 'gi');
 
 /**
  * A question an agent's reply asks the user, with the short answers it names, if any (none for an open question), and
@@ -43,8 +52,8 @@ export function turnReadingInstruction(reply: string): string {
     'Split a request that bundles several questions or assumptions to confirm into one line each: "answer the open ' +
       'questions" is not a question, each open question is.',
     `List up to ${MAX_OPTIONS} short answers: the choices the reply names, or else the answers it proposes or assumes, ` +
-      'the one it assumes first; for a yes-or-no question list its two answers in the reply\'s language ("Yes | No", ' +
-      '"Sim | Não"); for an open question, one with no short answers, list none. The user can always give an answer of ' +
+      'the one it assumes first; for a yes-or-no question list its two answers in the reply\'s language ("Yes, No", ' +
+      '"Sim, Não"); for an open question, one with no short answers, list none. The user can always give an answer of ' +
       'their own, so never list "other".',
     'When the reply says explicitly which answer it recommends ("(Recommended)", "I recommend…", "my suggestion is…", ' +
       `in any language), put ${RECOMMENDED_MARK} before it, as: ask: <question> | ${RECOMMENDED_MARK} <answer> | ` +
@@ -61,9 +70,14 @@ export function parseTurnReading(answer: string): ReplyQuestion[] {
     .map((line) => {
       const [question = '', ...parts] = line.slice('ask:'.length).split('|').map(clean);
       const answers = parts.map(readAnswer).filter((answer) => answer.text.length > 0);
-      const options = [...new Set(answers.map((answer) => answer.text))];
-      const recommended = answers.find((answer) => answer.marked)?.text;
-      return { text: question, ...withinLimit(options, recommended) };
+      const first = new Map<string, string>();
+      for (const answer of answers) if (!first.has(key(answer.text))) first.set(key(answer.text), answer.text);
+      const marked = new Set(answers.filter((answer) => answer.marked).map((answer) => key(answer.text)));
+      const recommended = [...first].filter(([answerKey]) => marked.has(answerKey)).map(([, text]) => text);
+      return {
+        text: question,
+        ...withinLimit([...first.values()], recommended.length === 1 ? recommended[0] : undefined),
+      };
     })
     .filter((question) => question.text.length > 0)
     .slice(0, MAX_QUESTIONS);
@@ -73,11 +87,17 @@ function clean(part: string): string {
   return trimChars(part.trim(), '"*`');
 }
 
-/** One answer the model listed: its label without the mark or a copied tag, and whether it carried the mark. */
+/** Answers that differ only in case are the same answer. */
+function key(text: string): string {
+  return text.toLowerCase();
+}
+
+/** One answer the model listed: its label without the mark or a copied tag, and whether it carried either. */
 function readAnswer(part: string): { readonly text: string; readonly marked: boolean } {
-  const marked = part.toLowerCase().startsWith(RECOMMENDED_MARK);
-  const text = clean(marked ? part.slice(RECOMMENDED_MARK.length) : part);
-  return { text: clean(text.replace(COPIED_TAG, '')), marked };
+  const unmarked = part.replace(MARK, ' ');
+  const label = clean(unmarked);
+  const untagged = label.replace(COPIED_TAG, '');
+  return { text: clean(untagged), marked: unmarked !== part || untagged !== label };
 }
 
 /**

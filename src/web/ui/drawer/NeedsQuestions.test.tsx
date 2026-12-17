@@ -42,8 +42,8 @@ function Turns() {
   );
 }
 
-const RECOMMENDS_NOTE = '★ Grace Hopper recommends this one. Pick another answer to change it.';
-const RECOMMENDED_NOTE = '★ Grace Hopper recommended “Build or fix something”.';
+const RECOMMENDS_NOTE = 'Grace Hopper recommends this one. Pick another answer to change it.';
+const RECOMMENDED_NOTE = 'Grace Hopper recommended “Build or fix something”.';
 
 const render = (task: TaskView, personName = 'Ada') =>
   renderWithOffice(<NeedsQuestions task={task} personName={personName} />, { snapshot: aSnapshot({ tasks: [task] }) });
@@ -89,7 +89,7 @@ describe('NeedsQuestions', () => {
     expect({
       pressed: screen.queryAllByRole('button', { pressed: true }),
       stars: screen.queryAllByText('★'),
-      note: screen.queryByText(/★/),
+      note: screen.queryByText(/recommend/),
       disabled: send().hasAttribute('disabled'),
     }).toEqual({ pressed: [], stars: [], note: null, disabled: true });
   });
@@ -105,13 +105,24 @@ describe('NeedsQuestions', () => {
       pressed: screen.getAllByRole('button', { pressed: true }).map((button) => button.textContent),
       star: within(recommended).getByText('★').getAttribute('aria-hidden'),
       describedBy: recommended.getAttribute('aria-describedby') === note.id,
+      note: note.textContent,
+      noteStar: within(note).getByText('★').getAttribute('aria-hidden'),
+      live: note.getAttribute('aria-live'),
       send: send().textContent,
     };
     await user.click(send());
 
     // Assert
     expect({ state, commands: client.commands }).toEqual({
-      state: { pressed: ['★Build or fix something'], star: 'true', describedBy: true, send: 'Send this answer' },
+      state: {
+        pressed: ['★Build or fix something'],
+        star: 'true',
+        describedBy: true,
+        note: `★ ${RECOMMENDS_NOTE}`,
+        noteStar: 'true',
+        live: 'polite',
+        send: 'Send this answer',
+      },
       commands: [
         {
           name: 'tasks.send',
@@ -130,13 +141,13 @@ describe('NeedsQuestions', () => {
     const state = {
       pressed: screen.getAllByRole('button', { pressed: true }).map((button) => button.textContent),
       star: within(screen.getByRole('button', { name: 'Build or fix something' })).queryByText('★') !== null,
-      note: screen.getByText(RECOMMENDED_NOTE) !== null,
+      note: screen.getByText(RECOMMENDED_NOTE).textContent,
     };
     await user.click(send());
 
     // Assert
     expect({ state, commands: client.commands }).toEqual({
-      state: { pressed: ['Clarify an idea'], star: true, note: true },
+      state: { pressed: ['Clarify an idea'], star: true, note: `★ ${RECOMMENDED_NOTE}` },
       commands: [
         { name: 'tasks.send', input: { taskId: 'task-1', text: 'What would you like done?\n→ Clarify an idea' } },
       ],
@@ -252,7 +263,10 @@ describe('NeedsQuestions', () => {
     render(aTask({ status: 'idle', needsReply: [{ text: 'Which?', options: ['A', 'B'], recommended: 'Z' }] }));
 
     // Assert
-    expect({ pressed: screen.queryAllByRole('button', { pressed: true }), note: screen.queryByText(/★/) }).toEqual({
+    expect({
+      pressed: screen.queryAllByRole('button', { pressed: true }),
+      note: screen.queryByText(/recommend/),
+    }).toEqual({
       pressed: [],
       note: null,
     });
@@ -276,11 +290,11 @@ describe('NeedsQuestions', () => {
 
     // Act
     await i18n.changeLanguage('pt-PT');
-    const recommends = (await screen.findByText('★ Grace Hopper recomenda esta. Escolha outra resposta para a mudar.'))
+    const recommends = (await screen.findByText('Grace Hopper recomenda esta. Escolha outra resposta para a mudar.'))
       .textContent;
     const button = send().textContent;
     await user.click(screen.getByRole('button', { name: 'Clarify an idea' }));
-    const recommended = screen.getByText('★ Grace Hopper recomendou «Build or fix something».').textContent;
+    const recommended = screen.getByText('Grace Hopper recomendou «Build or fix something».').textContent;
     await i18n.changeLanguage('en');
 
     // Assert

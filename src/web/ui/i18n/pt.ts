@@ -2012,8 +2012,8 @@ export const pt: Dictionary = {
   needs: {
     title: '{{name}} aguarda a sua resposta',
     other: 'Outra',
-    recommends: '★ {{name}} recomenda esta. Escolha outra resposta para a mudar.',
-    recommended: '★ {{name}} recomendou «{{answer}}».',
+    recommends: '{{name}} recomenda esta. Escolha outra resposta para a mudar.',
+    recommended: '{{name}} recomendou «{{answer}}».',
     otherAnswer: 'A sua resposta a: {{question}}',
     otherHint: 'Escreva a sua resposta',
     send_one: 'Enviar esta resposta',

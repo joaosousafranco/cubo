@@ -58,12 +58,12 @@ function QuestionsCard({
     ),
   );
   const [own, setOwn] = useState<Readonly<Record<number, string>>>({});
-  const given = (index: number) => {
-    const answer = questions[index]!.options.length === 0 ? OTHER : answers[index];
+  const given = (question: Question, index: number) => {
+    const answer = question.options.length === 0 ? OTHER : answers[index];
     return answer === OTHER ? (own[index] ?? '').trim() : (answer ?? '');
   };
   const picked = questions.flatMap((question, index) => {
-    const answer = given(index);
+    const answer = given(question, index);
     return answer ? [{ question: question.text, answer }] : [];
   });
   const pick = (index: number, answer: Answer) =>
@@ -131,7 +131,8 @@ function QuestionsCard({
                     </button>
                   </div>
                   {recommended !== undefined && (
-                    <p id={note} className="text-xs text-muted-foreground">
+                    <p id={note} aria-live="polite" className="text-xs text-muted-foreground">
+                      <span aria-hidden="true">★</span>{' '}
                       {answers[index] === recommended
                         ? t('needs.recommends', { name: personName })
                         : t('needs.recommended', { name: personName, answer: recommended })}

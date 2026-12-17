@@ -266,7 +266,7 @@ describe('DecideList', () => {
     // Assert
     expect({
       pressed,
-      note: screen.getByText('★ Ada recommends this one. Pick another answer to change it.').textContent,
+      note: screen.getByText('Ada recommends this one. Pick another answer to change it.').textContent,
       send: screen.getByRole('button', { name: 'Send this answer' }).hasAttribute('disabled'),
     }).toEqual({
       pressed: ['★Per invoice'],
