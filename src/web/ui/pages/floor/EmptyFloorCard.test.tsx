@@ -604,14 +604,14 @@ describe('EmptyFloorCard edges', () => {
 
   /*
    * jsdom lays nothing out, so this rests on the classes; the browser check measured the card at 390×700, down from 262px
-   * to the height given in the commit.
+   * to the height given in the commit. It follows the floor's column (below 42rem), so a phone's narrow column gets it.
    */
   it('is compact on a phone: its title, where the chat is and two buttons, with the icon and the body dropped', () => {
     // Arrange
     renderFloor();
     const shown = card();
     const phoneHidden = (element: Element | null | undefined) =>
-      element?.className.split(' ').includes('max-sm:hidden') ?? false;
+      element?.className.split(' ').includes('@max-2xl:hidden') ?? false;
 
     // Act
     const hidden = shown && {

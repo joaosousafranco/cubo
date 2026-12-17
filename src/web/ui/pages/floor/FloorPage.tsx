@@ -87,7 +87,7 @@ export function FloorPage() {
   const office = look === 'office' && furnished;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="@container flex h-full flex-col">
       <FloorBar floor={floor} loungeCount={lounge.length}>
         <Segmented type="single" value={look} onValueChange={chooseLook} aria-label={t('floor.look')}>
           <SegmentedItem value="office">
