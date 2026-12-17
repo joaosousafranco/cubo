@@ -5,6 +5,7 @@ import { useLocation } from 'react-router';
 
 import { Button } from '../../components/primitives/button';
 import { Sheet, SheetContent, SheetTitle } from '../../components/primitives/sheet';
+import { useChatSuggested } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 import { DOCK_ICONS } from '../../dock/DockIcons';
 import { DOCK_PANES } from '../../dock/DockState';
@@ -37,6 +38,8 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
   const { change } = useDock();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  // Below md the rail is hidden, so the menu points at the chat the office suggests.
+  const suggested = useChatSuggested();
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -46,12 +49,20 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
       <Button
         variant="ghost"
         size="icon"
-        className="lg:hidden"
+        className="relative lg:hidden"
         aria-label={t('nav.openMenu')}
+        aria-description={suggested ? t('nav.menuSuggestion') : undefined}
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
         <Menu />
+        {suggested && (
+          <span
+            aria-hidden
+            data-testid="menu-suggestion"
+            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background md:hidden"
+          />
+        )}
       </Button>
       <SheetContent side="left" aria-describedby={undefined} className="overflow-y-auto">
         <SheetTitle className="px-5 pt-4 pb-2 font-display text-lg font-semibold">{t('nav.menu')}</SheetTitle>
@@ -66,6 +77,7 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
                   key={pane}
                   variant="ghost"
                   className="justify-start"
+                  aria-description={pane === 'chat' && suggested ? t('dock.chat.suggested') : undefined}
                   onClick={() => {
                     change((now) => ({ ...now, open: true, pane }));
                     setOpen(false);
@@ -73,6 +85,14 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
                 >
                   <Icon />
                   {t(`dock.${pane}.title`)}
+                  {pane === 'chat' && suggested && (
+                    <span
+                      aria-hidden
+                      className="ml-auto rounded-full bg-primary px-2 py-0.5 text-[0.625rem] font-semibold text-primary-foreground"
+                    >
+                      {t('dock.chat.suggestedBadge')}
+                    </span>
+                  )}
                 </Button>
               );
             })}

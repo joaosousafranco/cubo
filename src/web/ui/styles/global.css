@@ -258,6 +258,35 @@
   }
 }
 
+/*
+ * A place the office suggests (the floor chat on an empty floor): its still ring and tint come from its classes; a soft
+ * ring pulses out around it only for readers who did not ask for less motion.
+ */
+.suggest-pulse {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .suggest-pulse::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    border: 2px solid var(--color-primary);
+    pointer-events: none;
+    animation: suggest-pulse 1.6s ease-out infinite;
+  }
+}
+@keyframes suggest-pulse {
+  from {
+    opacity: 0.8;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
 /* The living floor: a pose badge taps, a desk light breathes, work flows along a hand-over line. */
 .pose-badge {
   animation: pose-tap 0.9s ease-in-out infinite alternate;
