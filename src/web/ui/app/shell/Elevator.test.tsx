@@ -44,6 +44,30 @@ describe('Elevator', () => {
     }).toEqual({ title: true, counts: true, faint: 0 });
   });
 
+  it('writes "N waiting" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
+    // Arrange
+    const waitingOnBoth = aSnapshot({
+      ...snapshot,
+      tasks: [...snapshot.tasks, aTask({ id: 'task-5', floorId: 'floor-2', staffId: 'staff-9', status: 'waiting' })],
+    });
+
+    // Act
+    renderWithOffice(<Elevator />, { ...route, snapshot: waitingOnBoth });
+
+    // Assert
+    const [other, current] = screen.getAllByText('1 waiting');
+    const look = (count: HTMLElement | undefined) => ({
+      classes: count?.className,
+      dot: count?.querySelector('[aria-hidden="true"]')?.classList.contains('bg-warning'),
+    });
+    expect({ current: look(current), other: look(other) }).toEqual({
+      current: { classes: expect.stringContaining('text-rail-foreground'), dot: true },
+      other: { classes: expect.stringContaining('dark:text-warning'), dot: true },
+    });
+    expect(current?.className).not.toContain('text-warning');
+    expect(other?.className.split(' ')).not.toContain('text-warning');
+  });
+
   it('goes to a floor', async () => {
     // Arrange
     const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
