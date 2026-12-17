@@ -479,7 +479,7 @@ describe('EmptyFloorCard edges', () => {
     });
   });
 
-  it('does not take the focus when it shows, and floats over a floor that still scrolls and zooms', async () => {
+  it('does not take the focus when it shows, and sits outside a floor that still scrolls and zooms', async () => {
     // Arrange
     const { user } = renderFloor();
 
@@ -490,9 +490,9 @@ describe('EmptyFloorCard edges', () => {
     // Assert
     expect({
       focusInCard: card()?.contains(document.activeElement),
-      passThrough: card()?.parentElement?.className.includes('pointer-events-none'),
+      outsideFloor: !screen.getByRole('region', { name: 'Office view' }).parentElement?.contains(card()),
       zoomed: screen.queryByText('100%') === null,
-    }).toEqual({ focusInCard: false, passThrough: true, zoomed: true });
+    }).toEqual({ focusInCard: false, outsideFloor: true, zoomed: true });
   });
 
   it('leaves Ctrl+` and the dock’s width as they were while the card shows', async () => {
@@ -530,7 +530,7 @@ describe('EmptyFloorCard edges', () => {
     );
   });
 
-  it('lets the buttons come in reading order and describes the card by its heading and body', () => {
+  it('lets the buttons come after what it says, in reading order, and describes the card by its heading and body', () => {
     // Arrange
     renderFloor();
 
@@ -547,7 +547,7 @@ describe('EmptyFloorCard edges', () => {
       describedBy: described && document.getElementById(described)?.textContent?.startsWith('Start by brainstorming'),
       tabbable: shown?.querySelectorAll('[tabindex]').length,
     }).toEqual({
-      order: ['h2', 'p', 'button', 'button', 'p'],
+      order: ['h2', 'p', 'p', 'button', 'button'],
       labelledBy: 'H2',
       describedBy: true,
       tabbable: 0,
