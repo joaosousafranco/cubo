@@ -1,5 +1,4 @@
 import { AppScreenDialog } from '../apps/AppScreenDialog';
-import { SurfaceLook } from '../components/primitives/surface-look';
 import { WorkshopDialog } from '../workshops/WorkshopDialog';
 import { AddFloorDialog } from './AddFloorDialog';
 import { AgentTypeDialog, CopyAgentTypeDialog, HarnessDialog } from './CatalogDialogs';
@@ -17,10 +16,10 @@ import {
 } from './PeopleDialogs';
 import { NewTaskDialog, SettingsDialog } from './TaskDialogs';
 
-/** The one dialog open at a time, whichever page asked for it, in the look of the view it was opened from. */
+/** The one dialog open at a time, whichever page asked for it. */
 export function Dialogs() {
-  const { dialog, look } = useDialogs();
-  return <SurfaceLook.Provider value={look}>{dialogFor(dialog)}</SurfaceLook.Provider>;
+  const { dialog } = useDialogs();
+  return dialogFor(dialog);
 }
 
 function dialogFor(dialog: DialogRequest | undefined) {

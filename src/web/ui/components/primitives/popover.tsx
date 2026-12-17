@@ -1,7 +1,6 @@
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import type * as React from 'react';
 
-import { useSurfaceLook } from './surface-look';
 import { cn } from './utils';
 
 export const Popover = PopoverPrimitive.Root;
@@ -17,7 +16,6 @@ export function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
-        data-look={useSurfaceLook()}
         align={align}
         sideOffset={sideOffset}
         className={cn(

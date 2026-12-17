@@ -3,7 +3,6 @@ import { Dialog as SheetPrimitive } from 'radix-ui';
 import type * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useSurfaceLook } from './surface-look';
 import { cn } from './utils';
 
 export const Sheet = SheetPrimitive.Root;
@@ -15,15 +14,10 @@ export function SheetContent({
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: 'left' | 'right' }) {
   const { t } = useTranslation();
-  const look = useSurfaceLook();
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay
-        data-look={look}
-        className="fixed inset-0 z-40 bg-black/20 data-[state=open]:animate-in data-[state=open]:fade-in-0"
-      />
+      <SheetPrimitive.Overlay className="fixed inset-0 z-40 bg-black/20 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
       <SheetPrimitive.Content
-        data-look={look}
         data-slot="sheet-content"
         className={cn(
           'fixed inset-y-0 z-40 flex h-full w-full flex-col overscroll-contain bg-background shadow-2xl data-[state=open]:animate-in',
