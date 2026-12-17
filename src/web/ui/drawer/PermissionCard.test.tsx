@@ -95,6 +95,19 @@ describe('RequestCard', () => {
     expect(answers).toEqual(['choice:0']);
   });
 
+  it('keeps a gap between the star and a short choice, leaving the name as the plain label', () => {
+    // Act
+    renderCard(aQuestion(['Allow once', 'Deny'], 'Allow once'));
+
+    // Assert
+    const button = screen.getByRole('button', { name: 'Allow once' });
+    const star = within(button).getByText('★');
+    expect({ gap: star.classList.contains('mr-1.5'), hidden: star.getAttribute('aria-hidden') }).toEqual({
+      gap: true,
+      hidden: 'true',
+    });
+  });
+
   it('lets a long choice wrap inside the card, with the star beside its first word', () => {
     // Arrange
     const long =
