@@ -14,30 +14,46 @@ export const MAX_OPTIONS = 4;
 /** The mark the office's model puts before the answer a reply recommends: the same in every language. */
 export const RECOMMENDED_MARK = '[recommended]';
 
-/**
- * The mark anywhere in an answer, or a run of it written twice or more, with a colon or dash after each and the spaces
- * around them. A colon or dash is taken before a space, the end, or the next mark or tag, so a run joined by one, as in
- * `[recommended]:(Recommended)`, is taken whole. A run of spaces is only tried from its start, `(?<!\s)`, so a long run
- * costs linear time, not quadratic.
- */
-const MARK = /(?<!\s)(?:\s*\[recommended\](?:\s*[:\-–—](?=[\s([]|$))?)+\s*/gi;
-
 /** The tag a reply may write beside the answer it recommends, which a model may copy: in English and Portuguese. */
 const TAG = String.raw`\((?:recommended|recomendad[oa])\)`;
 
-/** The spaces and punctuation that may sit between, before and after the tags that close an answer. */
-const CLOSING = String.raw`[\s.,;:!?]`;
+/** The mark or a copied tag: either one says which answer the reply recommends. */
+const TOKEN = String.raw`(?:\[recommended\]|${TAG})`;
 
 /**
- * A copied tag, or a run of them, before an answer, with a colon or dash after each (taken as the mark's is), or after
- * it, with the spaces and punctuation around them. The reply said it, so it counts as a recommendation; the label
- * never shows it. The label is already trimmed. A closing run is only tried from its start, `(?<!CLOSING)(?<!TAG)`, never from a later tag or space
- * in it, so a long run of spaces, punctuation or tags costs linear time, not quadratic.
+ * A colon or dash after a mark or tag, with the spaces before it. It is taken only before a space, the end, or the next
+ * mark or tag, so a run joined by one, as in `[recommended]:(Recommended)`, is taken whole, while the answer's own
+ * dash, as in `[recommended]-(beta)`, stays.
  */
-const COPIED_TAG = new RegExp(
-  String.raw`^(?:${TAG}(?:\s*[:\-–—](?=[\s([]|$))?\s*)+|(?<!${CLOSING})(?<!${TAG})(?:${CLOSING}*${TAG})+${CLOSING}*$`,
+const JOINER = String.raw`\s*[:\-–—](?=\s|$|${TOKEN})`;
+
+/**
+ * The mark anywhere in an answer, or a run of it written twice or more, with a colon or dash after each and the spaces
+ * around them. A run of spaces is only tried from its start, `(?<!\s)`, so a long run costs linear time, not quadratic.
+ */
+const MARK = new RegExp(String.raw`(?<!\s)(?:\s*\[recommended\](?:${JOINER})?)+\s*`, 'gi');
+
+/** The spaces, punctuation and dashes that may sit between, before and after the marks and tags closing an answer. */
+const CLOSING = String.raw`[\s.,;:!?\-–—]`;
+
+/**
+ * The marks and tags that close an answer, with the spaces, punctuation and dashes around them. What sits before the
+ * first one is captured, so the end punctuation the reply wrote can stay. The label is already trimmed. A closing run
+ * is only tried from its start, `(?<!CLOSING)(?<!TOKEN)`, never from a later token or space in it, so a long run of
+ * spaces, punctuation or tokens costs linear time, not quadratic.
+ */
+const CLOSING_TOKENS = new RegExp(
+  `(?<!${CLOSING})(?<!${TOKEN})(${CLOSING}*)${TOKEN}(?:${CLOSING}*${TOKEN})*${CLOSING}*$`,
   'gi',
 );
+
+/** A copied tag, or a run of them, that opens an answer, with a colon or dash after each and the spaces after them. */
+const OPENING_TAGS = new RegExp(String.raw`^(?:${TAG}(?:${JOINER})?\s*)+`, 'gi');
+
+/** The end punctuation the reply wrote right after its text: the start of what sat before the closing marks or tags. */
+function endPunctuation(_match: string, before: string): string {
+  return before.replace(/[^.?!][\s\S]*$/, '');
+}
 
 /**
  * A question an agent's reply asks the user, with the short answers it names, if any (none for an open question), and
@@ -107,10 +123,11 @@ function key(text: string): string {
 
 /** One answer the model listed: its label without the mark or a copied tag, and whether it carried either. */
 function readAnswer(part: string): { readonly text: string; readonly marked: boolean } {
-  const unmarked = part.replace(MARK, ' ');
-  const label = clean(unmarked);
-  const untagged = label.replace(COPIED_TAG, '');
-  return { text: clean(untagged), marked: unmarked !== part || untagged !== label };
+  const label = clean(part);
+  const closed = label.replace(CLOSING_TOKENS, endPunctuation);
+  const unmarked = clean(closed.replace(MARK, ' '));
+  const untagged = unmarked.replace(OPENING_TAGS, '');
+  return { text: clean(untagged), marked: closed !== label || unmarked !== clean(closed) || untagged !== unmarked };
 }
 
 /**

@@ -160,6 +160,84 @@ describe('TurnReading', () => {
       ]);
     });
 
+    it('keeps the end punctuation the reply wrote before a closing tag or mark, dropping the spaces, commas and dashes', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | Is it ok? (Recommended) | No',
+          'ask: Q2? | Ship it! (Recommended) | No',
+          'ask: Q3? | etc. (Recommended) | No',
+          'ask: Q4? | Wait... (Recommended) | No',
+          'ask: Q5? | Really?! - (Recomendado). | No',
+          'ask: Q6? | Done. [recommended] | No',
+          'ask: Q7? | Foo, (Recommended) | No',
+          'ask: Q8? | Foo; :(Recommended) | No',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions.map((question) => question.options[0])).toEqual([
+        'Is it ok?',
+        'Ship it!',
+        'etc.',
+        'Wait...',
+        'Really?!',
+        'Done.',
+        'Foo',
+        'Foo',
+      ]);
+      expect(questions.map((question) => question.recommended)).toEqual([
+        'Is it ok?',
+        'Ship it!',
+        'etc.',
+        'Wait...',
+        'Really?!',
+        'Done.',
+        'Foo',
+        'Foo',
+      ]);
+    });
+
+    it('drops a dash before a closing tag or mark, and the punctuation after it, still reading the answer as recommended', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | Foo - (Recommended) | Bar',
+          'ask: Q2? | Foo — [recommended] | Bar',
+          'ask: Q3? | Foo [recommended]. | Bar',
+          'ask: Q4? | Foo – [recommended] - (Recomendada) | Bar',
+          'ask: Q5? | Foo [recommended] - | Bar',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q2?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q3?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q4?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q5?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+      ]);
+    });
+
+    it('keeps the answer’s own colon or dash after an opening mark or tag when no space, mark or tag follows it', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | [recommended]-(beta) Foo | Bar',
+          'ask: Q2? | (Recommended):[beta] Foo | Bar',
+          'ask: Q3? | [Recommended]—x | Bar',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['-(beta) Foo', 'Bar'], recommended: '-(beta) Foo' },
+        { text: 'Q2?', options: [':[beta] Foo', 'Bar'], recommended: ':[beta] Foo' },
+        { text: 'Q3?', options: ['—x', 'Bar'], recommended: '—x' },
+      ]);
+    });
+
     it('reads a copied tag that opens a longer answer as its recommendation, dropping the tag', () => {
       // Act
       const [question] = parseTurnReading('ask: Who for? | (Recommended) for teams | for one');
@@ -262,6 +340,28 @@ describe('TurnReading', () => {
         { text: 'Q1?', options: ['Yes', 'No'], recommended: 'Yes' },
         { text: 'Q2?', options: ['Bar', 'Foo'], recommended: 'Foo' },
         { text: 'Q3?', options: [`Maybe${spaces}later`, 'Now'] },
+      ]);
+    });
+
+    it('reads answers with long runs of punctuation and dashes, before a closing tag or mark or not, in linear time', () => {
+      // Arrange
+      const dots = ' . -'.repeat(50_000);
+      const answer = [
+        `ask: Q1? | x${dots}y | No`,
+        `ask: Q2? | Foo${dots}[recommended] | Bar`,
+        `ask: Q3? | Foo${dots}(Recommended${dots} | Bar`,
+      ].join('\n');
+      const start = performance.now();
+
+      // Act
+      const questions = parseTurnReading(answer);
+
+      // Assert
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(questions).toEqual([
+        { text: 'Q1?', options: [`x${dots}y`, 'No'] },
+        { text: 'Q2?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q3?', options: [`Foo${dots}(Recommended${dots.trimEnd()}`, 'Bar'] },
       ]);
     });
 
