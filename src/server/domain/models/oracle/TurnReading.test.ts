@@ -236,6 +236,24 @@ describe('TurnReading', () => {
       ]);
     });
 
+    it('keeps an end-punctuation answer whose wrapping leaves spaces inside it, still reading it as recommended', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | ` .(Recommended) | No',
+          'ask: Q2? | " ?(Recommended)" | No',
+          'ask: Q3? | !(Recommended)*  * | No',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['.', 'No'], recommended: '.' },
+        { text: 'Q2?', options: ['?', 'No'], recommended: '?' },
+        { text: 'Q3?', options: ['!', 'No'], recommended: '!' },
+      ]);
+    });
+
     it('drops a dash before a closing tag or mark, and the punctuation after it, still reading the answer as recommended', () => {
       // Act
       const questions = parseTurnReading(
