@@ -534,13 +534,18 @@ describe('HarnessDialog', () => {
     await screen.findByRole('dialog', { name: 'New harness' });
 
     // Act
-    await user.type(screen.getByLabelText('Name'), 'Codex');
-    await user.type(screen.getByLabelText('Command'), 'npx');
-    await user.type(screen.getByLabelText('Description'), 'OpenAI Codex.');
-    await user.type(screen.getByLabelText('Arguments'), ' codex-acp {Enter}{Enter}--verbose');
-    await user.type(screen.getByLabelText('Environment'), 'API_KEY=a=b{Enter}DEBUG{Enter} LEVEL = 2');
-    await user.type(screen.getByLabelText('Careful'), 'ask');
-    await user.type(screen.getByLabelText('Plan first'), '   ');
+    // Pasted, not typed key by key: dozens of keystrokes each cost a render, and ran past the timeout under load.
+    const paste = async (label: string, text: string) => {
+      await user.click(screen.getByLabelText(label));
+      await user.paste(text);
+    };
+    await paste('Name', 'Codex');
+    await paste('Command', 'npx');
+    await paste('Description', 'OpenAI Codex.');
+    await paste('Arguments', ' codex-acp \n\n--verbose');
+    await paste('Environment', 'API_KEY=a=b\nDEBUG\n LEVEL = 2');
+    await paste('Careful', 'ask');
+    await paste('Plan first', '   ');
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     // Assert
