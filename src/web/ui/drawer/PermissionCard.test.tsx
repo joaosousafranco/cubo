@@ -101,14 +101,14 @@ describe('RequestCard', () => {
 
     // Act
     await i18n.changeLanguage('pt-PT');
-    const note = await screen.findByText('Ada recomenda esta.');
+    const note = await screen.findByText('Ada recomenda esta opção.');
     const described = within(screen.getByRole('region')).getAllByRole('button')[1]!.getAttribute('aria-describedby');
     const text = note.textContent;
     await i18n.changeLanguage('en');
 
     // Assert
     expect({ text, described: described === note.id }).toEqual({
-      text: '★ Ada recomenda esta.',
+      text: '★ Ada recomenda esta opção.',
       described: true,
     });
   });

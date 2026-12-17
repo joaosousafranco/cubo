@@ -348,7 +348,7 @@ export const pt: Dictionary = {
     },
     permission: '{{name}} pergunta',
     question: '{{name}} pede-lhe que escolha',
-    recommends: '{{name}} recomenda esta.',
+    recommends: '{{name}} recomenda esta opção.',
     permissionOutcome: {
       allowed: 'Permitido',
       denied: 'Recusado',
@@ -2013,7 +2013,7 @@ export const pt: Dictionary = {
   needs: {
     title: '{{name}} aguarda a sua resposta',
     other: 'Outra',
-    recommends: '{{name}} recomenda esta. Escolha outra resposta para a mudar.',
+    recommends: '{{name}} recomenda esta opção. Escolha outra resposta para a mudar.',
     recommended: '{{name}} recomendou «{{answer}}».',
     otherAnswer: 'A sua resposta a: {{question}}',
     otherHint: 'Escreva a sua resposta',
