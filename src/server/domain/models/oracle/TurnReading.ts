@@ -98,7 +98,9 @@ export function parseTurnReading(answer: string): ReplyQuestion[] {
     .filter((line) => line.toLowerCase().startsWith('ask:'))
     .map((line) => {
       const [question = '', ...parts] = line.slice('ask:'.length).split('|');
-      const answers = parts.map(readAnswer).filter((answer) => answer.text.length > 0);
+      const answers = parts
+        .map((part) => readAnswer(clean(part), /^\s*["*`]/.test(part)))
+        .filter((answer) => answer.text.length > 0);
       const first = new Map<string, string>();
       for (const answer of answers) if (!first.has(key(answer.text))) first.set(key(answer.text), answer.text);
       const marked = new Set(answers.filter((answer) => answer.marked).map((answer) => key(answer.text)));
@@ -135,13 +137,15 @@ function key(text: string): string {
   return text.toLowerCase();
 }
 
-/** One answer the model listed: its label without the mark or a copied tag, and whether it carried either. */
-function readAnswer(part: string): { readonly text: string; readonly marked: boolean } {
+/**
+ * One answer the model listed, cleaned once already so a space left between its wrapping is cleaned too: its label
+ * without the mark or a copied tag, and whether it carried either. `opened` says whether the raw answer opened wrapped.
+ */
+function readAnswer(part: string, opened: boolean): { readonly text: string; readonly marked: boolean } {
   const label = clean(part);
   const closed = label.replace(CLOSING_TOKENS, endPunctuation);
   const unmarked = clean(closed.replace(MARK, ' '));
   const untagged = unmarked.replace(OPENING_TAGS, '');
-  const opened = /^\s*["*`]/.test(part);
   return {
     text: unwrap(clean(untagged), opened),
     marked: closed !== label || unmarked !== clean(closed) || untagged !== unmarked,
