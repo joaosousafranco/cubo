@@ -5,7 +5,7 @@ import type { FloorChatView, OfficeSnapshot } from '#shared/contract/OfficeSnaps
 
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
-import { aFloor, anAgentType, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
+import { aFloor, anAgentEntry, anAgentType, aPerson, aSnapshot, aTask, NOW } from '../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { PersonAsk, PersonCard, PersonMiniCard } from './PersonCard';
 
@@ -117,6 +117,36 @@ describe('PersonCard', () => {
       commands: [{ name: 'tasks.stop', input: { taskId: 'task-1' } }],
       url: '/floors/floor-1/tasks/task-1',
     });
+  });
+
+  it('lets the whole card scroll to its end instead of trapping touch scrolling in a nested conversation box', () => {
+    // Arrange
+    renderCard(aSnapshot({ tasks: [aTask()] }));
+    const latest = screen.getByRole('region', { name: 'Latest' });
+
+    // Act
+    const nested = [...latest.querySelectorAll('*')].filter((element) =>
+      /(^|\s)overflow-(y-)?(auto|scroll)(\s|$)/.test(element.getAttribute('class') ?? ''),
+    );
+
+    // Assert
+    expect(nested).toEqual([]);
+  });
+
+  it('brings the newest entry of the conversation into view in the card', async () => {
+    // Arrange
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const client = new FakeOfficeClient();
+    client.transcripts['task-1'] = [anAgentEntry('entry-1', 'Rounding the totals now.')];
+
+    // Act
+    renderCard(aSnapshot({ tasks: [aTask()] }), client);
+    await screen.findByText('Rounding the totals now.');
+
+    // Assert
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
   it('opens the whole conversation of the task from its latest entries', async () => {
