@@ -102,6 +102,24 @@ describe('TurnReading', () => {
       ]);
     });
 
+    it('reads a yes-or-no question as its two answers in the reply’s language, recommending only when told', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Shall I ship? | Yes | No',
+          'ask: Posso publicar? | Sim | Não',
+          'ask: Merge now? | [recommended] Yes | No',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Shall I ship?', options: ['Yes', 'No'] },
+        { text: 'Posso publicar?', options: ['Sim', 'Não'] },
+        { text: 'Merge now?', options: ['Yes', 'No'], recommended: 'Yes' },
+      ]);
+    });
+
     it('reads the mark wherever the answer carries it, with the colon or dash after it', () => {
       // Act
       const questions = parseTurnReading(
