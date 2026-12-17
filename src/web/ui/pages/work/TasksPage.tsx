@@ -171,6 +171,7 @@ function DoneFace({
     <Tooltip content={`${name} · ${type}`}>
       <button
         type="button"
+        aria-label={`${name}, ${type}, ${t('status.closed')}`}
         aria-current={chosen ? 'true' : undefined}
         onClick={() => onSelect(task)}
         className={cn(
@@ -180,6 +181,7 @@ function DoneFace({
       >
         {person && (
           <span
+            aria-hidden="true"
             className={cn(
               'flex transition',
               !chosen &&
@@ -189,9 +191,6 @@ function DoneFace({
             <Avatar look={person.look} name={person.name} size={24} />
           </span>
         )}
-        <span className="sr-only">{name}</span>
-        <span className="sr-only">{type}</span>
-        <span className="sr-only">{t('status.closed')}</span>
       </button>
     </Tooltip>
   );
@@ -217,7 +216,7 @@ function WhoWorked({
   return (
     <section className="border-b px-5 py-3">
       <h4 className="mb-2 text-xs font-medium text-muted-foreground">{t('tasks.whoWorked')}</h4>
-      <ul className="flex flex-wrap items-center gap-2">
+      <ul className="flex max-h-24 flex-wrap items-center gap-2 overflow-y-auto">
         <li data-worker="lead">
           <WorkerPill task={lead} lead selected={selected} onSelect={onSelect} />
         </li>
