@@ -41,7 +41,7 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   return (
     <div
       data-floor-row
-      className="max-h-2/5 shrink-0 scroll-pb-3 overflow-y-auto px-3 pb-3 @2xl:px-4 @2xl:pb-4 short:pb-2"
+      className="max-h-2/5 shrink-0 scroll-pt-3 scroll-pb-3 overflow-y-auto px-3 pb-3 @2xl:px-4 @2xl:pb-4 short:pb-2"
     >
       <section
         aria-labelledby={title}
