@@ -6,20 +6,31 @@ import {
   type LucideIcon,
   Monitor,
   NotebookPen,
+  Plus,
   Timer,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 
 import type { FloorView } from '#shared/contract/OfficeSnapshot';
 import { keptItem, localKey } from '../../../adapters/LocalStore';
-import { appsOn } from '../../../domain/models/Apps';
+import { appsOn, copyableTo } from '../../../domain/models/Apps';
 import { FLOOR_CUES, type FloorCue, handoffs, huddles } from '../../../domain/models/LivingFloor';
 import { SIGN_STATES, WORK_POSES } from '../../../domain/models/WorkSign';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useCommand, useSnapshot } from '../../app/OfficeHooks';
 import { Button } from '../../components/primitives/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../components/primitives/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/primitives/popover';
+import { Tooltip } from '../../components/primitives/tooltip';
 import { useDialogs } from '../../dialogs/DialogsContext';
 import { SIGN_HUE, SIGN_ICON } from './WorkSignMark';
 
@@ -87,6 +98,44 @@ function Legend() {
 }
 
 /**
+ * Puts an app on the floor from its wall: a copy of an app of another floor without one of its name here, or a way to
+ * the Library's apps. A failed copy shows the office's usual error.
+ */
+function AddApp({ floorId }: { floorId: string }) {
+  const { t } = useTranslation();
+  const run = useCommand();
+  const navigate = useNavigate();
+  const copyable = copyableTo(useSnapshot(), floorId);
+  const label = t('apps.wall.add');
+  return (
+    <DropdownMenu>
+      <Tooltip content={label}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={label}>
+            <Plus />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="max-w-72">
+        <DropdownMenuLabel>{t('apps.wall.copyFrom')}</DropdownMenuLabel>
+        {copyable.length === 0 ? (
+          <p className="px-2 pb-1.5 text-xs text-muted-foreground">{t('apps.wall.nothingToCopy')}</p>
+        ) : (
+          copyable.map(({ app, floor }) => (
+            <DropdownMenuItem key={app.id} onSelect={() => void run('apps.copy', { appId: app.id, floorId })}>
+              <Monitor className="text-muted-foreground" aria-hidden />
+              <span className="truncate">{t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}</span>
+            </DropdownMenuItem>
+          ))
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void navigate('/library?tab=apps')}>{t('apps.manage')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * The floor's wall, beside the drawing: the legend that reads the scene's cues in words, who hands work to whom, who
  * works together, and the app screens open on the floor. The clock and the whiteboard themselves are drawn in the scene.
  */
@@ -111,6 +160,7 @@ export function FloorWall({ floor }: { floor: FloorView }) {
       <div className="flex items-center gap-1 px-2 py-1">
         <h2 className="flex-1 px-1 text-xs font-medium text-muted-foreground">{t('living.wall')}</h2>
         <Legend />
+        <AddApp floorId={floor.id} />
         {hasBody && (
           <Button
             variant="ghost"
