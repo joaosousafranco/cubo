@@ -2,6 +2,8 @@
 
 How Cubo looks, reads and behaves on screen. Every screen of the app follows this page. The visual board
 [cubo.html](cubo.html) shows the same identity with pictures; when the two disagree, this page wins.
+[names.html](names.html) is the historical naming study: it keeps the colours each proposal had then, including Cubo's
+first orange, and does not show the current palette.
 
 ## Name
 
@@ -79,7 +81,9 @@ Status colours stay away from indigo so they never read as the brand.
 | Needs you | `--warning`     | `#B45309` | `#FFB547` | Waiting on a person, permissions, limits   |
 | Blocked   | `--destructive` | `#C8323A` | `#FF6B70` | Failed, stuck, destructive actions         |
 
-Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-foreground`).
+Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-foreground`). Text on a solid
+`--destructive` fill uses `--destructive-foreground` (`text-destructive-foreground`): white in light, dark ink
+(`#1F0A0C`) in dark.
 
 ### Contrast
 
@@ -87,7 +91,9 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 - Brand-coloured text uses `--brand`, which is darker than `--primary` in light and lighter in dark so it stays
   readable on every surface.
 - Text on `--primary` uses `--primary-foreground`: white in light, ink in dark.
-- Focus rings use `--ring` at full strength, so they meet 3:1 against the surface next to them.
+- Focus rings use `--ring` at full strength, so they meet 3:1 against the surface next to them. A control that is
+  itself filled with `--primary` when on (a checked switch) draws its ring with a 2 px gap in `--background`.
+- Quiet text on the rail uses `--rail-foreground` at 80%, never less.
 
 ## Type
 
