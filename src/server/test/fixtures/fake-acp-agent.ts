@@ -330,7 +330,12 @@ acp
     }
     const elicit = /^elicit (\w+)$/.exec(text.trim());
     if (elicit) {
-      const colour = { type: 'string' as const, title: 'Colour', enum: ['red', 'blue'] };
+      const colour = {
+        type: 'string' as const,
+        title: 'Colour',
+        enum: ['red', 'blue'],
+        ...(elicit[1] === 'default' ? { default: 'blue' } : {}),
+      };
       const scope =
         elicit[1] === 'request' ? { requestId: 'r-1' } : { sessionId: elicit[1] === 'stray' ? 'nobody' : sessionId };
       const answer = await client.request(acp.methods.client.elicitation.create, {

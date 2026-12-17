@@ -348,6 +348,7 @@ export const pt: Dictionary = {
     },
     permission: '{{name}} pergunta',
     question: '{{name}} pede-lhe que escolha',
+    recommends: '{{name}} recomenda esta.',
     permissionOutcome: {
       allowed: 'Permitido',
       denied: 'Recusado',

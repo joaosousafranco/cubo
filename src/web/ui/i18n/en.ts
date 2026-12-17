@@ -345,6 +345,7 @@ export const en = {
     },
     permission: '{{name}} asks',
     question: '{{name}} asks you to choose',
+    recommends: '{{name}} recommends this one.',
     permissionOutcome: {
       allowed: 'Allowed',
       denied: 'Denied',

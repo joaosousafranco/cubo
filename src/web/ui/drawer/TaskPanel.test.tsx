@@ -523,6 +523,48 @@ describe('TaskPanel', () => {
         choices: ['red', 'blue', 'Decline'],
         commands: [{ name: 'tasks.answer', input: { taskId: 'task-1', optionId: 'choice:1' } }],
       });
+      expect(within(card).queryByText(/recommends/)).not.toBeInTheDocument();
+    });
+
+    it('stars the choice the agent recommends and says so under the buttons, picking none', async () => {
+      // Arrange
+      const { client } = await renderConversation(
+        aTask({
+          status: 'waiting',
+          pendingPermission: {
+            id: 'question:pick',
+            title: 'Which one?',
+            question: true,
+            options: [
+              { id: 'choice:0', name: 'A', kind: 'allow_once' },
+              { id: 'choice:1', name: 'B', kind: 'allow_once', recommended: true },
+              { id: 'choice:2', name: 'C', kind: 'allow_once' },
+              { id: 'office:decline', name: 'Decline', kind: 'reject_once' },
+            ],
+            requestedAt: NOW,
+          },
+        }),
+      );
+
+      // Act
+      const card = screen.getByRole('region', { name: 'Ada asks you to choose' });
+
+      // Assert
+      const buttons = within(card).getAllByRole('button');
+      expect({
+        choices: buttons.map((button) => button.textContent),
+        notes: buttons.map(
+          (button) => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent,
+        ),
+        pressed: buttons.map((button) => button.getAttribute('aria-pressed')),
+        commands: client.commands,
+      }).toEqual({
+        choices: ['A', '★B', 'C', 'Decline'],
+        notes: [undefined, '★ Ada recommends this one.', undefined, undefined],
+        pressed: [null, null, null, null],
+        commands: [],
+      });
+      expect(within(card).getByRole('button', { name: 'B' })).toBeInTheDocument();
     });
   });
 

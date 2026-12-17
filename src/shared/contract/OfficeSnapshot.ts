@@ -256,7 +256,13 @@ export type PermissionRequestView = {
   readonly title: string;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
-  readonly options: readonly { readonly id: string; readonly name: string; readonly kind: string }[];
+  readonly options: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: string;
+    /** The choice the agent recommends, on a question; nothing is picked for you. */
+    readonly recommended?: boolean;
+  }[];
   readonly requestedAt: string;
   /** The agent asks you to pick one of the options; not a permission. */
   readonly question?: boolean;

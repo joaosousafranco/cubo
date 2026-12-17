@@ -180,6 +180,29 @@ describe('ACPAgentRuntime', () => {
       expect(messages(recorder)).toEqual(['{"action":"accept","content":{"colour":"blue"}}']);
     });
 
+    it('asks the office an agent’s question with the choice its form picks by default as the recommended one', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness(),
+        {},
+        { outcome: 'selected', optionId: 'choice:0' },
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'elicit default' }]);
+
+      // Assert
+      expect(recorder.permissions.map((request) => request.options)).toEqual([
+        [
+          { id: 'choice:0', name: 'red', kind: 'allow_once' },
+          { id: 'choice:1', name: 'blue', kind: 'allow_once', recommended: true },
+          { id: 'office:decline', name: 'Decline', kind: 'reject_once' },
+        ],
+      ]);
+      expect(messages(recorder)).toEqual(['{"action":"accept","content":{"colour":"red"}}']);
+    });
+
     it.each([
       ['a form it cannot show', 'elicit two'],
       ['a session it does not know', 'elicit stray'],
