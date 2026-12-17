@@ -74,7 +74,7 @@ function QuestionsCard({
   const chip = (pressed: boolean) =>
     cn(
       'inline-flex cursor-pointer items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-xs hover:bg-accent',
-      pressed && 'border-primary bg-primary/10',
+      pressed && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
     );
   const ownBox = (index: number, question: Question, autoFocus: boolean) => (
     <Textarea
