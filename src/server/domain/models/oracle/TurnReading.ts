@@ -14,17 +14,21 @@ export const MAX_OPTIONS = 4;
 /** The mark the office's model puts before the answer a reply recommends: the same in every language. */
 export const RECOMMENDED_MARK = '[recommended]';
 
-/** The mark anywhere in an answer, with a colon or dash after it and the spaces around it. */
-const MARK = /\s*\[recommended\](?:\s*[:\-–—](?=\s|$))?\s*/gi;
+/**
+ * The mark anywhere in an answer, with a colon or dash after it and the spaces around it. A run of spaces is only tried
+ * from its start, `(?<!\s)`, so a long run costs linear time, not quadratic.
+ */
+const MARK = /(?<!\s)\s*\[recommended\](?:\s*[:\-–—](?=\s|$))?\s*/gi;
 
 /** The tag a reply may write beside the answer it recommends, which a model may copy: in English and Portuguese. */
 const TAG = String.raw`\((?:recommended|recomendad[oa])\)`;
 
 /**
  * A copied tag before an answer, with a colon or dash after it, or after it, with the punctuation that closes it. The
- * reply said it, so it counts as a recommendation; the label never shows it.
+ * reply said it, so it counts as a recommendation; the label never shows it. The label is already trimmed, and a run
+ * of spaces before a closing tag is only tried from its start, so a long run costs linear time.
  */
-const COPIED_TAG = new RegExp(String.raw`^\s*${TAG}(?:\s*[:\-–—](?=\s|$))?\s*|\s*${TAG}[\s.,;:!?]*$`, 'gi');
+const COPIED_TAG = new RegExp(String.raw`^${TAG}(?:\s*[:\-–—](?=\s|$))?\s*|(?<!\s)\s*${TAG}[\s.,;:!?]*$`, 'gi');
 
 /**
  * A question an agent's reply asks the user, with the short answers it names, if any (none for an open question), and
