@@ -114,8 +114,11 @@ function AddApp({ floorId }: { floorId: string }) {
   const [copying, setCopying] = useState(false);
   const copy = async (appId: string) => {
     setCopying(true);
-    await run('apps.copy', { appId, floorId });
-    setCopying(false);
+    try {
+      await run('apps.copy', { appId, floorId });
+    } finally {
+      setCopying(false);
+    }
   };
   const label = t('apps.wall.add');
   return (
