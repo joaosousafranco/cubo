@@ -102,7 +102,7 @@ function Legend() {
 /**
  * Puts an app on the floor from its wall: a copy of an app of another floor without one of its name here, a new one made
  * from a description (on this floor unless the user picks another), or a way to the Library's apps. A failed copy shows
- * the office's usual error.
+ * the office's usual error; while a copy runs, the copy entries are disabled so a second pick sends nothing.
  */
 function AddApp({ floorId }: { floorId: string }) {
   const { t } = useTranslation();
@@ -111,6 +111,12 @@ function AddApp({ floorId }: { floorId: string }) {
   const copyable = copyableTo(useSnapshot(), floorId);
   const [creating, setCreating] = useState(false);
   const closeCreate = useCallback(() => setCreating(false), []);
+  const [copying, setCopying] = useState(false);
+  const copy = async (appId: string) => {
+    setCopying(true);
+    await run('apps.copy', { appId, floorId });
+    setCopying(false);
+  };
   const label = t('apps.wall.add');
   return (
     <>
@@ -128,7 +134,7 @@ function AddApp({ floorId }: { floorId: string }) {
             <p className="px-2 pb-1.5 text-xs text-muted-foreground">{t('apps.wall.nothingToCopy')}</p>
           ) : (
             copyable.map(({ app, floor }) => (
-              <DropdownMenuItem key={app.id} onSelect={() => void run('apps.copy', { appId: app.id, floorId })}>
+              <DropdownMenuItem key={app.id} disabled={copying} onSelect={() => void copy(app.id)}>
                 <Monitor className="text-muted-foreground" aria-hidden />
                 <span className="truncate">{t('apps.wall.copyEntry', { title: app.title, floor: floor.name })}</span>
               </DropdownMenuItem>
