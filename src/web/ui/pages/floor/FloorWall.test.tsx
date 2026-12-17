@@ -1,17 +1,38 @@
+import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, within } from '@testing-library/react';
+import { toast } from 'sonner';
 
-import type { AppView, TaskView } from '#shared/contract/OfficeSnapshot';
+import type { AppView, OfficeSnapshot, TaskView } from '#shared/contract/OfficeSnapshot';
 
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
-import { renderWithOffice } from '../../../test/renderWithOffice';
+import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
 import { FloorWall } from './FloorWall';
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 const WALL_KEY = 'cubo.floorWall';
 const PLAN = [
   { content: 'Read', status: 'completed', priority: 'medium' },
   { content: 'Fix', status: 'in_progress', priority: 'medium' },
 ] as const;
+
+const FLOOR_B = aFloor({ id: 'b', name: 'B' });
+const FLOORS = [aFloor({ id: 'a', name: 'A' }), FLOOR_B, aFloor({ id: 'c', name: 'C' })];
+const BOARD = anApp({ id: 'board-a', floorId: 'a', name: 'pr-board', title: 'PR board' });
+
+/** The wall of floor B, among floors A, B and C with these apps. */
+function renderFloorB(apps: AppView[], client = new FakeOfficeClient()) {
+  const snapshot = aSnapshot({ floors: FLOORS, apps });
+  return renderWithOffice(<FloorWall floor={FLOOR_B} />, { snapshot, client });
+}
+
+const addButton = () => screen.getByRole('button', { name: 'Add an app to the wall' });
+const menuItems = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+const emitSnapshot = (client: FakeOfficeClient, snapshot: OfficeSnapshot) =>
+  act(() => client.emit({ type: 'snapshot', snapshot }));
 
 function renderWall(tasks: TaskView[], apps: AppView[] = []) {
   const snapshot = aSnapshot({ staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })], tasks, apps });
@@ -145,7 +166,7 @@ describe('FloorWall', () => {
     expect(screen.queryByRole('region', { name: 'Screens' })).toBeNull();
   });
 
-  it('shows only the legend when nothing is going on, with no way to collapse it', () => {
+  it('shows only the legend and the add button when nothing is going on, with no way to collapse it', () => {
     // Act
     renderWall([]);
 
@@ -153,7 +174,145 @@ describe('FloorWall', () => {
     expect({
       wall: screen.getByRole('region', { name: 'The wall' }).isConnected,
       legend: screen.getByRole('button', { name: 'Legend' }).isConnected,
+      add: addButton().isConnected,
       toggle: screen.queryByRole('button', { name: 'Hide the wall' }),
-    }).toEqual({ wall: true, legend: true, toggle: null });
+    }).toEqual({ wall: true, legend: true, add: true, toggle: null });
+  });
+
+  it('copies an app of another floor onto this one, and then offers it no more', async () => {
+    // Arrange
+    vi.mocked(toast.error).mockClear();
+    const client = new FakeOfficeClient();
+    const { user } = renderFloorB([BOARD], client);
+    await user.click(addButton());
+    const offered = menuItems();
+
+    // Act
+    await user.click(screen.getByRole('menuitem', { name: 'PR board · from A' }));
+    const copy = { ...BOARD, id: 'board-b', floorId: 'b' };
+    emitSnapshot(client, aSnapshot({ floors: FLOORS, apps: [BOARD, copy] }));
+    const tiles = within(screen.getByRole('region', { name: 'Screens' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    await user.click(addButton());
+
+    // Assert
+    expect({
+      offered,
+      sent: client.commands.map((command) => [command.name, command.input]),
+      tiles,
+      after: menuItems(),
+      errors: vi.mocked(toast.error).mock.calls,
+    }).toEqual({
+      offered: ['PR board · from A', 'Manage in Library'],
+      sent: [['apps.copy', { appId: 'board-a', floorId: 'b' }]],
+      tiles: ['PR boardNo state yet.'],
+      after: ['Manage in Library'],
+      errors: [],
+    });
+  });
+
+  it('offers the same app from each floor that has it, but nothing whose name this floor or every floor has', async () => {
+    // Arrange
+    const { user } = renderFloorB([
+      BOARD,
+      { ...BOARD, id: 'board-c', floorId: 'c' },
+      anApp({ id: 'notes-a', floorId: 'a', name: 'notes', title: 'Notes' }),
+      anApp({ id: 'notes-b', floorId: 'b', name: 'notes', title: 'Notes' }),
+      anApp({ id: 'global', floorId: 'c', name: 'everywhere', title: 'Everywhere', global: true }),
+    ]);
+
+    // Act
+    await user.click(addButton());
+
+    // Assert
+    expect(menuItems()).toEqual(['PR board · from A', 'PR board · from C', 'Manage in Library']);
+  });
+
+  it('says when there is nothing to copy, and still leads to the Library', async () => {
+    // Arrange
+    const { user } = renderFloorB([]);
+    await user.click(addButton());
+    const nothing = screen.getByText('No apps on other floors to copy').isConnected;
+
+    // Act
+    await user.click(screen.getByRole('menuitem', { name: 'Manage in Library' }));
+
+    // Assert
+    expect({ nothing, url: locationSpy.current }).toEqual({ nothing: true, url: '/library?tab=apps' });
+  });
+
+  it('shows the office’s error when the copy fails, adds no screen, and the menu still works', async () => {
+    // Arrange
+    vi.mocked(toast.error).mockClear();
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.copy'] = Fail(new OfficeFailure({ name: 'InvalidAppFailure', message: 'Taken.' }));
+    const { user } = renderFloorB([BOARD], client);
+    await user.click(addButton());
+
+    // Act
+    await user.click(screen.getByRole('menuitem', { name: 'PR board · from A' }));
+    await user.click(addButton());
+
+    // Assert
+    expect({
+      errors: vi.mocked(toast.error).mock.calls.length,
+      screens: screen.queryByRole('region', { name: 'Screens' }),
+      menu: menuItems(),
+    }).toEqual({ errors: 1, screens: null, menu: ['PR board · from A', 'Manage in Library'] });
+  });
+
+  it('copies an app with commands and no page by keyboard alone, and its screen opens its commands', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const commandsOnly = { ...BOARD, page: undefined, grants: { ...BOARD.grants, page: false } };
+    const { user } = renderFloorB([commandsOnly], client);
+
+    // Act
+    await user.tab();
+    await user.tab();
+    const focused = document.activeElement?.getAttribute('aria-label');
+    await user.keyboard('{Enter}');
+    const first = document.activeElement?.textContent;
+    await user.keyboard('{ArrowDown}');
+    const next = document.activeElement?.textContent;
+    await user.keyboard('{ArrowUp}{Enter}');
+    const closed = screen.queryByRole('menu');
+    emitSnapshot(
+      client,
+      aSnapshot({ floors: FLOORS, apps: [commandsOnly, { ...commandsOnly, id: 'copy', floorId: 'b' }] }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Open PR board' }));
+
+    // Assert
+    const dialog = screen.getByRole('dialog', { name: 'PR board' });
+    expect({
+      focused,
+      highlighted: [first, next],
+      closed,
+      sent: client.commands.filter((command) => command.name === 'apps.copy').map((command) => command.input),
+      commands: within(within(dialog).getByRole('list', { name: 'Commands' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.startsWith('Refresh')),
+    }).toEqual({
+      focused: 'Add an app to the wall',
+      highlighted: ['PR board · from A', 'Manage in Library'],
+      closed: null,
+      sent: [{ appId: 'board-a', floorId: 'b' }],
+      commands: [true, false],
+    });
+  });
+
+  it('closes the add menu with Escape, running nothing', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderFloorB([BOARD], client);
+    await user.click(addButton());
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    expect({ menu: screen.queryByRole('menu'), sent: client.commands }).toEqual({ menu: null, sent: [] });
   });
 });

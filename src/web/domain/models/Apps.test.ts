@@ -3,6 +3,7 @@ import {
   appSteps,
   appsOn,
   availableOn,
+  copyableTo,
   copyTargets,
   defaultGrants,
   floorFor,
@@ -155,5 +156,36 @@ describe('Apps', () => {
 
     // Assert
     expect(targets).toEqual(['floor-3', 'floor-4']);
+  });
+
+  it('offers a floor the apps of other floors it has no app of the name of, never a global one', () => {
+    // Arrange
+    const floors = [
+      aFloor({ id: 'a', name: 'A' }),
+      aFloor({ id: 'b', name: 'B' }),
+      aFloor({ id: 'c', name: 'C' }),
+      aFloor({ id: 'd', name: 'D' }),
+    ];
+    const snapshot = aSnapshot({
+      floors,
+      apps: [
+        anApp({ id: 'board-a', floorId: 'a', name: 'pr-board' }),
+        anApp({ id: 'board-c', floorId: 'c', name: 'pr-board' }),
+        anApp({ id: 'notes-b', floorId: 'b', name: 'notes' }),
+        anApp({ id: 'notes-c', floorId: 'c', name: 'notes' }),
+        anApp({ id: 'global', floorId: 'c', name: 'everywhere', global: true }),
+        anApp({ id: 'lost', floorId: 'gone', name: 'lost' }),
+      ],
+    });
+
+    // Act
+    const offered = (floorId: string) =>
+      copyableTo(snapshot, floorId).map((entry) => `${entry.app.id}@${entry.floor.name}`);
+
+    // Assert
+    expect({ b: offered('b'), d: offered('d') }).toEqual({
+      b: ['board-a@A', 'board-c@C'],
+      d: ['board-a@A', 'board-c@C', 'notes-b@B', 'notes-c@C'],
+    });
   });
 });
