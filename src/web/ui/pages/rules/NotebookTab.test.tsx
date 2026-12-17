@@ -210,12 +210,14 @@ describe('NotebookTab', () => {
 
     // Act
     await user.click(exportButton());
+    await vi.waitFor(() => expect(locationSpy.current).toBe('/floors/floor-1/tasks/export-1'));
     const opened = locationSpy.current;
     client.commandResults['notebook.export'] = Fail(
       new OfficeFailure({ name: 'InvalidNotebookEntryFailure', message: 'No.' }),
     );
     renderNotebook({}, client);
     await user.click(screen.getAllByRole('button', { name: 'Export to the instructions file' }).at(-1)!);
+    await vi.waitFor(() => expect(sent(client)).toHaveLength(2));
 
     // Assert
     expect({ opened, after: locationSpy.current, sent: sent(client) }).toEqual({

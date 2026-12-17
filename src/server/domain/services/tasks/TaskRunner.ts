@@ -712,7 +712,8 @@ export class TaskRunner {
       }
       await this.recycleIfAsked(taskId, session);
     } else if (end.stopReason === 'cancelled' || stopRequested) {
-      this.journal.save(taskStopped(task, this.clock.now())[0]!);
+      // A shutdown already stopped the task while this turn ran: there is nothing left to stop.
+      if (task.status !== 'stopped') this.journal.save(taskStopped(task, this.clock.now())[0]!);
       await this.recycleIfAsked(taskId, session);
     } else {
       this.journal.save(turnEnded(task, this.clock.now())[0]!);
