@@ -28,7 +28,7 @@ function Choice({ chosen, onClick, children }: { chosen: boolean; onClick: () =>
 }
 
 /**
- * What the bar has no room for on smaller screens: the floors (below 1024px) and, on phones, the pages, the dock's panes,
+ * What the bar has no room for on smaller screens: the floors and the dock's panes (below 1024px) and, on phones, the pages,
  * the language and the theme. It closes when the user goes to another page.
  */
 export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (theme: Theme) => void }) {
@@ -38,7 +38,7 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
   const { change } = useDock();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  // Below md the rail is hidden, so the menu points at the chat the office suggests.
+  // Below lg the pane covers the floor, so the menu lists its panes and points at the chat the office suggests.
   const suggested = useChatSuggested();
 
   useEffect(() => setOpen(false), [pathname]);
@@ -60,7 +60,7 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
           <span
             aria-hidden
             data-testid="menu-suggestion"
-            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background md:hidden"
+            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background"
           />
         )}
       </Button>
@@ -69,7 +69,7 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
         <MainNav className="flex flex-col gap-0.5 px-3 lg:hidden" />
         {snapshot.floors.length > 0 && <Elevator className="m-3 w-auto rounded-lg" />}
         {floor && (
-          <section aria-label={t('dock.title')} className="flex flex-col gap-0.5 px-3 md:hidden">
+          <section aria-label={t('dock.title')} className="flex flex-col gap-0.5 px-3 lg:hidden">
             {DOCK_PANES.map((pane) => {
               const Icon = DOCK_ICONS[pane];
               return (

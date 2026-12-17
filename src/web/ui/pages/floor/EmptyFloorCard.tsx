@@ -6,7 +6,7 @@ import type { FloorView } from '#shared/contract/OfficeSnapshot';
 
 import { Button } from '../../components/primitives/button';
 import { useDialogs } from '../../dialogs/DialogsContext';
-import { useChatSuggestion } from '../../dock/ChatSuggestion';
+import { useChatSuggestionActions } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 
 /**
@@ -16,7 +16,7 @@ import { useDock } from '../../dock/DockControl';
 export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const { dock, change } = useDock();
-  const { requestFocus } = useChatSuggestion();
+  const { requestFocus } = useChatSuggestionActions();
   const { openDialog } = useDialogs();
   const title = useId();
   const body = useId();
@@ -54,7 +54,8 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
           <span className="md:hidden">{t('floor.empty.whereMenu')}</span>
-          <span className="max-md:hidden">{t('floor.empty.whereSide')}</span>
+          <span className="max-md:hidden lg:hidden">{t('floor.empty.whereRail')}</span>
+          <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
         </p>
       </section>
     </div>

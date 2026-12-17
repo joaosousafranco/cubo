@@ -132,6 +132,7 @@ export const en = {
       giveTask: 'Give a task',
       whereSide: 'The chat is in the side pane, on the right.',
       whereMenu: 'The chat is in the menu.',
+      whereRail: 'The chat is on the bar on the right, and opens over the floor.',
     },
     hire: 'Hire',
     zoomIn: 'Zoom in',

@@ -10,7 +10,7 @@ import { cn } from '../components/primitives/utils';
 import { AppsDock } from './AppsDock';
 import { BrowserDock } from './BrowserDock';
 import { ChatDock } from './ChatDock';
-import { SUGGESTED, useChatSuggested, useChatSuggestion } from './ChatSuggestion';
+import { useChatSuggested, useChatSuggestionActions } from './ChatSuggestion';
 import { DesignsDock } from './DesignsDock';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
@@ -18,6 +18,7 @@ import { DockSections } from './DockSections';
 import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
 import { browserTabs, designTabs, paneTabCounts, terminalTabs } from './DockTabs';
 import { PeopleDock } from './PeopleDock';
+import { SUGGESTED } from './SuggestedStyle';
 import { TerminalDock } from './TerminalDock';
 import { useDesignArrivals } from './useDesignArrivals';
 
@@ -38,7 +39,7 @@ export function Dock() {
   const focusOn = (designId: string, at: DesignFocus) => setFocus((now) => ({ ...now, [designId]: at }));
   useDesignArrivals(floor?.id);
   const suggested = useChatSuggested();
-  const { end: endSuggestion } = useChatSuggestion();
+  const { end: endSuggestion } = useChatSuggestionActions();
   const floorId = floor?.id;
   // The chat open on a floor, by any route, ends the suggestion there for good.
   useEffect(() => {

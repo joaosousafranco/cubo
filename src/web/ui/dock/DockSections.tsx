@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '../components/primitives/utils';
-import { SUGGESTED } from './ChatSuggestion';
 import { DOCK_ICONS } from './DockIcons';
 import { DOCK_PANES, type DockPane, namesFit } from './DockState';
+import { SUGGESTED } from './SuggestedStyle';
 
 const TAB = 'shrink-0 rounded-md text-xs font-medium whitespace-nowrap [&_svg]:size-3.5';
 const NAMED_TAB = 'flex items-center gap-1.5 px-2 py-1';
