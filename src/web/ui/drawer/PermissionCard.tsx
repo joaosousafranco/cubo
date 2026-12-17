@@ -72,7 +72,11 @@ export function RequestCard({
           >
             {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
             <span>
-              {option.recommended && <span aria-hidden="true">★</span>}
+              {option.recommended && (
+                <span aria-hidden="true" className="mr-1.5">
+                  ★
+                </span>
+              )}
               {option.name}
             </span>
           </Button>
