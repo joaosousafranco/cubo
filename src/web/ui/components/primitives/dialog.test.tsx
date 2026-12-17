@@ -51,6 +51,26 @@ function AlwaysThere() {
   );
 }
 
+/** A dialog whose closing shows a field that takes the focus at once, the way a message box does. */
+function ClosesToAField() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        open
+      </button>
+      {!open && <input aria-label="message" ref={(field) => field?.focus()} />}
+      {open && (
+        <Dialog open onOpenChange={setOpen}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Plan</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 /** A dialog open as soon as it shows, that Escape closes. */
 function OpenAtOnce() {
   const [open, setOpen] = useState(true);
@@ -150,15 +170,56 @@ describe('DialogContent', () => {
     focusBody.mockRestore();
   });
 
-  it('opens from something that is not an HTML element and closes without moving the focus there', async () => {
+  it('gives the focus back to a spot drawn in SVG that opened it', async () => {
     // Arrange
     const user = userEvent.setup();
     const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const spot = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    spot.setAttribute('tabindex', '0');
+    drawing.append(spot);
     document.body.append(drawing);
-    const focused = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(drawing);
+    spot.focus();
     render(<OpenAtOnce />);
-    focused.mockRestore();
-    const focus = vi.spyOn(drawing, 'focus');
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(spot));
+    drawing.remove();
+  });
+
+  it('gives the focus to the menu’s button when the menu item that opened it has gone with its menu', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    const trigger = document.createElement('button');
+    trigger.id = 'floor-menu';
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-labelledby', 'floor-menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(trigger, menu);
+    item.focus();
+    render(<OpenAtOnce />);
+    menu.remove();
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    trigger.remove();
+  });
+
+  it('leaves the focus where something else put it as the dialog closed', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    render(<ClosesToAField />);
+    await user.click(screen.getByRole('button', { name: 'open' }));
+    await screen.findByRole('dialog', { name: 'Plan' });
 
     // Act
     await user.keyboard('{Escape}');
@@ -166,7 +227,6 @@ describe('DialogContent', () => {
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(focus).not.toHaveBeenCalled();
-    drawing.remove();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'message' }));
   });
 });
