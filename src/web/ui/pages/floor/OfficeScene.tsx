@@ -200,7 +200,7 @@ function WallClock({ now, round }: { now: number; round: NextRound | undefined }
         strokeLinecap="round"
         transform={`rotate(${minute})`}
       />
-      <circle r={2.4} fill="var(--warning)" />
+      <circle r={2.4} fill="var(--primary)" />
       {round && (
         <text y={39} textAnchor="middle" fontSize={12} fill="var(--muted-foreground)" className="tabular-nums">
           {countdownLabel(Date.parse(round.at) - now)}
@@ -528,7 +528,7 @@ function LeadCrown({ x, y }: { x: number; y: number }) {
     <path
       className="pointer-events-none"
       d={`M${x - 7} ${y + 5} L${x - 8} ${y - 3} L${x - 3.5} ${y + 1} L${x} ${y - 5} L${x + 3.5} ${y + 1} L${x + 8} ${y - 3} L${x + 7} ${y + 5} Z`}
-      fill="var(--warning)"
+      fill="var(--primary)"
       stroke="var(--card)"
       strokeWidth={1.2}
       strokeLinejoin="round"
@@ -909,7 +909,7 @@ function Plant({ x, y }: { x: number; y: number }) {
   const leaves = lift(project(x + 0.17, y + 0.17), 0.85);
   return (
     <g>
-      <IsoBox x={x} y={y} w={0.34} d={0.34} h={0.36} color="#c0703a" />
+      <IsoBox x={x} y={y} w={0.34} d={0.34} h={0.36} color="var(--scene-planter)" />
       <circle cx={leaves.x} cy={leaves.y} r={12} fill="#3f9d5a" />
       <circle cx={leaves.x - 8} cy={leaves.y + 3} r={9} fill="#2f7f47" />
       <circle cx={leaves.x + 8} cy={leaves.y + 2} r={9} fill="#57b46f" />
@@ -920,9 +920,9 @@ function Plant({ x, y }: { x: number; y: number }) {
 
 const SOFA = '#8a6f99';
 const SOFA_TOP = '#a58bb3';
-const TABLE = '#b98d62';
-const TABLE_TOP = '#e2c39b';
-const BEANBAGS = ['#d9714f', '#5f8fbf'] as const;
+const TABLE = 'var(--scene-table)';
+const TABLE_TOP = 'var(--scene-table-top)';
+const BEANBAGS = ['#818cf8', '#5f8fbf'] as const;
 
 /** The lounge's furniture, each piece with the depth it is drawn at, from its corner. */
 function loungeFurniture(lounge: Lounge): { depth: number; node: React.ReactNode }[] {
