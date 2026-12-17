@@ -788,8 +788,8 @@ const clip = (text: string) => (text.length > MAX_BUBBLE ? `${text.slice(0, MAX_
 const TONES: Record<BubbleTone, { bg: string; fg: string }> = {
   work: { bg: 'var(--foreground)', fg: 'var(--background)' },
   hand: { bg: 'var(--warning)', fg: 'var(--warning-foreground)' },
-  done: { bg: 'var(--success)', fg: 'white' },
-  failed: { bg: 'var(--destructive)', fg: 'white' },
+  done: { bg: 'var(--success)', fg: 'var(--success-foreground)' },
+  failed: { bg: 'var(--destructive)', fg: 'var(--destructive-foreground)' },
   new: { bg: 'var(--primary)', fg: 'var(--primary-foreground)' },
 };
 
