@@ -32,6 +32,20 @@ describe('skillAdviceInstruction', () => {
       bare: false,
     });
   });
+
+  it('leaves out the title of a type that has none yet', () => {
+    // Act
+    const untitled = skillAdviceInstruction({ title: ' ', instructions: 'Review changes.' }, SKILLS);
+
+    // Assert
+    expect({
+      title: untitled.includes('Title:'),
+      instructions: untitled.includes('Instructions:\nReview changes.'),
+    }).toEqual({
+      title: false,
+      instructions: true,
+    });
+  });
 });
 
 describe('parseSkillAdvice', () => {

@@ -12,7 +12,7 @@ export function skillAdviceInstruction(
   skills: readonly Pick<Skill, 'id' | 'description'>[],
 ): string {
   const about = [
-    `Title: ${type.title}`,
+    type.title.trim() ? `Title: ${type.title.trim()}` : '',
     type.description?.trim() ? `Description: ${type.description.trim()}` : '',
     type.instructions?.trim() ? `Instructions:\n${type.instructions.trim().slice(0, 4000)}` : '',
   ].filter(Boolean);
