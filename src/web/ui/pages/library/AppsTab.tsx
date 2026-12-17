@@ -1,16 +1,16 @@
-import { AppWindow, Copy, Earth, ExternalLink, FolderOpen, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { AppWindow, Copy, Earth, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 
 import type { AppPreview, AppView } from '#shared/contract/OfficeSnapshot';
 import type { AppGrants } from '#shared/kernel/Apps';
 
 import { copyTargets, defaultGrants, readAppPreview } from '../../../domain/models/Apps';
 import { floorById } from '../../../domain/models/Selectors';
-import { startedTaskId } from '../../../domain/models/Started';
 import { useCommand, useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
+import { CreateAppForm } from '../../apps/CreateAppForm';
+import { GlobalSwitch } from '../../apps/GlobalSwitch';
 import { GrantSwitches } from '../../apps/GrantSwitches';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
@@ -23,82 +23,7 @@ import {
 import { Input } from '../../components/primitives/input';
 import { Label } from '../../components/primitives/label';
 import { NativeSelect } from '../../components/primitives/select';
-import { Switch } from '../../components/primitives/switch';
-import { Textarea } from '../../components/primitives/textarea';
 import { useDialogs } from '../../dialogs/DialogsContext';
-
-/**
- * Makes an app from the user's description: a task on the floor whose person writes it and puts it there. Opens that task
- * once the office shows it, so the user sees it made. Installing from a folder with an APP.md is the other way in.
- */
-function CreateForm({ onDone, onFolder }: { onDone: () => void; onFolder: () => void }) {
-  const { t } = useTranslation();
-  const run = useCommand();
-  const navigate = useNavigate();
-  const snapshot = useSnapshot();
-  const current = useCurrentFloor();
-  const [request, setRequest] = useState('');
-  const [floorId, setFloorId] = useState(current?.id ?? '');
-  const [global, setGlobal] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [started, setStarted] = useState<string>();
-
-  useEffect(() => {
-    if (!started || !snapshot.tasks.some((task) => task.id === started)) return;
-    void navigate(`/floors/${floorId}/tasks/${started}`);
-    onDone();
-  }, [started, snapshot.tasks, floorId, navigate, onDone]);
-
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    const [answer] = await run('apps.create', { floorId, request: request.trim(), ...(global ? { global } : {}) });
-    const taskId = startedTaskId(answer);
-    if (taskId) setStarted(taskId);
-    else setBusy(false);
-  };
-
-  return (
-    <form onSubmit={create} aria-label={t('apps.add')} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="app-request">{t('apps.create.request')}</Label>
-        <Textarea
-          id="app-request"
-          value={request}
-          maxLength={4000}
-          placeholder={t('apps.create.placeholder')}
-          onChange={(event) => setRequest(event.target.value)}
-          className="min-h-24"
-        />
-        <p className="text-xs text-muted-foreground">{t('apps.create.hint')}</p>
-      </div>
-      <GlobalSwitch checked={global} hint={t('apps.create.globalHint')} onChange={setGlobal} />
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="app-floor">{t(global ? 'apps.create.floorGlobal' : 'apps.create.floor')}</Label>
-        <NativeSelect id="app-floor" value={floorId} onChange={(event) => setFloorId(event.target.value)}>
-          {snapshot.floors.map((floor) => (
-            <option key={floor.id} value={floor.id}>
-              {floor.name}
-            </option>
-          ))}
-        </NativeSelect>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="link" size="sm" className="mr-auto px-0" onClick={onFolder}>
-          <FolderOpen />
-          {t('apps.create.fromFolder')}
-        </Button>
-        <Button type="button" variant="outline" onClick={onDone}>
-          {t('dialogs.cancel')}
-        </Button>
-        <Button type="submit" disabled={busy || !floorId || !request.trim()}>
-          <Sparkles />
-          {busy ? t('apps.create.creating') : t('apps.create.submit')}
-        </Button>
-      </div>
-    </form>
-  );
-}
 
 /** Installs an app: its folder and floor first, then everything it may do, each with a switch, before it is installed. */
 function InstallForm({ onDone }: { onDone: () => void }) {
@@ -197,33 +122,6 @@ function InstallForm({ onDone }: { onDone: () => void }) {
         </div>
       )}
     </form>
-  );
-}
-
-/** Whether the app is global, on every floor, or only on the floor it is made on. */
-function GlobalSwitch({
-  checked,
-  hint,
-  disabled,
-  onChange,
-}: {
-  checked: boolean;
-  hint: string;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  const id = useId();
-  return (
-    <div className="flex items-start gap-3">
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} className="mt-0.5" />
-      <div className="flex min-w-0 flex-col">
-        <label htmlFor={id} className="text-sm font-medium">
-          {t('apps.global')}
-        </label>
-        <span className="text-xs text-muted-foreground">{hint}</span>
-      </div>
-    </div>
   );
 }
 
@@ -348,6 +246,7 @@ function AppCard({ app }: { app: AppView }) {
 export function AppsTab({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
+  const current = useCurrentFloor();
   const [fromFolder, setFromFolder] = useState(false);
   const done = () => {
     setFromFolder(false);
@@ -359,7 +258,7 @@ export function AppsTab({ adding, onAdded }: { adding: boolean; onAdded: () => v
         (fromFolder ? (
           <InstallForm onDone={done} />
         ) : (
-          <CreateForm onDone={done} onFolder={() => setFromFolder(true)} />
+          <CreateAppForm floorId={current?.id} onDone={done} onFolder={() => setFromFolder(true)} />
         ))}
       {snapshot.apps.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
