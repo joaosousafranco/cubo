@@ -1434,6 +1434,13 @@ export const en = {
     manage: 'Manage in Library',
     screens: 'Screens',
     screen: 'Open {{title}}',
+    wall: {
+      add: 'Add an app to the wall',
+      copyFrom: 'Copy from another floor',
+      copyEntry: '{{title}} · from {{floor}}',
+      nothingToCopy: 'No apps on other floors to copy',
+      create: 'Create an app…',
+    },
   },
   connections: {
     subtitle: 'MCP servers and APIs your agents use. The office keeps each sign-in and makes every call for them.',
