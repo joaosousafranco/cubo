@@ -127,6 +127,45 @@ describe('EmptyFloorCard and the floor’s controls', () => {
   });
 
   /*
+   * With a wide side pane the floor's column can be 260px or less, and a button that cannot wrap keeps its full label's
+   * width and spills past both edges of the card ("The chat is open, on the right" measured 244px in a 216px card, and
+   * 265px in Portuguese). So each button takes at most the card's width, wraps its label onto more lines and grows in
+   * height to hold them, never below its usual height (its padding is small enough that a one-line label, border
+   * included, still measures that height), and its icon keeps its size beside the wrapped label.
+   */
+  it('keeps its buttons inside the card in a narrow column: they take at most its width and wrap their labels', () => {
+    // Arrange
+    renderEmptyFloor();
+    const region = card();
+    const classes = (element: Element | null | undefined) => [...(element?.classList ?? [])];
+
+    // Act
+    const buttons = within(region)
+      .getAllByRole('button')
+      .map((button) => {
+        const names = classes(button);
+        return {
+          fitsCard: names.includes('max-w-full'),
+          wraps: names.includes('whitespace-normal') && !names.includes('whitespace-nowrap'),
+          grows:
+            names.includes('h-auto') &&
+            names.includes('min-h-9') &&
+            names.includes('py-1.5') &&
+            names.includes('pointer-coarse:h-auto') &&
+            names.includes('pointer-coarse:min-h-10') &&
+            !names.some((name) => /^(pointer-coarse:)?h-(9|10)$/.test(name)),
+          icon: [...button.querySelectorAll('svg')].every((icon) => classes(icon).includes('shrink-0')),
+        };
+      });
+
+    // Assert
+    expect(buttons).toEqual([
+      { fitsCard: true, wraps: true, grows: true, icon: true },
+      { fitsCard: true, wraps: true, grows: true, icon: true },
+    ]);
+  });
+
+  /*
    * On a short window in a narrow column (390×600, or 1280×600 with a side pane open), a one-line card would put the
    * title beside the buttons and squeeze it to a word per line. So the short window's rules that make the card one line
    * and drop the hint only apply when the column is wide too, and there the title keeps a real starting width beside the

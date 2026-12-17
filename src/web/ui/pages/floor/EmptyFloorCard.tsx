@@ -10,6 +10,13 @@ import { useChatSuggestionActions } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 
 /**
+ * In a narrow column (a wide side pane leaves it 260px or less) a button takes at most the card's width and wraps its
+ * label, growing in height to hold it but never below its usual height, so it never spills past the card's edges. Its
+ * padding is small enough that a one-line label, border included, still measures that usual height.
+ */
+const wrapping = 'h-auto min-h-9 max-w-full py-1.5 whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-10';
+
+/**
  * What an empty floor says while nobody works on it: brainstorm in the floor chat first, or give a task. It takes its own
  * row below the floor instead of floating over it, so it never covers a floor control (a Hire button, the zoom, the
  * door) at any size, zoom or scroll, and it takes no focus. Its layout follows the floor's column (an `@container`), not
@@ -54,12 +61,16 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
             <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-center gap-2">
-          <Button disabled={chatOpen} onClick={brainstorm}>
-            <MessagesSquare aria-hidden />
+        <div className="flex max-w-full shrink-0 flex-wrap justify-center gap-2">
+          <Button disabled={chatOpen} onClick={brainstorm} className={wrapping}>
+            <MessagesSquare aria-hidden className="shrink-0" />
             {chatOpen ? t('floor.empty.chatOpen') : t('floor.empty.brainstorm')}
           </Button>
-          <Button variant="outline" onClick={() => openDialog({ kind: 'newTask', floorId: floor.id })}>
+          <Button
+            variant="outline"
+            onClick={() => openDialog({ kind: 'newTask', floorId: floor.id })}
+            className={wrapping}
+          >
             {t('floor.empty.giveTask')}
           </Button>
         </div>
