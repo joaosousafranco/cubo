@@ -1456,6 +1456,13 @@ export const pt: Dictionary = {
     manage: 'Gerir na Biblioteca',
     screens: 'Ecrãs',
     screen: 'Abrir {{title}}',
+    wall: {
+      add: 'Adicionar uma app à parede',
+      copyFrom: 'Copiar de outro piso',
+      copyEntry: '{{title}} · de {{floor}}',
+      nothingToCopy: 'Não há apps noutros pisos para copiar',
+      create: 'Criar uma app…',
+    },
   },
   connections: {
     subtitle:

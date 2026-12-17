@@ -87,6 +87,25 @@ export function copyTargets<F extends { readonly id: string }>(
   );
 }
 
+/** An app of another floor that can be copied onto a floor, with the floor it is on. */
+export type CopyableApp<F> = { readonly app: AppView; readonly floor: F };
+
+/**
+ * The apps a floor can copy from other floors: never a global one (it is on the floor already), and none whose name an
+ * app on the floor already has.
+ */
+export function copyableTo<F extends { readonly id: string }>(
+  snapshot: Pick<OfficeSnapshot, 'apps'> & { readonly floors: readonly F[] },
+  floorId: string,
+): readonly CopyableApp<F>[] {
+  return snapshot.apps.flatMap((app) => {
+    const floor = snapshot.floors.find((each) => each.id === app.floorId);
+    const offered =
+      floor !== undefined && app.global !== true && copyTargets(snapshot, app).some((target) => target.id === floorId);
+    return offered ? [{ app, floor }] : [];
+  });
+}
+
 /** An app command an automation may run first: its key ("appId/command") and how it reads ("App: Command"). */
 export type AppStep = { readonly key: string; readonly label: string };
 
