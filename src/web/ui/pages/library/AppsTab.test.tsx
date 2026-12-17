@@ -82,7 +82,7 @@ describe('AppsTab', () => {
           'Run “Refresh”Runs npm run notes in the floor’s folder, with no model; what it prints becomes the app’s state.',
         ],
         ['true', 'Run “Publish”Runs npm run publish in the floor’s folder, with no model.'],
-        ['true', 'Show its pageOn the floor’s wall and in the app’s screen. The page cannot reach the network.'],
+        ['true', 'Show its pageIn the app’s screen. The page cannot reach the network.'],
         ['true', 'Ask its leadWork that needs judgment becomes a task for a Software Engineer.'],
         ['false', 'Let people use itPeople on the floor can run the commands switched on through their tools.'],
         ['false', 'Let automations run itAn automation can run one of its commands before each round.'],

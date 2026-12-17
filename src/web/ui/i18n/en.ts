@@ -1370,7 +1370,7 @@ export const en = {
       commandHint: 'Runs {{run}} in the floor’s folder, with no model.',
       commandStateHint: 'Runs {{run}} in the floor’s folder, with no model; what it prints becomes the app’s state.',
       page: 'Show its page',
-      pageHint: 'On the floor’s wall and in the app’s screen. The page cannot reach the network.',
+      pageHint: 'In the app’s screen. The page cannot reach the network.',
       lead: 'Ask its lead',
       leadHint: 'Work that needs judgment becomes a task for a {{type}}.',
       tools: 'Let people use it',
