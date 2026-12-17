@@ -50,7 +50,7 @@ describe('AgentTypeDialog', () => {
     await screen.findByRole('dialog', { name: 'New agent type' });
 
     // Act
-    await user.type(screen.getByLabelText('Title'), 'Tester');
+    await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     // Assert
@@ -62,10 +62,9 @@ describe('AgentTypeDialog', () => {
     const { user, client } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, { snapshot });
     await screen.findByRole('dialog', { name: 'New agent type' });
 
+    const asked = ['Title', 'Description', 'Harness'].filter((label) => screen.queryByLabelText(label) !== null);
+
     // Act
-    await user.type(screen.getByLabelText('Title'), 'Tester');
-    await user.selectOptions(screen.getByLabelText('Harness'), 'Gemini');
-    await user.type(screen.getByLabelText('Description'), 'Tests things.');
     await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Run mode' }), 'Balanced');
     await user.click(screen.getByRole('switch', { name: 'Test browser' }));
@@ -76,16 +75,14 @@ describe('AgentTypeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     // Assert
-    expect({ warned, commands: client.commands, dialog: screen.queryByRole('dialog') }).toEqual({
+    expect({ asked, warned, commands: client.commands, dialog: screen.queryByRole('dialog') }).toEqual({
+      asked: [],
       warned: true,
       commands: [
         {
           name: 'agentTypes.create',
           input: {
-            title: 'Tester',
-            description: 'Tests things.',
             instructions: 'Write tests.',
-            harnessId: 'gemini',
             defaultRunMode: 'streamlined',
             tools: ['browser', 'web'],
             skills: [],
@@ -100,7 +97,7 @@ describe('AgentTypeDialog', () => {
     });
   });
 
-  it('starts a new agent type on any harness, the office’s, and the office run mode', async () => {
+  it('starts a new agent type in the office run mode, with no harness to pick', async () => {
     // Act
     renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
       snapshot: aSnapshot({
@@ -118,9 +115,8 @@ describe('AgentTypeDialog', () => {
     });
 
     // Assert
-    expect(await screen.findByLabelText('Harness')).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Any harness (the office’s: claude-code)' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Run mode' })).toHaveValue('plan');
+    expect(await screen.findByRole('combobox', { name: 'Run mode' })).toHaveValue('plan');
+    expect(screen.queryByLabelText('Harness')).toBeNull();
   });
 
   it('edits an agent type', async () => {
@@ -314,25 +310,40 @@ describe('AgentTypeDialog', () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, { snapshot });
     await screen.findByRole('dialog', { name: 'New agent type' });
-    const before = screen.getByRole('button', { name: 'Create' }).hasAttribute('disabled');
+    const create = () => screen.getByRole('button', { name: 'Create' });
+    const before = create().hasAttribute('disabled');
 
     // Act
+    await user.type(screen.getByLabelText('Instructions'), '   ');
+    const blank = create().hasAttribute('disabled');
+    await user.clear(screen.getByLabelText('Instructions'));
     await user.type(screen.getByLabelText('Instructions'), 'Keep the changelog.');
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.click(create());
+    const input = client.commands[0]?.input;
 
     // Assert
-    expect({ before, input: client.commands[0]?.input }).toEqual({
+    expect({
+      before,
+      blank,
+      input,
+      named: ['title', 'description', 'harnessId'].filter((key) => JSON.stringify(input).includes(`"${key}"`)),
+    }).toEqual({
       before: true,
-      input: expect.objectContaining({ title: '', description: '', instructions: 'Keep the changelog.' }),
+      blank: true,
+      input: expect.objectContaining({ instructions: 'Keep the changelog.' }),
+      named: [],
     });
-    expect(JSON.stringify(client.commands[0]?.input).includes('harnessId')).toBe(false);
   });
 
-  it('says the title and description are inferred from the instructions, in English and Portuguese', async () => {
+  it('asks for the title, description and harness only when a type is edited, in English and Portuguese', async () => {
     // Arrange
-    renderWithOffice(<Open request={{ kind: 'agentType' }} />, { snapshot });
-    await screen.findByRole('dialog', { name: 'New agent type' });
-    const english = [screen.getByLabelText('Title'), screen.getByLabelText('Description')].map((input) =>
+    const labels = (names: readonly string[]) => names.filter((name) => screen.queryByLabelText(name) !== null);
+    const { unmount } = renderWithOffice(<Open request={{ kind: 'agentType', agentTypeId: 'software-engineer' }} />, {
+      snapshot,
+    });
+    await screen.findByRole('dialog', { name: 'Edit agent type' });
+    const english = labels(['Title', 'Description', 'Harness']);
+    const placeholders = [screen.getByLabelText('Title'), screen.getByLabelText('Description')].map((input) =>
       input.getAttribute('placeholder'),
     );
 
@@ -340,18 +351,50 @@ describe('AgentTypeDialog', () => {
     act(() => {
       void i18n.changeLanguage('pt-PT');
     });
+    const portuguese = labels(['Título', 'Descrição', 'Harness']);
+    const any = screen.queryByRole('option', { name: 'Qualquer harness (o do escritório: Claude Code)' }) !== null;
+    unmount();
+    renderWithOffice(<Open request={{ kind: 'agentType' }} />, { snapshot });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+    const onNew = labels(['Title', 'Description', 'Harness']);
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+    const onNewPortuguese = labels(['Título', 'Descrição', 'Harness', 'Instruções']);
 
     // Assert
-    expect({
-      english,
-      portuguese: [screen.getByLabelText('Título'), screen.getByLabelText('Descrição')].map((input) =>
-        input.getAttribute('placeholder'),
-      ),
-      any: screen.getByRole('option', { name: 'Qualquer harness (o do escritório: Claude Code)' }) !== null,
-    }).toEqual({
-      english: ['Inferred from the instructions', 'Inferred from the instructions'],
-      portuguese: ['Inferido das instruções', 'Inferido das instruções'],
+    expect({ english, placeholders, portuguese, any, onNew, onNewPortuguese }).toEqual({
+      english: ['Title', 'Description', 'Harness'],
+      placeholders: [null, null],
+      portuguese: ['Título', 'Descrição', 'Harness'],
       any: true,
+      onNew: [],
+      onNewPortuguese: ['Instruções'],
+    });
+  });
+
+  it('suggests skills for a new type from its instructions alone', async () => {
+    // Arrange
+    const skill = (id: string) => ({ id, description: `Does ${id}`, userInvocable: false, text: '', builtIn: false });
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.suggest'] = Ok({ skillIds: ['review'] });
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
+      client,
+      snapshot: aSnapshot({ skills: [skill('plan'), skill('review')] }),
+    });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+    const skills = screen.getByRole('group', { name: /Skills/ });
+    const suggest = () => within(skills).getByRole('button', { name: 'Suggest skills' });
+    const before = suggest().hasAttribute('disabled');
+
+    // Act
+    await user.type(screen.getByLabelText('Instructions'), 'Review changes.');
+    await user.click(suggest());
+
+    // Assert
+    expect({ before, asked: client.commands.map((command) => command.input) }).toEqual({
+      before: true,
+      asked: [{ title: '', description: '', instructions: 'Review changes.' }],
     });
   });
 
@@ -368,6 +411,46 @@ describe('AgentTypeDialog', () => {
 
     // Assert
     expect(JSON.stringify(client.commands[0]?.input).includes('harnessId')).toBe(false);
+  });
+
+  it('moves an edited type to another harness and gives it a new description', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'agentType', agentTypeId: 'software-engineer' }} />,
+      { snapshot },
+    );
+    await screen.findByRole('dialog', { name: 'Edit agent type' });
+
+    // Act
+    await user.selectOptions(screen.getByLabelText('Harness'), 'Gemini');
+    await user.clear(screen.getByLabelText('Description'));
+    await user.type(screen.getByLabelText('Description'), 'Tests things.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands.map((command) => command.input)).toEqual([
+      expect.objectContaining({ title: 'Software Engineer', description: 'Tests things.', harnessId: 'gemini' }),
+    ]);
+  });
+
+  it('saves an edited type with a title and no instructions, naming an office harness it does not know by its id', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType', agentTypeId: 'software-engineer' }} />, {
+      snapshot: aSnapshot({ harnesses: [gemini], agentTypes: [anAgentType({ instructions: '', anyHarness: true })] }),
+    });
+    await screen.findByRole('dialog', { name: 'Edit agent type' });
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    const titled = save().hasAttribute('disabled');
+
+    // Act
+    await user.clear(screen.getByLabelText('Title'));
+
+    // Assert
+    expect({
+      titled,
+      untitled: save().hasAttribute('disabled'),
+      any: screen.queryByRole('option', { name: 'Any harness (the office’s: claude-code)' }) !== null,
+    }).toEqual({ titled: false, untitled: true, any: true });
   });
 
   it('stays open when the agent type cannot be saved', async () => {
