@@ -82,6 +82,7 @@ export class ACPAgentRuntime implements AgentRuntime {
       connection,
       {
         id: opened.sessionId,
+        harnessId: harness.id,
         controls: controlsFrom(opened.response.modes, opened.response.configOptions),
         targets: controlTargets(opened.response.configOptions),
         resumed: opened.resumed,

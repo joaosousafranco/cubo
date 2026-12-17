@@ -2096,6 +2096,18 @@ describe('TaskRunner', () => {
       expect(runner.hasSession('task-1')).toBe(false);
     });
 
+    it('fails with the authentication reason when the sign-in ran out and the prompt asks for one', async () => {
+      // Arrange
+      const { runtime, journal } = await started();
+
+      // Act
+      runtime.lastSession.failTurn(new HarnessAuthenticationFailure('harness-1', 'Authentication required'));
+      await flush();
+
+      // Assert
+      expect(journal.get('task-1')!.failure).toEqual({ reason: 'authentication', message: 'Authentication required' });
+    });
+
     it('keeps the controls when the agent refuses a mode or model change', async () => {
       const { runtime, runner, journal } = await started();
       runtime.lastSession.requestFailure = new AgentRequestFailure('Unknown mode');

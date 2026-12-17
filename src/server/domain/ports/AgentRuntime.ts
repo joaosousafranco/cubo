@@ -23,6 +23,9 @@ export type TurnEnd = {
   readonly tokens?: TurnTokens;
 };
 
+/** Why a turn did not end: the agent failed it, or its sign-in ran out and it asks for one again. */
+export type TurnFailure = AgentTurnFailure | HarnessAuthenticationFailure;
+
 export type AgentSessionListener = {
   onActivity(activity: AgentActivity): void;
   onPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision>;
@@ -34,7 +37,7 @@ export type AgentSession = {
   readonly resumed: boolean;
   /** The agent takes images in a prompt; otherwise they go to the task's folder like other files. */
   readonly acceptsImages: boolean;
-  prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, AgentTurnFailure>>;
+  prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>>;
   cancel(): Promise<void>;
   setMode(modeId: string): Promise<Result<void, AgentRequestFailure>>;
   setModel(modelId: string): Promise<Result<void, AgentRequestFailure>>;

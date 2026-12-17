@@ -102,11 +102,7 @@ export class OfficeOracle {
         onPermission: async (request) => refuse(request),
       },
     });
-    if (failure) {
-      // A sign-in the harness needs stays one, so the person is told to sign in; anything else is the office's own failure.
-      const { message } = failure;
-      return Fail(isFailure(HarnessAuthenticationFailure)(failure) ? failure : new OracleFailure(message));
-    }
+    if (failure) return Fail(signInOr(failure));
     const turn = await limited(
       session.prompt([{ type: 'text', text: question.instruction }]),
       this.timeoutMs,
@@ -124,10 +120,18 @@ export class OfficeOracle {
       );
     }
     const [, turnFailure] = turn.done;
-    if (turnFailure) return Fail(new OracleFailure(turnFailure.message));
+    if (turnFailure) return Fail(signInOr(turnFailure));
     const text = reply.trim();
     return text ? Ok(text) : Fail(new OracleFailure('the model gave no answer'));
   }
+}
+
+/**
+ * A sign-in the harness needs stays one, so the person is told to sign in: when its session opens, or on the question
+ * itself when its sign-in ran out; anything else is the office's own failure.
+ */
+function signInOr(failure: { readonly message: string }): OracleAskFailure {
+  return isFailure(HarnessAuthenticationFailure)(failure) ? failure : new OracleFailure(failure.message);
 }
 
 function refuse(request: Omit<PermissionRequest, 'requestedAt'>): PermissionDecision {

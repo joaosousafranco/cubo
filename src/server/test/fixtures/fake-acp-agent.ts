@@ -18,6 +18,8 @@ const modeAsConfig = env.FAKE_ACP_MODE_CONFIG === '1';
 const withSystemPrompt = env.FAKE_ACP_SYSTEM_PROMPT !== '0';
 const reachesHttpTools = env.FAKE_ACP_MCP_HTTP !== '0';
 let signedIn = env.FAKE_ACP_AUTH !== 'required';
+/** A sign-in that ran out: sessions open, but every prompt asks for a sign-in again, as a real agent's expired one does. */
+const signInRanOut = env.FAKE_ACP_AUTH === 'expired';
 let sessionCount = 0;
 const sessionModes = new Map<string, string>();
 const systemPrompts = new Map<string, string>();
@@ -312,6 +314,7 @@ acp
     const turn = (promptsSeen.get(sessionId) ?? 0) + 1;
     promptsSeen.set(sessionId, turn);
     const say = (update: acp.SessionUpdate) => client.notify(acp.methods.client.session.update, { sessionId, update });
+    if (signInRanOut) throw acp.RequestError.authRequired();
 
     const officeAnswer = answerOfficeQuestion(text);
     if (officeAnswer !== undefined) {

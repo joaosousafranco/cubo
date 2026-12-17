@@ -106,6 +106,20 @@ describe('OfficeOracle', () => {
     expect(failure).toEqual(new OracleFailure('rate limited'));
   });
 
+  it('tells that the harness needs a sign-in when its sign-in ran out and the question asks for one', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    const answering = oracle.ask({ kind: 'interview', instruction: 'What is in the folder?' });
+    await flush();
+
+    // Act
+    runtime.lastSession.failTurn(new HarnessAuthenticationFailure('claude-code', 'Authentication required'));
+    const [, failure] = await answering;
+
+    // Assert
+    expect(failure).toEqual(new HarnessAuthenticationFailure('claude-code', 'Authentication required'));
+  });
+
   it('fails when the harness cannot start', async () => {
     // Arrange
     const { runtime, scratch, oracle } = setup();

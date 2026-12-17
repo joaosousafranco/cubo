@@ -17,9 +17,10 @@ import type {
   SessionListing,
   SessionRequest,
   TurnEnd,
+  TurnFailure,
 } from '../domain/ports/AgentRuntime';
 
-type PendingTurn = { resolve: (result: Result<TurnEnd, AgentTurnFailure>) => void };
+type PendingTurn = { resolve: (result: Result<TurnEnd, TurnFailure>) => void };
 
 export class FakeAgentSession implements AgentSession {
   readonly prompts: string[] = [];
@@ -42,7 +43,7 @@ export class FakeAgentSession implements AgentSession {
   /** Every prompt as it was sent, block by block. */
   readonly contents: (readonly PromptContent[])[] = [];
 
-  prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, AgentTurnFailure>> {
+  prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>> {
     this.contents.push(content);
     this.prompts.push(content.map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`)).join(''));
     return new Promise((resolve) => {
@@ -95,10 +96,11 @@ export class FakeAgentSession implements AgentSession {
     pending?.resolve(Ok({ stopReason, ...(tokens ? { tokens } : {}) }));
   }
 
-  failTurn(message: string): void {
+  /** Fails the turn: with the agent's message, or with the failure given, such as a sign-in that ran out. */
+  failTurn(failure: string | TurnFailure): void {
     const pending = this.pending;
     this.pending = undefined;
-    pending?.resolve(Fail(new AgentTurnFailure(message)));
+    pending?.resolve(Fail(typeof failure === 'string' ? new AgentTurnFailure(failure) : failure));
   }
 }
 
