@@ -31,6 +31,19 @@ describe('Elevator', () => {
     ]);
   });
 
+  it('writes its title and the floor counts in the rail text at 80%, the strength that reads on the rail', () => {
+    // Act
+    renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Assert
+    const rail = screen.getByRole('complementary', { name: 'Floors' });
+    expect({
+      title: within(rail).getByRole('heading', { name: 'Floors' }).classList.contains('text-rail-foreground/80'),
+      counts: screen.getByText('2 working').parentElement?.classList.contains('text-rail-foreground/80'),
+      faint: rail.querySelectorAll('[class*="text-rail-foreground/60"]').length,
+    }).toEqual({ title: true, counts: true, faint: 0 });
+  });
+
   it('goes to a floor', async () => {
     // Arrange
     const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
