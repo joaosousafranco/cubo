@@ -19,7 +19,7 @@ type Tab = (typeof TABS)[number];
 type AttentionControl = { readonly open: boolean; readonly setOpen: (open: boolean) => void };
 
 const BELL: Record<Tone, { readonly icon: string; readonly badge: string }> = {
-  error: { icon: 'text-destructive', badge: 'bg-destructive text-white' },
+  error: { icon: 'text-destructive', badge: 'bg-destructive text-destructive-foreground' },
   warning: { icon: 'text-warning', badge: 'bg-warning text-warning-foreground' },
   info: { icon: '', badge: 'bg-primary text-primary-foreground' },
 };
