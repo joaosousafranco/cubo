@@ -1,24 +1,42 @@
 import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import type * as React from 'react';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSurfaceLook } from './surface-look';
 import { cn } from './utils';
 
-export const Dialog = DialogPrimitive.Root;
 export const DialogClose = DialogPrimitive.Close;
+
+/** What has the focus now, when that is something to give it back to: not a page where nothing has it. */
+function focusedElement(): HTMLElement | undefined {
+  const focused = document.activeElement;
+  return focused instanceof HTMLElement && focused !== document.body ? focused : undefined;
+}
+
+const OpenerContext = createContext<HTMLElement | undefined>(undefined);
 
 /**
  * The office opens its dialogs from anywhere, with no trigger for the dialog to give the focus back to, so on closing it
- * goes back to what had the focus when the dialog opened.
+ * goes back to what had the focus as it opened. That is read on every opening, while rendering, before the dialog or a
+ * field in it takes the focus: some dialogs stay rendered while they close and open again.
  */
+export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  const [opening, setOpening] = useState(() => ({ open, opener: open ? focusedElement() : undefined }));
+  if (opening.open !== open) setOpening({ open, opener: open ? focusedElement() : opening.opener });
+  return (
+    <OpenerContext.Provider value={opening.opener}>
+      <DialogPrimitive.Root open={open} {...props} />
+    </OpenerContext.Provider>
+  );
+}
+
 function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
-  const [opener] = useState(() => document.activeElement);
+  const opener = useContext(OpenerContext);
   return (event: Event) => {
     onCloseAutoFocus?.(event);
-    if (event.defaultPrevented || !(opener instanceof HTMLElement)) return;
+    if (event.defaultPrevented || !opener) return;
     event.preventDefault();
     opener.focus();
   };

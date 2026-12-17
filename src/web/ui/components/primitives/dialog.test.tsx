@@ -31,6 +31,26 @@ function Opener({
   );
 }
 
+/** A dialog whose content stays rendered while it opens and closes, opened from either of two buttons. */
+function AlwaysThere() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        first
+      </button>
+      <button type="button" onClick={() => setOpen(true)}>
+        second
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Plan</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 /** A dialog open as soon as it shows, that Escape closes. */
 function OpenAtOnce() {
   const [open, setOpen] = useState(true);
@@ -92,6 +112,42 @@ describe('DialogContent', () => {
 
     // Assert
     await waitFor(() => expect(document.activeElement).toBe(document.body));
+  });
+
+  it('gives the focus back to the button that opened it each time, when its content stays rendered', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    render(<AlwaysThere />);
+    const backTo = async (name: string) => {
+      await user.click(screen.getByRole('button', { name }));
+      await screen.findByRole('dialog', { name: 'Plan' });
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return document.activeElement?.textContent;
+    };
+
+    // Act
+    const first = await backTo('first');
+    const second = await backTo('second');
+
+    // Assert
+    expect({ first, second }).toEqual({ first: 'first', second: 'second' });
+  });
+
+  it('leaves the focus alone when nothing had it as the dialog opened', async () => {
+    // Arrange
+    const focusBody = vi.spyOn(document.body, 'focus');
+    const user = userEvent.setup();
+    render(<OpenAtOnce />);
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(focusBody).not.toHaveBeenCalled();
+    focusBody.mockRestore();
   });
 
   it('opens from something that is not an HTML element and closes without moving the focus there', async () => {
