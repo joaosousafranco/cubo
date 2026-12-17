@@ -66,8 +66,9 @@ function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
     const target = [element, fallback].find((candidate) => candidate?.isConnected);
     if (!target) return;
     target.focus();
-    // A menu may be labelled by a heading or a span, which ignores focus(): then Radix's own default runs instead. One
-    // that passes the focus on to something inside it has placed the focus all the same.
+    // A menu may be labelled by a heading or a span, which ignores focus(): then the focus is left where Radix puts it,
+    // on the dialog's trigger, or on the page body for the office's dialogs, which have none. A label that passes the
+    // focus on to something inside it has placed the focus all the same.
     if (target.contains(document.activeElement)) event.preventDefault();
   };
 }
