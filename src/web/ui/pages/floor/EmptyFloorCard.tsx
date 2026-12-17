@@ -33,16 +33,16 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
       <section
         aria-labelledby={title}
         aria-describedby={body}
-        className="mx-auto flex max-w-3xl flex-col items-center gap-3 rounded-2xl border bg-card p-4 text-center text-card-foreground shadow-sm sm:flex-row sm:gap-4 sm:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
+        className="mx-auto flex max-w-3xl flex-col items-center gap-2 rounded-2xl border bg-card p-3 text-center text-card-foreground shadow-sm sm:flex-row sm:gap-4 sm:p-4 sm:text-left short:flex-row short:flex-wrap short:justify-center short:py-2"
       >
-        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary short:hidden">
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary max-sm:hidden short:hidden">
           <MessagesSquare aria-hidden className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 id={title} className="font-display text-base font-semibold text-balance">
             {t('floor.empty.title', { floor: floor.name })}
           </h2>
-          <p id={body} className="mt-1 text-sm text-muted-foreground short:hidden">
+          <p id={body} className="mt-1 text-sm text-muted-foreground max-sm:hidden short:hidden">
             {t('floor.empty.body')}
           </p>
           <p className="mt-1 text-xs text-muted-foreground short:hidden">
