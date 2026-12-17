@@ -477,13 +477,13 @@ describe('models', () => {
     ]);
   });
 
-  it('maps tiers to models on a built-in harness after its environment', async () => {
+  it('maps tiers to models on a built-in harness', async () => {
     // Arrange
     const claude = aHarness({ tierMap: { lite: 'haiku' } });
     const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
       snapshot: aSnapshot({ harnesses: [claude] }),
     });
-    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
+    await screen.findByRole('dialog', { name: 'Claude Code settings' });
 
     // Act
     await user.type(screen.getByLabelText('Pro'), 'opus');
@@ -492,7 +492,6 @@ describe('models', () => {
 
     // Assert
     expect(client.commands).toEqual([
-      { name: 'harnesses.setEnvironment', input: { harnessId: 'claude-code', env: {} } },
       { name: 'harnesses.setTierMap', input: { harnessId: 'claude-code', tierMap: { pro: 'opus' } } },
     ]);
   });
@@ -580,7 +579,7 @@ describe('HarnessDialog', () => {
     const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
       snapshot: aSnapshot({ harnesses: [claude] }),
     });
-    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
+    await screen.findByRole('dialog', { name: 'Claude Code settings' });
     const detected = screen.getByText('Detected: /compact').textContent;
 
     // Act
@@ -595,7 +594,7 @@ describe('HarnessDialog', () => {
       last: client.commands.at(-1),
     }).toEqual({
       detected: 'Detected: /compact',
-      commands: ['harnesses.setEnvironment', 'harnesses.setCompaction'],
+      commands: ['harnesses.setCompaction'],
       last: {
         name: 'harnesses.setCompaction',
         input: { harnessId: 'claude-code', compaction: { mode: 'command', command: 'squash' } },
@@ -629,7 +628,7 @@ describe('HarnessDialog', () => {
       snapshot: aSnapshot({ harnesses: [claude] }),
     });
     client.commandResults['harnesses.setCompaction'] = Fail(new OfficeFailure({ name: 'InvalidHarnessFailure' }));
-    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
+    await screen.findByRole('dialog', { name: 'Claude Code settings' });
     const shown = (screen.getByLabelText('Compact command') as HTMLInputElement).value;
 
     // Act
@@ -676,43 +675,7 @@ describe('HarnessDialog', () => {
     });
   });
 
-  it('sets only the environment of the built-in Claude Code harness, such as an LLM gateway', async () => {
-    // Arrange
-    const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
-      snapshot,
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
-
-    // Act
-    await user.type(
-      screen.getByLabelText('Environment'),
-      'ANTHROPIC_BASE_URL=http://localhost:1337{Enter}ANTHROPIC_API_KEY=gateway-key',
-    );
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    // Assert
-    expect({
-      launch: within(dialog).getByText('Bundled adapter').tagName,
-      command: within(dialog).queryByLabelText('Command'),
-      commands: client.commands,
-      dialog: screen.queryByRole('dialog'),
-    }).toEqual({
-      launch: 'CODE',
-      command: null,
-      commands: [
-        {
-          name: 'harnesses.setEnvironment',
-          input: {
-            harnessId: 'claude-code',
-            env: { ANTHROPIC_BASE_URL: 'http://localhost:1337', ANTHROPIC_API_KEY: 'gateway-key' },
-          },
-        },
-      ],
-      dialog: null,
-    });
-  });
-
-  it('shows the command a built-in harness starts with and clears its environment', async () => {
+  it('keeps the environment of a built-in harness out of its settings, which the card sets, and saves nothing unchanged', async () => {
     // Arrange
     const builtInGemini = aHarness({
       id: 'gemini-cli',
@@ -724,33 +687,22 @@ describe('HarnessDialog', () => {
     const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'gemini-cli' }} />, {
       snapshot: aSnapshot({ harnesses: [builtInGemini] }),
     });
-    const dialog = await screen.findByRole('dialog', { name: 'Environment for Gemini CLI' });
+    const dialog = await screen.findByRole('dialog', { name: 'Gemini CLI settings' });
+    const shown = {
+      launch: within(dialog).getByText('gemini --acp').tagName,
+      command: within(dialog).queryByLabelText('Command'),
+      environment: within(dialog).queryByLabelText('Environment'),
+    };
 
     // Act
-    await user.clear(screen.getByLabelText('Environment'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     // Assert
-    expect({ launch: within(dialog).getByText('gemini --acp').tagName, commands: client.commands }).toEqual({
-      launch: 'CODE',
-      commands: [{ name: 'harnesses.setEnvironment', input: { harnessId: 'gemini-cli', env: {} } }],
+    expect({ shown, commands: client.commands, dialog: screen.queryByRole('dialog') }).toEqual({
+      shown: { launch: 'CODE', command: null, environment: null },
+      commands: [],
+      dialog: null,
     });
-  });
-
-  it('stays open when the environment cannot be saved', async () => {
-    // Arrange
-    const { user, client } = renderWithOffice(<Open request={{ kind: 'harness', harnessId: 'claude-code' }} />, {
-      snapshot,
-    });
-    client.commandResults['harnesses.setEnvironment'] = Fail(new OfficeFailure({ name: 'InvalidHarnessFailure' }));
-    await screen.findByRole('dialog', { name: 'Environment for Claude Code' });
-
-    // Act
-    await user.type(screen.getByLabelText('Environment'), 'NOT-OK=1');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    // Assert
-    expect(screen.getByRole('dialog', { name: 'Environment for Claude Code' })).toBeInTheDocument();
   });
 
   it('stays open when the harness cannot be saved', async () => {

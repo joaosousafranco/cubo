@@ -85,7 +85,15 @@ describe('HarnessesPage', () => {
       paragraphs: card('Gemini')
         .getAllByRole('paragraph')
         .map((paragraph) => paragraph.textContent),
-    }).toEqual({ launch: 'npx gemini --acp', builtIn: null, paragraphs: ['Not probed yet.'] });
+    }).toEqual({
+      launch: 'npx gemini --acp',
+      builtIn: null,
+      paragraphs: [
+        'Not probed yet.',
+        'Probe it to see how its agent signs in.',
+        'None: its agent starts with the same environment as Cubo.',
+      ],
+    });
   });
 
   it('describes what a probe found', () => {
@@ -173,10 +181,11 @@ describe('HarnessesPage', () => {
         .getAllByRole('button')
         .map((button) => [button.getAttribute('aria-label') ?? button.textContent, button.hasAttribute('disabled')]),
     ).toEqual([
-      ['Probing…', true],
       ['Sign in: Claude login', true],
       ['Sign in: API key', true],
-      ['Environment', false],
+      ['Add variables', false],
+      ['Probing…', true],
+      ['Settings', false],
     ]);
     answer.resolve();
   });
@@ -255,7 +264,7 @@ describe('HarnessesPage', () => {
       card('Claude Code')
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label') ?? button.textContent),
-    ).toEqual(['Probe', 'Waiting for sign-in…', 'Sign in: API key', 'Environment']);
+    ).toEqual(['Waiting for sign-in…', 'Sign in: API key', 'Add variables', 'Probe', 'Settings']);
     answer.resolve();
   });
 
@@ -288,24 +297,162 @@ describe('HarnessesPage', () => {
     expect(await screen.findByRole('textbox', { name: 'Command' })).toHaveValue('npx');
   });
 
-  it('opens the environment of a built-in harness and lists the variables set, not their values', async () => {
+  it('opens the settings of a built-in harness', async () => {
     // Arrange
-    const gateway = aHarness({
-      env: { ANTHROPIC_BASE_URL: 'http://localhost:1337', ANTHROPIC_API_KEY: 'gateway-key' },
-    });
-    const { user } = renderWithOffice(<HarnessesPage />, { snapshot: aSnapshot({ harnesses: [gateway] }) });
-    const listed = card('Claude Code').getByText(/^Environment:/).textContent;
-    const secretShown = card('Claude Code').queryByText(/gateway-key/);
+    const { user } = renderWithOffice(<HarnessesPage />);
 
     // Act
-    await user.click(card('Claude Code').getByRole('button', { name: 'Environment' }));
+    await user.click(card('Claude Code').getByRole('button', { name: 'Settings' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'Claude Code settings' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, 'Probe it to see how its agent signs in.'],
+    [
+      { ...PROBE, authMethods: [] },
+      'Its agent offers no sign-in here. If it needs a key or a token, set it as a variable below.',
+    ],
+    [{ ...PROBE, needsSignIn: true }, 'Its agent needs you to sign in. Or set the key it needs as a variable below.'],
+    [PROBE, 'Sign in again when its sign-in runs out, or to use another account.'],
+  ])('says how its agent signs in, beside its variables (%#)', (probe, says) => {
+    // Act
+    renderWithOffice(<HarnessesPage />, { snapshot: aSnapshot({ harnesses: [aHarness({ probe })] }) });
+
+    // Assert
+    const access = within(card('Claude Code').getByRole('region', { name: 'Sign-in and environment' }));
+    expect({
+      says: access.getByText(says).isConnected,
+      variables: access.getByText('Environment variables').tagName,
+    }).toEqual({
+      says: true,
+      variables: 'H4',
+    });
+  });
+
+  it('lists the variables a harness starts with, not their values', () => {
+    // Act
+    renderWithOffice(<HarnessesPage />, {
+      snapshot: aSnapshot({
+        harnesses: [
+          aHarness({ env: { ANTHROPIC_BASE_URL: 'http://localhost:1337', ANTHROPIC_API_KEY: 'gateway-key' } }),
+        ],
+      }),
+    });
 
     // Assert
     expect({
-      listed,
-      secretShown,
-      dialog: (await screen.findByRole('dialog', { name: 'Environment for Claude Code' })).tagName,
-    }).toEqual({ listed: 'Environment: ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY', secretShown: null, dialog: 'DIV' });
+      listed: card('Claude Code')
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+      secretShown: card('Claude Code').queryByText(/gateway-key/),
+      edit: card('Claude Code').getByRole('button', { name: 'Edit variables' }).tagName,
+    }).toEqual({ listed: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY'], secretShown: null, edit: 'BUTTON' });
+  });
+
+  it('sets the variables a harness starts with beside its sign-in, such as an LLM gateway, leaving out empty rows', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<HarnessesPage />);
+    await user.click(card('Claude Code').getByRole('button', { name: 'Add variables' }));
+
+    // Act
+    await user.type(card('Claude Code').getByLabelText('Name of variable 1'), 'ANTHROPIC_BASE_URL');
+    await user.type(card('Claude Code').getByLabelText('Value of variable 1'), 'http://localhost:1337');
+    await user.click(card('Claude Code').getByRole('button', { name: 'Add variable' }));
+    await user.type(card('Claude Code').getByLabelText('Name of variable 2'), ' ANTHROPIC_API_KEY ');
+    await user.type(card('Claude Code').getByLabelText('Value of variable 2'), 'gateway-key');
+    await user.click(card('Claude Code').getByRole('button', { name: 'Add variable' }));
+    await user.click(card('Claude Code').getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({
+      commands: client.commands,
+      editing: card('Claude Code').queryByLabelText('Name of variable 1'),
+    }).toEqual({
+      commands: [
+        {
+          name: 'harnesses.setEnvironment',
+          input: {
+            harnessId: 'claude-code',
+            env: { ANTHROPIC_BASE_URL: 'http://localhost:1337', ANTHROPIC_API_KEY: 'gateway-key' },
+          },
+        },
+      ],
+      editing: null,
+    });
+  });
+
+  it('edits the variables a harness has, masking the secret ones, and removes one', async () => {
+    // Arrange
+    const gateway = aHarness({
+      env: { ANTHROPIC_API_KEY: 'gateway-key', ANTHROPIC_BASE_URL: 'http://localhost:1337' },
+    });
+    const { user, client } = renderWithOffice(<HarnessesPage />, { snapshot: aSnapshot({ harnesses: [gateway] }) });
+    await user.click(card('Claude Code').getByRole('button', { name: 'Edit variables' }));
+    const types = [1, 2].map((number) =>
+      card('Claude Code').getByLabelText(`Value of variable ${number}`).getAttribute('type'),
+    );
+
+    // Act
+    await user.click(card('Claude Code').getByRole('button', { name: 'Remove variable 2' }));
+    await user.click(card('Claude Code').getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ types, commands: client.commands }).toEqual({
+      types: ['password', 'text'],
+      commands: [
+        {
+          name: 'harnesses.setEnvironment',
+          input: { harnessId: 'claude-code', env: { ANTHROPIC_API_KEY: 'gateway-key' } },
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ['', 'value', 'Give each value a name.'],
+    ['1BAD', 'value', '"1BAD" is not a valid name: use letters, digits and _, and do not start with a digit.'],
+    ['TOKEN', 'other', 'TOKEN is set twice.'],
+  ])('says what keeps the variables from being saved (%#)', async (name, value, says) => {
+    // Arrange
+    const { user } = renderWithOffice(<HarnessesPage />, {
+      snapshot: aSnapshot({ harnesses: [aHarness({ env: { TOKEN: 'one' } })] }),
+    });
+    await user.click(card('Claude Code').getByRole('button', { name: 'Edit variables' }));
+    await user.click(card('Claude Code').getByRole('button', { name: 'Add variable' }));
+
+    // Act
+    if (name) await user.type(card('Claude Code').getByLabelText('Name of variable 2'), name);
+    await user.type(card('Claude Code').getByLabelText('Value of variable 2'), value);
+
+    // Assert
+    expect({
+      says: card('Claude Code').getByRole('alert').textContent,
+      wrong: card('Claude Code').getByLabelText('Name of variable 2').getAttribute('aria-invalid'),
+      save: card('Claude Code').getByRole('button', { name: 'Save' }),
+    }).toEqual({ says, wrong: 'true', save: expect.objectContaining({ disabled: true }) });
+  });
+
+  it('cancels the variables without saving, and keeps editing them when the office refuses', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['harnesses.setEnvironment'] = Fail(new OfficeFailure({ name: 'InvalidHarnessFailure' }));
+    const { user } = renderWithOffice(<HarnessesPage />, { client });
+    await user.click(card('Claude Code').getByRole('button', { name: 'Add variables' }));
+    await user.type(card('Claude Code').getByLabelText('Name of variable 1'), 'DEBUG');
+
+    // Act
+    await user.click(card('Claude Code').getByRole('button', { name: 'Save' }));
+    const refused = card('Claude Code').getByLabelText('Name of variable 1').getAttribute('value');
+    await user.click(card('Claude Code').getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect({
+      refused,
+      sent: client.commands.map((command) => command.name),
+      after: card('Claude Code').getByText('None: its agent starts with the same environment as Cubo.').isConnected,
+    }).toEqual({ refused: 'DEBUG', sent: ['harnesses.setEnvironment'], after: true });
   });
 
   it('removes a harness that is not built in', async () => {
