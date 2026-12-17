@@ -15,20 +15,29 @@ export const MAX_OPTIONS = 4;
 export const RECOMMENDED_MARK = '[recommended]';
 
 /**
- * The mark anywhere in an answer, with a colon or dash after it and the spaces around it. A run of spaces is only tried
- * from its start, `(?<!\s)`, so a long run costs linear time, not quadratic.
+ * The mark anywhere in an answer, or a run of it written twice or more, with a colon or dash after each and the spaces
+ * around them. A colon or dash is taken before a space, the end, or the next mark or tag, so a run joined by one, as in
+ * `[recommended]:(Recommended)`, is taken whole. A run of spaces is only tried from its start, `(?<!\s)`, so a long run
+ * costs linear time, not quadratic.
  */
-const MARK = /(?<!\s)\s*\[recommended\](?:\s*[:\-–—](?=\s|$))?\s*/gi;
+const MARK = /(?<!\s)(?:\s*\[recommended\](?:\s*[:\-–—](?=[\s([]|$))?)+\s*/gi;
 
 /** The tag a reply may write beside the answer it recommends, which a model may copy: in English and Portuguese. */
 const TAG = String.raw`\((?:recommended|recomendad[oa])\)`;
 
+/** The spaces and punctuation that may sit between, before and after the tags that close an answer. */
+const CLOSING = String.raw`[\s.,;:!?]`;
+
 /**
- * A copied tag before an answer, with a colon or dash after it, or after it, with the punctuation that closes it. The
- * reply said it, so it counts as a recommendation; the label never shows it. The label is already trimmed, and a run
- * of spaces before a closing tag is only tried from its start, so a long run costs linear time.
+ * A copied tag, or a run of them, before an answer, with a colon or dash after each (taken as the mark's is), or after
+ * it, with the spaces and punctuation around them. The reply said it, so it counts as a recommendation; the label
+ * never shows it. The label is already trimmed. A closing run is only tried from its start, `(?<!CLOSING)(?<!TAG)`, never from a later tag or space
+ * in it, so a long run of spaces, punctuation or tags costs linear time, not quadratic.
  */
-const COPIED_TAG = new RegExp(String.raw`^${TAG}(?:\s*[:\-–—](?=\s|$))?\s*|(?<!\s)\s*${TAG}[\s.,;:!?]*$`, 'gi');
+const COPIED_TAG = new RegExp(
+  String.raw`^(?:${TAG}(?:\s*[:\-–—](?=[\s([]|$))?\s*)+|(?<!${CLOSING})(?<!${TAG})(?:${CLOSING}*${TAG})+${CLOSING}*$`,
+  'gi',
+);
 
 /**
  * A question an agent's reply asks the user, with the short answers it names, if any (none for an open question), and
