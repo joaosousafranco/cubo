@@ -59,13 +59,23 @@ function luminance(hex: string): number {
   return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
 }
 
+/** A #rrggbb colour laid at `alpha` over another, as the browser composes a Tailwind `/NN` opacity. */
+function over(top: string, alpha: number, bottom: string): string {
+  const [a, b] = [hexToRgb(top), hexToRgb(bottom)];
+  if (!a || !b) {
+    return '';
+  }
+  const channels = a.map((channel, i) => Math.round((channel * alpha + (b[i] ?? 0) * (1 - alpha)) * 255));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function contrast(foreground: string, background: string): number {
   const [a, b] = [luminance(foreground), luminance(background)];
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 const KEPT_SCENE = /^scene-(sky-|skyline$|leaf|glass$|city-light$)/;
-const STATUS = /^(sign-|destructive$|success$|warning$|warning-foreground$)/;
+const STATUS = /^(sign-|destructive$|destructive-foreground$|success$|warning$|warning-foreground$)/;
 
 /** The foreground/background token pairs, with the ratio they must reach. */
 const TEXT_PAIRS: [string, string, number][] = [
@@ -83,6 +93,7 @@ const TEXT_PAIRS: [string, string, number][] = [
   ['rail-foreground', 'rail', 4.5],
   ['screen-foreground', 'screen', 4.5],
   ['warning-foreground', 'warning', 4.5],
+  ['destructive-foreground', 'destructive', 4.5],
   ['ring', 'background', 3],
   ['ring', 'card', 3],
   ['input', 'background', 3],
@@ -125,6 +136,23 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(failing).toEqual([]);
   });
 
+  it.each([':root', '.dark'] as const)(
+    'reads the rail text at 80% on the rail and on the current floor in %s',
+    (selector) => {
+      // Arrange
+      const tokens = { ...themeTokens(':root'), ...themeTokens(selector) };
+      const rail = tokens.rail ?? '';
+      const text = tokens['rail-foreground'] ?? '';
+      const currentFloor = over(text, 0.12, rail);
+
+      // Act
+      const ratios = [rail, currentFloor].map((surface) => contrast(over(text, 0.8, surface), surface));
+
+      // Assert
+      expect(ratios.every((ratio) => ratio >= 4.5)).toBe(true);
+    },
+  );
+
   it('measures contrast and hue correctly', () => {
     // Arrange / Act
     const blackOnWhite = contrast('#000000', '#ffffff');
@@ -140,6 +168,8 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(grey?.c).toBeLessThan(0.001);
     expect(alpha).toEqual({ l: 0.85, c: 0.14, h: 85 });
     expect(toOklch('var(--foreground)')).toBeUndefined();
+    expect(over('#000000', 0.5, '#ffffff')).toBe('#808080');
+    expect(over('var(--foreground)', 0.5, '#ffffff')).toBe('');
   });
 
   it('draws the office scene without the old warm hex colours, from the --scene-table tokens', () => {
@@ -229,5 +259,24 @@ describe('the Indigo Ink theme in global.css', () => {
 
     // Assert
     expect(warning).toEqual([light['sign-hand'], '#ffffff', dark['sign-hand'], '#1b1230']);
+  });
+
+  it('writes on the destructive colour in white in light and in dark ink in dark, both readable', () => {
+    // Arrange
+    const light = themeTokens(':root');
+    const dark = themeTokens('.dark');
+
+    // Act
+    const ink = [light['destructive-foreground'], dark['destructive-foreground']];
+    const ratios = [
+      contrast(light['destructive-foreground'] ?? '', light.destructive ?? ''),
+      contrast(dark['destructive-foreground'] ?? '', dark.destructive ?? ''),
+    ];
+
+    // Assert
+    expect({ ink, readable: ratios.every((ratio) => ratio >= 4.5) }).toEqual({
+      ink: ['#ffffff', '#1f0a0c'],
+      readable: true,
+    });
   });
 });
