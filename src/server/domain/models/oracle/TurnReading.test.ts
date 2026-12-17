@@ -4,6 +4,7 @@ import {
   MAX_QUESTIONS,
   parseTurnReading,
   READ_CHARS,
+  RECOMMENDED_MARK,
   turnReadingInstruction,
 } from './TurnReading';
 
@@ -22,6 +23,21 @@ describe('TurnReading', () => {
         'Shall I also update the docs?',
         '>>>',
       ]);
+    });
+
+    it('asks for the two answers of a yes-or-no question, none for an open one, and a mark only on a stated recommendation', () => {
+      // Act
+      const instruction = turnReadingInstruction('Shall I ship?');
+
+      // Assert
+      expect({
+        yesNo: instruction.includes(
+          'for a yes-or-no question list its two answers in the reply\'s language ("Yes | No", "Sim | Não")',
+        ),
+        open: instruction.includes('for an open question, one with no short answers, list none'),
+        mark: instruction.includes(`put ${RECOMMENDED_MARK} before it`),
+        once: instruction.includes('at most one answer per question'),
+      }).toEqual({ yesNo: true, open: true, mark: true, once: true });
     });
 
     it('quotes only the end of a long reply', () => {
@@ -57,6 +73,55 @@ describe('TurnReading', () => {
         { text: 'Shall I update the docs?', options: [] },
         { text: 'Which database?', options: ['Postgres', 'SQLite'] },
       ]);
+    });
+
+    it('reads the one answer marked as recommended, without its mark or a copied tag', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: What would you like done? | Build or fix something (Recommended) | [recommended] "Build or fix something" | Clarify an idea',
+          'ask: Qual base de dados? | Postgres (Recomendado) | [RECOMMENDED] SQLite | [recommended] DuckDB',
+          'ask: Which shape? | Round (recommended) | Square (Recomendada)',
+          'ask: Shall I ship? | Yes | No',
+          'ask: What should it be called?',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        {
+          text: 'What would you like done?',
+          options: ['Build or fix something', 'Clarify an idea'],
+          recommended: 'Build or fix something',
+        },
+        { text: 'Qual base de dados?', options: ['Postgres', 'SQLite', 'DuckDB'], recommended: 'SQLite' },
+        { text: 'Which shape?', options: ['Round', 'Square'] },
+        { text: 'Shall I ship?', options: ['Yes', 'No'] },
+        { text: 'What should it be called?', options: [] },
+      ]);
+    });
+
+    it('keeps the recommended answer when it falls past the most the office shows', () => {
+      // Arrange
+      const options = Array.from({ length: MAX_OPTIONS + 1 }, (_, i) => `o${i}`).join(' | ');
+
+      // Act
+      const [question] = parseTurnReading(`ask: Which? | ${options} | [recommended] last`);
+
+      // Assert
+      expect(question).toEqual({
+        text: 'Which?',
+        options: [...Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => `o${i}`), 'last'],
+        recommended: 'last',
+      });
+    });
+
+    it('drops a mark on an empty answer', () => {
+      // Act
+      const [question] = parseTurnReading('ask: Which? | A | [recommended] | B');
+
+      // Assert
+      expect(question).toEqual({ text: 'Which?', options: ['A', 'B'] });
     });
 
     it('reads nothing when the reply asks nothing', () => {
