@@ -39,17 +39,6 @@ function renderWall(tasks: TaskView[], apps: AppView[] = []) {
   return renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot });
 }
 
-/** The part of Node's process a test needs to take the unhandled-rejection reports for itself. */
-interface RejectionHost {
-  listeners(event: 'unhandledRejection'): ((reason: unknown) => void)[];
-  removeAllListeners(event: 'unhandledRejection'): void;
-  on(event: 'unhandledRejection', listener: (reason: unknown) => void): void;
-}
-
-function isRejectionHost(value: unknown): value is RejectionHost {
-  return typeof value === 'object' && value !== null && 'listeners' in value && 'removeAllListeners' in value;
-}
-
 describe('FloorWall', () => {
   afterEach(() => {
     localStorage.clear();
@@ -299,35 +288,24 @@ describe('FloorWall', () => {
     }).toEqual({ sent: 1, whileCopying: 'true', afterwards: null });
   });
 
-  it('offers the copy again when sending it throws instead of answering', async () => {
+  it('says the copy failed when sending it throws, and offers the copy again', async () => {
     // Arrange
+    vi.mocked(toast.error).mockClear();
     const client = new FakeOfficeClient();
-    const thrown = new Error('Connection lost.');
-    vi.spyOn(client, 'command').mockRejectedValueOnce(thrown);
+    vi.spyOn(client, 'command').mockRejectedValueOnce(new Error('Connection lost.'));
     const { user } = renderFloorB([BOARD], client);
     const entry = () => screen.getByRole('menuitem', { name: 'PR board · from A' });
-    // The menu drops the rejected copy, so the runner would report it: this test takes the report instead.
-    const host: unknown = Reflect.get(globalThis, 'process');
-    if (!isRejectionHost(host)) throw new Error('These tests run on Node.');
-    const runnerListeners = host.listeners('unhandledRejection');
-    const unhandled: unknown[] = [];
-    host.removeAllListeners('unhandledRejection');
-    host.on('unhandledRejection', (reason) => unhandled.push(reason));
+    await user.click(addButton());
 
     // Act
-    try {
-      await user.click(addButton());
-      await user.click(entry());
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    } finally {
-      host.removeAllListeners('unhandledRejection');
-      for (const listener of runnerListeners) host.on('unhandledRejection', listener);
-    }
+    await user.click(entry());
     await user.click(addButton());
-    const afterwards = entry().getAttribute('aria-disabled');
 
     // Assert
-    expect({ afterwards, unhandled }).toEqual({ afterwards: null, unhandled: [thrown] });
+    expect({
+      errors: vi.mocked(toast.error).mock.calls,
+      afterwards: entry().getAttribute('aria-disabled'),
+    }).toEqual({ errors: [["Couldn't copy the app. Try again."]], afterwards: null });
   });
 
   it('copies an app with commands and no page by keyboard alone, and its screen opens its commands', async () => {
