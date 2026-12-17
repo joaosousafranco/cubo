@@ -97,14 +97,14 @@ export function parseTurnReading(answer: string): ReplyQuestion[] {
     .map((line) => line.trim())
     .filter((line) => line.toLowerCase().startsWith('ask:'))
     .map((line) => {
-      const [question = '', ...parts] = line.slice('ask:'.length).split('|').map(clean);
+      const [question = '', ...parts] = line.slice('ask:'.length).split('|');
       const answers = parts.map(readAnswer).filter((answer) => answer.text.length > 0);
       const first = new Map<string, string>();
       for (const answer of answers) if (!first.has(key(answer.text))) first.set(key(answer.text), answer.text);
       const marked = new Set(answers.filter((answer) => answer.marked).map((answer) => key(answer.text)));
       const recommended = [...first].filter(([answerKey]) => marked.has(answerKey)).map(([, text]) => text);
       return {
-        text: question,
+        text: clean(question),
         ...withinLimit([...first.values()], recommended.length === 1 ? recommended[0] : undefined),
       };
     })
@@ -112,8 +112,22 @@ export function parseTurnReading(answer: string): ReplyQuestion[] {
     .slice(0, MAX_QUESTIONS);
 }
 
+/** The quotes, stars and backticks a model may wrap a question or an answer in. */
+const WRAPPERS = '"*`';
+
 function clean(part: string): string {
-  return trimChars(part.trim(), '"*`');
+  return trimChars(part.trim(), WRAPPERS);
+}
+
+/**
+ * An answer the model wrapped, as in `` `Yes`? ``, without the wrapping before the end punctuation it keeps. An answer
+ * that did not open wrapped keeps its text, as in `Buy a 5"?`. A loop, not a pattern, so a long run costs linear time.
+ */
+function unwrap(text: string, opened: boolean): string {
+  if (!opened) return text;
+  let end = text.length;
+  while (end > 0 && '.?!'.includes(text[end - 1]!)) end -= 1;
+  return trimChars(text.slice(0, end), WRAPPERS) + text.slice(end);
 }
 
 /** Answers that differ only in case are the same answer. */
@@ -127,7 +141,11 @@ function readAnswer(part: string): { readonly text: string; readonly marked: boo
   const closed = label.replace(CLOSING_TOKENS, endPunctuation);
   const unmarked = clean(closed.replace(MARK, ' '));
   const untagged = unmarked.replace(OPENING_TAGS, '');
-  return { text: clean(untagged), marked: closed !== label || unmarked !== clean(closed) || untagged !== unmarked };
+  const opened = /^\s*["*`]/.test(part);
+  return {
+    text: unwrap(clean(untagged), opened),
+    marked: closed !== label || unmarked !== clean(closed) || untagged !== unmarked,
+  };
 }
 
 /**

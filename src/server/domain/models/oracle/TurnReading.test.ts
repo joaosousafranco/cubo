@@ -198,6 +198,44 @@ describe('TurnReading', () => {
       ]);
     });
 
+    it('drops the quotes, stars and backticks wrapping an answer before the end punctuation it keeps', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | `Yes`? (Recommended) | No',
+          'ask: Q2? | "Yes"? (Recommended) | No',
+          'ask: Q3? | *Yes*! (Recommended) | No',
+          'ask: Q4? | **Done**. [recommended] | No',
+          'ask: Q5? | "Really"?! | No',
+          "ask: Q6? | Don't? | No",
+          'ask: Q7? | A 5" screen? | No',
+          'ask: Q8? | Buy a 5"? | No',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions.map((question) => question.options[0])).toEqual([
+        'Yes?',
+        'Yes?',
+        'Yes!',
+        'Done.',
+        'Really?!',
+        "Don't?",
+        'A 5" screen?',
+        'Buy a 5"?',
+      ]);
+      expect(questions.map((question) => question.recommended)).toEqual([
+        'Yes?',
+        'Yes?',
+        'Yes!',
+        'Done.',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
     it('drops a dash before a closing tag or mark, and the punctuation after it, still reading the answer as recommended', () => {
       // Act
       const questions = parseTurnReading(
@@ -362,6 +400,27 @@ describe('TurnReading', () => {
         { text: 'Q1?', options: [`x${dots}y`, 'No'] },
         { text: 'Q2?', options: ['Foo', 'Bar'], recommended: 'Foo' },
         { text: 'Q3?', options: [`Foo${dots}(Recommended${dots.trimEnd()}`, 'Bar'] },
+      ]);
+    });
+
+    it('reads wrapped answers with long runs of quotes, stars, backticks and end punctuation in linear time', () => {
+      // Arrange
+      const wraps = '"*`'.repeat(50_000);
+      const ends = '?!.'.repeat(50_000);
+      const answer = [
+        `ask: Q1? | \`${wraps}Yes${wraps}${ends} (Recommended) | No`,
+        `ask: Q2? | *${wraps}x${ends}${wraps}y | No`,
+      ].join('\n');
+      const start = performance.now();
+
+      // Act
+      const questions = parseTurnReading(answer);
+
+      // Assert
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(questions).toEqual([
+        { text: 'Q1?', options: [`Yes${ends}`, 'No'], recommended: `Yes${ends}` },
+        { text: 'Q2?', options: [`x${ends}${wraps}y`, 'No'] },
       ]);
     });
 
