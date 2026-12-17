@@ -81,7 +81,11 @@ describe('EmptyFloorCard and the floor’s controls', () => {
     // Assert
     expect({
       container: classes(row?.parentElement).includes('@container'),
-      capped: classes(row).includes('max-h-2/5') && classes(row).includes('overflow-y-auto'),
+      // A class check only: jsdom has no height. The browser check is what backs it, measuring the row at or under two
+      // fifths of the column with both buttons reachable, at 1280×420 and 1024×420 with the chat open.
+      capped: ['max-h-2/5', 'overflow-y-auto', 'scroll-pb-3'].every((name) => classes(row).includes(name)),
+      // Only the row's and the card's own classes: the hint's spans follow the window on purpose, since they name where
+      // the window puts the chat, so their md: and lg: classes are left out.
       windowLayout: [...classes(row), ...classes(region)].filter((name) => /^(max-)?(sm|md|lg):/.test(name)),
       body: compactHidden(within(region).getByText(/^Start by brainstorming/)),
       hint: compactHidden(within(region).getByText('The chat is in the menu.').parentElement),

@@ -39,7 +39,10 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
   };
 
   return (
-    <div data-floor-row className="max-h-2/5 shrink-0 overflow-y-auto px-3 pb-3 @2xl:px-4 @2xl:pb-4 short:pb-2">
+    <div
+      data-floor-row
+      className="max-h-2/5 shrink-0 scroll-pb-3 overflow-y-auto px-3 pb-3 @2xl:px-4 @2xl:pb-4 short:pb-2"
+    >
       <section
         aria-labelledby={title}
         aria-describedby={body}
@@ -56,6 +59,8 @@ export function EmptyFloorCard({ floor }: { floor: FloorView }) {
             {t('floor.empty.body')}
           </p>
           <p className="mt-1 text-xs text-muted-foreground short:@2xl:hidden">
+            {/* Unlike the rest of the card, the hint follows the window, not the column, on purpose: it names where the
+                window puts the chat (in the menu, on the rail or at the side), and that depends on the window's width. */}
             <span className="md:hidden">{t('floor.empty.whereMenu')}</span>
             <span className="max-md:hidden lg:hidden">{t('floor.empty.whereRail')}</span>
             <span className="max-lg:hidden">{t('floor.empty.whereSide')}</span>
