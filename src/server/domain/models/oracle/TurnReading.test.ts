@@ -168,6 +168,81 @@ describe('TurnReading', () => {
       expect(question).toEqual({ text: 'Who for?', options: ['for teams', 'for one'], recommended: 'for teams' });
     });
 
+    it('drops every mark or tag of a doubled one from the label, still reading the answer as recommended', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | [recommended] [recommended] Foo | Bar',
+          'ask: Q2? | Bar | Foo [recommended]: [Recommended]\t[recommended] | Baz',
+          'ask: Q3? | Bar | Foo (Recommended) (Recommended)',
+          'ask: Q4? | Foo (recomendada)\t(Recommended) | Bar',
+          'ask: Q5? | (Recommended) (Recomendado): Foo | Bar',
+          'ask: Q6? | Bar | Foo (Recommended). (Recommended).',
+          'ask: Q7? | Foo (Recommended)(Recommended) | Bar',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q2?', options: ['Bar', 'Foo', 'Baz'], recommended: 'Foo' },
+        { text: 'Q3?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q4?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q5?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q6?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q7?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+      ]);
+    });
+
+    it('drops a doubled mark or tag joined by a colon or dash with no space after it, still reading the answer as recommended', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | (Recommended):(Recommended): Foo | Bar',
+          'ask: Q2? | Bar | [recommended] -(Recomendado) — Foo',
+          'ask: Q3? | [recommended]:[recommended] Foo | Bar',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q2?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q3?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+      ]);
+    });
+
+    it('reads answers with long runs of marks, or of tags split by punctuation that end in something else, in linear time', () => {
+      // Arrange
+      const tags = '(Recommended).'.repeat(10_000);
+      const marks = '[recommended]'.repeat(10_000);
+      const start = performance.now();
+
+      // Act
+      const questions = parseTurnReading(`ask: Q1? | Foo ${tags}x | Bar\nask: Q2? | ${marks} Yes | No`);
+
+      // Assert
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(questions).toEqual([
+        { text: 'Q1?', options: [`Foo ${tags}x`, 'Bar'] },
+        { text: 'Q2?', options: ['Yes', 'No'], recommended: 'Yes' },
+      ]);
+    });
+
+    it('reads answers with long runs of tags split by spaces in linear time', () => {
+      // Arrange
+      const tags = ' (Recommended)'.repeat(20_000);
+      const start = performance.now();
+
+      // Act
+      const questions = parseTurnReading(`ask: Q1? | Foo${tags} | Bar${tags}x | Baz`);
+
+      // Assert
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(questions[0]?.options[0]).toBe('Foo');
+      expect(questions[0]?.recommended).toBe('Foo');
+    });
+
     it('reads answers with long runs of spaces around a mark or a tag in linear time', () => {
       // Arrange
       const spaces = ' '.repeat(100_000);
