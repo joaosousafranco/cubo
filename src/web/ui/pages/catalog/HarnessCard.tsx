@@ -1,4 +1,4 @@
-import { KeyRound, Pencil, Radar, Trash2, Variable } from 'lucide-react';
+import { KeyRound, Pencil, Radar, Settings2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -7,37 +7,44 @@ import type { HarnessView } from '#shared/contract/OfficeSnapshot';
 
 import { useCommand } from '../../app/OfficeHooks';
 import { HarnessLaunchLine } from '../../components/harness/HarnessLaunchLine';
+import { useHarnessSignIn } from '../../components/harness/useHarnessSignIn';
 import { IconButton } from '../../components/IconButton';
 import { InlineCode } from '../../components/InlineCode';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Card, CardDescription, CardTitle } from '../../components/primitives/card';
 import { useDialogs } from '../../dialogs/DialogsContext';
+import { HarnessEnvironment } from './HarnessEnvironment';
 
-type Busy = { readonly kind: 'probe' } | { readonly kind: 'signIn'; readonly methodId: string };
-
+/**
+ * A harness: how it starts and what its probe found; how its agent signs in, beside the variables it starts with; and
+ * its own actions, probing, its settings and removing it, apart at the bottom.
+ */
 export function HarnessCard({ harness }: { harness: HarnessView }) {
   const { t } = useTranslation();
   const command = useCommand();
   const { openDialog } = useDialogs();
-  const [busy, setBusy] = useState<Busy | undefined>(undefined);
+  const [probing, setProbing] = useState(false);
+  const { signingIn, signIn } = useHarnessSignIn(harness.id);
+  const busy = probing || signingIn !== undefined;
   const probe = harness.probe;
-  const variables = Object.keys(harness.env);
 
   const runProbe = async () => {
-    setBusy({ kind: 'probe' });
+    setProbing(true);
     const [, failure] = await command('harnesses.probe', { harnessId: harness.id });
-    setBusy(undefined);
+    setProbing(false);
     if (!failure) toast.success(t('harnesses.probed', { agent: harness.name }));
   };
 
-  const signIn = async (methodId: string) => {
-    setBusy({ kind: 'signIn', methodId });
-    toast.info(t('harnesses.signInHint'));
-    const [, failure] = await command('harnesses.authenticate', { harnessId: harness.id, methodId });
-    setBusy(undefined);
-    if (!failure) toast.success(t('harnesses.signedIn'));
-  };
+  const methods = probe?.authMethods ?? [];
+  const needsSignIn = probe?.needsSignIn === true;
+  const signInSays = !probe
+    ? t('harnesses.access.notProbed')
+    : methods.length === 0
+      ? t('harnesses.access.noMethods')
+      : needsSignIn
+        ? t('harnesses.access.needsSignIn')
+        : t('harnesses.access.signInAgain');
 
   return (
     <Card aria-label={harness.name}>
@@ -46,7 +53,7 @@ export function HarnessCard({ harness }: { harness: HarnessView }) {
         <div className="flex gap-1">
           {harness.builtIn && <Badge variant="secondary">{t('harnesses.builtIn')}</Badge>}
           {probe &&
-            (probe.needsSignIn ? (
+            (needsSignIn ? (
               <Badge variant="warning">{t('harnesses.needsSignIn')}</Badge>
             ) : (
               <Badge variant="success">{t('harnesses.ready')}</Badge>
@@ -59,11 +66,6 @@ export function HarnessCard({ harness }: { harness: HarnessView }) {
         </CardDescription>
       )}
       <HarnessLaunchLine harness={harness} />
-      {variables.length > 0 && (
-        <p className="font-mono text-xs text-muted-foreground wrap-anywhere">
-          {t('harnesses.variables', { names: variables.join(', ') })}
-        </p>
-      )}
       {probe ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
           <dt className="text-muted-foreground">{t('harnesses.agent')}</dt>
@@ -78,31 +80,51 @@ export function HarnessCard({ harness }: { harness: HarnessView }) {
       ) : (
         <p className="text-xs text-muted-foreground">{t('harnesses.notProbed')}</p>
       )}
-      <div className="mt-auto flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={runProbe}>
+
+      <section
+        aria-label={t('harnesses.access.label')}
+        className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3"
+      >
+        <div className="flex flex-col gap-1.5">
+          <h4 className="flex items-center gap-1.5 text-xs font-medium">
+            <KeyRound className="size-3.5 text-muted-foreground" aria-hidden />
+            {t('harnesses.access.signIn')}
+          </h4>
+          <p className="text-xs text-muted-foreground">{signInSays}</p>
+          {methods.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {methods.map((method) => (
+                <Button
+                  key={method.id}
+                  size="sm"
+                  variant={needsSignIn ? 'default' : 'outline'}
+                  disabled={busy}
+                  title={method.description}
+                  onClick={() => signIn(method.id)}
+                >
+                  {signingIn === method.id
+                    ? t('harnesses.signingIn')
+                    : t('harnesses.signInWith', { method: method.name })}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="border-t" />
+        <HarnessEnvironment harness={harness} />
+      </section>
+
+      <div className="mt-auto flex items-center gap-1">
+        <Button size="sm" variant="outline" disabled={busy} onClick={runProbe}>
           <Radar />
-          {busy?.kind === 'probe' ? t('harnesses.probing') : t('harnesses.probe')}
+          {probing ? t('harnesses.probing') : t('harnesses.probe')}
         </Button>
-        {probe?.authMethods.map((method) => (
-          <Button
-            key={method.id}
-            size="sm"
-            variant={probe.needsSignIn ? 'default' : 'outline'}
-            disabled={busy !== undefined}
-            title={method.description}
-            onClick={() => signIn(method.id)}
-          >
-            <KeyRound />
-            {busy?.kind === 'signIn' && busy.methodId === method.id
-              ? t('harnesses.signingIn')
-              : t('harnesses.signInWith', { method: method.name })}
-          </Button>
-        ))}
+        <span className="flex-1" />
         <IconButton
-          label={harness.builtIn ? t('harnesses.env') : t('harnesses.edit')}
+          label={harness.builtIn ? t('harnesses.settings') : t('harnesses.edit')}
           onClick={() => openDialog({ kind: 'harness', harnessId: harness.id })}
         >
-          {harness.builtIn ? <Variable aria-hidden /> : <Pencil aria-hidden />}
+          {harness.builtIn ? <Settings2 aria-hidden /> : <Pencil aria-hidden />}
         </IconButton>
         {!harness.builtIn && (
           <IconButton

@@ -5,13 +5,16 @@ import type { SessionControls } from '#shared/kernel/AgentActivity';
 
 import { AgentRequestFailure } from '../../domain/models/harness/failures/AgentRequestFailure';
 import { AgentTurnFailure } from '../../domain/models/harness/failures/AgentTurnFailure';
-import type { AgentSession, PromptContent, TurnEnd } from '../../domain/ports/AgentRuntime';
+import { HarnessAuthenticationFailure } from '../../domain/models/harness/failures/HarnessAuthenticationFailure';
+import type { AgentSession, PromptContent, TurnEnd, TurnFailure } from '../../domain/ports/AgentRuntime';
 import type { ACPConnection } from './ACPConnection';
-import { messageOf } from './ACPErrors';
+import { isAuthRequired, messageOf } from './ACPErrors';
 import { type ControlTargets, controlsFrom, controlTargets, tokensOf } from './ACPTranslation';
 
 export type SessionSetup = {
   readonly id: string;
+  /** The harness the session runs on, which a sign-in it asks for belongs to. */
+  readonly harnessId: string;
   readonly controls: SessionControls;
   readonly targets: ControlTargets;
   readonly resumed: boolean;
@@ -23,6 +26,7 @@ export class ACPAgentSession implements AgentSession {
   readonly id: string;
   readonly resumed: boolean;
   readonly acceptsImages: boolean;
+  private readonly harnessId: string;
   private current: SessionControls;
   private targets: ControlTargets;
   private preamble: string | undefined;
@@ -33,6 +37,7 @@ export class ACPAgentSession implements AgentSession {
     private readonly onClose: () => void,
   ) {
     this.id = setup.id;
+    this.harnessId = setup.harnessId;
     this.current = setup.controls;
     this.targets = setup.targets;
     this.resumed = setup.resumed;
@@ -48,12 +53,20 @@ export class ACPAgentSession implements AgentSession {
     return this.current;
   }
 
-  async prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, AgentTurnFailure>> {
+  async prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>> {
     const blocks = content.map(toContentBlock);
     const prompt = this.preamble ? [{ type: 'text' as const, text: `${this.preamble}\n\n---\n\n` }, ...blocks] : blocks;
     this.preamble = undefined;
     const [response, failure] = await this.connection.prompt({ sessionId: this.id, prompt });
-    if (failure) return Fail(new AgentTurnFailure(messageOf(failure.error)));
+    if (failure) {
+      // An agent whose sign-in ran out opens sessions but asks for a sign-in on the first prompt: that stays a sign-in.
+      const message = messageOf(failure.error);
+      return Fail(
+        isAuthRequired(failure.error)
+          ? new HarnessAuthenticationFailure(this.harnessId, message)
+          : new AgentTurnFailure(message),
+      );
+    }
     const tokens = tokensOf(response);
     return Ok({ stopReason: response.stopReason, ...(tokens ? { tokens } : {}) });
   }

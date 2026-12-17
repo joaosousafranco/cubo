@@ -6,7 +6,7 @@ import type { StarterTeam } from '#shared/kernel/Interview';
 
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
-import { aFloor, anAgentType, aSnapshot } from '../../../test/fixtures';
+import { aFloor, aHarness, anAgentType, aSnapshot } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
 import { OnboardingInterview } from './OnboardingInterview';
 
@@ -352,6 +352,130 @@ describe('OnboardingInterview', () => {
       reads: sent(client, 'floors.interview').length,
       proposals: sent(client, 'floors.proposeTeam').length,
     }).toEqual({ noFiles: true, team: true, reads: 2, proposals: 2 });
+  });
+
+  it('asks the person to sign in when the office agent needs it, not to fix the folder, and reads it once signed in', async () => {
+    // Arrange
+    const signIn = new OfficeFailure({
+      name: 'HarnessAuthenticationFailure',
+      harnessId: 'claude-code',
+      message: 'Authentication required',
+    });
+    const probe = {
+      agentName: 'Claude Agent',
+      models: [],
+      modes: [],
+      authMethods: [{ id: 'login', name: 'Claude login', description: 'Opens a browser' }],
+      supportsResume: true,
+      needsSignIn: false,
+      probedAt: '2026-12-17T10:00:00.000Z',
+    };
+    const client = new FakeOfficeClient();
+    client.commandResults = { 'floors.interview': Fail(signIn) };
+    const { user } = renderWithOffice(<OnboardingInterview floor={FLOOR} />, {
+      client,
+      snapshot: aSnapshot({ floors: [FLOOR], agentTypes: TYPES, harnesses: [aHarness({ probe })] }),
+    });
+    const alert = await screen.findByRole('alert');
+    const said = alert.textContent;
+
+    // Act
+    client.commandResults['floors.interview'] = Ok(READING);
+    await user.click(within(alert).getByRole('button', { name: 'Sign in: Claude login' }));
+    await screen.findByText('A shop in TypeScript.');
+
+    // Assert
+    expect({
+      said,
+      signIns: sent(client, 'harnesses.authenticate'),
+      reads: sent(client, 'floors.interview').length,
+      alert: screen.queryByRole('alert'),
+    }).toEqual({
+      said: expect.stringContaining('Claude Code needs you to sign in before the office can read the folder.'),
+      signIns: [{ harnessId: 'claude-code', methodId: 'login' }],
+      reads: 2,
+      alert: null,
+    });
+  });
+
+  it('sends the person to Harnesses to sign in when the office agent offers no way to sign in from here', async () => {
+    // Arrange
+    const signIn = new OfficeFailure({ name: 'HarnessAuthenticationFailure', harnessId: 'gone', message: 'Sign in' });
+
+    // Act
+    interview({ 'floors.interview': Fail(signIn) });
+
+    // Assert
+    const alert = await screen.findByRole('alert');
+    expect({
+      said: alert.textContent,
+      link: within(alert).getByRole('link', { name: 'Open Harnesses' }).getAttribute('href'),
+    }).toEqual({
+      said: expect.stringContaining('gone needs you to sign in before the office can read the folder.'),
+      link: '/harnesses',
+    });
+  });
+
+  it("asks for the office harness's sign-in when proposing a team needs one, and stays put when the sign-in fails", async () => {
+    // Arrange
+    const probe = {
+      agentName: 'Claude Agent',
+      models: [],
+      modes: [],
+      authMethods: [{ id: 'login', name: 'Claude login' }],
+      supportsResume: true,
+      needsSignIn: false,
+      probedAt: '2026-12-17T10:00:00.000Z',
+    };
+    const client = new FakeOfficeClient();
+    client.commandResults = {
+      'floors.interview': Ok(READING),
+      'floors.proposeTeam': Fail(new OfficeFailure({ name: 'HarnessAuthenticationFailure', message: 'Sign in' })),
+      'harnesses.authenticate': Fail(new OfficeFailure({ name: 'HarnessAuthenticationFailure', message: 'denied' })),
+    };
+    const { user } = renderWithOffice(<OnboardingInterview floor={FLOOR} />, {
+      client,
+      snapshot: aSnapshot({ floors: [FLOOR], agentTypes: TYPES, harnesses: [aHarness({ probe })] }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    const alert = await screen.findByRole('alert');
+    const said = alert.textContent;
+
+    // Act
+    await user.click(within(alert).getByRole('button', { name: 'Sign in: Claude login' }));
+
+    // Assert
+    expect({
+      said,
+      proposals: sent(client, 'floors.proposeTeam').length,
+      still: screen.getByRole('alert').isConnected,
+    }).toEqual({
+      said: expect.stringContaining('Claude Code needs you to sign in before the office can propose a team.'),
+      proposals: 1,
+      still: true,
+    });
+  });
+
+  it('says only that it could not read the folder when the reading it got is unusable', async () => {
+    // Act
+    interview({ 'floors.interview': Ok({ nonsense: true }) });
+
+    // Assert
+    expect((await screen.findByRole('alert')).textContent).toBe('The office could not read the folder.Try again');
+  });
+
+  it('says why the office could not read the folder', async () => {
+    // Act
+    interview({
+      'floors.interview': Fail(
+        new OfficeFailure({ name: 'OracleFailure', message: 'the model did not answer within 90 seconds' }),
+      ),
+    });
+
+    // Assert
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'The office could not read the folder.the model did not answer within 90 seconds',
+    );
   });
 
   it('says it has no questions, and skips at any step, keeping what it found once it read the folder', async () => {
