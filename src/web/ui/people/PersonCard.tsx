@@ -8,7 +8,7 @@ import {
   RotateCcw,
   SendHorizontal,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { z } from 'zod';
@@ -285,8 +285,8 @@ export function PersonAsk({ person }: { person: StaffMemberView }) {
 }
 
 /**
- * What the task is doing now, without leaving the floor: its latest entries in one framed conversation that scrolls on
- * its own and keeps to the newest, then what waits on the user (a failure, a permission, a question), answered right
+ * What the task is doing now, without leaving the floor: its latest entries in one framed conversation that scrolls with
+ * the card (a scroller of its own would trap touch scrolling on a phone) and keeps the newest in view, then what waits on the user (a failure, a permission, a question), answered right
  * here. The task's page has the whole conversation.
  */
 function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberView }) {
@@ -296,15 +296,15 @@ function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberV
   const entries = useOfficeState().transcripts[task.id];
   const latest = entries?.slice(-LATEST_ENTRIES);
   const newest = latest?.at(-1)?.id;
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void store.openTranscript(task.id);
   }, [store, task.id]);
-  // Each new entry brings the conversation to its end, where the newest is.
+  // Each new entry brings the end of the conversation, where the newest is, into view in the card's scroll.
   useEffect(() => {
-    if (scroller && newest) scroller.scrollTop = scroller.scrollHeight;
-  }, [scroller, newest]);
+    if (newest) end.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [newest]);
 
   return (
     <section aria-label={t('card.latest')} className="flex flex-col gap-3">
@@ -320,11 +320,7 @@ function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberV
             {t('card.wholeConversation')}
           </Button>
         </div>
-        <div
-          ref={setScroller}
-          aria-live="polite"
-          className="flex max-h-[28rem] flex-col gap-3 overflow-y-auto overscroll-contain p-3"
-        >
+        <div aria-live="polite" className="flex flex-col gap-3 p-3">
           {latest === undefined ? (
             <p className="text-xs text-muted-foreground">{t('drawer.loading')}</p>
           ) : latest.length === 0 ? (
@@ -335,6 +331,7 @@ function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberV
           {task.status === 'working' && (
             <p className="text-xs text-muted-foreground">{t('drawer.working', { name: person.name })}</p>
           )}
+          <div ref={end} />
         </div>
       </div>
       {task.failure && (
