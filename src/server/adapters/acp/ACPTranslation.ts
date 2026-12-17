@@ -206,6 +206,7 @@ export function elicitedQuestionFrom(params: acp.CreateElicitationRequest): Elic
         ? field.data.enum.map((value) => ({ label: value, value }))
         : field.data.oneOf.map((option) => ({ label: option.title, value: option.const }));
   const detail = [field.data.title, field.data.description].filter(Boolean).join(': ');
+  const recommended = choices.findIndex((choice) => choice.value === field.data.default);
   return {
     request: {
       id: form.data.toolCallId ?? `question:${name}`,
@@ -216,7 +217,7 @@ export function elicitedQuestionFrom(params: acp.CreateElicitationRequest): Elic
           id: `choice:${index}`,
           name: choice.label,
           kind: 'allow_once' as const,
-          ...(choice.value === field.data.default ? { recommended: true } : {}),
+          ...(index === recommended ? { recommended: true } : {}),
         })),
         { id: DECLINE, name: 'Decline', kind: 'reject_once' },
       ],

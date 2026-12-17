@@ -290,8 +290,9 @@ describe('NeedsQuestions', () => {
 
     // Act
     await i18n.changeLanguage('pt-PT');
-    const recommends = (await screen.findByText('Grace Hopper recomenda esta. Escolha outra resposta para a mudar.'))
-      .textContent;
+    const recommends = (
+      await screen.findByText('Grace Hopper recomenda esta opção. Escolha outra resposta para a mudar.')
+    ).textContent;
     const button = send().textContent;
     await user.click(screen.getByRole('button', { name: 'Clarify an idea' }));
     const recommended = screen.getByText('Grace Hopper recomendou «Build or fix something».').textContent;
@@ -299,7 +300,7 @@ describe('NeedsQuestions', () => {
 
     // Assert
     expect({ recommends, button, recommended }).toEqual({
-      recommends: '★ Grace Hopper recomenda esta. Escolha outra resposta para a mudar.',
+      recommends: '★ Grace Hopper recomenda esta opção. Escolha outra resposta para a mudar.',
       button: 'Enviar esta resposta',
       recommended: '★ Grace Hopper recomendou «Build or fix something».',
     });
