@@ -71,9 +71,12 @@ function QuestionsCard({
       const { [index]: previous, ...rest } = current;
       return previous === answer ? rest : { ...rest, [index]: answer };
     });
+  // The ring stands off the chip on the card's colour, so it shows on a picked chip's solid fill as on an unpicked one;
+  // a word too long for the card breaks rather than overflowing it.
   const chip = (pressed: boolean) =>
     cn(
-      'inline-flex cursor-pointer items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-xs hover:bg-accent',
+      'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-accent',
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       pressed && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
     );
   const ownBox = (index: number, question: Question, autoFocus: boolean) => (

@@ -95,6 +95,25 @@ describe('RequestCard', () => {
     expect(answers).toEqual(['choice:0']);
   });
 
+  it('lets a long choice wrap inside the card, with the star beside its first word', () => {
+    // Arrange
+    const long =
+      'Allow this once and also remember it for every later edit under the docs folder of this project, please';
+
+    // Act
+    renderCard(aQuestion([long], long));
+
+    // Assert
+    const button = screen.getByRole('button', { name: long });
+    expect({
+      wraps: ['h-auto', 'max-w-full', 'whitespace-normal', '[overflow-wrap:anywhere]'].every((name) =>
+        button.classList.contains(name),
+      ),
+      nowrap: button.classList.contains('whitespace-nowrap') || button.classList.contains('h-8'),
+      runs: Array.from(button.children, (child) => child.textContent),
+    }).toEqual({ wraps: true, nowrap: false, runs: [`★${long}`] });
+  });
+
   it('says who recommends it in Portuguese', async () => {
     // Arrange
     renderCard(aQuestion(['A', 'B'], 'B'));

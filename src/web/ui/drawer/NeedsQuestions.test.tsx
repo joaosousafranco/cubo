@@ -306,6 +306,33 @@ describe('NeedsQuestions', () => {
     });
   });
 
+  it('rings every chip, picked, unpicked and Other, off the card when focused, and keeps a long word inside it', () => {
+    // Act
+    render(RECOMMENDS);
+
+    // Assert
+    const chips = screen.getAllByRole('button').filter((button) => button !== send());
+    expect(
+      chips.map((chip) => ({
+        name: chip.textContent,
+        pressed: chip.getAttribute('aria-pressed'),
+        focus: [
+          'focus-visible:outline-none',
+          'focus-visible:ring-2',
+          'focus-visible:ring-ring',
+          'focus-visible:ring-offset-2',
+          'focus-visible:ring-offset-background',
+        ].every((name) => chip.classList.contains(name)),
+        wraps: ['max-w-full', '[overflow-wrap:anywhere]'].every((name) => chip.classList.contains(name)),
+      })),
+    ).toEqual([
+      { name: '★Build or fix something', pressed: 'true', focus: true, wraps: true },
+      { name: 'Clarify an idea', pressed: 'false', focus: true, wraps: true },
+      { name: 'Rank the backlog', pressed: 'false', focus: true, wraps: true },
+      { name: 'Other', pressed: 'false', focus: true, wraps: true },
+    ]);
+  });
+
   it.each([
     ['a task at work', { ...ASKS, status: 'working' as const }],
     ['a task with no questions', aTask({ status: 'idle' })],
