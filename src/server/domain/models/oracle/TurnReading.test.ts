@@ -31,13 +31,14 @@ describe('TurnReading', () => {
 
       // Assert
       expect({
+        bar: instruction.includes('"Yes | No"'),
         yesNo: instruction.includes(
-          'for a yes-or-no question list its two answers in the reply\'s language ("Yes | No", "Sim | Não")',
+          'for a yes-or-no question list its two answers in the reply\'s language ("Yes, No", "Sim, Não")',
         ),
         open: instruction.includes('for an open question, one with no short answers, list none'),
         mark: instruction.includes(`put ${RECOMMENDED_MARK} before it`),
         once: instruction.includes('at most one answer per question'),
-      }).toEqual({ yesNo: true, open: true, mark: true, once: true });
+      }).toEqual({ bar: false, yesNo: true, open: true, mark: true, once: true });
     });
 
     it('quotes only the end of a long reply', () => {
@@ -94,10 +95,76 @@ describe('TurnReading', () => {
           options: ['Build or fix something', 'Clarify an idea'],
           recommended: 'Build or fix something',
         },
-        { text: 'Qual base de dados?', options: ['Postgres', 'SQLite', 'DuckDB'], recommended: 'SQLite' },
+        { text: 'Qual base de dados?', options: ['Postgres', 'SQLite', 'DuckDB'] },
         { text: 'Which shape?', options: ['Round', 'Square'] },
         { text: 'Shall I ship?', options: ['Yes', 'No'] },
         { text: 'What should it be called?', options: [] },
+      ]);
+    });
+
+    it('reads the mark wherever the answer carries it, with the colon or dash after it', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | Foo [recommended] | Bar',
+          'ask: Q2? | Bar | [recommended]: Foo',
+          'ask: Q3? | [Recommended] - Foo | Bar',
+          'ask: Q4? | Use [recommended] - the cache | Skip it',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q2?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q3?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q4?', options: ['Use the cache', 'Skip it'], recommended: 'Use the cache' },
+      ]);
+    });
+
+    it('reads a copied tag before, after or before the closing punctuation of an answer as its recommendation', () => {
+      // Act
+      const questions = parseTurnReading(
+        [
+          'ask: Q1? | (Recommended) Foo | Bar',
+          'ask: Q2? | Bar | Foo (Recommended).',
+          'ask: Q3? | Sim (Recomendado) | Não',
+          'ask: Q4? | (recomendada): Esta | Aquela',
+        ].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Foo', 'Bar'], recommended: 'Foo' },
+        { text: 'Q2?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q3?', options: ['Sim', 'Não'], recommended: 'Sim' },
+        { text: 'Q4?', options: ['Esta', 'Aquela'], recommended: 'Esta' },
+      ]);
+    });
+
+    it('recommends nothing when more than one answer is marked', () => {
+      // Act
+      const questions = parseTurnReading(
+        ['ask: Q1? | [recommended] A | [recommended] B', 'ask: Q2? | A (Recommended) | [recommended] B | C'].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['A', 'B'] },
+        { text: 'Q2?', options: ['A', 'B', 'C'] },
+      ]);
+    });
+
+    it('counts answers that differ only in case as one, keeping the first, and recommends it when either is marked', () => {
+      // Act
+      const questions = parseTurnReading(
+        ['ask: Q1? | Yes | yes | No | NO', 'ask: Q2? | yes | [recommended] Yes | No'].join('\n'),
+      );
+
+      // Assert
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Yes', 'No'] },
+        { text: 'Q2?', options: ['yes', 'No'], recommended: 'yes' },
       ]);
     });
 
@@ -114,6 +181,14 @@ describe('TurnReading', () => {
         options: [...Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => `o${i}`), 'last'],
         recommended: 'last',
       });
+    });
+
+    it('recommends nothing for a quoted answer with no mark or tag', () => {
+      // Act
+      const [question] = parseTurnReading('ask: Which? | "  "  "Foo"" | Bar');
+
+      // Assert
+      expect(question).toEqual({ text: 'Which?', options: ['Foo', 'Bar'] });
     });
 
     it('drops a mark on an empty answer', () => {
