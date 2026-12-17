@@ -31,6 +31,7 @@
   --destructive-foreground: #ffffff;
   --warning: #b45309;
   --success: #1f8a5b;
+  --success-foreground: #010604;
   --border: #e2e5ef;
   --input: #858ba3;
   --ring: #4f46e5;
@@ -134,6 +135,7 @@
   --scene-lounge-label: oklch(0.75 0.1 275);
   --warning: #ffb547;
   --success: #3cc48a;
+  --success-foreground: #04140c;
   --brand: #a5a6ff;
   --cubo-shade: #6366f1;
   --cubo-side: #a5a6ff;
@@ -177,6 +179,7 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-brand: var(--brand);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

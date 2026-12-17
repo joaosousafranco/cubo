@@ -55,7 +55,13 @@ describe('Elevator', () => {
     renderWithOffice(<Elevator />, { ...route, snapshot: waitingOnBoth });
 
     // Assert
-    const [other, current] = screen.getAllByText('1 waiting');
+    const rail = screen.getByRole('complementary', { name: 'Floors' });
+    const row = (name: string) =>
+      within(rail)
+        .getAllByRole('link')
+        .find((link) => link.textContent?.includes(name));
+    const current = within(row('orders-api') ?? rail).getByText('1 waiting');
+    const other = within(row('billing') ?? rail).getByText('1 waiting');
     const look = (count: HTMLElement | undefined) => ({
       classes: count?.className,
       dot: count?.querySelector('[aria-hidden="true"]')?.classList.contains('bg-warning'),
