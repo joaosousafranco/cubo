@@ -17,17 +17,17 @@ The **Hub mark**: a cube seen corner-on, its three faces meeting at a central hu
 
 | Part         | Light     | Dark      | Token           |
 | ------------ | --------- | --------- | --------------- |
-| Top face     | `#FFD3B0` | `#FFD9BD` | `--cubo-top`    |
-| Left face    | `#FF8A3D` | `#FF9550` | `--cubo-side`   |
-| Right face   | `#E2560B` | `#F06A1D` | `--cubo-shade`  |
-| Hub          | `#231A14` | `#FFF4EA` | `--cubo-hub`    |
+| Top face     | `#C7D2FE` | `#C7C8FF` | `--cubo-top`    |
+| Left face    | `#818CF8` | `#A5A6FF` | `--cubo-side`   |
+| Right face   | `#4F46E5` | `#6366F1` | `--cubo-shade`  |
+| Hub          | `#161A2B` | `#F6F7FB` | `--cubo-hub`    |
 | Gaps and ring | the colour behind the mark | | `--cubo-cut` (defaults to `--background`) |
 
 - In the app, use `CuboMark` (`src/web/ui/components/brand/CuboMark.tsx`). It reads the tokens above, so it follows
   the theme by itself. On a surface other than the page background, set `--cubo-cut` to that surface's colour.
 - Files: [cubo-mark.svg](cubo-mark.svg) for light backgrounds, [cubo-icon.svg](cubo-icon.svg) for the app icon.
 - The smallest size is 16 px. Below 24 px, show the mark without the wordmark.
-- Do not recolour the faces, rotate the cube, add shadows or outlines, or put the mark on orange.
+- Do not recolour the faces, rotate the cube, add shadows or outlines, or put the mark on indigo.
 
 The other directions on the board (Room for one more, Open plan, Floors, Top view) are not logos. Room for one more
 may be used as an illustration, for example on an empty floor, where the free seat stands for the next hire.
@@ -45,9 +45,9 @@ may be used as an illustration, for example on an empty floor, where the free se
 
 ## App icon
 
-- The Hub mark at 68% of a rounded tile (corner radius 22.5% of the side) in ink `#231A14`, with the hub in
-  `#FFF4EA`: [cubo-icon.svg](cubo-icon.svg). The favicon in `src/web/index.html` is the same drawing.
-- The orange tile on the board is an alternative for marketing only.
+- The Hub mark at 68% of a rounded tile (corner radius 22.5% of the side) in ink `#161A2B`, with the hub in
+  `#F6F7FB`: [cubo-icon.svg](cubo-icon.svg). The favicon in `src/web/index.html` is the same drawing.
+- The indigo tile on the board is an alternative for marketing only.
 
 ## Colour
 
@@ -57,26 +57,26 @@ illustrations (the office scene, avatars) and documents that render outside the 
 
 | Token                  | Light     | Dark      | Use                                                    |
 | ---------------------- | --------- | --------- | ------------------------------------------------------ |
-| `--background`         | `#F7F4F1` | `#17120F` | Page (paper)                                           |
-| `--card`, `--popover`  | `#FFFFFF` | `#221A15` | Panels, cards, menus, the app bar's surfaces           |
-| `--foreground`         | `#231A14` | `#F8EEE7` | Text (ink)                                             |
-| `--muted-foreground`   | `#6B5E55` | `#B8A79B` | Secondary text                                         |
-| `--muted`, `--secondary` | `#F1EBE6` | `#2A201A`, `#2C221C` | Quiet fills                               |
-| `--rail`               | `#F1EBE6` | `#120E0B` | The side rail                                          |
-| `--border`             | `#E8DFD8` | `#3A2D25` | Borders and dividers                                   |
-| `--primary`            | `#E2560B` | `#FF8A3D` | Primary buttons, selected states, focus ring, progress |
-| `--primary-foreground` | `#1F140C` | `#1F140C` | Text on `--primary`                                    |
-| `--brand`              | `#B8430A` | `#FF9550` | Orange text and links (`text-brand`)                   |
-| `--accent`             | `#FFE9DA` | `#3A2A1F` | Hover and highlighted rows                             |
+| `--background`         | `#F6F7FB` | `#0F1220` | Page (paper)                                           |
+| `--card`, `--popover`  | `#FFFFFF` | `#181C2E` | Panels, cards, menus, the app bar's surfaces           |
+| `--foreground`         | `#161A2B` | `#E9EBF5` | Text (ink)                                             |
+| `--muted-foreground`   | `#5B6178` | `#9AA1BD` | Secondary text                                         |
+| `--muted`, `--secondary` | `#EEF0F7` | `#1E2338` | Quiet fills                                          |
+| `--rail`               | `#EEF0F7` | `#0B0D18` | The side rail                                          |
+| `--border`             | `#E2E5EF` | `#2A3050` | Borders and dividers                                   |
+| `--primary`            | `#4F46E5` | `#8B8CFF` | Primary buttons, selected states, focus ring, progress |
+| `--primary-foreground` | `#FFFFFF` | `#0F1220` | Text on `--primary`                                    |
+| `--brand`              | `#4338CA` | `#A5A6FF` | Indigo text and links (`text-brand`)                   |
+| `--accent`             | `#E8E7FF` | `#262B52` | Hover and highlighted rows                             |
 
 ### Status
 
-Status colours stay away from orange so they never read as the brand.
+Status colours stay away from indigo so they never read as the brand.
 
 | Status    | Token           | Light     | Dark      | Use                                        |
 | --------- | --------------- | --------- | --------- | ------------------------------------------ |
 | Done      | `--success`     | `#1F8A5B` | `#3CC48A` | Finished, reviewed, online                 |
-| Needs you | `--warning`     | `#6D4AE0` | `#A08CFF` | Waiting on a person, permissions, limits   |
+| Needs you | `--warning`     | `#B45309` | `#FFB547` | Waiting on a person, permissions, limits   |
 | Blocked   | `--destructive` | `#C8323A` | `#FF6B70` | Failed, stuck, destructive actions         |
 
 Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-foreground`).
@@ -84,9 +84,10 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 ### Contrast
 
 - Body text meets WCAG AA (4.5:1) on its background in both themes; borders and icons meet 3:1.
-- Orange is never a text colour through `--primary`: orange text uses `--brand`, which is darker in light and lighter
-  in dark so it stays readable.
-- Never put white text on orange. Buttons use ink on `--primary` in both themes.
+- Brand-coloured text uses `--brand`, which is darker than `--primary` in light and lighter in dark so it stays
+  readable on every surface.
+- Text on `--primary` uses `--primary-foreground`: white in light, ink in dark.
+- Focus rings use `--ring` at full strength, so they meet 3:1 against the surface next to them.
 
 ## Type
 
@@ -100,7 +101,7 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 
 - Radius: `--radius` (0.7rem) for cards and dialogs, smaller steps (`rounded-md`, `rounded-sm`) for controls inside
   them. Pills only for counts and status badges.
-- Flat surfaces separated by borders and the warm paper; shadows only on floating layers (menus, dialogs, drawers).
+- Flat surfaces separated by borders and the cool paper; shadows only on floating layers (menus, dialogs, drawers).
 - Components are shadcn-style on Tailwind 4 and Radix (`src/web/ui/components/primitives`). Build on them rather than
   styling raw elements.
 - Every screen works in light, dark and system themes, from phone width up, with visible keyboard focus and
