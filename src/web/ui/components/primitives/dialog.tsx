@@ -1,6 +1,7 @@
 import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import type * as React from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSurfaceLook } from './surface-look';
@@ -9,9 +10,29 @@ import { cn } from './utils';
 export const Dialog = DialogPrimitive.Root;
 export const DialogClose = DialogPrimitive.Close;
 
-export function DialogContent({ className, children, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+/**
+ * The office opens its dialogs from anywhere, with no trigger for the dialog to give the focus back to, so on closing it
+ * goes back to what had the focus when the dialog opened.
+ */
+function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
+  const [opener] = useState(() => document.activeElement);
+  return (event: Event) => {
+    onCloseAutoFocus?.(event);
+    if (event.defaultPrevented || !(opener instanceof HTMLElement)) return;
+    event.preventDefault();
+    opener.focus();
+  };
+}
+
+export function DialogContent({
+  className,
+  children,
+  onCloseAutoFocus,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content>) {
   const { t } = useTranslation();
   const look = useSurfaceLook();
+  const focusBack = useFocusBack(onCloseAutoFocus);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -26,6 +47,7 @@ export function DialogContent({ className, children, ...props }: React.Component
           className,
         )}
         {...props}
+        onCloseAutoFocus={focusBack}
       >
         {children}
         <DialogPrimitive.Close className="absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 [&_svg]:size-4">
