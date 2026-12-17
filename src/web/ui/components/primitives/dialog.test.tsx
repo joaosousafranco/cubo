@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Dialog as DialogPrimitive } from 'radix-ui';
 import { type ReactElement, useState } from 'react';
 
 import { Dialog, DialogContent, DialogTitle } from './dialog';
@@ -82,6 +83,19 @@ function OpenAtOnce() {
         </DialogContent>
       </Dialog>
     )
+  );
+}
+
+/** A dialog open as soon as it shows, with a Radix trigger: Radix's own default gives the focus back to that trigger. */
+function OpenAtOnceWithTrigger() {
+  const [open, setOpen] = useState(true);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogPrimitive.Trigger>trigger</DialogPrimitive.Trigger>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Plan</DialogTitle>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -212,6 +226,30 @@ describe('DialogContent', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     trigger.remove();
+  });
+
+  it('leaves the focus to Radix when the menu that opened it is labelled by something that cannot take the focus', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    const label = document.createElement('span');
+    label.id = 'floor-menu-label';
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-labelledby', 'floor-menu-label');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(label, menu);
+    item.focus();
+    render(<OpenAtOnceWithTrigger />);
+    menu.remove();
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'trigger' })));
+    label.remove();
   });
 
   it('leaves the focus where something else put it as the dialog closed', async () => {

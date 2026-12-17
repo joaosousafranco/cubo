@@ -37,6 +37,10 @@ const OpenerContext = createContext<Opener>({});
  * The office opens its dialogs from anywhere, with no trigger for the dialog to give the focus back to, so on closing it
  * goes back to what had the focus as it opened. That is read on every opening, while rendering, before the dialog or a
  * field in it takes the focus: some dialogs stay rendered while they close and open again.
+ *
+ * Because the opener is read while rendering, `open` must flip inside the person's own event (a click, a key, a menu
+ * select). A dialog opened from an effect or a server event has no such opener, so it places the focus itself, as
+ * `InterruptedTasks` does.
  */
 export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   const [opening, setOpening] = useState(() => ({ open, opener: open ? currentOpener() : {} }));
@@ -61,8 +65,9 @@ function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
     if (focusable(document.activeElement)) return;
     const target = [element, fallback].find((candidate) => candidate?.isConnected);
     if (!target) return;
-    event.preventDefault();
     target.focus();
+    // A menu may be labelled by a heading or a span, which ignores focus(): then Radix's own default runs instead.
+    if (document.activeElement === target) event.preventDefault();
   };
 }
 
