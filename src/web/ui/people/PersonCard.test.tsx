@@ -119,6 +119,18 @@ describe('PersonCard', () => {
     });
   });
 
+  it('lets the whole card scroll to its end instead of trapping touch scrolling in a nested conversation box', () => {
+    // Arrange
+    renderCard(aSnapshot({ tasks: [aTask()] }));
+    const latest = screen.getByRole('region', { name: 'Latest' });
+    // Act
+    const nested = [...latest.querySelectorAll('*')].filter((element) =>
+      /(^|\s)overflow-(y-)?(auto|scroll)(\s|$)/.test(element.getAttribute('class') ?? ''),
+    );
+    // Assert
+    expect(nested).toEqual([]);
+  });
+
   it('opens the whole conversation of the task from its latest entries', async () => {
     // Arrange
     const { user } = renderCard(aSnapshot({ tasks: [aTask()] }));
