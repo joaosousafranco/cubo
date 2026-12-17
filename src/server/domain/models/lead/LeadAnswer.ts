@@ -1,5 +1,5 @@
 import { clip, trimChars } from '../oracle/OracleText';
-import type { ReplyQuestion } from '../oracle/TurnReading';
+import { type ReplyQuestion, withinLimit } from '../oracle/TurnReading';
 
 /** How much of a person's last reply the lead reads. */
 export const LEAD_READS_CHARS = 3000;
@@ -112,7 +112,10 @@ export function leadAnswerMessage(
   return [`[${leadName}, the floor lead, answers your questions]`, ...lines].join('\n');
 }
 
-/** The questions for the user, each with the lead's suggestion first among its quick answers when it had one. */
+/**
+ * The questions for the user, each with the lead's suggestion first among its quick answers when it had one, keeping the
+ * answer the agent recommended.
+ */
 export function withSuggestions(
   questions: readonly ReplyQuestion[],
   answers: readonly (string | undefined)[],
@@ -121,8 +124,8 @@ export function withSuggestions(
   return questions.map((question, index) => {
     const suggested = answers[index];
     if (!suggested) return question;
-    const options = [suggested, ...question.options.filter((option) => option !== suggested)].slice(0, maxOptions);
-    return { ...question, options };
+    const options = [suggested, ...question.options.filter((option) => option !== suggested)];
+    return { text: question.text, ...withinLimit(options, question.recommended, maxOptions) };
   });
 }
 
