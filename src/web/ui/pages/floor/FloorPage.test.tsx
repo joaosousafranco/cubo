@@ -845,6 +845,15 @@ describe('FloorPage', () => {
       });
     });
 
+    it('keeps the door and the wall inside the floor’s height, so a tall wall cannot push its header off the top', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
+      expect(corner?.classList.contains('max-h-[calc(100%-2rem)]')).toBe(true);
+    });
+
     it('marks everyone with their work sign, named, with a tooltip, in its state’s colour', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });

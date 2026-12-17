@@ -149,7 +149,7 @@ export function FloorPage() {
         )}
         {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
         {/* The door and the wall share the corner, one above the other, so neither hides the other. */}
-        <div className="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-stretch gap-2">
+        <div className="absolute bottom-4 left-4 z-10 flex max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] flex-col items-stretch gap-2">
           <EntranceVisitors floorId={floor.id} />
           {office && <FloorWall floor={floor} />}
         </div>
