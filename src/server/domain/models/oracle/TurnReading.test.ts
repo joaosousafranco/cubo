@@ -142,6 +142,36 @@ describe('TurnReading', () => {
       ]);
     });
 
+    it('reads a copied tag that opens a longer answer as its recommendation, dropping the tag', () => {
+      // Act
+      const [question] = parseTurnReading('ask: Who for? | (Recommended) for teams | for one');
+
+      // Assert
+      expect(question).toEqual({ text: 'Who for?', options: ['for teams', 'for one'], recommended: 'for teams' });
+    });
+
+    it('reads answers with long runs of spaces around a mark or a tag in linear time', () => {
+      // Arrange
+      const spaces = ' '.repeat(100_000);
+      const answer = [
+        `ask: Q1? | ${spaces}[recommended]${spaces}Yes${spaces} | No`,
+        `ask: Q2? | Bar | Foo${spaces}(Recommended)${spaces}`,
+        `ask: Q3? | Maybe${spaces}later | Now`,
+      ].join('\n');
+      const start = performance.now();
+
+      // Act
+      const questions = parseTurnReading(answer);
+
+      // Assert
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(questions).toEqual([
+        { text: 'Q1?', options: ['Yes', 'No'], recommended: 'Yes' },
+        { text: 'Q2?', options: ['Bar', 'Foo'], recommended: 'Foo' },
+        { text: 'Q3?', options: [`Maybe${spaces}later`, 'Now'] },
+      ]);
+    });
+
     it('recommends nothing when more than one answer is marked', () => {
       // Act
       const questions = parseTurnReading(
