@@ -56,7 +56,9 @@ When all six pass, move the card to Done; `done` refuses while any point waits o
 
     node .cubo/apps/kanban/board.mjs done <id>
 
-Only the user starts a card, from the board, and clears Done. Do not edit `.cubo/kanban.json` by hand.
+Only the user starts a card, from the board, and clears Done. Do not edit `.cubo/kanban.json` by hand. The board file
+has a `version` (now 1; a board with none counts as 1); a copy of `board.mjs` that does not know a board's version
+still reads it but refuses to change it, and says to update the app.
 
 ## State
 

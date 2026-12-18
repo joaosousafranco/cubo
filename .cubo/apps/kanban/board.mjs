@@ -24,15 +24,19 @@ import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   existsSync,
+  fstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MAX_TITLE = 120;
 const MAX_SECTION = 4000;
@@ -45,6 +49,8 @@ const DESIGN_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const BARE_NA = /^n\/?a[\s.:;,\-\u2013\u2014]*$/i;
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 10000;
+/** The board file's format. A board with no version is this one; a board of another version is read but not written. */
+const VERSION = 1;
 /** A card's sections, in the order a card file and the lead's brief have them. */
 const SECTIONS = [
   { key: 'what', heading: 'What', required: true },
@@ -127,12 +133,50 @@ function read(file) {
   return board;
 }
 
-/** Writes the board whole or not at all: a temp file beside it, then a rename over it. */
+/**
+ * Writes the board whole or not at all: a temp file beside it, then a rename over it. Refuses a board of a version
+ * this copy does not know, so an older copy never rewrites a newer board in its own format.
+ */
 function write(file, board) {
+  if (board.version !== undefined && board.version !== VERSION) {
+    throw new BoardError(
+      `The board ${file} is version ${JSON.stringify(board.version)}; this copy of the kanban app knows version ${VERSION}, so it does not change it. Update .cubo/apps/kanban/board.mjs.`,
+    );
+  }
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(board, null, 2)}\n`, 'utf8');
-  renameSync(temp, file);
+  try {
+    writeFileSync(temp, `${JSON.stringify({ version: VERSION, ...board }, null, 2)}\n`, 'utf8');
+    renameSync(temp, file);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function sameFile(a, b) {
+  return a.dev === b.dev && a.ino === b.ino && a.mtimeMs === b.mtimeMs;
+}
+
+/**
+ * Removes a lock seen as stale only if it is still that lock: another agent may have taken it over and made a fresh
+ * one in the meantime. The lock is moved aside first (one atomic step), then looked at; a fresh one goes back.
+ */
+function removeStaleLock(lock, seen) {
+  const aside = `${lock}.${process.pid}.${randomBytes(4).toString('hex')}.stale`;
+  try {
+    renameSync(lock, aside);
+  } catch {
+    return; // It went away already.
+  }
+  if (!sameFile(statSync(aside), seen)) {
+    try {
+      linkSync(aside, lock); // Put the fresh lock back, unless yet another lock has taken its place.
+    } catch {
+      // Another lock holds the board now.
+    }
+  }
+  rmSync(aside, { force: true });
 }
 
 function sleep(ms) {
@@ -152,7 +196,8 @@ function withLock(file, change) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
+        const seen = statSync(lock);
+        if (Date.now() - seen.mtimeMs > LOCK_STALE_MS) removeStaleLock(lock, seen);
       } catch {
         // The lock went away between the two calls: try again.
       }
@@ -163,8 +208,13 @@ function withLock(file, change) {
   try {
     return change();
   } finally {
+    // Remove the lock only if it is still ours: a change that took longer than LOCK_STALE_MS may have lost it.
+    try {
+      if (sameFile(fstatSync(handle), statSync(lock))) rmSync(lock, { force: true });
+    } catch {
+      // The lock is gone already.
+    }
     closeSync(handle);
-    rmSync(lock, { force: true });
   }
 }
 
@@ -297,12 +347,24 @@ function freshChecklist() {
   return DOD.map((text, index) => ({ text, state: 'wait', auto: AUTO[index] }));
 }
 
-/** A card's verification points, reading the ticks of a board from before they had states. */
+/**
+ * A card's six verification points, from the master list: a saved point gives its text, its state and its reason when
+ * it failed; a missing or broken point is waiting; a tick from before points had states (done: true) has passed.
+ */
 function checklist(task) {
-  if (!Array.isArray(task.dod)) return freshChecklist();
-  return task.dod.map((item, index) => {
-    if (item.state in STATES) return item;
-    return { text: item.text, state: item.done ? 'ok' : 'wait', auto: AUTO[index] ?? false };
+  const saved = Array.isArray(task.dod) ? task.dod : [];
+  return DOD.map((text, index) => {
+    const item = saved[index] && typeof saved[index] === 'object' ? saved[index] : {};
+    const known = typeof item.state === 'string' && Object.hasOwn(STATES, item.state);
+    const state = known ? item.state : item.done === true ? 'ok' : 'wait';
+    const reason =
+      state === 'fail' && typeof item.reason === 'string' ? { reason: item.reason } : {};
+    return {
+      text: typeof item.text === 'string' ? item.text : text,
+      state,
+      auto: AUTO[index],
+      ...reason,
+    };
   });
 }
 
@@ -504,10 +566,23 @@ function run(verb, args) {
   }
 }
 
-try {
-  const [verb, ...args] = process.argv.slice(2);
-  process.stdout.write(`${run(verb, args)}\n`);
-} catch (error) {
-  process.stderr.write(`${error instanceof BoardError ? error.message : String(error)}\n`);
-  process.exit(1);
+/** True when this file is the command being run, not a module a test imports. */
+function isMain() {
+  try {
+    return realpathSync(process.argv[1] ?? '') === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
 }
+
+if (isMain()) {
+  try {
+    const [verb, ...args] = process.argv.slice(2);
+    process.stdout.write(`${run(verb, args)}\n`);
+  } catch (error) {
+    process.stderr.write(`${error instanceof BoardError ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
+}
+
+export { removeStaleLock, write };
