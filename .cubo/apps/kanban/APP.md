@@ -8,7 +8,7 @@ lead: product-owner
 
 The floor's kanban board, kept in `.cubo/kanban.json` in the floor's folder. Each card has an id, a title, the sections
 of the card template, an optional design id, its status (`todo`, `in-progress` or `done`), a done checklist, who added
-it and when it was added, started and done.
+it and when it was added, started and done, its lead, and an open question for the user when it has one.
 
 **Any agent** adds a card from its shell, in the floor's folder or one of its worktrees, by writing the card as a
 markdown file in the template below and passing it to `add` (or piping it with `--stdin`):
@@ -37,14 +37,22 @@ Card template (Dependencies, Estimate and Security are optional):
     ## Security
 
 **The lead of a card** gets a brief that starts with "Lead kanban card <id>", with the card's sections and its done
-checklist. Build the card's work as a normal delivery: goals, acceptance criteria, the specialists who build and check
-it, and a review. Tick each checklist item when it is true, with evidence (`uncheck` unticks one):
+checklist: six verification points. Build the card's work as a normal delivery: goals, acceptance criteria, the
+specialists who build and check it, and a review. Each point is waiting, passed or failed; mark it with evidence and
+say who you are (`uncheck` sets one back to waiting, `check` also clears a failure):
 
-    node .cubo/apps/kanban/board.mjs check <id> <n>
+    node .cubo/apps/kanban/board.mjs check <id> <n> --by <your name>
+    node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" --by <your name>
 
-The six items: every acceptance criterion met with evidence; build, lint and typecheck pass; a test that fails without
-the change and passes with it; reviewed; docs updated; no secrets committed. When all six are ticked, move the card to
-Done; `done` refuses while any item is open:
+The six points: every acceptance criterion met with evidence; build, lint and typecheck pass; a test that fails without
+the change and passes with it; reviewed; docs updated; no secrets committed. Points 2, 3 and 6 are marked automatic (a
+tool can check them); for now the lead still marks them. When the user must decide something, ask on the board as well
+as in your task, and clear it once answered; the board shows the question under "Waiting for you":
+
+    node .cubo/apps/kanban/board.mjs ask <id> "<question>" --by <your name>
+    node .cubo/apps/kanban/board.mjs answered <id>
+
+When all six pass, move the card to Done; `done` refuses while any point waits or failed:
 
     node .cubo/apps/kanban/board.mjs done <id>
 
