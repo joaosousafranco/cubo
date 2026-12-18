@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
@@ -30,6 +31,9 @@ const cancelled = new Set<string>();
 const contextUsed = new Map<string, number>();
 const CONTEXT_WINDOW = 1_000_000;
 const GROW_STEP = 100_000;
+
+// With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
+if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
 
 if (process.argv.includes('--login')) {
   process.stdout.write('Signed in.\n');

@@ -1,3 +1,5 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
@@ -401,6 +403,37 @@ describe('ACPAgentRuntime', () => {
         failure: undefined,
         stopReason: 'end_turn',
       });
+    });
+
+    it('stops the agent process when the only session opening on it fails', async () => {
+      // Arrange
+      const folder = mkdtempSync(join(tmpdir(), 'cubo-acp-pid-'));
+      const pidFile = join(folder, 'agent.pid');
+      const harness = fakeHarness({ FAKE_ACP_NEW_FAILS: '1', FAKE_ACP_PID_FILE: pidFile });
+      const isRunning = (pid: number) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      try {
+        // Act
+        const [session, failure] = await newRuntime().openSession(request(harness).sessionRequest);
+        const pid = Number(readFileSync(pidFile, 'utf8'));
+        await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+
+        // Assert
+        expect({ session, failure: failure?.message, running: isRunning(pid) }).toEqual({
+          session: undefined,
+          failure: expect.stringContaining('No sessions today'),
+          running: false,
+        });
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     });
 
     it('stops the agent process once its last session closes', async () => {
