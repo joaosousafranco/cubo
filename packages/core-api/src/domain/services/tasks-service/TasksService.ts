@@ -115,10 +115,7 @@ export type TaskStart = StartedTask & {
 };
 
 export type MessageFailure =
-  | TaskNotFoundFailure
-  | InvalidTaskFailure
-  | InvalidTaskTransitionFailure
-  | StorageFailure;
+  TaskNotFoundFailure | InvalidTaskFailure | InvalidTaskTransitionFailure | StorageFailure;
 
 export type CreateTaskFailure =
   | FloorNotFoundFailure

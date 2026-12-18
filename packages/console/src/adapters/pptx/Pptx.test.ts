@@ -98,8 +98,7 @@ const LAYOUT = `<p:sldLayout ${NS}><p:cSld>${tree(
 )}</p:cSld></p:sldLayout>`;
 
 type SlidePart =
-  | string
-  | { readonly xml: string; readonly rels?: readonly Rel[]; readonly layout?: boolean };
+  string | { readonly xml: string; readonly rels?: readonly Rel[]; readonly layout?: boolean };
 
 /** A deck of the slides, each on the one layout (unless told otherwise), with the parts given added or replaced. */
 function deckOf(slides: readonly SlidePart[], parts: Parts = {}): Parts {

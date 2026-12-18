@@ -282,14 +282,7 @@ export type HarnessView = {
 };
 
 export type TaskStatusView =
-  | 'queued'
-  | 'starting'
-  | 'working'
-  | 'waiting'
-  | 'idle'
-  | 'stopped'
-  | 'failed'
-  | 'closed';
+  'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
 
 export type PermissionRequestView = {
   readonly id: string;

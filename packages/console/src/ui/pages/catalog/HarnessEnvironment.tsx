@@ -18,8 +18,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SECRET = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
 
 type Problem =
-  | { readonly kind: 'invalid' | 'duplicate'; readonly name: string }
-  | { readonly kind: 'unnamed' };
+  { readonly kind: 'invalid' | 'duplicate'; readonly name: string } | { readonly kind: 'unnamed' };
 
 /** What keeps the rows from being saved: a value with no name, a name the server refuses, or a name set twice. */
 function problemOf(rows: readonly Row[]): Problem | undefined {

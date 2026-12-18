@@ -24,10 +24,7 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 import { type MessageFailure, TasksService } from '../tasks-service/TasksService';
 
 export type DesignFailure =
-  | DesignNotFoundFailure
-  | InvalidDesignFailure
-  | TaskNotFoundFailure
-  | StorageFailure;
+  DesignNotFoundFailure | InvalidDesignFailure | TaskNotFoundFailure | StorageFailure;
 
 /**
  * The floors' mock-ups and decks. A task's agent draws one and draws it again over the same id; the user sees it in the
