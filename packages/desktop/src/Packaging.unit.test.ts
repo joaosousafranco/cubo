@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -230,6 +230,18 @@ describe('Homebrew cask', () => {
       skipsWithoutKey: true,
       tapOverSsh: true,
     });
+  });
+
+  it('is filled in by the workflow from where the cask is, read from the repository root', () => {
+    // Arrange
+    const { homebrew = '' } = jobs(read('.github/workflows/release.yml'));
+
+    // Act
+    const [, template = ''] = /^\s+(\S+\.rb) > cubo\.rb$/m.exec(homebrew) ?? [];
+
+    // Assert
+    expect(existsSync(join(REPOSITORY, template))).toBe(true);
+    expect(read(template)).toBe(read('packaging/homebrew/cubo.rb'));
   });
 
   it('pushes to the tap with the deploy key only, against GitHub’s pinned host key, and removes the key after', () => {

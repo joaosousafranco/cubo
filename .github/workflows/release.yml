@@ -168,7 +168,7 @@ jobs:
           sed -e "s|{{VERSION}}|${VERSION}|" \
             -e "s|{{SHA256_ARM64}}|${arm64}|" \
             -e "s|{{SHA256_X64}}|${x64}|" \
-            packaging/homebrew/cubo.rb > cubo.rb
+            packages/desktop/packaging/homebrew/cubo.rb > cubo.rb
           if grep -q '{{' cubo.rb; then echo "The cask has a value left to fill in." && exit 1; fi
 
       - name: Write the deploy key and GitHub's host key
