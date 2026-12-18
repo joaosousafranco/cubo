@@ -16,9 +16,8 @@ npm workspaces under `packages/`, each with its own CLAUDE.md for how it is writ
 
 Node 26.15.1 and npm 11.21.3 (see `.nvmrc`; `engine-strict`); run `nvm use` before any npm command. Install with
 `npm run setup` (`npm ci --legacy-peer-deps`: `@jsfsi-core/ts-react` lists peers the console does not
-use). To move every dependency to its latest version, run `npm run update:deps` and then `npm run setup:clean`, which
-regenerates the lockfile. Dependency install scripts run only for the packages approved in the root `allowScripts`
-(`npm install-scripts ls` lists new ones to review).
+use). Dependency install scripts run only for the packages approved in the root `allowScripts`. To update Node, npm
+and every dependency, follow [docs/UPDATING-DEPENDENCIES.md](docs/UPDATING-DEPENDENCIES.md) step by step.
 
 ## Principles
 
