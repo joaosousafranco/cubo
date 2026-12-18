@@ -269,7 +269,7 @@ export class TaskRunner {
       this.stopRequests.delete(taskId);
       return Ok(undefined);
     }
-    // Stopped while its run mode was set, by the person or the office shutting down: its session closes, no turn starts.
+    // Stopped while its run mode was set: its session closes and no turn starts.
     if (this.stopRequests.delete(taskId)) {
       await this.closeSession(taskId, session);
       return Ok(undefined);
@@ -768,7 +768,7 @@ export class TaskRunner {
       this.journal.save(turnEnded(task, this.clock.now())[0]!);
       this.journal.record(taskId, { type: 'notice', severity: 'info', text: 'office:turn-interrupted' });
       await this.checkpoint(taskId, entryId);
-      if (interrupted.steer !== undefined) {
+      if (interrupted.steer !== undefined && this.stillIdleIn(taskId, session)) {
         await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
         return false;
       }
@@ -785,13 +785,21 @@ export class TaskRunner {
         this.journal.record(taskId, { type: 'notice', severity: 'warning', text: notice });
       }
       await this.checkpoint(taskId, entryId);
-      if (await this.sendQueuedMessages(taskId)) {
+      if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
       await this.recycleIfAsked(taskId, session);
       await this.staffer.turnEnded?.(this.journal.get(taskId)!);
     }
     return true;
+  }
+
+  /**
+   * Whether the task is still idle in the session its turn ran in once its checkpoint is kept: a task stopped, closed or shut
+   * down while the checkpoint was taken starts no next turn.
+   */
+  private stillIdleIn(taskId: string, session: AgentSession): boolean {
+    return this.journal.get(taskId)!.status === 'idle' && this.sessions.get(taskId) === session;
   }
 
   /** Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none. */

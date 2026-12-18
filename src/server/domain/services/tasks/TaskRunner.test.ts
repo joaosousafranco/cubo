@@ -2,7 +2,8 @@ import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { ACCESS_OPTIONS } from '#shared/kernel/FolderAccess';
 import { ToolGrants } from '../../../application/tools/ToolGrants';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../test/builders';
-import { FakeAgentRuntime } from '../../../test/FakeAgentRuntime';
+import { FakeAgentRuntime, FakeAgentSession } from '../../../test/FakeAgentRuntime';
+import { FakeCheckpoints } from '../../../test/FakeCheckpoints';
 import { FakeTaskCopies } from '../../../test/FakeTaskCopies';
 import { FakeTestBrowsers } from '../../../test/FakeTestBrowsers';
 import { InMemoryAttachmentStore } from '../../../test/InMemoryAttachmentStore';
@@ -65,6 +66,7 @@ function setup(
     terminals?: { forTask(owner: TerminalOwner): AgentTerminals };
     copies?: FakeTaskCopies;
     harnessFolders?: HarnessFolders;
+    checkpoints?: FakeCheckpoints;
   } = {},
 ) {
   const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
@@ -99,7 +101,7 @@ function setup(
     options.rules,
     options.usage,
     undefined,
-    undefined,
+    options.checkpoints,
     options.terminals,
     options.copies,
     options.harnessFolders,
@@ -503,6 +505,10 @@ describe('TaskRunner', () => {
   });
 
   describe('happy path', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     it('opens a session in the floor folder with the person instructions and sends the prompt', async () => {
       const { runtime, journal } = await started();
 
@@ -1765,15 +1771,15 @@ describe('TaskRunner', () => {
 
     it('starts no turn for a task dismissed while its run mode is set', async () => {
       // Arrange
-      const context = setup();
+      const context = setup({ tasks: [aTask({ runMode: 'plan' })] });
       await context.journal.load();
-      const get = context.staff.get.bind(context.staff);
-      let reads = 0;
-      vi.spyOn(context.staff, 'get').mockImplementation(async (id) => {
-        reads += 1;
-        // The second read resolves the task again to set its run mode, once its session is open.
-        if (reads === 2) await context.runner.dismiss('task-1');
-        return get(id);
+      const setMode = FakeAgentSession.prototype.setMode;
+      vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+        this: FakeAgentSession,
+        modeId,
+      ) {
+        await context.runner.dismiss('task-1');
+        return setMode.call(this, modeId);
       });
 
       // Act
@@ -1793,15 +1799,15 @@ describe('TaskRunner', () => {
       ['stopped by the office shutting down', (runner: TaskRunner) => runner.shutdown()],
     ])('starts no turn for a task %s while its run mode is set, and closes its session', async (_, stopIt) => {
       // Arrange
-      const context = setup();
+      const context = setup({ tasks: [aTask({ runMode: 'plan' })] });
       await context.journal.load();
-      const get = context.staff.get.bind(context.staff);
-      let reads = 0;
-      vi.spyOn(context.staff, 'get').mockImplementation(async (id) => {
-        reads += 1;
-        // The second read resolves the task again to set its run mode, once its session is open.
-        if (reads === 2) await stopIt(context.runner);
-        return get(id);
+      const setMode = FakeAgentSession.prototype.setMode;
+      vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+        this: FakeAgentSession,
+        modeId,
+      ) {
+        await stopIt(context.runner);
+        return setMode.call(this, modeId);
       });
 
       // Act
@@ -2121,6 +2127,71 @@ describe('TaskRunner', () => {
         unhandled: [],
       });
     });
+
+    const followUps = [
+      [
+        'a queued message',
+        async (journal: TaskJournal, runtime: FakeAgentRuntime) => {
+          journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+          runtime.lastSession.finishTurn();
+        },
+      ],
+      [
+        'a steer',
+        async (_: TaskJournal, __: FakeAgentRuntime, runner: TaskRunner) => {
+          await runner.interrupt('task-1', 'Use the other file');
+        },
+      ],
+    ] as const;
+    const enders = [
+      ['the office shut down', (runner: TaskRunner) => runner.shutdown(), 'idle'],
+      ['the person stopped the task', (runner: TaskRunner) => runner.stop('task-1'), 'stopped'],
+    ] as const;
+    it.each(
+      followUps.flatMap(([followUp, endTurn]) =>
+        enders.map(([ender, end, status]) => ({ followUp, endTurn, ender, end, status })),
+      ),
+    )(
+      'starts no turn for $followUp when $ender while the turn’s checkpoint was kept',
+      async ({ endTurn, end, status }) => {
+        // Arrange
+        let release = () => {};
+        const checkpoints = new FakeCheckpoints();
+        const take = checkpoints.take.bind(checkpoints);
+        checkpoints.take = async (taskId, folder, label) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return take(taskId, folder, label);
+        };
+        const { journal, runner, runtime } = setup({ checkpoints });
+        await journal.load();
+        const turn = runner.start('task-1', { kind: 'first' });
+        await flush();
+        await endTurn(journal, runtime, runner);
+        await flush();
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+
+        // Act
+        try {
+          const ending = end(runner);
+          await flush();
+          release();
+          await ending;
+          await turn.catch((error: unknown) => unhandled.push(error));
+          await flush();
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+        }
+
+        // Assert
+        expect({ prompts: runtime.lastSession.prompts, status: journal.get('task-1')!.status, unhandled }).toEqual({
+          prompts: ['Fix the bug'],
+          status,
+          unhandled: [],
+        });
+      },
+    );
 
     it('leaves a task that failed while its turn ran failed when the turn ends cancelled', async () => {
       // Arrange
