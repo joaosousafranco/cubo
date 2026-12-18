@@ -21,14 +21,7 @@ import type { Worktree } from './Worktree';
 export const MAX_TITLE_LENGTH = 80;
 
 export type TaskStatus =
-  | 'queued'
-  | 'starting'
-  | 'working'
-  | 'waiting'
-  | 'idle'
-  | 'stopped'
-  | 'failed'
-  | 'closed';
+  'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
 
 export type PermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
 

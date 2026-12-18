@@ -1,7 +1,6 @@
 /** Who does a step of a playbook: the people of an agent type, or you. */
 export type PlaybookWho =
-  | { readonly kind: 'agentType'; readonly agentTypeId: string }
-  | { readonly kind: 'you' };
+  { readonly kind: 'agentType'; readonly agentTypeId: string } | { readonly kind: 'you' };
 
 /** The gate that takes every check of the floor's rules, rather than one by its title. */
 export const ALL_CHECKS = 'checks';

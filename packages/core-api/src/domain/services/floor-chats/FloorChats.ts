@@ -55,18 +55,12 @@ export const MAX_OPEN_CHATS_PER_FLOOR = 3;
 export type FloorChatState = FloorChat & SessionContext & { readonly working: boolean };
 
 type OpenFailure =
-  | FloorNotFoundFailure
-  | HarnessNotFoundFailure
-  | StorageFailure
-  | ConnectionFailure;
+  FloorNotFoundFailure | HarnessNotFoundFailure | StorageFailure | ConnectionFailure;
 
 export type ChatStartFailure = InvalidChatMessageFailure | OpenFailure;
 
 export type ChatSendFailure =
-  | InvalidChatMessageFailure
-  | FloorChatNotFoundFailure
-  | FloorChatBusyFailure
-  | OpenFailure;
+  InvalidChatMessageFailure | FloorChatNotFoundFailure | FloorChatBusyFailure | OpenFailure;
 
 type Engine = { readonly floorId: string; readonly session: AgentSession };
 

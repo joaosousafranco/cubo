@@ -9,7 +9,7 @@ The words in **bold** the first time you meet them are explained in the [glossar
 
 | You need | Why | Check it |
 | --- | --- | --- |
-| Node.js 22.12 or newer, with npm | Cubo's server and build | `node -v` and `npm -v` |
+| Node.js 26.15.1 with npm 11.21.3 (`nvm use`, see `.nvmrc`) | Cubo's server and build | `node -v` and `npm -v` |
 | git | To clone the repository; a floor that is a git repository gives each task a worktree of its own | `git --version` |
 | Windows, macOS or Linux | All three are supported | |
 | An ACP agent you can sign in to | The agents that do the work. Claude Code is bundled and Codex starts with `npx`; Gemini CLI, OpenCode and Goose are built in once you have installed them | See [step 5](#5-connect-a-harness) |
