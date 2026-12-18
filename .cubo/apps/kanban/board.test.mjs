@@ -1102,6 +1102,15 @@ describe('a missing or corrupt board file', () => {
     ['tasks that is not a list', '{"tasks": {}}', /has no "tasks" list/],
     ['null', 'null', /has no "tasks" list/],
     ['a list', '[]', /has no "tasks" list/],
+    ['a null task', '{"tasks":[null]}', /is not valid; fix or remove it/],
+    ['a number task', '{"tasks":[1]}', /is not valid; fix or remove it/],
+    ['a text task', '{"tasks":["abcdef"]}', /is not valid; fix or remove it/],
+    ['a list task', '{"tasks":[[]]}', /is not valid; fix or remove it/],
+    [
+      'a card followed by a null task',
+      '{"tasks":[{"id":"abcdef","status":"in-progress","title":"X","dod":[]},null]}',
+      /is not valid; fix or remove it/,
+    ],
   ]) {
     test(`${name} fails every verb, is left as it is and leaves no lock or temp file`, () => {
       // Arrange
