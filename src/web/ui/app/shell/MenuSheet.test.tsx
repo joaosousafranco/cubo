@@ -11,6 +11,7 @@ const onFloor = { route: '/floors/floor-1', path: '/floors/:floorId' };
 
 describe('MenuSheet', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     localStorage.clear();
     void i18n.changeLanguage('en');
   });
@@ -181,9 +182,11 @@ describe('MenuSheet', () => {
     // The test page paints no styles: the menu's panel plays a slide-in while open and a slide-out once closed, so
     // the sheet stays on the page, closed, as it does in a browser while it slides out.
     const paint = window.getComputedStyle.bind(window);
-    const styles = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
       const painted = paint(element, pseudo);
-      if (element.querySelector('h2')?.textContent !== 'Menu') return painted;
+      // The panel itself, not its overlay or the page around it.
+      const isMenuPanel = element.matches('[role="dialog"]') && element.querySelector('h2')?.textContent === 'Menu';
+      if (!isMenuPanel) return painted;
       return new Proxy(painted, {
         get: (target, key) => {
           if (key === 'animationName') return element.getAttribute('data-state') === 'closed' ? 'out' : 'in';
@@ -206,7 +209,6 @@ describe('MenuSheet', () => {
     expect(document.querySelector('[role="dialog"][data-state="closed"]')?.querySelector('h2')?.textContent).toBe(
       'Menu',
     );
-    styles.mockRestore();
   });
 
   it('opens the office settings from the menu', async () => {
