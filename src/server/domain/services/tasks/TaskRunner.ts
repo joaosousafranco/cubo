@@ -182,9 +182,11 @@ export class TaskRunner {
 
   /**
    * The tasks the user made next start first, the latest made next before the others, whatever their floor; then the
-   * messages held at the limit; then the rest of the queue, oldest first.
+   * messages held at the limit; then the rest of the queue, oldest first. Once the office shuts down nothing starts, so a
+   * held message stays held rather than being taken for a start that cannot happen.
    */
   private dispatch(): void {
+    if (this.closed) return;
     const queued = this.journal
       .all()
       .filter((task) => task.status === 'queued')
@@ -267,6 +269,11 @@ export class TaskRunner {
     // Dismissed while its run mode was set: the task is closed and its session gone, so no turn starts.
     if (this.journal.get(taskId)!.status === 'closed') {
       this.stopRequests.delete(taskId);
+      return Ok(undefined);
+    }
+    // Stopped while its run mode was set: its session closes and no turn starts.
+    if (this.stopRequests.delete(taskId)) {
+      await this.closeSession(taskId, session);
       return Ok(undefined);
     }
     const opening = promptFor(starting, intent, resumedContext);
@@ -763,7 +770,7 @@ export class TaskRunner {
       this.journal.save(turnEnded(task, this.clock.now())[0]!);
       this.journal.record(taskId, { type: 'notice', severity: 'info', text: 'office:turn-interrupted' });
       await this.checkpoint(taskId, entryId);
-      if (interrupted.steer !== undefined) {
+      if (interrupted.steer !== undefined && this.stillIdleIn(taskId, session)) {
         await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
         return false;
       }
@@ -780,13 +787,25 @@ export class TaskRunner {
         this.journal.record(taskId, { type: 'notice', severity: 'warning', text: notice });
       }
       await this.checkpoint(taskId, entryId);
-      if (await this.sendQueuedMessages(taskId)) {
+      if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
       await this.recycleIfAsked(taskId, session);
+      // Stopped, closed or shut down while the checkpoint was kept: whatever ended the task already freed its place, so
+      // the turn neither ends for the staffer nor pumps. A task still idle whose session was closed meanwhile (its person
+      // changed, or it was rewound) still ends its turn: its report goes out and its place is freed.
+      if (this.closed || this.journal.get(taskId)!.status !== 'idle') return false;
       await this.staffer.turnEnded?.(this.journal.get(taskId)!);
     }
     return true;
+  }
+
+  /**
+   * Whether the task is still idle in the session its turn ran in once its checkpoint is kept: a task stopped, closed or shut
+   * down while the checkpoint was taken starts no next turn.
+   */
+  private stillIdleIn(taskId: string, session: AgentSession): boolean {
+    return this.journal.get(taskId)!.status === 'idle' && this.sessions.get(taskId) === session;
   }
 
   /** Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none. */

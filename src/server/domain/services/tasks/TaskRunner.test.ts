@@ -2,7 +2,8 @@ import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { ACCESS_OPTIONS } from '#shared/kernel/FolderAccess';
 import { ToolGrants } from '../../../application/tools/ToolGrants';
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../test/builders';
-import { FakeAgentRuntime } from '../../../test/FakeAgentRuntime';
+import { FakeAgentRuntime, FakeAgentSession } from '../../../test/FakeAgentRuntime';
+import { FakeCheckpoints } from '../../../test/FakeCheckpoints';
 import { FakeTaskCopies } from '../../../test/FakeTaskCopies';
 import { FakeTestBrowsers } from '../../../test/FakeTestBrowsers';
 import { InMemoryAttachmentStore } from '../../../test/InMemoryAttachmentStore';
@@ -49,6 +50,12 @@ class FakeStaffer implements QueueStaffer {
   finish(): void {
     this.release?.();
   }
+
+  readonly ended: string[] = [];
+
+  async turnEnded(task: Task): Promise<void> {
+    this.ended.push(task.id);
+  }
 }
 
 function setup(
@@ -65,6 +72,7 @@ function setup(
     terminals?: { forTask(owner: TerminalOwner): AgentTerminals };
     copies?: FakeTaskCopies;
     harnessFolders?: HarnessFolders;
+    checkpoints?: FakeCheckpoints;
   } = {},
 ) {
   const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
@@ -99,7 +107,7 @@ function setup(
     options.rules,
     options.usage,
     undefined,
-    undefined,
+    options.checkpoints,
     options.terminals,
     options.copies,
     options.harnessFolders,
@@ -503,6 +511,10 @@ describe('TaskRunner', () => {
   });
 
   describe('happy path', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     it('opens a session in the floor folder with the person instructions and sends the prompt', async () => {
       const { runtime, journal } = await started();
 
@@ -1765,15 +1777,15 @@ describe('TaskRunner', () => {
 
     it('starts no turn for a task dismissed while its run mode is set', async () => {
       // Arrange
-      const context = setup();
+      const context = setup({ tasks: [aTask({ runMode: 'plan' })] });
       await context.journal.load();
-      const get = context.staff.get.bind(context.staff);
-      let reads = 0;
-      vi.spyOn(context.staff, 'get').mockImplementation(async (id) => {
-        reads += 1;
-        // The second read resolves the task again to set its run mode, once its session is open.
-        if (reads === 2) await context.runner.dismiss('task-1');
-        return get(id);
+      const setMode = FakeAgentSession.prototype.setMode;
+      vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+        this: FakeAgentSession,
+        modeId,
+      ) {
+        await context.runner.dismiss('task-1');
+        return setMode.call(this, modeId);
       });
 
       // Act
@@ -1786,6 +1798,35 @@ describe('TaskRunner', () => {
         prompts: context.runtime.lastSession.prompts,
         closed: context.runtime.lastSession.closed,
       }).toEqual({ status: 'closed', prompts: [], closed: true });
+    });
+
+    it.each([
+      ['stopped', (runner: TaskRunner) => runner.stop('task-1')],
+      ['stopped by the office shutting down', (runner: TaskRunner) => runner.shutdown()],
+    ])('starts no turn for a task %s while its run mode is set, and closes its session', async (_, stopIt) => {
+      // Arrange
+      const context = setup({ tasks: [aTask({ runMode: 'plan' })] });
+      await context.journal.load();
+      const setMode = FakeAgentSession.prototype.setMode;
+      vi.spyOn(FakeAgentSession.prototype, 'setMode').mockImplementation(async function (
+        this: FakeAgentSession,
+        modeId,
+      ) {
+        await stopIt(context.runner);
+        return setMode.call(this, modeId);
+      });
+
+      // Act
+      const result = await context.runner.start('task-1', { kind: 'first' });
+      await flush();
+
+      // Assert
+      expect({
+        ok: result[1] === undefined,
+        status: context.journal.get('task-1')!.status,
+        prompts: context.runtime.lastSession.prompts,
+        closed: context.runtime.lastSession.closed,
+      }).toEqual({ ok: true, status: 'stopped', prompts: [], closed: true });
     });
 
     it('dismisses a task at rest and leaves a closed one as it is', async () => {
@@ -2065,6 +2106,59 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.closed).toBe(true);
     });
 
+    it.each([
+      ['stopped', { status: 'stopped' as const, sessionId: 'old' }],
+      ['idle', { status: 'idle' as const, sessionId: 'old' }],
+    ])('keeps the message held for a %s task when a turn ends after shutdown, starting nothing', async (_, held) => {
+      // Arrange
+      const staff = ['staff-1', 'staff-2'].map((id) => aStaffMember({ id }));
+      const tasks = [
+        aTask({ id: 'task-1' }),
+        aTask({ id: 'task-2', staffId: 'staff-2', ...held, queuedMessages: ['go on'] }),
+      ];
+      const { journal, runner, runtime } = await started({ staff, tasks, settings: { maxWorking: 1 } });
+
+      // Act
+      await runner.shutdown();
+      runtime.sessions[0]!.finishTurn('cancelled');
+      await flush();
+
+      // Assert
+      // `sessions: 1` is task-1's own session: no new session was opened for task-2.
+      expect({
+        task2: [journal.get('task-2')!.status, journal.get('task-2')!.queuedMessages],
+        sessions: runtime.sessions.length,
+      }).toEqual({ task2: [held.status, ['go on']], sessions: 1 });
+    });
+
+    it('starts nothing when a task is staffed after shutdown, keeping the queue and the held message', async () => {
+      // Arrange
+      const staff = ['staff-1', 'staff-2'].map((id) => aStaffMember({ id }));
+      const tasks = [
+        // Made next, so staffing it holds the only place ahead of the held message.
+        aTask({ id: 'waiting', staffId: undefined, prioritisedAt: '2026-12-11T10:00:01.000Z' }),
+        aTask({ id: 'held', staffId: 'staff-2', status: 'stopped', sessionId: 'old', queuedMessages: ['go on'] }),
+      ];
+      const { journal, runner, runtime, staffer } = setup({ staff, tasks, settings: { maxWorking: 1 } });
+      staffer.hold = true;
+      await journal.load();
+      runner.pump();
+      await flush();
+
+      // Act
+      await runner.shutdown();
+      staffer.finish();
+      await flush();
+
+      // Assert
+      expect({
+        staffed: staffer.staffed,
+        waiting: journal.get('waiting')!.status,
+        held: [journal.get('held')!.status, journal.get('held')!.queuedMessages],
+        sessions: runtime.sessions.length,
+      }).toEqual({ staffed: ['waiting'], waiting: 'queued', held: ['stopped', ['go on']], sessions: 0 });
+    });
+
     it('lets a turn that ends after shutdown stopped it leave the task stopped', async () => {
       // Arrange
       const { journal, runner, runtime } = setup();
@@ -2092,6 +2186,170 @@ describe('TaskRunner', () => {
         unhandled: [],
       });
     });
+
+    const followUps = [
+      [
+        'a queued message',
+        async (journal: TaskJournal, runtime: FakeAgentRuntime) => {
+          journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+          runtime.lastSession.finishTurn();
+        },
+      ],
+      [
+        'a steer',
+        async (_: TaskJournal, __: FakeAgentRuntime, runner: TaskRunner) => {
+          await runner.interrupt('task-1', 'Use the other file');
+        },
+      ],
+    ] as const;
+    const enders = [
+      ['the office shut down', (runner: TaskRunner) => runner.shutdown(), 'idle'],
+      ['the person stopped the task', (runner: TaskRunner) => runner.stop('task-1'), 'stopped'],
+    ] as const;
+    it.each(
+      followUps.flatMap(([followUp, endTurn]) =>
+        enders.map(([ender, end, status]) => ({ followUp, endTurn, ender, end, status })),
+      ),
+    )(
+      'starts no turn for $followUp when $ender while the turn’s checkpoint was kept',
+      async ({ endTurn, end, status }) => {
+        // Arrange
+        const checkpoints = new FakeCheckpoints();
+        checkpoints.holding = true;
+        const { journal, runner, runtime, staffer } = setup({ checkpoints });
+        await journal.load();
+        const turn = runner.start('task-1', { kind: 'first' });
+        await flush();
+        await endTurn(journal, runtime, runner);
+        await flush();
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+
+        // Act
+        try {
+          const ending = end(runner);
+          await flush();
+          checkpoints.release();
+          await ending;
+          await turn.catch((error: unknown) => unhandled.push(error));
+          await flush();
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+        }
+
+        // Assert
+        expect({
+          prompts: runtime.lastSession.prompts,
+          status: journal.get('task-1')!.status,
+          ended: staffer.ended,
+          unhandled,
+        }).toEqual({
+          prompts: ['Fix the bug'],
+          status,
+          ended: [],
+          unhandled: [],
+        });
+      },
+    );
+
+    // Stopping clears the queue, so a stopped task's queue fills only once a message starts it again; the old turn, whose
+    // checkpoint is still kept, must leave that queue to the new turn in the same session.
+    it('leaves the queue of a task stopped and started again while the turn’s checkpoint was kept to its new turn', async () => {
+      // Arrange
+      const checkpoints = new FakeCheckpoints();
+      checkpoints.holding = true;
+      const { journal, runner, runtime, staffer } = setup({ checkpoints });
+      await journal.load();
+      const turn = runner.start('task-1', { kind: 'first' });
+      await flush();
+      runtime.lastSession.finishTurn();
+      await flush();
+      await runner.stop('task-1');
+      const restarted = runner.start('task-1', { kind: 'message', text: 'Try again' });
+      await flush();
+      journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+
+      // Act
+      checkpoints.release();
+      await turn;
+      await flush();
+      const whileRestarted = {
+        prompts: runtime.lastSession.prompts.length,
+        queued: journal.get('task-1')!.queuedMessages,
+      };
+      checkpoints.holding = false;
+      runtime.lastSession.finishTurn();
+      await flush();
+      runtime.lastSession.finishTurn();
+      await restarted;
+
+      // Assert
+      expect({
+        whileRestarted,
+        lastPrompt: runtime.lastSession.prompts.at(-1),
+        prompts: runtime.lastSession.prompts.length,
+        ended: staffer.ended,
+      }).toEqual({
+        whileRestarted: { prompts: 2, queued: ['Also the docs'] },
+        lastPrompt: expect.stringContaining('Also the docs'),
+        prompts: 3,
+        ended: ['task-1'],
+      });
+    });
+
+    it.each([
+      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
+      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
+    ])(
+      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
+      async (_, closeIt) => {
+        // Arrange
+        const checkpoints = new FakeCheckpoints();
+        checkpoints.holding = true;
+        const { journal, runner, runtime, staffer } = setup({ checkpoints });
+        await journal.load();
+        const turn = runner.start('task-1', { kind: 'first' });
+        await flush();
+        journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+        runtime.lastSession.finishTurn();
+        await flush();
+        const session = runtime.lastSession;
+
+        // Act
+        await closeIt(runner);
+        checkpoints.release();
+        await turn;
+        await flush();
+        const whileSent = journal.get('task-1')!.status;
+        checkpoints.holding = false;
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Assert
+        expect({
+          prompts: session.prompts,
+          closed: session.closed,
+          newSession: runtime.lastSession !== session,
+          newPrompt: runtime.lastSession.prompts.at(-1),
+          queued: journal.get('task-1')!.queuedMessages,
+          whileSent,
+          status: journal.get('task-1')!.status,
+          newTurnRunning: runtime.lastSession.turnRunning,
+          ended: staffer.ended,
+        }).toEqual({
+          prompts: ['Fix the bug'],
+          closed: true,
+          newSession: true,
+          newPrompt: expect.stringContaining('Also the docs'),
+          queued: [],
+          whileSent: 'working',
+          status: 'idle',
+          newTurnRunning: false,
+          ended: ['task-1', 'task-1'],
+        });
+      },
+    );
 
     it('leaves a task that failed while its turn ran failed when the turn ends cancelled', async () => {
       // Arrange

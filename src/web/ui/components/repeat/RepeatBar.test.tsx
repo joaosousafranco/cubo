@@ -9,6 +9,8 @@ import { aTask } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
 import { RepeatBar, RepeatStatus, RepeatTag } from './RepeatBar';
 
+const NOW = Date.parse('2026-12-11T10:00:00.000Z');
+
 const REPEAT: RepeatView = { instruction: 'Check the inbox', everySeconds: 600, paused: false, runs: 2 };
 
 const repeating = (repeat: Partial<RepeatView> = {}, task: Partial<TaskView> = {}) =>
@@ -17,9 +19,13 @@ const repeating = (repeat: Partial<RepeatView> = {}, task: Partial<TaskView> = {
 const sent = (client: FakeOfficeClient) => client.commands.map((command) => [command.name, command.input]);
 
 describe('RepeatBar', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('says how often the task repeats, what each round does, when the next is and how many ran', () => {
     // Arrange
-    const nextRunAt = new Date(Date.now() + 95_500).toISOString();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const nextRunAt = new Date(NOW + 95_500).toISOString();
 
     // Act
     renderWithOffice(<RepeatBar task={repeating({ nextRunAt, check: 'gh pr view 42' })} name="Ada" />);
