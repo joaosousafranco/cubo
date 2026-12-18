@@ -828,6 +828,60 @@ describe('AppsService', () => {
     });
   });
 
+  it('hangs only one of two apps pinned at once on a wall with one screen left, and leaves the wall as it was when it cannot save', async () => {
+    // Arrange
+    const { apps, appFolders, appRecords } = await installed();
+    const ids: string[] = [];
+    for (const name of ['one', 'two', 'three', 'four']) {
+      appFolders.write(`/apps/${name}`, 'APP.md', APP_MD.replace('release-notes', name));
+      appFolders.write(`/apps/${name}`, 'page.html', '<h1>Page</h1>');
+      const [app] = await apps.install('floor-1', `/apps/${name}`, ALL);
+      ids.push(app?.id ?? '');
+    }
+    await apps.setOnWall(ids[0] ?? '', 'floor-1', true);
+    await apps.setOnWall(ids[1] ?? '', 'floor-1', true);
+    const save = appRecords.save.bind(appRecords);
+    vi.spyOn(appRecords, 'save').mockImplementation(async (app) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return save(app);
+    });
+    const broken = new StorageFailure('disk');
+
+    // Act
+    const [first, second] = await Promise.all([
+      apps.setOnWall(ids[2] ?? '', 'floor-1', true),
+      apps.setOnWall(ids[3] ?? '', 'floor-1', true),
+    ]);
+    vi.spyOn(appRecords, 'save').mockResolvedValueOnce(Fail(broken));
+    const [, unsaved] = await apps.setOnWall(ids[2] ?? '', 'floor-1', false);
+
+    // Assert
+    expect({
+      first: first[0]?.wallFloors,
+      second: second[1],
+      unsaved,
+      hung: apps.list().filter((app) => app.wallFloors?.includes('floor-1')).length,
+    }).toEqual({
+      first: ['floor-1'],
+      second: new InvalidAppFailure('The wall has 3 screens already: take one down first.'),
+      unsaved: broken,
+      hung: 3,
+    });
+  });
+
+  it('keeps changing the wall after a save that threw', async () => {
+    // Arrange
+    const { apps, appId, appRecords } = await installed();
+    vi.spyOn(appRecords, 'save').mockRejectedValueOnce(new Error('crash'));
+
+    // Act
+    const thrown = await apps.setOnWall(appId, 'floor-1', true).catch((error: unknown) => error);
+    const [hung] = await apps.setOnWall(appId, 'floor-1', true);
+
+    // Assert
+    expect([thrown, hung?.wallFloors]).toEqual([new Error('crash'), ['floor-1']]);
+  });
+
   it('hangs an app that is on the wall already only once', async () => {
     // Arrange
     const { apps, appId } = await installed();
