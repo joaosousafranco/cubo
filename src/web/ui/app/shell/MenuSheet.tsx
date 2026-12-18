@@ -1,10 +1,11 @@
-import { Menu } from 'lucide-react';
+import { Menu, Search, Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
 import { Button } from '../../components/primitives/button';
-import { Sheet, SheetContent, SheetTitle } from '../../components/primitives/sheet';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../../components/primitives/sheet';
+import { useDialogs } from '../../dialogs/DialogsContext';
 import { useChatSuggested } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 import { DOCK_ICONS } from '../../dock/DockIcons';
@@ -15,6 +16,7 @@ import { useSnapshot } from '../OfficeHooks';
 import { useCurrentFloor } from '../useCurrentFloor';
 import { Elevator } from './Elevator';
 import { MainNav } from './MainNav';
+import { SlotsMenuItem } from './SlotsPopover';
 
 const THEME_LABEL = { light: 'nav.themeLight', dark: 'nav.themeDark', system: 'nav.themeSystem' } as const;
 export const LANGUAGE_NAMES = { en: 'English', 'pt-PT': 'Português' } as const;
@@ -28,11 +30,21 @@ function Choice({ chosen, onClick, children }: { chosen: boolean; onClick: () =>
 }
 
 /**
- * What the bar has no room for on smaller screens: the floors and the dock's panes (below 1024px) and, on phones, the pages,
- * the language and the theme. It closes when the user goes to another page.
+ * What the bar has no room for on smaller screens: the floors and the dock's panes (below 1024px), on phones the pages,
+ * the language and the theme and, below 640px, the search, the slots and the settings. It closes when the user goes to
+ * another page.
  */
-export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (theme: Theme) => void }) {
+export function MenuSheet({
+  theme,
+  chooseTheme,
+  openSearch,
+}: {
+  theme: Theme;
+  chooseTheme: (theme: Theme) => void;
+  openSearch: () => void;
+}) {
   const { t, i18n } = useTranslation();
+  const { openDialog } = useDialogs();
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const { change } = useDock();
@@ -46,26 +58,51 @@ export function MenuSheet({ theme, chooseTheme }: { theme: Theme; chooseTheme: (
   const language = currentLanguage(i18n.language);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="relative lg:hidden"
-        aria-label={t('nav.openMenu')}
-        aria-description={suggested ? t('nav.menuSuggestion') : undefined}
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-      >
-        <Menu />
-        {suggested && (
-          <span
-            aria-hidden
-            data-testid="menu-suggestion"
-            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background"
-          />
-        )}
-      </Button>
+      <SheetTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative lg:hidden"
+          aria-label={t('nav.openMenu')}
+          aria-description={suggested ? t('nav.menuSuggestion') : undefined}
+        >
+          <Menu />
+          {suggested && (
+            <span
+              aria-hidden
+              data-testid="menu-suggestion"
+              className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-background"
+            />
+          )}
+        </Button>
+      </SheetTrigger>
       <SheetContent side="left" aria-describedby={undefined} className="overflow-y-auto">
         <SheetTitle className="px-5 pt-4 pb-2 font-display text-lg font-semibold">{t('nav.menu')}</SheetTitle>
+        <div className="flex flex-col gap-0.5 px-3 pb-2 sm:hidden">
+          <Button
+            variant="ghost"
+            className="justify-start"
+            onClick={() => {
+              setOpen(false);
+              openSearch();
+            }}
+          >
+            <Search />
+            {t('palette.search')}
+          </Button>
+          <SlotsMenuItem />
+          <Button
+            variant="ghost"
+            className="justify-start"
+            onClick={() => {
+              setOpen(false);
+              openDialog({ kind: 'settings' });
+            }}
+          >
+            <Settings />
+            {t('nav.settings')}
+          </Button>
+        </div>
         <MainNav className="flex flex-col gap-0.5 px-3 lg:hidden" />
         {snapshot.floors.length > 0 && <Elevator className="m-3 w-auto rounded-lg" />}
         {floor && (

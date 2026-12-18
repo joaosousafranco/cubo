@@ -100,6 +100,77 @@ describe('MenuSheet', () => {
     expect({ menu: screen.queryByRole('dialog'), at: locationSpy.current }).toEqual({ menu: null, at: '/library' });
   });
 
+  it('closes on Escape and gives the focus back to the menu button', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    expect({ menu: screen.queryByRole('dialog', { name: 'Menu' }), focus: document.activeElement }).toEqual({
+      menu: null,
+      focus: screen.getByRole('button', { name: 'Open the menu' }),
+    });
+  });
+
+  it('opens the search from the menu, for the phones where the bar has no room for it', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Act
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+
+    // Assert
+    expect({
+      menu: screen.queryByRole('dialog', { name: 'Menu' }),
+      palette: (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected,
+    }).toEqual({ menu: null, palette: true });
+  });
+
+  it('opens the office settings from the menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Act
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Settings' }));
+
+    // Assert
+    expect({
+      menu: screen.queryByRole('dialog', { name: 'Menu' }),
+      settings: (await screen.findByRole('dialog', { name: 'Office settings' })).isConnected,
+    }).toEqual({ menu: null, settings: true });
+  });
+
+  it('shows the connection and the slots in the menu, and opens the slots there', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    const slots = within(menu).getByRole('button', { name: /^Slots/ });
+    const closed = { text: slots.textContent, expanded: slots.getAttribute('aria-expanded') };
+
+    // Act
+    await user.click(slots);
+    client.status('offline');
+
+    // Assert
+    expect({
+      closed,
+      expanded: slots.getAttribute('aria-expanded'),
+      panel: within(menu).getByRole('region', { name: 'Slots' }).isConnected,
+      offline: (await within(menu).findByText(/^Reconnecting to the office…/)).textContent,
+    }).toEqual({
+      closed: { text: 'SlotsConnected · 0 of 3 working', expanded: 'false' },
+      expanded: 'true',
+      panel: true,
+      offline: 'Reconnecting to the office… · 0 of 3 working',
+    });
+  });
+
   it('leaves out the floors and the dock when the office has no floor', async () => {
     // Arrange
     const { user } = renderWithOffice(<AppBar />, { snapshot: aSnapshot({ floors: [] }) });

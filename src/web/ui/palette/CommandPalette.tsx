@@ -1,5 +1,5 @@
 import { CornerDownLeft, type LucideIcon, Pin, Search } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
+import { type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keptItem, localKey } from '../../adapters/LocalStore';
 import {
@@ -330,9 +330,16 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
  * Ctrl K (⌘K on a Mac) finds anything and does most things: tasks, people, floors, rules, files and the office's
  * commands. A sentence offers to start it as a task; Tab shows what else can be done with a result.
  */
-export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) => void }) {
+export function CommandPalette({
+  chooseTheme,
+  open,
+  onOpenChange: setOpen,
+}: {
+  chooseTheme: (theme: Theme) => void;
+  open: boolean;
+  onOpenChange: Dispatch<SetStateAction<boolean>>;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
@@ -343,7 +350,7 @@ export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) =>
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setOpen]);
   const shortcut = onMac() ? '⌘K' : 'Ctrl K';
   return (
     <>
@@ -354,7 +361,7 @@ export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) =>
         aria-label={t('palette.open')}
         title={`${t('palette.open')} (${shortcut})`}
         onClick={() => setOpen(true)}
-        className="mr-1 gap-2 text-muted-foreground"
+        className="mr-1 gap-2 text-muted-foreground max-sm:hidden"
       >
         <Search />
         <span className="hidden md:inline">{t('palette.search')}</span>
