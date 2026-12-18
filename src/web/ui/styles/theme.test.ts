@@ -85,9 +85,62 @@ const KEPT_SCENE = /^scene-(sky-|skyline$|leaf|glass$|city-light$)/;
 const STATUS =
   /^(sign-|destructive$|destructive-foreground$|success$|success-foreground$|warning$|warning-foreground$)/;
 
-/** Plain white in any spelling a status fill could be written with: a class, a style value or an SVG attribute. */
+/**
+ * Plain white in any spelling a status fill could be written with: a class, a style value, an SVG attribute or an
+ * rgb() colour. `background-color` and `backgroundColor` are not text, so `color` must not follow a word or a dash.
+ */
 const PLAIN_WHITE =
-  /fg: 'white'|\btext-white\b|text-\[#fff(?:fff)?\]|(?:color|fg|fill): ["']#fff(?:fff)?["']|(?:color|fill)=["'](?:white|#fff(?:fff)?)["']/i;
+  /(?<![-\w])(?:color|fg|fill|stroke)\s*[:=]\s*["'{]*(?:white|#fff(?:fff)?)\b|\b(?:text|fill|stroke)-(?:white(?![\w-])|\[(?:white|#fff(?:fff)?)\])|\brgba?\(\s*255[\s,]+255[\s,]+255\b/i;
+
+/** The ping-pong net in the office scene: scene art drawn over the table, not text on a status fill. */
+const SCENE_NET_WHITE = 'fill="rgb(255 255 255 / 0.75)"';
+
+/** Tailwind's warning tint, with a numeric or an arbitrary opacity: `bg-warning/15`, `bg-warning/[0.15]`. */
+const WARNING_TINT = /\bbg-warning\/(?:\d+|\[[^\]]+\])/;
+/** Amber text, but not `text-warning-foreground`. */
+const AMBER_TEXT = /\btext-warning\b(?!-)/;
+
+/** The index just past the bracket that closes the one at `open`, skipping quoted strings; the end if unclosed. */
+function closeOf(source: string, open: number): number {
+  const pairs: Record<string, string> = { '(': ')', '{': '}' };
+  const stack: string[] = [];
+  let quote = '';
+  for (let at = open; at < source.length; at += 1) {
+    const char = source[at] ?? '';
+    if (quote) {
+      quote = char === quote ? '' : quote;
+    } else if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+    } else if (pairs[char]) {
+      stack.push(pairs[char]);
+    } else if (char === stack.at(-1)) {
+      stack.pop();
+      if (stack.length === 0) return at + 1;
+    }
+  }
+  return source.length;
+}
+
+/**
+ * Every class list in a source, each as a whole: a `className=` value or a `cn(...)` call from its start to its
+ * matching close, so `cn('bg-warning/15', cond && 'text-warning')` is one unit, plus every single string literal, so a
+ * class list kept in a constant is seen too. Two separate class lists in one file never join into one unit.
+ */
+function classUnits(source: string): string[] {
+  const units: string[] = source.match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? [];
+  for (const start of source.matchAll(/\bclassName=\s*([{'"])|\bcn\(/g)) {
+    const opener = start[1];
+    const open = (start.index ?? 0) + start[0].length - 1;
+    const end = opener === "'" || opener === '"' ? source.indexOf(opener, open + 1) + 1 : closeOf(source, open);
+    units.push(source.slice(open, end));
+  }
+  return units;
+}
+
+/** Whether a source writes amber text on a warning tint within one class list. */
+function amberOnTint(source: string): boolean {
+  return classUnits(source).some((unit) => WARNING_TINT.test(unit) && AMBER_TEXT.test(unit));
+}
 
 /** The foreground/background token pairs, with the ratio they must reach. */
 const TEXT_PAIRS: [string, string, number][] = [
@@ -338,18 +391,19 @@ describe('the Indigo Ink theme in global.css', () => {
     });
   });
 
-  it('writes on status fills with their foreground tokens, never in plain white', () => {
+  it('writes on status fills with their foreground tokens, never in plain white anywhere in a file', () => {
     // Arrange
-    // Avatar art draws faces, not status, and may use white for eyes or highlights.
-    const art = /\/components\/people\/Avatar\.tsx$/;
+    const sources = Object.entries(uiSources).map(([path, source]): [string, string] => [
+      path,
+      source.replace(SCENE_NET_WHITE, ''),
+    ]);
 
     // Act
-    const offenders = Object.entries(uiSources)
-      .filter(([path, source]) => !art.test(path) && PLAIN_WHITE.test(source))
-      .map(([path]) => path);
+    const offenders = sources.filter(([, source]) => PLAIN_WHITE.test(source)).map(([path]) => path);
 
     // Assert
     expect(Object.keys(uiSources).length).toBeGreaterThan(50);
+    expect(officeScene).toContain(SCENE_NET_WHITE);
     expect(offenders).toEqual([]);
     expect(officeScene).toContain("done: { bg: 'var(--success)', fg: 'var(--success-foreground)' }");
     expect(officeScene).toContain("failed: { bg: 'var(--destructive)', fg: 'var(--destructive-foreground)' }");
@@ -367,8 +421,33 @@ describe('the Indigo Ink theme in global.css', () => {
       "fill: '#fff'",
       'fill="white"',
       "fill='#ffffff'",
+      "color: 'white'",
+      "fill: 'white'",
+      'fg: "white"',
+      'fill={"white"}',
+      'stroke="white"',
+      "stroke: '#FFF'",
+      'text-white/80',
+      'fill-white',
+      'stroke-white',
+      'text-[white]',
+      'fill-[#ffffff]',
+      'rgb(255 255 255',
+      'rgb(255 255 255 / 0.75)',
+      'rgba(255, 255, 255, 0.5)',
     ];
-    const fine = ['whitespace-nowrap', "color: 'var(--success-foreground)'", 'fill="#1f2937"', "background: '#ffffff'"];
+    const fine = [
+      'whitespace-nowrap',
+      "color: 'var(--success-foreground)'",
+      'fill="#1f2937"',
+      "background: '#ffffff'",
+      "background-color: '#fff'",
+      "backgroundColor: 'white'",
+      'bg-white',
+      "color: '#fff8e1'",
+      'text-white-smoke',
+      'rgb(255 255 0)',
+    ];
 
     // Act
     const caught = spellings.filter((spelling) => PLAIN_WHITE.test(spelling));
@@ -379,9 +458,38 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(flagged).toEqual([]);
   });
 
+  it('catches amber text on a warning tint in one class list, in a string or across a whole className or cn() call', () => {
+    // Arrange
+    const amber = [
+      'className="bg-warning/15 text-warning"',
+      "className='text-warning bg-warning/15'",
+      "<span className={cn('bg-warning/15', 'text-warning')} />",
+      "<span className={cn('bg-warning/15', cond && 'text-warning')} />",
+      "<span className={cn(\n  'rounded bg-warning/15',\n  { 'text-warning': late },\n)} />",
+      "cn('bg-warning/[0.15]', 'text-warning')",
+      `className={['bg-warning/[15%]', late && "text-warning"].join(' ')}`,
+      "const tone = 'bg-warning/10 text-warning';",
+    ];
+    const fine = [
+      'className="bg-warning text-warning-foreground"',
+      "<span className={cn('bg-warning/15', 'text-foreground')} />",
+      "cn('bg-warning/15', late && 'text-warning-foreground')",
+      '<b className="bg-warning/15 text-foreground" />\n<i className="text-warning" />',
+      "<b className={cn('bg-warning/15')} /><i className={cn('text-warning')} />",
+      "cn('bg-warning', 'text-warning')",
+    ];
+
+    // Act
+    const caught = amber.filter(amberOnTint);
+    const flagged = fine.filter(amberOnTint);
+
+    // Assert
+    expect(caught).toEqual(amber);
+    expect(flagged).toEqual([]);
+  });
+
   it('never writes amber text on a warning tint, since a tint is not a solid fill and amber misses 4.5:1 on it in light', () => {
     // Arrange
-    const amberOnTint = /bg-warning\/\d+[^'"`]*\btext-warning\b(?!-)|\btext-warning\b(?!-)[^'"`]*bg-warning\/\d+/;
     const measure = (selector: ':root' | '.dark') => {
       const tokens = { ...themeTokens(':root'), ...themeTokens(selector) };
       const warning = tokens.warning ?? '';
@@ -394,7 +502,7 @@ describe('the Indigo Ink theme in global.css', () => {
 
     // Act
     const offenders = Object.entries(uiSources)
-      .filter(([, source]) => amberOnTint.test(source))
+      .filter(([, source]) => amberOnTint(source))
       .map(([path]) => path);
     const light = measure(':root');
     const dark = measure('.dark');
