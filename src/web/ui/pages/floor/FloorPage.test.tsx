@@ -894,31 +894,33 @@ describe('FloorPage', () => {
       const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
       const column = corner?.parentElement;
       const bar = screen.getByRole('button', { name: 'Zoom in' }).parentElement;
-      expect({
-        together: bar?.parentElement === column,
-        barFirst: column?.firstElementChild === bar,
-        column: [
-          'absolute',
-          'inset-x-4',
-          'bottom-4',
-          'flex-col',
-          'items-end',
-          'pointer-events-none',
-          'lg:contents',
-        ].map((name) => column?.classList.contains(name)),
-        bar: ['pointer-events-auto', 'lg:absolute', 'lg:right-4', 'lg:bottom-4'].map((name) =>
-          bar?.classList.contains(name),
-        ),
-        corner: ['pointer-events-auto', 'self-start', 'lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10'].map(
-          (name) => corner?.classList.contains(name),
-        ),
-      }).toEqual({
-        together: true,
-        barFirst: true,
-        column: [true, true, true, true, true, true, true],
-        bar: [true, true, true, true],
-        corner: [true, true, true, true, true, true],
-      });
+      // The bar and the door-and-wall stack share one column, the bar first.
+      expect(bar?.parentElement).toBe(column);
+      expect(column?.firstElementChild).toBe(bar);
+      // Below the wide layout the column sits along the bottom, stacked and right-aligned, letting clicks through.
+      expect(column).toHaveClass('absolute', 'inset-x-4', 'bottom-4', 'flex-col', 'items-end', 'pointer-events-none');
+      // From the wide layout on, the column steps aside and its children place themselves.
+      expect(column).toHaveClass('lg:contents');
+      // The bar takes clicks and goes back to the bottom-right corner on the wide layout.
+      expect(bar).toHaveClass('pointer-events-auto', 'lg:absolute', 'lg:right-4', 'lg:bottom-4');
+      // The stack takes clicks and keeps to the left of the column.
+      expect(corner).toHaveClass('pointer-events-auto', 'self-start');
+      // On the wide layout the stack goes back to the bottom-left corner.
+      expect(corner).toHaveClass('lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10');
+    });
+
+    it('lets Tab reach the zoom bar before the open whiteboard', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      await user.click(within(scene).getByRole('button', { name: 'Open the whiteboard' }));
+
+      // Act
+      const zoom = screen.getByRole('button', { name: 'Zoom in' });
+      const close = screen.getByRole('button', { name: 'Close the whiteboard' });
+
+      // Assert
+      expect(zoom.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     describe('bottom column', () => {
