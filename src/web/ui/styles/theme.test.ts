@@ -87,10 +87,11 @@ const STATUS =
 
 /**
  * Plain white in any spelling a status fill could be written with: a class, a style value, an SVG attribute or an
- * rgb() colour. `background-color` and `backgroundColor` are not text, so `color` must not follow a word or a dash.
+ * rgb() colour, with or without alpha (`#ffff`, `#ffffff80`). `background-color` and `backgroundColor` are not text,
+ * so `color` must not follow a word or a dash.
  */
 const PLAIN_WHITE =
-  /(?<![-\w])(?:color|fg|fill|stroke)\s*[:=]\s*["'{]*(?:white|#fff(?:fff)?)\b|\b(?:text|fill|stroke)-(?:white(?![\w-])|\[(?:white|#fff(?:fff)?)\])|\brgba?\(\s*255[\s,]+255[\s,]+255\b/i;
+  /(?<![-\w])(?:color|fg|fill|stroke)\s*[:=]\s*["'{]*(?:white|#f{3,4}|#f{6}(?:[0-9a-f]{2})?)\b|\b(?:text|fill|stroke)-(?:white(?![\w-])|\[(?:white|#f{3,4}|#f{6}(?:[0-9a-f]{2})?)\])|\brgba?\(\s*255[\s,]+255[\s,]+255\b/i;
 
 /** The ping-pong net in the office scene: scene art drawn over the table, not text on a status fill. */
 const SCENE_NET_WHITE = 'fill="rgb(255 255 255 / 0.75)"';
@@ -100,15 +101,26 @@ const WARNING_TINT = /\bbg-warning\/(?:\d+|\[[^\]]+\])/;
 /** Amber text, but not `text-warning-foreground`. */
 const AMBER_TEXT = /\btext-warning\b(?!-)/;
 
-/** The index just past the bracket that closes the one at `open`, skipping quoted strings; the end if unclosed. */
-function closeOf(source: string, open: number): number {
+/**
+ * The index just past the bracket that closes the one at `open`, or `limit` if it is not closed before it. Quoted
+ * strings, `\x` escapes and `//` and `/* *\/` comments are skipped; a template's `${}` is not parsed, so `limit` is
+ * what keeps a quote read wrongly from running into the next class list.
+ */
+function closeOf(source: string, open: number, limit: number): number {
   const pairs: Record<string, string> = { '(': ')', '{': '}' };
   const stack: string[] = [];
   let quote = '';
-  for (let at = open; at < source.length; at += 1) {
+  for (let at = open; at < limit; at += 1) {
     const char = source[at] ?? '';
-    if (quote) {
+    const pair = source.slice(at, at + 2);
+    if (char === '\\') {
+      at += 1;
+    } else if (quote) {
       quote = char === quote ? '' : quote;
+    } else if (pair === '//' || pair === '/*') {
+      const close = pair === '//' ? '\n' : '*/';
+      const end = source.indexOf(close, at + 2);
+      at = end < 0 ? limit : end + close.length - 1;
     } else if (char === "'" || char === '"' || char === '`') {
       quote = char;
     } else if (pairs[char]) {
@@ -118,22 +130,28 @@ function closeOf(source: string, open: number): number {
       if (stack.length === 0) return at + 1;
     }
   }
-  return source.length;
+  return limit;
 }
 
+/** Where a class list starts: a `className=` value or a `cn(` or `cva(` call. */
+const UNIT_START = /\bclassName=\s*([{'"])|\b(?:cn|cva)\(/g;
+
 /**
- * Every class list in a source, each as a whole: a `className=` value or a `cn(...)` call from its start to its
- * matching close, so `cn('bg-warning/15', cond && 'text-warning')` is one unit, plus every single string literal, so a
- * class list kept in a constant is seen too. Two separate class lists in one file never join into one unit.
+ * Every class list in a source, each as a whole: a `className=` value or a `cn(...)` or `cva(...)` call from its start
+ * to its matching close, so `cn('bg-warning/15', cond && 'text-warning')` is one unit, plus every single string
+ * literal, so a class list kept in a constant is seen too. A unit never runs past the next start, so two separate class
+ * lists in one file never join into one unit.
  */
 function classUnits(source: string): string[] {
   const units: string[] = source.match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? [];
-  for (const start of source.matchAll(/\bclassName=\s*([{'"])|\bcn\(/g)) {
+  const starts = [...source.matchAll(UNIT_START)];
+  starts.forEach((start, i) => {
     const opener = start[1];
     const open = (start.index ?? 0) + start[0].length - 1;
-    const end = opener === "'" || opener === '"' ? source.indexOf(opener, open + 1) + 1 : closeOf(source, open);
+    const limit = starts[i + 1]?.index ?? source.length;
+    const end = opener === "'" || opener === '"' ? source.indexOf(opener, open + 1) + 1 : closeOf(source, open, limit);
     units.push(source.slice(open, end));
-  }
+  });
   return units;
 }
 
@@ -395,7 +413,7 @@ describe('the Indigo Ink theme in global.css', () => {
     // Arrange
     const sources = Object.entries(uiSources).map(([path, source]): [string, string] => [
       path,
-      source.replace(SCENE_NET_WHITE, ''),
+      path.endsWith('pages/floor/OfficeScene.tsx') ? source.replace(SCENE_NET_WHITE, '') : source,
     ]);
 
     // Act
@@ -403,7 +421,7 @@ describe('the Indigo Ink theme in global.css', () => {
 
     // Assert
     expect(Object.keys(uiSources).length).toBeGreaterThan(50);
-    expect(officeScene).toContain(SCENE_NET_WHITE);
+    expect(officeScene, "the net's fill changed: update SCENE_NET_WHITE and GUIDELINES.md").toContain(SCENE_NET_WHITE);
     expect(offenders).toEqual([]);
     expect(officeScene).toContain("done: { bg: 'var(--success)', fg: 'var(--success-foreground)' }");
     expect(officeScene).toContain("failed: { bg: 'var(--destructive)', fg: 'var(--destructive-foreground)' }");
@@ -432,6 +450,10 @@ describe('the Indigo Ink theme in global.css', () => {
       'stroke-white',
       'text-[white]',
       'fill-[#ffffff]',
+      "color: '#ffff'",
+      "fill: '#ffffff80'",
+      'text-[#FFFF]',
+      'stroke-[#ffffffcc]',
       'rgb(255 255 255',
       'rgb(255 255 255 / 0.75)',
       'rgba(255, 255, 255, 0.5)',
@@ -445,6 +467,8 @@ describe('the Indigo Ink theme in global.css', () => {
       "backgroundColor: 'white'",
       'bg-white',
       "color: '#fff8e1'",
+      "color: '#fffff'",
+      "color: '#ffffff8'",
       'text-white-smoke',
       'rgb(255 255 0)',
     ];
@@ -458,7 +482,7 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(flagged).toEqual([]);
   });
 
-  it('catches amber text on a warning tint in one class list, in a string or across a whole className or cn() call', () => {
+  it('catches amber text on a warning tint in one class list, in a string or across a whole className, cn() or cva() call', () => {
     // Arrange
     const amber = [
       'className="bg-warning/15 text-warning"',
@@ -469,6 +493,10 @@ describe('the Indigo Ink theme in global.css', () => {
       "cn('bg-warning/[0.15]', 'text-warning')",
       `className={['bg-warning/[15%]', late && "text-warning"].join(' ')}`,
       "const tone = 'bg-warning/10 text-warning';",
+      "const badge = cva('rounded bg-warning/15', {\n  variants: { tone: { amber: 'text-warning' } },\n});",
+      "cn('a\\')', 'bg-warning/15', 'text-warning')",
+      "cn(\n  // close) here\n  'bg-warning/15',\n  /* it's ) */ 'text-warning',\n)",
+      `cn(\`px-2 \${late ? \`ring-1\` : ''}\`, 'bg-warning/15', 'text-warning')`,
     ];
     const fine = [
       'className="bg-warning text-warning-foreground"',
@@ -477,6 +505,10 @@ describe('the Indigo Ink theme in global.css', () => {
       '<b className="bg-warning/15 text-foreground" />\n<i className="text-warning" />',
       "<b className={cn('bg-warning/15')} /><i className={cn('text-warning')} />",
       "cn('bg-warning', 'text-warning')",
+      "const badge = cva('rounded bg-warning/15', {\n  variants: { tone: { ink: 'text-foreground' } },\n});",
+      "<b className={cn('it\\'s', 'bg-warning/15')} />\n<i className={cn('text-warning')} />",
+      "<b className={cn(\n  // don't\n  'bg-warning/15',\n)} />\n<i className={cn('text-warning')} />",
+      `<b className={cn(\`\${x ? \`it's\` : ''} bg-warning/15\`)} />\n<i className={cn('text-warning')} />`,
     ];
 
     // Act
