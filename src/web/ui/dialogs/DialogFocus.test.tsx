@@ -98,6 +98,71 @@ function ClosesToAField() {
   );
 }
 
+type Outer = 'closes' | 'unmounts' | 'stays';
+
+/**
+ * Dialog A, opened from "open A", has a button that opens dialog B. A then closes, leaves the page, or stays open under
+ * B. B has a Cancel action of its own, and a button that opens dialog C, which has the same.
+ */
+function Nested({ outer }: { outer: Outer }) {
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  const [c, setC] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  const openB = () => {
+    setB(true);
+    if (outer !== 'stays') setA(false);
+  };
+  const dialogA = (
+    <Dialog open={a} onOpenChange={setA}>
+      <DialogContent>
+        <DialogTitle>A</DialogTitle>
+        <DialogDescription>The outer dialog</DialogDescription>
+        <button type="button" onClick={openB}>
+          open B
+        </button>
+      </DialogContent>
+    </Dialog>
+  );
+  return (
+    <>
+      {!removed && (
+        <button type="button" onClick={() => setA(true)}>
+          open A
+        </button>
+      )}
+      <button type="button" onClick={() => setRemoved(true)}>
+        remove open A
+      </button>
+      {outer === 'unmounts' ? a && dialogA : dialogA}
+      <Dialog open={b} onOpenChange={setB}>
+        <DialogContent>
+          <DialogTitle>B</DialogTitle>
+          <DialogDescription>The inner dialog</DialogDescription>
+          <button type="button" onClick={() => setB(false)}>
+            Cancel B
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setC(true);
+              setB(false);
+            }}
+          >
+            open C
+          </button>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={c} onOpenChange={setC}>
+        <DialogContent>
+          <DialogTitle>C</DialogTitle>
+          <DialogDescription>The innermost dialog</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 const requests = {
   'open new task': { kind: 'newTask', floorId: 'floor-1' },
   'open hire': { kind: 'hire', floorId: 'floor-1', departmentId: 'dep-1' },
@@ -194,7 +259,7 @@ describe('focus when a real dialog closes', () => {
     await waitFor(() => expect(document.activeElement).toBe(document.body));
   });
 
-  it('leaves the focus on the page, not lost, when one dialog replaces another and the second closes', async () => {
+  it('goes back to what opened the first dialog when a second one replaces it and then closes', async () => {
     // Arrange: the office shows one dialog at a time, so a second one swaps the first out.
     const handle: { openDialog: (request: DialogRequest) => void } = { openDialog: () => undefined };
     const { user } = renderWithOffice(
@@ -214,7 +279,7 @@ describe('focus when a real dialog closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    await waitFor(isFocused('open hire'));
   });
 
   it('puts the focus in the prompt of New task while open, then back on its opener', async () => {
@@ -342,6 +407,87 @@ describe('focus when a dialog that stays rendered closes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(tryIt));
     localStorage.clear();
+  });
+});
+
+describe('focus when a dialog opened from inside another dialog closes', () => {
+  async function openBFromA(outer: Outer) {
+    const rendered = renderWithOffice(<Nested outer={outer} />, { dialogs: false });
+    const remove = opener('remove open A');
+    await rendered.user.click(opener('open A'));
+    await screen.findByRole('dialog', { name: 'A' });
+    await rendered.user.click(opener('open B'));
+    await screen.findByRole('dialog', { name: 'B' });
+    return { ...rendered, remove };
+  }
+
+  it.each([
+    ['closes', 'Escape'],
+    ['closes', 'the close button'],
+    ['closes', 'its Cancel action'],
+    ['unmounts', 'Escape'],
+    ['unmounts', 'the close button'],
+    ['unmounts', 'its Cancel action'],
+  ] satisfies [Outer, string][])(
+    'goes back to what opened the outer dialog, which %s, when %s closes the inner one',
+    async (outer, how) => {
+      // Arrange
+      const { user } = await openBFromA(outer);
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'A' })).toBeNull());
+      const dialog = screen.getByRole('dialog', { name: 'B' });
+
+      // Act
+      if (how === 'Escape') await user.keyboard('{Escape}');
+      else
+        await user.click(
+          within(dialog).getByRole('button', { name: how === 'the close button' ? 'Close' : 'Cancel B' }),
+        );
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(isFocused('open A'));
+    },
+  );
+
+  it('goes back to the button in the outer dialog that opened the inner one while the outer is still open', async () => {
+    // Arrange
+    const { user } = await openBFromA('stays');
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'B' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'A' })).toBeInTheDocument();
+    await waitFor(isFocused('open B'));
+  });
+
+  it('goes back along the chain as deep as it runs, past every dialog that has closed', async () => {
+    // Arrange
+    const { user } = await openBFromA('closes');
+    await user.click(opener('open C'));
+    await screen.findByRole('dialog', { name: 'C' });
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(isFocused('open A'));
+  });
+
+  it('does not fail, and leaves the focus on the page, when nothing along the chain is still there', async () => {
+    // Arrange
+    const { user, remove } = await openBFromA('closes');
+    act(() => remove.click());
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'open A' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
   });
 });
 
