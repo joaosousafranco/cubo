@@ -36,15 +36,20 @@ export function AppBar() {
       <MainNav compact className="hidden min-w-0 items-center gap-1 lg:flex" />
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
         <CommandPalette chooseTheme={choose} open={searching} onOpenChange={setSearching} returnFocusTo={menuButton} />
+        {/* Always on the page so a screen reader announces the words when they come; sr-only keeps it out of the row. */}
+        <span role="status" className="sr-only">
+          {starting.length > 0 && t('app.starting', { count: starting.length })}
+        </span>
         {starting.length > 0 && (
-          // The words take room the bar has only on the widest screens; below them the spinner says it with a tooltip.
+          // What the eyes see, read above. The words take room the bar has only on the widest screens; below them the
+          // spinner says it with a tooltip.
           <span
-            role="status"
+            aria-hidden
             title={t('app.starting', { count: starting.length })}
             className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground"
           >
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-            <span className="sr-only 2xl:not-sr-only">{t('app.starting', { count: starting.length })}</span>
+            <LoaderCircle className="size-3.5 animate-spin" />
+            <span className="hidden 2xl:inline">{t('app.starting', { count: starting.length })}</span>
           </span>
         )}
         <SlotsPopover />

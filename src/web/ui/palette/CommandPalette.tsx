@@ -347,8 +347,9 @@ function PalettePanel({
  * Ctrl K (⌘K on a Mac) finds anything and does most things: tasks, people, floors, rules, files and the office's
  * commands. A sentence offers to start it as a task; Tab shows what else can be done with a result.
  *
- * On closing it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
- * When that has left the page, as a menu that closed does, the focus goes to `returnFocusTo`.
+ * Dismissed, it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
+ * When that has left the page, sits in a dialog that is closing (a menu sliding out) or is hidden, the focus goes to
+ * `returnFocusTo`. After an action it leaves the focus where the action put it.
  */
 export function CommandPalette({
   chooseTheme,
@@ -363,14 +364,26 @@ export function CommandPalette({
 }) {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
+  const acted = useRef(false);
   // Before the dialog moves the focus in: its own effects come after this one.
   useLayoutEffect(() => {
-    if (open && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    if (!open) return;
+    acted.current = false;
+    if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
   }, [open]);
   const giveFocusBack = (event: Event) => {
     event.preventDefault();
-    const back = opener.current?.isConnected ? opener.current : returnFocusTo?.current;
-    back?.focus();
+    const from = opener.current;
+    opener.current = null;
+    // An action that ran put the focus where it belongs: on a new page, in a dialog it opened.
+    if (acted.current) return;
+    // A menu that closed may still be on the page while it slides out, or the opener may be hidden now.
+    const gone =
+      !from?.isConnected ||
+      from.closest('[role="dialog"][data-state="closed"]') !== null ||
+      ('checkVisibility' in from && !from.checkVisibility());
+    // The menu button is hidden from lg up, and focusing a hidden element does nothing: the focus stays on the body.
+    (gone ? returnFocusTo?.current : from)?.focus();
   };
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -401,7 +414,14 @@ export function CommandPalette({
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
-          <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} onCloseAutoFocus={giveFocusBack} />
+          <PalettePanel
+            chooseTheme={chooseTheme}
+            close={() => {
+              acted.current = true;
+              setOpen(false);
+            }}
+            onCloseAutoFocus={giveFocusBack}
+          />
         )}
       </Dialog>
     </>
