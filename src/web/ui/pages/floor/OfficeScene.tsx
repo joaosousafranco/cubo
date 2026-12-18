@@ -368,7 +368,8 @@ function WallScreens({
 
 /**
  * The app screens, the clock and the whiteboard hung flat on the floor's right-hand back wall, on the window-free span
- * reserved for them; picking the clock or the whiteboard opens the floor's whiteboard over the view, and a screen its app. Drawn behind the people, so bubbles never sit under it.
+ * reserved for them; picking the clock or the whiteboard opens the floor's whiteboard over the view, and a screen its
+ * app. Drawn behind the people, so bubbles never sit under it.
  */
 function WallFixtures({
   corner,

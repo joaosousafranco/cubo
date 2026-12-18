@@ -56,6 +56,8 @@ export type AppTaskStarter = { create(input: NewTaskInput): Promise<Result<TaskS
 export class AppsService {
   private readonly apps = new Map<string, App>();
   private readonly running = new Set<string>();
+  /** The wall changes, one after another, so two apps pinned at once cannot both take the last screen. */
+  private walls: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly repository: Repository<App>,
@@ -202,19 +204,14 @@ export class AppsService {
    * Hangs the app on the floor's wall as a screen, or takes it down. The app is on the floor, and a wall holds at most
    * {@link MAX_WALL_SCREENS} screens.
    */
-  async setOnWall(
+  setOnWall(
     appId: string,
     floorId: string,
     onWall: boolean,
   ): Promise<Result<App, AppNotFoundFailure | InvalidAppFailure | StorageFailure>> {
-    const [app, missing] = this.find(appId);
-    if (missing) return Fail(missing);
-    if (!availableOn(app, floorId)) return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
-    const hung = this.list().filter((each) => each.id !== app.id && onWallOf(each, floorId));
-    if (onWall && hung.length >= MAX_WALL_SCREENS) {
-      return Fail(new InvalidAppFailure(`The wall has ${MAX_WALL_SCREENS} screens already: take one down first.`));
-    }
-    return this.keep(withWall(app, floorId, onWall, this.clock.now()));
+    const turn = this.walls.then(() => this.hang(appId, floorId, onWall));
+    this.walls = turn.catch(() => undefined);
+    return turn;
   }
 
   /** Copies the app to another floor, with what it may do; the copy runs there and keeps its own state. */
@@ -402,6 +399,21 @@ export class AppsService {
       installedAt,
       updatedAt: this.clock.now(),
     });
+  }
+
+  private async hang(
+    appId: string,
+    floorId: string,
+    onWall: boolean,
+  ): Promise<Result<App, AppNotFoundFailure | InvalidAppFailure | StorageFailure>> {
+    const [app, missing] = this.find(appId);
+    if (missing) return Fail(missing);
+    if (!availableOn(app, floorId)) return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+    const hung = this.list().filter((each) => each.id !== app.id && onWallOf(each, floorId));
+    if (onWall && hung.length >= MAX_WALL_SCREENS) {
+      return Fail(new InvalidAppFailure(`The wall has ${MAX_WALL_SCREENS} screens already: take one down first.`));
+    }
+    return this.keep(withWall(app, floorId, onWall, this.clock.now()));
   }
 
   private find(appId: string): Found {
