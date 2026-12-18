@@ -23,19 +23,31 @@
     "package": "npm run package --workspace=@cubo/desktop",
     "lint": "npm run lint --workspaces --if-present",
     "setup": "rm -rf node_modules && npm run clean && npm ci --legacy-peer-deps",
+    "setup:clean": "rm -rf node_modules && npm run clean && rm -rf package-lock.json && npm install --legacy-peer-deps",
     "start": "npm run start --workspace=@cubo/core-api",
     "test": "npm run test --workspaces --if-present",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "update:deps": "ncu -u --workspaces"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@types/node": "26.6.12",
     "concurrently": "10.1.0",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "npm-check-updates": "23.1.1",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "allowScripts": {
+    "node-pty": true,
+    "esbuild": true,
+    "@firebase/util": false,
+    "@swc/core": false,
+    "fsevents": false,
+    "onnxruntime-node": false,
+    "protobufjs": false
   }
 }
