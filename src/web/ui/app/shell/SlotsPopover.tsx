@@ -282,7 +282,7 @@ export function SlotsPopover() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring"
           title={`${connectionText} · ${t('app.workingHint', { count: working, limit })}`}
         >
           <span className="sr-only">{connectionText}</span>

@@ -13,7 +13,7 @@ export function InfoTip({ topic, children }: { readonly topic: string; readonly 
         <button
           type="button"
           aria-label={t('app.about', { topic })}
-          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-9"
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:size-9"
         >
           <Info className="size-4" aria-hidden />
         </button>

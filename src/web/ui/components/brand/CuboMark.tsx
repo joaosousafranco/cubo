@@ -1,6 +1,6 @@
 /**
  * The Cubo mark: a cube seen corner-on, its three faces meeting at a hub, as the spokes of a wheel meet at its cubo.
- * The faces take the theme's brand oranges; the gaps take the colour behind the mark (--cubo-cut, the page by default).
+ * The faces take the theme's brand indigos; the gaps take the colour behind the mark (--cubo-cut, the page by default).
  */
 export function CuboMark({ className }: { className?: string }) {
   return (

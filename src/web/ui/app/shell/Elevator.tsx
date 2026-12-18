@@ -114,10 +114,20 @@ function FloorButton({
           </span>
           <span className={cn('min-w-0 flex-1', collapsed && 'hidden')}>
             <span className="block truncate text-sm font-medium">{floor.name}</span>
-            <span className="flex flex-wrap gap-x-2 text-[11px] text-rail-foreground/60">
+            <span className="flex flex-wrap gap-x-2 text-[11px] text-rail-foreground/80">
               {activity.working > 0 && <span>{t('elevator.working', { count: activity.working })}</span>}
               {activity.waiting > 0 && (
-                <span className="text-warning">{t('elevator.waiting', { count: activity.waiting })}</span>
+                // Amber text does not reach 4.5:1 on the light rail or on the current floor's tint: there it takes the
+                // row's ink, and the amber dot keeps the meaning.
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1',
+                    current ? 'text-rail-foreground' : 'dark:text-warning',
+                  )}
+                >
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+                  {t('elevator.waiting', { count: activity.waiting })}
+                </span>
               )}
               {activity.queued > 0 && <span>{t('elevator.queued', { count: activity.queued })}</span>}
               {activity.idle > 0 && <span>{t('elevator.idle', { count: activity.idle })}</span>}
@@ -194,7 +204,7 @@ export function Elevator({ className, collapsible = false }: { className?: strin
       <div className={cn('flex items-center justify-between gap-1 px-1 pt-1', collapsed && 'flex-col px-0')}>
         <h2
           className={cn(
-            'truncate text-xs font-semibold tracking-widest whitespace-nowrap text-rail-foreground/60 uppercase',
+            'truncate text-xs font-semibold tracking-widest whitespace-nowrap text-rail-foreground/80 uppercase',
             collapsed && 'sr-only',
           )}
         >
