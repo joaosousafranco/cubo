@@ -55,9 +55,11 @@ Node.js on the computer. On Intel Macs, voice input is not available: its speech
 
 New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you from a clone to an office where an agent has finished its first task.
 
-You need Node.js 22.12 or newer. Windows, macOS and Linux are supported.
+You need Node.js 26.15.1 and npm 11.21.3 (see `.nvmrc`; the repo is `engine-strict`). Windows, macOS and Linux are
+supported.
 
 ```bash
+nvm use                 # Node 26.15.1 (with npm 11.21.3)
 npm run setup
 npm run build
 npm start
