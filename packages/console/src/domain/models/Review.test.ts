@@ -1,0 +1,147 @@
+import { aTask } from '../../../test/fixtures';
+import { Review } from './Review';
+
+const reviewModel = new Review();
+
+const PACKET = (since: string) => ({ since, summary: 'Done.', checks: [] });
+
+describe('Review', () => {
+  it('lists the packets waiting for the user, the oldest first, leaving out the ones not ready', () => {
+    // Arrange
+    const tasks = [
+      aTask({ id: 'newer', status: 'idle', review: PACKET('2026-12-11T10:00:00.000Z') }),
+      aTask({ id: 'older', status: 'idle', review: PACKET('2026-12-10T10:00:00.000Z') }),
+      aTask({ id: 'working', status: 'working', review: PACKET('2026-12-10T10:00:00.000Z') }),
+      aTask({
+        id: 'sub',
+        status: 'idle',
+        parentTaskId: 'older',
+        review: PACKET('2026-12-10T10:00:00.000Z'),
+      }),
+      aTask({
+        id: 'asking',
+        status: 'idle',
+        needsReply: [{ text: '?', options: [] }],
+        review: PACKET('2026'),
+      }),
+      aTask({
+        id: 'followed',
+        status: 'idle',
+        following: { since: '2026' },
+        review: PACKET('2026'),
+      }),
+      aTask({ id: 'plain', status: 'idle' }),
+    ];
+
+    // Act
+    const waiting = reviewModel.waitingPackets({ tasks }).map((task) => task.id);
+
+    // Assert
+    expect(waiting).toEqual(['older', 'newer']);
+  });
+
+  it('lists the pull requests followed, the newest first, until they are delivered', () => {
+    // Arrange
+    const tasks = [
+      aTask({ id: 'old', following: { since: '2026-12-01T00:00:00.000Z' } }),
+      aTask({
+        id: 'new',
+        following: { since: '2026-12-10T00:00:00.000Z', url: 'https://code.example.com/pull/1' },
+      }),
+      aTask({ id: 'done', following: { since: '2026-12-10T00:00:00.000Z' }, outcome: 'delivered' }),
+    ];
+
+    // Act
+    const followed = reviewModel.followedPullRequests({ tasks }).map((task) => task.id);
+
+    // Assert
+    expect(followed).toEqual(['new', 'old']);
+  });
+
+  it('counts how the last seven days of work ended', () => {
+    // Arrange
+    const now = Date.parse('2026-12-11T10:00:00.000Z');
+    const tasks = [
+      aTask({
+        id: 'a',
+        status: 'closed',
+        outcome: 'delivered',
+        closedAt: '2026-12-10T10:00:00.000Z',
+      }),
+      aTask({
+        id: 'b',
+        status: 'closed',
+        outcome: 'delivered',
+        closedAt: '2026-12-05T10:00:00.000Z',
+      }),
+      aTask({ id: 'c', status: 'closed', outcome: 'kept', closedAt: '2026-12-11T09:00:00.000Z' }),
+      aTask({
+        id: 'd',
+        status: 'closed',
+        outcome: 'dropped',
+        closedAt: '2026-12-01T10:00:00.000Z',
+      }),
+      aTask({ id: 'e', status: 'closed', closedAt: '2026-12-11T09:00:00.000Z' }),
+      aTask({ id: 'f', status: 'idle', outcome: 'delivered' }),
+    ];
+
+    // Act
+    const week = reviewModel.thisWeek({ tasks }, now);
+
+    // Assert
+    expect(week).toEqual({ delivered: 2, kept: 1, dropped: 0 });
+  });
+
+  it('puts line comments in one message, file by file in line order, after the note', () => {
+    // Arrange
+    const comments = [
+      { path: 'src/b.ts', line: 3, text: ' Rename this ' },
+      { path: 'src/a.ts', line: 9, text: 'Why?' },
+      { path: 'src/a.ts', line: 2, text: 'Test it' },
+    ];
+
+    // Act
+    const [message, bare] = [
+      reviewModel.commentsMessage(comments, ' Close, a few things. '),
+      reviewModel.commentsMessage([], '  '),
+    ];
+
+    // Assert
+    expect({ message, bare, key: reviewModel.commentKey('src/a.ts', 2) }).toEqual({
+      message: [
+        '[Review] Changes requested.',
+        'Close, a few things.',
+        '- src/a.ts, line 2: Test it',
+        '- src/a.ts, line 9: Why?',
+        '- src/b.ts, line 3: Rename this',
+      ].join('\n'),
+      bare: '[Review] Changes requested.',
+      key: 'src/a.ts:2',
+    });
+  });
+
+  it('lists a race’s attempts in order, with where each stands', () => {
+    // Arrange
+    const race = (attempt: number) => ({ id: 'race-1', attempt, of: 4 });
+    const review = { since: '2026-12-12T10:00:00.000Z', summary: '', checks: [] };
+    const tasks = [
+      aTask({ id: 'c', race: race(3), status: 'closed', outcome: 'dropped' }),
+      aTask({ id: 'a', race: race(1), status: 'idle', review }),
+      aTask({ id: 'd', race: race(4), status: 'working', review }),
+      aTask({ id: 'b', race: race(2), status: 'working' }),
+      aTask({ id: 'other', race: { id: 'race-2', attempt: 1, of: 2 } }),
+      aTask({ id: 'alone' }),
+    ];
+
+    // Act
+    const attempts = reviewModel.raceAttempts({ tasks }, 'race-1');
+
+    // Assert
+    expect(attempts.map(({ task, state }) => [task.id, state])).toEqual([
+      ['a', 'review'],
+      ['b', 'working'],
+      ['c', 'dropped'],
+      ['d', 'working'],
+    ]);
+  });
+});

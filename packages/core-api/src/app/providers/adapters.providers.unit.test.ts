@@ -1,0 +1,85 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mock } from '@jsfsi-core/ts-crossplatform';
+import type { Provider } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
+import { AppCheckCommands } from '../../adapters/app-check-commands/AppCheckCommands';
+import { FolderCheckpoints } from '../../adapters/folder-checkpoints/FolderCheckpoints';
+import { AppCommands } from '../../domain/ports/AppCommands';
+import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
+import { Checkpoints } from '../../domain/ports/Checkpoints';
+import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
+import { TranscriptStore } from '../../domain/ports/TranscriptStore';
+import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
+import { InMemoryTranscripts } from '../../repositories/in-memory-transcripts/InMemoryTranscripts';
+import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript-store/JsonChatTranscriptStore';
+import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
+import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
+import { adaptersProviders } from './adapters.providers';
+import { modelsProviders } from './models.providers';
+
+const tokenOf = (provider: Provider) => ('provide' in provider ? provider.provide : provider);
+
+async function compiled() {
+  const folder = mock<OfficeDataFolder>({
+    path: (...segments: string[]) => join(tmpdir(), 'cubo-di', ...segments),
+  });
+  return Test.createTestingModule({
+    providers: [
+      ...adaptersProviders,
+      ...modelsProviders,
+      { provide: OfficeDataFolder, useValue: folder },
+    ],
+  }).compile();
+}
+
+describe('adapters providers', () => {
+  describe('happy path', () => {
+    it('resolves every adapter, repository and port binding from the data folder and the model classes alone', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const resolved = adaptersProviders.map((provider) => module.get(tokenOf(provider)));
+
+      // Assert
+      expect(resolved.every((instance) => instance !== undefined && instance !== null)).toBe(true);
+      await module.close();
+    });
+
+    it('binds each transcript token to its own store, and the plain token to the tasks one', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const task = module.get(TaskTranscriptStore);
+      const chat = module.get(ChatTranscriptStore);
+      const workshop = module.get(WorkshopTranscriptStore);
+      const plain = module.get(TranscriptStore);
+
+      // Assert
+      expect(task).toBeInstanceOf(JsonTaskTranscriptStore);
+      expect(chat).toBeInstanceOf(JsonChatTranscriptStore);
+      expect(workshop).toBeInstanceOf(InMemoryTranscripts);
+      expect(plain).toBe(task);
+      await module.close();
+    });
+
+    it('gives the classes other areas inject by name', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const runtime = module.get(ACPAgentRuntime);
+      const appChecks = module.get(AppCommands);
+      const checkpoints = module.get(Checkpoints);
+
+      // Assert
+      expect(runtime).toBeInstanceOf(ACPAgentRuntime);
+      expect(appChecks).toBeInstanceOf(AppCheckCommands);
+      expect(checkpoints).toBeInstanceOf(FolderCheckpoints);
+      await module.close();
+    });
+  });
+});

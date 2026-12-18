@@ -1,6 +1,6 @@
 # Architecture
 
-Cubo is a single Node process: a local web server and a React app it serves. The code follows the [jsfsi-core-typescript](https://github.com/jsfsi/jsfsi-core-typescript) guidelines:
+Cubo is a single Node process: a local NestJS server and the React app it serves, in npm workspaces under `packages/`. The code follows the [jsfsi-core-typescript](https://github.com/jsfsi/jsfsi-core-typescript) guidelines:
 
 - hexagonal architecture (domain, ports, adapters);
 - domain-driven names;
@@ -10,24 +10,37 @@ Cubo is a single Node process: a local web server and a React app it serves. The
 - tests written first, with a 100% coverage gate.
 
 ```
-src/
-  shared/      Types both sides agree on
-    kernel/      Value types: run modes, looks, transcript entries, agent activity
-    contract/    The HTTP/WebSocket contract: commands (zod schemas), snapshot views, server events, folders
-  server/      Node: the office itself
-    domain/      Models (Floor, StaffMember, AgentType, Harness, Task…), their failures, ports, services
-    application/ CommandRouter, OfficeQueries, OfficeEventHub, composition root
-    adapters/    acp/ (agents), persistence/ (JSON files), http/ (Fastify), cli/, system/
-    main.ts      Entry point: parse options, start the office, listen, open the browser
-  web/         Browser: the React app
-    domain/      OfficeState (pure reducers + selectors), the OfficeClient port, OfficeStore
-    adapters/    HttpOfficeClient (jsfsi HttpSafeClient + zod), ServerEventStream (WebSocket with backoff)
-    ui/          Pages, shell, drawer, dialogs, components, i18n, theme
+packages/
+  contract/     @cubo/contract: what both sides agree on
+    src/kernel/     value types and vocabulary: run modes, looks, transcript entries, agent activity, limits
+    src/contract/   the HTTP/WebSocket contract: commands (zod schemas), snapshot views, server events, folders
+  core-api/     @cubo/core-api: the office itself (NestJS on Express, @jsfsi-core/ts-nestjs)
+    src/main.ts         entry: parse options, write the environment, AppFactory starts the office
+    src/app/            AppModule, AppFactory, OfficeLifecycle (load, routines, stop), configuration, provider lists
+    src/domain/         models (Floor, StaffMember, AgentType, Harness, Task…) and their failures, ports, services
+    src/adapters/       ACP agents, Chrome, git, the file system, terminals, speech…, each in its own folder
+    src/repositories/   abstract repository tokens and their JSON-file implementations
+    src/communication/  controllers (commands and reads), the events gateway, the request guard, the MCP tools
+  console/      @cubo/console: the React app (@jsfsi-core/ts-react)
+    src/domain/         OfficeState and the model classes, ports, OfficeStore and the other services
+    src/adapters/       HttpOfficeClient (jsfsi HttpSafeClient + zod), ServerEventStream (WebSocket with backoff)…
+    src/ui/             AppBindings (composition root), pages, shell, drawer, dialogs, components, i18n, theme
+  desktop/      @cubo/desktop: the Electron tray app
 ```
+
+Each package has its own CLAUDE.md with how it is written; [decision 0003](decisions/0003-workspaces-and-nestjs.md)
+records why the server moved to NestJS and the code into packages.
 
 ## Server
 
-**Domain.** Each aggregate is plain data with pure functions that return `Result`. For example, `addDepartment(floor, input)` returns `Result<Floor, InvalidDepartmentNameFailure | DepartmentNameTakenFailure>`. Services (`FloorsService`, `StaffService`, `TasksService`, `HarnessesService`…) load data through repository ports, apply those functions, save the result and publish `OfficeEvents`.
+**Composition.** `AppModule` builds the office from the provider lists in `src/app/providers/` (adapters, tasks,
+people, workplace, tools, communication, models): every class is `@Injectable()`, ports and repositories are abstract
+classes bound to their adapter (`{ provide: Worktrees, useClass: GitWorktrees }`), and cycles between services go
+through `forwardRef`. `OfficeLifecycle` loads the data in order (`OfficeLoading`), starts the routines
+(`OfficeRoutines`: repeats, followed pull requests, idle people, blocked leads, slot samples) and, on the way out,
+closes agents, terminals and browsers and flushes every write.
+
+**Domain.** Each aggregate is plain data whose behaviour lives in model classes that return `Result`. For example, adding a department returns `Result<Floor, InvalidDepartmentNameFailure | DepartmentNameTakenFailure>`. Services (`FloorsService`, `StaffService`, `TasksService`, `HarnessesService`…) load data through repository ports, apply that behaviour, save the result and publish `OfficeEvents`.
 
 **Task lifecycle.** The task lifecycle lives in `TaskRunner`:
 
@@ -56,45 +69,46 @@ src/
 - translation of ACP session updates into the office's transcript entries, plans, usage and tool calls with diffs;
 - terminal-based sign-in methods and an `auth_required` failure that surfaces as "needs sign-in".
 
-**Automatic compaction.** `CompactingRuntime` decorates the `AgentRuntime` port: `createOffice` wraps the ACP runtime in it, so every session (a task's, a floor chat's, a workshop's) goes through it. Its `CompactingSession` watches the session's `usage` and `commands` activities and reads the limits from the settings on every check. Before a prompt over the between-turns limit it sends the harness's compact command as a turn of its own. When a turn passes the mid-turn limit it cancels the turn at the first safe point, compacts and sends a continue message, and `prompt()` resolves only when the agent's work is done. What the agent says during the compact turn, and the echo of the continue message, stay inside the decorator. It tells the office through three activities: `commands`, `compacting` and `compaction`. The task journal, the chats and the workshops keep these like any other activity.
+**Automatic compaction.** `CompactingRuntime` decorates the `AgentRuntime` port: it injects `ACPAgentRuntime` and is bound as `AgentRuntime`, so every session (a task's, a floor chat's, a workshop's) goes through it. Its `CompactingSession` watches the session's `usage` and `commands` activities and reads the limits from the settings on every check. Before a prompt over the between-turns limit it sends the harness's compact command as a turn of its own. When a turn passes the mid-turn limit it cancels the turn at the first safe point, compacts and sends a continue message, and `prompt()` resolves only when the agent's work is done. What the agent says during the compact turn, and the echo of the continue message, stay inside the decorator. It tells the office through three activities: `commands`, `compacting` and `compaction`. The task journal, the chats and the workshops keep these like any other activity.
 
 `PermissionPolicy` decides which permission requests a run mode allows automatically. Everything else becomes a question for you.
 
-A real ACP agent fixture (`src/server/test/fixtures/fake-acp-agent.ts`) drives the end-to-end tests, so they never touch real credentials.
+A real ACP agent fixture (`packages/core-api/test/fixtures/fake-acp-agent.mts`) drives the end-to-end tests, so they never touch real credentials.
 
-**Application layer.**
+**Communication.**
 
-- `CommandRouter` validates `POST /api/commands/:name` bodies against the shared zod schemas and returns `{ ok, value } | { ok: false, failure }`. Failures are serialised with their name and fields so the browser can translate them.
+- `POST /api/commands/:name` is served by one controller per command group (`communication/controllers/<group>/`). `@CommandInput(name)` validates the body against the shared zod schema, and every answer is `{ ok, value } | { ok: false, failure }` with status 200 (`InvalidCommandFailure` from `CommandExceptionFilter`, `UnknownCommandFailure` from a fallback controller). Failures are serialised with their name and fields so the browser can translate them.
 - `OfficeQueries` builds the snapshot.
 - `OfficeEventHub` batches domain events every 50 ms into WebSocket messages. A structural change sends a full snapshot; task changes send only the changed tasks; new transcript entries go only to the tasks being watched.
 
 **Office tools, browsers and chats.**
 
 - Guard rails (`GuardRails`) are kept per floor; `TaskRunner` puts the task's rails ahead of each prompt.
-- Repeats (`TaskRepeats`) live on the task (`Task.repeat`). A 2 s timer in `Office` sends each due run through `TasksService.send`; a check runs first through `ShellCheckCommands`.
+- Repeats (`TaskRepeats`) live on the task (`Task.repeat`). A 2 s timer in `OfficeRoutines` sends each due run through `TasksService.send`; a check runs first through `ShellCheckCommands`.
 - The office's MCP endpoint serves `colleagues_*`, `leads_*` (the floor director's: `leads_list`, `leads_message`, `leads_restart`; refused to anyone else), `guardrails_add`, `schedule_*`, `skills_*`, `terminal_*` and `web_*` tools. `TaskToolbox` gives each task only the tools its agent type uses (`officeToolsOf`). `SkillLibrary` keeps the office's skills (each a `SKILL.md`), seeds the built-ins once, and gives each person a "Your skills" section listing the skills of their type; `skills_read` returns one.
 - `FloorBrowsers` runs a headless Chrome per floor over CDP (`ChromeBrowserEngines`). Tabs are screencast, about ten frames a second, to the dock. The `web_*` tools act on the same tabs through page scripts (`PageScripts`), which mark each element the agent may act on with a ref.
 - `ChromeTestBrowsers` gives a task of a type with the `browser` tool a Chrome of its own. The task's session gets `@playwright/mcp` on it as the stdio MCP server `browser`. `PageScreen` follows its newest page, so the drawer can watch it.
 - `FloorChats` holds read-only conversations about a floor. Each runs a session on the office harness in plan mode, with `readOnlyDecision` for permissions and a persona describing the floor. At most three idle agents stay open per floor. Their transcripts use the same `TranscriptBook` as tasks.
 
-**HTTP.** The Fastify server provides:
+**HTTP.** Nest controllers on Express provide:
 
 - `GET /api/snapshot`
 - `POST /api/commands/:name`
 - `GET /api/tasks/:id/transcript` (a task's or a floor chat's, through `Conversations`)
 - `GET /api/folders?path=`, for the folder picker
 - `WS /api/events`
-- the built web app, with an `index.html` fallback for client-side routes
+- the files, usage and terminal-history reads, and `/mcp` for the agents' office tools
+- the built console (`packages/console/dist`), with an `index.html` fallback for client-side routes
 
-`RequestGuard` enforces the bearer token and the loopback `Host` check (see the README's security model).
+`RequestGuardMiddleware` enforces the bearer token and the loopback `Host` check on every route (see the README's security model); the events gateway runs the same check on each WebSocket connection.
 
-## Web
+## Console
 
 The browser side has the same hexagonal shape:
 
-- **`OfficeStore`** applies server events to `OfficeState` with pure functions (`applyServerEvent`, `followTranscript`, …). React reads it through `useSyncExternalStore`, so there is no state library. When the connection comes back, the store reloads the transcripts you were watching.
-- **`HttpOfficeClient`** extends jsfsi's `HttpSafeClient` and validates every response with zod. Network errors and refusals become `OfficeFailure`s carrying the server's failure view. `useCommand()` shows them as toasts in the reader's language.
-- **IoC.** A small inversify-based `IoCContextProvider` / `useInjection` provides the store. jsfsi's own `ts-react` package was left out: it requires Firebase as a peer dependency, and its published dependencies point at a local `file:` path.
+- **`OfficeStore`** applies server events to `OfficeState` with pure functions (`applyServerEvent`, `followTranscript`, …). React reads it through `useSyncExternalStore`, so there is no state library. Command refusals reach the person as toasts through `CommandRefusals`. When the connection comes back, the store reloads the transcripts you were watching.
+- **`HttpOfficeClient`** extends jsfsi's `HttpSafeClient` and validates every response with zod. Network errors and refusals become `OfficeFailure`s carrying the server's failure view.
+- **IoC.** `@jsfsi-core/ts-react`'s `IoCContextProvider` and `useInjection`: `ui/app/AppBindings.ts` binds every adapter, service and model class once, and tests replace bindings with `createBindingsOverrides`.
 - **Routing and dialogs.** react-router holds the page (`/floors/:id`, `/floors/:id/tasks`, `/inbox`, `/agent-types`, `/harnesses`). The URL search holds the open drawer (`?person=&task=`), so links and the back button work. Dialogs are a typed union in `DialogsContext`.
 - **Design system.** shadcn-style components on Radix + Tailwind 4, lucide icons and sonner toasts. The palette is teal/cyan, with Space Grotesk and Inter fonts. Avatars and the isometric office are hand-made SVG.
 - **Languages.** English and Portuguese (Portugal) through i18next. Resources are typed, so a missing key in either language fails the typecheck. Numbers and dates follow the chosen language.
@@ -102,18 +116,18 @@ The browser side has the same hexagonal shape:
 
 ## Desktop shell
 
-`src/desktop/` is the desktop app ([decision 0001](decisions/0001-desktop-distribution.md)): an Electron main process
+`packages/desktop/` is the desktop app ([decision 0001](decisions/0001-desktop-distribution.md)): an Electron main process
 that only owns a tray icon and the server's lifecycle, and never opens a window.
 
-- `application/DesktopShell` starts the server, opens the URL from its `Cubo is running at …` line once, and runs the
-  tray menu (**Open Cubo**, **Quit**; pt-PT in `TrayLabels`). A second launch opens the browser. If the server ends
+- `domain/services/desktop-shell/DesktopShell` starts the server, opens the URL from its `Cubo is running at …` line once, and runs the
+  tray menu (**Open Cubo**, **Quit**; pt-PT through `TrayLanguage`). A second launch opens the browser. If the server ends
   by itself, the app shows its last error lines and quits.
-- `adapters/process/ChildServerProcess` runs `dist/server/main.js --no-open` with the app's own executable and
+- `adapters/child-server-process/ChildServerProcess` runs core-api's built `dist/src/main.js --no-open` with the app's own executable and
   `ELECTRON_RUN_AS_NODE=1`, over an IPC channel. Quit closes the channel and the server stops cleanly on every OS
-  (`process.on('disconnect')` in `src/server/main.ts`); after 5 s it is killed. `LoginShellPath` gives the server the
+  (`AppFactory` stops the office on `disconnect`); after 5 s it is killed. `LoginShellPath` gives the server the
   user's terminal `PATH`, because apps started from the Finder or a launcher get a bare one.
-- `adapters/electron/` and `main.ts` only call Electron and are left out of coverage; everything else is tested.
-- Inside the server, `adapters/system/NodeRuntime` says how to run a Node script: `process.execPath`, plus
+- `adapters/electron-adapters/` and `main.ts` only call Electron and are left out of coverage; everything else is tested.
+- Inside the server, `adapters/node-runtime/NodeRuntime` says how to run a Node script: `process.execPath`, plus
   `ELECTRON_RUN_AS_NODE=1` under Electron. The bundled Claude adapter, the MCP shim and the Playwright runs use it; the
   server drops the marker from its own environment so terminals and agents do not inherit it.
 - `electron-builder.yml` packages it without an asar archive (the office starts programs from its `node_modules`) and

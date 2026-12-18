@@ -1,0 +1,262 @@
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { ConfigService } from '@nestjs/config';
+
+import type { AccessTokenFile } from '../../adapters/access-token-file/AccessTokenFile';
+import type { BrowserLauncher } from '../../adapters/browser-launcher/BrowserLauncher';
+import type { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
+import type { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+import { StorageFailure } from '../../domain/models/StorageFailure';
+import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
+import type { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
+import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
+import type { FloorTerminals } from '../../domain/services/floor-terminals/FloorTerminals';
+import type { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
+import type { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
+import type { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
+import type { TaskTurns } from '../../domain/services/task-turns/TaskTurns';
+import type { Workshops } from '../../domain/services/workshops/Workshops';
+import type { DataFolderProblem } from '../data-folder-problem/DataFolderProblem';
+import { OFFICE_CONFIG_TOKEN, type OfficeConfig } from '../office-configuration.service';
+import type { OfficeLoading } from '../office-loading/OfficeLoading';
+import type { OfficeRoutines } from '../office-routines/OfficeRoutines';
+import { OfficeLifecycle } from './OfficeLifecycle';
+
+const TOKEN = 'a'.repeat(32);
+
+type Setup = {
+  readonly config?: Partial<OfficeConfig>;
+  readonly load?: OfficeLoading['load'];
+  readonly token?: AccessTokenFile['token'];
+};
+
+function lifecycle({
+  config = {},
+  load = async () => Ok(undefined),
+  token = async () => TOKEN,
+}: Setup = {}) {
+  const calls: string[] = [];
+  const step = (name: string) => (): void => {
+    calls.push(name);
+  };
+  const asyncStep = (name: string) => async (): Promise<void> => {
+    calls.push(name);
+  };
+  const officeConfig: OfficeConfig = {
+    CUBO_DATA_DIR: '/data',
+    CUBO_HOST: '127.0.0.1',
+    CUBO_DEV: false,
+    CUBO_OPEN: false,
+    ...config,
+  };
+  const routines = mock<OfficeRoutines>({
+    start: vi.fn(asyncStep('routines.start')),
+    stop: vi.fn(step('routines')),
+  });
+  const launcher = mock<BrowserLauncher>({ open: vi.fn() });
+  const grants = mock<ToolGrants>({ listen: vi.fn() });
+  const problem = mock<DataFolderProblem>({ describe: vi.fn(() => 'Cubo cannot use /data.') });
+  const office = new OfficeLifecycle(
+    new ConfigService({ [OFFICE_CONFIG_TOKEN]: officeConfig }),
+    mock<OfficeLoading>({ load: vi.fn(load) }),
+    routines,
+    mock<AccessTokenFile>({ token: vi.fn(token) }),
+    launcher,
+    problem,
+    grants,
+    mock<FloorTerminals>({ shutdown: vi.fn(step('terminals')) }),
+    mock<FloorBrowsers>({ shutdown: vi.fn(asyncStep('browsers')) }),
+    mock<FloorChats>({ shutdown: vi.fn(asyncStep('chats')) }),
+    mock<Workshops>({ shutdown: vi.fn(asyncStep('workshops')) }),
+    mock<TaskRunner>({ shutdown: vi.fn(asyncStep('runner')) }),
+    mock<OfficeOracle>({ shutdown: vi.fn(asyncStep('oracle')) }),
+    mock<TaskTurns>({ settle: vi.fn(asyncStep('turns')) }),
+    mock<AgentRuntime>({ shutdown: vi.fn(asyncStep('runtime')) }),
+    mock<TaskJournal>({ flush: vi.fn(asyncStep('journal')) }),
+    mock<OfficeEventHub>({ flush: vi.fn(asyncStep('hub')) }),
+  );
+  return { office, calls, routines, launcher, grants, problem };
+}
+
+describe('OfficeLifecycle', () => {
+  describe('happy path', () => {
+    it('loads the office, reads its token and starts its routines', async () => {
+      // Arrange
+      const { office, calls } = lifecycle();
+
+      // Act
+      const result = await office.start();
+
+      // Assert
+      expect({ result, calls }).toEqual({ result: Ok(undefined), calls: ['routines.start'] });
+    });
+
+    it('tells the person what to do about the data folder, for this platform', () => {
+      // Arrange
+      const { office, problem } = lifecycle({ config: { CUBO_DATA_DIR: '/my/data' } });
+      const failure = new StorageFailure(new Error('EACCES'));
+
+      // Act
+      const message = office.problem(failure);
+
+      // Assert
+      expect({ message, calls: vi.mocked(problem.describe).mock.calls }).toEqual({
+        message: 'Cubo cannot use /data.',
+        calls: [['/my/data', failure, process.platform]],
+      });
+    });
+
+    it.each([
+      ['127.0.0.1', '127.0.0.1'],
+      ['localhost', '127.0.0.1'],
+      ['0.0.0.0', '127.0.0.1'],
+      ['::', '127.0.0.1'],
+      ['::1', '[::1]'],
+      ['192.168.1.5', '192.168.1.5'],
+      ['fe80::1', '[fe80::1]'],
+    ])('gives agents the tools on %s at %s', async (host, toolsHost) => {
+      // Arrange
+      const { office, grants } = lifecycle();
+      await office.start();
+
+      // Act
+      office.listening({ host, port: 4517 });
+
+      // Assert
+      expect(vi.mocked(grants.listen).mock.calls).toEqual([[`http://${toolsHost}:4517/mcp`]]);
+    });
+
+    it('links the person to the loopback address with the token when only this computer may reach it', async () => {
+      // Arrange
+      const { office } = lifecycle();
+      await office.start();
+
+      // Act
+      const lines = office.listening({ host: 'localhost', port: 4517 });
+
+      // Assert
+      expect(lines).toEqual([`Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`]);
+    });
+
+    it.each([
+      ['0.0.0.0', '0.0.0.0'],
+      ['fe80::1', '[fe80::1]'],
+    ])(
+      'links the person to %s and warns of remote access when it listens beyond this computer',
+      async (host, shown) => {
+        // Arrange
+        const { office } = lifecycle({ config: { CUBO_HOST: host } });
+        await office.start();
+
+        // Act
+        const lines = office.listening({ host, port: 4517 });
+
+        // Assert
+        expect(lines).toEqual([
+          `Cubo is running at http://${shown}:4517/?token=${TOKEN}`,
+          'Remote access is on: anyone who has this link can run agents on this computer.',
+        ]);
+      },
+    );
+
+    it('links to the console Vite serves, one port up, in development', async () => {
+      // Arrange
+      const { office, grants } = lifecycle({ config: { CUBO_DEV: true } });
+      await office.start();
+
+      // Act
+      const lines = office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Assert
+      expect({ lines, tools: vi.mocked(grants.listen).mock.calls }).toEqual({
+        lines: [`Cubo is running at http://127.0.0.1:4518/?token=${TOKEN}`],
+        tools: [['http://127.0.0.1:4517/mcp']],
+      });
+    });
+
+    it.each([
+      [{ CUBO_OPEN: true, CUBO_DEV: false }, [[`http://127.0.0.1:4517/?token=${TOKEN}`]]],
+      [{ CUBO_OPEN: true, CUBO_DEV: true }, []],
+      [{ CUBO_OPEN: false, CUBO_DEV: false }, []],
+    ])(
+      'opens the browser only when asked to and not in development (%o)',
+      async (config, opened) => {
+        // Arrange
+        const { office, launcher } = lifecycle({ config });
+        await office.start();
+
+        // Act
+        office.listening({ host: '127.0.0.1', port: 4517 });
+
+        // Assert
+        expect(vi.mocked(launcher.open).mock.calls).toEqual(opened);
+      },
+    );
+
+    it('stops the routines, closes every agent, terminal and browser, and only then writes everything down', async () => {
+      // Arrange
+      const { office, calls } = lifecycle();
+
+      // Act
+      await office.stop();
+
+      // Assert
+      expect(calls).toEqual([
+        'routines',
+        'terminals',
+        'browsers',
+        'chats',
+        'workshops',
+        'runner',
+        'oracle',
+        'turns',
+        'runtime',
+        'journal',
+        'hub',
+      ]);
+    });
+  });
+
+  describe('error handling', () => {
+    it('does not start when the office cannot be loaded', async () => {
+      // Arrange
+      const failure = new StorageFailure(new Error('EACCES'));
+      const { office, routines } = lifecycle({ load: async () => Fail(failure) });
+
+      // Act
+      const result = await office.start();
+
+      // Assert
+      expect({ result, routines: vi.mocked(routines.start).mock.calls.length }).toEqual({
+        result: Fail(failure),
+        routines: 0,
+      });
+    });
+
+    it('turns a loading that throws into a storage failure', async () => {
+      // Arrange
+      const error = new Error('EIO');
+      const { office } = lifecycle({ load: () => Promise.reject(error) });
+
+      // Act
+      const result = await office.start();
+
+      // Assert
+      expect(result).toEqual(Fail(new StorageFailure(error)));
+    });
+
+    it('does not start when the token file cannot be read or written', async () => {
+      // Arrange
+      const error = new Error('EACCES');
+      const { office, routines } = lifecycle({ token: () => Promise.reject(error) });
+
+      // Act
+      const result = await office.start();
+
+      // Assert
+      expect({ result, routines: vi.mocked(routines.start).mock.calls.length }).toEqual({
+        result: Fail(new StorageFailure(error)),
+        routines: 0,
+      });
+    });
+  });
+});

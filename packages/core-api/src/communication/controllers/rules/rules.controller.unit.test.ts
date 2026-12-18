@@ -1,0 +1,69 @@
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import type { INestApplication } from '@nestjs/common';
+
+import {
+  answering,
+  communicationTestingApp,
+  describePassThroughCommands,
+  runCommand,
+} from '../../../../test/CommunicationTesting';
+import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
+import { RulesService } from '../../../domain/services/rules-service/RulesService';
+import { RulesController } from './rules.controller';
+
+describe('RulesController', () => {
+  let app: INestApplication;
+  let rules: RulesService;
+
+  beforeEach(async () => {
+    rules = mock<RulesService>({
+      add: vi.fn().mockResolvedValue(Ok({ id: 'rule-1' })),
+      update: answering(),
+      accept: answering(),
+      remove: answering(),
+    });
+    app = await communicationTestingApp({
+      controllers: [RulesController],
+      providers: [{ provide: RulesService, useValue: rules }],
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const rule = { kind: 'instruction', title: 'Tests', text: 'Write tests first.' };
+
+  describePassThroughCommands(
+    () => app,
+    [
+      ['rules.add', rule, () => rules.add, [rule], { id: 'rule-1' }],
+      [
+        'rules.update',
+        { ruleId: 'rule-1', off: true },
+        () => rules.update,
+        ['rule-1', { off: true }],
+      ],
+      ['rules.accept', { ruleId: 'rule-1' }, () => rules.accept, ['rule-1']],
+      ['rules.remove', { ruleId: 'rule-1' }, () => rules.remove, ['rule-1']],
+    ],
+  );
+
+  describe('#rules.add', () => {
+    describe('error handling', () => {
+      it('answers why the rule could not be added', async () => {
+        // Arrange
+        vi.mocked(rules.add).mockResolvedValue(Fail(new FloorNotFoundFailure('nope')));
+
+        // Act
+        const result = await runCommand(app, 'rules.add', { ...rule, floorId: 'nope' });
+
+        // Assert
+        expect(result).toEqual({
+          ok: false,
+          failure: { name: 'FloorNotFoundFailure', floorId: 'nope' },
+        });
+      });
+    });
+  });
+});

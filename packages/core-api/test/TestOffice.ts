@@ -1,0 +1,864 @@
+import type { LeadEntry } from '@cubo/contract/kernel/Lead';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
+import { GitCommand } from '../src/adapters/git-command/GitCommand';
+import { NodeWorkspaceFiles } from '../src/adapters/node-workspace-files/NodeWorkspaceFiles';
+import type { OfficeDataFolder } from '../src/app/office-data-folder/OfficeDataFolder';
+import type { AgentType } from '../src/domain/models/AgentType';
+import type { App } from '../src/domain/models/App';
+import { BrowserFailure } from '../src/domain/models/BrowserFailure';
+import type { Connector } from '../src/domain/models/Connector';
+import type { Design } from '../src/domain/models/Design';
+import type { Floor } from '../src/domain/models/Floor';
+import type { FloorChat } from '../src/domain/models/FloorChat';
+import type { Harness } from '../src/domain/models/Harness';
+import type { MaterializedSet } from '../src/domain/models/MaterializedSet';
+import type { NotebookEntry } from '../src/domain/models/NotebookEntry';
+import { DEFAULT_SETTINGS, type OfficeSettings } from '../src/domain/models/OfficeSettings';
+import type { Playbook } from '../src/domain/models/Playbook';
+import type { Rule } from '../src/domain/models/Rule';
+import type { Skill } from '../src/domain/models/Skill';
+import type { SkillSource } from '../src/domain/models/SkillSource';
+import type { StaffMember } from '../src/domain/models/StaffMember';
+import type { Task } from '../src/domain/models/Task';
+import type { FloorGit } from '../src/domain/models/Worktree';
+import type { AppCommands } from '../src/domain/ports/AppCommands';
+import type { Identified } from '../src/domain/ports/Repository';
+import { ActingLog, type ActingRecord } from '../src/domain/services/acting-log/ActingLog';
+import { AgentTypeMoves } from '../src/domain/services/agent-type-moves/AgentTypeMoves';
+import { AgentTypeNamer } from '../src/domain/services/agent-type-namer/AgentTypeNamer';
+import { AgentTypesService } from '../src/domain/services/agent-types-service/AgentTypesService';
+import { AppsService } from '../src/domain/services/apps-service/AppsService';
+import { Automations } from '../src/domain/services/automations/Automations';
+import { ChatTranscriptBook } from '../src/domain/services/chat-transcript-book/ChatTranscriptBook';
+import {
+  type ConnectorSecret,
+  ConnectorsService,
+} from '../src/domain/services/connectors-service/ConnectorsService';
+import { DeckExports } from '../src/domain/services/deck-exports/DeckExports';
+import { DesignStudio } from '../src/domain/services/design-studio/DesignStudio';
+import { FilesService } from '../src/domain/services/files-service/FilesService';
+import { FloorBrowsers } from '../src/domain/services/floor-browsers/FloorBrowsers';
+import { FloorChats } from '../src/domain/services/floor-chats/FloorChats';
+import { FloorDirector } from '../src/domain/services/floor-director/FloorDirector';
+import { FloorInterview } from '../src/domain/services/floor-interview/FloorInterview';
+import { FloorLead } from '../src/domain/services/floor-lead/FloorLead';
+import { FloorLibraryService } from '../src/domain/services/floor-library-service/FloorLibraryService';
+import { FloorTerminals } from '../src/domain/services/floor-terminals/FloorTerminals';
+import { FloorsService } from '../src/domain/services/floors-service/FloorsService';
+import { FolderSkills } from '../src/domain/services/folder-skills/FolderSkills';
+import type { HarnessFolderSync } from '../src/domain/services/harness-folder-sync/HarnessFolderSync';
+import { HarnessesService } from '../src/domain/services/harnesses-service/HarnessesService';
+import { HireNamer } from '../src/domain/services/hire-namer/HireNamer';
+import { NotebookService } from '../src/domain/services/notebook-service/NotebookService';
+import { OfficeBootstrap } from '../src/domain/services/office-bootstrap/OfficeBootstrap';
+import { OfficeOracle } from '../src/domain/services/office-oracle/OfficeOracle';
+import { OfficeWorkshopLibrary } from '../src/domain/services/office-workshop-library/OfficeWorkshopLibrary';
+import { PermissionDesk } from '../src/domain/services/permission-desk/PermissionDesk';
+import { PlaybookLibrary } from '../src/domain/services/playbook-library/PlaybookLibrary';
+import { PlaybookRunner } from '../src/domain/services/playbook-runner/PlaybookRunner';
+import { ReviewDesk } from '../src/domain/services/review-desk/ReviewDesk';
+import { RulesService } from '../src/domain/services/rules-service/RulesService';
+import { ChatContexts } from '../src/domain/services/session-contexts/ChatContexts';
+import { WorkshopContexts } from '../src/domain/services/session-contexts/WorkshopContexts';
+import { SettingsService } from '../src/domain/services/settings-service/SettingsService';
+import type { SidePaneTestBrowsers } from '../src/domain/services/side-pane-test-browsers/SidePaneTestBrowsers';
+import { SkillAdvisor } from '../src/domain/services/skill-advisor/SkillAdvisor';
+import { SkillLibrary } from '../src/domain/services/skill-library/SkillLibrary';
+import { SkillSources } from '../src/domain/services/skill-sources/SkillSources';
+import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
+import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
+import { StaffService } from '../src/domain/services/staff-service/StaffService';
+import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
+import { TaskContextResolver } from '../src/domain/services/task-context-resolver/TaskContextResolver';
+import { TaskJournal } from '../src/domain/services/task-journal/TaskJournal';
+import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
+import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
+import { TaskRepeats } from '../src/domain/services/task-repeats/TaskRepeats';
+import { TaskRewind } from '../src/domain/services/task-rewind/TaskRewind';
+import { TaskStaffing } from '../src/domain/services/task-staffing/TaskStaffing';
+import { TaskTerminals } from '../src/domain/services/task-terminals/TaskTerminals';
+import { TasksService } from '../src/domain/services/tasks-service/TasksService';
+import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
+import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
+import { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
+import { UsageLedger } from '../src/domain/services/usage-ledger/UsageLedger';
+import { OfficeSessions } from '../src/domain/services/visitors-service/OfficeSessions';
+import { VisitorsService } from '../src/domain/services/visitors-service/VisitorsService';
+import { WorkshopTranscriptBook } from '../src/domain/services/workshop-transcript-book/WorkshopTranscriptBook';
+import { Workshops } from '../src/domain/services/workshops/Workshops';
+import { aFloor, aHarness, anAgentType, aStaffMember } from './builders';
+import { CountingToolGrants } from './CountingToolGrants';
+import { FakeAgentRuntime } from './FakeAgentRuntime';
+import { FakeAppFolders } from './FakeAppFolders';
+import { FakeBranches } from './FakeBranches';
+import { FakeBrowserEngines } from './FakeBrowserEngines';
+import { FakeCheckCommands } from './FakeCheckCommands';
+import { FakeCheckpoints } from './FakeCheckpoints';
+import { FakeConnectorClients } from './FakeConnectorClients';
+import { FakeDeckRenderer } from './FakeDeckRenderer';
+import { FakeFileStamps } from './FakeFileStamps';
+import { FakeMachine } from './FakeMachine';
+import { FakePseudoTerminals } from './FakePseudoTerminals';
+import { FakeScratchSpace } from './FakeScratchSpace';
+import { FakeSkillSourceReader } from './FakeSkillSourceReader';
+import { FakeTaskCopies } from './FakeTaskCopies';
+import { FakeTestBrowsers } from './FakeTestBrowsers';
+import { FakeWorkshopFolders } from './FakeWorkshopFolders';
+import { FixedSettings } from './FixedSettings';
+import { InMemoryAttachmentStore } from './InMemoryAttachmentStore';
+import { InMemoryRepository } from './InMemoryRepository';
+import { InMemorySettingsStore } from './InMemorySettingsStore';
+import { InMemoryTranscriptStore } from './InMemoryTranscriptStore';
+import { InMemoryUsageStore } from './InMemoryUsageStore';
+import { TestModels } from './TestModels';
+import { TestNoticeBoard } from './TestNoticeBoard';
+import {
+  FakeFolderRemover,
+  FakeFolders,
+  FakeSpeechModel,
+  FakeWorktrees,
+  FixedClock,
+  MemoryNameTurns,
+  RecordingEvents,
+  SequentialIds,
+} from './TestSystem';
+import { TestTaskRunner } from './TestTaskRunner';
+import { TestTaskTurns } from './TestTaskTurns';
+
+const models = new TestModels();
+
+export type TestOfficeOptions = {
+  readonly floors?: Floor[];
+  readonly staff?: StaffMember[];
+  readonly agentTypes?: AgentType[];
+  readonly harnesses?: Harness[];
+  readonly tasks?: Task[];
+  readonly chats?: FloorChat[];
+  readonly skills?: Skill[];
+  /** The built-in agent types the office already seeded. */
+  readonly typeSeeds?: Identified[];
+  readonly notebook?: NotebookEntry[];
+  readonly apps?: App[];
+  readonly designs?: Design[];
+  /** Tasks' prompts carry their rules, as in the office; left out so other tests see their prompts as sent. */
+  readonly rulesInPrompts?: boolean;
+  /** Turns that end with the work done become review packets. */
+  readonly reviews?: boolean;
+  /** Tasks on floors without git work in copies; left out, they work in the floor's folder. */
+  readonly copies?: boolean;
+  readonly settings?: Partial<OfficeSettings>;
+  readonly folders?: string[];
+  /** Folders that are the top of a git repository. */
+  readonly repositories?: Readonly<Record<string, FloorGit>>;
+};
+
+export const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+export function testOffice(options: TestOfficeOptions = {}) {
+  const floors = new InMemoryRepository<Floor>(options.floors ?? [aFloor()]);
+  const staff = new InMemoryRepository<StaffMember>(options.staff ?? [aStaffMember()]);
+  const agentTypes = new InMemoryRepository<AgentType>(options.agentTypes ?? [anAgentType()]);
+  const harnesses = new InMemoryRepository<Harness>(options.harnesses ?? [aHarness()]);
+  const tasks = new InMemoryRepository<Task>(options.tasks ?? []);
+  const events = new RecordingEvents();
+  const clock = new FixedClock();
+  const ids = new SequentialIds();
+  const notices = new TestNoticeBoard(events, ids, clock);
+  const settings = new FixedSettings({
+    ...DEFAULT_SETTINGS,
+    officeHarnessId: 'harness-1',
+    ...options.settings,
+  });
+  const settingsProvider = settings;
+  const journal = new TaskJournal(
+    tasks,
+    new InMemoryTranscriptStore(),
+    notices,
+    clock,
+    ids,
+    models.taskLifecycle,
+    models.agentActivities,
+    models.transcript,
+  );
+  const runtime = new FakeAgentRuntime();
+  const ruleRecords = new InMemoryRepository<Rule>();
+  const rules = new RulesService(
+    ruleRecords,
+    floors,
+    events,
+    ids,
+    clock,
+    models.ruleMatching,
+    models.taskLifecycle,
+  );
+  const actingRecords = new InMemoryRepository<ActingRecord>();
+  const acting = new ActingLog(actingRecords, events, ids, clock);
+  const permissions = new PermissionDesk(
+    journal,
+    clock,
+    agentTypes,
+    acting,
+    rules,
+    models.permissionPolicy,
+    models.taskLifecycle,
+  );
+  const usageStore = new InMemoryUsageStore();
+  const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);
+  const skillRecords = new InMemoryRepository<Skill>(options.skills ?? []);
+  const skills = new SkillLibrary(
+    skillRecords,
+    agentTypes,
+    events,
+    clock,
+    models.skillFiles,
+    models.fingerprint,
+  );
+  const floorLibrary = new FloorLibraryService(
+    floors,
+    agentTypes,
+    staff,
+    skills,
+    events,
+    ids,
+    models.floorLibrary,
+  );
+  const sourceReader = new FakeSkillSourceReader();
+  const sourceRecords = new InMemoryRepository<SkillSource>();
+  const contexts = new TaskContextResolver(
+    floors,
+    staff,
+    agentTypes,
+    harnesses,
+    skills,
+    models.floorRules,
+    models.floorLibrary,
+  );
+  const oracleRuntime = new FakeAgentRuntime();
+  const scratch = new FakeScratchSpace();
+  const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch);
+  const leadRecords = new InMemoryRepository<LeadEntry>();
+  const grants = new CountingToolGrants();
+  grants.listen('http://127.0.0.1:4517/mcp');
+  const worktrees = new FakeWorktrees();
+  const checkpoints = new FakeCheckpoints();
+  const copies = new FakeTaskCopies();
+  const attachments = new InMemoryAttachmentStore();
+  const stamps = new FakeFileStamps();
+  const notebookRecords = new InMemoryRepository<NotebookEntry>(options.notebook ?? []);
+  const notebook = new NotebookService(
+    notebookRecords,
+    floors,
+    journal,
+    stamps,
+    ids,
+    events,
+    clock,
+    models.notebookEntries,
+  );
+  const ptys = new FakePseudoTerminals();
+  const terminals = new FloorTerminals(floors, ptys, events, ids, clock, models.terminal);
+  const runner = new TestTaskRunner(
+    options.copies ?? false,
+    journal,
+    contexts,
+    runtime,
+    permissions,
+    settingsProvider,
+    clock,
+    new TestTaskTurns({
+      staffWaiting: (task) => staffing.staffWaiting(task),
+      turnEnded: async (task) => {
+        await teamwork.turnEnded(task);
+        await playbooks.turnEnded(task);
+        if (options.reviews) await review.turnEnded(task);
+        void reader.read(task);
+      },
+    }),
+    grants,
+    worktrees,
+    attachments,
+    // The office's test browsers stay out of tasks composed by hand, and so do the floor's rules unless a test asks.
+    mock<SidePaneTestBrowsers>({
+      open: async () => Fail(new BrowserFailure('no test browser')),
+      close: async () => undefined,
+      closeAll: async () => undefined,
+    }),
+    options.rulesInPrompts ? rules : mock<RulesService>({ forPlace: () => [] }),
+    usage,
+    notebook,
+    checkpoints,
+    new TaskTerminals(terminals),
+    copies,
+    mock<HarnessFolderSync>({ sync: async () => Ok(undefined) }),
+    new TaskPrompts(models.playbookRules),
+    models.staffing,
+    models.taskLifecycle,
+    models.agentTypeRules,
+    models.modelChoice,
+    models.instructions,
+    models.worktreeNames,
+    models.teamwork,
+    models.ruleMatching,
+    models.harnessRules,
+    models.permissionPolicy,
+    models.officeTools,
+    models.folderAccess,
+    models.tokens,
+    models.attachments,
+  );
+  const rewind = new TaskRewind(
+    journal,
+    runner,
+    checkpoints,
+    floors,
+    models.taskLifecycle,
+    models.rewind,
+  );
+  const nameTurns = new MemoryNameTurns();
+  const names = new HireNamer(nameTurns, models.hireNames);
+  const staffService = new StaffService(
+    staff,
+    floors,
+    agentTypes,
+    journal,
+    runner,
+    notices,
+    ids,
+    names,
+    clock,
+    models.floorRules,
+    models.staffMemberRules,
+    models.hireNames,
+    models.staffing,
+    models.staffingPolicies,
+    models.taskLifecycle,
+  );
+  const lead = new FloorLead(
+    floors,
+    staff,
+    agentTypes,
+    rules,
+    leadRecords,
+    oracle,
+    events,
+    ids,
+    clock,
+    staffService,
+    models.floorRules,
+    models.staffing,
+    models.leadAnswerText,
+  );
+  const staffing = new TaskStaffing(
+    floors,
+    staff,
+    agentTypes,
+    journal,
+    settingsProvider,
+    staffService,
+    oracle,
+    names,
+    clock,
+    notices,
+    new TaskNotices(),
+    models.staffing,
+    models.taskLifecycle,
+    models.staffingPolicies,
+    models.departmentFit,
+    models.oracleText,
+  );
+  const playbookRecords = new InMemoryRepository<Playbook>();
+  const playbookLibrary = new PlaybookLibrary(
+    playbookRecords,
+    agentTypes,
+    events,
+    clock,
+    models.playbookRules,
+  );
+  const tasksService = new TasksService(
+    journal,
+    runner,
+    permissions,
+    staffing,
+    oracle,
+    floors,
+    agentTypes,
+    ids,
+    clock,
+    attachments,
+    notices,
+    lead,
+    playbookLibrary,
+    settingsProvider,
+    new TaskNotices(),
+    models.taskLifecycle,
+    models.triage,
+    models.playbookRules,
+    models.teamwork,
+    models.agentTypeRules,
+    models.naming,
+    models.repeat,
+    models.attachments,
+    models.autonomy,
+  );
+  const director = new FloorDirector(
+    lead,
+    floors,
+    staff,
+    journal,
+    tasksService,
+    clock,
+    models.leadWatch,
+    models.taskLifecycle,
+  );
+  const checks = new FakeCheckCommands();
+  const appRecords = new InMemoryRepository<App>(options.apps ?? []);
+  const appFolders = new FakeAppFolders();
+  const appCommands = new FakeCheckCommands();
+  const dataFolder = mock<OfficeDataFolder>({
+    path: (...segments: string[]) => ['/data', ...segments].join('/'),
+  });
+  const apps = new AppsService(
+    appRecords,
+    appFolders,
+    floors,
+    agentTypes,
+    mock<AppCommands>(appCommands),
+    tasksService,
+    events,
+    clock,
+    ids,
+    dataFolder,
+    models.appRules,
+  );
+  const designRecords = new InMemoryRepository<Design>(options.designs ?? []);
+  const designs = new DesignStudio(
+    designRecords,
+    journal,
+    staff,
+    tasksService,
+    events,
+    clock,
+    ids,
+    models.designRules,
+    models.taskLifecycle,
+  );
+  const deckRenderer = new FakeDeckRenderer();
+  const deckExports = new DeckExports(
+    designs,
+    deckRenderer,
+    deckRenderer,
+    models.deckExport,
+    models.pageDocument,
+  );
+  const repeats = new TaskRepeats(
+    journal,
+    tasksService,
+    checks,
+    floors,
+    notices,
+    clock,
+    stamps,
+    rules,
+    apps,
+    models.repeat,
+    models.taskLifecycle,
+  );
+  const automations = new Automations(tasksService, repeats);
+  const branches = new FakeBranches();
+  const review = new ReviewDesk(
+    journal,
+    rules,
+    checks,
+    floors,
+    branches,
+    tasksService,
+    clock,
+    copies,
+    models.taskLifecycle,
+    models.playbookRules,
+    models.turnReading,
+    models.review,
+  );
+  const reader = new TurnReader(
+    journal,
+    oracle,
+    clock,
+    lead,
+    tasksService,
+    models.taskLifecycle,
+    models.turnReading,
+  );
+  const playbooks = new PlaybookRunner(
+    journal,
+    rules,
+    checks,
+    floors,
+    agentTypes,
+    tasksService,
+    runner,
+    notices,
+    clock,
+    review,
+    models.playbookRules,
+    models.turnReading,
+    models.taskLifecycle,
+    models.review,
+  );
+  const teamwork = new TeamworkService(
+    journal,
+    floors,
+    staff,
+    agentTypes,
+    staffService,
+    tasksService,
+    runner,
+    settingsProvider,
+    notices,
+    ids,
+    names,
+    clock,
+    models.staffing,
+    models.taskLifecycle,
+    models.agentTypeRules,
+    models.teamwork,
+    models.staffingPolicies,
+  );
+  const folderRemover = new FakeFolderRemover();
+  const folderInspector = new FakeFolders(
+    options.folders ?? ['/work/orders-api', '/work/billing'],
+    options.repositories,
+  );
+  const floorsService = new FloorsService(
+    floors,
+    staff,
+    journal,
+    runner,
+    folderInspector,
+    worktrees,
+    notices,
+    ids,
+    clock,
+    folderRemover,
+    mock<OfficeDataFolder>({ root: '/home/you/.cubo' }),
+    models.floorRules,
+    models.staffingPolicies,
+    models.floorDial,
+    models.folderDeletion,
+    models.folderAccess,
+  );
+  const interview = new FloorInterview(
+    floors,
+    new NodeWorkspaceFiles(models.files),
+    agentTypes,
+    oracle,
+    folderInspector,
+    floorsService,
+    staffService,
+    tasksService,
+    repeats,
+    notebook,
+    playbookLibrary,
+    settingsProvider,
+    notices,
+    clock,
+    models.interview,
+    models.playbookRules,
+    models.folderAccess,
+    models.autonomy,
+  );
+  const settingsStore = new InMemorySettingsStore();
+  const settingsService = new SettingsService(settingsStore, notices, models.settingsRules);
+  const agentTypesService = new AgentTypesService(
+    agentTypes,
+    harnesses,
+    staff,
+    notices,
+    ids,
+    new AgentTypeNamer(oracle, models.typeIdentityReading),
+    models.agentTypeRules,
+    models.agentManifest,
+    models.typeIdentityReading,
+  );
+  const skillSources = new SkillSources(
+    sourceRecords,
+    sourceReader,
+    skills,
+    events,
+    ids,
+    clock,
+    agentTypes,
+    agentTypesService,
+    models.skillSourceRefs,
+    models.registryPage,
+    models.repositorySkills,
+  );
+  const harnessesService = new HarnessesService(
+    harnesses,
+    agentTypes,
+    runtime,
+    notices,
+    ids,
+    clock,
+    settingsProvider,
+    models.harnessRules,
+    models.agentTypeRules,
+  );
+  const opened: { root: string; path: string }[] = [];
+  const filesService = new FilesService(
+    floors,
+    journal,
+    new NodeWorkspaceFiles(models.files),
+    new GitChangesReader(new GitCommand(), models.files),
+    { open: (root, path) => void opened.push({ root, path }) },
+    copies,
+    models.taskLifecycle,
+    models.files,
+  );
+  const browserEngines = new FakeBrowserEngines();
+  const browsers = new FloorBrowsers(
+    floors,
+    browserEngines,
+    events,
+    ids,
+    clock,
+    dataFolder,
+    models.browser,
+  );
+  const testBrowsers = new FakeTestBrowsers();
+  const testBrowserWatches = new TaskBrowserWatches(testBrowsers, events, models.officeTools);
+  const chatRecords = new InMemoryRepository<FloorChat>(options.chats ?? []);
+  const chatTranscripts = new InMemoryTranscriptStore();
+  const chats = new FloorChats(
+    chatRecords,
+    floors,
+    staff,
+    agentTypes,
+    harnesses,
+    journal,
+    new ChatTranscriptBook(chatTranscripts, events, clock, ids, models.transcript),
+    runtime,
+    mock<SettingsService>(settingsProvider),
+    events,
+    ids,
+    clock,
+    usage,
+    new TaskPrompts(models.playbookRules),
+    models.floorChatText,
+    models.floorChatPersona,
+    models.permissionPolicy,
+    models.harnessRules,
+    new ChatContexts(models.compaction),
+  );
+  const workshopFolders = new FakeWorkshopFolders();
+  const workshops = new Workshops(
+    workshopFolders,
+    new OfficeWorkshopLibrary(
+      agentTypes,
+      agentTypesService,
+      skills,
+      rules,
+      models.workshopRules,
+      models.manifestText,
+      models.officeTools,
+    ),
+    harnesses,
+    runtime,
+    mock<SettingsService>(settingsProvider),
+    new WorkshopTranscriptBook(
+      new InMemoryTranscriptStore(),
+      events,
+      clock,
+      ids,
+      models.transcript,
+    ),
+    events,
+    ids,
+    clock,
+    new TaskPrompts(models.playbookRules),
+    models.floorChatText,
+    models.workshopRules,
+    new WorkshopContexts(models.compaction),
+  );
+  const visitors = new VisitorsService(
+    floors,
+    staff,
+    agentTypes,
+    harnesses,
+    runtime,
+    new OfficeSessions(journal, chats),
+    tasksService,
+    events,
+    clock,
+    settingsProvider,
+    models.visitors,
+    models.agentTypeRules,
+  );
+  const connectorRecords = new InMemoryRepository<Connector>();
+  const typeSeeds = new InMemoryRepository<Identified>(options.typeSeeds ?? []);
+  const bootstrap = new OfficeBootstrap(
+    harnesses,
+    agentTypes,
+    typeSeeds,
+    new AgentTypeMoves(
+      staff,
+      floors,
+      tasks,
+      ruleRecords,
+      connectorRecords,
+      playbookRecords,
+      models.typeMover,
+    ),
+    models.builtInAgentTypes,
+  );
+  const connectorSecrets = new InMemoryRepository<ConnectorSecret>();
+  const connectorClients = new FakeConnectorClients();
+  const connectors = new ConnectorsService(
+    connectorRecords,
+    connectorSecrets,
+    connectorClients,
+    permissions,
+    journal,
+    events,
+    ids,
+    clock,
+    models.connectorRules,
+  );
+  const machine = new FakeMachine();
+  const slotWatch = new SlotWatch(
+    journal,
+    settingsProvider,
+    machine,
+    models.slots,
+    models.staffing,
+  );
+  const speechModel = new FakeSpeechModel();
+  return {
+    designs,
+    deckExports,
+    designRecords,
+    workshops,
+    workshopFolders,
+    floorLibrary,
+    apps,
+    appRecords,
+    visitors,
+    speechModel,
+    speech: new SpeechService(speechModel, models.wav),
+    appFolders,
+    appCommands,
+    playbooks,
+    playbookLibrary,
+    playbookRecords,
+    stamps,
+    notebook,
+    notebookRecords,
+    connectors,
+    connectorRecords,
+    connectorSecrets,
+    connectorClients,
+    usage,
+    usageStore,
+    machine,
+    slotWatch,
+    nameTurns,
+    sourceReader,
+    sourceRecords,
+    skillSources,
+    skills,
+    skillAdvisor: new SkillAdvisor(oracle, skills, models.skillAdvice),
+    folderSkills: new FolderSkills(
+      floors,
+      new NodeWorkspaceFiles(models.files),
+      new InMemoryRepository<MaterializedSet>(),
+      models.folderAgentTypeFormat,
+      models.skillFiles,
+    ),
+    temporaryStaff: new TemporaryStaff(
+      agentTypes,
+      staff,
+      journal,
+      staffService,
+      skills,
+      settingsProvider,
+      ids,
+      events,
+      models.temporaryAgentType,
+      models.taskLifecycle,
+    ),
+    skillRecords,
+    repeats,
+    automations,
+    checks,
+    branches,
+    review,
+    rules,
+    ruleRecords,
+    acting,
+    actingRecords,
+    lead,
+    leadRecords,
+    director,
+    interview,
+    chats,
+    chatRecords,
+    chatTranscripts,
+    testBrowsers,
+    testBrowserWatches,
+    browserEngines,
+    browsers,
+    ptys,
+    terminals,
+    filesService,
+    opened,
+    attachments,
+    grants,
+    worktrees,
+    checkpoints,
+    copies,
+    rewind,
+    floorsService,
+    folderInspector,
+    folderRemover,
+    settingsStore,
+    settingsService,
+    agentTypesService,
+    harnessesService,
+    bootstrap,
+    typeSeeds,
+    floors,
+    staff,
+    agentTypes,
+    harnesses,
+    tasks,
+    events,
+    notices,
+    clock,
+    ids,
+    settings,
+    journal,
+    runtime,
+    permissions,
+    runner,
+    staffService,
+    tasksService,
+    oracleRuntime,
+    oracle,
+    scratch,
+    staffing,
+    teamwork,
+    reader,
+  };
+}
+
+/** The office's own question gets this answer from its model. */
+export async function answerOracle(
+  office: ReturnType<typeof testOffice>,
+  answer: string,
+): Promise<void> {
+  await flush();
+  const session = office.oracleRuntime.lastSession;
+  session.emit({ type: 'message', role: 'agent', text: answer });
+  session.finishTurn();
+  await flush();
+}

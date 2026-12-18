@@ -1,0 +1,93 @@
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import type { INestApplication } from '@nestjs/common';
+
+import {
+  answering,
+  communicationTestingApp,
+  describePassThroughCommands,
+  runCommand,
+} from '../../../../test/CommunicationTesting';
+import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
+import { Workshops } from '../../../domain/services/workshops/Workshops';
+import { WorkshopsController } from './workshops.controller';
+
+describe('WorkshopsController', () => {
+  let app: INestApplication;
+  let workshops: Workshops;
+
+  beforeEach(async () => {
+    workshops = mock<Workshops>({
+      start: vi.fn().mockResolvedValue(Ok({ id: 'workshop-1' })),
+      send: answering(),
+      stop: answering(),
+      answer: answering(),
+      save: answering(),
+      close: answering(),
+    });
+    app = await communicationTestingApp({
+      controllers: [WorkshopsController],
+      providers: [{ provide: Workshops, useValue: workshops }],
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  describePassThroughCommands(
+    () => app,
+    [
+      [
+        'workshops.start',
+        { kind: 'skill', text: 'A skill for tests', floorId: 'floor-1', targetId: 'tdd' },
+        () => workshops.start,
+        ['skill', 'A skill for tests', { floorId: 'floor-1', targetId: 'tdd' }],
+        { id: 'workshop-1' },
+      ],
+      [
+        'workshops.start',
+        { kind: 'rule', text: 'A rule' },
+        () => workshops.start,
+        ['rule', 'A rule', {}],
+        { id: 'workshop-1' },
+      ],
+      [
+        'workshops.send',
+        { workshopId: 'w-1', text: 'More' },
+        () => workshops.send,
+        ['w-1', 'More'],
+      ],
+      ['workshops.stop', { workshopId: 'w-1' }, () => workshops.stop, ['w-1']],
+      [
+        'workshops.answer',
+        { workshopId: 'w-1', optionId: 'yes' },
+        () => workshops.answer,
+        ['w-1', 'yes'],
+      ],
+      ['workshops.save', { workshopId: 'w-1' }, () => workshops.save, ['w-1']],
+      ['workshops.close', { workshopId: 'w-1' }, () => workshops.close, ['w-1']],
+    ],
+  );
+
+  describe('#workshops.start', () => {
+    describe('error handling', () => {
+      it('answers why the workshop could not start', async () => {
+        // Arrange
+        vi.mocked(workshops.start).mockResolvedValue(Fail(new FloorNotFoundFailure('nope')));
+
+        // Act
+        const result = await runCommand(app, 'workshops.start', {
+          kind: 'skill',
+          text: 'x',
+          floorId: 'nope',
+        });
+
+        // Assert
+        expect(result).toEqual({
+          ok: false,
+          failure: { name: 'FloorNotFoundFailure', floorId: 'nope' },
+        });
+      });
+    });
+  });
+});

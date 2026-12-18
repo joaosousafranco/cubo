@@ -1,0 +1,204 @@
+import type { AgentActivity, SessionControls } from '@cubo/contract/kernel/AgentActivity';
+import type { HarnessSignIn } from '@cubo/contract/kernel/HarnessSignIn';
+import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import type { AgentRequestFailure } from '../src/domain/models/AgentRequestFailure';
+import { AgentTurnFailure } from '../src/domain/models/AgentTurnFailure';
+import type { Harness, HarnessProbe } from '../src/domain/models/Harness';
+import type { PermissionDecision } from '../src/domain/models/PermissionPolicy';
+import type { PermissionRequest } from '../src/domain/models/Task';
+import type {
+  AgentRuntime,
+  AgentSession,
+  AgentSessionListener,
+  ConnectionFailure,
+  PromptContent,
+  SessionListing,
+  SessionRequest,
+  TurnEnd,
+  TurnFailure,
+} from '../src/domain/ports/AgentRuntime';
+
+type PendingTurn = { resolve: (result: Result<TurnEnd, TurnFailure>) => void };
+
+export class FakeAgentSession implements AgentSession {
+  readonly prompts: string[] = [];
+  readonly modes: string[] = [];
+  readonly models: string[] = [];
+  readonly efforts: string[] = [];
+  cancelled = 0;
+  closed = false;
+  requestFailure: AgentRequestFailure | undefined;
+  private pending: PendingTurn | undefined;
+
+  constructor(
+    readonly id: string,
+    public controls: SessionControls,
+    readonly resumed: boolean,
+    private readonly listener: AgentSessionListener,
+    readonly acceptsImages = true,
+  ) {}
+
+  /** Every prompt as it was sent, block by block. */
+  readonly contents: (readonly PromptContent[])[] = [];
+
+  prompt(content: readonly PromptContent[]): Promise<Result<TurnEnd, TurnFailure>> {
+    this.contents.push(content);
+    this.prompts.push(
+      content.map((block) => (block.type === 'text' ? block.text : `[${block.mimeType}]`)).join(''),
+    );
+    return new Promise((resolve) => {
+      this.pending = { resolve };
+    });
+  }
+
+  /** Keeps the turn running after a cancel, until the test ends it. */
+  holdCancel = false;
+
+  async cancel(): Promise<void> {
+    this.cancelled += 1;
+    if (!this.holdCancel) this.finishTurn('cancelled');
+  }
+
+  async setMode(modeId: string): Promise<Result<void, AgentRequestFailure>> {
+    this.modes.push(modeId);
+    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+  }
+
+  async setModel(modelId: string): Promise<Result<void, AgentRequestFailure>> {
+    this.models.push(modelId);
+    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+  }
+
+  async setEffort(effortId: string): Promise<Result<void, AgentRequestFailure>> {
+    this.efforts.push(effortId);
+    return this.requestFailure ? Fail(this.requestFailure) : Ok(undefined);
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+  }
+
+  get turnRunning(): boolean {
+    return this.pending !== undefined;
+  }
+
+  emit(activity: AgentActivity): void {
+    this.listener.onActivity(activity);
+  }
+
+  requestPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision> {
+    return this.listener.onPermission(request);
+  }
+
+  finishTurn(stopReason: TurnEnd['stopReason'] = 'end_turn', tokens?: TurnTokens): void {
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.resolve(Ok({ stopReason, ...(tokens ? { tokens } : {}) }));
+  }
+
+  /** Fails the turn: with the agent's message, or with the failure given, such as a sign-in that ran out. */
+  failTurn(failure: string | TurnFailure): void {
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.resolve(Fail(typeof failure === 'string' ? new AgentTurnFailure(failure) : failure));
+  }
+}
+
+export class FakeAgentRuntime implements AgentRuntime {
+  readonly requests: SessionRequest[] = [];
+  readonly sessions: FakeAgentSession[] = [];
+  nextFailure: ConnectionFailure | undefined;
+  controls: SessionControls = {
+    modes: [
+      { id: 'default', name: 'Manual' },
+      { id: 'plan', name: 'Plan' },
+    ],
+    currentModeId: 'default',
+    models: [
+      { id: 'opus', name: 'Opus' },
+      { id: 'sonnet', name: 'Sonnet' },
+    ],
+    currentModelId: 'opus',
+  };
+  supportsResume = true;
+  acceptsImages = true;
+  probeResult: Result<Omit<HarnessProbe, 'probedAt'>, ConnectionFailure> = Ok({
+    agentName: 'Fake agent',
+    agentVersion: '1.0.0',
+    models: [],
+    modes: [],
+    authMethods: [],
+    supportsResume: true,
+    needsSignIn: false,
+  });
+  authenticated: string[] = [];
+  shutDown = false;
+
+  async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
+    this.requests.push(request);
+    if (this.nextFailure) {
+      const failure = this.nextFailure;
+      this.nextFailure = undefined;
+      return Fail(failure);
+    }
+    const resumed = Boolean(request.resumeSessionId) && this.supportsResume;
+    const id = resumed ? request.resumeSessionId! : `session-${this.sessions.length + 1}`;
+    const session = new FakeAgentSession(
+      id,
+      this.controls,
+      resumed,
+      request.listener,
+      this.acceptsImages,
+    );
+    this.sessions.push(session);
+    return Ok(session);
+  }
+
+  async probe(
+    _harness: Harness,
+  ): Promise<Result<Omit<HarnessProbe, 'probedAt'>, ConnectionFailure>> {
+    return this.probeResult;
+  }
+
+  /** The sessions each harness keeps, by harness id; set a failure to make listing fail. */
+  listings: Record<string, Result<SessionListing, ConnectionFailure>> = {};
+  readonly listed: string[] = [];
+
+  async listSessions(
+    harness: Harness,
+    cwd: string,
+  ): Promise<Result<SessionListing, ConnectionFailure>> {
+    this.listed.push(`${harness.id}:${cwd}`);
+    return this.listings[harness.id] ?? Ok({ sessions: [], resumable: true });
+  }
+
+  async authenticate(harness: Harness, methodId: string): Promise<Result<void, ConnectionFailure>> {
+    this.authenticated.push(`${harness.id}:${methodId}`);
+    return Ok(undefined);
+  }
+
+  /** Who each harness is signed in as, by harness id; signing one out sets it signed out. */
+  signIns: Record<string, Result<HarnessSignIn, ConnectionFailure>> = {};
+  readonly signedOut: string[] = [];
+  signOutFailure: ConnectionFailure | undefined;
+
+  async signInStatus(harness: Harness): Promise<Result<HarnessSignIn, ConnectionFailure>> {
+    return this.signIns[harness.id] ?? Ok({ state: 'unknown', accounts: [], canSignOut: false });
+  }
+
+  async signOut(harness: Harness): Promise<Result<void, ConnectionFailure>> {
+    if (this.signOutFailure) return Fail(this.signOutFailure);
+    this.signedOut.push(harness.id);
+    this.signIns[harness.id] = Ok({ state: 'signedOut', accounts: [], canSignOut: true });
+    return Ok(undefined);
+  }
+
+  async shutdown(): Promise<void> {
+    this.shutDown = true;
+  }
+
+  get lastSession(): FakeAgentSession {
+    return this.sessions.at(-1)!;
+  }
+}

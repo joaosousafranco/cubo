@@ -1,0 +1,749 @@
+import type * as acp from '@agentclientprotocol/sdk';
+
+import { ACPTranslation } from './ACPTranslation';
+
+const translation = new ACPTranslation();
+
+const MODEL_OPTION: acp.SessionConfigOption = {
+  id: 'model',
+  name: 'Model',
+  type: 'select',
+  category: 'model',
+  currentValue: 'opus',
+  options: [
+    { value: 'opus', name: 'Opus', description: 'Most capable' },
+    { value: 'sonnet', name: 'Sonnet' },
+  ],
+};
+
+const MODE_OPTION: acp.SessionConfigOption = {
+  id: 'approval',
+  name: 'Approval',
+  type: 'select',
+  category: 'mode',
+  currentValue: 'ask',
+  options: [
+    {
+      group: 'all',
+      name: 'All',
+      options: [
+        { value: 'ask', name: 'Ask' },
+        { value: 'auto', name: 'Auto' },
+      ],
+    },
+  ],
+};
+
+const EFFORT_OPTION: acp.SessionConfigOption = {
+  id: 'effort',
+  name: 'Effort',
+  type: 'select',
+  category: 'thought_level',
+  currentValue: 'medium',
+  options: [
+    { value: 'low', name: 'Low' },
+    { value: 'medium', name: 'Medium' },
+    { value: 'high', name: 'High' },
+  ],
+};
+
+const EFFORTS = [
+  { id: 'low', name: 'Low' },
+  { id: 'medium', name: 'Medium' },
+  { id: 'high', name: 'High' },
+];
+
+const MODELS = [
+  { id: 'opus', name: 'Opus', description: 'Most capable' },
+  { id: 'sonnet', name: 'Sonnet' },
+];
+
+describe('ACPTranslation', () => {
+  describe('activitiesFromUpdate', () => {
+    it.each([
+      ['user_message_chunk', 'user'],
+      ['agent_message_chunk', 'agent'],
+      ['agent_thought_chunk', 'thought'],
+    ] as const)('turns a %s into a %s message', (sessionUpdate, role) => {
+      const activities = translation.activitiesFromUpdate({
+        sessionUpdate,
+        content: { type: 'text', text: 'Hi' },
+        messageId: 'm1',
+      });
+
+      expect(activities).toEqual([{ type: 'message', role, text: 'Hi', messageId: 'm1' }]);
+    });
+
+    it('writes resource links as markdown links and skips other content', () => {
+      const link = translation.activitiesFromUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'resource_link', name: 'a.ts', uri: 'file:///a.ts' },
+      });
+      const image = translation.activitiesFromUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'image', data: 'x', mimeType: 'image/png' },
+      });
+
+      expect(link).toEqual([{ type: 'message', role: 'agent', text: '[a.ts](file:///a.ts)' }]);
+      expect(image).toEqual([]);
+    });
+
+    it('turns a tool call with output, diffs and locations into a tool activity', () => {
+      const activities = translation.activitiesFromUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 't1',
+        title: 'Edit a.ts',
+        kind: 'edit',
+        status: 'in_progress',
+        content: [
+          { type: 'content', content: { type: 'text', text: 'line 1' } },
+          { type: 'diff', path: '/a.ts', oldText: 'a', newText: 'b' },
+          { type: 'diff', path: '/b.ts', newText: 'new' },
+          { type: 'terminal', terminalId: 'term-1' },
+        ],
+        locations: [{ path: '/a.ts', line: 3 }],
+      });
+
+      expect(activities).toEqual([
+        {
+          type: 'tool',
+          toolCallId: 't1',
+          title: 'Edit a.ts',
+          kind: 'edit',
+          status: 'in_progress',
+          output: 'line 1',
+          diffs: [
+            { path: '/a.ts', oldText: 'a', newText: 'b' },
+            { path: '/b.ts', newText: 'new' },
+          ],
+          locations: ['/a.ts'],
+        },
+      ]);
+    });
+
+    it('keeps only the fields a tool call update carries', () => {
+      const update = translation.activitiesFromUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 't1',
+        status: 'completed',
+      });
+      const call = translation.activitiesFromUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 't2',
+        title: 'Think',
+      });
+
+      expect(update).toEqual([{ type: 'tool', toolCallId: 't1', status: 'completed' }]);
+      expect(call).toEqual([{ type: 'tool', toolCallId: 't2', title: 'Think' }]);
+    });
+
+    it('turns a plan into plan items', () => {
+      const activities = translation.activitiesFromUpdate({
+        sessionUpdate: 'plan',
+        entries: [{ content: 'Read', status: 'completed', priority: 'high', _meta: { x: 1 } }],
+      });
+
+      expect(activities).toEqual([
+        { type: 'plan', items: [{ content: 'Read', status: 'completed', priority: 'high' }] },
+      ]);
+    });
+
+    it('turns mode and config changes into control updates', () => {
+      const mode = translation.activitiesFromUpdate({
+        sessionUpdate: 'current_mode_update',
+        currentModeId: 'plan',
+      });
+      const config = translation.activitiesFromUpdate({
+        sessionUpdate: 'config_option_update',
+        configOptions: [MODEL_OPTION],
+      });
+      const withEffort = translation.activitiesFromUpdate({
+        sessionUpdate: 'config_option_update',
+        configOptions: [MODEL_OPTION, EFFORT_OPTION],
+      });
+      const modeOnly = translation.activitiesFromUpdate({
+        sessionUpdate: 'config_option_update',
+        configOptions: [MODE_OPTION],
+      });
+
+      expect(mode).toEqual([{ type: 'controls', controls: { currentModeId: 'plan' } }]);
+      expect(config).toEqual([
+        { type: 'controls', controls: { models: MODELS, currentModelId: 'opus', efforts: [] } },
+      ]);
+      expect(withEffort).toEqual([
+        {
+          type: 'controls',
+          controls: {
+            models: MODELS,
+            currentModelId: 'opus',
+            efforts: EFFORTS,
+            currentEffortId: 'medium',
+          },
+        },
+      ]);
+      expect(modeOnly).toEqual([
+        {
+          type: 'controls',
+          controls: {
+            modes: [
+              { id: 'ask', name: 'Ask' },
+              { id: 'auto', name: 'Auto' },
+            ],
+            currentModeId: 'ask',
+          },
+        },
+      ]);
+    });
+
+    it('turns a session title into a title and ignores info without one', () => {
+      expect(
+        translation.activitiesFromUpdate({
+          sessionUpdate: 'session_info_update',
+          title: 'VAT fix',
+        }),
+      ).toEqual([{ type: 'title', title: 'VAT fix' }]);
+      expect(
+        translation.activitiesFromUpdate({
+          sessionUpdate: 'session_info_update',
+          updatedAt: 'now',
+        }),
+      ).toEqual([]);
+    });
+
+    it('turns usage into usage with and without cost', () => {
+      const withCost = translation.activitiesFromUpdate({
+        sessionUpdate: 'usage_update',
+        used: 10,
+        size: 100,
+        cost: { amount: 1, currency: 'USD' },
+      });
+      const without = translation.activitiesFromUpdate({
+        sessionUpdate: 'usage_update',
+        used: 10,
+        size: 100,
+      });
+
+      expect(withCost).toEqual([
+        { type: 'usage', usage: { used: 10, size: 100, cost: { amount: 1, currency: 'USD' } } },
+      ]);
+      expect(without).toEqual([{ type: 'usage', usage: { used: 10, size: 100 } }]);
+    });
+
+    it('turns the commands a session offers into commands', () => {
+      const activities = translation.activitiesFromUpdate({
+        sessionUpdate: 'available_commands_update',
+        availableCommands: [
+          { name: 'compact', description: 'Compact the conversation' },
+          { name: 'review', description: '' },
+        ],
+      });
+
+      expect(activities).toEqual([
+        {
+          type: 'commands',
+          commands: [
+            { name: 'compact', description: 'Compact the conversation' },
+            { name: 'review' },
+          ],
+        },
+      ]);
+    });
+
+    it.each([
+      ['warning', 'warning'],
+      ['error', 'error'],
+      ['debug', 'info'],
+    ])('turns a %s notice into a %s notice', (severity, expected) => {
+      const activities = translation.activitiesFromUpdate({
+        sessionUpdate: 'notice',
+        severity,
+        title: 'Slow',
+        description: 'Rate limited',
+      });
+
+      expect(activities).toEqual([
+        { type: 'notice', severity: expected, text: 'Slow\nRate limited' },
+      ]);
+    });
+
+    it('ignores updates the office does not show', () => {
+      expect(
+        translation.activitiesFromUpdate({ sessionUpdate: 'plan_removed', planId: 'plan-1' }),
+      ).toEqual([]);
+    });
+  });
+
+  describe('tokensOf', () => {
+    it('reads what a turn cost from its response, counting the cache', () => {
+      // Arrange
+      const response = {
+        stopReason: 'end_turn',
+        usage: {
+          totalTokens: 1,
+          inputTokens: 10,
+          outputTokens: 5,
+          cachedReadTokens: 100,
+          cachedWriteTokens: 20,
+        },
+      };
+
+      // Act
+      const tokens = translation.tokensOf(response);
+
+      // Assert
+      expect(tokens).toEqual({
+        input: 10,
+        output: 5,
+        cachedRead: 100,
+        cachedWrite: 20,
+        total: 135,
+      });
+    });
+
+    it('reads a turn without cache counts, and nothing from a response without usage', () => {
+      // Arrange
+      const responses = [
+        {
+          stopReason: 'end_turn',
+          usage: { inputTokens: 10, outputTokens: -5, cachedReadTokens: null },
+        },
+        { stopReason: 'end_turn' },
+      ];
+
+      // Act
+      const tokens = responses.map((each) => translation.tokensOf(each));
+
+      // Assert
+      expect(tokens).toEqual([
+        { input: 10, output: 0, cachedRead: 0, cachedWrite: 0, total: 10 },
+        undefined,
+      ]);
+    });
+  });
+
+  describe('controlsFrom and controlTargets', () => {
+    it('takes modes from the session modes and models from the model option', () => {
+      const controls = translation.controlsFrom(
+        {
+          currentModeId: 'default',
+          availableModes: [{ id: 'default', name: 'Default', description: 'Asks' }],
+        },
+        [MODEL_OPTION],
+      );
+
+      expect(controls).toEqual({
+        modes: [{ id: 'default', name: 'Default', description: 'Asks' }],
+        currentModeId: 'default',
+        models: MODELS,
+        currentModelId: 'opus',
+      });
+    });
+
+    it('takes modes from a mode option when the agent has no session modes', () => {
+      const controls = translation.controlsFrom(null, [MODE_OPTION]);
+
+      expect(controls).toEqual({
+        modes: [
+          { id: 'ask', name: 'Ask' },
+          { id: 'auto', name: 'Auto' },
+        ],
+        currentModeId: 'ask',
+        models: [],
+      });
+    });
+
+    it('takes efforts from the thought level option', () => {
+      // Act
+      const controls = translation.controlsFrom(null, [MODEL_OPTION, EFFORT_OPTION]);
+
+      // Assert
+      expect(controls).toEqual({
+        modes: [],
+        models: MODELS,
+        currentModelId: 'opus',
+        efforts: EFFORTS,
+        currentEffortId: 'medium',
+      });
+    });
+
+    it('has empty controls when the agent has none', () => {
+      expect(translation.controlsFrom(undefined, undefined)).toEqual({ modes: [], models: [] });
+    });
+
+    it('knows which config options set the mode and the model', () => {
+      expect(translation.controlTargets([MODE_OPTION, MODEL_OPTION])).toEqual({
+        modeConfigId: 'approval',
+        modelConfigId: 'model',
+      });
+      expect(translation.controlTargets([EFFORT_OPTION])).toEqual({ effortConfigId: 'effort' });
+      expect(translation.controlTargets(null)).toEqual({});
+    });
+  });
+
+  describe('permissions', () => {
+    it('turns a permission request into a raised hand with the tool content as detail', () => {
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          title: 'Run npm test',
+          kind: 'execute',
+          content: [{ type: 'content', content: { type: 'text', text: 'npm test' } }],
+        },
+        options: [{ optionId: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+
+      expect(request).toEqual({
+        id: 't1',
+        title: 'Run npm test',
+        toolKind: 'execute',
+        detail: 'npm test',
+        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+    });
+
+    it('falls back to the tool name and its raw input, shortened', () => {
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          name: 'Bash',
+          content: [{ type: 'diff', path: '/a', newText: 'b' }],
+          rawInput: { command: 'x'.repeat(3000) },
+        },
+        options: [],
+      });
+
+      expect(request.title).toBe('Bash');
+      expect(request.detail!.length).toBe(2000);
+      expect(request.detail!.endsWith('…')).toBe(true);
+    });
+
+    it('keeps the paths a request touches', () => {
+      // Arrange
+      const params = {
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'edit' as const,
+          locations: [{ path: '/a/.env' }, { path: '/a/b.ts', line: 3 }],
+        },
+        options: [],
+      };
+
+      // Act
+      const request = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
+    });
+
+    it('has a generic title and no detail when the agent sends neither', () => {
+      const request = translation.permissionRequestFrom({
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1' },
+        options: [],
+      });
+
+      expect(request).toEqual({ id: 't1', title: 'Permission requested', options: [] });
+    });
+
+    it('turns decisions into permission responses', () => {
+      expect(translation.permissionResponseFrom({ outcome: 'selected', optionId: 'ok' })).toEqual({
+        outcome: { outcome: 'selected', optionId: 'ok' },
+      });
+      expect(translation.permissionResponseFrom({ outcome: 'cancelled' })).toEqual({
+        outcome: { outcome: 'cancelled' },
+      });
+    });
+  });
+
+  describe('elicitedQuestionFrom', () => {
+    const form = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      sessionId: 's-1',
+      mode: 'form' as const,
+      message: 'Pick one',
+      requestedSchema: { type: 'object' as const, properties },
+      ...extra,
+    });
+
+    it('asks a yes or no question and answers with true or false, or declines', () => {
+      // Arrange
+      const question = translation.elicitedQuestionFrom(
+        form({ go: { type: 'boolean', description: 'Ship it now' } }, { toolCallId: 'tool-7' }),
+      )!;
+
+      // Act
+      const answers = [
+        question.answer({ outcome: 'selected', optionId: 'choice:0' }),
+        question.answer({ outcome: 'selected', optionId: 'choice:1' }),
+        question.answer({ outcome: 'selected', optionId: 'office:decline' }),
+        question.answer({ outcome: 'cancelled' }),
+      ];
+
+      // Assert
+      expect({ request: question.request, answers }).toEqual({
+        request: {
+          id: 'tool-7',
+          title: 'Pick one',
+          detail: 'Ship it now',
+          question: true,
+          options: [
+            { id: 'choice:0', name: 'Yes', kind: 'allow_once' },
+            { id: 'choice:1', name: 'No', kind: 'allow_once' },
+            { id: 'office:decline', name: 'Decline', kind: 'reject_once' },
+          ],
+        },
+        answers: [
+          { action: 'accept', content: { go: true } },
+          { action: 'accept', content: { go: false } },
+          { action: 'decline' },
+          { action: 'cancel' },
+        ],
+      });
+    });
+
+    it('names each titled choice and answers with its value', () => {
+      // Arrange
+      const question = translation.elicitedQuestionFrom(
+        form({
+          plan: {
+            type: 'string',
+            title: 'Plan',
+            description: 'How to go on',
+            oneOf: [
+              { const: 'a', title: 'Small steps' },
+              { const: 'b', title: 'One go' },
+            ],
+          },
+        }),
+      )!;
+
+      // Act
+      const answer = question.answer({ outcome: 'selected', optionId: 'choice:1' });
+
+      // Assert
+      expect({
+        names: question.request.options.map((option) => option.name),
+        detail: question.request.detail,
+        answer,
+      }).toEqual({
+        names: ['Small steps', 'One go', 'Decline'],
+        detail: 'Plan: How to go on',
+        answer: { action: 'accept', content: { plan: 'b' } },
+      });
+    });
+
+    it.each([
+      ['a listed value', { type: 'string', enum: ['A', 'B', 'C'], default: 'B' }, 'B'],
+      [
+        'a titled value',
+        {
+          type: 'string',
+          oneOf: [
+            { const: 'a', title: 'Small steps' },
+            { const: 'b', title: 'One go' },
+          ],
+          default: 'b',
+        },
+        'One go',
+      ],
+      ['yes', { type: 'boolean', default: true }, 'Yes'],
+      ['no', { type: 'boolean', default: false }, 'No'],
+    ])('recommends the choice the form picks by default: %s', (_, field, name) => {
+      // Act
+      const question = translation.elicitedQuestionFrom(form({ pick: field }))!;
+
+      // Assert
+      expect(
+        question.request.options
+          .filter((option) => option.recommended)
+          .map((option) => option.name),
+      ).toEqual([name]);
+    });
+
+    it.each([
+      ['no default', { type: 'string', enum: ['A', 'B'] }],
+      ['a default that is no choice', { type: 'string', enum: ['A', 'B'], default: 'Z' }],
+      ['a default of another type', { type: 'boolean', default: 'yes' }],
+      [
+        'a default that is a title but no value',
+        {
+          type: 'string',
+          oneOf: [
+            { const: 'a', title: 'Small steps' },
+            { const: 'b', title: 'One go' },
+          ],
+          default: 'One go',
+        },
+      ],
+      [
+        'a numeric default that is no listed value',
+        { type: 'string', enum: ['1', '2'], default: 1 },
+      ],
+    ])('recommends no choice with %s', (_, field) => {
+      // Act
+      const question = translation.elicitedQuestionFrom(form({ pick: field }))!;
+
+      // Assert
+      expect(question.request.options.some((option) => 'recommended' in option)).toBe(false);
+    });
+
+    it('recommends only the first of listed values that repeat the default', () => {
+      // Act
+      const question = translation.elicitedQuestionFrom(
+        form({ pick: { type: 'string', enum: ['A', 'B', 'B'], default: 'B' } }),
+      )!;
+
+      // Assert
+      expect(
+        question.request.options.filter((option) => option.recommended).map((option) => option.id),
+      ).toEqual(['choice:1']);
+    });
+
+    it('leaves out the detail of a choice with neither title nor description', () => {
+      // Act
+      const question = translation.elicitedQuestionFrom(form({ ok: { type: 'boolean' } }));
+
+      // Assert
+      expect(question?.request).not.toHaveProperty('detail');
+    });
+
+    it.each([
+      [
+        'a page to open',
+        { sessionId: 's-1', mode: 'url', message: 'Sign in', elicitationId: 'e', url: 'https://x' },
+      ],
+      ['two fields', form({ a: { type: 'boolean' }, b: { type: 'boolean' } })],
+      ['free text', form({ name: { type: 'string' } })],
+    ])('shows no question for %s', (_, params) => {
+      // Act
+      const question = translation.elicitedQuestionFrom(params);
+
+      // Assert
+      expect(question).toBeUndefined();
+    });
+  });
+
+  describe('terminals', () => {
+    it('takes a command with its environment, folder and limit, or without them', () => {
+      // Act
+      const full = translation.terminalRunFrom({
+        sessionId: 's',
+        command: 'npm',
+        args: ['test'],
+        env: [{ name: 'CI', value: '1' }],
+        cwd: '/work',
+        outputByteLimit: 100,
+      });
+      const bare = translation.terminalRunFrom({ sessionId: 's', command: 'ls' });
+
+      // Assert
+      expect({ full, bare }).toEqual({
+        full: {
+          command: 'npm',
+          args: ['test'],
+          env: { CI: '1' },
+          cwd: '/work',
+          outputByteLimit: 100,
+        },
+        bare: { command: 'ls', args: [], env: {} },
+      });
+    });
+
+    it('tells the exit status only once the command has ended', () => {
+      // Act
+      const outputs = [
+        translation.terminalOutputFrom({ output: 'a', truncated: false, exited: false }),
+        translation.terminalOutputFrom({ output: 'a', truncated: true, exited: true, exitCode: 1 }),
+        translation.terminalOutputFrom({ output: 'a', truncated: false, exited: true }),
+      ];
+
+      // Assert
+      expect(outputs).toEqual([
+        { output: 'a', truncated: false },
+        { output: 'a', truncated: true, exitStatus: { exitCode: 1 } },
+        { output: 'a', truncated: false, exitStatus: { exitCode: null } },
+      ]);
+    });
+  });
+
+  describe('probeFrom', () => {
+    it('describes the agent, its controls, sign-in methods and resume support', () => {
+      const probe = translation.probeFrom(
+        {
+          protocolVersion: 1,
+          agentInfo: { name: 'claude-agent-acp', title: 'Claude Code', version: '0.117.1' },
+          agentCapabilities: { loadSession: true },
+          authMethods: [
+            {
+              id: 'claude-ai-login',
+              name: 'Claude Subscription',
+              description: 'Use Claude subscription',
+              type: 'terminal',
+            },
+            { id: 'key', name: 'API key' },
+          ],
+        },
+        { sessionId: 's1', configOptions: [MODEL_OPTION, EFFORT_OPTION] },
+        false,
+      );
+
+      expect(probe).toEqual({
+        agentName: 'Claude Code',
+        agentVersion: '0.117.1',
+        models: MODELS,
+        efforts: EFFORTS,
+        modes: [],
+        authMethods: [
+          {
+            id: 'claude-ai-login',
+            name: 'Claude Subscription',
+            description: 'Use Claude subscription',
+          },
+          { id: 'key', name: 'API key' },
+        ],
+        supportsResume: true,
+        needsSignIn: false,
+      });
+    });
+
+    it('keeps the commands the agent offered', () => {
+      const probe = translation.probeFrom({ protocolVersion: 1 }, undefined, false, [
+        { name: 'compact' },
+      ]);
+
+      expect(probe.commands).toEqual([{ name: 'compact' }]);
+    });
+
+    it('describes an agent that says little about itself', () => {
+      const probe = translation.probeFrom(
+        { protocolVersion: 1, agentInfo: { name: 'gemini', version: '' } },
+        undefined,
+        true,
+      );
+      const anonymous = translation.probeFrom(
+        { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } },
+        undefined,
+        false,
+      );
+
+      expect(probe).toEqual({
+        agentName: 'gemini',
+        models: [],
+        modes: [],
+        authMethods: [],
+        supportsResume: false,
+        needsSignIn: true,
+      });
+      expect(anonymous).toEqual({
+        agentName: 'ACP agent',
+        models: [],
+        modes: [],
+        authMethods: [],
+        supportsResume: true,
+        needsSignIn: false,
+      });
+    });
+  });
+});

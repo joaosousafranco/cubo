@@ -1,17 +1,26 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
-  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
     "indentWidth": 2,
-    "lineWidth": 120
+    "lineWidth": 100
   },
   "javascript": {
     "formatter": {
       "semicolons": "always",
       "trailingCommas": "all",
       "quoteStyle": "single"
+    },
+    "parser": {
+      "unsafeParameterDecoratorsEnabled": true
     }
   },
   "linter": {
@@ -23,7 +32,10 @@
         "noConsole": "error"
       },
       "correctness": {
-        "noUnusedImports": { "level": "error", "fix": "safe" },
+        "noUnusedImports": {
+          "level": "error",
+          "fix": "safe"
+        },
         "noUnusedVariables": "error",
         "useExhaustiveDependencies": "off",
         "noUnusedFunctionParameters": "error"
@@ -34,6 +46,7 @@
         "useNodejsImportProtocol": "error"
       },
       "complexity": {
+        "noUselessConstructor": "off",
         "useLiteralKeys": "off"
       },
       "a11y": {
@@ -50,6 +63,79 @@
     }
   },
   "files": {
-    "includes": ["**", "!out", "!node_modules", "!coverage", "!release"]
-  }
+    "includes": ["**", "!**/dist", "!**/node_modules", "!**/coverage", "!**/release", "!**/out"]
+  },
+  "overrides": [
+    {
+      "includes": ["packages/core-api/src/domain/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@agentclientprotocol/*",
+                      "@modelcontextprotocol/*",
+                      "@playwright/*",
+                      "playwright",
+                      "playwright-core",
+                      "node-pty",
+                      "cross-spawn",
+                      "pptxgenjs",
+                      "@huggingface/*",
+                      "ws",
+                      "express",
+                      "electron",
+                      "**/adapters/**",
+                      "**/communication/**",
+                      "**/providers/**",
+                      "**/repositories/*/Json*"
+                    ],
+                    "message": "The domain sees only its models, its ports and the repository tokens: see the Anti-corruption layer section of CLAUDE.md."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core-api/src/communication/controllers/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@agentclientprotocol/*",
+                      "@modelcontextprotocol/*",
+                      "@playwright/*",
+                      "playwright",
+                      "playwright-core",
+                      "node-pty",
+                      "cross-spawn",
+                      "pptxgenjs",
+                      "@huggingface/*",
+                      "ws",
+                      "electron",
+                      "**/adapters/**",
+                      "**/repositories/**"
+                    ],
+                    "message": "A controller reaches foreign systems only through a domain service: see the Anti-corruption layer section of CLAUDE.md."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -1,7 +1,21 @@
 # Cubo
 
-A local web app (Fastify server + React SPA) where coding agents from any ACP harness work as an office. See
-[README.md](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A local web app (NestJS server + React SPA, and a tray app) where coding agents from any ACP harness work as an office.
+See [README.md](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Packages
+
+npm workspaces under `packages/`, each with its own CLAUDE.md for how it is written:
+
+| Package | What it is |
+| --- | --- |
+| [`contract`](packages/contract/CLAUDE.md) | `@cubo/contract`: the wire contract and shared vocabulary both apps import |
+| [`core-api`](packages/core-api/CLAUDE.md) | `@cubo/core-api`: the office server, NestJS on Express (`@jsfsi-core/ts-nestjs`), the `cubo` command |
+| [`console`](packages/console/CLAUDE.md) | `@cubo/console`: the React SPA (`@jsfsi-core/ts-react`), served by core-api once built |
+| [`desktop`](packages/desktop/CLAUDE.md) | `@cubo/desktop`: the Electron tray app that runs the built core-api |
+
+Install with `npm run setup` (`npm ci --legacy-peer-deps`: `@jsfsi-core/ts-react` lists peers the console does not
+use).
 
 ## Principles
 
@@ -19,9 +33,22 @@ A local web app (Fastify server + React SPA) where coding agents from any ACP ha
 ## How the code is written
 
 - TypeScript, hexagonal architecture, DDD; TDD with AAA tests (`// Arrange`, `// Act`, `// Assert`).
-- `Result`/`Fail` from `@jsfsi-core/ts-crossplatform` instead of throwing; no casts, no `any`.
-- 100% coverage on every metric. Gate: `npx biome check src`, `npm run typecheck`, `npx vitest run --coverage`,
-  `npm run build`.
+- `Result`/`Fail` from `@jsfsi-core/ts-crossplatform` instead of throwing; no casts, no `any`. Lean on the jsfsi-core
+  libraries (`ts-crossplatform`, `ts-nodejs`, `ts-nestjs`, `ts-react`) before writing a helper of our own.
+- **Layout:** `domain/{models,ports,services/<kebab>}`, `adapters/<kebab>`, `repositories/<kebab>` (core-api),
+  `communication/` (core-api's controllers, gateways, middlewares, MCP tools), `ui/` (console). Folders are kebab-case;
+  files are PascalCase and named exactly after the class they hold; no barrel files.
+- **Edges:** the domain sees only its models, its ports and repository tokens; adapters and controllers reach each
+  other only through domain services. Biome's `noRestrictedImports` enforces this per layer.
+- **Classes over loose functions:** logic in `domain/`, `adapters/` and `repositories/` lives in class methods,
+  internals as private methods; collaborators come through the constructor and are composed at the composition root
+  (core-api's Nest providers, the console's `AppBindings`). Module constants are fine; React components, hooks and
+  controller `*.mappers.ts` stay functions. No static-only classes.
+- **Dependency injection in core-api:** `@Injectable()` classes, abstract classes as ports and repository tokens,
+  `// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference` on runtime imports of injected
+  classes. See [the decision](docs/decisions/0003-workspaces-and-nestjs.md).
+- 100% coverage on every metric, per package. Gate, from the root: `npm run lint`, `npm run typecheck`,
+  `npm run test:coverage`, `npm run build`.
 - Dependencies: the latest version, pinned exactly.
 - UI: shadcn-style components on Tailwind 4 and Radix; every text in English and Portuguese (pt-PT); light, dark and
   system themes.
@@ -29,5 +56,5 @@ A local web app (Fastify server + React SPA) where coding agents from any ACP ha
 
 ## Testing agents
 
-Tests and local checks use the fake ACP agent (`src/server/test/fixtures/fake-acp-agent.ts`). Never use the host's own
+Tests and local checks use the fake ACP agent (`packages/core-api/test/fixtures/fake-acp-agent.mts`). Never use the host's own
 agent credentials.

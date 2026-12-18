@@ -1,0 +1,62 @@
+import { execFile } from 'node:child_process';
+
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+
+import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
+
+/** The git program the office runs. */
+export const GIT_PROGRAM = 'git';
+
+/** The most git may print for one command. */
+const MAX_OUTPUT = 16 * 1024 * 1024;
+
+/** Runs git in a folder, never asking for credentials. */
+@Injectable()
+export class GitCommand {
+  protected readonly program: string = GIT_PROGRAM;
+
+  /** Runs git in a folder and gives back what it printed. */
+  async run(
+    folder: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>> = {},
+  ): Promise<Result<string, WorkspaceFailure>> {
+    const [bytes, failure] = await this.runBytes(folder, args, env);
+    return failure ? Fail(failure) : Ok(bytes.toString('utf8'));
+  }
+
+  /** Runs git in a folder and gives back what it printed, byte for byte: a file's contents, which may not be text. */
+  runBytes(
+    folder: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>> = {},
+  ): Promise<Result<Buffer, WorkspaceFailure>> {
+    return new Promise((resolve) => {
+      execFile(
+        this.program,
+        [...args],
+        {
+          cwd: folder,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
+          windowsHide: true,
+          maxBuffer: MAX_OUTPUT,
+          encoding: 'buffer',
+        },
+        (error, stdout, stderr) => {
+          if (!error) return resolve(Ok(stdout));
+          const what = `git ${args.slice(0, 2).join(' ')}`;
+          resolve(
+            Fail(
+              new WorkspaceFailure(
+                typeof error.code === 'string'
+                  ? `git is not available: ${error.message}`
+                  : `${what} failed: ${stderr.toString('utf8').trim()}`,
+              ),
+            ),
+          );
+        },
+      );
+    });
+  }
+}

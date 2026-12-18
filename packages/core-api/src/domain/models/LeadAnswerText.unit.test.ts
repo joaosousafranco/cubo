@@ -1,0 +1,207 @@
+import { TestModels } from '../../../test/TestModels';
+import { LEAD_READS_CHARS, LEAD_ROLE, type LeadQuestion } from './LeadAnswer';
+
+const models = new TestModels();
+
+const QUESTION: LeadQuestion = {
+  lead: { name: 'Marta' },
+  floorName: 'orders-api',
+  person: { name: 'Ada', type: 'Software Engineer' },
+  task: { title: 'Fix the VAT rounding', prompt: 'Round VAT half up on every invoice line.' },
+  reply: 'Done the rounding.\n\nShall I round per line or per invoice?',
+  questions: [{ text: 'Round per line or per invoice?', options: ['Per line', 'Per invoice'] }],
+  instructions: [],
+};
+
+describe('LeadAnswerText', () => {
+  describe('leadAnswerInstruction', () => {
+    it('asks the lead about a person’s questions, with the task, the reply and what the seat may do', () => {
+      // Act
+      const instruction = models.leadAnswerText.leadAnswerInstruction(QUESTION);
+
+      // Assert
+      expect({
+        role: instruction.startsWith(
+          `You are Marta, the lead of the floor "orders-api". ${LEAD_ROLE}`,
+        ),
+        person: instruction.includes(
+          'Ada, a Software Engineer on your floor, works on the task "Fix the VAT rounding":',
+        ),
+        prompt: instruction.includes('Round VAT half up on every invoice line.'),
+        questions: instruction.includes(
+          'Their last turn ended asking:\n1. Round per line or per invoice?',
+        ),
+        reply: instruction.includes('Shall I round per line or per invoice?'),
+        brief: instruction.includes('Your own way of working'),
+        rules: instruction.includes("The floor's instructions"),
+        format: instruction.includes(
+          '"answer: <number> | <your short answer>" or "pass: <number>"',
+        ),
+      }).toEqual({
+        role: true,
+        person: true,
+        prompt: true,
+        questions: true,
+        reply: true,
+        brief: false,
+        rules: false,
+        format: true,
+      });
+    });
+
+    it('brings the lead’s own way of working and the floor’s instructions, and reads the end of a long reply', () => {
+      // Arrange
+      const reply = `${'a'.repeat(LEAD_READS_CHARS)}THE END`;
+
+      // Act
+      const instruction = models.leadAnswerText.leadAnswerInstruction({
+        ...QUESTION,
+        lead: { name: 'Marta', instructions: 'Keep changes small.' },
+        reply,
+        instructions: ['Write tests first.', 'Speak Portuguese.'],
+      });
+
+      // Assert
+      expect({
+        brief: instruction.includes('Your own way of working:\nKeep changes small.'),
+        rules: instruction.includes(
+          "The floor's instructions:\n- Write tests first.\n- Speak Portuguese.",
+        ),
+        end: instruction.includes(`…${'a'.repeat(LEAD_READS_CHARS - 'THE END'.length)}THE END`),
+      }).toEqual({ brief: true, rules: true, end: true });
+    });
+
+    it('leaves out a way of working that is only spaces', () => {
+      // Act
+      const instruction = models.leadAnswerText.leadAnswerInstruction({
+        ...QUESTION,
+        lead: { name: 'Marta', instructions: '  ' },
+      });
+
+      // Assert
+      expect(instruction.includes('Your own way of working')).toBe(false);
+    });
+  });
+
+  describe('parseLeadAnswer', () => {
+    it('reads an answer per question, a pass as the user’s, and the first rule it proposes', () => {
+      // Arrange
+      const answer = [
+        'answer: 1 | "Per line, as the floor does"',
+        'pass: 2',
+        'ANSWER: 3 | a | b',
+        'answer: 9 | out of range',
+        'answer: x | not a number',
+        'answer: 2 |   ',
+        'rule: `Round VAT per line on every task.`',
+        'rule: a second rule',
+        'something else',
+      ].join('\n');
+
+      // Act
+      const read = models.leadAnswerText.parseLeadAnswer(answer, 3);
+
+      // Assert
+      expect(read).toEqual({
+        answers: ['Per line, as the floor does', undefined, 'a | b'],
+        rule: {
+          title: 'Round VAT per line on every task.',
+          text: 'Round VAT per line on every task.',
+        },
+      });
+    });
+
+    it('clips a long rule’s title, and skips an empty rule', () => {
+      // Arrange
+      const long = 'Always '.repeat(20).trim();
+
+      // Act
+      const empty = models.leadAnswerText.parseLeadAnswer('rule: ""', 1);
+      const clipped = models.leadAnswerText.parseLeadAnswer(`rule: ${long}`, 1);
+
+      // Assert
+      expect({ empty, title: clipped.rule?.title.length, text: clipped.rule?.text }).toEqual({
+        empty: { answers: [undefined] },
+        title: 61,
+        text: long,
+      });
+    });
+  });
+
+  it('writes the lead’s answers to the person, one under each question', () => {
+    // Act
+    const message = models.leadAnswerText.leadAnswerMessage(
+      'Marta',
+      [
+        { text: 'Per line or per invoice?', options: [] },
+        { text: 'Update the docs?', options: [] },
+      ],
+      ['Per line', 'Yes'],
+    );
+
+    // Assert
+    expect(message).toBe(
+      '[Marta, the floor lead, answers your questions]\n1. Per line or per invoice?\n   → Per line\n2. Update the docs?\n   → Yes',
+    );
+  });
+
+  it('puts the lead’s suggestion first among a question’s quick answers, within the most it may have', () => {
+    // Arrange
+    const questions = [
+      { text: 'Which way?', options: ['Per line', 'Per invoice', 'Per order'] },
+      { text: 'Update the docs?', options: [] },
+      { text: 'Which branch?', options: ['main', 'develop'] },
+    ];
+
+    // Act
+    const suggested = models.leadAnswerText.withSuggestions(
+      questions,
+      ['Per invoice', undefined, 'release'],
+      2,
+    );
+
+    // Assert
+    expect(suggested).toEqual([
+      { text: 'Which way?', options: ['Per invoice', 'Per line'] },
+      { text: 'Update the docs?', options: [] },
+      { text: 'Which branch?', options: ['release', 'main'] },
+    ]);
+  });
+
+  it('keeps the agent’s recommendation beside the lead’s suggestion, within the most a question may have', () => {
+    // Arrange
+    const questions = [
+      {
+        text: 'Which way?',
+        options: ['Per line', 'Per invoice', 'Per order'],
+        recommended: 'Per order',
+      },
+      { text: 'Which branch?', options: ['main', 'develop'], recommended: 'main' },
+      { text: 'Which tag?', options: ['v1', 'v2'], recommended: 'v2' },
+    ];
+
+    // Act
+    const suggested = models.leadAnswerText.withSuggestions(
+      questions,
+      ['Per invoice', 'main', undefined],
+      2,
+    );
+
+    // Assert
+    expect(suggested).toEqual([
+      { text: 'Which way?', options: ['Per invoice', 'Per order'], recommended: 'Per order' },
+      { text: 'Which branch?', options: ['main', 'develop'], recommended: 'main' },
+      { text: 'Which tag?', options: ['v1', 'v2'], recommended: 'v2' },
+    ]);
+  });
+
+  it('opens the triage question as the lead', () => {
+    // Act
+    const preface = models.leadAnswerText.leadTriagePreface('Marta', 'orders-api');
+
+    // Assert
+    expect(preface).toBe(
+      'You are Marta, the lead of the floor "orders-api", and you hand out its work. ',
+    );
+  });
+});

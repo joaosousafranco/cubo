@@ -1,0 +1,167 @@
+import { AgentActivities } from '@cubo/contract/kernel/AgentActivities';
+import { Attachments } from '@cubo/contract/kernel/Attachments';
+import { Autonomy } from '@cubo/contract/kernel/Autonomy';
+import { Compaction } from '@cubo/contract/kernel/Compaction';
+import { FolderAccess } from '@cubo/contract/kernel/FolderAccess';
+import { Looks } from '@cubo/contract/kernel/Looks';
+import { ManifestText } from '@cubo/contract/kernel/ManifestText';
+import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
+import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
+import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
+import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { Tokens } from '@cubo/contract/kernel/Tokens';
+import { Transcript } from '@cubo/contract/kernel/Transcript';
+import type { Provider } from '@nestjs/common';
+
+import { AccessRefusalCheck } from '../../domain/models/AccessRefusalCheck';
+import { AgentManifest } from '../../domain/models/AgentManifest';
+import { AgentTypeRules } from '../../domain/models/AgentTypeRules';
+import { AppRules } from '../../domain/models/AppRules';
+import { Browser } from '../../domain/models/Browser';
+import { BuiltInAgentTypes } from '../../domain/models/BuiltInAgentTypes';
+import { BuiltInHarnesses } from '../../domain/models/BuiltInHarnesses';
+import { ConnectorRules } from '../../domain/models/ConnectorRules';
+import { DeckExport } from '../../domain/models/DeckExport';
+import { DepartmentFit } from '../../domain/models/DepartmentFit';
+import { DesignRules } from '../../domain/models/DesignRules';
+import { Files } from '../../domain/models/Files';
+import { Fingerprint } from '../../domain/models/Fingerprint';
+import { FloorChatPersona } from '../../domain/models/FloorChatPersona';
+import { FloorChatText } from '../../domain/models/FloorChatText';
+import { FloorDial } from '../../domain/models/FloorDial';
+import { FloorLibrary } from '../../domain/models/FloorLibrary';
+import { FloorRules } from '../../domain/models/FloorRules';
+import { FolderAgentTypeFormat } from '../../domain/models/FolderAgentTypeFormat';
+import { FolderDeletion } from '../../domain/models/FolderDeletion';
+import { HarnessRules } from '../../domain/models/HarnessRules';
+import { HireNames } from '../../domain/models/HireNames';
+import { HttpApi } from '../../domain/models/HttpApi';
+import { Instructions } from '../../domain/models/Instructions';
+import { Interview } from '../../domain/models/Interview';
+import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
+import { LeadWatch } from '../../domain/models/LeadWatch';
+import { LineMerge } from '../../domain/models/LineMerge';
+import { MaterializedIds } from '../../domain/models/MaterializedIds';
+import { ModelChoice } from '../../domain/models/ModelChoice';
+import { Naming } from '../../domain/models/Naming';
+import { NotebookEntries } from '../../domain/models/NotebookEntries';
+import { OracleText } from '../../domain/models/OracleText';
+import { PermissionPolicy } from '../../domain/models/PermissionPolicy';
+import { PlaybookRules } from '../../domain/models/PlaybookRules';
+import { RegistryPage } from '../../domain/models/RegistryPage';
+import { Repeat } from '../../domain/models/Repeat';
+import { RepositorySkills } from '../../domain/models/RepositorySkills';
+import { Review } from '../../domain/models/Review';
+import { Rewind } from '../../domain/models/Rewind';
+import { RuleMatching } from '../../domain/models/RuleMatching';
+import { SettingsRules } from '../../domain/models/SettingsRules';
+import { SkillAdvice } from '../../domain/models/SkillAdvice';
+import { SkillFiles } from '../../domain/models/SkillFiles';
+import { SkillSourceRefs } from '../../domain/models/SkillSourceRefs';
+import { Slots } from '../../domain/models/Slots';
+import { Staffing } from '../../domain/models/Staffing';
+import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
+import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
+import { StillScreens } from '../../domain/models/StillScreens';
+import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
+import { TaskLifecycle } from '../../domain/models/TaskLifecycle';
+import { TaskRepeatRounds } from '../../domain/models/TaskRepeatRounds';
+import { Teamwork } from '../../domain/models/Teamwork';
+import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
+import { Terminal } from '../../domain/models/Terminal';
+import { Triage } from '../../domain/models/Triage';
+import { TurnReading } from '../../domain/models/TurnReading';
+import { TypeIdentityReading } from '../../domain/models/TypeIdentityReading';
+import { TypeMover } from '../../domain/models/TypeMover';
+import { UsageEntries } from '../../domain/models/UsageEntries';
+import { UsageReport } from '../../domain/models/UsageReport';
+import { Visitors } from '../../domain/models/Visitors';
+import { Wav } from '../../domain/models/Wav';
+import { WorkshopRules } from '../../domain/models/WorkshopRules';
+import { WorktreeNames } from '../../domain/models/WorktreeNames';
+
+/**
+ * The domain's model classes: the behaviour of its models, which services, adapters and tools receive; first the shared
+ * vocabulary's classes from the contract, which take no collaborators.
+ */
+export const modelsProviders: Provider[] = [
+  AgentActivities,
+  Attachments,
+  Autonomy,
+  Compaction,
+  FolderAccess,
+  Looks,
+  ManifestText,
+  ModelTiers,
+  OfficeClock,
+  OfficeTools,
+  PageDocument,
+  Tokens,
+  Transcript,
+  AccessRefusalCheck,
+  AgentManifest,
+  AgentTypeRules,
+  AppRules,
+  Browser,
+  BuiltInAgentTypes,
+  BuiltInHarnesses,
+  ConnectorRules,
+  DeckExport,
+  DepartmentFit,
+  DesignRules,
+  Files,
+  Fingerprint,
+  FloorChatPersona,
+  FloorChatText,
+  FloorDial,
+  FloorLibrary,
+  FloorRules,
+  FolderAgentTypeFormat,
+  FolderDeletion,
+  HarnessRules,
+  HireNames,
+  HttpApi,
+  Instructions,
+  Interview,
+  LeadAnswerText,
+  LeadWatch,
+  LineMerge,
+  MaterializedIds,
+  ModelChoice,
+  Naming,
+  NotebookEntries,
+  OracleText,
+  PermissionPolicy,
+  PlaybookRules,
+  RegistryPage,
+  Repeat,
+  RepositorySkills,
+  Review,
+  Rewind,
+  RuleMatching,
+  SettingsRules,
+  SkillAdvice,
+  SkillFiles,
+  SkillSourceRefs,
+  Slots,
+  StaffMemberRules,
+  Staffing,
+  StaffingPolicies,
+  StillScreens,
+  TaskCopyMerge,
+  TaskLifecycle,
+  TaskRepeatRounds,
+  Teamwork,
+  TemporaryAgentType,
+  Terminal,
+  Triage,
+  TurnReading,
+  TypeIdentityReading,
+  TypeMover,
+  UsageEntries,
+  UsageReport,
+  Visitors,
+  Wav,
+  WorkshopRules,
+  WorktreeNames,
+];

@@ -1,0 +1,329 @@
+import { tmpdir } from 'node:os';
+
+import type * as acp from '@agentclientprotocol/sdk';
+import type { SessionCommand } from '@cubo/contract/kernel/Compaction';
+import type { HarnessSignIn } from '@cubo/contract/kernel/HarnessSignIn';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+import type { Harness, HarnessProbe } from '../../domain/models/Harness';
+import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
+import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
+import type {
+  AgentRuntime,
+  AgentSession,
+  ConnectionFailure,
+  ListedSession,
+  SessionListing,
+  SessionRequest,
+} from '../../domain/ports/AgentRuntime';
+
+import type { ACPConnection } from '../acp-connection/ACPConnection';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ACPConnector } from '../acp-connector/ACPConnector';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ACPErrors } from '../acp-errors/ACPErrors';
+import type { ACPRequestFailure } from '../acp-request-failure/ACPRequestFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ACPToolServers } from '../acp-tool-servers/ACPToolServers';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ACPTranslation } from '../acp-translation/ACPTranslation';
+import { AgentProcess } from '../agent-process/AgentProcess';
+import { ACPAgentSession } from './ACPAgentSession';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { LaunchResolver } from './LaunchResolver';
+
+type Opened = {
+  readonly sessionId: string;
+  readonly response: acp.NewSessionResponse | acp.ResumeSessionResponse | acp.LoadSessionResponse;
+  readonly resumed: boolean;
+};
+
+const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** How many pages of sessions the office reads from a harness. */
+const MAX_LIST_PAGES = 5;
+
+/** How long a probe waits for the commands a new session offers; an agent that offers none costs this much. */
+const COMMANDS_WAIT_MS = 500;
+
+/** Agents of any ACP harness: a process per harness, shared by its sessions, and one of their own for the rest. */
+@Injectable()
+export class ACPAgentRuntime implements AgentRuntime {
+  /** How long a terminal sign-in may take before it is given up. */
+  protected readonly loginTimeoutMs: number = LOGIN_TIMEOUT_MS;
+  private readonly pool = new Map<string, Promise<Result<ACPConnection, ConnectionFailure>>>();
+
+  constructor(
+    private readonly connector: ACPConnector,
+    private readonly launches: LaunchResolver,
+    private readonly toolServers: ACPToolServers,
+    private readonly translation: ACPTranslation,
+    private readonly errors: ACPErrors,
+  ) {}
+
+  async openSession(request: SessionRequest): Promise<Result<AgentSession, ConnectionFailure>> {
+    const { harness, listener } = request;
+    const [connection, connectionFailure] = await this.pooled(harness);
+    if (connectionFailure) return Fail(connectionFailure);
+    const systemPrompt = connection.capabilities.sessionCapabilities?.systemPrompt
+      ? { mode: 'append', content: [{ type: 'text' as const, text: request.instructions }] }
+      : undefined;
+    const mcpServers = [
+      ...this.toolServers.serversFor(request.tools, connection.capabilities),
+      ...(request.servers ?? []).map((server) => this.toolServers.stdioServer(server)),
+    ];
+    const base = { cwd: request.cwd, mcpServers, ...(systemPrompt ? { systemPrompt } : {}) };
+    // Another session closing while this one opens leaves the process running for it.
+    const release = connection.holdForOpening();
+    const [opened, failure] = await this.resumeOrCreate(connection, base, request.resumeSessionId);
+    if (failure) {
+      release();
+      this.releaseIfIdle(connection);
+      return Fail(this.connectionFailure(harness, failure));
+    }
+    connection.attach(opened.sessionId, {
+      onUpdate: (update) => {
+        for (const activity of this.translation.activitiesFromUpdate(update))
+          listener.onActivity(activity);
+      },
+      onPermission: async (params) =>
+        this.translation.permissionResponseFrom(
+          await listener.onPermission(this.translation.permissionRequestFrom(params)),
+        ),
+      onElicitation: async (params) => {
+        const question = this.translation.elicitedQuestionFrom(params);
+        return question
+          ? question.answer(await listener.onPermission(question.request))
+          : { action: 'decline' };
+      },
+      ...(request.terminals ? { terminals: request.terminals } : {}),
+    });
+    release();
+    const session = new ACPAgentSession(
+      connection,
+      {
+        id: opened.sessionId,
+        harnessId: harness.id,
+        controls: this.translation.controlsFrom(
+          opened.response.modes,
+          opened.response.configOptions,
+        ),
+        targets: this.translation.controlTargets(opened.response.configOptions),
+        resumed: opened.resumed,
+        acceptsImages: Boolean(connection.capabilities.promptCapabilities?.image),
+        ...(systemPrompt || opened.resumed ? {} : { preamble: request.instructions }),
+      },
+      () => this.releaseIfIdle(connection),
+      this.errors,
+      this.translation,
+    );
+    return Ok(session);
+  }
+
+  async probe(
+    harness: Harness,
+  ): Promise<Result<Omit<HarnessProbe, 'probedAt'>, ConnectionFailure>> {
+    const [connection, failure] = await this.connect(harness);
+    if (failure) return Fail(failure);
+    const [session, sessionFailure] = await connection.newSession({
+      cwd: tmpdir(),
+      mcpServers: [],
+    });
+    const commands = session ? await this.offeredCommands(connection, session.sessionId) : [];
+    if (session) await connection.closeSession(session.sessionId);
+    connection.stop();
+    if (sessionFailure && !this.errors.isAuthRequired(sessionFailure.error)) {
+      return Fail(this.connectionFailure(harness, sessionFailure));
+    }
+    return Ok(
+      this.translation.probeFrom(connection.init, session, Boolean(sessionFailure), commands),
+    );
+  }
+
+  async authenticate(harness: Harness, methodId: string): Promise<Result<void, ConnectionFailure>> {
+    const [connection, failure] = await this.connect(harness);
+    if (failure) return Fail(failure);
+    const method = connection.init.authMethods?.find((m) => m.id === methodId);
+    if (!method || !('type' in method) || method.type !== 'terminal') {
+      const [, authFailure] = await connection.authenticate(methodId);
+      connection.stop();
+      return authFailure
+        ? Fail(
+            new HarnessAuthenticationFailure(harness.id, this.errors.messageOf(authFailure.error)),
+          )
+        : Ok(undefined);
+    }
+    connection.stop();
+    return this.runTerminalLogin(harness, method);
+  }
+
+  async signInStatus(harness: Harness): Promise<Result<HarnessSignIn, ConnectionFailure>> {
+    const [connection, failure] = await this.connect(harness);
+    if (failure) return Fail(failure);
+    const auth = connection.capabilities.auth;
+    const [status] = auth?.status ? await connection.authStatus() : [undefined];
+    connection.stop();
+    return Ok(this.translation.signInFrom(status, Boolean(auth?.logout)));
+  }
+
+  async signOut(harness: Harness): Promise<Result<void, ConnectionFailure>> {
+    const [connection, failure] = await this.connect(harness);
+    if (failure) return Fail(failure);
+    if (!connection.capabilities.auth?.logout) {
+      connection.stop();
+      return Fail(
+        new HarnessAuthenticationFailure(harness.id, 'Its agent cannot sign out from the office.'),
+      );
+    }
+    const [, logoutFailure] = await connection.logout();
+    connection.stop();
+    return logoutFailure
+      ? Fail(
+          new HarnessAuthenticationFailure(harness.id, this.errors.messageOf(logoutFailure.error)),
+        )
+      : Ok(undefined);
+  }
+
+  /** Asks the harness, on a connection of its own, for the sessions it keeps for the folder, a few pages at most. */
+  async listSessions(
+    harness: Harness,
+    cwd: string,
+  ): Promise<Result<SessionListing, ConnectionFailure>> {
+    const [connection, failure] = await this.connect(harness);
+    if (failure) return Fail(failure);
+    const { sessionCapabilities, loadSession } = connection.capabilities;
+    const resumable = Boolean(sessionCapabilities?.resume || loadSession);
+    const sessions: ListedSession[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; sessionCapabilities?.list && page < MAX_LIST_PAGES; page += 1) {
+      const [listed] = await connection.listSessions({ cwd, ...(cursor ? { cursor } : {}) });
+      if (!listed) break;
+      sessions.push(
+        ...listed.sessions
+          .filter((each) => each.cwd === cwd)
+          .map((each) => this.listedSession(each)),
+      );
+      cursor = listed.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    connection.stop();
+    return Ok({ sessions, resumable });
+  }
+
+  async shutdown(): Promise<void> {
+    const connections = await Promise.all(this.pool.values());
+    this.pool.clear();
+    for (const [connection] of connections) connection?.stop();
+  }
+
+  private pooled(harness: Harness): Promise<Result<ACPConnection, ConnectionFailure>> {
+    const key = this.poolKey(harness);
+    const existing = this.pool.get(key);
+    if (!existing) return this.openPooled(key, harness);
+    return existing.then((result) => (result[0]?.alive ? result : this.openPooled(key, harness)));
+  }
+
+  private openPooled(
+    key: string,
+    harness: Harness,
+  ): Promise<Result<ACPConnection, ConnectionFailure>> {
+    const opening = this.connect(harness).then((result) => {
+      const [connection] = result;
+      if (connection)
+        connection.onExit(() => this.pool.get(key) === opening && this.pool.delete(key));
+      else this.pool.delete(key);
+      return result;
+    });
+    this.pool.set(key, opening);
+    return opening;
+  }
+
+  private async connect(harness: Harness): Promise<Result<ACPConnection, ConnectionFailure>> {
+    const [connection, failure] = await this.connector.open(this.launches.resolve(harness));
+    return failure
+      ? Fail(new HarnessUnavailableFailure(harness.id, this.errors.messageOf(failure.error)))
+      : Ok(connection);
+  }
+
+  private async resumeOrCreate(
+    connection: ACPConnection,
+    base: acp.NewSessionRequest,
+    resumeSessionId: string | undefined,
+  ): Promise<Result<Opened, ACPRequestFailure>> {
+    const capabilities = connection.capabilities;
+    if (resumeSessionId && (capabilities.sessionCapabilities?.resume || capabilities.loadSession)) {
+      const params = { ...base, sessionId: resumeSessionId };
+      const [response, failure] = capabilities.sessionCapabilities?.resume
+        ? await connection.resumeSession(params)
+        : await connection.loadSession(params);
+      if (failure && this.errors.isAuthRequired(failure.error)) return Fail(failure);
+      if (response) return Ok({ sessionId: resumeSessionId, response, resumed: true });
+    }
+    const [response, failure] = await connection.newSession(base);
+    return failure
+      ? Fail(failure)
+      : Ok({ sessionId: response.sessionId, response, resumed: false });
+  }
+
+  private connectionFailure(harness: Harness, failure: ACPRequestFailure): ConnectionFailure {
+    const message = this.errors.messageOf(failure.error);
+    return this.errors.isAuthRequired(failure.error)
+      ? new HarnessAuthenticationFailure(harness.id, message)
+      : new HarnessUnavailableFailure(harness.id, message);
+  }
+
+  private releaseIfIdle(connection: ACPConnection): void {
+    if (connection.idle) connection.stop();
+  }
+
+  private async runTerminalLogin(
+    harness: Harness,
+    method: acp.AuthMethodTerminal,
+  ): Promise<Result<void, ConnectionFailure>> {
+    const launch = this.launches.resolve(harness);
+    const login = AgentProcess.start(
+      {
+        command: launch.command,
+        args: [...launch.args, ...(method.args ?? [])],
+        env: { ...launch.env, ...method.env },
+      },
+      tmpdir(),
+    );
+    const timeout = setTimeout(() => login.stop(), this.loginTimeoutMs);
+    const exit = await login.exited;
+    clearTimeout(timeout);
+    return exit.code === 0
+      ? Ok(undefined)
+      : Fail(new HarnessAuthenticationFailure(harness.id, this.errors.describeExit(exit)));
+  }
+
+  private poolKey(harness: Harness): string {
+    return `${harness.id}:${JSON.stringify(this.launches.resolve(harness))}`;
+  }
+
+  private listedSession(info: acp.SessionInfo): ListedSession {
+    return {
+      sessionId: info.sessionId,
+      ...(info.title ? { title: info.title } : {}),
+      ...(info.updatedAt ? { updatedAt: info.updatedAt } : {}),
+    };
+  }
+
+  /** The slash commands an agent offers in a new session, as its first update about them says. */
+  private offeredCommands(
+    connection: ACPConnection,
+    sessionId: string,
+  ): Promise<readonly SessionCommand[]> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve([]), COMMANDS_WAIT_MS);
+      connection.attach(sessionId, {
+        onUpdate: (update) => {
+          const [first] = this.translation.activitiesFromUpdate(update);
+          if (first?.type !== 'commands') return;
+          clearTimeout(timer);
+          resolve(first.commands);
+        },
+      });
+    });
+  }
+}

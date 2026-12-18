@@ -1,0 +1,37 @@
+import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
+import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+
+/**
+ * A conversation with an agent that writes an agent type, a skill or a guard rail with the user, in a scratch folder of its
+ * own. Its draft is the one file it writes there; a workshop that changes something starts from that thing's file
+ * (`base`). Workshops live while the office runs: closing one deletes its folder and whatever was not saved.
+ */
+export type Workshop = {
+  readonly id: string;
+  readonly kind: WorkshopKind;
+  readonly title: string;
+  readonly folder: string;
+  readonly startedAt: string;
+  /** The floor whose library a new one goes to; left out, every floor's. */
+  readonly floorId?: string;
+  /** What it changes: an agent type's or a skill's id. */
+  readonly targetId?: string;
+  /** The file it started from, when it changes something. */
+  readonly base?: string;
+  /** What the agent has written so far, read after each of its turns. */
+  readonly draft?: string;
+};
+
+/** The file each kind of workshop writes in its folder. */
+export const DRAFT_FILES: Readonly<Record<WorkshopKind, string>> = {
+  agentType: 'AGENT.md',
+  skill: 'SKILL.md',
+  rule: 'RULE.md',
+};
+/** A guard rail as a RULE.md reads it. */
+export type RuleDraft = {
+  readonly kind: RuleKind;
+  readonly title: string;
+  readonly text: string;
+  readonly limitOn?: LimitTarget;
+};

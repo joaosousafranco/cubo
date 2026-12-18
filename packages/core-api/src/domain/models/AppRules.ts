@@ -1,0 +1,356 @@
+import {
+  type AppCommand,
+  type AppGrants,
+  type AppRun,
+  type AppStateMark,
+  MAX_APP_COMMANDS,
+  MAX_APP_RUNS,
+  MAX_RUN_OUTPUT,
+  MAX_STATE_LINE,
+} from '@cubo/contract/kernel/Apps';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+import {
+  APP_HOW_TO,
+  APP_INSTALL_CHECK,
+  APP_INSTALL_STEP,
+  APP_LIBRARY_STEP,
+  APP_MANIFEST_STEP,
+  APP_PAGE_STEP,
+  type App,
+  type AppManifest,
+  type AppPlace,
+  MAX_APP_TEXT,
+} from './App';
+import { InvalidAppFailure } from './InvalidAppFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SkillFiles } from './SkillFiles';
+
+const APP_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const PAGE_FILE = /^[\w.-]+\.html?$/i;
+
+const MAX_ID = 64;
+
+const MAX_TITLE = 60;
+
+const MAX_DESCRIPTION = 300;
+
+const MAX_RUN = 500;
+
+/** Reads an app's APP.md, keeps its grants, runs and wall places, and writes the briefs its lead and makers read. */
+@Injectable()
+export class AppRules {
+  constructor(private readonly skillFiles: SkillFiles) {}
+
+  private invalid<T>(message: string): Result<T, InvalidAppFailure> {
+    return Fail(new InvalidAppFailure(message));
+  }
+
+  /** A command's name from its title: "Refresh notes" is refresh-notes. */
+  private nameOf(title: string) {
+    return title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  /** Reads a command's section: its title from the heading, then `Run:` and `State:` lines. */
+  private readCommand(
+    heading: string,
+    lines: readonly string[],
+  ): Result<AppCommand, InvalidAppFailure> {
+    const title = heading.trim();
+    const name = this.nameOf(title);
+    if (!name || title.length > MAX_TITLE)
+      return this.invalid(`A command's title has 1 to ${MAX_TITLE} characters.`);
+    const fields = new Map<string, string>();
+    for (const line of lines) {
+      const field = /^(run|state):\s*(.*)$/i.exec(line.trim());
+      if (field) fields.set(field[1]!.toLowerCase(), field[2]!.trim());
+    }
+    const run = fields.get('run') ?? '';
+    if (!run || run.length > MAX_RUN)
+      return this.invalid(`"${title}" needs a "Run:" line with its shell command.`);
+    const state = (fields.get('state') ?? 'no').toLowerCase();
+    if (state !== 'yes' && state !== 'no')
+      return this.invalid(`"State:" of "${title}" is "yes" or "no".`);
+    return Ok({ name, title, run, state: state === 'yes' });
+  }
+
+  /**
+   * Reads an APP.md: frontmatter with its `name`, `title`, `description`, its `page` file and its `lead` (an agent type's
+   * id), then what the lead should know, then a `## ` section per command with its `Run:` line and whether what it prints is
+   * the app's state (`State: yes`).
+   */
+  parseApp(text: string, agentTypeIds: readonly string[]): Result<AppManifest, InvalidAppFailure> {
+    const source = text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    if (source.length > MAX_APP_TEXT)
+      return this.invalid(`An APP.md has at most ${MAX_APP_TEXT} characters.`);
+    const lines = source.split('\n');
+    const end = lines.indexOf('---', 1);
+    if (lines[0] !== '---' || end < 0) {
+      return this.invalid(
+        'An APP.md starts with frontmatter between two "---" lines, with its name, title and description.',
+      );
+    }
+    const fields = this.skillFiles.frontmatter(lines.slice(1, end));
+    const name = fields.get('name') ?? '';
+    if (!APP_ID.test(name) || name.length > MAX_ID) {
+      return this.invalid(
+        `An app's name is lower-case letters, digits and single hyphens, at most ${MAX_ID}.`,
+      );
+    }
+    const title = fields.get('title') || name;
+    if (title.length > MAX_TITLE)
+      return this.invalid(`An app's title has at most ${MAX_TITLE} characters.`);
+    const description = fields.get('description') ?? '';
+    if (!description || description.length > MAX_DESCRIPTION) {
+      return this.invalid(
+        `An app needs a description of what it is for, at most ${MAX_DESCRIPTION} characters.`,
+      );
+    }
+    const page = fields.get('page') || undefined;
+    if (page !== undefined && !PAGE_FILE.test(page)) {
+      return this.invalid('Its page is an .html file in the app’s folder, named without a folder.');
+    }
+    const lead = fields.get('lead') || undefined;
+    if (lead !== undefined && !agentTypeIds.includes(lead)) {
+      return this.invalid(`Its lead "${lead}" is not an agent type of the office.`);
+    }
+    const body = lines.slice(end + 1);
+    const first = body.findIndex((line) => /^##\s+/.test(line));
+    const sections: { heading: string; lines: string[] }[] = [];
+    for (const line of first < 0 ? [] : body.slice(first)) {
+      const heading = /^##\s+(.*)$/.exec(line);
+      if (heading) sections.push({ heading: heading[1]!, lines: [] });
+      else sections.at(-1)!.lines.push(line);
+    }
+    if (sections.length > MAX_APP_COMMANDS)
+      return this.invalid(`An app has at most ${MAX_APP_COMMANDS} commands.`);
+    const commands: AppCommand[] = [];
+    for (const section of sections) {
+      const [command, failure] = this.readCommand(section.heading, section.lines);
+      if (failure) return Fail(failure);
+      if (commands.some((each) => each.name === command.name)) {
+        return this.invalid(`Two commands are called "${command.title}".`);
+      }
+      commands.push(command);
+    }
+    if (commands.length === 0 && !page)
+      return this.invalid('An app has a page, a command or both.');
+    const instructions = (first < 0 ? body : body.slice(0, first)).join('\n').trim();
+    return Ok({
+      name,
+      title,
+      description,
+      ...(page ? { page } : {}),
+      ...(lead ? { lead } : {}),
+      instructions,
+      commands,
+    });
+  }
+
+  /** The grants an app keeps: only what it has, and only the commands it has. */
+  grantsFor(
+    manifest: Pick<AppManifest, 'page' | 'lead' | 'commands'>,
+    wanted: AppGrants,
+  ): AppGrants {
+    return {
+      page: wanted.page && manifest.page !== undefined,
+      lead: wanted.lead && manifest.lead !== undefined,
+      tools: wanted.tools && manifest.commands.length > 0,
+      automations: wanted.automations && manifest.commands.length > 0,
+      commands: manifest.commands
+        .map((command) => command.name)
+        .filter((name) => wanted.commands.includes(name)),
+    };
+  }
+
+  /**
+   * What an app an agent made may do at first: show its page, hand work to its lead and run each command when the user runs
+   * it; not run through people's tools or automations until the user switches that on.
+   */
+  madeGrants(manifest: Pick<AppManifest, 'page' | 'lead' | 'commands'>): AppGrants {
+    return this.grantsFor(manifest, {
+      page: true,
+      lead: true,
+      tools: false,
+      automations: false,
+      commands: manifest.commands.map((command) => command.name),
+    });
+  }
+
+  /**
+   * The grants an app keeps when it is installed again from its folder: a command whose shell command changed, and a new
+   * one, start switched off.
+   */
+  regrant(before: Pick<App, 'commands' | 'grants'>, after: AppManifest): AppGrants {
+    const kept = after.commands.filter((command) =>
+      before.commands.some(
+        (old) =>
+          old.name === command.name &&
+          old.run === command.run &&
+          before.grants.commands.includes(old.name),
+      ),
+    );
+    return this.grantsFor(after, {
+      ...before.grants,
+      commands: kept.map((command) => command.name),
+    });
+  }
+
+  /** Whether the app is on the floor: its own floor, or any floor when it is global. */
+  availableOn(app: Pick<App, 'floorId' | 'global'>, floorId: string): boolean {
+    return app.floorId === floorId || app.global === true;
+  }
+
+  /** What its last state command printed on the floor. */
+  stateOn(app: Pick<App, 'floorId' | 'state' | 'states'>, floorId: string): string | undefined {
+    return floorId === app.floorId ? app.state : app.states?.[floorId];
+  }
+
+  /** What the office snapshot carries of a state instead of it: when it was printed, and its first line. */
+  private markOf(state: string, at: string): AppStateMark {
+    return { at, line: state.split('\n', 1)[0]!.slice(0, MAX_STATE_LINE) };
+  }
+
+  /**
+   * The app as the office snapshot shows it: without its page or its states, which can be of any size, but with a mark of
+   * each state, so a browser knows when to read one again.
+   */
+  appView(app: App, running: readonly string[]) {
+    const {
+      pageHtml: _page,
+      state: _state,
+      states: _states,
+      stateAt: _stateAt,
+      statesAt: _statesAt,
+      ...rest
+    } = app;
+    // An app kept before the time of its state was recorded has its install time.
+    const stateMark =
+      app.state === undefined ? undefined : this.markOf(app.state, app.stateAt ?? app.installedAt);
+    const stateMarks = Object.fromEntries(
+      Object.entries(app.states ?? {}).map(([floorId, state]) => [
+        floorId,
+        this.markOf(state, app.statesAt?.[floorId] ?? app.installedAt),
+      ]),
+    );
+    return {
+      ...rest,
+      ...(stateMark ? { stateMark } : {}),
+      ...(Object.keys(stateMarks).length > 0 ? { stateMarks } : {}),
+      running,
+    };
+  }
+
+  /**
+   * The app after a run on a floor: the run kept with the last ones, and what a state command printed as its state there.
+   */
+  withRun(
+    app: App,
+    command: AppCommand,
+    run: AppRun,
+    printed: string | undefined,
+    floorId: string,
+  ): App {
+    const runs = [...app.runs, { ...run, output: run.output.slice(-MAX_RUN_OUTPUT) }].slice(
+      -MAX_APP_RUNS,
+    );
+    if (!command.state || printed === undefined) return { ...app, runs, updatedAt: run.at };
+    const changed =
+      floorId === app.floorId
+        ? { state: printed, stateAt: run.at }
+        : {
+            states: { ...app.states, [floorId]: printed },
+            statesAt: { ...app.statesAt, [floorId]: run.at },
+          };
+    return { ...app, ...changed, runs, updatedAt: run.at };
+  }
+
+  /** The app with the walls it hangs on: none is left out. */
+  private onWalls(app: App, wallFloors: readonly string[]): App {
+    const { wallFloors: _wallFloors, ...rest } = app;
+    return wallFloors.length > 0 ? { ...rest, wallFloors } : rest;
+  }
+
+  /** Whether the app hangs on the floor's wall: it is on the floor and the floor hung it. */
+  onWallOf(app: Pick<App, 'floorId' | 'global' | 'wallFloors'>, floorId: string): boolean {
+    return this.availableOn(app, floorId) && (app.wallFloors ?? []).includes(floorId);
+  }
+
+  /** The app hung on the floor's wall as a screen, or taken down from it. */
+  withWall(app: App, floorId: string, onWall: boolean, now: string): App {
+    const others = (app.wallFloors ?? []).filter((each) => each !== floorId);
+    return { ...this.onWalls(app, onWall ? [...others, floorId] : others), updatedAt: now };
+  }
+
+  /**
+   * The app made global, or only on its own floor again: then what it printed on the other floors goes, and so do the
+   * other floors' walls.
+   */
+  withGlobal(app: App, global: boolean, now: string): App {
+    if (global) return { ...app, global: true, updatedAt: now };
+    const { states: _states, statesAt: _statesAt, global: _global, ...rest } = app;
+    const own = (app.wallFloors ?? []).filter((each) => each === app.floorId);
+    return { ...this.onWalls(rest, own), updatedAt: now };
+  }
+
+  /** A copy of the app on another floor: what it is and what it may do, without its runs, its state or a wall. */
+  copyOf(app: App, id: string, floorId: string, now: string): App {
+    const {
+      global: _global,
+      state: _state,
+      states: _states,
+      stateAt: _stateAt,
+      statesAt: _statesAt,
+      wallFloors: _wallFloors,
+      ...rest
+    } = app;
+    return { ...rest, id, floorId, runs: [], installedAt: now, updatedAt: now };
+  }
+
+  /** What the app's lead reads before the user's request: the app, what it knows, its commands and its state now. */
+  leadBrief(app: App, request: string, floorId = app.floorId): string {
+    const state = this.stateOn(app, floorId);
+    const commands = app.commands
+      .filter((command) => app.grants.commands.includes(command.name))
+      .map((command) => `- ${command.title}: \`${command.run}\``);
+    return [
+      `[App: ${app.title}] You lead the app “${app.title}” on this floor: ${app.description}`,
+      ...(app.instructions ? [app.instructions] : []),
+      ...(commands.length > 0
+        ? [`Its commands, which the user lets run:\n${commands.join('\n')}`]
+        : []),
+      ...(state ? [`Its state now:\n${state.slice(0, 4000)}`] : []),
+      `The user asks:\n${request}`,
+    ].join('\n\n');
+  }
+
+  /** How an app is written and how it comes onto the floor, written where the place says. */
+  appHowTo(place: AppPlace): readonly string[] {
+    if (!place.global) return APP_HOW_TO;
+    return [
+      `1. Write it in a folder of its own, named after it, in the user's apps folder \`${place.folder}\`, with your own ` +
+        'tools: it is on every floor, so it is not part of this project.',
+      `${APP_MANIFEST_STEP} Its commands run in the folder of the floor it is used on: keep them to what every project has.`,
+      APP_PAGE_STEP,
+      `${APP_INSTALL_STEP} and \`global: true\`${APP_INSTALL_CHECK}`,
+      APP_LIBRARY_STEP,
+    ];
+  }
+
+  /**
+   * What the person who makes an app reads: the user's description, how an app is written, where, and how it comes onto
+   * the floor, or onto every floor.
+   */
+  buildBrief(request: string, place: AppPlace = { global: false }): string {
+    return [
+      `[New app] Make an app for ${place.global ? 'every floor' : 'this floor'}, as the user describes it:\n\n${request}`,
+      ['How to make it:', ...this.appHowTo(place), 'Say in a few sentences what you made.'].join(
+        '\n',
+      ),
+    ].join('\n\n');
+  }
+}

@@ -1,0 +1,188 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
+import type { INestApplication } from '@nestjs/common';
+
+import { communicationTestingApp } from '../../../../test/CommunicationTesting';
+import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RequestGuard } from './RequestGuard';
+
+const TOKEN = 'secret-token';
+
+describe('RequestGuard', () => {
+  let app: INestApplication;
+
+  async function guardOn(host = '127.0.0.1'): Promise<RequestGuard> {
+    vi.stubEnv('CUBO_HOST', host);
+    app = await communicationTestingApp({
+      providers: [
+        RequestGuard,
+        { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
+      ],
+    });
+    return app.get(RequestGuard);
+  }
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  describe('#check', () => {
+    describe('happy path', () => {
+      it.each([['localhost:4517'], ['127.0.0.1:4517'], ['[::1]:4517'], ['LOCALHOST']])(
+        'lets pages through on the loopback host %s',
+        async (host) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({ host, url: '/', authorization: undefined });
+
+          // Assert
+          expect(verdict).toBe('allowed');
+        },
+      );
+
+      it.each([['localhost'], ['::1']])(
+        'keeps to loopback hosts when it listens on %s',
+        async (listening) => {
+          // Arrange
+          const guard = await guardOn(listening);
+
+          // Act
+          const verdict = await guard.check({
+            host: '192.168.1.4:4517',
+            url: '/',
+            authorization: undefined,
+          });
+
+          // Assert
+          expect(verdict).toBe('wrong-host');
+        },
+      );
+
+      it('accepts any host when it listens for remote access', async () => {
+        // Arrange
+        const guard = await guardOn('0.0.0.0');
+
+        // Act
+        const verdict = await guard.check({
+          host: '192.168.1.4:4517',
+          url: '/',
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('accepts the token as a bearer header', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/api/snapshot',
+          authorization: `Bearer ${TOKEN}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('accepts the token as a query parameter', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/api/events?token=${TOKEN}`,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('accepts a raw file with the token in its path, whatever page asks for it', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/api/raw/${TOKEN}/floor-1/floor/index.html`,
+          authorization: undefined,
+          origin: 'null',
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+    });
+
+    describe('error handling', () => {
+      it.each([['evil.example.com'], ['192.168.1.4:4517'], [undefined]])(
+        'refuses the host %s',
+        async (host) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({ host, url: '/', authorization: undefined });
+
+          // Assert
+          expect(verdict).toBe('wrong-host');
+        },
+      );
+
+      it.each([
+        [undefined, '/api/snapshot'],
+        ['Bearer wrong-token!', '/api/snapshot'],
+        ['Bearer short', '/api/snapshot'],
+        ['Basic abc', '/api/snapshot?token=nope'],
+      ])('refuses the api with authorization %s', async (authorization, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({ host: 'localhost', url, authorization });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('refuses a raw file with the wrong token in its path', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/api/raw/wrong/floor-1/floor/README.md',
+          authorization: `Bearer ${TOKEN}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('refuses a sandboxed page’s requests to the office, token or not', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/api/snapshot',
+          authorization: `Bearer ${TOKEN}`,
+          origin: 'null',
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+    });
+  });
+});
