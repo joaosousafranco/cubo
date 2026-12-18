@@ -1,5 +1,7 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
 
@@ -1644,6 +1646,37 @@ describe('FloorPage', () => {
 
       // Assert
       expect(results).toEqual([true, true, true]);
+    });
+
+    it('hangs an app from its pin, shows it on the wall, opens it from there, and takes it down again', async () => {
+      // Arrange
+      const apps = (wallFloors: string[]) => [
+        anApp({ id: 'notes', title: 'Release notes', wallFloors, stateMark: aStateMark('v0.42 drafted') }),
+      ];
+      const client = new FakeOfficeClient();
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: { ...snapshot, apps: apps([]) }, client });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const wallApps = () => within(scene).queryAllByRole('button', { name: /^Open Release notes/ }).length;
+      const answer = (wallFloors: string[]) =>
+        vi.spyOn(client, 'command').mockImplementationOnce(async () => {
+          client.emit({ type: 'snapshot', snapshot: { ...snapshot, apps: apps(wallFloors) } });
+          return Ok(null);
+        });
+
+      // Act
+      const before = wallApps();
+      answer(['floor-1']);
+      await user.click(screen.getByRole('button', { name: 'Hang Release notes on the wall' }));
+      const hung = await within(scene).findByRole('button', { name: 'Open Release notes, up to date' });
+      await user.click(hung);
+      const opened = (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected;
+      await user.keyboard('{Escape}');
+      answer([]);
+      await user.click(screen.getByRole('button', { name: 'Take Release notes off the wall' }));
+
+      // Assert
+      await waitFor(() => expect(wallApps()).toBe(0));
+      expect({ before, opened }).toEqual({ before: 0, opened: true });
     });
   });
 
