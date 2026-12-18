@@ -436,6 +436,27 @@ describe('ACPAgentRuntime', () => {
       }
     });
 
+    it('keeps the agent process for a session opening beside one that fails', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const harness = fakeHarness({ FAKE_ACP_NEW_FAILS: 'first', FAKE_ACP_NEW_DELAY_MS: '300' });
+
+      // Act
+      const [[failed, failure], [second]] = await Promise.all([
+        runtime.openSession(request(harness).sessionRequest),
+        runtime.openSession(request(harness).sessionRequest),
+      ]);
+      const [end] = second ? await second.prompt([{ type: 'text', text: 'still here' }]) : [undefined];
+
+      // Assert
+      expect({ failed, failure: failure?.message, id: second?.id, stopReason: end?.stopReason }).toEqual({
+        failed: undefined,
+        failure: expect.stringContaining('No sessions today'),
+        id: 'fake-session-1',
+        stopReason: 'end_turn',
+      });
+    });
+
     it('stops the agent process once its last session closes', async () => {
       const runtime = newRuntime();
       const { session } = await opened(runtime, fakeHarness());
