@@ -2200,6 +2200,45 @@ describe('TaskRunner', () => {
       },
     );
 
+    it.each([
+      ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
+      ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
+    ])(
+      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, starting no turn on it',
+      async (_, closeIt) => {
+        // Arrange
+        const checkpoints = new FakeCheckpoints();
+        checkpoints.holding = true;
+        const { journal, runner, runtime, staffer } = setup({ checkpoints });
+        await journal.load();
+        const turn = runner.start('task-1', { kind: 'first' });
+        await flush();
+        journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+        runtime.lastSession.finishTurn();
+        await flush();
+        const session = runtime.lastSession;
+
+        // Act
+        await closeIt(runner);
+        checkpoints.release();
+        await turn;
+        await flush();
+
+        // Assert
+        expect({
+          prompts: session.prompts,
+          closed: session.closed,
+          status: journal.get('task-1')!.status,
+          ended: staffer.ended,
+        }).toEqual({
+          prompts: ['Fix the bug'],
+          closed: true,
+          status: 'idle',
+          ended: ['task-1'],
+        });
+      },
+    );
+
     it('leaves a task that failed while its turn ran failed when the turn ends cancelled', async () => {
       // Arrange
       const { journal, runner, runtime } = setup();
