@@ -1,4 +1,5 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type RefObject, useState } from 'react';
 
 import type { PlaybookView, RuleView } from '#shared/contract/OfficeSnapshot';
 import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
@@ -6,6 +7,7 @@ import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aTask } from '../../test/fixtures';
 import { locationSpy, type RenderOptions, renderWithOffice } from '../../test/renderWithOffice';
+import type { Theme } from '../app/useTheme';
 import i18n from '../i18n/i18n';
 import { CommandPalette, PALETTE_KEY } from './CommandPalette';
 
@@ -60,9 +62,20 @@ const LOOPS = aSnapshot({
   ],
 });
 
+function Palette({
+  chooseTheme,
+  returnFocusTo,
+}: {
+  chooseTheme: (theme: Theme) => void;
+  returnFocusTo?: RefObject<HTMLElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  return <CommandPalette chooseTheme={chooseTheme} open={open} onOpenChange={setOpen} returnFocusTo={returnFocusTo} />;
+}
+
 function renderPalette(options: RenderOptions = {}) {
   const chooseTheme = vi.fn();
-  const rendered = renderWithOffice(<CommandPalette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
+  const rendered = renderWithOffice(<Palette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
   return { ...rendered, chooseTheme };
 }
 
@@ -139,6 +152,214 @@ describe('CommandPalette', () => {
         title: screen.getByRole('button', { name: 'Search or do anything' }).getAttribute('title'),
         dialog: screen.queryByRole('dialog'),
       }).toEqual({ title: 'Search or do anything (Ctrl K)', dialog: null });
+    });
+  });
+
+  describe('closing', () => {
+    it('gives the focus back to its button when Escape closes it', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      await user.click(screen.getByRole('button', { name: 'Search or do anything' }));
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Search or do anything' }));
+    });
+
+    it('gives the focus back to where it was before Ctrl K', async () => {
+      // Arrange
+      const field = document.createElement('input');
+      document.body.append(field);
+      renderPalette();
+      field.focus();
+      fireEvent.keyDown(field, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(field));
+      field.remove();
+    });
+
+    it('gives the focus to the place it is told when what opened it has gone', async () => {
+      // Arrange
+      const opener = document.createElement('button');
+      const fallback = document.createElement('button');
+      document.body.append(opener, fallback);
+      renderWithOffice(<Palette chooseTheme={vi.fn()} returnFocusTo={{ current: fallback }} />, { snapshot: SNAPSHOT });
+      opener.focus();
+      fireEvent.keyDown(opener, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+      opener.remove();
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      fallback.remove();
+    });
+
+    it('leaves the focus alone when what opened it has gone and it has nowhere else to go', async () => {
+      // Arrange
+      const opener = document.createElement('button');
+      document.body.append(opener);
+      renderPalette();
+      opener.focus();
+      fireEvent.keyDown(opener, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+      opener.remove();
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('gives the focus back to its button after a go-to action that puts the focus nowhere, as Escape does', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      const button = screen.getByRole('button', { name: 'Search or do anything' });
+      await user.click(button);
+      await user.type(searchBox(), 'vat');
+
+      // Act
+      press('Enter');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+      // Assert
+      expect({ at: locationSpy.current, onButton: document.activeElement === button }).toEqual({
+        at: '/floors/floor-1/tasks/task-1',
+        onButton: true,
+      });
+    });
+
+    it('gives the focus back to where it was before Ctrl K after choosing a theme, which moves no focus', async () => {
+      // Arrange
+      const field = document.createElement('input');
+      document.body.append(field);
+      const { chooseTheme } = renderPalette();
+      field.focus();
+      fireEvent.keyDown(field, { key: 'k', ctrlKey: true });
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'dark theme' } });
+
+      // Act
+      press('Enter');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+      // Assert
+      expect({ theme: chooseTheme.mock.calls, onField: document.activeElement === field }).toEqual({
+        theme: [['dark']],
+        onField: true,
+      });
+      field.remove();
+    });
+
+    it('leaves the focus in the dialog an action opens, not on its button', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      const button = screen.getByRole('button', { name: 'Search or do anything' });
+      await user.click(button);
+      await user.type(searchBox(), 'round the vat');
+
+      // Act
+      press('Enter');
+      const dialog = await screen.findByRole('dialog', { name: 'New task' });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+      // Assert
+      expect({
+        inDialog: dialog.contains(document.activeElement),
+        onButton: document.activeElement === button,
+      }).toEqual({ inDialog: true, onButton: false });
+    });
+
+    it('gives the focus back to its button again after an action, the next time Escape closes it', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      const button = screen.getByRole('button', { name: 'Search or do anything' });
+      await user.click(button);
+      await user.type(searchBox(), 'vat');
+      press('Enter');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(button);
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it('gives the focus back into a dialog that stays open', async () => {
+      // Arrange
+      const other = document.createElement('div');
+      other.setAttribute('role', 'dialog');
+      other.setAttribute('data-state', 'open');
+      const opener = document.createElement('input');
+      other.append(opener);
+      const fallback = document.createElement('button');
+      document.body.append(other, fallback);
+      renderWithOffice(<Palette chooseTheme={vi.fn()} returnFocusTo={{ current: fallback }} />, { snapshot: SNAPSHOT });
+      opener.focus();
+      fireEvent.keyDown(opener, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(opener));
+      other.remove();
+      fallback.remove();
+    });
+
+    it('gives the focus to the place it is told when what had it before Ctrl K was a drawing', async () => {
+      // Arrange
+      const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      drawing.setAttribute('tabindex', '0');
+      const fallback = document.createElement('button');
+      document.body.append(drawing, fallback);
+      renderWithOffice(<Palette chooseTheme={vi.fn()} returnFocusTo={{ current: fallback }} />, { snapshot: SNAPSHOT });
+      drawing.focus();
+      fireEvent.keyDown(drawing, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      drawing.remove();
+      fallback.remove();
+    });
+
+    it('gives the focus to the place it is told when what opened it can no longer be seen', async () => {
+      // Arrange
+      const opener = document.createElement('button');
+      const fallback = document.createElement('button');
+      document.body.append(opener, fallback);
+      renderWithOffice(<Palette chooseTheme={vi.fn()} returnFocusTo={{ current: fallback }} />, { snapshot: SNAPSHOT });
+      opener.focus();
+      fireEvent.keyDown(opener, { key: 'k', ctrlKey: true });
+      await screen.findByRole('dialog', { name: 'Search and commands' });
+      opener.checkVisibility = () => false;
+
+      // Act
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+
+      // Assert
+      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      opener.remove();
+      fallback.remove();
     });
   });
 
