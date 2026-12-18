@@ -182,9 +182,11 @@ export class TaskRunner {
 
   /**
    * The tasks the user made next start first, the latest made next before the others, whatever their floor; then the
-   * messages held at the limit; then the rest of the queue, oldest first.
+   * messages held at the limit; then the rest of the queue, oldest first. Once the office shuts down nothing starts, so a
+   * held message stays held rather than being taken for a start that cannot happen.
    */
   private dispatch(): void {
+    if (this.closed) return;
     const queued = this.journal
       .all()
       .filter((task) => task.status === 'queued')

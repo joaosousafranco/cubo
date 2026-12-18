@@ -2106,6 +2106,30 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.closed).toBe(true);
     });
 
+    it.each([
+      ['stopped', { status: 'stopped' as const, sessionId: 'old' }],
+      ['idle', { status: 'idle' as const, sessionId: 'old' }],
+    ])('keeps the message held for a %s task when a turn ends after shutdown, starting nothing', async (_, held) => {
+      // Arrange
+      const staff = ['staff-1', 'staff-2'].map((id) => aStaffMember({ id }));
+      const tasks = [
+        aTask({ id: 'task-1' }),
+        aTask({ id: 'task-2', staffId: 'staff-2', ...held, queuedMessages: ['go on'] }),
+      ];
+      const { journal, runner, runtime } = await started({ staff, tasks, settings: { maxWorking: 1 } });
+
+      // Act
+      await runner.shutdown();
+      runtime.sessions[0]!.finishTurn('cancelled');
+      await flush();
+
+      // Assert
+      expect({
+        task2: [journal.get('task-2')!.status, journal.get('task-2')!.queuedMessages],
+        sessions: runtime.sessions.length,
+      }).toEqual({ task2: [held.status, ['go on']], sessions: 1 });
+    });
+
     it('lets a turn that ends after shutdown stopped it leave the task stopped', async () => {
       // Arrange
       const { journal, runner, runtime } = setup();
@@ -2268,22 +2292,32 @@ describe('TaskRunner', () => {
         checkpoints.release();
         await turn;
         await flush();
+        const whileSent = journal.get('task-1')!.status;
+        checkpoints.holding = false;
+        runtime.lastSession.finishTurn();
+        await flush();
 
         // Assert
         expect({
           prompts: session.prompts,
           closed: session.closed,
-          ended: staffer.ended,
           newSession: runtime.lastSession !== session,
           newPrompt: runtime.lastSession.prompts.at(-1),
           queued: journal.get('task-1')!.queuedMessages,
+          whileSent,
+          status: journal.get('task-1')!.status,
+          newTurnRunning: runtime.lastSession.turnRunning,
+          ended: staffer.ended,
         }).toEqual({
           prompts: ['Fix the bug'],
           closed: true,
-          ended: ['task-1'],
           newSession: true,
           newPrompt: expect.stringContaining('Also the docs'),
           queued: [],
+          whileSent: 'working',
+          status: 'idle',
+          newTurnRunning: false,
+          ended: ['task-1', 'task-1'],
         });
       },
     );
