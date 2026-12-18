@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { aSnapshot, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
@@ -109,7 +109,50 @@ describe('AppBar', () => {
     void store.startTask({ floorId: 'floor-1', prompt: 'Two', target: { kind: 'auto' } });
 
     // Assert
-    expect(await screen.findByText('Starting 2 tasks…')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Starting 2 tasks…'));
+  });
+
+  it('shows the words of the starting count only on the widest screens, as a tooltip and for screen readers below', async () => {
+    // Arrange
+    const { client, store } = renderWithOffice(<AppBar />);
+    client.hold('starts');
+
+    // Act
+    void store.startTask({ floorId: 'floor-1', prompt: 'One', target: { kind: 'auto' } });
+
+    // Assert
+    const status = screen.getByRole('status');
+    await waitFor(() => expect(status).toHaveTextContent('Starting 1 task…'));
+    const shown = screen.getByTitle('Starting 1 task…');
+    expect({
+      readOnly: status.className.split(' '),
+      shownHidden: shown.getAttribute('aria-hidden'),
+      words: shown.textContent,
+      wordsFrom: shown.querySelector('span')?.className.split(' '),
+    }).toEqual({
+      readOnly: ['sr-only'],
+      shownHidden: 'true',
+      words: 'Starting 1 task…',
+      wordsFrom: ['hidden', '2xl:inline'],
+    });
+  });
+
+  it('keeps an empty status on the page, out of the bar’s layout, so the starting count is announced when it comes', async () => {
+    // Arrange
+    const { client, store } = renderWithOffice(<AppBar />);
+    const status = screen.getByRole('status');
+    const before = { text: status.textContent, classes: status.className, title: status.getAttribute('title') };
+    client.hold('starts');
+
+    // Act
+    void store.startTask({ floorId: 'floor-1', prompt: 'One', target: { kind: 'auto' } });
+
+    // Assert
+    await waitFor(() => expect(status).toHaveTextContent('Starting 1 task…'));
+    expect({ before, same: screen.getByRole('status') === status }).toEqual({
+      before: { text: '', classes: 'sr-only', title: null },
+      same: true,
+    });
   });
 
   it('badges the Review link with how many packets wait', () => {
@@ -151,13 +194,110 @@ describe('AppBar', () => {
       dot,
       title: offline.title,
       after: offline.querySelector('[data-connection]')?.getAttribute('data-connection'),
-      status: screen.queryByRole('status'),
+      status: screen.getByRole('status').textContent,
     }).toEqual({
       dot: 'online',
       title: 'Reconnecting to the office… · People working at once: 0 of the 3 allowed',
       after: 'offline',
-      status: null,
+      status: '',
     });
+  });
+
+  it('leaves the search, the slots and the settings to the menu on phones, and keeps the rest in the bar', () => {
+    // Act
+    renderWithOffice(<AppBar />, { route: '/floors/floor-1', path: '/floors/:floorId' });
+
+    // Assert
+    const phone = (name: RegExp) => screen.getByRole('button', { name }).className.split(' ').includes('max-sm:hidden');
+    expect({
+      search: phone(/^Search or do anything/),
+      slots: phone(/^Connected/),
+      settings: phone(/^Settings$/),
+      menu: phone(/^Open the menu$/),
+      attention: phone(/^Attention/),
+      newTask: phone(/^New task$/),
+      profile: phone(/^Your profile$/),
+    }).toEqual({
+      search: true,
+      slots: true,
+      settings: true,
+      menu: false,
+      attention: false,
+      newTask: false,
+      profile: false,
+    });
+  });
+
+  it('has no New task off a floor, and keeps the other controls where they are', () => {
+    // Act
+    renderWithOffice(<AppBar />, { snapshot: aSnapshot({ floors: [] }) });
+
+    // Assert
+    const phone = (name: RegExp) => screen.getByRole('button', { name }).className.split(' ').includes('max-sm:hidden');
+    expect({
+      newTask: screen.queryByRole('button', { name: 'New task' }),
+      search: phone(/^Search or do anything/),
+      slots: phone(/^Connected/),
+      settings: phone(/^Settings$/),
+      menu: phone(/^Open the menu$/),
+      attention: phone(/^Attention/),
+      profile: phone(/^Your profile$/),
+    }).toEqual({
+      newTask: null,
+      search: true,
+      slots: true,
+      settings: true,
+      menu: false,
+      attention: false,
+      profile: false,
+    });
+  });
+
+  it('does not repeat in the menu what stays in the bar', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, { route: '/floors/floor-1', path: '/floors/:floorId' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Assert
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    expect({
+      newTask: within(menu).queryByRole('button', { name: 'New task' }),
+      attention: within(menu).queryByRole('button', { name: /^Attention/ }),
+      profile: within(menu).queryByRole('button', { name: 'Your profile' }),
+    }).toEqual({ newTask: null, attention: null, profile: null });
+  });
+
+  it('opens the search with Ctrl K and ⌘K, which work with the search button hidden', async () => {
+    // Arrange
+    renderWithOffice(<AppBar />);
+
+    // Act
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const ctrl = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.keyDown(window, { key: 'K', metaKey: true });
+    const meta = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+
+    // Assert
+    expect({ ctrl, meta }).toEqual({ ctrl: true, meta: true });
+  });
+
+  it('shares the search between the menu and the keyboard: Ctrl K closes what the menu opened', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+    const opened = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+
+    // Act
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Assert
+    expect({ opened, after: screen.queryByRole('dialog') }).toEqual({ opened: true, after: null });
   });
 
   it('opens the office settings', async () => {

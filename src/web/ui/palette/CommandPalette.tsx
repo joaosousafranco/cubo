@@ -1,5 +1,13 @@
 import { CornerDownLeft, type LucideIcon, Pin, Search } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { keptItem, localKey } from '../../adapters/LocalStore';
 import {
@@ -101,7 +109,15 @@ function startRows(
   ];
 }
 
-function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => void; close: () => void }) {
+function PalettePanel({
+  chooseTheme,
+  close,
+  onCloseAutoFocus,
+}: {
+  chooseTheme: (theme: Theme) => void;
+  close: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const store = useOfficeStore();
@@ -216,6 +232,7 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
     <DialogContent
       aria-describedby={undefined}
       className="top-[12vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+      onCloseAutoFocus={onCloseAutoFocus}
       onEscapeKeyDown={(event) => {
         if (!acting) return;
         event.preventDefault();
@@ -329,21 +346,60 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
 /**
  * Ctrl K (⌘K on a Mac) finds anything and does most things: tasks, people, floors, rules, files and the office's
  * commands. A sentence offers to start it as a task; Tab shows what else can be done with a result.
+ *
+ * Dismissed, it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
+ * When that has left the page, sits in a dialog that is closing (a menu sliding out) or is hidden, the focus goes to
+ * `returnFocusTo`. The focus is given back only while it is on the body or inside the closing palette: an action that
+ * moves it elsewhere (into a dialog it opens, say) keeps it there; one that moves none, such as choosing a theme, gives
+ * it back as a dismiss does.
  */
-export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) => void }) {
+export function CommandPalette({
+  chooseTheme,
+  open,
+  onOpenChange: setOpen,
+  returnFocusTo,
+}: {
+  chooseTheme: (theme: Theme) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocusTo?: RefObject<HTMLElement | null> | undefined;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  // Before the dialog moves the focus in: its own effects come after this one.
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+  }, [open]);
+  const giveFocusBack = (event: Event) => {
+    event.preventDefault();
+    const from = opener.current;
+    opener.current = null;
+    // The palette has left the page by now, which drops the focus on the body, unless an action put it somewhere: in a
+    // dialog it opened, say. That stays where it is.
+    const now = document.activeElement;
+    const moved =
+      now !== null && now !== document.body && !(event.target instanceof Node && event.target.contains(now));
+    if (moved) return;
+    // A menu that closed may still be on the page while it slides out, or the opener may be hidden now.
+    const gone =
+      !from?.isConnected ||
+      from.closest('[role="dialog"][data-state="closed"]') !== null ||
+      ('checkVisibility' in from && !from.checkVisibility());
+    // The menu button is hidden from lg up, and focusing a hidden element does nothing: the focus stays on the body.
+    (gone ? returnFocusTo?.current : from)?.focus();
+  };
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       // A terminal has its own use for the keys.
       if (event.target instanceof Element && event.target.closest('.xterm')) return;
       event.preventDefault();
-      setOpen((now) => !now);
+      setOpen(!open);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [open, setOpen]);
   const shortcut = onMac() ? '⌘K' : 'Ctrl K';
   return (
     <>
@@ -354,14 +410,16 @@ export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) =>
         aria-label={t('palette.open')}
         title={`${t('palette.open')} (${shortcut})`}
         onClick={() => setOpen(true)}
-        className="mr-1 gap-2 text-muted-foreground"
+        className="mr-1 gap-2 text-muted-foreground max-sm:hidden"
       >
         <Search />
         <span className="hidden md:inline">{t('palette.search')}</span>
         <kbd className="hidden rounded border bg-muted px-1 font-sans text-[10px] md:inline">{shortcut}</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        {open && <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} />}
+        {open && (
+          <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} onCloseAutoFocus={giveFocusBack} />
+        )}
       </Dialog>
     </>
   );

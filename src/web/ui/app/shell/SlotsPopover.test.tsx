@@ -53,10 +53,12 @@ describe('SlotsPopover', () => {
 
     // Assert
     expect({
+      scrollsOnItsOwn: panel.className.split(' ').includes('overflow-y-auto'),
       counts: within(panel).getByText(/busy ·/).textContent,
       slots: within(panel).getByRole('status', { name: 'People working at once' }).textContent,
       commands: client.commands,
     }).toEqual({
+      scrollsOnItsOwn: true,
       counts: '1 busy · 1 waiting',
       slots: '2',
       commands: [
