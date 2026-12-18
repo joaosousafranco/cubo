@@ -39,7 +39,8 @@
     "typescript": "7.1.2"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": "26.15.1",
+    "npm": "11.21.3"
   },
   "allowScripts": {
     "node-pty": true,
