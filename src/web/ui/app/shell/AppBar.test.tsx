@@ -109,7 +109,7 @@ describe('AppBar', () => {
     void store.startTask({ floorId: 'floor-1', prompt: 'Two', target: { kind: 'auto' } });
 
     // Assert
-    expect(await screen.findByText('Starting 2 tasks…')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Starting 2 tasks…'));
   });
 
   it('shows the words of the starting count only on the widest screens, as a tooltip and for screen readers below', async () => {
@@ -121,13 +121,38 @@ describe('AppBar', () => {
     void store.startTask({ floorId: 'floor-1', prompt: 'One', target: { kind: 'auto' } });
 
     // Assert
-    const words = await screen.findByText('Starting 1 task…');
-    const classes = words.className.split(' ');
+    const status = screen.getByRole('status');
+    await waitFor(() => expect(status).toHaveTextContent('Starting 1 task…'));
+    const shown = screen.getByTitle('Starting 1 task…');
     expect({
-      hiddenBelow: classes.includes('sr-only'),
-      shownFrom: classes.filter((name) => name.endsWith(':not-sr-only')),
-      tooltip: screen.getByRole('status').getAttribute('title'),
-    }).toEqual({ hiddenBelow: true, shownFrom: ['2xl:not-sr-only'], tooltip: 'Starting 1 task…' });
+      readOnly: status.className.split(' '),
+      shownHidden: shown.getAttribute('aria-hidden'),
+      words: shown.textContent,
+      wordsFrom: shown.querySelector('span')?.className.split(' '),
+    }).toEqual({
+      readOnly: ['sr-only'],
+      shownHidden: 'true',
+      words: 'Starting 1 task…',
+      wordsFrom: ['hidden', '2xl:inline'],
+    });
+  });
+
+  it('keeps an empty status on the page, out of the bar’s layout, so the starting count is announced when it comes', async () => {
+    // Arrange
+    const { client, store } = renderWithOffice(<AppBar />);
+    const status = screen.getByRole('status');
+    const before = { text: status.textContent, classes: status.className, title: status.getAttribute('title') };
+    client.hold('starts');
+
+    // Act
+    void store.startTask({ floorId: 'floor-1', prompt: 'One', target: { kind: 'auto' } });
+
+    // Assert
+    await waitFor(() => expect(status).toHaveTextContent('Starting 1 task…'));
+    expect({ before, same: screen.getByRole('status') === status }).toEqual({
+      before: { text: '', classes: 'sr-only', title: null },
+      same: true,
+    });
   });
 
   it('badges the Review link with how many packets wait', () => {
@@ -169,12 +194,12 @@ describe('AppBar', () => {
       dot,
       title: offline.title,
       after: offline.querySelector('[data-connection]')?.getAttribute('data-connection'),
-      status: screen.queryByRole('status'),
+      status: screen.getByRole('status').textContent,
     }).toEqual({
       dot: 'online',
       title: 'Reconnecting to the office… · People working at once: 0 of the 3 allowed',
       after: 'offline',
-      status: null,
+      status: '',
     });
   });
 
