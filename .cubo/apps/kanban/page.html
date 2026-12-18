@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanban</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f5f1;
+    --column: #ecebe5;
+    --card: #ffffff;
+    --ink: #1d1c19;
+    --muted: #6b6960;
+    --line: #d8d6cd;
+    --accent: #2f5bd3;
+    --accent-ink: #ffffff;
+    --todo: #8a6d1f;
+    --doing: #2f5bd3;
+    --done: #2e7d4f;
+    --danger: #b3261e;
+    --drop: #dfe7fb;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614;
+      --column: #1f1f1c;
+      --card: #2a2a26;
+      --ink: #eeece6;
+      --muted: #a3a097;
+      --line: #3a3934;
+      --accent: #8fb0ff;
+      --accent-ink: #10131c;
+      --todo: #e0c26b;
+      --doing: #8fb0ff;
+      --done: #7fcf9f;
+      --danger: #ffb4ab;
+      --drop: #26324d;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 12px;
+  }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  h1 { font-size: 16px; margin: 0; letter-spacing: 0.01em; }
+  .spacer { flex: 1; }
+  button {
+    font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--card);
+    color: var(--ink); padding: 4px 10px; cursor: pointer; min-height: 28px;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--danger); border-color: currentColor; }
+  .confirm { display: flex; align-items: center; gap: 6px; }
+  .message { margin: 0 0 10px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--danger); color: var(--danger); }
+  .message[hidden] { display: none; }
+  .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 560px) { .board { grid-template-columns: 1fr; } }
+  section { background: var(--column); border-radius: 8px; padding: 8px; min-height: 120px; border: 2px solid transparent; }
+  section.over { background: var(--drop); border-color: var(--accent); border-style: dashed; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 4px 8px; display: flex; gap: 6px; align-items: center; }
+  h2 .dot { width: 8px; height: 8px; border-radius: 50%; }
+  #todo h2 .dot { background: var(--todo); }
+  #in-progress h2 .dot { background: var(--doing); }
+  #done h2 .dot { background: var(--done); }
+  h2 .count { color: var(--muted); font-weight: 500; }
+  ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px; box-shadow: var(--shadow); }
+  .card[draggable="true"] { cursor: grab; }
+  .card.dragging { opacity: 0.5; }
+  .card.pending { border-style: dashed; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .detail { color: var(--muted); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .meta .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .meta button { margin-left: auto; min-height: 24px; padding: 2px 8px; font-size: 12px; }
+  .empty { color: var(--muted); font-size: 12px; padding: 8px 4px; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="heading">Kanban</h1>
+  <span class="hint" id="hint"></span>
+  <span class="spacer"></span>
+  <span id="clear-area"></span>
+</header>
+<p class="message" id="message" role="alert" hidden></p>
+<div class="board">
+  <section id="todo" aria-labelledby="todo-heading"><h2 id="todo-heading"><span class="dot"></span><span class="name"></span><span class="count"></span></h2><ol></ol></section>
+  <section id="in-progress" aria-labelledby="in-progress-heading"><h2 id="in-progress-heading"><span class="dot"></span><span class="name"></span><span class="count"></span></h2><ol></ol></section>
+  <section id="done" aria-labelledby="done-heading"><h2 id="done-heading"><span class="dot"></span><span class="name"></span><span class="count"></span></h2><ol></ol></section>
+</div>
+<script>
+  'use strict';
+  const TEXT = {
+    en: {
+      title: 'Kanban',
+      todo: 'Todo',
+      'in-progress': 'In progress',
+      done: 'Done',
+      empty: 'No cards',
+      start: 'Start',
+      startLabel: 'Start "{title}"',
+      starting: 'Starting…',
+      by: 'by {name}',
+      clearDone: 'Clear done',
+      confirmClear: 'Delete {count} done cards?',
+      confirmYes: 'Clear',
+      confirmNo: 'Cancel',
+      startFailed: 'Could not start "{title}". Check that the Start command is switched on, then try again.',
+      hint: 'Drag a card from Todo to In progress to start its lead.',
+      loading: 'Loading…',
+    },
+    pt: {
+      title: 'Kanban',
+      todo: 'Por fazer',
+      'in-progress': 'Em curso',
+      done: 'Feito',
+      empty: 'Sem cartões',
+      start: 'Iniciar',
+      startLabel: 'Iniciar "{title}"',
+      starting: 'A iniciar…',
+      by: 'por {name}',
+      clearDone: 'Limpar feitos',
+      confirmClear: 'Apagar {count} cartões feitos?',
+      confirmYes: 'Limpar',
+      confirmNo: 'Cancelar',
+      startFailed: 'Não foi possível iniciar "{title}". Confirme que o comando Iniciar está ativo e tente de novo.',
+      hint: 'Arraste um cartão de Por fazer para Em curso para iniciar o seu líder.',
+      loading: 'A carregar…',
+    },
+  };
+  const LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
+  const LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
+  document.documentElement.lang = LOCALE;
+  function t(key, values) {
+    return TEXT[LANG][key].replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
+  }
+  const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
+  function when(iso) {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? '' : DATE.format(date);
+  }
+
+  const REFRESH_MS = 10000;
+  const START_SEEN_WAIT_MS = 3000;
+  const STATE_WAIT_MS = 6000;
+  const MOVE_GRACE_MS = 1500;
+  const COLUMNS = ['todo', 'in-progress', 'done'];
+
+  let board = { tasks: [] };
+  let loaded = false;
+  let running = [];
+  let confirming = false;
+  let focusConfirm = false;
+  let dragged = null;
+  let errorText = '';
+  /** The card the user started, until the board shows it moved or Start is known to have failed. */
+  let pending = null;
+
+  function post(command, input) {
+    const message = input === undefined ? { type: 'cubo:run', command } : { type: 'cubo:run', command, input };
+    parent.postMessage(message, '*');
+  }
+  function refresh() {
+    if (!running.includes('state')) post('state');
+  }
+  function find(id) {
+    return board.tasks.find((task) => task.id === id);
+  }
+  function statusOf(task) {
+    return pending && pending.id === task.id && task.status === 'todo' ? 'in-progress' : task.status;
+  }
+  function canStart(task) {
+    return Boolean(task) && task.status === 'todo' && !pending && !running.includes('start');
+  }
+
+  function startCard(id) {
+    const task = find(id);
+    if (!canStart(task)) return;
+    errorText = '';
+    pending = { id, title: task.title, phase: 'sent', at: Date.now(), seen: false };
+    post('start', id);
+    render();
+  }
+
+  /** Follows a started card: Start runs, then a fresh state shows the card moved, or it did not and Start failed. */
+  function follow() {
+    if (!pending) return;
+    const now = Date.now();
+    const task = find(pending.id);
+    if (task && task.status !== 'todo') {
+      pending = null;
+      return;
+    }
+    if (pending.phase === 'sent') {
+      if (running.includes('start')) pending.seen = true;
+      else if (pending.seen || now - pending.at > START_SEEN_WAIT_MS) {
+        pending.phase = 'ran';
+      }
+    }
+    if (pending.phase === 'ran' && !running.includes('state')) {
+      post('state');
+      pending.phase = 'checking';
+      pending.at = now;
+      pending.stateSeen = false;
+      pending.clearedAt = 0;
+    }
+    if (pending.phase === 'checking') {
+      if (running.includes('state')) pending.stateSeen = true;
+      else if (pending.stateSeen && !pending.clearedAt) pending.clearedAt = now;
+      const settled = pending.clearedAt && now - pending.clearedAt > MOVE_GRACE_MS;
+      if (settled || now - pending.at > STATE_WAIT_MS) {
+        errorText = t('startFailed', { title: pending.title });
+        pending = null;
+      }
+    }
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function card(task) {
+    const status = statusOf(task);
+    const item = element('li', 'card');
+    item.dataset.id = task.id;
+    item.append(element('div', 'title', task.title));
+    if (task.detail) item.append(element('div', 'detail', task.detail));
+    const meta = element('div', 'meta');
+    meta.append(element('span', 'id', `#${task.id}`));
+    if (task.createdBy) meta.append(element('span', '', t('by', { name: task.createdBy })));
+    const stamp = status === 'done' ? task.doneAt : status === 'in-progress' ? task.startedAt : task.createdAt;
+    if (stamp) {
+      const time = element('time', '', when(stamp));
+      time.dateTime = stamp;
+      meta.append(time);
+    }
+    if (pending && pending.id === task.id) {
+      item.classList.add('pending');
+      meta.append(element('span', '', t('starting')));
+    } else if (status === 'todo') {
+      item.draggable = canStart(task);
+      const start = element('button', '', t('start'));
+      start.type = 'button';
+      start.disabled = !canStart(task);
+      start.setAttribute('aria-label', t('startLabel', { title: task.title }));
+      start.addEventListener('click', () => startCard(task.id));
+      meta.append(start);
+      item.addEventListener('dragstart', (event) => {
+        dragged = task.id;
+        item.classList.add('dragging');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', task.id);
+      });
+      item.addEventListener('dragend', () => {
+        dragged = null;
+        item.classList.remove('dragging');
+        document.getElementById('in-progress').classList.remove('over');
+      });
+    }
+    item.append(meta);
+    return item;
+  }
+
+  function renderClear(doneCount) {
+    const area = document.getElementById('clear-area');
+    area.replaceChildren();
+    const busy = running.includes('clear-done');
+    if (confirming && doneCount > 0 && !busy) {
+      const box = element('span', 'confirm');
+      box.append(element('span', '', t('confirmClear', { count: doneCount })));
+      const yes = element('button', 'danger', t('confirmYes'));
+      yes.type = 'button';
+      yes.addEventListener('click', () => {
+        confirming = false;
+        post('clear-done');
+        render();
+      });
+      const no = element('button', '', t('confirmNo'));
+      no.type = 'button';
+      no.addEventListener('click', () => {
+        confirming = false;
+        render();
+        document.getElementById('clear').focus();
+      });
+      box.append(yes, no);
+      area.append(box);
+      if (focusConfirm) no.focus();
+      focusConfirm = false;
+      return;
+    }
+    confirming = false;
+    const clear = element('button', '', t('clearDone'));
+    clear.id = 'clear';
+    clear.type = 'button';
+    clear.disabled = doneCount === 0 || busy;
+    clear.addEventListener('click', () => {
+      confirming = true;
+      focusConfirm = true;
+      render();
+    });
+    area.append(clear);
+  }
+
+  function render() {
+    const focusedId = document.activeElement?.closest?.('.card')?.dataset.id;
+    for (const column of COLUMNS) {
+      const section = document.getElementById(column);
+      const cards = board.tasks.filter((task) => statusOf(task) === column);
+      section.querySelector('.name').textContent = t(column);
+      section.querySelector('.count').textContent = loaded ? String(cards.length) : '';
+      const list = section.querySelector('ol');
+      list.replaceChildren(...cards.map(card));
+      if (cards.length === 0) list.append(element('li', 'empty', loaded ? t('empty') : t('loading')));
+    }
+    if (focusedId) {
+      const again = document.querySelector(`.card[data-id="${CSS.escape(focusedId)}"] button`);
+      if (again && !again.disabled) again.focus();
+    }
+    renderClear(board.tasks.filter((task) => task.status === 'done').length);
+    const message = document.getElementById('message');
+    message.textContent = errorText;
+    message.hidden = !errorText;
+  }
+
+  const target = document.getElementById('in-progress');
+  target.addEventListener('dragover', (event) => {
+    if (!dragged || !canStart(find(dragged))) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    target.classList.add('over');
+  });
+  target.addEventListener('dragleave', (event) => {
+    if (!target.contains(event.relatedTarget)) target.classList.remove('over');
+  });
+  target.addEventListener('drop', (event) => {
+    event.preventDefault();
+    target.classList.remove('over');
+    const id = dragged;
+    dragged = null;
+    if (id) startCard(id);
+  });
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (event.source !== parent || !data || data.type !== 'cubo:state') return;
+    running = Array.isArray(data.running) ? data.running : [];
+    if (typeof data.state === 'string') {
+      try {
+        const next = JSON.parse(data.state);
+        if (next && Array.isArray(next.tasks)) {
+          board = next;
+          loaded = true;
+        }
+      } catch {
+        // Not a board: keep the last one.
+      }
+    }
+    follow();
+    render();
+  });
+
+  document.getElementById('heading').textContent = t('title');
+  document.getElementById('hint').textContent = t('hint');
+  render();
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+  setInterval(() => {
+    if (!pending) return;
+    follow();
+    render();
+  }, 500);
+</script>
+</body>
+</html>
