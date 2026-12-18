@@ -352,11 +352,15 @@ describe('happy path', () => {
     const { KANBAN_FILE: _file, ...env } = process.env;
 
     // Act
-    const run = spawnSync(process.execPath, [BOARD, 'add', cardFile(markdown('From a tree'))], {
-      cwd: tree,
-      env,
-      encoding: 'utf8',
-    });
+    const run = spawnSync(
+      process.execPath,
+      [BOARD, 'add', '--by', 'Ada', cardFile(markdown('From a tree'))],
+      {
+        cwd: tree,
+        env,
+        encoding: 'utf8',
+      },
+    );
 
     // Assert
     assert.equal(run.status, 0);
@@ -372,7 +376,7 @@ describe('ready gate', () => {
     const text = markdown('X', { ...rest, How: '   ', Why: '' });
 
     // Act
-    const run = board(['add', cardFile(text)]);
+    const run = board(['add', '--by', 'Ada', cardFile(text)]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -384,9 +388,9 @@ describe('ready gate', () => {
 
   test('a card with no title or only a blank title fails and names it with the other gaps', () => {
     // Act
-    const none = board(['add', cardFile(markdown('').replace(/^# .*$/m, ''))]);
-    const blank = board(['add', cardFile(markdown('   '))]);
-    const empty = board(['add', cardFile('')]);
+    const none = board(['add', '--by', 'Ada', cardFile(markdown('').replace(/^# .*$/m, ''))]);
+    const blank = board(['add', '--by', 'Ada', cardFile(markdown('   '))]);
+    const empty = board(['add', '--by', 'Ada', cardFile('')]);
 
     // Assert
     assert.equal(none.code, 1);
@@ -403,7 +407,12 @@ describe('ready gate', () => {
 
   test('a bare N/A without a reason is not filled; N/A with a reason is', () => {
     // Act
-    const bare = board(['add', cardFile(markdown('X', { ...SECTIONS, Assumptions: 'n/a.' }))]);
+    const bare = board([
+      'add',
+      '--by',
+      'Ada',
+      cardFile(markdown('X', { ...SECTIONS, Assumptions: 'n/a.' })),
+    ]);
 
     // Assert
     assert.equal(bare.code, 1);
@@ -413,8 +422,8 @@ describe('ready gate', () => {
 
   test('an unknown or repeated section fails and names it', () => {
     // Act
-    const unknown = board(['add', cardFile(`${markdown()}\n## Notes\nmore`)]);
-    const twice = board(['add', cardFile(`${markdown()}\n## why\nagain`)]);
+    const unknown = board(['add', '--by', 'Ada', cardFile(`${markdown()}\n## Notes\nmore`)]);
+    const twice = board(['add', '--by', 'Ada', cardFile(`${markdown()}\n## why\nagain`)]);
 
     // Assert
     assert.equal(unknown.code, 1);
@@ -426,8 +435,13 @@ describe('ready gate', () => {
 
   test('a title over 120 characters or a section over 4000 fails', () => {
     // Act
-    const long = board(['add', cardFile(markdown('x'.repeat(121)))]);
-    const section = board(['add', cardFile(markdown('X', { ...SECTIONS, How: 'h'.repeat(4001) }))]);
+    const long = board(['add', '--by', 'Ada', cardFile(markdown('x'.repeat(121)))]);
+    const section = board([
+      'add',
+      '--by',
+      'Ada',
+      cardFile(markdown('X', { ...SECTIONS, How: 'h'.repeat(4001) })),
+    ]);
 
     // Assert
     assert.equal(long.code, 1);
@@ -438,11 +452,11 @@ describe('ready gate', () => {
 
   test('add with no file, a missing file, two files or a bad design id fails', () => {
     // Act
-    const none = board(['add']);
-    const missing = board(['add', join(folder, 'nope.md')]);
-    const two = board(['add', cardFile(), cardFile(markdown(), 'b.md')]);
-    const design = board(['add', cardFile(), '--design', '../x; rm']);
-    const shortForm = board(['add', 'Just a title']);
+    const none = board(['add', '--by', 'Ada']);
+    const missing = board(['add', '--by', 'Ada', join(folder, 'nope.md')]);
+    const two = board(['add', '--by', 'Ada', cardFile(), cardFile(markdown(), 'b.md')]);
+    const design = board(['add', '--by', 'Ada', cardFile(), '--design', '../x; rm']);
+    const shortForm = board(['add', '--by', 'Ada', 'Just a title']);
 
     // Assert
     assert.equal(none.code, 1);
@@ -593,7 +607,7 @@ describe('error handling', () => {
     writeFileSync(file, '{oops');
 
     // Act
-    const run = board(['add', cardFile()]);
+    const run = board(['add', '--by', 'Ada', cardFile()]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -745,13 +759,31 @@ describe('error paths of every verb', () => {
     assert.equal(tasks()[0].createdBy, 'n'.repeat(80));
   });
 
-  test('add with no --by records the author as unknown', () => {
+  test('add with no --by is refused, says to add --by <your name>, and leaves the board as it is', () => {
+    // Arrange
+    added('first');
+    const before = readFileSync(file, 'utf8');
+
+    // Act
+    const fromFile = board(['add', cardFile()]);
+    const stdin = board(['add', '--stdin'], {}, { input: markdown() });
+
+    // Assert
+    for (const run of [fromFile, stdin]) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /add needs --by <your name>/);
+      assert.equal(run.out, '');
+    }
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  test('add with no --by on a new board makes no board file', () => {
     // Act
     const run = board(['add', cardFile()]);
 
     // Assert
-    assert.equal(run.code, 0);
-    assert.equal(tasks()[0].createdBy, 'unknown');
+    assert.equal(run.code, 1);
+    assert.equal(existsSync(file), false);
   });
 
   test('a card started twice keeps its first start time', () => {
@@ -878,7 +910,12 @@ describe('error paths of every verb', () => {
 describe('ready gate edges', () => {
   test('a section with only blank lines is blank and fails the gate', () => {
     // Act
-    const run = board(['add', cardFile(markdown('X', { ...SECTIONS, What: '\n   \n\t\n' }))]);
+    const run = board([
+      'add',
+      '--by',
+      'Ada',
+      cardFile(markdown('X', { ...SECTIONS, What: '\n   \n\t\n' })),
+    ]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -888,7 +925,7 @@ describe('ready gate edges', () => {
 
   test('a heading with no section name fails as an unknown section', () => {
     // Act
-    const run = board(['add', cardFile(`${markdown()}\n##\nmore`)]);
+    const run = board(['add', '--by', 'Ada', cardFile(`${markdown()}\n##\nmore`)]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -900,7 +937,7 @@ describe('ready gate edges', () => {
     const how = '### Step 1\nDo it.\n# Not a title\nDone.';
 
     // Act
-    const run = board(['add', cardFile(markdown('X', { ...SECTIONS, How: how }))]);
+    const run = board(['add', '--by', 'Ada', cardFile(markdown('X', { ...SECTIONS, How: how }))]);
 
     // Assert
     assert.equal(run.code, 0);
@@ -910,7 +947,7 @@ describe('ready gate edges', () => {
 
   test('a card file with Windows line endings reads the same', () => {
     // Act
-    const run = board(['add', cardFile(markdown().replace(/\n/g, '\r\n'))]);
+    const run = board(['add', '--by', 'Ada', cardFile(markdown().replace(/\n/g, '\r\n'))]);
 
     // Assert
     assert.equal(run.code, 0);
@@ -920,7 +957,7 @@ describe('ready gate edges', () => {
 
   test('a card file over 60000 characters fails', () => {
     // Act
-    const run = board(['add', cardFile(`${markdown()}\n${' '.repeat(60001)}`)]);
+    const run = board(['add', '--by', 'Ada', cardFile(`${markdown()}\n${' '.repeat(60001)}`)]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -930,7 +967,7 @@ describe('ready gate edges', () => {
 
   test('add --stdin with nothing on stdin fails the gate', () => {
     // Act
-    const run = board(['add', '--stdin'], {}, { input: '' });
+    const run = board(['add', '--by', 'Ada', '--stdin'], {}, { input: '' });
 
     // Assert
     assert.equal(run.code, 1);
@@ -939,7 +976,7 @@ describe('ready gate edges', () => {
 
   test('add with both a file and --stdin fails', () => {
     // Act
-    const run = board(['add', cardFile(), '--stdin'], {}, { input: markdown() });
+    const run = board(['add', '--by', 'Ada', cardFile(), '--stdin'], {}, { input: markdown() });
 
     // Assert
     assert.equal(run.code, 1);
@@ -1082,13 +1119,13 @@ describe('a missing or corrupt board file', () => {
 
     // Assert
     assert.equal(run.code, 0);
-    assert.deepEqual(JSON.parse(run.out), { tasks: [] });
-    assert.deepEqual(tasks(), []);
+    assert.deepEqual(JSON.parse(run.out), { version: 1, tasks: [] });
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, tasks: [] });
   });
 
   test('add on a missing board creates its folder and the file', () => {
     // Act
-    const run = board(['add', cardFile()]);
+    const run = board(['add', '--by', 'Ada', cardFile()]);
 
     // Assert
     assert.equal(run.code, 0);
@@ -1120,7 +1157,7 @@ describe('a missing or corrupt board file', () => {
       // Act
       const runs = [
         board(['state']),
-        board(['add', cardFile()]),
+        board(['add', '--by', 'Ada', cardFile()]),
         board(['start', 'abcdef']),
         board(['check', 'abcdef', '1']),
         board(['ask', 'abcdef', 'Why?']),
@@ -1142,7 +1179,7 @@ describe('a missing or corrupt board file', () => {
 
   test('KANBAN_FILE as a relative path is read from the current folder', () => {
     // Act
-    const run = board(['add', cardFile()], { KANBAN_FILE: 'boards/k.json' });
+    const run = board(['add', '--by', 'Ada', cardFile()], { KANBAN_FILE: 'boards/k.json' });
 
     // Assert
     assert.equal(run.code, 0);
@@ -1242,7 +1279,11 @@ describe('shell-looking input is plain text', () => {
     const text = nasty(pwned);
 
     // Act
-    const run = board(['add', '--stdin'], {}, { input: markdown('X', { ...SECTIONS, Why: text }) });
+    const run = board(
+      ['add', '--by', 'Ada', '--stdin'],
+      {},
+      { input: markdown('X', { ...SECTIONS, Why: text }) },
+    );
 
     // Assert
     assert.equal(run.code, 0);
@@ -1318,7 +1359,10 @@ describe('concurrency and the lock', () => {
     const b = cardFile(markdown('B'), 'b.md');
 
     // Act
-    const runs = await Promise.all([boardAsync(['add', a]), boardAsync(['add', b])]);
+    const runs = await Promise.all([
+      boardAsync(['add', '--by', 'Ada', a]),
+      boardAsync(['add', '--by', 'Ada', b]),
+    ]);
 
     // Assert
     for (const run of runs) assert.equal(run.code, 0, run.err);
@@ -1336,7 +1380,7 @@ describe('concurrency and the lock', () => {
     const files = titles.map((title, index) => cardFile(markdown(title), `${index}.md`));
 
     // Act
-    const runs = await Promise.all(files.map((path) => boardAsync(['add', path])));
+    const runs = await Promise.all(files.map((path) => boardAsync(['add', '--by', 'Ada', path])));
 
     // Assert
     for (const run of runs) assert.equal(run.code, 0, run.err);
@@ -1389,7 +1433,7 @@ describe('concurrency and the lock', () => {
     utimesSync(lock, old, old);
 
     // Act
-    const run = board(['add', cardFile()]);
+    const run = board(['add', '--by', 'Ada', cardFile()]);
 
     // Assert
     assert.equal(run.code, 0, run.err);
@@ -1405,7 +1449,7 @@ describe('concurrency and the lock', () => {
     writeFileSync(lock, '');
 
     // Act
-    const run = board(['add', cardFile(markdown('second'))]);
+    const run = board(['add', '--by', 'Ada', cardFile(markdown('second'))]);
 
     // Assert
     assert.equal(run.code, 1);
@@ -1420,7 +1464,7 @@ describe('concurrency and the lock', () => {
 
     // Act
     const failed = board(['start', 'zzzzzz']);
-    const next = board(['add', cardFile(markdown('next'))]);
+    const next = board(['add', '--by', 'Ada', cardFile(markdown('next'))]);
 
     // Assert
     assert.equal(failed.code, 1);

@@ -4,7 +4,7 @@
 // Errors go to stderr with exit code 1.
 //
 //   node .cubo/apps/kanban/board.mjs state
-//   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin [--by <name>] [--design <designId>]
+//   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin --by <name> [--design <designId>]
 //   node .cubo/apps/kanban/board.mjs start [<id>]        (no id: read from the CUBO_INPUT env var)
 //   node .cubo/apps/kanban/board.mjs check <id> <n> [--by <lead>]              (verification point n passes)
 //   node .cubo/apps/kanban/board.mjs uncheck <id> <n> [--by <lead>]            (back to waiting)
@@ -81,7 +81,7 @@ const STATES = { wait: 'waiting', ok: 'passed', fail: 'failed' };
 const USAGE = [
   'Usage: node .cubo/apps/kanban/board.mjs <verb>',
   '  state',
-  '  add <card.md> | --stdin [--by <name>] [--design <designId>]',
+  '  add <card.md> | --stdin --by <name> [--design <designId>]',
   '  start [<id>]   (no id: reads CUBO_INPUT)',
   '  check <id> <n> | uncheck <id> <n> [--by <lead>]   (n: 1 to 6)',
   '  fail <id> <n> "<reason>" [--by <lead>]',
@@ -119,7 +119,11 @@ function boardFile() {
   return join(floorFolder(process.cwd()), '.cubo', 'kanban.json');
 }
 
-function read(file) {
+/**
+ * Reads the board. A verb that changes it passes `changing`: then a board of a version this copy does not know is
+ * refused at once, before any of the verb's own rules looks at its cards.
+ */
+function read(file, { changing = false } = {}) {
   if (!existsSync(file)) return { tasks: [] };
   let board;
   try {
@@ -129,6 +133,7 @@ function read(file) {
   }
   // The version first: a newer board in a shape this copy does not know needs a newer copy, not a fix.
   const known = board?.version === undefined || board.version === VERSION;
+  if (!known && changing) throw unknownVersion(file, board.version, 'does not change it');
   const cards = Array.isArray(board?.tasks) && board.tasks.every(isCard);
   if (!known && !cards) throw unknownVersion(file, board.version, 'cannot read it');
   if (!board || !Array.isArray(board.tasks)) {
@@ -155,21 +160,24 @@ function unknownVersion(file, version, refusal) {
 
 /**
  * Writes the board whole or not at all: a temp file beside it, then a rename over it. Refuses a board of a version
- * this copy does not know, so an older copy never rewrites a newer board in its own format.
+ * this copy does not know, so an older copy never rewrites a newer board in its own format. Returns the board as written,
+ * with its version, so what a verb prints is what the file has.
  */
 function write(file, board) {
   if (board.version !== undefined && board.version !== VERSION) {
     throw unknownVersion(file, board.version, 'does not change it');
   }
   mkdirSync(dirname(file), { recursive: true });
+  const saved = { version: VERSION, ...board };
   const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   try {
-    writeFileSync(temp, `${JSON.stringify({ version: VERSION, ...board }, null, 2)}\n`, 'utf8');
+    writeFileSync(temp, `${JSON.stringify(saved, null, 2)}\n`, 'utf8');
     renameSync(temp, file);
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;
   }
+  return saved;
 }
 
 function sameFile(a, b) {
@@ -262,10 +270,10 @@ function find(board, id) {
   return task;
 }
 
-/** Reads `add`'s words: one card file or --stdin, and --by, --design. */
+/** Reads `add`'s words: one card file or --stdin, --by (required) and --design. */
 function parseAdd(args) {
   const files = [];
-  let by = 'unknown';
+  let by;
   let designId;
   let stdin = false;
   for (let i = 0; i < args.length; i += 1) {
@@ -305,7 +313,13 @@ function parseAdd(args) {
   }
   if (text.length > MAX_FILE)
     throw new BoardError(`A card file has at most ${MAX_FILE} characters.`);
-  return { card: readCard(text), by, designId };
+  const card = readCard(text);
+  if (!by) {
+    throw new BoardError(
+      'add needs --by <your name>, so the board shows who added the card. Add --by <your name> and run it again.',
+    );
+  }
+  return { card, by, designId };
 }
 
 /** A heading's name as written, folded so "Risks/Alternatives" and "risks / alternatives" are the same. */
@@ -463,7 +477,7 @@ function run(verb, args) {
     case 'add': {
       const { card, by, designId } = parseAdd(args);
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         board.tasks.push({
           id: newId(board.tasks),
           status: 'todo',
@@ -475,14 +489,13 @@ function run(verb, args) {
           startedAt: null,
           doneAt: null,
         });
-        write(file, board);
-        return show(board);
+        return show(write(file, board));
       });
     }
     case 'start': {
       const id = idFrom(args[0] ?? process.env.CUBO_INPUT);
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         const task = find(board, id);
         if (task.status !== 'todo') {
           throw new BoardError(`Card ${id} is ${task.status}; only a card in Todo can start.`);
@@ -501,7 +514,7 @@ function run(verb, args) {
       const n = itemFrom(words[1]);
       const reason = verb === 'fail' ? textFrom(words[2], 'reason', MAX_REASON) : undefined;
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         const task = find(board, id);
         if (task.status !== 'in-progress') {
           throw new BoardError(
@@ -516,8 +529,7 @@ function run(verb, args) {
           ...(reason ? { reason } : {}),
         };
         if (by) task.lead = by;
-        write(file, board);
-        return show(board);
+        return show(write(file, board));
       });
     }
     case 'ask': {
@@ -525,32 +537,29 @@ function run(verb, args) {
       const id = idFrom(words[0]);
       const text = textFrom(words[1], 'question', MAX_QUESTION);
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         const task = find(board, id);
         if (task.status === 'done')
           throw new BoardError(`Card ${id} is done; it has nothing left to ask.`);
         task.question = { text, askedAt: now() };
         if (by) task.lead = by;
-        write(file, board);
-        return show(board);
+        return show(write(file, board));
       });
     }
     case 'answered': {
       const id = idFrom(args[0]);
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         const task = find(board, id);
-        if (task.question) {
-          delete task.question;
-          write(file, board);
-        }
-        return show(board);
+        if (!task.question) return show(board);
+        delete task.question;
+        return show(write(file, board));
       });
     }
     case 'done': {
       const id = idFrom(args[0]);
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         const task = find(board, id);
         if (task.status === 'todo') {
           throw new BoardError(`Card ${id} is still in Todo; start it before it can be done.`);
@@ -573,17 +582,16 @@ function run(verb, args) {
           }
           task.status = 'done';
           task.doneAt = now();
-          write(file, board);
+          return show(write(file, board));
         }
         return show(board);
       });
     }
     case 'clear-done':
       return withLock(file, () => {
-        const board = read(file);
+        const board = read(file, { changing: true });
         board.tasks = board.tasks.filter((task) => task.status !== 'done');
-        write(file, board);
-        return show(board);
+        return show(write(file, board));
       });
     default:
       throw new BoardError(verb ? `Unknown verb "${verb}".\n${USAGE}` : USAGE);
