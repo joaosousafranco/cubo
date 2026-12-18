@@ -383,6 +383,26 @@ describe('ACPAgentRuntime', () => {
       expect([first[0]!.id, second[0]!.id]).toEqual(['fake-session-1', 'fake-session-2']);
     });
 
+    it('keeps the agent process for a session still opening when the last open one closes', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const slow = fakeHarness({ FAKE_ACP_NEW_DELAY_MS: '300' });
+      const first = await opened(runtime, slow);
+
+      // Act
+      const opening = runtime.openSession(request(slow).sessionRequest);
+      await first.session.close();
+      const [second, failure] = await opening;
+      const [end] = second ? await second.prompt([{ type: 'text', text: 'still here' }]) : [undefined];
+
+      // Assert
+      expect({ id: second?.id, failure, stopReason: end?.stopReason }).toEqual({
+        id: 'fake-session-2',
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+    });
+
     it('stops the agent process once its last session closes', async () => {
       const runtime = newRuntime();
       const { session } = await opened(runtime, fakeHarness());

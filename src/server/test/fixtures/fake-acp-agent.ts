@@ -229,6 +229,8 @@ acp
     if (env.FAKE_ACP_NEW_FAILS === '1') throw acp.RequestError.internalError({}, 'No sessions today');
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
+    // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
+    await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));
     // Before the answer, the earliest an agent could: the client has no handler for the session yet.
     if (env.FAKE_ACP_COMMANDS === '1') {
       await client.notify(acp.methods.client.session.update, {
