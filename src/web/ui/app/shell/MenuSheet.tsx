@@ -1,5 +1,5 @@
 import { Menu, Search, Settings } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
@@ -38,10 +38,12 @@ export function MenuSheet({
   theme,
   chooseTheme,
   openSearch,
+  triggerRef,
 }: {
   theme: Theme;
   chooseTheme: (theme: Theme) => void;
   openSearch: () => void;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n } = useTranslation();
   const { openDialog } = useDialogs();
@@ -60,6 +62,7 @@ export function MenuSheet({
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button
+          ref={triggerRef}
           variant="ghost"
           size="icon"
           className="relative lg:hidden"

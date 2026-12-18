@@ -112,6 +112,24 @@ describe('AppBar', () => {
     expect(await screen.findByText('Starting 2 tasks…')).toBeInTheDocument();
   });
 
+  it('shows the words of the starting count only on the widest screens, as a tooltip and for screen readers below', async () => {
+    // Arrange
+    const { client, store } = renderWithOffice(<AppBar />);
+    client.hold('starts');
+
+    // Act
+    void store.startTask({ floorId: 'floor-1', prompt: 'One', target: { kind: 'auto' } });
+
+    // Assert
+    const words = await screen.findByText('Starting 1 task…');
+    const classes = words.className.split(' ');
+    expect({
+      hiddenBelow: classes.includes('sr-only'),
+      shownFrom: classes.filter((name) => name.endsWith(':not-sr-only')),
+      tooltip: screen.getByRole('status').getAttribute('title'),
+    }).toEqual({ hiddenBelow: true, shownFrom: ['2xl:not-sr-only'], tooltip: 'Starting 1 task…' });
+  });
+
   it('badges the Review link with how many packets wait', () => {
     // Act
     renderWithOffice(<AppBar />, {

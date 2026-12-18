@@ -1,5 +1,5 @@
 import { ChartColumn, ChevronDown, Minus, Plus } from 'lucide-react';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -174,8 +174,8 @@ function QueueRow({ entry }: { entry: QueuedTask }) {
   );
 }
 
-/** Everything about how many work at once, in one place. */
-function SlotsPanel({ panel }: { panel: RefObject<HTMLElement | null> }) {
+/** Everything about how many work at once, in one place; it scrolls on its own only where `className` says so. */
+function SlotsPanel({ panel, className }: { panel: RefObject<HTMLElement | null>; className?: string }) {
   const { t } = useTranslation();
   const store = useOfficeStore();
   const snapshot = useSnapshot();
@@ -201,7 +201,7 @@ function SlotsPanel({ panel }: { panel: RefObject<HTMLElement | null> }) {
       ref={panel}
       tabIndex={-1}
       aria-labelledby="slots-title"
-      className="flex max-h-[min(80vh,40rem)] flex-col overflow-y-auto outline-none"
+      className={cn('flex flex-col outline-none', className)}
     >
       <div className="flex flex-col gap-3 p-4">
         <div className="flex items-baseline justify-between gap-2">
@@ -319,7 +319,7 @@ export function SlotsPopover() {
           panel.current?.focus();
         }}
       >
-        <SlotsPanel panel={panel} />
+        <SlotsPanel panel={panel} className="max-h-[min(80vh,40rem)] overflow-y-auto" />
       </PopoverContent>
     </Popover>
   );
@@ -331,12 +331,14 @@ export function SlotsMenuItem() {
   const { working, limit, online, connectionText } = useSlotsMeter();
   const panel = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   return (
     <>
       <Button
         variant="ghost"
         className="h-auto justify-start py-2 text-left whitespace-normal"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={() => setOpen((now) => !now)}
       >
         <ChartColumn />
@@ -352,7 +354,7 @@ export function SlotsMenuItem() {
         <ChevronDown className={cn('transition-transform', open && 'rotate-180')} aria-hidden />
       </Button>
       {open && (
-        <div className="rounded-md border">
+        <div id={panelId} className="rounded-md border">
           <SlotsPanel panel={panel} />
         </div>
       )}
