@@ -86,7 +86,7 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 (`#1F0A0C`) in dark. Text on a solid `--success` fill uses `--success-foreground` (`text-success-foreground`): dark
 ink in both themes (`#010604` in light, `#04140C` in dark), because white reaches only 4.33:1 on the light `#1F8A5B`.
 Never write plain white (`text-white`, `text-white/80`, `text-[#fff]`, `fill-white`, `stroke-white`, `fg: 'white'`,
-`color: '#fff'`, `fill="white"`, `stroke="white"`, `rgb(255 255 255)`) on a status fill; a test in `theme.test.ts`
+`color: '#fff'`, `#ffff`, `#ffffff80`, `fill="white"`, `stroke="white"`, `rgb(255 255 255)`) on a status fill; a test in `theme.test.ts`
 forbids it anywhere in a UI file. `background-color` and `bg-white` are not text and are allowed. The only exemption is
 the ping-pong net in the office scene (`fill="rgb(255 255 255 / 0.75)"`), which is scene art, not text on a fill.
 
