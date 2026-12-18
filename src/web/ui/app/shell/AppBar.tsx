@@ -1,5 +1,5 @@
 import { LoaderCircle, Plus, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 
@@ -24,21 +24,27 @@ export function AppBar() {
   const { theme, choose } = useTheme();
   const floor = useCurrentFloor();
   const [searching, setSearching] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-2 backdrop-blur sm:gap-3 sm:px-4">
-      <MenuSheet theme={theme} chooseTheme={choose} openSearch={() => setSearching(true)} />
+      <MenuSheet theme={theme} chooseTheme={choose} openSearch={() => setSearching(true)} triggerRef={menuButton} />
       <NavLink to="/" className="flex shrink-0 items-center gap-2 pr-2" aria-label={t('app.name')}>
         <CuboMark className="size-7" />
         <CuboWordmark className="hidden h-[1.15rem] w-auto sm:block" />
       </NavLink>
       <MainNav compact className="hidden min-w-0 items-center gap-1 lg:flex" />
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-        <CommandPalette chooseTheme={choose} open={searching} onOpenChange={setSearching} />
+        <CommandPalette chooseTheme={choose} open={searching} onOpenChange={setSearching} returnFocusTo={menuButton} />
         {starting.length > 0 && (
-          <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          // The words take room the bar has only on the widest screens; below them the spinner says it with a tooltip.
+          <span
+            role="status"
+            title={t('app.starting', { count: starting.length })}
+            className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground"
+          >
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-            <span className="sr-only sm:not-sr-only">{t('app.starting', { count: starting.length })}</span>
+            <span className="sr-only 2xl:not-sr-only">{t('app.starting', { count: starting.length })}</span>
           </span>
         )}
         <SlotsPopover />

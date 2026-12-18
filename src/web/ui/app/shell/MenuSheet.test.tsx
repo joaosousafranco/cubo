@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 
 import { aSnapshot } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
@@ -130,6 +130,52 @@ describe('MenuSheet', () => {
     }).toEqual({ menu: null, palette: true });
   });
 
+  it('keeps the search, the slots and the settings in the menu for phones only, where the bar has none', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Assert
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    const block = within(menu).getByRole('button', { name: 'Search' }).parentElement;
+    expect({
+      phonesOnly: block?.className.split(' ').includes('sm:hidden'),
+      holds: [
+        within(menu).getByRole('button', { name: /^Slots/ }).parentElement,
+        within(menu).getByRole('button', { name: 'Settings' }).parentElement,
+      ].every((parent) => parent === block),
+    }).toEqual({ phonesOnly: true, holds: true });
+  });
+
+  it('puts the focus in the search field when the search opens from the menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Act
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+
+    // Assert
+    const palette = await screen.findByRole('dialog', { name: 'Search and commands' });
+    await waitFor(() => expect(document.activeElement).toBe(within(palette).getByRole('combobox')));
+  });
+
+  it('gives the focus back to the menu button when the search opened from the menu closes', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+    await screen.findByRole('dialog', { name: 'Search and commands' });
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the menu' })));
+  });
+
   it('opens the office settings from the menu', async () => {
     // Arrange
     const { user } = renderWithOffice(<AppBar />, onFloor);
@@ -158,15 +204,19 @@ describe('MenuSheet', () => {
     client.status('offline');
 
     // Assert
+    const panel = within(menu).getByRole('region', { name: 'Slots' });
     expect({
       closed,
       expanded: slots.getAttribute('aria-expanded'),
-      panel: within(menu).getByRole('region', { name: 'Slots' }).isConnected,
+      controls: document.getElementById(slots.getAttribute('aria-controls') ?? '')?.contains(panel),
+      // The menu scrolls; the panel inside it does not scroll on its own.
+      scrollsOnItsOwn: panel.className.split(' ').includes('overflow-y-auto'),
       offline: (await within(menu).findByText(/^Reconnecting to the office…/)).textContent,
     }).toEqual({
       closed: { text: 'SlotsConnected · 0 of 3 working', expanded: 'false' },
       expanded: 'true',
-      panel: true,
+      controls: true,
+      scrollsOnItsOwn: false,
       offline: 'Reconnecting to the office… · 0 of 3 working',
     });
   });

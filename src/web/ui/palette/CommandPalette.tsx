@@ -1,5 +1,13 @@
 import { CornerDownLeft, type LucideIcon, Pin, Search } from 'lucide-react';
-import { type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction, useEffect, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { keptItem, localKey } from '../../adapters/LocalStore';
 import {
@@ -101,7 +109,15 @@ function startRows(
   ];
 }
 
-function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => void; close: () => void }) {
+function PalettePanel({
+  chooseTheme,
+  close,
+  onCloseAutoFocus,
+}: {
+  chooseTheme: (theme: Theme) => void;
+  close: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const store = useOfficeStore();
@@ -216,6 +232,7 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
     <DialogContent
       aria-describedby={undefined}
       className="top-[12vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+      onCloseAutoFocus={onCloseAutoFocus}
       onEscapeKeyDown={(event) => {
         if (!acting) return;
         event.preventDefault();
@@ -329,28 +346,43 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
 /**
  * Ctrl K (⌘K on a Mac) finds anything and does most things: tasks, people, floors, rules, files and the office's
  * commands. A sentence offers to start it as a task; Tab shows what else can be done with a result.
+ *
+ * On closing it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
+ * When that has left the page, as a menu that closed does, the focus goes to `returnFocusTo`.
  */
 export function CommandPalette({
   chooseTheme,
   open,
   onOpenChange: setOpen,
+  returnFocusTo,
 }: {
   chooseTheme: (theme: Theme) => void;
   open: boolean;
-  onOpenChange: Dispatch<SetStateAction<boolean>>;
+  onOpenChange: (open: boolean) => void;
+  returnFocusTo?: RefObject<HTMLElement | null> | undefined;
 }) {
   const { t } = useTranslation();
+  const opener = useRef<HTMLElement | null>(null);
+  // Before the dialog moves the focus in: its own effects come after this one.
+  useLayoutEffect(() => {
+    if (open && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+  }, [open]);
+  const giveFocusBack = (event: Event) => {
+    event.preventDefault();
+    const back = opener.current?.isConnected ? opener.current : returnFocusTo?.current;
+    back?.focus();
+  };
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       // A terminal has its own use for the keys.
       if (event.target instanceof Element && event.target.closest('.xterm')) return;
       event.preventDefault();
-      setOpen((now) => !now);
+      setOpen(!open);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setOpen]);
+  }, [open, setOpen]);
   const shortcut = onMac() ? '⌘K' : 'Ctrl K';
   return (
     <>
@@ -368,7 +400,9 @@ export function CommandPalette({
         <kbd className="hidden rounded border bg-muted px-1 font-sans text-[10px] md:inline">{shortcut}</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        {open && <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} />}
+        {open && (
+          <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} onCloseAutoFocus={giveFocusBack} />
+        )}
       </Dialog>
     </>
   );
