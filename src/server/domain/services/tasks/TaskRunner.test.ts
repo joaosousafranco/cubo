@@ -2200,6 +2200,51 @@ describe('TaskRunner', () => {
       },
     );
 
+    // Stopping clears the queue, so a stopped task's queue fills only once a message starts it again; the old turn, whose
+    // checkpoint is still kept, must leave that queue to the new turn in the same session.
+    it('leaves the queue of a task stopped and started again while the turn’s checkpoint was kept to its new turn', async () => {
+      // Arrange
+      const checkpoints = new FakeCheckpoints();
+      checkpoints.holding = true;
+      const { journal, runner, runtime, staffer } = setup({ checkpoints });
+      await journal.load();
+      const turn = runner.start('task-1', { kind: 'first' });
+      await flush();
+      runtime.lastSession.finishTurn();
+      await flush();
+      await runner.stop('task-1');
+      const restarted = runner.start('task-1', { kind: 'message', text: 'Try again' });
+      await flush();
+      journal.save({ ...journal.get('task-1')!, queuedMessages: ['Also the docs'] });
+
+      // Act
+      checkpoints.release();
+      await turn;
+      await flush();
+      const whileRestarted = {
+        prompts: runtime.lastSession.prompts.length,
+        queued: journal.get('task-1')!.queuedMessages,
+      };
+      checkpoints.holding = false;
+      runtime.lastSession.finishTurn();
+      await flush();
+      runtime.lastSession.finishTurn();
+      await restarted;
+
+      // Assert
+      expect({
+        whileRestarted,
+        lastPrompt: runtime.lastSession.prompts.at(-1),
+        prompts: runtime.lastSession.prompts.length,
+        ended: staffer.ended,
+      }).toEqual({
+        whileRestarted: { prompts: 2, queued: ['Also the docs'] },
+        lastPrompt: expect.stringContaining('Also the docs'),
+        prompts: 3,
+        ended: ['task-1'],
+      });
+    });
+
     it.each([
       ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
       ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],

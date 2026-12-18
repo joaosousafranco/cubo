@@ -22,6 +22,7 @@ let signedIn = env.FAKE_ACP_AUTH !== 'required';
 /** A sign-in that ran out: sessions open, but every prompt asks for a sign-in again, as a real agent's expired one does. */
 const signInRanOut = env.FAKE_ACP_AUTH === 'expired';
 let sessionCount = 0;
+let refusedFirstNew = false;
 const sessionModes = new Map<string, string>();
 const systemPrompts = new Map<string, string>();
 const promptsSeen = new Map<string, number>();
@@ -230,7 +231,11 @@ acp
   })
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     requireSignIn();
-    if (env.FAKE_ACP_NEW_FAILS === '1') throw acp.RequestError.internalError({}, 'No sessions today');
+    // FAKE_ACP_NEW_FAILS=1 fails every new session; `first` fails only the first one asked for.
+    if (env.FAKE_ACP_NEW_FAILS === '1' || (env.FAKE_ACP_NEW_FAILS === 'first' && !refusedFirstNew)) {
+      refusedFirstNew = true;
+      throw acp.RequestError.internalError({}, 'No sessions today');
+    }
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
     // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
