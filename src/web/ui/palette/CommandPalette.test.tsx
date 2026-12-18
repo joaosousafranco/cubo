@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 
 import type { PlaybookView, RuleView } from '#shared/contract/OfficeSnapshot';
 import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
@@ -6,6 +7,7 @@ import { PRESET_LEVELS } from '#shared/kernel/Autonomy';
 import { FakeOfficeClient } from '../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aTask } from '../../test/fixtures';
 import { locationSpy, type RenderOptions, renderWithOffice } from '../../test/renderWithOffice';
+import type { Theme } from '../app/useTheme';
 import i18n from '../i18n/i18n';
 import { CommandPalette, PALETTE_KEY } from './CommandPalette';
 
@@ -60,9 +62,14 @@ const LOOPS = aSnapshot({
   ],
 });
 
+function Palette({ chooseTheme }: { chooseTheme: (theme: Theme) => void }) {
+  const [open, setOpen] = useState(false);
+  return <CommandPalette chooseTheme={chooseTheme} open={open} onOpenChange={setOpen} />;
+}
+
 function renderPalette(options: RenderOptions = {}) {
   const chooseTheme = vi.fn();
-  const rendered = renderWithOffice(<CommandPalette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
+  const rendered = renderWithOffice(<Palette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
   return { ...rendered, chooseTheme };
 }
 

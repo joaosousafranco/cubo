@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from './utils';
 
 export const Sheet = SheetPrimitive.Root;
+export const SheetTrigger = SheetPrimitive.Trigger;
 
 export function SheetContent({
   className,

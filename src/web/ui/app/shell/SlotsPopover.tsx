@@ -1,4 +1,4 @@
-import { ChartColumn, Minus, Plus } from 'lucide-react';
+import { ChartColumn, ChevronDown, Minus, Plus } from 'lucide-react';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -267,30 +267,42 @@ function SlotsPanel({ panel }: { panel: RefObject<HTMLElement | null> }) {
   );
 }
 
-/** The "2 of 4 working" count in the app bar, with the office's connection as a dot; it opens the slots. */
-export function SlotsPopover() {
+/** The office's connection and how many work out of the limit, as the slots meter shows them. */
+function useSlotsMeter() {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const { connection } = useOfficeState();
   const working = peopleWorking(snapshot);
   const limit = snapshot.settings.maxWorking;
-  const panel = useRef<HTMLElement>(null);
   const online = connection === 'online';
-  const connectionText = t(online ? 'app.online' : 'app.offline');
+  return { working, limit, online, connectionText: t(online ? 'app.online' : 'app.offline') };
+}
+
+function ConnectionDot({ online }: { online: boolean }) {
+  return (
+    <span
+      data-connection={online ? 'online' : 'offline'}
+      className={cn('size-2 shrink-0 rounded-full', online ? 'bg-success' : 'animate-pulse bg-warning')}
+      aria-hidden
+    />
+  );
+}
+
+/** The "2 of 4 working" count in the app bar, with the office's connection as a dot; it opens the slots. */
+export function SlotsPopover() {
+  const { t } = useTranslation();
+  const { working, limit, online, connectionText } = useSlotsMeter();
+  const panel = useRef<HTMLElement>(null);
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring max-sm:hidden"
           title={`${connectionText} · ${t('app.workingHint', { count: working, limit })}`}
         >
           <span className="sr-only">{connectionText}</span>
-          <span
-            data-connection={online ? 'online' : 'offline'}
-            className={cn('size-2 shrink-0 rounded-full', online ? 'bg-success' : 'animate-pulse bg-warning')}
-            aria-hidden
-          />
+          <ConnectionDot online={online} />
           <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
             <span
               className={cn('block h-full rounded-full', working >= limit ? 'bg-warning' : 'bg-primary')}
@@ -310,5 +322,40 @@ export function SlotsPopover() {
         <SlotsPanel panel={panel} />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The slots meter in the menu, for the phones where the bar has no room for it; it opens the slots in place. */
+export function SlotsMenuItem() {
+  const { t } = useTranslation();
+  const { working, limit, online, connectionText } = useSlotsMeter();
+  const panel = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        variant="ghost"
+        className="h-auto justify-start py-2 text-left whitespace-normal"
+        aria-expanded={open}
+        onClick={() => setOpen((now) => !now)}
+      >
+        <ChartColumn />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span>{t('slots.title')}</span>
+          <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+            <ConnectionDot online={online} />
+            <span>
+              {connectionText} · {t('app.working', { working, limit })}
+            </span>
+          </span>
+        </span>
+        <ChevronDown className={cn('transition-transform', open && 'rotate-180')} aria-hidden />
+      </Button>
+      {open && (
+        <div className="rounded-md border">
+          <SlotsPanel panel={panel} />
+        </div>
+      )}
+    </>
   );
 }

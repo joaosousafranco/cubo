@@ -160,6 +160,31 @@ describe('AppBar', () => {
     });
   });
 
+  it('leaves the search, the slots and the settings to the menu on phones, and keeps the rest in the bar', () => {
+    // Act
+    renderWithOffice(<AppBar />, { route: '/floors/floor-1', path: '/floors/:floorId' });
+
+    // Assert
+    const phone = (name: RegExp) => screen.getByRole('button', { name }).className.split(' ').includes('max-sm:hidden');
+    expect({
+      search: phone(/^Search or do anything/),
+      slots: phone(/^Connected/),
+      settings: phone(/^Settings$/),
+      menu: phone(/^Open the menu$/),
+      attention: phone(/^Attention/),
+      newTask: phone(/^New task$/),
+      profile: phone(/^Your profile$/),
+    }).toEqual({
+      search: true,
+      slots: true,
+      settings: true,
+      menu: false,
+      attention: false,
+      newTask: false,
+      profile: false,
+    });
+  });
+
   it('opens the office settings', async () => {
     // Arrange
     const { user } = renderWithOffice(<AppBar />);
