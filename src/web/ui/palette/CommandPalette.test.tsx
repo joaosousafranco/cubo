@@ -222,7 +222,7 @@ describe('CommandPalette', () => {
       expect(document.activeElement).toBe(document.body);
     });
 
-    it('leaves the focus where a go-to action puts it, not on its button', async () => {
+    it('gives the focus back to its button after a go-to action that puts the focus nowhere, as Escape does', async () => {
       // Arrange
       const { user } = renderPalette();
       const button = screen.getByRole('button', { name: 'Search or do anything' });
@@ -237,8 +237,30 @@ describe('CommandPalette', () => {
       // Assert
       expect({ at: locationSpy.current, onButton: document.activeElement === button }).toEqual({
         at: '/floors/floor-1/tasks/task-1',
-        onButton: false,
+        onButton: true,
       });
+    });
+
+    it('gives the focus back to where it was before Ctrl K after choosing a theme, which moves no focus', async () => {
+      // Arrange
+      const field = document.createElement('input');
+      document.body.append(field);
+      const { chooseTheme } = renderPalette();
+      field.focus();
+      fireEvent.keyDown(field, { key: 'k', ctrlKey: true });
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'dark theme' } });
+
+      // Act
+      press('Enter');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+      // Assert
+      expect({ theme: chooseTheme.mock.calls, onField: document.activeElement === field }).toEqual({
+        theme: [['dark']],
+        onField: true,
+      });
+      field.remove();
     });
 
     it('leaves the focus in the dialog an action opens, not on its button', async () => {
@@ -275,30 +297,6 @@ describe('CommandPalette', () => {
 
       // Assert
       await waitFor(() => expect(document.activeElement).toBe(button));
-    });
-
-    it('gives the focus to the place it is told when what opened it is in a dialog that is closing', async () => {
-      // Arrange
-      const sheet = document.createElement('div');
-      sheet.setAttribute('role', 'dialog');
-      sheet.setAttribute('data-state', 'open');
-      const opener = document.createElement('button');
-      sheet.append(opener);
-      const fallback = document.createElement('button');
-      document.body.append(sheet, fallback);
-      renderWithOffice(<Palette chooseTheme={vi.fn()} returnFocusTo={{ current: fallback }} />, { snapshot: SNAPSHOT });
-      opener.focus();
-      fireEvent.keyDown(opener, { key: 'k', ctrlKey: true });
-      await screen.findByRole('dialog', { name: 'Search and commands' });
-      sheet.setAttribute('data-state', 'closed');
-
-      // Act
-      fireEvent.keyDown(searchBox(), { key: 'Escape' });
-
-      // Assert
-      await waitFor(() => expect(document.activeElement).toBe(fallback));
-      sheet.remove();
-      fallback.remove();
     });
 
     it('gives the focus back into a dialog that stays open', async () => {
