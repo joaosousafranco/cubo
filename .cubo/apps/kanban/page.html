@@ -349,9 +349,12 @@
   /** A card's verification points, reading boards from before the points had states. */
   function pointsOf(task) {
     if (!Array.isArray(task.dod)) return [];
+    // Numbered before any is dropped, so point n keeps the number board.mjs's check <id> <n> uses.
     return task.dod
-      .filter((item) => item && typeof item.text === 'string')
-      .map((item, index) => ({
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => item && typeof item.text === 'string')
+      .map(({ item, index }) => ({
+        n: index + 1,
         text: item.text,
         state: ['wait', 'ok', 'fail'].includes(item.state) ? item.state : item.done === true ? 'ok' : 'wait',
         reason: text(item.reason),
@@ -468,6 +471,7 @@
     for (const task of cards) {
       const link = element('button', '', label(task));
       link.type = 'button';
+      link.dataset.focus = `${name}:${task.id}`;
       link.setAttribute('aria-label', t('openDetails', { title: task.title }));
       link.addEventListener('click', () => openDetails(task.id, link));
       list.append(link);
@@ -483,6 +487,7 @@
       box.append(element('span', '', doneCount === 1 ? t('confirmClearOne') : t('confirmClear', { count: doneCount })));
       const yes = element('button', 'danger', t('confirmYes'));
       yes.type = 'button';
+      yes.dataset.focus = 'clear-yes';
       yes.addEventListener('click', () => {
         confirming = false;
         post('clear-done');
@@ -490,6 +495,7 @@
       });
       const no = element('button', '', t('confirmNo'));
       no.type = 'button';
+      no.dataset.focus = 'clear-no';
       no.addEventListener('click', () => {
         confirming = false;
         render();
@@ -505,6 +511,7 @@
     const clear = element('button', '', t('clearDone'));
     clear.id = 'clear';
     clear.type = 'button';
+    clear.dataset.focus = 'clear';
     clear.disabled = doneCount === 0 || busy;
     clear.addEventListener('click', () => {
       confirming = true;
@@ -514,9 +521,29 @@
     area.append(clear);
   }
 
+  /**
+   * Where focus is, as a selector that finds the same control after a redraw: a card's button by the card id and its
+   * data-role, any other redrawn control by its data-focus.
+   */
+  function focusSelector() {
+    const active = document.activeElement;
+    const cardId = active?.closest?.('.card')?.dataset.id;
+    if (cardId) {
+      return `.card[data-id="${CSS.escape(cardId)}"] button[data-role="${CSS.escape(active.dataset.role ?? 'open')}"]`;
+    }
+    return active?.dataset?.focus ? `[data-focus="${CSS.escape(active.dataset.focus)}"]` : null;
+  }
+
+  /** Redraws the board. Every redrawn control the keyboard was on gets focus back, so a refresh never drops it. */
   function render() {
-    const focusedId = document.activeElement?.closest?.('.card')?.dataset.id;
-    const focusedRole = document.activeElement?.dataset?.role ?? 'open';
+    const focused = focusSelector();
+    draw();
+    const active = document.activeElement;
+    const dropped = !active || active === document.body || active.id === 'panel';
+    if (focused && dropped) document.querySelector(focused)?.focus();
+  }
+
+  function draw() {
     document.getElementById('sync').textContent = syncedAt ? t('synced', { time: TIME.format(syncedAt) }) : t('loading');
 
     renderTile('waiting', board.tasks.filter(questionOf), (task) => `#${task.id}`, 'waitingNone');
@@ -533,10 +560,6 @@
       if (cards.length === 0) {
         list.append(element('li', 'empty', !loaded ? t('loading') : column === 'todo' ? t('emptyTodo') : t('empty')));
       }
-    }
-    if (focusedId) {
-      const again = document.querySelector(`.card[data-id="${CSS.escape(focusedId)}"] button[data-role="${focusedRole}"]`);
-      again?.focus();
     }
     renderClear(board.tasks.filter((task) => task.status === 'done').length);
     const message = document.getElementById('message');
@@ -583,6 +606,7 @@
       const design = element('p', 'design-line');
       const openDesign = element('button', '', t('openDesign'));
       openDesign.type = 'button';
+      openDesign.dataset.focus = 'open-design';
       openDesign.setAttribute('aria-disabled', 'true');
       openDesign.setAttribute('aria-describedby', 'panel-design-note');
       const note = element('span', 'muted', t('designLinked', { id: designOf(task) }));
@@ -604,23 +628,24 @@
     const close = element('button', '', t('close'));
     close.type = 'button';
     close.id = 'panel-close';
+    close.dataset.focus = 'panel-close';
     close.addEventListener('click', closeDetails);
     top.append(close);
     const list = element('ol', 'points');
-    points.forEach((item, index) => {
+    for (const item of points) {
       const entry = element('li', item.state);
       const icon = element('span', 'icon', item.state === 'ok' ? '✓' : item.state === 'fail' ? '✕' : '○');
       icon.setAttribute('aria-hidden', 'true');
       const body = element('span');
       body.append(
-        element('span', '', `${index + 1}. ${pointText(item, index)}`),
+        element('span', '', `${item.n}. ${pointText(item, item.n - 1)}`),
         element('span', 'kind', ` · ${t(item.auto ? 'automatic' : 'agent')}`),
         element('span', 'sr-only', ` (${t('state')[item.state]})`),
       );
       if (item.state === 'fail' && item.reason) body.append(element('span', 'reason', item.reason));
       entry.append(icon, body);
       list.append(entry);
-    });
+    }
     const sideParts = [top, list];
     const question = questionOf(task);
     if (question) {
@@ -630,9 +655,7 @@
       box.append(element('p', '', t('answerInTask')));
       sideParts.push(box);
     }
-    const hadFocus = document.activeElement?.id === 'panel-close';
     side.replaceChildren(...sideParts);
-    if (hadFocus) close.focus();
     panel.scrollTop = scroll;
   }
 
@@ -660,9 +683,13 @@
   panel.addEventListener('close', () => {
     const id = openId;
     openId = null;
+    // The button that opened the details may have been redrawn while they were open: find its copy by data-focus.
+    const redrawn = returnFocus?.dataset.focus
+      ? document.querySelector(`[data-focus="${CSS.escape(returnFocus.dataset.focus)}"]`)
+      : null;
     const back = returnFocus?.isConnected
       ? returnFocus
-      : document.querySelector(`.card[data-id="${CSS.escape(id ?? '')}"] button[data-role="open"]`);
+      : (redrawn ?? document.querySelector(`.card[data-id="${CSS.escape(id ?? '')}"] button[data-role="open"]`));
     returnFocus = null;
     back?.focus();
   });
