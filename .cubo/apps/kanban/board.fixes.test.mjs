@@ -79,7 +79,7 @@ describe('the done checklist always has all six points', () => {
     boardWith([]);
 
     // Act
-    const result = board(['done', 'abc123']);
+    const result = board(['done', 'abc123', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 1);
@@ -92,7 +92,7 @@ describe('the done checklist always has all six points', () => {
     boardWith(DOD.slice(0, 3).map((text) => ({ text, state: 'ok' })));
 
     // Act
-    const result = board(['check', 'abc123', '6']);
+    const result = board(['check', 'abc123', '6', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 0, result.err);
@@ -113,8 +113,8 @@ describe('the done checklist always has all six points', () => {
     boardWith([null, ...DOD.slice(1).map((text) => ({ text, state: 'ok' }))]);
 
     // Act
-    const blocked = board(['done', 'abc123']);
-    const checked = board(['check', 'abc123', '2']);
+    const blocked = board(['done', 'abc123', '--by', 'Grace']);
+    const checked = board(['check', 'abc123', '2', '--by', 'Grace']);
 
     // Assert
     assert.equal(blocked.code, 1);
@@ -128,8 +128,8 @@ describe('the done checklist always has all six points', () => {
     boardWith(DOD.map((text, index) => ({ text, state: index === 0 ? 'toString' : 'ok' })));
 
     // Act
-    const blocked = board(['done', 'abc123']);
-    board(['check', 'abc123', '2']);
+    const blocked = board(['done', 'abc123', '--by', 'Grace']);
+    board(['check', 'abc123', '2', '--by', 'Grace']);
 
     // Assert
     assert.equal(blocked.code, 1);
@@ -142,7 +142,7 @@ describe('the done checklist always has all six points', () => {
     boardWith(DOD.map((text) => ({ text, done: true })));
 
     // Act
-    const result = board(['done', 'abc123']);
+    const result = board(['done', 'abc123', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 0, result.err);
@@ -163,7 +163,7 @@ describe('the done checklist always has all six points', () => {
     );
 
     // Act
-    board(['check', 'abc123', '6']);
+    board(['check', 'abc123', '6', '--by', 'Grace']);
 
     // Assert
     const dod = saved().tasks[0].dod;
@@ -180,7 +180,7 @@ describe('the board version', () => {
     boardWith([]);
 
     // Act
-    board(['uncheck', 'abc123', '1']);
+    board(['uncheck', 'abc123', '1', '--by', 'Grace']);
 
     // Assert
     assert.equal(saved().version, 1);
@@ -219,7 +219,7 @@ describe('the board version', () => {
     boardWith([]);
 
     // Act
-    const result = board(['uncheck', 'abc123', '1']);
+    const result = board(['uncheck', 'abc123', '1', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 0, result.err);
@@ -232,7 +232,7 @@ describe('the board version', () => {
     const before = readFileSync(file, 'utf8');
 
     // Act
-    const result = board(['uncheck', 'abc123', '1']);
+    const result = board(['uncheck', 'abc123', '1', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 1);
@@ -250,7 +250,7 @@ describe('the board version', () => {
       writeFileSync(file, content);
 
       // Act
-      const runs = [board(['state']), board(['done', 'abcdef'])];
+      const runs = [board(['state']), board(['done', 'abcdef', '--by', 'Grace'])];
 
       // Assert
       for (const run of runs) {
@@ -276,13 +276,13 @@ describe('the board version', () => {
     const runs = [
       board(['add', card, '--by', 'Ada']),
       board(['start', 'abc123']),
-      board(['check', 'abc123', '1']),
-      board(['uncheck', 'abc123', '1']),
-      board(['fail', 'abc123', '1', 'red']),
-      board(['ask', 'abc123', 'Which?']),
-      board(['answered', 'abc123']),
-      board(['done', 'abc123']),
-      board(['done', 'zzzzzz']),
+      board(['check', 'abc123', '1', '--by', 'Grace']),
+      board(['uncheck', 'abc123', '1', '--by', 'Grace']),
+      board(['fail', 'abc123', '1', 'red', '--by', 'Grace']),
+      board(['ask', 'abc123', 'Which?', '--by', 'Grace']),
+      board(['answered', 'abc123', '--by', 'Grace']),
+      board(['done', 'abc123', '--by', 'Grace']),
+      board(['done', 'zzzzzz', '--by', 'Grace']),
       board(['clear-done']),
     ];
 
@@ -300,7 +300,7 @@ describe('the board version', () => {
     writeFileSync(file, '{"tasks":[null]}');
 
     // Act
-    const result = board(['done', 'abcdef']);
+    const result = board(['done', 'abcdef', '--by', 'Grace']);
 
     // Assert
     assert.equal(result.code, 1);
@@ -427,5 +427,218 @@ describe('writing the board', () => {
     // Assert
     assert.throws(act);
     assert.deepEqual(readdirSync(folder), ['kanban.json']);
+  });
+});
+
+const CARD = [
+  '# X',
+  '## What',
+  'w',
+  '## Why',
+  'w',
+  '## How',
+  'h',
+  '## Acceptance Criteria',
+  'a',
+  '## Assumptions',
+  'N/A: none.',
+  '## Risks / Alternatives',
+  'r',
+  '## Tradeoffs',
+  't',
+].join('\n');
+
+function cardFile(text = CARD) {
+  const path = join(folder, 'card.md');
+  writeFileSync(path, text);
+  return path;
+}
+
+describe('every verb prints the version', () => {
+  test('state on a board with no version prints version 1, first', () => {
+    // Arrange
+    boardWith([]);
+
+    // Act
+    const result = board(['state']);
+
+    // Assert
+    assert.equal(result.code, 0);
+    assert.deepEqual(Object.keys(JSON.parse(result.out)), ['version', 'tasks']);
+    assert.equal(JSON.parse(result.out).version, 1);
+    assert.equal('version' in saved(), false);
+  });
+
+  test('state on a new board prints version 1', () => {
+    // Act
+    const result = board(['state']);
+
+    // Assert
+    assert.deepEqual(JSON.parse(result.out), { version: 1, tasks: [] });
+  });
+
+  test('done on a card already Done writes nothing and prints the version', () => {
+    // Arrange
+    boardWith(DOD.map((text) => ({ text, state: 'ok' })));
+    const [task] = saved().tasks;
+    writeFileSync(file, JSON.stringify({ tasks: [{ ...task, status: 'done' }] }));
+
+    // Act
+    const result = board(['done', 'abc123', '--by', 'Grace']);
+
+    // Assert
+    assert.equal(result.code, 0);
+    assert.equal(JSON.parse(result.out).version, 1);
+    assert.equal('version' in saved(), false);
+  });
+});
+
+describe('--by on add comes before the card', () => {
+  test('a missing --by is reported before a card that is not ready', () => {
+    // Act
+    const result = board(['add', cardFile('# only a title')]);
+
+    // Assert
+    assert.equal(result.code, 1);
+    assert.match(result.err, /add needs --by <your name>/);
+  });
+
+  test('a card that is not ready is reported before an unknown board version', () => {
+    // Arrange
+    writeFileSync(file, JSON.stringify({ version: 99, tasks: [] }));
+
+    // Act
+    const result = board(['add', cardFile('# only a title'), '--by', 'Ada']);
+
+    // Assert
+    assert.equal(result.code, 1);
+    assert.match(result.err, /The card is not ready/);
+  });
+});
+
+describe('what --by and --design accept', () => {
+  for (const name of ['unknown', 'Unknown', ' UNKNOWN ']) {
+    test(`--by "${name}" is refused on add and on check`, () => {
+      // Arrange
+      boardWith([]);
+      const before = readFileSync(file, 'utf8');
+
+      // Act
+      const runs = [
+        board(['add', cardFile(), '--by', name]),
+        board(['check', 'abc123', '1', '--by', name]),
+      ];
+
+      // Assert
+      for (const result of runs) {
+        assert.equal(result.code, 1);
+        assert.match(result.err, /--by takes a name/);
+      }
+      assert.equal(readFileSync(file, 'utf8'), before);
+    });
+  }
+
+  test('--by followed by another option is not a name', () => {
+    // Arrange
+    boardWith([]);
+    const before = readFileSync(file, 'utf8');
+
+    // Act
+    const runs = [
+      board(['add', cardFile(), '--by', '--design', 'd1']),
+      board(['check', 'abc123', '1', '--by', '--stdin']),
+    ];
+
+    // Assert
+    for (const result of runs) {
+      assert.equal(result.code, 1);
+      assert.match(result.err, /--by takes a name/);
+    }
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  test('--design followed by another option is not a design id', () => {
+    // Act
+    const result = board(['add', cardFile(), '--design', '--by', 'Ada']);
+
+    // Assert
+    assert.equal(result.code, 1);
+    assert.match(result.err, /--design takes a design id/);
+    assert.equal(existsSync(file), false);
+  });
+});
+
+describe("--by is required on every verb that changes a card's progress", () => {
+  for (const args of [
+    ['check', 'abc123', '1'],
+    ['uncheck', 'abc123', '1'],
+    ['fail', 'abc123', '1', 'red'],
+    ['ask', 'abc123', 'Which?'],
+    ['answered', 'abc123'],
+    ['done', 'abc123'],
+  ]) {
+    test(`${args[0]} without --by is refused and leaves the board as it is`, () => {
+      // Arrange
+      boardWith([]);
+      const before = readFileSync(file, 'utf8');
+
+      // Act
+      const result = board(args);
+
+      // Assert
+      assert.equal(result.code, 1);
+      assert.match(result.err, new RegExp(`^${args[0]} needs --by <your name>`));
+      assert.equal(readFileSync(file, 'utf8'), before);
+    });
+  }
+
+  test('a missing --by is reported before a missing card id', () => {
+    // Act
+    const result = board(['check']);
+
+    // Assert
+    assert.match(result.err, /check needs --by <your name>/);
+  });
+
+  test('done with points left says to pass each with --by', () => {
+    // Arrange
+    boardWith([]);
+
+    // Act
+    const result = board(['done', 'abc123', '--by', 'Grace']);
+
+    // Assert
+    assert.equal(result.code, 1);
+    assert.match(result.err, /check abc123 <n> --by <your name>/);
+  });
+
+  test('done and answered record who ran them as the lead', () => {
+    // Arrange
+    boardWith(DOD.map((text) => ({ text, state: 'ok' })));
+    board(['ask', 'abc123', 'Which?', '--by', 'Grace']);
+
+    // Act
+    board(['answered', 'abc123', '--by', 'Ada']);
+    const answeredLead = saved().tasks[0].lead;
+    board(['done', 'abc123', '--by', 'Linus']);
+
+    // Assert
+    assert.equal(answeredLead, 'Ada');
+    assert.equal(saved().tasks[0].lead, 'Linus');
+  });
+
+  test("the lead's brief says --by on answered and done", () => {
+    // Arrange
+    writeFileSync(
+      file,
+      JSON.stringify({ tasks: [{ id: 'abc123', status: 'todo', title: 'X', dod: [] }] }),
+    );
+
+    // Act
+    const result = board(['start', 'abc123']);
+
+    // Assert
+    assert.match(result.out, /answered abc123 --by <your name>/);
+    assert.match(result.out, /done abc123 --by <your name>/);
   });
 });

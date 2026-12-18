@@ -15,8 +15,10 @@ markdown file in the template below and passing it to `add` (or piping it with `
 
     node .cubo/apps/kanban/board.mjs add card.md --by <your name> [--design <designId>]
 
-`--by` is required: `add` refuses a card without it and leaves the board as it is. `--design` links a design from
-`designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board.
+`--by` is required: `add` refuses a card without it and leaves the board as it is. A name has 1 to 80 characters, is
+not `unknown` (in any case) and does not start with `--` (that is the next option, not a name). `--design` links a
+design from `designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board. Every verb prints the board
+with its `version`, except `start`, which prints the lead's brief.
 
 **The ready gate:** `add` refuses a card whose title or any required section is missing or blank, and names each gap.
 Write `N/A` and a short reason for a section that does not apply; a bare `N/A` does not count. The title has 1 to 120
@@ -39,8 +41,10 @@ Card template (Dependencies, Estimate and Security are optional):
 
 **The lead of a card** gets a brief that starts with "Lead kanban card <id>", with the card's sections and its done
 checklist: six verification points. Build the card's work as a normal delivery: goals, acceptance criteria, the
-specialists who build and check it, and a review. Each point is waiting, passed or failed; mark it with evidence and
-say who you are (`uncheck` sets one back to waiting, `check` also clears a failure):
+specialists who build and check it, and a review. Each point is waiting, passed or failed; mark it with evidence
+(`uncheck` sets one back to waiting, `check` also clears a failure). Every verb that changes a card's progress
+(`check`, `uncheck`, `fail`, `ask`, `answered` and `done`) needs `--by <your name>`, as `add` does, and refuses to run
+without it; the board shows that name as the card's lead:
 
     node .cubo/apps/kanban/board.mjs check <id> <n> --by <your name>
     node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" --by <your name>
@@ -51,11 +55,11 @@ tool can check them); for now the lead still marks them. When the user must deci
 as in your task, and clear it once answered; the board shows the question under "Waiting for you":
 
     node .cubo/apps/kanban/board.mjs ask <id> "<question>" --by <your name>
-    node .cubo/apps/kanban/board.mjs answered <id>
+    node .cubo/apps/kanban/board.mjs answered <id> --by <your name>
 
 When all six pass, move the card to Done; `done` refuses while any point waits or failed:
 
-    node .cubo/apps/kanban/board.mjs done <id>
+    node .cubo/apps/kanban/board.mjs done <id> --by <your name>
 
 Only the user starts a card, from the board, and clears Done. Do not edit `.cubo/kanban.json` by hand. The board file
 has a `version` (now 1; a board with none counts as 1); a copy of `board.mjs` that does not know a board's version
