@@ -609,6 +609,8 @@ export type AppView = AppPreview & {
   readonly stateMark?: AppStateMark;
   /** Its state on each other floor, by floor id: a global app's. */
   readonly stateMarks?: Readonly<Record<string, AppStateMark>>;
+  /** The floors whose wall it hangs on as a screen, by floor id. */
+  readonly wallFloors?: readonly string[];
   readonly runs: readonly AppRun[];
   readonly running: readonly string[];
   readonly installedAt: string;

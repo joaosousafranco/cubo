@@ -1,6 +1,8 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
-import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
+import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
 
 import { readDock } from '../../dock/DockState';
@@ -1559,6 +1561,122 @@ describe('FloorPage', () => {
         closed: null,
         reopened: true,
       });
+    });
+  });
+
+  describe('wall screens', () => {
+    const hung = {
+      ...snapshot,
+      apps: [
+        anApp({ id: 'notes', title: 'Release notes', wallFloors: ['floor-1'], stateMark: aStateMark('v0.42 drafted') }),
+        anApp({ id: 'gate', name: 'gate', title: 'Quality gate', running: ['refresh'] }),
+      ],
+    };
+
+    it('hangs only the apps the floor hung on its wall, before the clock, with their state and status', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: hung });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const wall = within(scene)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+        .slice(0, 3);
+      const notes = within(scene).getByRole('button', { name: 'Open Release notes, up to date' });
+      expect({
+        wall,
+        line: notes.textContent,
+        status: notes.querySelector('[data-status]')?.getAttribute('fill'),
+      }).toEqual({
+        wall: ['Open Release notes, up to date', 'Wall clock', 'Open the whiteboard'],
+        line: 'Release notes · v0.42 draftedRelease notesv0.42 drafted',
+        status: 'var(--success)',
+      });
+    });
+
+    it('cuts a long title to its screen, says when it has no state yet, and shows a failed run in red', () => {
+      // Arrange
+      const failing = {
+        ...snapshot,
+        apps: [
+          anApp({
+            title: 'Flaky tests of the whole release train',
+            wallFloors: ['floor-1'],
+            runs: [{ command: 'refresh', at: '2026-12-18T10:00:00.000Z', by: 'you', ok: false, output: '' }],
+          }),
+        ],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: failing });
+
+      // Assert
+      const flaky = screen.getByRole('button', {
+        name: 'Open Flaky tests of the whole release train, its last run failed',
+      });
+      expect({
+        texts: Array.from(flaky.querySelectorAll('text')).map((text) => text.textContent),
+        status: flaky.querySelector('[data-status]')?.getAttribute('fill'),
+      }).toEqual({ texts: ['Flaky tests o…', 'No state yet.'], status: 'var(--destructive)' });
+    });
+
+    it('opens the app’s screen from its screen on the wall, by click, Enter and Space', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: hung });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const notes = within(scene).getByRole('button', { name: 'Open Release notes, up to date' });
+      const opened = async (open: () => Promise<void> | void) => {
+        open();
+        const shown = (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected;
+        await user.keyboard('{Escape}');
+        return shown && screen.queryByRole('dialog', { name: 'Release notes' }) === null;
+      };
+
+      // Act
+      const results = [
+        await opened(() => user.click(notes)),
+        await opened(() => {
+          fireEvent.keyDown(notes, { key: 'Enter' });
+        }),
+        await opened(() => {
+          fireEvent.keyDown(notes, { key: ' ' });
+        }),
+      ];
+
+      // Assert
+      expect(results).toEqual([true, true, true]);
+    });
+
+    it('hangs an app from its pin, shows it on the wall, opens it from there, and takes it down again', async () => {
+      // Arrange
+      const apps = (wallFloors: string[]) => [
+        anApp({ id: 'notes', title: 'Release notes', wallFloors, stateMark: aStateMark('v0.42 drafted') }),
+      ];
+      const client = new FakeOfficeClient();
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: { ...snapshot, apps: apps([]) }, client });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const wallApps = () => within(scene).queryAllByRole('button', { name: /^Open Release notes/ }).length;
+      const answer = (wallFloors: string[]) =>
+        vi.spyOn(client, 'command').mockImplementationOnce(async () => {
+          client.emit({ type: 'snapshot', snapshot: { ...snapshot, apps: apps(wallFloors) } });
+          return Ok(null);
+        });
+
+      // Act
+      const before = wallApps();
+      answer(['floor-1']);
+      await user.click(screen.getByRole('button', { name: 'Hang Release notes on the wall' }));
+      const hung = await within(scene).findByRole('button', { name: 'Open Release notes, up to date' });
+      await user.click(hung);
+      const opened = (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected;
+      await user.keyboard('{Escape}');
+      answer([]);
+      await user.click(screen.getByRole('button', { name: 'Take Release notes off the wall' }));
+
+      // Assert
+      await waitFor(() => expect(wallApps()).toBe(0));
+      expect({ before, opened }).toEqual({ before: 0, opened: true });
     });
   });
 

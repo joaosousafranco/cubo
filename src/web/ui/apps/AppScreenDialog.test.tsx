@@ -1,6 +1,7 @@
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 import type { AppView } from '#shared/contract/OfficeSnapshot';
 
@@ -10,6 +11,8 @@ import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../test/fixtu
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 function Open({ appId }: { appId: string }) {
   const { openDialog } = useDialogs();
@@ -323,5 +326,71 @@ describe('AppScreenDialog', () => {
       dialog: null,
       dock: { ...DEFAULT_DOCK, open: true, pane: 'apps', app: 'app-1' },
     });
+  });
+
+  it('hangs the app on the wall of the floor it is used on, not the one it was made on', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp({ global: true, floorId: 'floor-2', wallFloors: ['floor-2'] }), client);
+    const wall = await screen.findByRole('switch', { name: 'Show on the floor wall' });
+
+    // Act
+    await user.click(wall);
+
+    // Assert
+    expect({
+      checked: wall.getAttribute('aria-checked'),
+      hint:
+        wall.getAttribute('aria-describedby') &&
+        document.getElementById(wall.getAttribute('aria-describedby')!)?.textContent,
+      sent: client.commands.filter((command) => command.name === 'apps.setOnWall').map((command) => command.input),
+    }).toEqual({
+      checked: 'false',
+      hint: 'A screen for this app hangs on this floor’s wall, beside the clock. Picking it opens this screen.',
+      sent: [{ appId: 'app-1', floorId: 'floor-1', onWall: true }],
+    });
+  });
+
+  it('switches the wall off with the reason when the wall is full, and on for an app already on it', async () => {
+    // Arrange
+    const full = ['a', 'b', 'c'].map((id) => anApp({ id, wallFloors: ['floor-1'] }));
+    const renderOne = (appId: string) =>
+      renderWithOffice(<Open appId={appId} />, {
+        route: '/floors/floor-1',
+        snapshot: aSnapshot({ apps: [...full, anApp({ id: 'spare' })] }),
+      });
+
+    // Act
+    const spare = renderOne('spare');
+    const blocked = await screen.findByRole('switch', { name: 'Show on the floor wall' });
+    const blockedState = [
+      blocked.hasAttribute('disabled'),
+      screen.getByText(/The wall is full \(3 of 3\)/).isConnected,
+    ];
+    spare.unmount();
+    renderOne('a');
+    const hung = await screen.findByRole('switch', { name: 'Show on the floor wall' });
+
+    // Assert
+    expect({ blockedState, hung: [hung.hasAttribute('disabled'), hung.getAttribute('aria-checked')] }).toEqual({
+      blockedState: [true, true],
+      hung: [false, 'true'],
+    });
+  });
+
+  it('says when it cannot change the wall, and lets the switch be used again', async () => {
+    // Arrange
+    vi.mocked(toast.error).mockClear();
+    const client = new FakeOfficeClient();
+    const { user } = renderScreen(anApp(), client);
+    const wall = await screen.findByRole('switch', { name: 'Show on the floor wall' });
+    vi.spyOn(client, 'command').mockRejectedValueOnce(new Error('offline'));
+
+    // Act
+    await user.click(wall);
+
+    // Assert
+    await waitFor(() => expect(wall.hasAttribute('disabled')).toBe(false));
+    expect(vi.mocked(toast.error).mock.calls).toEqual([["Couldn't change the wall. Try again."]]);
   });
 });

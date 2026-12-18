@@ -2,8 +2,9 @@ import type { TFunction } from 'i18next';
 import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { FloorView, OfficeSnapshot, StaffMemberView } from '#shared/contract/OfficeSnapshot';
+import type { AppView, FloorView, OfficeSnapshot, StaffMemberView } from '#shared/contract/OfficeSnapshot';
 import type { FillTone } from '#shared/kernel/Compaction';
+import { type WallStatus, wallAppsOn, wallStatus } from '../../../domain/models/Apps';
 import { isLead } from '../../../domain/models/Lead';
 import {
   type BoardColumn,
@@ -45,6 +46,7 @@ import {
   TILE_HEIGHT,
   WALL_HEIGHT,
 } from './OfficeLayout';
+import { type WallGeom, type WallScreenBox, wallGeom } from './WallLayout';
 import { SignBadgeSvg } from './WorkSignMark';
 
 type SceneProps = {
@@ -56,6 +58,8 @@ type SceneProps = {
   readonly onHire: (departmentId: string) => void;
   /** The wall clock or the wall board was picked; the floor's whiteboard opens over the view. */
   readonly onOpenBoard: () => void;
+  /** An app's screen on the wall was picked; the app's screen opens. */
+  readonly onOpenApp: (appId: string) => void;
 };
 
 const points = (...corners: { x: number; y: number }[]) => corners.map(({ x, y }) => `${x},${y}`).join(' ');
@@ -273,30 +277,99 @@ function WallBoard({ lanes, width }: { lanes: readonly BoardLane[]; width: numbe
   );
 }
 
-/** Where the wall's clock and board hang on the right-hand back wall, and the window-free span they reserve on it. */
-type WallGeom = {
-  readonly clockCx: number;
-  readonly clockCy: number;
-  readonly boardX: number;
-  readonly boardY: number;
-  readonly boardW: number;
-  readonly reserve: readonly [number, number];
+/** A status's colour on a wall screen: green when fine, amber while a command runs, red when the last run failed. */
+const STATUS_TINT: Readonly<Record<WallStatus, string>> = {
+  ok: 'var(--success)',
+  running: 'var(--warning)',
+  failed: 'var(--destructive)',
+  idle: 'var(--muted-foreground)',
 };
 
-const CLOCK_R = 22;
-
-function wallGeom(wallLength: number): WallGeom {
-  const clockCx = 36;
-  const clockCy = -WALL_HEIGHT + 30;
-  const boardX = clockCx + CLOCK_R + 20;
-  const boardW = Math.max(120, Math.min(210, wallLength - boardX - 14));
-  const boardY = -WALL_HEIGHT + 4;
-  return { clockCx, clockCy, boardX, boardY, boardW, reserve: [clockCx - CLOCK_R - 8, boardX + boardW + 10] };
+/** A text cut to the characters that fit a width at a font size, ending in an ellipsis when cut. */
+function fitText(text: string, width: number, fontSize: number): string {
+  const most = Math.max(1, Math.floor(width / (fontSize * 0.6)));
+  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
 }
 
 /**
- * The clock and the whiteboard hung flat on the floor's right-hand back wall, on the window-free span reserved for them;
- * picking either opens the floor's whiteboard over the view. Drawn behind the people, so bubbles never sit under it.
+ * The apps the floor hung on its wall, each a small framed screen: its title on a coloured bar, the first line of its state
+ * and a dot for its status. Picking one opens the app's screen.
+ */
+function WallScreens({
+  apps,
+  boxes,
+  onOpen,
+  t,
+}: {
+  apps: readonly AppView[];
+  boxes: readonly WallScreenBox[];
+  onOpen: (appId: string) => void;
+  t: TFunction;
+}) {
+  return apps.map((app, index) => {
+    const box = boxes[index]!;
+    const status = wallStatus(app);
+    const line = app.stateMark?.line || t('apps.noState');
+    const open = () => onOpen(app.id);
+    const bar = 18;
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: SVG has no <button>; a focusable group with key handling is the accessible equivalent.
+      <g
+        key={app.id}
+        data-wall-screen={app.id}
+        role="button"
+        tabIndex={0}
+        aria-label={t('apps.wallScreen', { title: app.title, status: t(`apps.wallStatus.${status}`) })}
+        onClick={open}
+        onKeyDown={activate(open)}
+        transform={`translate(${box.x} ${box.y})`}
+        className="cursor-pointer outline-none [&:focus-visible_.focus-ring]:opacity-100 [&:hover_.focus-ring]:opacity-100"
+      >
+        <title>{`${app.title} · ${line}`}</title>
+        <rect width={box.width} height={box.height} rx={4} fill="var(--card)" stroke="var(--border)" strokeWidth={2} />
+        <path
+          d={`M4 0 H${box.width - 4} A4 4 0 0 1 ${box.width} 4 V${bar} H0 V4 A4 4 0 0 1 4 0 Z`}
+          fill="var(--primary)"
+        />
+        <text x={6} y={13} fontSize={10} fontWeight={700} fill="var(--primary-foreground)">
+          {fitText(app.title, box.width - 12, 10)}
+        </text>
+        <text x={6} y={33} fontSize={10} fill="var(--foreground)">
+          {fitText(line, box.width - 12, 10)}
+        </text>
+        {[0.8, 0.55].map((share, row) => (
+          <rect
+            key={share}
+            x={6}
+            y={42 + row * 8}
+            width={(box.width - 12) * share}
+            height={3}
+            rx={1.5}
+            fill="var(--muted-foreground)"
+            opacity={0.3}
+          />
+        ))}
+        <circle data-status={status} cx={box.width - 8} cy={box.height - 8} r={3.5} fill={STATUS_TINT[status]} />
+        <rect
+          className="focus-ring opacity-0"
+          x={-3}
+          y={-3}
+          width={box.width + 6}
+          height={box.height + 6}
+          rx={6}
+          fill="none"
+          stroke="var(--ring)"
+          strokeWidth={3}
+        />
+      </g>
+    );
+  });
+}
+
+/**
+ * The app screens, the clock and the whiteboard hung flat on the floor's right-hand back wall, on the window-free span
+ * reserved for them; picking the clock or the whiteboard opens the floor's whiteboard over the view, and a screen its
+ * app. Drawn behind the people, so bubbles never sit under it.
  */
 function WallFixtures({
   corner,
@@ -304,7 +377,9 @@ function WallFixtures({
   now,
   round,
   lanes,
+  screens,
   onOpen,
+  onOpenApp,
   t,
 }: {
   corner: Point;
@@ -312,12 +387,15 @@ function WallFixtures({
   now: number;
   round: NextRound | undefined;
   lanes: readonly BoardLane[];
+  screens: readonly AppView[];
   onOpen: () => void;
+  onOpenApp: (appId: string) => void;
   t: TFunction;
 }) {
   const open = () => onOpen();
   return (
     <g transform={`translate(${corner.x} ${corner.y}) skewY(${SLOPE})`}>
+      <WallScreens apps={screens} boxes={geom.screens} onOpen={onOpenApp} t={t} />
       {/* biome-ignore lint/a11y/useSemanticElements: SVG has no <button>; a focusable group with key handling is the accessible equivalent. */}
       <g
         role="button"
@@ -1160,13 +1238,14 @@ function planters(layout: OfficeLayout): ({ x: number; y: number; length: number
  * The floor drawn as an isometric open-space office: one floor under tall windows, a carpet zone per department with
  * benches of desks, a desk per person at work, planters between the zones, and the lounge in the corner.
  */
-export function OfficeScene({ floor, layout, zoom, onPerson, onHire, onOpenBoard }: SceneProps) {
+export function OfficeScene({ floor, layout, zoom, onPerson, onHire, onOpenBoard, onOpenApp }: SceneProps) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const { minX, minY, width, height } = layout.bounds;
   const wallCorner = project(layout.plate.x, layout.plate.y);
   const wallLength = wallRun(wallCorner, project(layout.plate.x + layout.plate.width, layout.plate.y));
-  const geom = wallGeom(wallLength);
+  const screens = wallAppsOn(snapshot, floor.id);
+  const geom = wallGeom(wallLength, screens.length);
   const lanes = floorBoard(snapshot, floor.id);
   const round = nextRound(snapshot, floor.id);
   // Ticks every second while someone's repeating task counts down to its next round.
@@ -1227,7 +1306,17 @@ export function OfficeScene({ floor, layout, zoom, onPerson, onHire, onOpenBoard
     >
       <FloorPlate plate={layout.plate} reserve={geom.reserve} />
       {/* Hung on the wall right after it is drawn, so the people and their bubbles always sit in front of it. */}
-      <WallFixtures corner={wallCorner} geom={geom} now={now} round={round} lanes={lanes} onOpen={onOpenBoard} t={t} />
+      <WallFixtures
+        corner={wallCorner}
+        geom={geom}
+        now={now}
+        round={round}
+        lanes={lanes}
+        screens={screens}
+        onOpen={onOpenBoard}
+        onOpenApp={onOpenApp}
+        t={t}
+      />
       {layout.rooms.map((room) => (
         <ZoneCarpet key={room.department.id} room={room} />
       ))}

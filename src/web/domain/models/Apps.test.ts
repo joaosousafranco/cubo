@@ -14,6 +14,9 @@ import {
   readAppPreview,
   readPage,
   readRunRequest,
+  wallAppsOn,
+  wallFull,
+  wallStatus,
 } from './Apps';
 
 const META = `<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">`;
@@ -187,5 +190,63 @@ describe('Apps', () => {
       b: ['board-a@A', 'board-c@C'],
       d: ['board-a@A', 'board-c@C', 'notes-b@B', 'notes-c@C'],
     });
+  });
+
+  it('gives the apps hung on a floor’s wall, as they are on it, and only while they are on the floor', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      apps: [
+        anApp({ id: 'own', wallFloors: ['floor-1'] }),
+        anApp({ id: 'down' }),
+        anApp({ id: 'other', floorId: 'floor-2', wallFloors: ['floor-1'] }),
+        anApp({
+          id: 'global',
+          floorId: 'floor-2',
+          global: true,
+          wallFloors: ['floor-1', 'floor-2'],
+          stateMarks: { 'floor-1': aStateMark('here') },
+        }),
+      ],
+    });
+
+    // Act
+    const hung = wallAppsOn(snapshot, 'floor-1');
+
+    // Assert
+    expect({
+      ids: hung.map((app) => app.id),
+      line: hung[1]?.stateMark?.line,
+      full: wallFull(snapshot, 'floor-1'),
+    }).toEqual({ ids: ['own', 'global'], line: 'here', full: false });
+  });
+
+  it('says the wall is full at three screens', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      apps: ['a', 'b', 'c'].map((id) => anApp({ id, wallFloors: ['floor-1'] })),
+    });
+
+    // Act
+    const full = [wallFull(snapshot, 'floor-1'), wallFull(snapshot, 'floor-2')];
+
+    // Assert
+    expect(full).toEqual([true, false]);
+  });
+
+  it('reads an app’s status on the wall: running, failed, fine or not run yet', () => {
+    // Arrange
+    const run = (ok: boolean) => ({ command: 'refresh', at: 't', by: 'you' as const, ok, output: '' });
+
+    // Act
+    const statuses = [
+      wallStatus(anApp({ running: ['refresh'], runs: [run(false)] })),
+      wallStatus(anApp({ runs: [run(true), run(false)] })),
+      wallStatus(anApp({ runs: [run(false), run(true)] })),
+      wallStatus(anApp({ stateMark: aStateMark('fine') })),
+      wallStatus(anApp()),
+    ];
+
+    // Assert
+    expect(statuses).toEqual(['running', 'failed', 'ok', 'ok', 'idle']);
   });
 });
