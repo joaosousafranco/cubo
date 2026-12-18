@@ -13,7 +13,7 @@ import {
   taskFlow,
   taskGroup,
   tasksPageList,
-  whoWorked,
+  taskTeam,
   workerName,
 } from './TaskTree';
 
@@ -120,33 +120,52 @@ describe('TaskTree', () => {
       ]);
     });
 
-    it('keeps a closed lead first among who worked on it', () => {
-      // Arrange
-      const task = lead({ status: 'closed' });
-      const snapshot = snapshotOf([task, sub('a', { status: 'closed' }), sub('bb')]);
-
-      // Act
-      const who = whoWorked(snapshot, task).map((worker) => worker.id);
-
-      // Assert
-      expect(who).toEqual(['lead', 'bb', 'a']);
-    });
-
-    it('lists who worked on a task: its person, then whoever is still on it, then whoever is done', () => {
+    it('splits the team of a task into its lead, whoever is still on a sub-task and whoever is done, oldest first', () => {
       // Arrange
       const snapshot = snapshotOf([
         lead(),
         sub('a', { status: 'closed' }),
         sub('bb'),
         sub('ccc', { status: 'closed' }),
+        sub('dddd', { status: 'idle' }),
       ]);
 
       // Act
-      const who = whoWorked(snapshot, lead()).map((task) => task.id);
+      const team = taskTeam(snapshot, lead());
 
       // Assert
-      expect(who).toEqual(['lead', 'bb', 'a', 'ccc']);
+      expect({
+        lead: team.lead.id,
+        working: team.working.map((task) => task.id),
+        done: team.done.map((task) => task.id),
+      }).toEqual({ lead: 'lead', working: ['bb', 'dddd'], done: ['a', 'ccc'] });
     });
+
+    it('keeps a closed lead as the lead, not among the done', () => {
+      // Arrange
+      const task = lead({ status: 'closed' });
+      const snapshot = snapshotOf([task, sub('a', { status: 'closed' })]);
+
+      // Act
+      const team = taskTeam(snapshot, task);
+
+      // Assert
+      expect({ lead: team.lead.id, done: team.done.map((worker) => worker.id) }).toEqual({ lead: 'lead', done: ['a'] });
+    });
+
+    it.each(['queued', 'starting', 'working', 'idle', 'waiting', 'stopped', 'failed'] as const)(
+      'counts a sub-task that is %s as still working',
+      (status) => {
+        // Arrange
+        const snapshot = snapshotOf([lead(), sub('a', { status })]);
+
+        // Act
+        const team = taskTeam(snapshot, lead());
+
+        // Assert
+        expect({ working: team.working.map((task) => task.id), done: team.done }).toEqual({ working: ['a'], done: [] });
+      },
+    );
   });
 
   describe('taskGroup', () => {

@@ -470,6 +470,66 @@ describe('ACPTranslation', () => {
       });
     });
 
+    it.each([
+      ['a listed value', { type: 'string', enum: ['A', 'B', 'C'], default: 'B' }, 'B'],
+      [
+        'a titled value',
+        {
+          type: 'string',
+          oneOf: [
+            { const: 'a', title: 'Small steps' },
+            { const: 'b', title: 'One go' },
+          ],
+          default: 'b',
+        },
+        'One go',
+      ],
+      ['yes', { type: 'boolean', default: true }, 'Yes'],
+      ['no', { type: 'boolean', default: false }, 'No'],
+    ])('recommends the choice the form picks by default: %s', (_, field, name) => {
+      // Act
+      const question = elicitedQuestionFrom(form({ pick: field }))!;
+
+      // Assert
+      expect(question.request.options.filter((option) => option.recommended).map((option) => option.name)).toEqual([
+        name,
+      ]);
+    });
+
+    it.each([
+      ['no default', { type: 'string', enum: ['A', 'B'] }],
+      ['a default that is no choice', { type: 'string', enum: ['A', 'B'], default: 'Z' }],
+      ['a default of another type', { type: 'boolean', default: 'yes' }],
+      [
+        'a default that is a title but no value',
+        {
+          type: 'string',
+          oneOf: [
+            { const: 'a', title: 'Small steps' },
+            { const: 'b', title: 'One go' },
+          ],
+          default: 'One go',
+        },
+      ],
+      ['a numeric default that is no listed value', { type: 'string', enum: ['1', '2'], default: 1 }],
+    ])('recommends no choice with %s', (_, field) => {
+      // Act
+      const question = elicitedQuestionFrom(form({ pick: field }))!;
+
+      // Assert
+      expect(question.request.options.some((option) => 'recommended' in option)).toBe(false);
+    });
+
+    it('recommends only the first of listed values that repeat the default', () => {
+      // Act
+      const question = elicitedQuestionFrom(form({ pick: { type: 'string', enum: ['A', 'B', 'B'], default: 'B' } }))!;
+
+      // Assert
+      expect(question.request.options.filter((option) => option.recommended).map((option) => option.id)).toEqual([
+        'choice:1',
+      ]);
+    });
+
     it('leaves out the detail of a choice with neither title nor description', () => {
       // Act
       const question = elicitedQuestionFrom(form({ ok: { type: 'boolean' } }));

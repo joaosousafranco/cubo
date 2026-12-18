@@ -34,6 +34,7 @@ export const en = {
     main: 'Main',
     menu: 'Menu',
     openMenu: 'Open the menu',
+    menuSuggestion: 'Suggested: the floor chat',
     language: 'Language',
     theme: 'Theme',
     themeLight: 'Light',
@@ -122,6 +123,16 @@ export const en = {
     addDepartment: 'Add department',
     hireDirector: 'Hire a floor director',
     noDepartments: 'This floor has no departments yet. Add one to start hiring.',
+    empty: {
+      title: 'Nobody works on {{floor}} yet',
+      body: 'Start by brainstorming in the chat: ask about the project and its code, explore ideas, or shape your first request before giving it to someone. Nothing changes until you give a task.',
+      brainstorm: 'Brainstorm in the chat',
+      chatOpen: 'The chat is open, on the right',
+      giveTask: 'Give a task',
+      whereSide: 'The chat is in the side pane, on the right.',
+      whereMenu: 'The chat is in the menu.',
+      whereRail: 'The chat is on the bar on the right, and opens over the floor.',
+    },
     hire: 'Hire',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
@@ -323,6 +334,7 @@ export const en = {
     },
     permission: '{{name}} asks',
     question: '{{name}} asks you to choose',
+    recommends: '{{name}} recommends this one.',
     permissionOutcome: {
       allowed: 'Allowed',
       denied: 'Denied',
@@ -1952,6 +1964,8 @@ export const en = {
       introTitle: 'Brainstorm about the floor',
       introBody:
         'Ask about {{floor}}, its code and its work, explore ideas or shape a request before giving it to someone. No task starts, and nothing changes.',
+      suggested: 'Suggested: start here to brainstorm about the floor',
+      suggestedBadge: 'Suggested',
     },
   },
   taskFiles: {
@@ -1965,9 +1979,9 @@ export const en = {
   },
   needs: {
     title: '{{name}} needs your reply',
-    yes: 'Yes',
-    no: 'No',
     other: 'Other',
+    recommends: '{{name}} recommends this one. Pick another answer to change it.',
+    recommended: '{{name}} recommended “{{answer}}”.',
     otherAnswer: 'Your own answer to: {{question}}',
     otherHint: 'Write your own answer',
     send_one: 'Send this answer',

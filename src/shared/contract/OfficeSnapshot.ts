@@ -256,7 +256,13 @@ export type PermissionRequestView = {
   readonly title: string;
   readonly toolKind?: ToolKind;
   readonly detail?: string;
-  readonly options: readonly { readonly id: string; readonly name: string; readonly kind: string }[];
+  readonly options: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: string;
+    /** The choice the agent recommends, on a question; nothing is picked for you. */
+    readonly recommended?: boolean;
+  }[];
   readonly requestedAt: string;
   /** The agent asks you to pick one of the options; not a permission. */
   readonly question?: boolean;
@@ -315,8 +321,15 @@ export type TaskView = {
   readonly dismissedAt?: string;
   /** Started by this task's person when the office split the user's request into separate tasks. */
   readonly startedFrom?: string;
-  /** The turn ended asking the user these questions. */
-  readonly needsReply?: readonly { readonly text: string; readonly options: readonly string[] }[];
+  /**
+   * The turn ended asking the user these questions, each with its short answers (none for an open question) and the one
+   * the agent recommends, when it said so.
+   */
+  readonly needsReply?: readonly {
+    readonly text: string;
+    readonly options: readonly string[];
+    readonly recommended?: string;
+  }[];
   /** What its person is doing now, while it works. */
   readonly doing?: TaskDoing;
   /** The operation its person is on now, while it works, as their harness names it ("Edit src/cart.ts"). */

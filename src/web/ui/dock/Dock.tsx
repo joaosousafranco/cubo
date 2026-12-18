@@ -6,9 +6,11 @@ import type { DesignFocus } from '../../domain/models/Designs';
 import { useSnapshot } from '../app/OfficeHooks';
 import { useCurrentFloor } from '../app/useCurrentFloor';
 import { Button } from '../components/primitives/button';
+import { cn } from '../components/primitives/utils';
 import { AppsDock } from './AppsDock';
 import { BrowserDock } from './BrowserDock';
 import { ChatDock } from './ChatDock';
+import { useChatSuggested, useChatSuggestionActions } from './ChatSuggestion';
 import { DesignsDock } from './DesignsDock';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
@@ -16,6 +18,7 @@ import { DockSections } from './DockSections';
 import { DOCK_PANES, type DockPane, dockWidth, MIN_DOCK_WIDTH } from './DockState';
 import { browserTabs, designTabs, paneTabCounts, terminalTabs } from './DockTabs';
 import { PeopleDock } from './PeopleDock';
+import { SUGGESTED } from './SuggestedStyle';
 import { TerminalDock } from './TerminalDock';
 import { useDesignArrivals } from './useDesignArrivals';
 
@@ -35,6 +38,13 @@ export function Dock() {
   const [focus, setFocus] = useState<Readonly<Record<string, DesignFocus>>>({});
   const focusOn = (designId: string, at: DesignFocus) => setFocus((now) => ({ ...now, [designId]: at }));
   useDesignArrivals(floor?.id);
+  const suggested = useChatSuggested();
+  const { end: endSuggestion } = useChatSuggestionActions();
+  const floorId = floor?.id;
+  // The chat open on a floor, by any route, ends the suggestion there for good.
+  useEffect(() => {
+    if (floorId && dock.open && dock.pane === 'chat') endSuggestion(floorId);
+  }, [floorId, dock.open, dock.pane, endSuggestion]);
   useEffect(() => {
     const toggle = (event: globalThis.KeyboardEvent) => {
       if (!event.ctrlKey || event.key !== '`') return;
@@ -72,15 +82,17 @@ export function Dock() {
           const count = agentTabs[pane];
           const label =
             count > 0 ? `${t(`dock.${pane}.open`)}: ${t('dock.agentTabs', { count })}` : t(`dock.${pane}.open`);
+          const glows = pane === 'chat' && suggested;
           return (
             <Button
               key={pane}
               variant="ghost"
               size="icon"
               aria-label={label}
+              aria-description={glows ? t('dock.chat.suggested') : undefined}
               title={label}
               onClick={() => show(pane)}
-              className="relative"
+              className={cn('relative', glows && SUGGESTED)}
             >
               <Icon />
               {count > 0 && (
@@ -139,7 +151,12 @@ export function Dock() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1 border-b px-1.5 py-1">
-          <DockSections pane={dock.pane} counts={paneTabCounts(snapshot, dock, floor.id)} onShow={show} />
+          <DockSections
+            pane={dock.pane}
+            counts={paneTabCounts(snapshot, dock, floor.id)}
+            onShow={show}
+            chatSuggested={suggested}
+          />
           <Button
             variant="ghost"
             size="icon"

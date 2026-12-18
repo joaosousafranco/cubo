@@ -159,15 +159,23 @@ const choiceForm = z.object({
   toolCallId: text,
   requestedSchema: z.object({ properties: z.record(z.string(), z.unknown()) }),
 });
+/** A field's `default` is the choice its form picks first: the office shows it as the one the agent recommends. */
 const choiceField = z.union([
-  z.object({ type: z.literal('string'), title: text, description: text, enum: z.array(z.string()).min(1) }),
   z.object({
     type: z.literal('string'),
     title: text,
     description: text,
+    default: z.unknown().optional(),
+    enum: z.array(z.string()).min(1),
+  }),
+  z.object({
+    type: z.literal('string'),
+    title: text,
+    description: text,
+    default: z.unknown().optional(),
     oneOf: z.array(z.object({ const: z.string(), title: z.string() })).min(1),
   }),
-  z.object({ type: z.literal('boolean'), title: text, description: text }),
+  z.object({ type: z.literal('boolean'), title: text, description: text, default: z.unknown().optional() }),
 ]);
 
 /** An agent's question the office shows as a card with a button per choice, and how a pick goes back as its answer. */
@@ -198,13 +206,19 @@ export function elicitedQuestionFrom(params: acp.CreateElicitationRequest): Elic
         ? field.data.enum.map((value) => ({ label: value, value }))
         : field.data.oneOf.map((option) => ({ label: option.title, value: option.const }));
   const detail = [field.data.title, field.data.description].filter(Boolean).join(': ');
+  const recommended = choices.findIndex((choice) => choice.value === field.data.default);
   return {
     request: {
       id: form.data.toolCallId ?? `question:${name}`,
       title: form.data.message,
       question: true,
       options: [
-        ...choices.map((choice, index) => ({ id: `choice:${index}`, name: choice.label, kind: 'allow_once' as const })),
+        ...choices.map((choice, index) => ({
+          id: `choice:${index}`,
+          name: choice.label,
+          kind: 'allow_once' as const,
+          ...(index === recommended ? { recommended: true } : {}),
+        })),
         { id: DECLINE, name: 'Decline', kind: 'reject_once' },
       ],
       ...(detail ? { detail } : {}),

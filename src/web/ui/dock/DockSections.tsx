@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '../components/primitives/utils';
 import { DOCK_ICONS } from './DockIcons';
 import { DOCK_PANES, type DockPane, namesFit } from './DockState';
+import { SUGGESTED } from './SuggestedStyle';
 
 const TAB = 'shrink-0 rounded-md text-xs font-medium whitespace-nowrap [&_svg]:size-3.5';
 const NAMED_TAB = 'flex items-center gap-1.5 px-2 py-1';
@@ -13,6 +14,8 @@ type Props = {
   readonly pane: DockPane;
   readonly counts: Readonly<Record<DockPane, number>>;
   readonly onShow: (pane: DockPane) => void;
+  /** The office suggests the Chat section: it glows while another section shows. */
+  readonly chatSuggested?: boolean;
 };
 
 /**
@@ -21,7 +24,7 @@ type Props = {
  * always named, so the choice never changes what it measures and cannot flip back and forth. The section shown is
  * always scrolled into view.
  */
-export function DockSections({ pane: shown, counts, onShow }: Props) {
+export function DockSections({ pane: shown, counts, onShow, chatSuggested = false }: Props) {
   const { t, i18n } = useTranslation();
   const [row, setRow] = useState<HTMLDivElement | null>(null);
   const [names, setNames] = useState<HTMLDivElement | null>(null);
@@ -59,6 +62,7 @@ export function DockSections({ pane: shown, counts, onShow }: Props) {
           const selected = shown === pane;
           const name = t(`dock.${pane}.title`);
           const label = count > 0 ? `${name}, ${t('dock.openTabs', { count })}` : name;
+          const glows = pane === 'chat' && chatSuggested && !selected;
           return (
             <button
               key={pane}
@@ -67,6 +71,7 @@ export function DockSections({ pane: shown, counts, onShow }: Props) {
               role="tab"
               aria-selected={selected}
               aria-label={named && count === 0 ? undefined : label}
+              aria-description={glows ? t('dock.chat.suggested') : undefined}
               title={named ? undefined : name}
               onClick={() => onShow(pane)}
               className={cn(
@@ -75,6 +80,7 @@ export function DockSections({ pane: shown, counts, onShow }: Props) {
                 named ? NAMED_TAB : 'relative grid h-6 w-9 place-items-center [&_svg]:transition-transform',
                 !named && count > 0 && '[&_svg]:-translate-x-1.5 [&_svg]:translate-y-1',
                 selected && 'bg-accent',
+                glows && SUGGESTED,
               )}
             >
               <Icon />

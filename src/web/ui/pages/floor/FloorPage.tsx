@@ -1,20 +1,22 @@
 import { Building2, LayoutGrid, Maximize, Minus, Plus } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
 import type { StaffMemberView } from '#shared/contract/OfficeSnapshot';
 
-import { departmentGroups, loungeOf } from '../../../domain/models/Selectors';
+import { departmentGroups, loungeOf, staffOnFloor } from '../../../domain/models/Selectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { keepPreference, keptPreference } from '../../app/Preferences';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { useDialogs } from '../../dialogs/DialogsContext';
+import { useChatSuggestionActions } from '../../dock/ChatSuggestion';
 import { useDock } from '../../dock/DockControl';
 import { withPerson } from '../../dock/DockState';
 import { BoardView } from './BoardView';
+import { EmptyFloorCard } from './EmptyFloorCard';
 import { EntranceVisitors } from './EntranceVisitors';
 import { FloorBar } from './FloorBar';
 import { FloorWall } from './FloorWall';
@@ -51,6 +53,18 @@ export function FloorPage() {
   const groups = useMemo(() => (floor ? departmentGroups(snapshot, floor) : []), [snapshot, floor]);
   const lounge = useMemo(() => (floor ? loungeOf(snapshot, floor.id) : []), [snapshot, floor]);
   const layout = useMemo(() => layoutOffice(groups, lounge), [groups, lounge]);
+  const { show: showSuggestion } = useChatSuggestionActions();
+  /**
+   * Nobody hired on a furnished floor: the Office and Board views say where to start (queued tasks, visitors and agent tabs
+   * do not count).
+   */
+  const furnished = floor !== undefined && floor.interview?.state !== 'pending' && floor.departments.length > 0;
+  const empty = furnished && staffOnFloor(snapshot, floor.id).length === 0;
+  const emptyOn = empty ? floor.id : undefined;
+  useEffect(() => {
+    showSuggestion(emptyOn);
+    return () => showSuggestion(undefined);
+  }, [emptyOn, showSuggestion]);
 
   if (!floor) return <Navigate to="/" replace />;
 
@@ -63,11 +77,10 @@ export function FloorPage() {
   const openPerson = (person: StaffMemberView) => changeDock((now) => withPerson(now, person.id));
   /** The clock or the board, drawn in each view, opens the floor's whiteboard over the view. */
   const openBoard = () => setBoard(true);
-  const furnished = floor.interview?.state !== 'pending' && floor.departments.length > 0;
   const office = look === 'office' && furnished;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="@container flex h-full flex-col">
       <FloorBar floor={floor} loungeCount={lounge.length}>
         <Segmented type="single" value={look} onValueChange={chooseLook} aria-label={t('floor.look')}>
           <SegmentedItem value="office">
@@ -154,6 +167,8 @@ export function FloorPage() {
           {office && <FloorWall floor={floor} />}
         </div>
       </div>
+      {/* Its own row below the floor, so it never covers a floor control. */}
+      {empty && <EmptyFloorCard floor={floor} />}
     </div>
   );
 }

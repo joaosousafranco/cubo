@@ -152,6 +152,29 @@ describe('NoticeBoard', () => {
       ]);
     });
 
+    it('tells only the text of a question that has a recommended answer', () => {
+      // Arrange
+      const { board, outlet } = aBoard();
+      const asks = aTask({
+        status: 'idle',
+        needsReply: [
+          {
+            text: 'What would you like done?',
+            options: ['Build or fix something', 'Clarify an idea'],
+            recommended: 'Build or fix something',
+          },
+        ],
+      });
+
+      // Act
+      board.publish({ type: 'task.changed', task: asks });
+
+      // Assert
+      expect(outlet.notices.map((notice) => notice.kind === 'needsYou' && notice.question)).toEqual([
+        'What would you like done?',
+      ]);
+    });
+
     it('tells once when a task fails', () => {
       // Arrange
       const { board, outlet } = aBoard();

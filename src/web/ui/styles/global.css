@@ -5,6 +5,8 @@
 @import "@fontsource/ibm-plex-mono/600.css";
 
 @custom-variant dark (&:is(.dark *));
+/* A window too short for a full card over the floor's controls (1280×600, a laptop with its browser's bars). */
+@custom-variant short (@media (max-height: 40rem));
 
 :root {
   color-scheme: light;
@@ -265,6 +267,35 @@
   .animate-bob,
   .typing-dot {
     animation: none;
+  }
+}
+
+/*
+ * A place the office suggests (the floor chat on an empty floor): its still ring and tint come from its classes; a soft
+ * ring pulses inward from its edge only for readers who did not ask for less motion. Both stay inside its box: the side
+ * pane's sections are as tall as their row, which scrolls and so clips anything drawn around them.
+ */
+.suggest-pulse {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .suggest-pulse::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    animation: suggest-pulse 1.6s ease-out infinite;
+  }
+}
+@keyframes suggest-pulse {
+  from {
+    opacity: 0.9;
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+  to {
+    opacity: 0;
+    box-shadow: inset 0 0 0 7px var(--color-primary);
   }
 }
 

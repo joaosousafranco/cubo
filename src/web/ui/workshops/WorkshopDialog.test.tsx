@@ -190,6 +190,38 @@ describe('WorkshopDialog', () => {
     });
   });
 
+  it('stars the choice the agent recommends in its question', async () => {
+    // Arrange
+    const question = {
+      id: 'q',
+      title: 'Which linter?',
+      question: true,
+      requestedAt: NOW,
+      options: [
+        { id: 'choice:0', name: 'Biome', kind: 'allow_once', recommended: true },
+        { id: 'choice:1', name: 'Other', kind: 'allow_once' },
+      ],
+    };
+
+    // Act
+    renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'skill', workshopId: 'w-1' }} />, {
+      snapshot: aSnapshot({ workshops: [aWorkshop({ working: true, question })] }),
+    });
+
+    // Assert
+    const card = await screen.findByRole('region', { name: 'The agent asks you to choose' });
+    const recommended = within(card).getByRole('button', { name: 'Biome' });
+    expect({
+      choices: within(card)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+      note: document.getElementById(recommended.getAttribute('aria-describedby') ?? '')?.textContent,
+    }).toEqual({
+      choices: ['★Biome', 'Other'],
+      note: '★ The agent recommends this one.',
+    });
+  });
+
   it('shows a change line by line, says when nothing changed yet, and when the workshop is gone', async () => {
     // Arrange
     const changed = aWorkshop({ targetId: 'lint', base: DRAFT, draft: DRAFT.replace('Run', 'Always run') });
