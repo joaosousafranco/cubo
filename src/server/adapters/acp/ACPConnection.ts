@@ -71,6 +71,8 @@ export class ACPConnection {
   private exitListeners: (() => void)[] = [];
   private exited = false;
   private stopping = false;
+  /** Sessions being opened on this connection, which have no handlers yet. */
+  private opening = 0;
 
   private constructor(
     private readonly process: AgentProcess,
@@ -149,8 +151,17 @@ export class ACPConnection {
     return !this.exited && !this.stopping;
   }
 
-  get sessionCount(): number {
-    return this.routing.handlers.size;
+  /** No session uses the connection, nor is one being opened on it. */
+  get idle(): boolean {
+    return this.routing.handlers.size === 0 && this.opening === 0;
+  }
+
+  /** Counts a session being opened as using the connection until the returned release runs, once it attached or failed. */
+  holdForOpening(): () => void {
+    this.opening += 1;
+    return () => {
+      this.opening -= 1;
+    };
   }
 
   get capabilities(): acp.AgentCapabilities {
