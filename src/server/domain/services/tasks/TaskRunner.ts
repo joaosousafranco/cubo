@@ -785,10 +785,13 @@ export class TaskRunner {
         this.journal.record(taskId, { type: 'notice', severity: 'warning', text: notice });
       }
       await this.checkpoint(taskId, entryId);
-      if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
+      const idle = this.stillIdleIn(taskId, session);
+      if (idle && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
       await this.recycleIfAsked(taskId, session);
+      // Stopped, closed or shut down while the checkpoint was kept: whatever ended the task already freed its place.
+      if (!idle) return false;
       await this.staffer.turnEnded?.(this.journal.get(taskId)!);
     }
     return true;
