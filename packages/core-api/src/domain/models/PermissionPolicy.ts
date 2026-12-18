@@ -12,8 +12,7 @@ import { Injectable } from '@nestjs/common';
 import type { PermissionOption, PermissionRequest, Task } from './Task';
 
 export type PermissionDecision =
-  | { readonly outcome: 'selected'; readonly optionId: string }
-  | { readonly outcome: 'cancelled' };
+  { readonly outcome: 'selected'; readonly optionId: string } | { readonly outcome: 'cancelled' };
 
 const SAFE_KINDS: readonly ToolKind[] = ['read', 'search', 'think'];
 

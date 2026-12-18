@@ -62,9 +62,7 @@ export type TaskHire = {
 };
 
 export type TaskHireFailure =
-  | HireFailure
-  | InvalidDepartmentNameFailure
-  | DepartmentNameTakenFailure;
+  HireFailure | InvalidDepartmentNameFailure | DepartmentNameTakenFailure;
 
 /** Who the lounge firing let go, and who stayed because they got work or left the floor after the user looked. */
 export type LoungeFiring = { readonly fired: readonly string[]; readonly kept: readonly string[] };

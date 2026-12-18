@@ -14,8 +14,11 @@ npm workspaces under `packages/`, each with its own CLAUDE.md for how it is writ
 | [`console`](packages/console/CLAUDE.md) | `@cubo/console`: the React SPA (`@jsfsi-core/ts-react`), served by core-api once built |
 | [`desktop`](packages/desktop/CLAUDE.md) | `@cubo/desktop`: the Electron tray app that runs the built core-api |
 
-Install with `npm run setup` (`npm ci --legacy-peer-deps`: `@jsfsi-core/ts-react` lists peers the console does not
-use).
+Node 26.15.1 and npm 11.21.3 (see `.nvmrc`; `engine-strict`); run `nvm use` before any npm command. Install with
+`npm run setup` (`npm ci --legacy-peer-deps`: `@jsfsi-core/ts-react` lists peers the console does not
+use). To move every dependency to its latest version, run `npm run update:deps` and then `npm run setup:clean`, which
+regenerates the lockfile. Dependency install scripts run only for the packages approved in the root `allowScripts`
+(`npm install-scripts ls` lists new ones to review).
 
 ## Principles
 

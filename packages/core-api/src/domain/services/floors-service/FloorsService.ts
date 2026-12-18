@@ -54,9 +54,7 @@ export type DepartmentChanges = {
 };
 
 type RemoveDepartmentFailure =
-  | StorageFailure
-  | DepartmentNotFoundFailure
-  | DepartmentHasStaffFailure;
+  StorageFailure | DepartmentNotFoundFailure | DepartmentHasStaffFailure;
 
 type FloorEdit<F extends Failure> = (floor: Floor) => Result<Floor, F> | Promise<Result<Floor, F>>;
 
