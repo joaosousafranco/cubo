@@ -545,6 +545,58 @@ describe('CommandPalette', () => {
         at: '/floors/floor-1/tasks/task-3',
       });
     });
+
+    it('scrolls the chosen result into view as the arrows move it, round the ends too', async () => {
+      // Arrange
+      const scrollIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const scrolled = () =>
+        scrollIntoView.mock.contexts.map((element, index) => ({
+          option: element.textContent,
+          chosen: element.getAttribute('aria-selected'),
+          options: scrollIntoView.mock.calls[index]?.[0],
+        }));
+      await openAndType('vat');
+      scrollIntoView.mockClear();
+
+      // Act
+      press('ArrowUp');
+      const onWrapUp = scrolled();
+      scrollIntoView.mockClear();
+      press('ArrowUp');
+      const onUp = scrolled();
+
+      // Assert
+      expect({ onWrapUp, onUp }).toEqual({
+        onWrapUp: [
+          { option: 'New task: vatOn orders-api, CarefulNew task', chosen: 'true', options: { block: 'nearest' } },
+        ],
+        onUp: [{ option: 'Old VAT exportClosed · orders-apiTask', chosen: 'true', options: { block: 'nearest' } }],
+      });
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('scrolls the list back to its top, the group’s heading too, when the first result is chosen again', async () => {
+      // Arrange
+      const scrollIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      await openAndType('vat');
+      const list = screen.getByRole('listbox');
+      Object.defineProperty(list, 'scrollTop', { value: 30, writable: true, configurable: true });
+      press('ArrowUp');
+      scrollIntoView.mockClear();
+
+      // Act
+      press('ArrowDown');
+
+      // Assert
+      expect({ first: activeOption()?.textContent, top: list.scrollTop, rows: scrollIntoView.mock.calls }).toEqual({
+        first: 'Fix the VAT roundingWorking · orders-apiTask',
+        top: 0,
+        rows: [],
+      });
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
   });
 
   describe('files', () => {

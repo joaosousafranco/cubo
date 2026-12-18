@@ -66,11 +66,23 @@ type OptionProps = {
   readonly children?: ReactNode;
 };
 
-/** One option of the list; the search field keeps the focus and moves through the options with the arrow keys. */
+/**
+ * One option of the list; the search field keeps the focus and moves through the options with the arrow keys. The
+ * chosen option scrolls into view, so Enter never acts on a row out of sight; the first scrolls the list to its top,
+ * so its group's heading shows too.
+ */
 function Option({ index, active, icon: Icon, title, detail, warn, onPick, onHover, children }: OptionProps) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!active) return;
+    const list = row.current?.closest('[role="listbox"]');
+    if (index === 0 && list) list.scrollTop = 0;
+    else row.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, index]);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox above handles the keys for every option
     <div
+      ref={row}
       id={`palette-option-${index}`}
       role="option"
       tabIndex={-1}
