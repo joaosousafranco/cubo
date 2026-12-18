@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { aSnapshot, aTask } from '../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
@@ -183,6 +183,78 @@ describe('AppBar', () => {
       newTask: false,
       profile: false,
     });
+  });
+
+  it('has no New task off a floor, and keeps the other controls where they are', () => {
+    // Act
+    renderWithOffice(<AppBar />, { snapshot: aSnapshot({ floors: [] }) });
+
+    // Assert
+    const phone = (name: RegExp) => screen.getByRole('button', { name }).className.split(' ').includes('max-sm:hidden');
+    expect({
+      newTask: screen.queryByRole('button', { name: 'New task' }),
+      search: phone(/^Search or do anything/),
+      slots: phone(/^Connected/),
+      settings: phone(/^Settings$/),
+      menu: phone(/^Open the menu$/),
+      attention: phone(/^Attention/),
+      profile: phone(/^Your profile$/),
+    }).toEqual({
+      newTask: null,
+      search: true,
+      slots: true,
+      settings: true,
+      menu: false,
+      attention: false,
+      profile: false,
+    });
+  });
+
+  it('does not repeat in the menu what stays in the bar', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, { route: '/floors/floor-1', path: '/floors/:floorId' });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+
+    // Assert
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    expect({
+      newTask: within(menu).queryByRole('button', { name: 'New task' }),
+      attention: within(menu).queryByRole('button', { name: /^Attention/ }),
+      profile: within(menu).queryByRole('button', { name: 'Your profile' }),
+    }).toEqual({ newTask: null, attention: null, profile: null });
+  });
+
+  it('opens the search with Ctrl K and ⌘K, which work with the search button hidden', async () => {
+    // Arrange
+    renderWithOffice(<AppBar />);
+
+    // Act
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const ctrl = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.keyDown(window, { key: 'K', metaKey: true });
+    const meta = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+
+    // Assert
+    expect({ ctrl, meta }).toEqual({ ctrl: true, meta: true });
+  });
+
+  it('shares the search between the menu and the keyboard: Ctrl K closes what the menu opened', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+    const opened = (await screen.findByRole('dialog', { name: 'Search and commands' })).isConnected;
+
+    // Act
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Assert
+    expect({ opened, after: screen.queryByRole('dialog') }).toEqual({ opened: true, after: null });
   });
 
   it('opens the office settings', async () => {
