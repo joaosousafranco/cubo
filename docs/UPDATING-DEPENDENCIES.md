@@ -112,9 +112,12 @@ CUBO_HOME=/tmp/cubo-pkg-home CUBO_PORT=4630 ELECTRON_RUN_AS_NODE=1 \
   "$APP/Contents/MacOS/Cubo" "$APP/Contents/Resources/app/node_modules/@cubo/core-api/dist/src/main.js" --no-open
 ```
 
-It must print "Cubo is running at …", and that page must load. A `MODULE_NOT_FOUND` means a module that core-api needs
-at run time is only a devDependency, so electron-builder left it out. Move it to `dependencies` in
-`packages/core-api/package.json`. For example, `@jsfsi-core/ts-nestjs` loads `@nestjs/testing` from its main entry.
+It must print "Cubo is running at …", and that page must load. A `MODULE_NOT_FOUND` means a module needed at run time
+is only a devDependency somewhere, so electron-builder left it out. If it is core-api's own import, move it to
+`dependencies` in `packages/core-api/package.json`. If a library imports it, fix that library. For example,
+`@jsfsi-core/ts-nestjs` up to 2.0.11 loaded `@nestjs/testing` without declaring it, and 2.0.12 fixed that. In
+jsfsi-core-typescript, a push to `main` publishes every package whose files changed; then run `npm run update:deps`
+here again.
 
 ## 8. Commit, open the pull request and merge
 
@@ -134,3 +137,8 @@ gh api repos/joaosousafranco/cubo/actions/jobs/<job id>/logs | grep -E '##\[erro
 ```
 
 A failure in one Package job stops the release for every OS: fix it, push, and watch the next run.
+
+The macOS arm64 job (`macos-latest`) often waits a long time for a runner: GitHub's Apple-silicon pool is short of
+machines, and a free account gets no priority. If GitHub gives up ("The job was not acquired by Runner of type hosted
+even after multiple attempts"), the job shows as cancelled, and the cause is not in the code. Run it again with
+`gh run rerun <run id> --failed`.
