@@ -6,8 +6,12 @@
 //   node .cubo/apps/kanban/board.mjs state
 //   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin [--by <name>] [--design <designId>]
 //   node .cubo/apps/kanban/board.mjs start [<id>]        (no id: read from the CUBO_INPUT env var)
-//   node .cubo/apps/kanban/board.mjs check <id> <n>      (tick item n of the done checklist; uncheck unticks it)
-//   node .cubo/apps/kanban/board.mjs done <id>           (only when all six items are ticked)
+//   node .cubo/apps/kanban/board.mjs check <id> <n> [--by <lead>]              (verification point n passes)
+//   node .cubo/apps/kanban/board.mjs uncheck <id> <n> [--by <lead>]            (back to waiting)
+//   node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" [--by <lead>]    (point n failed; check clears it)
+//   node .cubo/apps/kanban/board.mjs ask <id> "<question>" [--by <lead>]       (an open question for the user)
+//   node .cubo/apps/kanban/board.mjs answered <id>                             (the question is answered)
+//   node .cubo/apps/kanban/board.mjs done <id>           (only when all six verification points pass)
 //   node .cubo/apps/kanban/board.mjs clear-done
 //
 // A card file is markdown: a "# <title>" line, then the sections in SECTIONS below. `add` refuses a card whose title
@@ -34,6 +38,8 @@ const MAX_TITLE = 120;
 const MAX_SECTION = 4000;
 const MAX_FILE = 60000;
 const MAX_NAME = 80;
+const MAX_REASON = 500;
+const MAX_QUESTION = 1000;
 const ID = /^[a-z0-9]{6}$/;
 const DESIGN_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const BARE_NA = /^n\/?a[\s.:;,\-\u2013\u2014]*$/i;
@@ -52,7 +58,10 @@ const SECTIONS = [
   { key: 'estimate', heading: 'Estimate', required: false },
   { key: 'security', heading: 'Security', required: false },
 ];
-/** The done checklist every card gets; `done` waits until each item is ticked. */
+/**
+ * The done checklist every card gets: its verification points. `done` waits until each one passes. Points 2, 3 and 6
+ * are marked automatic (a check a tool can run); for now that is only a label, the lead still marks every point.
+ */
 const DOD = [
   'Every acceptance criterion is met, with evidence.',
   'Builds, lint and typecheck pass with no new warnings.',
@@ -61,12 +70,17 @@ const DOD = [
   'Docs updated where behaviour or setup changed.',
   'No secrets, credentials or personal data committed.',
 ];
+const AUTO = [false, true, true, false, false, true];
+const STATES = { wait: 'waiting', ok: 'passed', fail: 'failed' };
 const USAGE = [
   'Usage: node .cubo/apps/kanban/board.mjs <verb>',
   '  state',
   '  add <card.md> | --stdin [--by <name>] [--design <designId>]',
   '  start [<id>]   (no id: reads CUBO_INPUT)',
-  '  check <id> <n> | uncheck <id> <n>   (n: 1 to 6)',
+  '  check <id> <n> | uncheck <id> <n> [--by <lead>]   (n: 1 to 6)',
+  '  fail <id> <n> "<reason>" [--by <lead>]',
+  '  ask <id> "<question>" [--by <lead>]',
+  '  answered <id>',
   '  done <id>',
   '  clear-done',
 ].join('\n');
@@ -279,8 +293,41 @@ function readCard(text) {
   return { title, ...card };
 }
 
+function freshChecklist() {
+  return DOD.map((text, index) => ({ text, state: 'wait', auto: AUTO[index] }));
+}
+
+/** A card's verification points, reading the ticks of a board from before they had states. */
 function checklist(task) {
-  return Array.isArray(task.dod) ? task.dod : DOD.map((text) => ({ text, done: false }));
+  if (!Array.isArray(task.dod)) return freshChecklist();
+  return task.dod.map((item, index) => {
+    if (item.state in STATES) return item;
+    return { text: item.text, state: item.done ? 'ok' : 'wait', auto: AUTO[index] ?? false };
+  });
+}
+
+/** Splits `--by <name>` from a verb's other words. */
+function withBy(args) {
+  const words = [];
+  let by;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--by') {
+      by = (args[i + 1] ?? '').trim();
+      i += 1;
+      if (!by || by.length > MAX_NAME)
+        throw new BoardError(`--by takes a name of 1 to ${MAX_NAME} characters.`);
+    } else {
+      words.push(args[i]);
+    }
+  }
+  return { words, by };
+}
+
+function textFrom(value, what, max) {
+  const text = (value ?? '').trim();
+  if (!text || text.length > max)
+    throw new BoardError(`Say it with a ${what} of 1 to ${max} characters.`);
+  return text;
 }
 
 function itemFrom(value) {
@@ -303,12 +350,19 @@ function brief(task) {
     ...(task.designId
       ? [`Design: ${task.designId} (read it with the office's design_read tool)`, '']
       : []),
-    'Build it as a normal delivery. Tick each item of the done checklist when it is true, with evidence:',
+    'Build it as a normal delivery. Mark each verification point when it is true, with evidence, and say who you are',
+    'with --by. Points marked automatic are ones a tool can check (build, tests, a secret scan); still mark them.',
     ...checklist(task).map(
       (item, index) =>
-        `${index + 1}. ${item.text}\n   Tick it: ${command} check ${task.id} ${index + 1}`,
+        `${index + 1}. ${item.text} (${item.auto ? 'automatic' : 'agent'})\n` +
+        `   Pass: ${command} check ${task.id} ${index + 1} --by <your name>`,
     ),
-    `When all six are ticked, run: ${command} done ${task.id}`,
+    `A point that does not hold: ${command} fail ${task.id} <n> "<reason>" --by <your name>`,
+    'Fix it, then check it again.',
+    `When you need the user to decide something, ask on the board as well as in your task:`,
+    `   ${command} ask ${task.id} "<question>" --by <your name>`,
+    `and once it is answered: ${command} answered ${task.id}`,
+    `When all six pass, run: ${command} done ${task.id}`,
   ].join('\n');
 }
 
@@ -329,7 +383,7 @@ function run(verb, args) {
           status: 'todo',
           ...card,
           ...(designId ? { designId } : {}),
-          dod: DOD.map((text) => ({ text, done: false })),
+          dod: freshChecklist(),
           createdBy: by,
           createdAt: now(),
           startedAt: null,
@@ -354,20 +408,56 @@ function run(verb, args) {
       });
     }
     case 'check':
-    case 'uncheck': {
-      const id = idFrom(args[0]);
-      const n = itemFrom(args[1]);
+    case 'uncheck':
+    case 'fail': {
+      const { words, by } = withBy(args);
+      const id = idFrom(words[0]);
+      const n = itemFrom(words[1]);
+      const reason = verb === 'fail' ? textFrom(words[2], 'reason', MAX_REASON) : undefined;
       return withLock(file, () => {
         const board = read(file);
         const task = find(board, id);
         if (task.status !== 'in-progress') {
           throw new BoardError(
-            `Card ${id} is ${task.status}; only a card In progress has its checklist ticked.`,
+            `Card ${id} is ${task.status}; only a card In progress has its verification points marked.`,
           );
         }
         task.dod = checklist(task);
-        task.dod[n - 1].done = verb === 'check';
+        const { reason: _reason, ...item } = task.dod[n - 1];
+        task.dod[n - 1] = {
+          ...item,
+          state: verb === 'check' ? 'ok' : verb === 'fail' ? 'fail' : 'wait',
+          ...(reason ? { reason } : {}),
+        };
+        if (by) task.lead = by;
         write(file, board);
+        return show(board);
+      });
+    }
+    case 'ask': {
+      const { words, by } = withBy(args);
+      const id = idFrom(words[0]);
+      const text = textFrom(words[1], 'question', MAX_QUESTION);
+      return withLock(file, () => {
+        const board = read(file);
+        const task = find(board, id);
+        if (task.status === 'done')
+          throw new BoardError(`Card ${id} is done; it has nothing left to ask.`);
+        task.question = { text, askedAt: now() };
+        if (by) task.lead = by;
+        write(file, board);
+        return show(board);
+      });
+    }
+    case 'answered': {
+      const id = idFrom(args[0]);
+      return withLock(file, () => {
+        const board = read(file);
+        const task = find(board, id);
+        if (task.question) {
+          delete task.question;
+          write(file, board);
+        }
         return show(board);
       });
     }
@@ -382,13 +472,16 @@ function run(verb, args) {
         if (task.status === 'in-progress') {
           const left = checklist(task)
             .map((item, index) => ({ ...item, n: index + 1 }))
-            .filter((item) => !item.done);
+            .filter((item) => item.state !== 'ok');
           if (left.length > 0) {
             throw new BoardError(
               [
-                `Card ${id} has ${left.length} done-checklist items left:`,
-                ...left.map((item) => `${item.n}. ${item.text}`),
-                `Tick each when it is true: node .cubo/apps/kanban/board.mjs check ${id} <n>`,
+                `Card ${id} has ${left.length} verification ${left.length === 1 ? 'point' : 'points'} left:`,
+                ...left.map(
+                  (item) =>
+                    `${item.n}. ${item.text} (${item.state === 'fail' ? `failed: ${item.reason ?? ''}` : 'waiting'})`,
+                ),
+                `Pass each when it is true: node .cubo/apps/kanban/board.mjs check ${id} <n>`,
               ].join('\n'),
             );
           }

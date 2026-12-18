@@ -25,6 +25,7 @@ const SECTIONS = {
   'Risks / Alternatives': 'Large reports could be slow; stream them.',
   Tradeoffs: 'CSV only, no spreadsheet format.',
 };
+const AUTO = [false, true, true, false, false, true];
 let folder;
 let file;
 
@@ -109,7 +110,7 @@ describe('happy path', () => {
     assert.equal('designId' in task, false);
     assert.deepEqual(
       task.dod,
-      DOD.map((text) => ({ text, done: false })),
+      DOD.map((text, index) => ({ text, state: 'wait', auto: AUTO[index] })),
     );
     assert.equal(task.createdBy, 'Ada');
     assert.ok(Date.parse(task.createdAt));
@@ -173,12 +174,18 @@ describe('happy path', () => {
     }
     assert.ok(run.out.includes('Design: mock-1'));
     DOD.forEach((text, index) => {
+      const kind = AUTO[index] ? 'automatic' : 'agent';
       assert.ok(
-        run.out.includes(`${index + 1}. ${text}\n   Tick it: ${cmd} check ${task.id} ${index + 1}`),
+        run.out.includes(
+          `${index + 1}. ${text} (${kind})\n   Pass: ${cmd} check ${task.id} ${index + 1} --by <your name>`,
+        ),
         text,
       );
     });
-    assert.ok(run.out.endsWith(`When all six are ticked, run: ${cmd} done ${task.id}`));
+    assert.ok(run.out.includes(`${cmd} fail ${task.id} <n> "<reason>" --by <your name>`));
+    assert.ok(run.out.includes(`${cmd} ask ${task.id} "<question>" --by <your name>`));
+    assert.ok(run.out.includes(`${cmd} answered ${task.id}`));
+    assert.ok(run.out.endsWith(`When all six pass, run: ${cmd} done ${task.id}`));
     assert.equal(tasks()[0].status, 'in-progress');
     assert.ok(Date.parse(tasks()[0].startedAt));
   });
@@ -195,21 +202,95 @@ describe('happy path', () => {
     assert.equal(tasks()[0].status, 'in-progress');
   });
 
-  test('check ticks a checklist item and uncheck unticks it, printing the board', () => {
+  test('check passes an item, uncheck sets it back to waiting, and --by records the lead', () => {
     // Arrange
     const task = started();
 
     // Act
-    const check = board(['check', task.id, '3']);
-    const ticked = tasks()[0].dod.map((item) => item.done);
+    const check = board(['check', task.id, '3', '--by', 'Grace']);
+    const states = tasks()[0].dod.map((item) => item.state);
     const uncheck = board(['uncheck', task.id, '3']);
 
     // Assert
     assert.equal(check.code, 0);
-    assert.equal(JSON.parse(check.out).tasks[0].dod[2].done, true);
-    assert.deepEqual(ticked, [false, false, true, false, false, false]);
+    assert.equal(JSON.parse(check.out).tasks[0].dod[2].state, 'ok');
+    assert.deepEqual(states, ['wait', 'wait', 'ok', 'wait', 'wait', 'wait']);
+    assert.equal(tasks()[0].lead, 'Grace');
     assert.equal(uncheck.code, 0);
-    assert.equal(tasks()[0].dod[2].done, false);
+    assert.equal(tasks()[0].dod[2].state, 'wait');
+    assert.equal(tasks()[0].lead, 'Grace');
+  });
+
+  test('fail marks an item failed with its reason, and check clears the failure', () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const fail = board(['fail', task.id, '2', 'Lint reports 3 new warnings', '--by', 'Grace']);
+    const failed = tasks()[0].dod[1];
+    const check = board(['check', task.id, '2']);
+
+    // Assert
+    assert.equal(fail.code, 0);
+    assert.deepEqual(failed, {
+      text: DOD[1],
+      state: 'fail',
+      auto: true,
+      reason: 'Lint reports 3 new warnings',
+    });
+    assert.equal(tasks()[0].lead, 'Grace');
+    assert.equal(check.code, 0);
+    assert.deepEqual(tasks()[0].dod[1], { text: DOD[1], state: 'ok', auto: true });
+  });
+
+  test('ask records an open question for the user and answered clears it; answered again changes nothing', () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const ask = board([
+      'ask',
+      task.id,
+      'Should inputs be limited to 200 characters?',
+      '--by',
+      'Grace',
+    ]);
+    const asked = tasks()[0];
+    const answered = board(['answered', task.id]);
+    const before = readFileSync(file, 'utf8');
+    const again = board(['answered', task.id]);
+
+    // Assert
+    assert.equal(ask.code, 0);
+    assert.equal(asked.question.text, 'Should inputs be limited to 200 characters?');
+    assert.ok(Date.parse(asked.question.askedAt));
+    assert.equal(asked.lead, 'Grace');
+    assert.equal(answered.code, 0);
+    assert.equal('question' in tasks()[0], false);
+    assert.equal(again.code, 0);
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  test('a board from before the verification states still reads its ticks', () => {
+    // Arrange
+    const task = started();
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    old.tasks[0].dod = DOD.map((text, index) => ({ text, done: index !== 4 }));
+    writeFileSync(file, JSON.stringify(old));
+
+    // Act
+    const blocked = board(['done', task.id]);
+    board(['check', task.id, '5']);
+    const done = board(['done', task.id]);
+
+    // Assert
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.err, /1 verification point left/);
+    assert.equal(done.code, 0);
+    assert.deepEqual(
+      tasks()[0].dod.map((item) => item.state),
+      ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
+    );
   });
 
   test('done with all six ticked moves the card to Done; done again changes nothing', () => {
@@ -370,19 +451,20 @@ describe('ready gate', () => {
 });
 
 describe('error handling', () => {
-  test('done with unticked items fails, lists them and leaves the card In progress', () => {
+  test('done with items waiting or failed fails, lists them and leaves the card In progress', () => {
     // Arrange
     const task = started();
     for (const n of ['1', '2', '4', '6']) board(['check', task.id, n]);
+    board(['fail', task.id, '3', 'The new test passes without the change']);
 
     // Act
     const run = board(['done', task.id]);
 
     // Assert
     assert.equal(run.code, 1);
-    assert.match(run.err, /2 done-checklist items left/);
-    assert.ok(run.err.includes(`3. ${DOD[2]}`));
-    assert.ok(run.err.includes(`5. ${DOD[4]}`));
+    assert.match(run.err, /2 verification points left/);
+    assert.ok(run.err.includes(`3. ${DOD[2]} (failed: The new test passes without the change)`));
+    assert.ok(run.err.includes(`5. ${DOD[4]} (waiting)`));
     assert.ok(!run.err.includes(`1. ${DOD[0]}`));
     assert.match(run.err, new RegExp(`check ${task.id} <n>`));
     assert.equal(tasks()[0].status, 'in-progress');
@@ -405,8 +487,27 @@ describe('error handling', () => {
     const onTodo = board(['check', todo.id, '1']);
     const onDone = board(['uncheck', done.id, '1']);
     const unknown = board(['check', 'zzzzzz', '1']);
+    const noReason = board(['fail', doing.id, '1', '  ']);
+    const longReason = board(['fail', doing.id, '1', 'r'.repeat(501)]);
+    const failDone = board(['fail', done.id, '1', 'late']);
+    const noQuestion = board(['ask', doing.id]);
+    const askDone = board(['ask', done.id, 'Why?']);
+    const longQuestion = board(['ask', doing.id, 'q'.repeat(1001)]);
+    const badBy = board(['check', doing.id, '1', '--by', '']);
 
     // Assert
+    assert.equal(noReason.code, 1);
+    assert.match(noReason.err, /reason of 1 to 500/);
+    assert.equal(longReason.code, 1);
+    assert.equal(failDone.code, 1);
+    assert.match(failDone.err, /only a card In progress/);
+    assert.equal(noQuestion.code, 1);
+    assert.match(noQuestion.err, /question of 1 to 1000/);
+    assert.equal(askDone.code, 1);
+    assert.match(askDone.err, /is done/);
+    assert.equal(longQuestion.code, 1);
+    assert.equal(badBy.code, 1);
+    assert.match(badBy.err, /--by takes a name/);
     for (const bad of [zero, seven, word, none]) {
       assert.equal(bad.code, 1);
       assert.match(bad.err, /item number from 1 to 6/);
@@ -419,8 +520,8 @@ describe('error handling', () => {
     assert.deepEqual(
       tasks()
         .find((task) => task.id === done.id)
-        .dod.map((item) => item.done),
-      [true, true, true, true, true, true],
+        .dod.map((item) => item.state),
+      ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'],
     );
   });
 
