@@ -102,27 +102,39 @@ export function FloorPage() {
             <p className="max-w-sm text-center text-muted-foreground">{t('floor.noDepartments')}</p>
           </div>
         ) : look === 'office' ? (
-          <>
-            <section
-              ref={view}
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: the view scrolls and zooms from the keyboard
-              tabIndex={0}
-              aria-label={t('floor.sceneView')}
-              aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"
-              aria-description={t('floor.sceneHint')}
-              {...navigation}
-              className="flex h-full cursor-grab touch-none overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing bg-[radial-gradient(circle_at_center,var(--color-accent)_1px,transparent_1px)] bg-[length:22px_22px] p-4 sm:p-6"
-            >
-              <OfficeScene
-                floor={floor}
-                layout={layout}
-                zoom={zoom}
-                onPerson={openPerson}
-                onOpenBoard={openBoard}
-                onHire={(departmentId) => openDialog({ kind: 'hire', floorId: floor.id, departmentId })}
-              />
-            </section>
-            <div className="absolute right-4 bottom-4 flex items-center gap-1 rounded-lg border bg-card p-1 shadow-sm">
+          <section
+            ref={view}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the view scrolls and zooms from the keyboard
+            tabIndex={0}
+            aria-label={t('floor.sceneView')}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0"
+            aria-description={t('floor.sceneHint')}
+            {...navigation}
+            className="flex h-full cursor-grab touch-none overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing bg-[radial-gradient(circle_at_center,var(--color-accent)_1px,transparent_1px)] bg-[length:22px_22px] p-4 sm:p-6"
+          >
+            <OfficeScene
+              floor={floor}
+              layout={layout}
+              zoom={zoom}
+              onPerson={openPerson}
+              onOpenBoard={openBoard}
+              onHire={(departmentId) => openDialog({ kind: 'hire', floorId: floor.id, departmentId })}
+            />
+          </section>
+        ) : (
+          <div className="h-full overflow-auto">
+            <BoardView floor={floor} groups={groups} lounge={lounge} onPerson={openPerson} onOpenBoard={openBoard} />
+          </div>
+        )}
+        {/*
+          The door and the wall share the bottom-left corner, one above the other, so neither hides the other. Below the
+          wide layout the zoom bar rides above them on the right, in one column, so the wall cannot cover it on a narrow
+          screen; from the wide layout on, the column steps aside and each keeps its own corner. The whiteboard comes after
+          the column, so Tab reaches the zoom bar first; its own z-30 keeps it on top.
+        */}
+        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex max-h-[calc(100%-2rem)] min-h-0 flex-col items-end gap-2 lg:contents">
+          {office && (
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-lg border bg-card p-1 shadow-sm lg:absolute lg:right-4 lg:bottom-4">
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -154,18 +166,13 @@ export function FloorPage() {
                 {Math.round(zoom * 100)}%
               </span>
             </div>
-          </>
-        ) : (
-          <div className="h-full overflow-auto">
-            <BoardView floor={floor} groups={groups} lounge={lounge} onPerson={openPerson} onOpenBoard={openBoard} />
+          )}
+          <div className="pointer-events-auto flex min-h-0 max-w-full flex-col items-stretch gap-2 self-start lg:absolute lg:bottom-4 lg:left-4 lg:z-10 lg:max-h-[calc(100%-2rem)] lg:max-w-[calc(100%-2rem)]">
+            <EntranceVisitors floorId={floor.id} />
+            {office && <FloorWall floor={floor} />}
           </div>
-        )}
-        {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
-        {/* The door and the wall share the corner, one above the other, so neither hides the other. */}
-        <div className="absolute bottom-4 left-4 z-10 flex max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] flex-col items-stretch gap-2">
-          <EntranceVisitors floorId={floor.id} />
-          {office && <FloorWall floor={floor} />}
         </div>
+        {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
       </div>
       {/* Its own row below the floor, so it never covers a floor control. */}
       {empty && <EmptyFloorCard floor={floor} />}
