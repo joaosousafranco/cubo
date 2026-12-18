@@ -180,18 +180,31 @@ export class TaskRunner {
     return alreadyWorking || peopleWorking(tasks) + this.staffing.size < this.settings.current().maxWorking;
   }
 
+  /**
+   * The tasks the user made next start first, the latest made next before the others, whatever their floor; then the
+   * messages held at the limit; then the rest of the queue, oldest first.
+   */
   private dispatch(): void {
-    if (!this.sendHeldMessages()) return;
-    const { maxWorking } = this.settings.current();
     const queued = this.journal
       .all()
       .filter((task) => task.status === 'queued')
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const next = queued
+      .flatMap((task) => (task.prioritisedAt ? [{ task, at: task.prioritisedAt }] : []))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .map(({ task }) => task);
+    if (!this.startQueued(next) || !this.sendHeldMessages()) return;
+    this.startQueued(queued.filter((task) => task.prioritisedAt === undefined));
+  }
+
+  /** Starts the tasks in order while there is room. Whether there may be room left. */
+  private startQueued(queued: readonly Task[]): boolean {
+    const { maxWorking } = this.settings.current();
     for (const task of queued) {
       const tasks = this.journal.all();
       const alreadyWorking = task.staffId !== undefined && isBusy(task.staffId, tasks);
       if (peopleWorking(tasks) + this.staffing.size >= maxWorking && !alreadyWorking) {
-        return;
+        return false;
       }
       if (task.staffId) {
         void this.start(task.id, { kind: 'first' });
@@ -204,6 +217,7 @@ export class TaskRunner {
         });
       }
     }
+    return true;
   }
 
   /**

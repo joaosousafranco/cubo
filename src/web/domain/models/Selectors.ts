@@ -134,8 +134,14 @@ export function openTasksOnFloor(snapshot: OfficeSnapshot, floorId: string): Tas
   return openTasks(snapshot, (task) => task.floorId === floorId);
 }
 
+/** A floor's queue: the tasks made next first, the latest made next first, then the rest oldest first. */
 export function queuedOnFloor(snapshot: OfficeSnapshot, floorId: string): TaskView[] {
-  return openTasks(snapshot, (task) => task.floorId === floorId && task.status === 'queued').reverse();
+  const queued = openTasks(snapshot, (task) => task.floorId === floorId && task.status === 'queued').reverse();
+  const next = queued
+    .flatMap((task) => (task.prioritisedAt ? [{ task, at: task.prioritisedAt }] : []))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map(({ task }) => task);
+  return [...next, ...queued.filter((task) => !task.prioritisedAt)];
 }
 
 export function personStatus(snapshot: OfficeSnapshot, staffId: string): PersonStatus {

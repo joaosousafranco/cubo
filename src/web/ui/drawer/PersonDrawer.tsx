@@ -1,4 +1,4 @@
-import { ClipboardPlus, Clock, Pencil, UserMinus, X } from 'lucide-react';
+import { ArrowUpToLine, ClipboardPlus, Clock, Pencil, UserMinus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
 import { isLead } from '../../domain/models/Lead';
@@ -182,6 +182,10 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
               {t('drawer.queuedTask')} · {t('tasks.waitingFor', { type })}
             </SheetDescription>
           </div>
+          <Button size="sm" variant="outline" onClick={() => void run('tasks.prioritise', { taskId: task.id })}>
+            <ArrowUpToLine />
+            {t('drawer.makeNext')}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => void run('tasks.close', { taskId: task.id })}>
             <X />
             {t('drawer.close')}

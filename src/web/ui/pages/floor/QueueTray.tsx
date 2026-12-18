@@ -1,10 +1,12 @@
-import { ChevronDown, Clock } from 'lucide-react';
+import { ArrowUpToLine, ChevronDown, Clock } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { agentTypeById, personById, queuedOnFloor } from '../../../domain/models/Selectors';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useCommand, useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { Badge } from '../../components/primitives/badge';
+import { Button } from '../../components/primitives/button';
 import { StartingTaskRow, useStartingTasks } from '../work/StartingTasks';
 
 /** Tasks the office is still starting, and tasks waiting for someone to be free, oldest first. */
@@ -12,6 +14,7 @@ export function QueueTray({ floorId }: { floorId: string }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const drawer = useDrawer();
+  const run = useCommand();
   const starting = useStartingTasks(floorId);
   const queued = queuedOnFloor(snapshot, floorId);
   if (queued.length === 0 && starting.length === 0) return null;
@@ -33,9 +36,13 @@ export function QueueTray({ floorId }: { floorId: string }) {
       {queued.length > 0 && (
         <QueuedList
           title={`${t('floor.queue')} · ${queued.length}`}
-          items={queued.map((task) => ({
+          items={queued.map((task, index) => ({
             id: task.id,
             title: task.title,
+            next: task.prioritisedAt !== undefined,
+            // The first task made next is already the next to start.
+            makeNext:
+              index === 0 && task.prioritisedAt ? undefined : () => void run('tasks.prioritise', { taskId: task.id }),
             waiting: task.staffId
               ? t('floor.waitingFor', { name: personById(snapshot, task.staffId)?.name ?? '…' })
               : t('tasks.waitingFor', { type: agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId }),
@@ -47,10 +54,20 @@ export function QueueTray({ floorId }: { floorId: string }) {
   );
 }
 
-type QueuedItem = { readonly id: string; readonly title: string; readonly waiting: string; readonly open: () => void };
+type QueuedItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly waiting: string;
+  /** Made next by the user. */
+  readonly next: boolean;
+  readonly open: () => void;
+  /** Left out for the task already the next to start. */
+  readonly makeNext?: () => void;
+};
 
 /** The waiting tasks, folded away until the user opens them so a long queue does not cover the floor. */
 function QueuedList({ title, items }: { title: string; items: readonly QueuedItem[] }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
@@ -70,15 +87,33 @@ function QueuedList({ title, items }: { title: string; items: readonly QueuedIte
       </h3>
       <ul id={listId} hidden={!open} className="flex flex-col gap-1">
         {items.map((item) => (
-          <li key={item.id}>
+          <li key={item.id} className="flex items-center gap-1">
             <button
               type="button"
-              className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left hover:bg-accent"
+              className="min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left hover:bg-accent"
               onClick={item.open}
             >
-              <span className="block truncate text-sm font-medium">{item.title}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="truncate text-sm font-medium">{item.title}</span>
+                {item.next && (
+                  <Badge variant="secondary" className="shrink-0">
+                    {t('floor.next')}
+                  </Badge>
+                )}
+              </span>
               <span className="block truncate text-xs text-muted-foreground">{item.waiting}</span>
             </button>
+            {item.makeNext && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('floor.makeNext', { title: item.title })}
+                title={t('floor.makeNext', { title: item.title })}
+                onClick={item.makeNext}
+              >
+                <ArrowUpToLine aria-hidden />
+              </Button>
+            )}
           </li>
         ))}
       </ul>

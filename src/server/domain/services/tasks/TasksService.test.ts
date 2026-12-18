@@ -871,6 +871,49 @@ Who: software-engineer
       expect(office.runtime.lastSession.prompts).toEqual(['and the docs']);
     });
 
+    it('makes a queued task the next to start', async () => {
+      // Arrange
+      const office = await loaded({
+        settings: { maxWorking: 1 },
+        staff: ['staff-1', 'staff-2', 'staff-3'].map((id) => aStaffMember({ id })),
+        tasks: [
+          aTask({ id: 'first', staffId: 'staff-1', createdAt: '2026-12-11T08:00:00.000Z' }),
+          aTask({ id: 'older', staffId: 'staff-2', createdAt: '2026-12-11T09:00:00.000Z' }),
+          aTask({ id: 'later', staffId: 'staff-3', createdAt: '2026-12-11T09:30:00.000Z' }),
+        ],
+      });
+      await flush();
+
+      // Act
+      const [, failure] = await office.tasksService.prioritise('later');
+      office.runtime.sessions[0]!.finishTurn();
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        later: office.journal.get('later')!.status,
+        older: office.journal.get('older')!.status,
+      }).toEqual({ failure: undefined, later: 'working', older: 'queued' });
+    });
+
+    it('makes only a queued task the next to start', async () => {
+      // Arrange
+      const office = await loaded({ tasks: [aTask({ status: 'idle' })] });
+
+      // Act
+      const results = await Promise.all([
+        office.tasksService.prioritise('task-1'),
+        office.tasksService.prioritise('nope'),
+      ]);
+
+      // Assert
+      expect(results.map(([, failure]) => failure)).toEqual([
+        new InvalidTaskTransitionFailure('task-1', 'idle', 'prioritise'),
+        new TaskNotFoundFailure('nope'),
+      ]);
+    });
+
     it('queues a message while the task is working', async () => {
       const office = await loaded();
       await office.tasksService.create(FOR_RITA);

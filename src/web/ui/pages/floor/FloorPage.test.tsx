@@ -1770,8 +1770,38 @@ describe('FloorPage', () => {
 
       // Assert
       expect({ opened, closed: within(tray).getAllByRole('button').length }).toEqual({
-        opened: ['Queue · 2', 'OlderWaiting for …', 'NewerWaiting for Ada'],
+        opened: ['Queue · 2', 'OlderWaiting for …', '', 'NewerWaiting for Ada', ''],
         closed: 1,
+      });
+    });
+
+    it('makes a queued task the next to start, and marks the one made next', async () => {
+      // Arrange
+      const snapshot = aSnapshot({
+        staff: [aPerson()],
+        tasks: [
+          aTask({ id: 'task-new', title: 'Newer', status: 'queued', updatedAt: '2026-12-11T11:00:00.000Z' }),
+          aTask({ id: 'task-next', title: 'Urgent', status: 'queued', prioritisedAt: '2026-12-11T12:00:00.000Z' }),
+        ],
+      });
+      const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const tray = screen.getByRole('complementary', { name: 'Queue' });
+      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+
+      // Act
+      await user.click(within(tray).getByRole('button', { name: 'Make “Newer” next' }));
+
+      // Assert
+      expect({
+        commands: client.commands.filter((command) => command.name === 'tasks.prioritise'),
+        offered: within(tray).queryByRole('button', { name: 'Make “Urgent” next' }),
+        rows: within(tray)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent),
+      }).toEqual({
+        commands: [{ name: 'tasks.prioritise', input: { taskId: 'task-new' } }],
+        offered: null,
+        rows: ['UrgentNextWaiting for Ada', 'NewerWaiting for Ada'],
       });
     });
 
@@ -1781,7 +1811,7 @@ describe('FloorPage', () => {
       await user.click(screen.getByRole('button', { name: 'Queue · 2' }));
 
       // Act
-      await user.click(screen.getByRole('button', { name: /Newer/ }));
+      await user.click(screen.getByRole('button', { name: /^Newer/ }));
 
       // Assert
       expect(locationSpy.current).toBe('/floors/floor-1?person=staff-1&task=task-new');

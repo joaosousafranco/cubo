@@ -383,6 +383,7 @@ export const COMMANDS = {
   'tasks.interrupt': z.object({ taskId: id }),
   'tasks.steer': z.object({ taskId: id, text: text(100000), attachments }),
   'tasks.restart': z.object({ taskId: id }),
+  'tasks.prioritise': z.object({ taskId: id }),
   'tasks.close': z.object({ taskId: id }),
   'tasks.ship': z.object({
     taskId: id,

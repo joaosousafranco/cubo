@@ -32,7 +32,7 @@ describe('TaskPanel', () => {
       ['starting', ['Stop']],
       ['working', ['Stop']],
       ['waiting', ['Stop']],
-      ['queued', ['Close task']],
+      ['queued', ['Make next', 'Close task']],
       ['idle', ['Close task']],
       ['stopped', ['Restart', 'Close task']],
       ['failed', ['Restart', 'Close task']],
@@ -42,13 +42,16 @@ describe('TaskPanel', () => {
       renderPanel(aTask({ status }));
 
       // Assert
-      const offered = ['Stop', 'Restart', 'Close task'].filter((name) => screen.queryByRole('button', { name }));
+      const offered = ['Stop', 'Restart', 'Make next', 'Close task'].filter((name) =>
+        screen.queryByRole('button', { name }),
+      );
       expect(offered).toEqual(actions);
     });
 
     it.each([
       ['working', 'Stop', 'tasks.stop'],
       ['failed', 'Restart', 'tasks.restart'],
+      ['queued', 'Make next', 'tasks.prioritise'],
       ['idle', 'Close task', 'tasks.close'],
     ] as const)('sends the %s task the %s command', async (status, button, command) => {
       // Arrange

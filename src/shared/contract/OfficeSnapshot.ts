@@ -319,6 +319,8 @@ export type TaskView = {
   readonly parentTaskId?: string;
   /** A sub-task whose person the task's lead dismissed: they no longer belong to the task. */
   readonly dismissedAt?: string;
+  /** When the user made the queued task the next to start, whatever its floor. */
+  readonly prioritisedAt?: string;
   /** Started by this task's person when the office split the user's request into separate tasks. */
   readonly startedFrom?: string;
   /**
