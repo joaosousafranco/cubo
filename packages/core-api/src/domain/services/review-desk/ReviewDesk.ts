@@ -1,0 +1,298 @@
+import type { ConflictPick, DeliveryReport, ShipWay } from '@cubo/contract/kernel/Review';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
+import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
+import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
+import { NoBranchFailure } from '../../models/NoBranchFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PlaybookRules } from '../../models/PlaybookRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type CheckRun, Review, type TaskOutcome, type TaskReview } from '../../models/Review';
+import type { Task } from '../../models/Task';
+import type { TaskCopy } from '../../models/TaskCopy';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskLifecycle } from '../../models/TaskLifecycle';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TurnReading } from '../../models/TurnReading';
+import type { WorkspaceFailure } from '../../models/WorkspaceFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Branches } from '../../ports/Branches';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CheckCommands } from '../../ports/CheckCommands';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskCopies } from '../../ports/TaskCopies';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RulesService } from '../rules-service/RulesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskJournal } from '../task-journal/TaskJournal';
+import { type MessageFailure, TasksService } from '../tasks-service/TasksService';
+
+/** How often the office looks at the pull requests it follows. */
+export const FOLLOW_CHECK_MS = 5 * 60 * 1000;
+
+/** How long a check rule may run before it counts as failed. */
+export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+
+type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure;
+
+type InReview = Task & { readonly review: TaskReview };
+
+/**
+ * The review desk: a task whose turn ends with the work done becomes a packet, with the checks the office ran on it. The
+ * user ships it (merged, through a pull request, or accepted: a task's copy then goes back to the floor), keeps it as a
+ * branch, or drops it. Pull requests are followed until their branch reaches the base, those the lead opened on its own too.
+ */
+@Injectable()
+export class ReviewDesk {
+  constructor(
+    private readonly journal: TaskJournal,
+    private readonly rules: RulesService,
+    private readonly checks: CheckCommands,
+    private readonly floors: FloorsRepository,
+    private readonly branches: Branches,
+    @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
+    private readonly clock: Clock,
+    private readonly copies: TaskCopies,
+    private readonly taskLifecycle: TaskLifecycle,
+    private readonly playbookRules: PlaybookRules,
+    private readonly turnReading: TurnReading,
+    private readonly review: Review,
+  ) {}
+
+  /**
+   * A turn ended. A reply that names a pull request starts following it; otherwise a task of the user's own, idle with
+   * nobody working for it, becomes a packet once the office ran its check rules. A task that moved on meanwhile is left, and
+   * so is one whose playbook still moves the work on.
+   */
+  async turnEnded(ended: Task): Promise<void> {
+    const task = this.journal.get(ended.id);
+    if (
+      task?.status !== 'idle' ||
+      this.taskLifecycle.isSubTask(task) ||
+      task.repeat ||
+      this.playbookRules.playbookUnderWay(task)
+    )
+      return;
+    if (this.withColleagues(task.id)) return;
+    const [entries] = await this.journal.transcript(task.id);
+    const summary = this.turnReading.lastReply(entries ?? []);
+    const url = task.worktree ? this.review.pullRequestIn(summary) : undefined;
+    if (url) {
+      this.journal.save({
+        ...task,
+        following: { since: task.following?.since ?? this.clock.now(), url },
+      });
+      return;
+    }
+    if (task.following) return;
+    const checks = await this.runChecks(task);
+    const current = this.journal.get(task.id)!;
+    if (current.turns !== task.turns || current.status !== 'idle') return;
+    this.journal.save({ ...current, review: { since: this.clock.now(), summary, checks } });
+  }
+
+  /**
+   * Once the turn's reply was read, a packet whose task finishes on its own is shipped as the user would: merged into the
+   * base when it has a branch, accepted otherwise (its copy going back to the floor). A task that moved on meanwhile is
+   * left, and so is one whose merge fails or whose copy has files to pick: it stays a packet for the user.
+   */
+  async finishOnItsOwn(ended: Task): Promise<void> {
+    const task = this.journal.get(ended.id);
+    if (task?.turns !== ended.turns || !this.review.finishesOnItsOwn(task)) return;
+    await this.ship(task.id, task.worktree ? 'merge' : 'accept');
+  }
+
+  /**
+   * Ships a packet: merges its branch into the base, asks its lead for a pull request, or accepts it. Accepting a task's
+   * copy writes its changes to the floor first, with the user's picks for files the floor changed too; while a file still
+   * conflicts or is locked, the packet stays and lists them.
+   */
+  async ship(
+    taskId: string,
+    way: ShipWay,
+    picks?: Readonly<Record<string, ConflictPick>>,
+  ): Promise<Result<void, ReviewFailure>> {
+    const [task, failure] = this.inReview(taskId, 'ship');
+    if (failure) return Fail(failure);
+    if (way === 'accept') {
+      const [, copyFailure] = task.copy ? await this.acceptCopy(task, task.copy, picks ?? {}) : [];
+      return copyFailure ? Fail(copyFailure) : this.end(task, 'delivered');
+    }
+    const worktree = task.worktree;
+    if (!worktree) return Fail(new InvalidTaskTransitionFailure(taskId, task.status, way));
+    const [floor, floorFailure] = await this.floors.get(task.floorId);
+    if (floorFailure) return Fail(floorFailure);
+    const base = floor?.git?.baseBranch;
+    if (way === 'pullRequest') {
+      this.journal.save({ ...task, following: { since: this.clock.now() } });
+      return this.tasks.send(taskId, this.review.pullRequestMessage(worktree.branch, base));
+    }
+    const [, mergeFailure] = await this.branches.merge(worktree.repository, worktree.branch, base);
+    if (mergeFailure) return Fail(mergeFailure);
+    return this.end(task, 'delivered');
+  }
+
+  /** Ends a packet's task without shipping it: its branch stays for later. */
+  async keep(taskId: string): Promise<Result<void, ReviewFailure>> {
+    const [task, failure] = this.inReview(taskId, 'keep');
+    if (failure) return Fail(failure);
+    return this.end(task, 'kept');
+  }
+
+  /** Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. */
+  async drop(taskId: string): Promise<Result<void, ReviewFailure>> {
+    const [task, failure] = this.inReview(taskId, 'drop');
+    if (failure) return Fail(failure);
+    const [, closeFailure] = await this.end(task, 'dropped');
+    if (closeFailure) return Fail(closeFailure);
+    // A worktree with changes nobody committed stays, and so does its branch: git refuses to delete it.
+    if (task.worktree) await this.branches.remove(task.worktree.repository, task.worktree.branch);
+    return Ok(undefined);
+  }
+
+  /**
+   * Keeps one attempt of a race: the others end dropped, their branches deleted once their worktrees are gone, and the one
+   * kept stays a packet to ship.
+   */
+  async keepAttempt(taskId: string): Promise<Result<void, ReviewFailure>> {
+    const [task, failure] = this.inReview(taskId, 'keep the attempt');
+    if (failure) return Fail(failure);
+    const race = task.race;
+    if (!race)
+      return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'keep the attempt'));
+    const others = this.journal
+      .all()
+      .filter((other) => other.race?.id === race.id && other.id !== taskId && !other.outcome);
+    for (const other of others) {
+      if (this.taskLifecycle.isOpen(other)) {
+        const [, closeFailure] = await this.tasks.close(other.id);
+        if (closeFailure) return Fail(closeFailure);
+      }
+      this.journal.save({ ...this.journal.get(other.id)!, outcome: 'dropped' });
+      if (other.worktree)
+        await this.branches.remove(other.worktree.repository, other.worktree.branch);
+    }
+    return Ok(undefined);
+  }
+
+  /**
+   * The lead reports its pull request: the office follows it from now on, and settles it at once when the report says
+   * how it ended.
+   */
+  async report(
+    taskId: string,
+    report: Omit<DeliveryReport, 'reportedAt'> & { readonly url?: string },
+  ): Promise<Result<TaskOutcome | undefined, TaskNotFoundFailure | NoBranchFailure>> {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    if (!task.worktree) return Fail(new NoBranchFailure(taskId));
+    const { url, ...state } = report;
+    const now = this.clock.now();
+    const address = url ?? task.following?.url;
+    const followed: Task = {
+      ...task,
+      following: {
+        since: task.following?.since ?? now,
+        ...(address ? { url: address } : {}),
+        report: { ...state, reportedAt: now },
+      },
+    };
+    this.journal.save(followed);
+    return Ok(await this.settle(followed, false));
+  }
+
+  /**
+   * Looks at every pull request followed: one merged whose next run is green (or was never reported) is delivered, one
+   * reported closed is dropped, and either way its task closes.
+   */
+  async follow(): Promise<void> {
+    const followed = this.journal
+      .all()
+      .filter((task) => task.following && !task.outcome && task.worktree);
+    for (const task of followed) {
+      const [floor] = await this.floors.get(task.floorId);
+      const { repository, branch } = task.worktree!;
+      await this.settle(
+        task,
+        await this.branches.merged(repository, branch, floor?.git?.baseBranch),
+      );
+    }
+  }
+
+  private async settle(task: Task, branchMerged: boolean): Promise<TaskOutcome | undefined> {
+    const outcome = this.review.followingOutcome(task.following!, branchMerged);
+    if (!outcome) return undefined;
+    if (this.taskLifecycle.isOpen(task)) await this.tasks.close(task.id);
+    const { following: _following, ...rest } = this.journal.get(task.id)!;
+    this.journal.save({ ...rest, outcome });
+    return outcome;
+  }
+
+  private inReview(
+    taskId: string,
+    action: string,
+  ): Result<InReview, TaskNotFoundFailure | InvalidTaskTransitionFailure> {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    const review = task.review;
+    return review
+      ? Ok({ ...task, review })
+      : Fail(new InvalidTaskTransitionFailure(taskId, task.status, action));
+  }
+
+  /** Writes a task's copy back to the floor; files to pick or locked ones stay on the packet for the user. */
+  private async acceptCopy(
+    task: InReview,
+    copy: TaskCopy,
+    picks: Readonly<Record<string, ConflictPick>>,
+  ): Promise<Result<void, WorkspaceFailure | CopyBlockedFailure>> {
+    const [report, failure] = await this.copies.accept(copy, picks);
+    if (failure) return Fail(failure);
+    const blocked = this.review.acceptBlocked(report);
+    if (!blocked) return Ok(undefined);
+    const { conflicts, locked, refused } = report;
+    const { refused: _earlier, ...review } = task.review;
+    this.journal.save({
+      ...task,
+      review: { ...review, conflicts, locked, ...(refused ? { refused } : {}) },
+    });
+    return Fail(blocked);
+  }
+
+  private async end(task: Task, outcome: TaskOutcome): Promise<Result<void, ReviewFailure>> {
+    const [, failure] = await this.tasks.close(task.id);
+    if (failure) return Fail(failure);
+    this.journal.save({ ...this.journal.get(task.id)!, outcome });
+    return Ok(undefined);
+  }
+
+  /** The floor's check rules that reach the task, each run in the task's folder. */
+  private async runChecks(task: Task): Promise<readonly CheckRun[]> {
+    const rules = this.rules.forPlace(task).filter((rule) => rule.kind === 'check');
+    const [floor] = await this.floors.get(task.floorId);
+    const cwd = this.taskLifecycle.ownFolder(task) ?? floor?.path;
+    const runs: CheckRun[] = [];
+    if (!cwd) return runs;
+    for (const rule of rules) {
+      const [output, failure] = await this.checks.run(rule.text, cwd, CHECK_TIMEOUT_MS);
+      runs.push({
+        title: rule.title,
+        command: rule.text,
+        passed: !failure,
+        output: this.review.outputTail(failure ? failure.message : output),
+      });
+    }
+    return runs;
+  }
+
+  private withColleagues(taskId: string): boolean {
+    return this.journal
+      .all()
+      .some((task) => task.parentTaskId === taskId && this.taskLifecycle.isOpen(task));
+  }
+}

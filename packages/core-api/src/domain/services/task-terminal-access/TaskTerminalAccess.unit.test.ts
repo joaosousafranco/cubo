@@ -1,0 +1,110 @@
+import { aStaffMember, aTask } from '../../../../test/builders';
+import { TestModels } from '../../../../test/TestModels';
+import { flush, testOffice } from '../../../../test/TestOffice';
+import { SequentialIds } from '../../../../test/TestSystem';
+import { TaskTerminalAccess } from './TaskTerminalAccess';
+
+const models = new TestModels();
+
+async function accessFor(tasks: ReturnType<typeof aTask>[]) {
+  const office = testOffice({ tasks, staff: [aStaffMember({ name: 'Ada' })] });
+  await office.tasksService.recover();
+  const access = new TaskTerminalAccess(
+    office.journal,
+    office.floors,
+    office.staff,
+    office.permissions,
+    new SequentialIds(),
+    models.taskLifecycle,
+  );
+  return { office, access };
+}
+
+describe('TaskTerminalAccess', () => {
+  it('seats a task at its floor, in its worktree, under its person’s name', async () => {
+    // Arrange
+    const worktree = {
+      repository: '/work/orders-api',
+      path: '/work/orders-api.worktrees/fix',
+      branch: 'xp/fix',
+    };
+    const { access } = await accessFor([aTask({ status: 'idle', worktree })]);
+
+    // Act
+    const seat = await access.seat('task-1');
+
+    // Assert
+    expect(seat).toEqual({
+      floorId: 'floor-1',
+      name: 'Ada',
+      cwd: '/work/orders-api.worktrees/fix',
+    });
+  });
+
+  it('seats a task without a worktree or a person in the floor folder', async () => {
+    // Arrange
+    const { access } = await accessFor([aTask({ status: 'idle', staffId: undefined })]);
+
+    // Act
+    const seat = await access.seat('task-1');
+
+    // Assert
+    expect(seat).toEqual({ floorId: 'floor-1', name: 'An agent', cwd: '/work/orders-api' });
+  });
+
+  it('seats nobody for a task it does not know, or on a floor that closed', async () => {
+    // Arrange
+    const { access } = await accessFor([aTask({ status: 'idle', floorId: 'gone' })]);
+
+    // Act
+    const seats = [await access.seat('nope'), await access.seat('task-1')];
+
+    // Assert
+    expect(seats).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    ['allow', true],
+    ['reject', false],
+  ])('asks the user and hears %s', async (optionId, allowed) => {
+    // Arrange
+    const { office, access } = await accessFor([aTask({ status: 'idle', runMode: 'manual' })]);
+    office.journal.save(aTask({ status: 'working', runMode: 'manual' }));
+    const asking = access.approve('task-1', 'Run in terminal tab 1', 'npm test');
+    await flush();
+    const pending = office.journal.get('task-1')?.pendingPermission;
+
+    // Act
+    office.permissions.answer('task-1', optionId);
+
+    // Assert
+    expect([await asking, pending?.title, pending?.detail, pending?.toolKind]).toEqual([
+      allowed,
+      'Run in terminal tab 1',
+      'npm test',
+      'execute',
+    ]);
+  });
+
+  it('lets a task whose run mode allows everything go ahead', async () => {
+    // Arrange
+    const { access } = await accessFor([aTask({ status: 'idle', runMode: 'yolo' })]);
+
+    // Act
+    const allowed = await access.approve('task-1', 'Close terminal tab 1', 'bash');
+
+    // Assert
+    expect(allowed).toBe(true);
+  });
+
+  it('says no when the question is cancelled', async () => {
+    // Arrange
+    const { access } = await accessFor([]);
+
+    // Act
+    const allowed = await access.approve('nope', 'Open a terminal tab', '/work');
+
+    // Assert
+    expect(allowed).toBe(false);
+  });
+});

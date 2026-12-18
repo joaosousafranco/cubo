@@ -1,0 +1,173 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { CommandResult } from '@cubo/contract/contract/Commands';
+import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
+import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
+import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
+import type { INestApplication, Type } from '@nestjs/common';
+import { WsAdapter } from '@nestjs/platform-ws';
+import request from 'supertest';
+import type { z } from 'zod';
+
+import { AccessTokenFile } from '../src/adapters/access-token-file/AccessTokenFile';
+import { AppModule } from '../src/app/app.module';
+import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
+import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
+import type { Task } from '../src/domain/models/Task';
+import { TasksService } from '../src/domain/services/tasks-service/TasksService';
+import { quietLogger } from './CommunicationTesting';
+
+function portOf(address: AddressInfo | string | null): number {
+  return typeof address === 'object' && address ? address.port : 0;
+}
+
+/** The fake ACP agent every end-to-end test runs, never a real one or this computer's credentials. */
+export const FAKE_AGENT = join(__dirname, 'fixtures/fake-acp-agent.mts');
+const TSX = pathToFileURL(require.resolve('tsx')).href;
+
+/** What `harnesses.create` takes to run the fake agent, with the environment it reads. */
+export function fakeHarness(name: string, env?: Record<string, string>): object {
+  return {
+    name,
+    command: process.execPath,
+    args: ['--import', TSX, FAKE_AGENT],
+    ...(env ? { env } : {}),
+  };
+}
+
+/** The value of a command that succeeded, in the shape the test expects; a failure ends the test with its reason. */
+export function valueIn<T>(result: CommandResult, schema: z.ZodType<T>): T {
+  if (!result.ok) throw new Error(JSON.stringify(result.failure));
+  return schema.parse(result.value);
+}
+
+/**
+ * The whole office as `main` boots it (the real `AppModule` with the WebSocket adapter `AppFactory` installs), on a data
+ * folder of its own, driven over HTTP with its token the way the console drives it.
+ */
+export class OfficeTesting {
+  private app: INestApplication | undefined;
+  private token = '';
+  private started = false;
+
+  private constructor(readonly dataDir: string) {}
+
+  /** A fresh, empty data folder (with a `project` folder in it for floors); the office is not booted yet. */
+  static async create(): Promise<OfficeTesting> {
+    const dataDir = await mkdtemp(join(tmpdir(), 'cubo-office-'));
+    await mkdir(join(dataDir, 'project'));
+    return new OfficeTesting(dataDir);
+  }
+
+  /** A folder a floor can open. */
+  get project(): string {
+    return join(this.dataDir, 'project');
+  }
+
+  /** Boots the office on its data folder and starts it; `listen` also serves it on a free loopback port. */
+  async start({ listen = false }: { listen?: boolean } = {}): Promise<void> {
+    process.env.CUBO_DATA_DIR = this.dataDir;
+    const testingModule = await createTestingModule({ logger: quietLogger }, AppModule);
+    const existentApp = testingModule.createNestApplication();
+    existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
+    const { app } = await createApp({ existentApp, existentLogger: quietLogger });
+    this.app = app;
+    const lifecycle = app.get(OfficeLifecycle);
+    const [, failure] = await lifecycle.start();
+    if (failure) throw failure;
+    this.started = true;
+    this.token = await app.get(AccessTokenFile).token();
+    if (listen) {
+      await app.listen(0, '127.0.0.1');
+      const server: Server = app.getHttpServer();
+      lifecycle.listening({ host: '127.0.0.1', port: portOf(server.address()) });
+    } else {
+      await app.init();
+    }
+  }
+
+  /** Stops the office (closing the app first, as `AppFactory` does); it may be started again on the same folder. */
+  async stop(): Promise<void> {
+    const app = this.app;
+    this.app = undefined;
+    if (!app) return;
+    await app.close();
+    if (this.started) await app.get(OfficeLifecycle).stop();
+    this.started = false;
+  }
+
+  /** Stops the office and removes its data folder. */
+  async dispose(): Promise<void> {
+    await this.stop();
+    await rm(this.dataDir, { recursive: true, force: true });
+  }
+
+  /** A provider of the running office, to read it or spy on it. */
+  get<T>(type: Type<T>): T {
+    return this.running().get(type);
+  }
+
+  /** Runs a command through `POST /api/commands/<name>` and gives back the envelope it answered. */
+  async run(name: string, body?: object): Promise<CommandResult> {
+    const response = await this.api()
+      .post(`/api/commands/${name}`)
+      .send(body ?? {});
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  async snapshot(): Promise<OfficeSnapshot> {
+    const response = await this.api().get('/api/snapshot');
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  async transcript(taskId: string): Promise<readonly TranscriptEntry[]> {
+    const response = await this.api().get(`/api/tasks/${taskId}/transcript`);
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  /** The office's own record of a task, with what its view leaves out. */
+  task(taskId: string): Task | undefined {
+    return this.get(TasksService)
+      .list()
+      .find((task) => task.id === taskId);
+  }
+
+  tasks(): readonly Task[] {
+    return this.get(TasksService).list();
+  }
+
+  /** Every event the office sends from now on. */
+  events(): ServerEvent[] {
+    const events: ServerEvent[] = [];
+    this.get(OfficeEventHub).subscribe((event) => events.push(event));
+    return events;
+  }
+
+  /** Sends what the hub is batching now. */
+  flushEvents(): Promise<void> {
+    return this.get(OfficeEventHub).flush();
+  }
+
+  private api() {
+    const app = this.running();
+    const token = this.token;
+    const agent = request(app.getHttpServer());
+    return {
+      get: (path: string) => agent.get(path).set('Authorization', `Bearer ${token}`),
+      post: (path: string) => agent.post(path).set('Authorization', `Bearer ${token}`),
+    };
+  }
+
+  private running(): INestApplication {
+    if (!this.app) throw new Error('The office is not running.');
+    return this.app;
+  }
+}

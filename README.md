@@ -58,7 +58,7 @@ New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you from a clone to an 
 You need Node.js 22.12 or newer. Windows, macOS and Linux are supported.
 
 ```bash
-npm install
+npm run setup
 npm run build
 npm start
 ```
@@ -81,11 +81,12 @@ Once published, the same thing runs as `npx cubo`. The package is still marked `
 ### Development
 
 ```bash
-npm run dev            # server (tsx watch, port 4517) + Vite dev server with HMR on 4518
+npm run dev            # core-api (tsc --watch + node --watch, port 4517) + console's Vite dev server on 4518
 npm test               # all tests
 npm run test:coverage  # tests with the 100% coverage gate
 npm run typecheck
 npm run lint           # Biome, writes fixes
+npm run desktop        # build everything and start the tray app
 ```
 
 During development, open the link the server prints, but on port 4518. Vite proxies `/api` (including the WebSocket) to the server.

@@ -1,0 +1,109 @@
+# Core API (NestJS)
+
+The office server and the `cubo` command: NestJS 12 on Express through `@jsfsi-core/ts-nestjs`, compiled to CommonJS
+(`dist/src/main.js`). The root [CLAUDE.md](../../CLAUDE.md) holds the principles; this file holds how core-api is
+written. [Decision 0003](../../docs/decisions/0003-workspaces-and-nestjs.md) records why.
+
+## Layout
+
+```
+src/
+  main.ts                       parses the command line, writes the environment, AppFactory starts the office
+  mcp-shim.ts                   stdio bridge to the office's MCP tools, for agents that cannot reach HTTP
+  app/
+    app.module.ts               imports the two config modules, spreads the provider lists, applies the request guard
+    app-factory/                creates the Nest app (WsAdapter, createApp), listens, shuts down on signals/disconnect
+    office-lifecycle/           start (OfficeLoading, OfficeRoutines, token), listening lines, stop; the e2e tests
+    providers/<area>.providers.ts   adapters, tasks, people, workplace, tools, communication, models
+    office-configuration.service.ts, office-data-folder/, startup-options/, data-folder-problem/
+  communication/
+    controllers/<group>/        commands (one controller per command group) and the HTTP reads
+    gateways/events/            WS /api/events and OfficeEventHub (the OfficeEvents port)
+    middlewares/request-guard/  bearer token and loopback Host check on every route
+    mcp/                        McpController at /mcp
+    tools/<family>/             the office's MCP tools, one ToolFamily class per family
+  domain/
+    models/                     types, failures and the @Injectable classes that own their behaviour
+    ports/                      abstract classes: the DI tokens adapters implement
+    services/<kebab>/           the office's services
+  adapters/<kebab>/             ACP agents, Chrome, git, the file system, terminals, speech, the token file…
+  repositories/<kebab>/         abstract repository token + its Json* implementation over OfficeDataFolder
+test/                           TestModels, TestOffice (hand composition for domain tests), OfficeTesting (real
+                                AppModule boot), CommunicationTesting, fakes, fixtures (fake ACP agent, fake MCP server)
+configuration/.env.test         the environment the tests load
+```
+
+## Dependency injection
+
+- Every service, adapter, repository, controller helper and model class is `@Injectable()` and takes only classes in
+  its constructor. Tunable numbers are module constants or `protected` members a test subclass overrides — never
+  primitive constructor parameters.
+- Ports and repositories are abstract classes used as tokens and bound in the area's provider list:
+  `{ provide: Worktrees, useClass: GitWorktrees }`, `{ provide: AgentRuntime, useExisting: CompactingRuntime }`.
+- A constructor-injected class needs a runtime import; mark it so Biome keeps it:
+  `// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference`.
+- Cycles between services go through `@Inject(forwardRef(() => X))`, never used in the constructor body.
+- Add a class to its area's `src/app/providers/<area>.providers.ts`; each list has a unit test that compiles it
+  against empty stand-ins, and the e2e tests boot the whole `AppModule`.
+- Configuration: `appConfigModuleSetup()` (APP_PORT, CORS_ORIGIN, JSON_BODY_LIMIT, LOG_LEVELS) and
+  `configOfficeModuleSetup()` (CUBO_DATA_DIR, CUBO_HOST, CUBO_DEV, CUBO_OPEN), both read through `ConfigService`.
+  `main.ts` writes them from the command line (`StartupEnvironment`); tests load `configuration/.env.test`.
+
+## Controllers
+
+Thin: one service call, failures mapped with `isFailure(X)(failure)` (never `instanceof`). HTTP reads validate params
+and queries with `SafeParams` / `SafeQuery` and zod schemas in the controller's `models/`:
+
+```typescript
+@Controller('api/snapshot')
+export class SnapshotController {
+  constructor(private readonly queries: OfficeQueries) {}
+
+  @Get()
+  async snapshot(): Promise<OfficeSnapshot> {
+    const [snapshot, failure] = await this.queries.snapshot();
+    if (isFailure(StorageFailure)(failure)) throw new InternalServerErrorException(failureView(failure));
+    return snapshot;
+  }
+}
+```
+
+**Commands** are the documented exception to `SafeBody`: the console expects `POST /api/commands/:name` to answer 200
+with `{ ok: true, value } | { ok: false, failure }`. Each command group has a controller; `@CommandInput(name)` parses
+the body with `COMMANDS[name]` from the contract, and `commandResult` turns the service's `Result` into the envelope:
+
+```typescript
+@Command('floors.rename')
+async rename(@CommandInput('floors.rename') { floorId, name }: ParsedCommand<'floors.rename'>): Promise<CommandResult> {
+  return commandResult(await this.floors.rename(floorId, name));
+}
+```
+
+`UnknownCommandController` answers unknown names; `ConsoleController` (the built console and the SPA fallback) is
+registered last, after `/mcp`.
+
+## Repositories
+
+An abstract token in `repositories/<x>-repository/<X>Repository.ts` (extends the `Repository<T>` port) and its
+`Json<X>Repository` over `OfficeDataFolder.path('<file>.json')`. Domain services inject the token, never the JSON class.
+
+## Edges and logging
+
+- The domain imports only `domain/` and repository tokens; controllers reach adapters only through domain services
+  (Biome `noRestrictedImports`).
+- Logging only in adapters, through `CustomLogger` from `@jsfsi-core/ts-nestjs`. Nest's own lines follow LOG_LEVELS
+  (warnings and errors by default), so the person sees only `Cubo is running at …`.
+
+## Testing
+
+- Vitest with `unplugin-swc` (decorator metadata), `src/**/*.unit.test.ts`, AAA comments, new tests grouped
+  `describe('happy path' | 'error handling')`.
+- Domain services: hand composition through `test/TestOffice.ts` / `test/TestModels.ts`, in-memory repositories and
+  fakes, `mock<T>()` from `@jsfsi-core/ts-crossplatform` for collaborators a test does not exercise.
+- Controllers, gateway, middleware, MCP: `createTestingApp` over a small module with mocked services, `supertest`.
+- The office end to end: `test/OfficeTesting.ts` boots the real `AppModule` on a temp data folder and drives it over
+  HTTP, with the fake ACP agent (`test/fixtures/fake-acp-agent.mts`) — never a real agent or the host's credentials.
+- Run with `env -u AI_AGENT -u CLAUDECODE` when started from an agent. 100% on every metric. Gate:
+  `npx tsc -p tsconfig.json --noEmit`, `npx biome check src test`, `npx vitest run --coverage`, `npm run build`.
+- `npm run dev` compiles with `tsc --watch` and runs `node --watch-path=dist dist/src/main.js --dev`: tsx cannot run
+  the server, because it does not emit the decorator metadata Nest needs.

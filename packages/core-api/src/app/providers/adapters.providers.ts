@@ -1,0 +1,235 @@
+import type { Provider } from '@nestjs/common';
+
+import { AccessTokenFile } from '../../adapters/access-token-file/AccessTokenFile';
+import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
+import { LaunchResolver } from '../../adapters/acp-agent-runtime/LaunchResolver';
+import { ACPConnector } from '../../adapters/acp-connector/ACPConnector';
+import { ACPErrors } from '../../adapters/acp-errors/ACPErrors';
+import { ACPToolServers } from '../../adapters/acp-tool-servers/ACPToolServers';
+import { ACPTranslation } from '../../adapters/acp-translation/ACPTranslation';
+import { AppCheckCommands } from '../../adapters/app-check-commands/AppCheckCommands';
+import { BrowserLauncher } from '../../adapters/browser-launcher/BrowserLauncher';
+import { CdpFields } from '../../adapters/cdp-fields/CdpFields';
+import { CdpSockets } from '../../adapters/cdp-sockets/CdpSockets';
+import { ChromeBrowserEngines } from '../../adapters/chrome-browser-engines/ChromeBrowserEngines';
+import { ChromeDeckRenderer } from '../../adapters/chrome-deck-renderer/ChromeDeckRenderer';
+import { ChromeLocations } from '../../adapters/chrome-locations/ChromeLocations';
+import { ChromeProcess } from '../../adapters/chrome-process/ChromeProcess';
+import { ProfileHolders } from '../../adapters/chrome-process/ProfileHolders';
+import { ChromeTestBrowsers } from '../../adapters/chrome-test-browsers/ChromeTestBrowsers';
+import { PlaywrightRun } from '../../adapters/chrome-test-browsers/PlaywrightRun';
+import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind/ConnectorClientsByKind';
+import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
+import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
+import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
+import { DiskWorkshopFolders } from '../../adapters/disk-workshop-folders/DiskWorkshopFolders';
+import { FileAttachmentStore } from '../../adapters/file-attachment-store/FileAttachmentStore';
+import { FileSystemErrors } from '../../adapters/file-system-errors/FileSystemErrors';
+import { FolderCheckpoints } from '../../adapters/folder-checkpoints/FolderCheckpoints';
+import { FolderSnapshot } from '../../adapters/folder-snapshot/FolderSnapshot';
+import { GitBranches } from '../../adapters/git-branches/GitBranches';
+import { GitChangesReader } from '../../adapters/git-changes-reader/GitChangesReader';
+import { GitCheckpoints } from '../../adapters/git-checkpoints/GitCheckpoints';
+import { GitCommand } from '../../adapters/git-command/GitCommand';
+import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
+import { HttpApis } from '../../adapters/http-apis/HttpApis';
+import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
+import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
+import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
+import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
+import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
+import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
+import { NodeFolderRemover } from '../../adapters/node-folder-remover/NodeFolderRemover';
+import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
+import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
+import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePseudoTerminals';
+import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
+import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
+import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
+import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
+import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
+import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
+import { RandomIds } from '../../adapters/random-ids/RandomIds';
+import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
+import { StdioBridge } from '../../adapters/stdio-bridge/StdioBridge';
+import { SystemClock } from '../../adapters/system-clock/SystemClock';
+import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOpener';
+import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
+import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
+import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { AppCommands } from '../../domain/ports/AppCommands';
+import { AppFolders } from '../../domain/ports/AppFolders';
+import { AttachmentStore } from '../../domain/ports/AttachmentStore';
+import { Branches } from '../../domain/ports/Branches';
+import { BrowserEngines } from '../../domain/ports/BrowserEngines';
+import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
+import { CheckCommands } from '../../domain/ports/CheckCommands';
+import { Checkpoints } from '../../domain/ports/Checkpoints';
+import { ConnectorClients } from '../../domain/ports/ConnectorClients';
+import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
+import { FileOpener } from '../../domain/ports/FileOpener';
+import { FileStamps } from '../../domain/ports/FileStamps';
+import { FolderBrowser } from '../../domain/ports/FolderBrowser';
+import { GitChanges } from '../../domain/ports/GitChanges';
+import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
+import { Machine } from '../../domain/ports/Machine';
+import { NameTurnStore } from '../../domain/ports/NameTurnStore';
+import { NoticeStore } from '../../domain/ports/NoticeStore';
+import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
+import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+import { SettingsStore } from '../../domain/ports/SettingsStore';
+import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
+import { SpeechModel } from '../../domain/ports/Speech';
+import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
+import { TaskCopies } from '../../domain/ports/TaskCopies';
+import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
+import { TestBrowsers } from '../../domain/ports/TestBrowsers';
+import { TranscriptStore } from '../../domain/ports/TranscriptStore';
+import { UsageStore } from '../../domain/ports/UsageStore';
+import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
+import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
+import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
+import { Worktrees } from '../../domain/ports/Worktrees';
+import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
+import { JsonActingRecordsRepository } from '../../repositories/acting-records-repository/JsonActingRecordsRepository';
+import { AgentTypeSeedsRepository } from '../../repositories/agent-type-seeds-repository/AgentTypeSeedsRepository';
+import { JsonAgentTypeSeedsRepository } from '../../repositories/agent-type-seeds-repository/JsonAgentTypeSeedsRepository';
+import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
+import { JsonAgentTypesRepository } from '../../repositories/agent-types-repository/JsonAgentTypesRepository';
+import { AppsRepository } from '../../repositories/apps-repository/AppsRepository';
+import { JsonAppsRepository } from '../../repositories/apps-repository/JsonAppsRepository';
+import { ConnectorSecretsRepository } from '../../repositories/connector-secrets-repository/ConnectorSecretsRepository';
+import { JsonConnectorSecretsRepository } from '../../repositories/connector-secrets-repository/JsonConnectorSecretsRepository';
+import { ConnectorsRepository } from '../../repositories/connectors-repository/ConnectorsRepository';
+import { JsonConnectorsRepository } from '../../repositories/connectors-repository/JsonConnectorsRepository';
+import { DesignsRepository } from '../../repositories/designs-repository/DesignsRepository';
+import { JsonDesignsRepository } from '../../repositories/designs-repository/JsonDesignsRepository';
+import { FloorChatsRepository } from '../../repositories/floor-chats-repository/FloorChatsRepository';
+import { JsonFloorChatsRepository } from '../../repositories/floor-chats-repository/JsonFloorChatsRepository';
+import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
+import { JsonFloorsRepository } from '../../repositories/floors-repository/JsonFloorsRepository';
+import { GuardRailsRepository } from '../../repositories/guard-rails-repository/GuardRailsRepository';
+import { JsonGuardRailsRepository } from '../../repositories/guard-rails-repository/JsonGuardRailsRepository';
+import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
+import { JsonHarnessesRepository } from '../../repositories/harnesses-repository/JsonHarnessesRepository';
+import { InMemoryTranscripts } from '../../repositories/in-memory-transcripts/InMemoryTranscripts';
+import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript-store/JsonChatTranscriptStore';
+import { JsonNameTurnStore } from '../../repositories/json-name-turn-store/JsonNameTurnStore';
+import { JsonNoticeStore } from '../../repositories/json-notice-store/JsonNoticeStore';
+import { JsonSettingsStore } from '../../repositories/json-settings-store/JsonSettingsStore';
+import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
+import { JsonUsageStore } from '../../repositories/json-usage-store/JsonUsageStore';
+import { JsonLeadEntriesRepository } from '../../repositories/lead-entries-repository/JsonLeadEntriesRepository';
+import { LeadEntriesRepository } from '../../repositories/lead-entries-repository/LeadEntriesRepository';
+import { JsonMaterializedSetsRepository } from '../../repositories/materialized-sets-repository/JsonMaterializedSetsRepository';
+import { MaterializedSetsRepository } from '../../repositories/materialized-sets-repository/MaterializedSetsRepository';
+import { JsonNotebookRepository } from '../../repositories/notebook-repository/JsonNotebookRepository';
+import { NotebookRepository } from '../../repositories/notebook-repository/NotebookRepository';
+import { JsonPlaybookSeedsRepository } from '../../repositories/playbook-seeds-repository/JsonPlaybookSeedsRepository';
+import { PlaybookSeedsRepository } from '../../repositories/playbook-seeds-repository/PlaybookSeedsRepository';
+import { JsonPlaybooksRepository } from '../../repositories/playbooks-repository/JsonPlaybooksRepository';
+import { PlaybooksRepository } from '../../repositories/playbooks-repository/PlaybooksRepository';
+import { JsonRulesRepository } from '../../repositories/rules-repository/JsonRulesRepository';
+import { RulesRepository } from '../../repositories/rules-repository/RulesRepository';
+import { JsonSkillSeedsRepository } from '../../repositories/skill-seeds-repository/JsonSkillSeedsRepository';
+import { SkillSeedsRepository } from '../../repositories/skill-seeds-repository/SkillSeedsRepository';
+import { JsonSkillSourcesRepository } from '../../repositories/skill-sources-repository/JsonSkillSourcesRepository';
+import { SkillSourcesRepository } from '../../repositories/skill-sources-repository/SkillSourcesRepository';
+import { JsonSkillsRepository } from '../../repositories/skills-repository/JsonSkillsRepository';
+import { SkillsRepository } from '../../repositories/skills-repository/SkillsRepository';
+import { JsonStaffRepository } from '../../repositories/staff-repository/JsonStaffRepository';
+import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
+import { JsonTasksRepository } from '../../repositories/tasks-repository/JsonTasksRepository';
+import { TasksRepository } from '../../repositories/tasks-repository/TasksRepository';
+
+/** Every adapter and repository of the office, and the port each one stands behind. */
+export const adaptersProviders: Provider[] = [
+  NodeRuntime,
+  AccessTokenFile,
+  DetachedProcesses,
+  BrowserLauncher,
+  McpShimLocator,
+  ACPErrors,
+  ACPTranslation,
+  ACPConnector,
+  LaunchResolver,
+  ACPToolServers,
+  StdioBridge,
+  ACPAgentRuntime,
+  { provide: HarnessRuntime, useExisting: ACPAgentRuntime },
+  CdpFields,
+  CdpSockets,
+  QuietRemover,
+  NodeProcesses,
+  ProfileHolders,
+  ChromeProcess,
+  ChromeLocations,
+  DeckScratch,
+  PlaywrightRun,
+  FileSystemErrors,
+  GitCommand,
+  FolderSnapshot,
+  GitCheckpoints,
+  ContentCheckpoints,
+  HttpApis,
+  McpConnections,
+  WhisperModelLoader,
+  { provide: AppCommands, useClass: AppCheckCommands },
+  { provide: AppFolders, useClass: NodeAppFolders },
+  { provide: AttachmentStore, useClass: FileAttachmentStore },
+  { provide: Branches, useClass: GitBranches },
+  { provide: BrowserEngines, useClass: ChromeBrowserEngines },
+  { provide: ChatTranscriptStore, useClass: JsonChatTranscriptStore },
+  { provide: CheckCommands, useClass: ShellCheckCommands },
+  { provide: Checkpoints, useClass: FolderCheckpoints },
+  { provide: Clock, useClass: SystemClock },
+  { provide: ConnectorClients, useClass: ConnectorClientsByKind },
+  { provide: DeckRenderer, useClass: ChromeDeckRenderer },
+  { provide: FileOpener, useClass: SystemFileOpener },
+  { provide: FileStamps, useClass: NodeFileStamps },
+  { provide: FolderBrowser, useClass: NodeFolderBrowser },
+  { provide: FolderInspector, useClass: NodeFolderInspector },
+  { provide: FolderRemover, useClass: NodeFolderRemover },
+  { provide: GitChanges, useClass: GitChangesReader },
+  { provide: IdGenerator, useClass: RandomIds },
+  { provide: Machine, useClass: NodeMachine },
+  { provide: NameTurnStore, useClass: JsonNameTurnStore },
+  { provide: NoticeStore, useClass: JsonNoticeStore },
+  { provide: PseudoTerminals, useClass: NodePseudoTerminals },
+  { provide: ScratchSpace, useClass: NodeScratchSpace },
+  { provide: SettingsStore, useClass: JsonSettingsStore },
+  { provide: SkillSourceReader, useClass: WebSkillSources },
+  { provide: SlideFileWriter, useClass: PptxSlideFile },
+  { provide: SpeechModel, useClass: WhisperSpeechModel },
+  { provide: TaskCopies, useClass: NodeTaskCopies },
+  { provide: TaskTranscriptStore, useClass: JsonTaskTranscriptStore },
+  { provide: TestBrowsers, useClass: ChromeTestBrowsers },
+  { provide: UsageStore, useClass: JsonUsageStore },
+  { provide: WorkshopFolders, useClass: DiskWorkshopFolders },
+  { provide: WorkshopTranscriptStore, useClass: InMemoryTranscripts },
+  { provide: WorkspaceFiles, useClass: NodeWorkspaceFiles },
+  { provide: Worktrees, useClass: GitWorktrees },
+  { provide: TranscriptStore, useExisting: TaskTranscriptStore },
+  { provide: ActingRecordsRepository, useClass: JsonActingRecordsRepository },
+  { provide: AgentTypeSeedsRepository, useClass: JsonAgentTypeSeedsRepository },
+  { provide: AgentTypesRepository, useClass: JsonAgentTypesRepository },
+  { provide: AppsRepository, useClass: JsonAppsRepository },
+  { provide: ConnectorSecretsRepository, useClass: JsonConnectorSecretsRepository },
+  { provide: ConnectorsRepository, useClass: JsonConnectorsRepository },
+  { provide: DesignsRepository, useClass: JsonDesignsRepository },
+  { provide: FloorChatsRepository, useClass: JsonFloorChatsRepository },
+  { provide: FloorsRepository, useClass: JsonFloorsRepository },
+  { provide: GuardRailsRepository, useClass: JsonGuardRailsRepository },
+  { provide: HarnessesRepository, useClass: JsonHarnessesRepository },
+  { provide: LeadEntriesRepository, useClass: JsonLeadEntriesRepository },
+  { provide: MaterializedSetsRepository, useClass: JsonMaterializedSetsRepository },
+  { provide: NotebookRepository, useClass: JsonNotebookRepository },
+  { provide: PlaybookSeedsRepository, useClass: JsonPlaybookSeedsRepository },
+  { provide: PlaybooksRepository, useClass: JsonPlaybooksRepository },
+  { provide: RulesRepository, useClass: JsonRulesRepository },
+  { provide: SkillSeedsRepository, useClass: JsonSkillSeedsRepository },
+  { provide: SkillSourcesRepository, useClass: JsonSkillSourcesRepository },
+  { provide: SkillsRepository, useClass: JsonSkillsRepository },
+  { provide: StaffRepository, useClass: JsonStaffRepository },
+  { provide: TasksRepository, useClass: JsonTasksRepository },
+];

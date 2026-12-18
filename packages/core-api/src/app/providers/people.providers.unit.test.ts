@@ -1,0 +1,95 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
+import type { Abstract, Type } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AgentRuntime } from '../../domain/ports/AgentRuntime';
+import { CheckCommands } from '../../domain/ports/CheckCommands';
+import { FileStamps } from '../../domain/ports/FileStamps';
+import { NameTurnStore } from '../../domain/ports/NameTurnStore';
+import { OfficeEvents } from '../../domain/ports/OfficeEvents';
+import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
+import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
+import { Worktrees } from '../../domain/ports/Worktrees';
+import { AppsService } from '../../domain/services/apps-service/AppsService';
+import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
+import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
+import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
+import { ChatContexts } from '../../domain/services/session-contexts/ChatContexts';
+import { WorkshopContexts } from '../../domain/services/session-contexts/WorkshopContexts';
+import { SettingsService } from '../../domain/services/settings-service/SettingsService';
+import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
+import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
+import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
+import { TasksService } from '../../domain/services/tasks-service/TasksService';
+import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
+import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
+import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
+import { LeadEntriesRepository } from '../../repositories/lead-entries-repository/LeadEntriesRepository';
+import { NotebookRepository } from '../../repositories/notebook-repository/NotebookRepository';
+import { PlaybooksRepository } from '../../repositories/playbooks-repository/PlaybooksRepository';
+import { RulesRepository } from '../../repositories/rules-repository/RulesRepository';
+import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
+import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
+import { modelsProviders } from './models.providers';
+import { peopleProviders } from './people.providers';
+
+/** What the people reach in other areas of the office, each left empty: only the wiring is under test. */
+const OUTSIDE: (Type | Abstract<unknown>)[] = [
+  ChatContexts,
+  WorkshopContexts,
+  AgentRuntime,
+  AgentTypesRepository,
+  AppsService,
+  CheckCommands,
+  Clock,
+  FileStamps,
+  FloorChats,
+  FloorsRepository,
+  FolderInspector,
+  FolderRemover,
+  HarnessesRepository,
+  IdGenerator,
+  LeadEntriesRepository,
+  NameTurnStore,
+  NotebookRepository,
+  OfficeDataFolder,
+  OfficeEvents,
+  OfficeOracle,
+  PlaybooksRepository,
+  ReviewDesk,
+  RulesRepository,
+  SettingsService,
+  SkillLibrary,
+  StaffRepository,
+  TaskJournal,
+  TaskRunner,
+  TasksService,
+  WorkspaceFiles,
+  Worktrees,
+];
+
+describe('peopleProviders', () => {
+  describe('happy path', () => {
+    it('builds every people service from the classes it injects, those it needs in a cycle included', async () => {
+      // Arrange
+      const module = await Test.createTestingModule({
+        providers: [
+          ...peopleProviders,
+          ...modelsProviders,
+          ...OUTSIDE.map((type) => ({ provide: type, useValue: mock() })),
+        ],
+      }).compile();
+
+      // Act
+      const classes = peopleProviders.filter(
+        (provider): provider is Type => typeof provider === 'function',
+      );
+      const built = classes.filter((type) => module.get(type) instanceof type);
+
+      // Assert
+      expect({ classes: classes.length, built: built.length }).toEqual({
+        classes: peopleProviders.length,
+        built: 19,
+      });
+    });
+  });
+});

@@ -1,0 +1,387 @@
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+
+import type { BrowserFrame, BrowserInput } from '../../domain/models/Browser';
+import { BrowserFailure } from '../../domain/models/BrowserFailure';
+import type {
+  BrowserEngine,
+  BrowserEngines,
+  BrowserPage,
+  BrowserPageEvents,
+} from '../../domain/ports/BrowserEngines';
+import { CdpConnection, type CdpEvent } from '../cdp-connection/CdpConnection';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CdpFields, type Fields } from '../cdp-fields/CdpFields';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CdpSockets } from '../cdp-sockets/CdpSockets';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ChromeLocations } from '../chrome-locations/ChromeLocations';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProcess';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { QuietRemover } from '../quiet-remover/QuietRemover';
+
+const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
+
+/** One page of Chrome, reached on its own DevTools session. */
+class ChromePage implements BrowserPage {
+  private onFrame: ((frame: BrowserFrame) => void) | undefined;
+  closing = false;
+
+  constructor(
+    private readonly cdp: CdpConnection,
+    private readonly fields: CdpFields,
+    readonly id: string,
+    private readonly sessionId: string,
+  ) {}
+
+  private send(method: string, params: Fields = {}): Promise<Result<Fields, BrowserFailure>> {
+    return this.cdp.send(method, params, this.sessionId);
+  }
+
+  async navigate(url: string): Promise<Result<void, BrowserFailure>> {
+    const [result, failure] = await this.send('Page.navigate', { url });
+    if (failure) return Fail(failure);
+    const error = this.fields.text(result, 'errorText');
+    return error ? Fail(new BrowserFailure(`${url}: ${error}`)) : Ok(undefined);
+  }
+
+  back(): Promise<Result<void, BrowserFailure>> {
+    return this.history(-1);
+  }
+
+  forward(): Promise<Result<void, BrowserFailure>> {
+    return this.history(1);
+  }
+
+  async reload(): Promise<Result<void, BrowserFailure>> {
+    return this.done(await this.send('Page.reload'));
+  }
+
+  async watch(
+    width: number,
+    height: number,
+    onFrame: (frame: BrowserFrame) => void,
+  ): Promise<Result<void, BrowserFailure>> {
+    this.onFrame = onFrame;
+    const size = { width: Math.round(width), height: Math.round(height) };
+    const [, metricsFailure] = await this.send('Emulation.setDeviceMetricsOverride', {
+      ...size,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    if (metricsFailure) return Fail(metricsFailure);
+    return this.done(
+      await this.send('Page.startScreencast', {
+        format: 'jpeg',
+        quality: 70,
+        maxWidth: size.width,
+        maxHeight: size.height,
+        everyNthFrame: 1,
+      }),
+    );
+  }
+
+  async unwatch(): Promise<void> {
+    this.onFrame = undefined;
+    await this.send('Page.stopScreencast');
+  }
+
+  async input(input: BrowserInput): Promise<Result<void, BrowserFailure>> {
+    switch (input.kind) {
+      case 'mouse':
+        return this.done(
+          await this.send('Input.dispatchMouseEvent', {
+            type: input.type,
+            x: input.x,
+            y: input.y,
+            button: input.button,
+            buttons: input.type === 'mouseReleased' ? 0 : BUTTONS[input.button],
+            clickCount: input.clickCount,
+            modifiers: input.modifiers,
+          }),
+        );
+      case 'wheel':
+        return this.done(
+          await this.send('Input.dispatchMouseEvent', {
+            type: 'mouseWheel',
+            x: input.x,
+            y: input.y,
+            deltaX: input.deltaX,
+            deltaY: input.deltaY,
+            modifiers: input.modifiers,
+          }),
+        );
+      case 'key':
+        return this.done(
+          await this.send('Input.dispatchKeyEvent', {
+            type: input.type === 'keyUp' ? 'keyUp' : input.text ? 'keyDown' : 'rawKeyDown',
+            key: input.key,
+            code: input.code,
+            windowsVirtualKeyCode: input.keyCode,
+            nativeVirtualKeyCode: input.keyCode,
+            modifiers: input.modifiers,
+            ...(input.text && input.type === 'keyDown'
+              ? { text: input.text, unmodifiedText: input.text }
+              : {}),
+          }),
+        );
+      case 'text':
+        return this.done(await this.send('Input.insertText', { text: input.text }));
+    }
+  }
+
+  async evaluate(expression: string): Promise<Result<unknown, BrowserFailure>> {
+    const [result, failure] = await this.send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (failure) return Fail(failure);
+    const exception = this.fields.record(result, 'exceptionDetails');
+    if (Object.keys(exception).length > 0) {
+      const description =
+        this.fields.text(this.fields.record(exception, 'exception'), 'description') ||
+        this.fields.text(exception, 'text');
+      return Fail(new BrowserFailure(description || 'The script failed.'));
+    }
+    return Ok(this.fields.record(result, 'result').value);
+  }
+
+  async screenshot(): Promise<Result<string, BrowserFailure>> {
+    const [result, failure] = await this.send('Page.captureScreenshot', { format: 'png' });
+    return failure ? Fail(failure) : Ok(this.fields.text(result, 'data'));
+  }
+
+  async close(): Promise<void> {
+    this.closing = true;
+    await this.cdp.send('Target.closeTarget', { targetId: this.id });
+  }
+
+  private done(result: Result<Fields, BrowserFailure>): Result<void, BrowserFailure> {
+    const [, failure] = result;
+    return failure ? Fail(failure) : Ok(undefined);
+  }
+
+  sessionIdIs(sessionId: string | undefined): boolean {
+    return this.sessionId === sessionId;
+  }
+
+  /** A picture from the screencast: acknowledged so the next one comes, and passed on while someone watches. */
+  framed(params: Fields): void {
+    void this.send('Page.screencastFrameAck', { sessionId: params.sessionId });
+    const metadata = this.fields.record(params, 'metadata');
+    this.onFrame?.({
+      data: this.fields.text(params, 'data'),
+      width: this.fields.number(metadata, 'deviceWidth'),
+      height: this.fields.number(metadata, 'deviceHeight'),
+    });
+  }
+
+  private async history(step: -1 | 1): Promise<Result<void, BrowserFailure>> {
+    const [history, failure] = await this.send('Page.getNavigationHistory');
+    if (failure) return Fail(failure);
+    const entry = this.fields.list(history, 'entries')[
+      this.fields.number(history, 'currentIndex') + step
+    ];
+    return entry
+      ? this.done(await this.send('Page.navigateToHistoryEntry', { entryId: entry.id }))
+      : Ok(undefined);
+  }
+}
+
+/**
+ * One Chrome, over one DevTools connection, with a session per page: one the office started, or one that runs already and
+ * that it only follows (`followed`), every page of it, without closing it.
+ */
+class ChromeEngine implements BrowserEngine {
+  private readonly pages = new Map<string, ChromePage>();
+  private closing = false;
+
+  constructor(
+    private readonly cdp: CdpConnection,
+    private readonly fields: CdpFields,
+    private readonly chrome: ChromeLaunch,
+    private readonly events: BrowserPageEvents,
+    private readonly followed: boolean,
+  ) {
+    cdp.on((event) => void this.received(event));
+    cdp.onClose(() => {
+      chrome.stop();
+      if (!this.closing) events.ended();
+    });
+  }
+
+  /** Follows the browser's pages: those of a followed one are shown; the blank one a started Chrome opens is closed. */
+  async start(): Promise<Result<void, BrowserFailure>> {
+    const [, failure] = await this.cdp.send('Target.setDiscoverTargets', { discover: true });
+    if (failure) return Fail(failure);
+    const [targets] = await this.cdp.send('Target.getTargets');
+    for (const target of this.fields
+      .list(targets ?? {}, 'targetInfos')
+      .filter((info) => this.fields.text(info, 'type') === 'page')) {
+      if (this.followed) await this.show(target);
+      else
+        await this.cdp.send('Target.closeTarget', {
+          targetId: this.fields.text(target, 'targetId'),
+        });
+    }
+    return Ok(undefined);
+  }
+
+  async newPage(url: string): Promise<Result<BrowserPage, BrowserFailure>> {
+    const [created, failure] = await this.cdp.send('Target.createTarget', { url });
+    if (failure) return Fail(failure);
+    return this.attach(this.fields.text(created, 'targetId'));
+  }
+
+  /** Closes the browser; one the office started has ended, and let go of its profile, once this resolves. */
+  async close(): Promise<void> {
+    this.closing = true;
+    if (this.followed) {
+      this.cdp.close();
+      return;
+    }
+    await this.cdp.send('Browser.close');
+    this.cdp.close();
+    this.chrome.stop();
+    await this.chrome.exited;
+  }
+
+  /** A page of a followed browser, shown once. */
+  private async show(info: Fields): Promise<void> {
+    const targetId = this.fields.text(info, 'targetId');
+    if (this.pages.has(targetId)) return;
+    const [page] = await this.attach(targetId);
+    if (page)
+      this.events.opened(page, undefined, {
+        title: this.fields.text(info, 'title'),
+        url: this.fields.text(info, 'url'),
+      });
+  }
+
+  private async attach(targetId: string): Promise<Result<ChromePage, BrowserFailure>> {
+    const [attached, failure] = await this.cdp.send('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    });
+    if (failure) return Fail(failure);
+    const page = new ChromePage(
+      this.cdp,
+      this.fields,
+      targetId,
+      this.fields.text(attached, 'sessionId'),
+    );
+    this.pages.set(targetId, page);
+    await this.cdp.send('Page.enable', {}, this.fields.text(attached, 'sessionId'));
+    return Ok(page);
+  }
+
+  private async received({ method, params, sessionId }: CdpEvent): Promise<void> {
+    if (method === 'Page.screencastFrame') {
+      [...this.pages.values()].find((page) => page.sessionIdIs(sessionId))?.framed(params);
+      return;
+    }
+    const info = this.fields.record(params, 'targetInfo');
+    const targetId = this.fields.text(info, 'targetId') || this.fields.text(params, 'targetId');
+    const page = this.pages.get(targetId);
+    if (method === 'Target.targetInfoChanged' && page) {
+      this.events.changed(page, {
+        title: this.fields.text(info, 'title'),
+        url: this.fields.text(info, 'url'),
+      });
+    } else if (
+      method === 'Target.targetCreated' &&
+      this.fields.text(info, 'type') === 'page' &&
+      this.followed
+    ) {
+      await this.show(info);
+    } else if (
+      method === 'Target.targetCreated' &&
+      this.fields.text(info, 'type') === 'page' &&
+      this.fields.text(info, 'openerId')
+    ) {
+      const [popup] = await this.attach(targetId);
+      if (popup) {
+        const opener = this.pages.get(this.fields.text(info, 'openerId'));
+        this.events.opened(popup, opener, {
+          title: this.fields.text(info, 'title'),
+          url: this.fields.text(info, 'url'),
+        });
+      }
+    } else if (method === 'Target.targetDestroyed' && page) {
+      this.pages.delete(targetId);
+      if (!page.closing) this.events.closed(page);
+    }
+  }
+}
+
+/** Headless Chrome browsers through the DevTools protocol, each with a profile of its own. */
+@Injectable()
+export class ChromeBrowserEngines implements BrowserEngines {
+  constructor(
+    private readonly locations: ChromeLocations,
+    private readonly chrome: ChromeProcess,
+    private readonly sockets: CdpSockets,
+    private readonly remover: QuietRemover,
+    private readonly fields: CdpFields,
+  ) {}
+
+  async launch(
+    profileDir: string,
+    events: BrowserPageEvents,
+  ): Promise<Result<BrowserEngine, BrowserFailure>> {
+    const path = this.locations.find();
+    if (!path) {
+      return Fail(
+        new BrowserFailure(
+          'Chrome is not installed: install Google Chrome or Chromium, or set CUBO_CHROME.',
+        ),
+      );
+    }
+    const [chrome, launchFailure] = await this.chrome.launch(path, profileDir);
+    if (launchFailure) return Fail(launchFailure);
+    const [socket, connectFailure] = await this.sockets.open(chrome.endpoint);
+    if (connectFailure) {
+      chrome.stop();
+      return Fail(connectFailure);
+    }
+    const engine = new ChromeEngine(new CdpConnection(socket), this.fields, chrome, events, false);
+    const [, startFailure] = await engine.start();
+    if (startFailure) {
+      await engine.close();
+      return Fail(startFailure);
+    }
+    return Ok(engine);
+  }
+
+  async connect(
+    endpoint: string,
+    events: BrowserPageEvents,
+  ): Promise<Result<BrowserEngine, BrowserFailure>> {
+    const [socket, failure] = await this.sockets.open(endpoint);
+    if (failure) return Fail(failure);
+    const engine = new ChromeEngine(
+      new CdpConnection(socket),
+      this.fields,
+      this.followed(endpoint),
+      events,
+      true,
+    );
+    const [, startFailure] = await engine.start();
+    if (startFailure) {
+      await engine.close();
+      return Fail(startFailure);
+    }
+    return Ok(engine);
+  }
+
+  forget(profileDir: string): Promise<void> {
+    return this.remover.remove(profileDir);
+  }
+
+  /** A browser the office follows but did not start: nothing of it to stop. */
+  private followed(endpoint: string): ChromeLaunch {
+    return { endpoint, exited: new Promise(() => {}), stop: () => {} };
+  }
+}

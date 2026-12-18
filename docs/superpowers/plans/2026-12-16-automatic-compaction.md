@@ -28,7 +28,7 @@ the command is detected from what the harness advertises over ACP, with a per-ha
 - Never name a vendor or product in code, UI text or docs. The compact command is whatever the harness advertises.
 - Every UI text in English (`src/web/ui/i18n/en.ts`) and Portuguese pt-PT (`src/web/ui/i18n/pt.ts`); light, dark and
   system themes (use the theme's CSS variables: `--warning`, `--destructive`, `--primary`, `--muted-foreground`).
-- Tests use the fake ACP agent (`src/server/test/fixtures/fake-acp-agent.ts`) or `FakeAgentRuntime`; never the host's
+- Tests use the fake ACP agent (`src/server/test/fixtures/fake-acp-agent.mts`) or `FakeAgentRuntime`; never the host's
   own agent credentials.
 - Defaults: between turns **150,000** tokens, mid-turn **200,000** tokens, both on. Effective limit = the smaller of
   the setting and 80% of the window `size`. Command aliases: `compact`, `compress`. Backoff: no retry for a reason until
@@ -174,7 +174,7 @@ Plus in `Transcript.test.ts`/`TranscriptBook.test.ts`: `record(id, { type: 'comp
 - Modify: `src/server/domain/models/harness/Harness.ts` (+ test), `src/server/domain/services/harnesses/HarnessesService.ts` (+ test), the harness store's schema
 - Modify: `src/shared/contract/Commands.ts`, `src/shared/contract/OfficeSnapshot.ts`, `src/server/application/commands/CommandRouter.ts` (+ test)
 - Modify: `src/web/ui/dialogs/CatalogDialogs.tsx` (both harness dialogs) (+ test), i18n
-- Modify: `src/server/test/fixtures/fake-acp-agent.ts`
+- Modify: `src/server/test/fixtures/fake-acp-agent.mts`
 
 **Interfaces:**
 - Consumes: `SessionCommand`, `HarnessCompaction`, `detectCompactCommand` (Task 1).
@@ -417,7 +417,7 @@ Plus in `Transcript.test.ts`/`TranscriptBook.test.ts`: `record(id, { type: 'comp
 ### Task 10: End to end through the fake agent, docs and the gate
 
 **Files:**
-- Modify: `src/server/test/fixtures/fake-acp-agent.ts`: the prompt `grow` emits a `tool_call` (`in_progress`) and a
+- Modify: `src/server/test/fixtures/fake-acp-agent.mts`: the prompt `grow` emits a `tool_call` (`in_progress`) and a
   `usage_update`, then a `tool_call_update` (`completed`), raising `used` by 100 per step, up to 10 steps of a 1000
   window. It checks `cancelled` between steps and returns `cancelled` when set.
 - Create: `src/server/application/AutomaticCompaction.integration.test.ts` (or extend the existing ACP runtime

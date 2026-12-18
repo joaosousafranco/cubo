@@ -1,0 +1,480 @@
+import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import { Fail, type Failure, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { aHarness } from '../../../../test/builders';
+import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
+import { FakeWorkshopFolders } from '../../../../test/FakeWorkshopFolders';
+import { InMemoryRepository } from '../../../../test/InMemoryRepository';
+import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
+import { TestModels } from '../../../../test/TestModels';
+import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
+import type { Harness } from '../../models/Harness';
+import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
+import { InvalidChatMessageFailure } from '../../models/InvalidChatMessageFailure';
+import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
+import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
+import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
+import { StorageFailure } from '../../models/StorageFailure';
+import { WorkshopBusyFailure } from '../../models/WorkshopBusyFailure';
+import { WorkshopDraftFailure } from '../../models/WorkshopDraftFailure';
+import { WorkshopNotFoundFailure } from '../../models/WorkshopNotFoundFailure';
+import { WorkshopQuestionFailure } from '../../models/WorkshopQuestionFailure';
+import { OfficeWorkshopLibrary } from '../office-workshop-library/OfficeWorkshopLibrary';
+import { WorkshopContexts } from '../session-contexts/WorkshopContexts';
+import type { SettingsService } from '../settings-service/SettingsService';
+import { TaskPrompts } from '../task-prompts/TaskPrompts';
+import { WorkshopTranscriptBook } from '../workshop-transcript-book/WorkshopTranscriptBook';
+import { Workshops } from './Workshops';
+
+const models = new TestModels();
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const SKILL = '---\nname: lint\ndescription: Lints\n---\nRun the linter.';
+
+class FakeLibrary extends OfficeWorkshopLibrary {
+  readonly saved: [WorkshopKind, string, string | undefined, string | undefined][] = [];
+  refusal: Failure | undefined;
+
+  constructor() {
+    super(
+      mock(),
+      mock(),
+      mock(),
+      mock(),
+      models.workshopRules,
+      models.manifestText,
+      models.officeTools,
+    );
+  }
+
+  override async read(_kind: WorkshopKind, targetId: string): Promise<Result<string, Failure>> {
+    return targetId === 'lint' ? Ok(SKILL) : Fail(new SkillNotFoundFailure(targetId));
+  }
+
+  override async save(
+    kind: WorkshopKind,
+    text: string,
+    targetId?: string,
+    floorId?: string,
+  ): Promise<Result<{ id: string }, Failure>> {
+    if (this.refusal) return Fail(this.refusal);
+    this.saved.push([kind, text, targetId, floorId]);
+    return Ok({ id: 'saved-1' });
+  }
+}
+
+function setup() {
+  const folders = new FakeWorkshopFolders();
+  const library = new FakeLibrary();
+  const harnesses = new InMemoryRepository<Harness>([aHarness()]);
+  const runtime = new FakeAgentRuntime();
+  const events = new RecordingEvents();
+  const clock = new FixedClock();
+  const workshops = new Workshops(
+    folders,
+    library,
+    harnesses,
+    runtime,
+    mock<SettingsService>({
+      current: () => ({ ...DEFAULT_SETTINGS, officeHarnessId: 'harness-1' }),
+    }),
+    new WorkshopTranscriptBook(
+      new InMemoryTranscriptStore(),
+      events,
+      clock,
+      new SequentialIds(),
+      models.transcript,
+    ),
+    events,
+    new SequentialIds(),
+    clock,
+    new TaskPrompts(models.playbookRules),
+    models.floorChatText,
+    models.workshopRules,
+    new WorkshopContexts(models.compaction),
+  );
+  const said = async (id: string) => {
+    const [entries] = await workshops.transcript(id);
+    return entries?.map((entry) =>
+      entry.kind === 'notice' ? `${entry.severity}: ${entry.text}` : entry.kind,
+    );
+  };
+  return { workshops, folders, library, harnesses, runtime, clock, said };
+}
+
+describe('Workshops', () => {
+  it('starts a workshop in a folder of its own, reads the draft after each turn and saves it', async () => {
+    // Arrange
+    const { workshops, folders, library, runtime, said } = setup();
+    await workshops.sweep();
+
+    // Act
+    const [started] = await workshops.start('agentType', 'A reviewer for SQL', {
+      floorId: 'floor-1',
+    });
+    const working = workshops.list()[0]?.working;
+    const session = runtime.lastSession;
+    session.emit({ type: 'message', role: 'agent', text: 'Which harness?' });
+    session.emit({ type: 'plan', items: [] });
+    folders.files.set(
+      '/workshops/workshop-1/AGENT.md',
+      '---\ntitle: SQL reviewer\nrun-mode: plan\n---\nReview SQL.',
+    );
+    session.finishTurn();
+    await settle();
+    const listed = workshops.list()[0];
+    const [saved] = await workshops.save('workshop-1');
+
+    // Assert
+    expect({
+      started: [started?.title, started?.folder, started?.floorId],
+      cwd: runtime.requests[0]?.cwd,
+      persona: runtime.requests[0]?.instructions.includes('AGENT.md'),
+      working,
+      listed: [listed?.title, listed?.working, listed?.draft?.split('\n')[1]],
+      transcript: await said('workshop-1'),
+      saved,
+      library: library.saved.map(([kind, , target, floor]) => [kind, target, floor]),
+      after: [workshops.list(), folders.folders.size, session.closed, folders.cleared],
+    }).toEqual({
+      started: ['A reviewer for SQL', '/workshops/workshop-1', 'floor-1'],
+      cwd: '/workshops/workshop-1',
+      persona: true,
+      working: true,
+      listed: ['SQL reviewer', false, 'title: SQL reviewer'],
+      transcript: undefined,
+      saved: { id: 'saved-1' },
+      library: [['agentType', undefined, 'floor-1']],
+      after: [[], 0, true, true],
+    });
+  });
+
+  it('keeps the conversation, and lets the agent write only in its folder', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A lint skill');
+    const session = runtime.lastSession;
+
+    // Act
+    session.emit({ type: 'message', role: 'agent', text: 'Sure.' });
+    session.emit({ type: 'notice', severity: 'info', text: 'Hi' });
+    const inside = await session.requestPermission({
+      id: 'p',
+      title: 'Write',
+      toolKind: 'edit',
+      paths: ['/workshops/workshop-1/SKILL.md'],
+      options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+    });
+    session.finishTurn('max_tokens');
+    await settle();
+
+    // Assert
+    expect({ inside, said: await said('workshop-1') }).toEqual({
+      inside: { outcome: 'selected', optionId: 'ok' },
+      said: ['user', 'agent', 'info: Hi', 'warning: office:stop-max-tokens'],
+    });
+  });
+
+  describe("the agent's questions", () => {
+    const question = (id: string) => ({
+      id,
+      title: 'Which linter?',
+      detail: 'Pick one',
+      question: true,
+      options: [
+        { id: 'choice:0', name: 'Biome', kind: 'allow_once' as const },
+        { id: 'decline', name: 'None', kind: 'reject_once' as const },
+      ],
+    });
+
+    it('holds a question as a card until the user picks an answer', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const session = runtime.lastSession;
+
+      // Act
+      const decision = session.requestPermission(question('q'));
+      const shown = workshops.list()[0]?.question;
+      const [, unknown] = workshops.answer('workshop-1', 'choice:7');
+      const [, gone] = workshops.answer('nope', 'choice:0');
+      const answered = workshops.answer('workshop-1', 'choice:0');
+      const [, twice] = workshops.answer('workshop-1', 'choice:0');
+
+      // Assert
+      expect({
+        shown,
+        unknown,
+        gone,
+        answered,
+        twice,
+        decision: await decision,
+        after: workshops.list()[0]?.question,
+      }).toEqual({
+        shown: { ...question('q'), requestedAt: TEST_NOW },
+        unknown: new WorkshopQuestionFailure('workshop-1', 'choice:7'),
+        gone: new WorkshopNotFoundFailure('nope'),
+        answered: Ok(undefined),
+        twice: new WorkshopQuestionFailure('workshop-1', 'choice:0'),
+        decision: { outcome: 'selected', optionId: 'choice:0' },
+        after: undefined,
+      });
+    });
+
+    it('cancels a question when another comes, the answer stops or the workshop ends', async () => {
+      // Arrange
+      const { workshops, runtime } = setup();
+      await workshops.start('skill', 'A lint skill');
+      const session = runtime.lastSession;
+
+      // Act
+      const first = session.requestPermission(question('first'));
+      const second = session.requestPermission(question('second'));
+      await workshops.stop('workshop-1');
+      const third = session.requestPermission(question('third'));
+      await workshops.close('workshop-1');
+
+      // Assert
+      expect(await Promise.all([first, second, third])).toEqual([
+        { outcome: 'cancelled' },
+        { outcome: 'cancelled' },
+        { outcome: 'cancelled' },
+      ]);
+    });
+  });
+
+  it('changes a skill starting from its file, and keeps the draft when the agent writes nothing more', async () => {
+    // Arrange
+    const { workshops, folders, runtime } = setup();
+
+    // Act
+    const [started] = await workshops.start('skill', 'Make it shorter', { targetId: 'lint' });
+    const written = folders.files.get('/workshops/workshop-1/SKILL.md');
+    folders.files.clear();
+    runtime.lastSession.finishTurn();
+    await settle();
+
+    // Assert
+    expect({
+      started: [
+        started?.title,
+        started?.targetId,
+        started?.base === SKILL,
+        started?.draft === SKILL,
+      ],
+      written,
+      draft: workshops.list()[0]?.draft,
+      persona: runtime.requests[0]?.instructions.includes('holds the current version'),
+    }).toEqual({
+      started: ['lint', 'lint', true, true],
+      written: SKILL,
+      draft: SKILL,
+      persona: true,
+    });
+  });
+
+  it('sends more, refuses while it answers, and stops an answer', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('rule', 'No force push');
+    const session = runtime.lastSession;
+
+    // Act
+    const [, busy] = await workshops.send('workshop-1', 'And no -f');
+    const [, stopped] = await workshops.stop('workshop-1');
+    await settle();
+    const [, idleStop] = await workshops.stop('workshop-1');
+    const [, sent] = await workshops.send('workshop-1', 'And no -f');
+    session.failTurn('The agent went away.');
+    await settle();
+
+    // Assert
+    expect({
+      busy,
+      stopped,
+      idleStop,
+      sent,
+      cancelled: session.cancelled,
+      said: await said('workshop-1'),
+    }).toEqual({
+      busy: new WorkshopBusyFailure('workshop-1'),
+      stopped: undefined,
+      idleStop: undefined,
+      sent: undefined,
+      cancelled: 1,
+      said: ['user', 'user', 'error: The agent went away.'],
+    });
+  });
+
+  it('refuses what it cannot do', async () => {
+    // Arrange
+    const { workshops, folders, runtime } = setup();
+    await workshops.start('skill', 'A lint skill');
+    runtime.lastSession.finishTurn();
+    await settle();
+
+    // Act
+    const failures = [
+      (await workshops.start('skill', '  '))[1],
+      (await workshops.start('skill', 'Change it', { targetId: 'gone' }))[1],
+      (await workshops.send('workshop-1', ' '))[1],
+      (await workshops.send('gone', 'Hi'))[1],
+      (await workshops.stop('gone'))[1],
+      (await workshops.save('gone'))[1],
+      (await workshops.close('gone'))[1],
+      (await workshops.transcript('gone'))[1],
+      (await workshops.save('workshop-1'))[1],
+    ];
+    await workshops.start('skill', 'Another');
+    folders.files.set('/workshops/workshop-2/SKILL.md', '  \n');
+    runtime.lastSession.finishTurn();
+    await settle();
+    const [, blank] = await workshops.save('workshop-2');
+
+    // Assert
+    expect({ failures, blank, open: workshops.list().length }).toEqual({
+      failures: [
+        expect.any(InvalidChatMessageFailure),
+        new SkillNotFoundFailure('gone'),
+        expect.any(InvalidChatMessageFailure),
+        new WorkshopNotFoundFailure('gone'),
+        new WorkshopNotFoundFailure('gone'),
+        new WorkshopNotFoundFailure('gone'),
+        new WorkshopNotFoundFailure('gone'),
+        new WorkshopNotFoundFailure('gone'),
+        new WorkshopDraftFailure('Nothing is written yet.'),
+      ],
+      blank: new WorkshopDraftFailure('Nothing is written yet.'),
+      open: 2,
+    });
+  });
+
+  it('refuses a saved draft the library does not take, keeping the workshop open', async () => {
+    // Arrange
+    const { workshops, folders, library, runtime } = setup();
+    await workshops.start('skill', 'A lint skill');
+    folders.files.set('/workshops/workshop-1/SKILL.md', 'not a skill');
+    runtime.lastSession.finishTurn();
+    await settle();
+    library.refusal = new InvalidSkillFailure('bad');
+
+    // Act
+    const [, refused] = await workshops.save('workshop-1');
+
+    // Assert
+    expect({ refused, open: workshops.list().length }).toEqual({
+      refused: new InvalidSkillFailure('bad'),
+      open: 1,
+    });
+  });
+
+  it('leaves nothing behind when it cannot start', async () => {
+    // Arrange
+    const { workshops, folders, harnesses, runtime } = setup();
+    const unavailable = new HarnessUnavailableFailure('harness-1', 'down');
+
+    // Act
+    folders.failing = 'create';
+    const [, create] = await workshops.start('skill', 'Hi');
+    folders.failing = 'write';
+    const [, write] = await workshops.start('skill', 'Hi', { targetId: 'lint' });
+    folders.failing = undefined;
+    runtime.nextFailure = unavailable;
+    const [, open] = await workshops.start('skill', 'Hi');
+    harnesses.failOn('get', new StorageFailure('disk'));
+    const [, read] = await workshops.start('skill', 'Hi');
+    const empty = setup();
+    await empty.harnesses.remove('harness-1');
+    const [, missing] = await empty.workshops.start('skill', 'Hi');
+
+    // Assert
+    expect({
+      failures: [create, write, open, read, missing],
+      folders: folders.folders.size,
+    }).toEqual({
+      failures: [
+        new StorageFailure('disk full'),
+        new StorageFailure('disk full'),
+        unavailable,
+        new StorageFailure('disk'),
+        new HarnessNotFoundFailure('harness-1'),
+      ],
+      folders: 0,
+    });
+  });
+
+  it('keeps a workshop’s context size, compacting mark and compactions, and shows a compaction as the office’s', async () => {
+    // Arrange
+    const { workshops, runtime, said } = setup();
+    await workshops.start('skill', 'A skill for SQL');
+    const session = runtime.lastSession;
+    const record = { at: TEST_NOW, reason: 'mid-turn', before: 210_000, after: 40_000 } as const;
+
+    // Act
+    session.emit({ type: 'usage', usage: { used: 210_000, size: 1_000_000 } });
+    session.emit({ type: 'compacting', active: true });
+    const compacting = workshops.list()[0]?.compacting;
+    session.emit({ type: 'compaction', record });
+    session.emit({ type: 'compacting', active: false });
+
+    // Assert
+    const workshop = workshops.list()[0]!;
+    expect({
+      compacting,
+      context: [workshop.usage, 'compacting' in workshop, workshop.compactions],
+      said: await said('workshop-1'),
+    }).toEqual({
+      compacting: true,
+      context: [{ used: 210_000, size: 1_000_000 }, false, [record]],
+      said: ['user', 'compaction'],
+    });
+  });
+
+  it('forgets a closed workshop’s context and ignores what its agent still reports', async () => {
+    // Arrange
+    const { workshops, runtime } = setup();
+    await workshops.start('skill', 'One');
+    const session = runtime.lastSession;
+    session.emit({ type: 'compacting', active: true });
+
+    // Act
+    await workshops.close('workshop-1');
+    session.emit({ type: 'usage', usage: { used: 10, size: 100 } });
+    await workshops.start('skill', 'Two');
+
+    // Assert
+    expect(
+      workshops.list().map((workshop) => [workshop.id, workshop.usage, workshop.compacting]),
+    ).toEqual([['workshop-2', undefined, undefined]]);
+  });
+
+  it('ends a turn quietly for a workshop closed while it answered, or while its draft was read', async () => {
+    // Arrange
+    const { workshops, folders, runtime } = setup();
+    await workshops.start('skill', 'One');
+    const first = runtime.lastSession;
+    await workshops.start('skill', 'Two');
+    const second = runtime.lastSession;
+
+    // Act
+    await workshops.close('workshop-1');
+    first.finishTurn();
+    folders.whileReading = async () => {
+      folders.whileReading = undefined;
+      await workshops.close('workshop-2');
+    };
+    second.finishTurn();
+    await settle();
+    await workshops.start('skill', 'Three');
+    await workshops.shutdown();
+
+    // Assert
+    expect({
+      open: workshops.list(),
+      closed: runtime.sessions.map((session) => session.closed),
+    }).toEqual({
+      open: [],
+      closed: [true, true, true],
+    });
+  });
+});

@@ -1,0 +1,64 @@
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskLifecycle } from '../../../domain/models/TaskLifecycle';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IdGenerator } from '../../../domain/ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PermissionDesk } from '../../../domain/services/permission-desk/PermissionDesk';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskJournal } from '../../../domain/services/task-journal/TaskJournal';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffRepository } from '../../../repositories/staff-repository/StaffRepository';
+
+/** Where a task's agent stands: its floor, its name, the folder it works in. */
+export type TerminalSeat = {
+  readonly floorId: string;
+  readonly name: string;
+  readonly cwd: string;
+};
+
+/**
+ * A task's place at its floor terminal and browser: the floor, its person's name, its worktree or copy, or else the floor
+ * folder; and how the tools ask the user before they act.
+ */
+@Injectable()
+export class TaskTerminalAccess {
+  constructor(
+    private readonly journal: TaskJournal,
+    private readonly floors: FloorsRepository,
+    private readonly staff: StaffRepository,
+    private readonly permissions: PermissionDesk,
+    private readonly ids: IdGenerator,
+    private readonly taskLifecycle: TaskLifecycle,
+  ) {}
+
+  async seat(taskId: string): Promise<TerminalSeat | undefined> {
+    const task = this.journal.get(taskId);
+    if (!task) return undefined;
+    const [floor] = await this.floors.get(task.floorId);
+    if (!floor) return undefined;
+    const [person] = task.staffId ? await this.staff.get(task.staffId) : [undefined];
+    return {
+      floorId: floor.id,
+      name: person?.name ?? 'An agent',
+      cwd: this.taskLifecycle.ownFolder(task) ?? floor.path,
+    };
+  }
+
+  /** Asks the user, unless the task's run mode allows it; true when they allowed it. */
+  async approve(taskId: string, title: string, detail: string): Promise<boolean> {
+    const decision = await this.permissions.ask(taskId, {
+      id: this.ids.newId('permission'),
+      title,
+      toolKind: 'execute',
+      detail,
+      options: [
+        { id: 'allow', name: 'Allow', kind: 'allow_once' },
+        { id: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    });
+    return decision.outcome === 'selected' && decision.optionId === 'allow';
+  }
+}

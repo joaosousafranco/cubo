@@ -1,0 +1,61 @@
+import { type Failure, isFailure } from '@jsfsi-core/ts-crossplatform';
+import {
+  BadRequestException,
+  ForbiddenException,
+  type HttpException,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+
+import { FileNotFoundFailure } from '../../../domain/models/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../../domain/models/FileNotReadableFailure';
+import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
+import { InvalidPathFailure } from '../../../domain/models/InvalidPathFailure';
+import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure';
+import { WorkspaceNotFoundFailure } from '../../../domain/models/WorkspaceNotFoundFailure';
+import { failureView } from '../commands/commands.mappers';
+
+/** Files a browser could run scripts in: sent sandboxed, so they run apart from the office and cannot reach it. */
+export const SCRIPTED = /\.(html?|xhtml|svgz?|xml|xsl)$/i;
+
+/** Web pages: the files the office hands a fallback for what their sandbox takes away. */
+export const WEB_PAGE = /\.html?$/i;
+
+/**
+ * A raw file opened as a page runs in an opaque origin: its scripts run, but it cannot read the office's storage, and its
+ * requests to the office carry no origin the office accepts.
+ */
+export const RAW_SANDBOX =
+  'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads';
+
+/**
+ * Runs first in a sandboxed page. Its opaque origin has no storage and no cookies: touching `localStorage`,
+ * `sessionStorage` or `document.cookie` throws, and a page that reads its saved settings or best score on load would stop
+ * there. This hands it stores that keep their values while the page is open.
+ */
+export const STORAGE_FALLBACK = `<script>(function(){function store(){var d=new Map();return{get length(){return d.size},key:function(i){var k=Array.from(d.keys())[i];return k===undefined?null:k},getItem:function(k){k=String(k);return d.has(k)?d.get(k):null},setItem:function(k,v){d.set(String(k),String(v))},removeItem:function(k){d.delete(String(k))},clear:function(){d.clear()}}}['localStorage','sessionStorage'].forEach(function(n){try{window[n]}catch(e){try{Object.defineProperty(window,n,{value:store(),configurable:true})}catch(_){}}});try{document.cookie}catch(e){try{var c='';Object.defineProperty(document,'cookie',{get:function(){return c},set:function(v){c=String(v).split(';')[0]},configurable:true})}catch(_){}}})();</script>`;
+
+/**
+ * The page with the fallback in front of its own scripts: after its `<head>` opens, else after `<html>` or the doctype
+ * (before it, the page would lose standards mode), else at its start. The page's bytes stay as they are, whatever their
+ * encoding.
+ */
+export function withStorageFallback(page: Buffer): Buffer {
+  const text = page.toString('latin1');
+  const anchor =
+    /<head\b[^>]*>/i.exec(text) ?? /<html\b[^>]*>/i.exec(text) ?? /<!doctype\b[^>]*>/i.exec(text);
+  const at = anchor ? anchor.index + anchor[0].length : 0;
+  return Buffer.concat([page.subarray(0, at), Buffer.from(STORAGE_FALLBACK), page.subarray(at)]);
+}
+
+/** Why a file could not be shown, as the HTTP answer the console reads: the failure's view, with its status. */
+export function filesException(failure: Failure): HttpException {
+  const view = failureView(failure);
+  if (isFailure(InvalidPathFailure)(failure)) return new BadRequestException(view);
+  if (isFailure(FileNotReadableFailure)(failure)) return new ForbiddenException(view);
+  if (isFailure(FileNotFoundFailure)(failure)) return new NotFoundException(view);
+  if (isFailure(WorkspaceNotFoundFailure)(failure)) return new NotFoundException(view);
+  if (isFailure(FloorNotFoundFailure)(failure)) return new NotFoundException(view);
+  if (isFailure(TaskNotFoundFailure)(failure)) return new NotFoundException(view);
+  return new InternalServerErrorException(view);
+}

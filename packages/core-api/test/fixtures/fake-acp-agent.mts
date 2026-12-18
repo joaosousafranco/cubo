@@ -1,0 +1,556 @@
+import { writeFileSync } from 'node:fs';
+import { Writable } from 'node:stream';
+
+import * as acp from '@agentclientprotocol/sdk';
+
+/** Stdin as the global web stream the ACP SDK reads, whichever `ReadableStream` the compiler's libs declare. */
+const stdin = new ReadableStream<Uint8Array>({
+  start(controller) {
+    process.stdin.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+    process.stdin.on('end', () => controller.close());
+  },
+});
+
+const env = process.env;
+const resumable = env.FAKE_ACP_RESUME !== '0' && env.FAKE_ACP_LOAD !== '1';
+const loadable = env.FAKE_ACP_LOAD === '1';
+const bare = env.FAKE_ACP_BARE === '1';
+const modeAsConfig = env.FAKE_ACP_MODE_CONFIG === '1';
+const withSystemPrompt = env.FAKE_ACP_SYSTEM_PROMPT !== '0';
+const reachesHttpTools = env.FAKE_ACP_MCP_HTTP !== '0';
+let signedIn = env.FAKE_ACP_AUTH !== 'required';
+/** A sign-in that ran out: sessions open, but every prompt asks for a sign-in again, as a real agent's expired one does. */
+const signInRanOut = env.FAKE_ACP_AUTH === 'expired';
+let sessionCount = 0;
+let refusedFirstNew = false;
+const sessionModes = new Map<string, string>();
+const systemPrompts = new Map<string, string>();
+const promptsSeen = new Map<string, number>();
+const toolServers = new Map<string, acp.McpServer[]>();
+const cancelled = new Set<string>();
+/** How full each session's context is, for the prompts that grow and compact it. */
+const contextUsed = new Map<string, number>();
+const CONTEXT_WINDOW = 1_000_000;
+const GROW_STEP = 100_000;
+
+// With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
+if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
+
+if (process.argv.includes('--login')) {
+  process.stdout.write('Signed in.\n');
+  process.exit(env.FAKE_ACP_LOGIN_FAILS === '1' ? 1 : 0);
+}
+
+if (env.FAKE_ACP_CRASH_ON_START === '1') {
+  process.stderr.write('fake agent could not start\n');
+  process.exit(3);
+}
+
+const COMMANDS: acp.AvailableCommand[] = [
+  { name: 'compact', description: 'Compact the conversation' },
+  { name: 'review', description: 'Review' },
+];
+
+const MODEL_OPTION = (current: string): acp.SessionConfigOption => ({
+  id: 'model',
+  name: 'Model',
+  type: 'select',
+  category: 'model',
+  currentValue: current,
+  options: [
+    { value: 'fast', name: 'Fast' },
+    { value: 'smart', name: 'Smart' },
+  ],
+});
+
+const EFFORT_OPTION = (current: string): acp.SessionConfigOption => ({
+  id: 'effort',
+  name: 'Effort',
+  type: 'select',
+  category: 'thought_level',
+  currentValue: current,
+  options: [
+    { value: 'low', name: 'Low' },
+    { value: 'high', name: 'High' },
+  ],
+});
+
+/** With FAKE_ACP_EFFORT, the smart model has an effort to choose, and the fast one has none. */
+const modelOptions = (model: string, effort = 'low'): acp.SessionConfigOption[] =>
+  env.FAKE_ACP_EFFORT === '1' && model === 'smart'
+    ? [MODEL_OPTION(model), EFFORT_OPTION(effort)]
+    : [MODEL_OPTION(model)];
+
+const sessionModels = new Map<string, string>();
+
+const MODE_OPTION = (current: string): acp.SessionConfigOption => ({
+  id: 'mode',
+  name: 'Mode',
+  type: 'select',
+  category: 'mode',
+  currentValue: current,
+  options: [
+    { value: 'ask', name: 'Ask' },
+    { value: 'auto', name: 'Auto' },
+  ],
+});
+
+function sessionShape(): Pick<acp.NewSessionResponse, 'modes' | 'configOptions'> {
+  return modeAsConfig
+    ? { configOptions: [MODE_OPTION('ask'), MODEL_OPTION('fast')] }
+    : { modes: MODES('ask'), configOptions: [MODEL_OPTION('fast')] };
+}
+
+const MODES = (current: string): acp.SessionModeState => ({
+  currentModeId: current,
+  availableModes: [
+    { id: 'ask', name: 'Ask' },
+    { id: 'plan', name: 'Plan' },
+    { id: 'auto', name: 'Auto' },
+  ],
+});
+
+function textOf(prompt: readonly acp.ContentBlock[]): string {
+  return prompt.map((block) => (block.type === 'text' ? block.text : `[${block.type}]`)).join('');
+}
+
+function rememberSystemPrompt(
+  sessionId: string,
+  systemPrompt: acp.SystemPrompt | null | undefined,
+): void {
+  if (systemPrompt) systemPrompts.set(sessionId, textOf(systemPrompt.content));
+}
+
+function requireSignIn(): void {
+  if (!signedIn) throw acp.RequestError.authRequired();
+}
+
+/** The office's own questions: which type fits (the first one listed), a task's short name, which department fits (none). */
+function answerOfficeQuestion(text: string): string | undefined {
+  if (text.startsWith('An office has these agent types:')) {
+    const firstType = /^- ([^:]+):/m.exec(text)?.[1];
+    return `type: ${firstType}\nname: Office named task\nsplit: no`;
+  }
+  if (text.startsWith('Name this task')) return 'Background named task';
+  if (text.startsWith('These are the instructions for a kind of coding agent')) {
+    return '**Title:** Payments developer\nDescription: Builds and fixes the payment flows.';
+  }
+  if (text.startsWith('An office library has these skills:'))
+    return /^- ([^:]+):/m.exec(text)?.[1] ?? 'none';
+  if (text.startsWith('An office is hiring its first person')) return '0';
+  if (text.startsWith('A new floor of an office of coding agents')) return interviewAnswer(text);
+  return undefined;
+}
+
+/** A new floor's interview: what it found and two questions, then a team of the first type listed. */
+function interviewAnswer(text: string): string {
+  if (!text.includes('Propose a starter team')) {
+    return 'found: A folder the fake agent read.\nquestion: Who uses it?\nquestion: What matters most?';
+  }
+  const firstType = /agent types:\n- ([^:]+):/.exec(text)?.[1];
+  const firstPlaybook = /step by step:\n- ([^:]+):/.exec(text)?.[1];
+  return [
+    `hire: ${firstType} | Build | Does the work`,
+    'autonomy: balanced | A sensible start',
+    'task: Look around | Read the folder and list what to do first | Start small',
+    ...(firstPlaybook ? [`playbook: ${firstPlaybook} | It fits`] : []),
+  ].join('\n');
+}
+
+/** Calls one of the office's tools the way an agent would, over the HTTP MCP server the session was given. */
+async function callOfficeTool(
+  sessionId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  const servers = toolServers.get(sessionId) ?? [];
+  const server = servers.find((each) => 'type' in each && each.type === 'http');
+  if (!server || !('url' in server)) {
+    return `no http tools (${servers.map((each) => ('command' in each ? `stdio ${each.name}` : each.name)).join(', ')})`;
+  }
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': '2025-06-18',
+  };
+  for (const header of server.headers) headers[header.name] = header.value;
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    }),
+  });
+  const body = await response.text();
+  const data = body.split('\n').find((line) => line.startsWith('data:'));
+  const reply: { result?: { content?: { text?: string }[] } } = JSON.parse(
+    data ? data.slice(5) : body,
+  );
+  return reply.result?.content?.[0]?.text ?? `tool failed: ${response.status}`;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+acp
+  .agent({ name: 'fake-acp-agent' })
+  .onRequest(acp.methods.agent.initialize, () => ({
+    protocolVersion: acp.PROTOCOL_VERSION,
+    agentInfo: { name: 'fake-acp-agent', title: 'Fake ACP agent', version: '1.0.0' },
+    agentCapabilities: bare
+      ? undefined
+      : {
+          loadSession: loadable,
+          mcpCapabilities: { http: reachesHttpTools },
+          promptCapabilities: { image: env.FAKE_ACP_IMAGES !== '0' },
+          sessionCapabilities: {
+            close: {},
+            ...(env.FAKE_ACP_LIST === '0' ? {} : { list: {} }),
+            ...(resumable ? { resume: {} } : {}),
+            ...(withSystemPrompt ? { systemPrompt: {} } : {}),
+          },
+          ...(env.FAKE_ACP_ACCOUNTS === '1' ? { auth: { status: {}, logout: {} } } : {}),
+        },
+    authMethods: [
+      {
+        id: 'fake-login',
+        name: 'Fake login',
+        description: 'Signs in from a terminal',
+        type: 'terminal',
+        args: ['--login'],
+      },
+      { id: 'fake-token', name: 'Fake token' },
+      { id: 'fake-bare-login', name: 'Bare login', type: 'terminal' },
+    ],
+  }))
+  .onRequest(acp.methods.agent.authenticate, ({ params }) => {
+    if (params.methodId !== 'fake-token')
+      throw acp.RequestError.invalidParams({}, 'Unknown sign-in method');
+    signedIn = true;
+    return {};
+  })
+  .onRequest(acp.methods.agent.auth.status, () => {
+    if (env.FAKE_ACP_STATUS_FAILS === '1')
+      throw acp.RequestError.internalError({}, 'No status today');
+    return {
+      state: signedIn ? 'authenticated' : 'unauthenticated',
+      accounts: signedIn
+        ? [
+            { label: 'Fake plan', name: 'Ada', email: 'ada@example.com', active: true },
+            { label: 'Fake key' },
+          ]
+        : [],
+    };
+  })
+  .onRequest(acp.methods.agent.logout, () => {
+    if (env.FAKE_ACP_LOGOUT_FAILS === '1')
+      throw acp.RequestError.internalError({}, 'Cannot sign out now');
+    signedIn = false;
+    return {};
+  })
+  .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
+    requireSignIn();
+    // FAKE_ACP_NEW_FAILS=1 fails every new session; `first` fails only the first one asked for.
+    if (
+      env.FAKE_ACP_NEW_FAILS === '1' ||
+      (env.FAKE_ACP_NEW_FAILS === 'first' && !refusedFirstNew)
+    ) {
+      refusedFirstNew = true;
+      throw acp.RequestError.internalError({}, 'No sessions today');
+    }
+    sessionCount += 1;
+    const sessionId = `fake-session-${sessionCount}`;
+    // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
+    await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));
+    // Before the answer, the earliest an agent could: the client has no handler for the session yet.
+    if (env.FAKE_ACP_COMMANDS === '1') {
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: { sessionUpdate: 'session_info_update', title: 'New session' },
+      });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS },
+      });
+    }
+    sessionModes.set(sessionId, 'ask');
+    rememberSystemPrompt(sessionId, params.systemPrompt);
+    toolServers.set(sessionId, params.mcpServers);
+    return { sessionId, ...sessionShape() };
+  })
+  .onRequest(acp.methods.agent.session.list, ({ params }) => {
+    const cwd = params.cwd ?? '/';
+    if (params.cursor) {
+      if (env.FAKE_ACP_LIST_FAILS === '1')
+        throw acp.RequestError.internalError({}, 'No more pages today');
+      return { sessions: [{ sessionId: 'fake-session-outside-2', cwd }] };
+    }
+    return {
+      sessions: [
+        {
+          sessionId: 'fake-session-outside-1',
+          cwd,
+          title: 'Tidy the cart',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        },
+        { sessionId: 'fake-session-elsewhere', cwd: '/somewhere/else' },
+      ],
+      nextCursor: 'page-2',
+    };
+  })
+  .onRequest(acp.methods.agent.session.resume, ({ params }) => {
+    requireSignIn();
+    if (!params.sessionId.startsWith('fake-session-'))
+      throw acp.RequestError.sessionNotFound(params.sessionId);
+    sessionModes.set(params.sessionId, 'ask');
+    rememberSystemPrompt(params.sessionId, params.systemPrompt);
+    toolServers.set(params.sessionId, params.mcpServers ?? []);
+    return sessionShape();
+  })
+  .onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
+    requireSignIn();
+    if (!params.sessionId.startsWith('fake-session-'))
+      throw acp.RequestError.sessionNotFound(params.sessionId);
+    await client.notify(acp.methods.client.session.update, {
+      sessionId: params.sessionId,
+      update: {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: 'replayed history' },
+      },
+    });
+    sessionModes.set(params.sessionId, 'ask');
+    rememberSystemPrompt(params.sessionId, params.systemPrompt);
+    if (env.FAKE_ACP_LOAD_VOID === '1') return;
+    return { modes: MODES('ask') };
+  })
+  .onRequest(acp.methods.agent.session.setMode, ({ params }) => {
+    if (params.modeId === 'broken') throw acp.RequestError.invalidParams({}, 'Unknown mode');
+    sessionModes.set(params.sessionId, params.modeId);
+    return {};
+  })
+  .onRequest(acp.methods.agent.session.setConfigOption, ({ params, client }) => {
+    if (params.value === 'broken') throw acp.RequestError.invalidParams({}, 'Unknown model');
+    if (params.configId === 'mode') {
+      sessionModes.set(params.sessionId, String(params.value));
+      return { configOptions: [MODE_OPTION(String(params.value)), MODEL_OPTION('fast')] };
+    }
+    if (params.configId === 'effort') {
+      return {
+        configOptions: modelOptions(
+          sessionModels.get(params.sessionId) ?? 'fast',
+          String(params.value),
+        ),
+      };
+    }
+    sessionModels.set(params.sessionId, String(params.value));
+    const configOptions = modelOptions(String(params.value));
+    void client.notify(acp.methods.client.session.update, {
+      sessionId: params.sessionId,
+      update: { sessionUpdate: 'config_option_update', configOptions },
+    });
+    return { configOptions };
+  })
+  .onRequest(acp.methods.agent.session.close, ({ params }) => {
+    sessionModes.delete(params.sessionId);
+    return {};
+  })
+  .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
+    cancelled.add(params.sessionId);
+  })
+  .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
+    const { sessionId } = params;
+    const text = textOf(params.prompt);
+    const turn = (promptsSeen.get(sessionId) ?? 0) + 1;
+    promptsSeen.set(sessionId, turn);
+    const say = (update: acp.SessionUpdate) =>
+      client.notify(acp.methods.client.session.update, { sessionId, update });
+    if (signInRanOut) throw acp.RequestError.authRequired();
+
+    const officeAnswer = answerOfficeQuestion(text);
+    if (officeAnswer !== undefined) {
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: officeAnswer },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    // The office starts every turn with its rules: the call is the prompt's last paragraph.
+    const toolCall = /(?:^|\n\n)call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
+    if (toolCall) {
+      const reply = await callOfficeTool(
+        sessionId,
+        toolCall[1]!,
+        toolCall[2] ? JSON.parse(toolCall[2]) : {},
+      );
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+      return { stopReason: 'end_turn' };
+    }
+    const elicit = /^elicit (\w+)$/.exec(text.trim());
+    if (elicit) {
+      const colour = {
+        type: 'string' as const,
+        title: 'Colour',
+        enum: ['red', 'blue'],
+        ...(elicit[1] === 'default' ? { default: 'blue' } : {}),
+      };
+      const scope =
+        elicit[1] === 'request'
+          ? { requestId: 'r-1' }
+          : { sessionId: elicit[1] === 'stray' ? 'nobody' : sessionId };
+      const answer = await client.request(acp.methods.client.elicitation.create, {
+        ...scope,
+        mode: 'form',
+        message: 'Which colour?',
+        requestedSchema: {
+          type: 'object',
+          properties: elicit[1] === 'two' ? { colour, shade: colour } : { colour },
+        },
+      });
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: JSON.stringify(answer) },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    const term = /^term (\w+)$/.exec(text.trim());
+    if (term) {
+      const reply = await (async () => {
+        try {
+          const { terminalId } = await client.request(acp.methods.client.terminal.create, {
+            sessionId,
+            command: 'npm',
+            args: ['run', term[1]!],
+            env: [{ name: 'CI', value: '1' }],
+            outputByteLimit: 1000,
+          });
+          await client.request(acp.methods.client.terminal.kill, { sessionId, terminalId });
+          const exit = await client.request(acp.methods.client.terminal.waitForExit, {
+            sessionId,
+            terminalId,
+          });
+          const output = await client.request(acp.methods.client.terminal.output, {
+            sessionId,
+            terminalId,
+          });
+          await client.request(acp.methods.client.terminal.release, { sessionId, terminalId });
+          return JSON.stringify({ terminalId, exit, output });
+        } catch (error) {
+          return `refused: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      })();
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+      return { stopReason: 'end_turn' };
+    }
+    if (text === '/compact') {
+      contextUsed.set(sessionId, 50_000);
+      await say({ sessionUpdate: 'usage_update', used: 50_000, size: CONTEXT_WINDOW });
+      return { stopReason: 'end_turn' };
+    }
+    // Works in steps, each a tool call that adds to the context, and stops between steps once cancelled.
+    const grow = /grow-context(?: (\d+))?/.exec(text);
+    if (grow) {
+      cancelled.delete(sessionId);
+      for (let step = 1; step <= Number(grow[1] ?? 10); step++) {
+        const toolCallId = `grow-${turn}-${step}`;
+        await say({
+          sessionUpdate: 'tool_call',
+          toolCallId,
+          title: 'Read a file',
+          kind: 'read',
+          status: 'in_progress',
+        });
+        const used = (contextUsed.get(sessionId) ?? 0) + GROW_STEP;
+        contextUsed.set(sessionId, used);
+        await say({ sessionUpdate: 'usage_update', used, size: CONTEXT_WINDOW });
+        await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+        await sleep(20);
+        if (cancelled.delete(sessionId)) return { stopReason: 'cancelled' };
+      }
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'Grown.' },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    if (text.includes('crash')) process.exit(7);
+    if (text.includes('stray')) {
+      const answer = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId: 'nobody',
+        toolCall: { toolCallId: 'stray' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      });
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: answer.outcome.outcome },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    // Ends the turn, then reports usage once more a little later, as an agent may after the office stopped listening.
+    if (text.includes('late-update')) {
+      setTimeout(() => void say({ sessionUpdate: 'usage_update', used: 777, size: 1000 }), 100);
+      return { stopReason: 'end_turn' };
+    }
+    if (text.includes('fail')) throw acp.RequestError.internalError({}, 'The fake agent failed');
+    if (text.includes('slow')) {
+      cancelled.delete(sessionId);
+      while (!cancelled.has(sessionId)) await sleep(10);
+      return { stopReason: 'cancelled' };
+    }
+    if (text.includes('permission')) {
+      await say({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool-1',
+        title: 'Run tests',
+        kind: 'execute',
+        status: 'pending',
+      });
+      const answer = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: { toolCallId: 'tool-1', title: 'Run tests', kind: 'execute' },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+      });
+      const allowed = answer.outcome.outcome === 'selected' && answer.outcome.optionId === 'allow';
+      await say({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool-1',
+        status: allowed ? 'completed' : 'failed',
+      });
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: allowed ? 'Tests pass.' : 'Skipped.' },
+      });
+      return { stopReason: 'end_turn' };
+    }
+    const echo = [
+      `turn ${turn}`,
+      `mode ${sessionModes.get(sessionId)}`,
+      `system ${systemPrompts.get(sessionId) ?? '-'}`,
+      `prompt ${text}`,
+    ].join(' | ');
+    await say({
+      sessionUpdate: 'plan',
+      entries: [{ content: 'Answer', status: 'completed', priority: 'medium' }],
+    });
+    await say({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: echo },
+      messageId: `m-${turn}`,
+    });
+    await say({ sessionUpdate: 'usage_update', used: 100 * turn, size: 1000 });
+    // What the turn cost, the way agents add it to the end of a turn: the first one writes the cache, later ones read it.
+    const usage = {
+      inputTokens: 40,
+      outputTokens: 20,
+      cachedReadTokens: turn === 1 ? 0 : 100 * (turn - 1),
+      cachedWriteTokens: 50,
+    };
+    const stopReason: acp.StopReason = text.includes('refuse') ? 'refusal' : 'end_turn';
+    const response = { stopReason, usage };
+    return response;
+  })
+  .connect(acp.ndJsonStream(Writable.toWeb(process.stdout), stdin));

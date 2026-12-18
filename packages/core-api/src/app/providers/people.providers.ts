@@ -1,0 +1,44 @@
+import type { Provider } from '@nestjs/common';
+
+import { AgentTypeNamer } from '../../domain/services/agent-type-namer/AgentTypeNamer';
+import { AgentTypesService } from '../../domain/services/agent-types-service/AgentTypesService';
+import { Automations } from '../../domain/services/automations/Automations';
+import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
+import { FloorInterview } from '../../domain/services/floor-interview/FloorInterview';
+import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
+import { FloorsService } from '../../domain/services/floors-service/FloorsService';
+import { HarnessesService } from '../../domain/services/harnesses-service/HarnessesService';
+import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
+import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
+import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
+import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
+import { RulesService } from '../../domain/services/rules-service/RulesService';
+import { StaffService } from '../../domain/services/staff-service/StaffService';
+import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
+import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
+import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
+import { OfficeSessions } from '../../domain/services/visitors-service/OfficeSessions';
+import { VisitorsService } from '../../domain/services/visitors-service/VisitorsService';
+
+/** The office's people: its floors, staff, agent types and harnesses, and how they work together. */
+export const peopleProviders: Provider[] = [
+  AgentTypeNamer,
+  AgentTypesService,
+  Automations,
+  FloorDirector,
+  FloorInterview,
+  FloorLead,
+  FloorsService,
+  HarnessesService,
+  HireNamer,
+  NotebookService,
+  OfficeSessions,
+  PlaybookLibrary,
+  PlaybookRunner,
+  RulesService,
+  StaffService,
+  TaskRepeats,
+  TeamworkService,
+  TemporaryStaff,
+  VisitorsService,
+];

@@ -25,7 +25,7 @@ The **Hub mark**: a cube seen corner-on, its three faces meeting at a central hu
 | Hub          | `#161A2B` | `#F6F7FB` | `--cubo-hub`    |
 | Gaps and ring | the colour behind the mark | | `--cubo-cut` (defaults to `--background`) |
 
-- In the app, use `CuboMark` (`src/web/ui/components/brand/CuboMark.tsx`). It reads the tokens above, so it follows
+- In the app, use `CuboMark` (`packages/console/src/ui/components/brand/CuboMark.tsx`). It reads the tokens above, so it follows
   the theme by itself. On a surface other than the page background, set `--cubo-cut` to that surface's colour.
 - Files: [cubo-mark.svg](cubo-mark.svg) for light backgrounds, [cubo-icon.svg](cubo-icon.svg) for the app icon.
 - The smallest size is 16 px. Below 24 px, show the mark without the wordmark.
@@ -48,12 +48,12 @@ may be used as an illustration, for example on an empty floor, where the free se
 ## App icon
 
 - The Hub mark at 68% of a rounded tile (corner radius 22.5% of the side) in ink `#161A2B`, with the hub in
-  `#F6F7FB`: [cubo-icon.svg](cubo-icon.svg). The favicon in `src/web/index.html` is the same drawing.
+  `#F6F7FB`: [cubo-icon.svg](cubo-icon.svg). The favicon in `packages/console/index.html` is the same drawing.
 - The indigo tile on the board is an alternative for marketing only.
 
 ## Colour
 
-All colours are CSS custom properties in `src/web/ui/styles/global.css`, exposed to Tailwind as `bg-*`, `text-*`
+All colours are CSS custom properties in `packages/console/src/ui/styles/global.css`, exposed to Tailwind as `bg-*`, `text-*`
 and `border-*` utilities. Use the tokens, never raw colour values, in components. The only exceptions are
 illustrations (the office scene, avatars) and documents that render outside the theme (slides, apps).
 
@@ -119,14 +119,14 @@ so `cn('bg-warning/15', late && 'text-warning')` is caught) and pins those ratio
 - Radius: `--radius` (0.7rem) for cards and dialogs, smaller steps (`rounded-md`, `rounded-sm`) for controls inside
   them. Pills only for counts and status badges.
 - Flat surfaces separated by borders and the cool paper; shadows only on floating layers (menus, dialogs, drawers).
-- Components are shadcn-style on Tailwind 4 and Radix (`src/web/ui/components/primitives`). Build on them rather than
+- Components are shadcn-style on Tailwind 4 and Radix (`packages/console/src/ui/components/primitives`). Build on them rather than
   styling raw elements.
 - Every screen works in light, dark and system themes, from phone width up, with visible keyboard focus and
   reduced motion respected.
 
 ## Writing
 
-- Every text exists in English and Portuguese (pt-PT), in `src/web/ui/i18n/en.ts` and `pt.ts`. Portuguese uses the
+- Every text exists in English and Portuguese (pt-PT), in `packages/console/src/ui/i18n/en.ts` and `pt.ts`. Portuguese uses the
   formal "você" forms the app already uses ("Abra", "Contrate").
 - Plain, specific and active: say what happens ("New task", "Hire an agent"), and keep an action's name the same
   through the whole flow.

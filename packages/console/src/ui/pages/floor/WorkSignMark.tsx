@@ -1,0 +1,139 @@
+import type { TFunction } from 'i18next';
+import {
+  BookOpen,
+  Check,
+  Coffee,
+  Globe,
+  Hand,
+  Keyboard,
+  LoaderCircle,
+  type LucideIcon,
+  Pause,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import type { SignState, WorkSign, WorkSignKind } from '../../../domain/models/WorkSign';
+import { cn } from '../../components/primitives/utils';
+
+/**
+ * The icon each sign wears, in every look of the floor: what someone at work is doing (typing, reading, running a
+ * command, in a browser), or else where they stand (a spinner at work, a raised hand, a tick, a cross, a pause,
+ * a cup in the lounge).
+ */
+export const SIGN_ICON: Readonly<Record<WorkSignKind, LucideIcon>> = {
+  typing: Keyboard,
+  reading: BookOpen,
+  running: SquareTerminal,
+  browsing: Globe,
+  work: LoaderCircle,
+  hand: Hand,
+  done: Check,
+  failed: X,
+  quiet: Pause,
+  free: Coffee,
+};
+
+/** Each state's colour, in every look and theme; never alone: each also has its own icon and words. */
+export const SIGN_HUE: Readonly<Record<SignState, string>> = {
+  work: 'var(--sign-work)',
+  hand: 'var(--sign-hand)',
+  done: 'var(--sign-done)',
+  failed: 'var(--sign-failed)',
+  quiet: 'var(--sign-quiet)',
+  free: 'var(--sign-free)',
+};
+
+/** What a sign says in words: the state, then what someone at work is doing, if anything. */
+export function signLabel(t: TFunction, sign: WorkSign): string {
+  const state = t(`workSign.state.${sign.state}`);
+  return sign.pose ? `${state}, ${t(`living.pose.${sign.pose}`)}` : state;
+}
+
+/** The colours of a badge: a ring and icon in the state's hue on the surface, or, once done, filled with it. */
+const inks = (sign: WorkSign, surface: string) => {
+  const hue = SIGN_HUE[sign.state];
+  return sign.state === 'done'
+    ? { fill: hue, ink: surface, hue }
+    : { fill: surface, ink: hue, hue };
+};
+
+/**
+ * A sign in a drawing: a round badge centred at (x, y), named in words and with a tooltip. `surface` is what it sits
+ * on, so it reads on the drawing's own ground in either theme.
+ */
+export function SignBadgeSvg({
+  sign,
+  x,
+  y,
+  surface,
+}: {
+  sign: WorkSign;
+  x: number;
+  y: number;
+  surface: string;
+}) {
+  const { t } = useTranslation();
+  const label = signLabel(t, sign);
+  const Icon = SIGN_ICON[sign.kind];
+  const { fill, ink, hue } = inks(sign, surface);
+  return (
+    // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: an SVG <g> is not interactive; role="img" names the sign as one picture.
+    <g role="img" aria-label={label} data-sign={sign.state} data-sign-kind={sign.kind} color={ink}>
+      <title>{label}</title>
+      <circle cx={x} cy={y} r={10} fill={fill} stroke={hue} strokeWidth={1.4} />
+      <Icon x={x - 6.5} y={y - 6.5} width={13} height={13} strokeWidth={2.6} aria-hidden />
+    </g>
+  );
+}
+
+/** A sign beside a portrait on a card: a round badge, named in words and with a tooltip. */
+export function SignBadge({ sign, className }: { sign: WorkSign; className?: string }) {
+  const { t } = useTranslation();
+  const label = signLabel(t, sign);
+  const Icon = SIGN_ICON[sign.kind];
+  const { fill, ink, hue } = inks(sign, 'var(--card)');
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-sign={sign.state}
+      data-sign-kind={sign.kind}
+      className={cn(
+        'inline-flex size-5 items-center justify-center rounded-full border-[1.5px] shadow-xs',
+        className,
+      )}
+      style={{ background: fill, borderColor: hue, color: ink }}
+    >
+      <Icon className="size-3" strokeWidth={2.6} aria-hidden />
+    </span>
+  );
+}
+
+/** Where a sign's state stands, in words on a pill tinted by its colour; a pill at work has a beating dot. */
+export function SignPill({ sign, className }: { sign: WorkSign; className?: string }) {
+  const { t } = useTranslation();
+  const hue = SIGN_HUE[sign.state];
+  return (
+    <span
+      data-pill={sign.state}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-foreground',
+        className,
+      )}
+      style={{ background: `color-mix(in oklab, ${hue} 16%, transparent)` }}
+    >
+      <i
+        className={cn(
+          'size-1.5 rounded-full',
+          sign.state === 'work' && 'motion-safe:animate-pulse',
+        )}
+        style={{ background: hue }}
+        aria-hidden
+      />
+      {t(`workSign.state.${sign.state}`)}
+    </span>
+  );
+}

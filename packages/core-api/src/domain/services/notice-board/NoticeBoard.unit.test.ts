@@ -1,0 +1,272 @@
+import { MAX_NOTICES, type Notice, type NoticeBody } from '@cubo/contract/contract/Notices';
+import { aTask } from '../../../../test/builders';
+import { InMemoryNoticeStore } from '../../../../test/InMemoryNoticeStore';
+import { TestNoticeBoard } from '../../../../test/TestNoticeBoard';
+import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
+import { StorageFailure } from '../../models/StorageFailure';
+import { NoticeBoard } from './NoticeBoard';
+
+const RELEASED: NoticeBody = { kind: 'released', name: 'Rita', agentTypeId: 'software-engineer' };
+const PERMISSION = {
+  id: 'p-1',
+  title: 'Run npm test?',
+  options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' as const }],
+  requestedAt: TEST_NOW,
+};
+
+function aNotice(id: string, read = false): Notice {
+  return { ...RELEASED, id, at: TEST_NOW, read };
+}
+
+function aBoard(saved: readonly Notice[] = []) {
+  const outlet = new RecordingEvents();
+  const store = new InMemoryNoticeStore(saved);
+  const board = new TestNoticeBoard(outlet, new SequentialIds(), new FixedClock(), store);
+  return { outlet, store, board, hub: board };
+}
+
+describe('NoticeBoard', () => {
+  describe('happy path', () => {
+    it('loads the notices an earlier run kept', async () => {
+      // Arrange
+      const { board } = aBoard([aNotice('a'), aNotice('b', true)]);
+
+      // Act
+      const [, failure] = await board.load();
+
+      // Assert
+      expect({ failure, list: board.list() }).toEqual({
+        failure: undefined,
+        list: [aNotice('a'), aNotice('b', true)],
+      });
+    });
+
+    it('keeps a posted notice first, saves it, and sends it out at once', async () => {
+      // Arrange
+      const { board, hub, outlet, store } = aBoard([aNotice('a')]);
+      await board.load();
+
+      // Act
+      hub.publish({ type: 'notice', notice: RELEASED });
+
+      // Assert
+      const posted = { ...RELEASED, id: 'notice-1', at: TEST_NOW, read: false };
+      expect({
+        list: board.list(),
+        saved: store.saved,
+        sent: outlet.notices,
+        events: outlet.events,
+      }).toEqual({
+        list: [posted, aNotice('a')],
+        saved: [posted, aNotice('a')],
+        sent: [posted],
+        events: [{ type: 'office.changed' }],
+      });
+    });
+
+    it('keeps only the newest notices', async () => {
+      // Arrange
+      const full = Array.from({ length: MAX_NOTICES + 5 }, (_, index) => aNotice(`old-${index}`));
+      const { board, hub } = aBoard(full);
+      await board.load();
+
+      // Act
+      hub.publish({ type: 'notice', notice: RELEASED });
+
+      // Assert
+      expect({
+        size: board.list().length,
+        first: board.list()[0]?.id,
+        last: board.list().at(-1)?.id,
+      }).toEqual({
+        size: MAX_NOTICES,
+        first: 'notice-1',
+        last: `old-${MAX_NOTICES - 2}`,
+      });
+    });
+
+    it('gives back the notices an event raises, kept, and none for other events', () => {
+      // Arrange
+      const outlet = new RecordingEvents();
+      const board = new NoticeBoard(
+        outlet,
+        new InMemoryNoticeStore(),
+        new SequentialIds(),
+        new FixedClock(),
+      );
+
+      // Act
+      const announced = board.heard({ type: 'notice', notice: RELEASED });
+      const other = board.heard({ type: 'office.changed' });
+
+      // Assert
+      expect({ announced, other }).toEqual({
+        announced: [{ ...RELEASED, id: 'notice-1', at: TEST_NOW, read: false }],
+        other: [],
+      });
+    });
+
+    it('passes every other event on', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+
+      // Act
+      hub.publish({ type: 'office.changed' });
+      hub.publish({ type: 'transcript.changed', taskId: 'task-1', entries: [] });
+
+      // Assert
+      expect(outlet.events).toEqual([
+        { type: 'office.changed' },
+        { type: 'transcript.changed', taskId: 'task-1', entries: [] },
+      ]);
+    });
+
+    it('tells once when a task asks for permission, and again for its next question', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+      const waiting = aTask({ status: 'waiting', pendingPermission: PERMISSION });
+
+      // Act
+      hub.publish({ type: 'task.changed', task: aTask({ status: 'working' }) });
+      hub.publish({ type: 'task.changed', task: waiting });
+      hub.publish({ type: 'task.changed', task: waiting });
+      hub.publish({ type: 'task.changed', task: aTask({ status: 'working' }) });
+      hub.publish({
+        type: 'task.changed',
+        task: aTask({
+          status: 'waiting',
+          staffId: undefined,
+          pendingPermission: { ...PERMISSION, id: 'p-2' },
+        }),
+      });
+
+      // Assert
+      expect(outlet.notices).toEqual([
+        expect.objectContaining({
+          kind: 'needsYou',
+          taskId: 'task-1',
+          title: 'Fix the bug',
+          staffId: 'staff-1',
+          question: 'Run npm test?',
+        }),
+        {
+          kind: 'needsYou',
+          taskId: 'task-1',
+          title: 'Fix the bug',
+          question: 'Run npm test?',
+          id: 'notice-2',
+          at: TEST_NOW,
+          read: false,
+        },
+      ]);
+      expect(outlet.ofType('task.changed')).toHaveLength(5);
+    });
+
+    it('tells once when a turn ends asking the user, with its first question', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+      const asks = aTask({
+        status: 'idle',
+        needsReply: [
+          { text: 'Update the docs too?', options: [] },
+          { text: 'Which database?', options: ['Postgres'] },
+        ],
+      });
+
+      // Act
+      hub.publish({ type: 'task.changed', task: asks });
+      hub.publish({ type: 'task.changed', task: asks });
+      hub.publish({ type: 'task.changed', task: aTask({ status: 'working' }) });
+      hub.publish({ type: 'task.changed', task: asks });
+
+      // Assert
+      expect(outlet.notices.map((notice) => notice.kind === 'needsYou' && notice.question)).toEqual(
+        ['Update the docs too?', 'Update the docs too?'],
+      );
+    });
+
+    it('tells only the text of a question that has a recommended answer', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+      const asks = aTask({
+        status: 'idle',
+        needsReply: [
+          {
+            text: 'What would you like done?',
+            options: ['Build or fix something', 'Clarify an idea'],
+            recommended: 'Build or fix something',
+          },
+        ],
+      });
+
+      // Act
+      hub.publish({ type: 'task.changed', task: asks });
+
+      // Assert
+      expect(outlet.notices.map((notice) => notice.kind === 'needsYou' && notice.question)).toEqual(
+        ['What would you like done?'],
+      );
+    });
+
+    it('tells once when a task fails', () => {
+      // Arrange
+      const { hub, outlet } = aBoard();
+      const failed = aTask({
+        status: 'failed',
+        failure: { reason: 'turn', message: 'The agent stopped.' },
+      });
+
+      // Act
+      hub.publish({ type: 'task.changed', task: failed });
+      hub.publish({ type: 'task.changed', task: failed });
+      hub.publish({ type: 'task.changed', task: aTask({ status: 'failed' }) });
+
+      // Assert
+      expect(outlet.notices).toEqual([
+        expect.objectContaining({
+          kind: 'taskFailed',
+          taskId: 'task-1',
+          message: 'The agent stopped.',
+        }),
+      ]);
+    });
+
+    it('marks notices read, all of them, and clears the read ones', async () => {
+      // Arrange
+      const { board, store } = aBoard([aNotice('a'), aNotice('b'), aNotice('c')]);
+      await board.load();
+
+      // Act
+      board.markRead(['b']);
+      const one = board.list();
+      board.clearRead();
+      const cleared = board.list();
+      board.markAllRead();
+
+      // Assert
+      expect({ one, cleared, all: board.list(), saved: store.saved }).toEqual({
+        one: [aNotice('a'), aNotice('b', true), aNotice('c')],
+        cleared: [aNotice('a'), aNotice('c')],
+        all: [aNotice('a', true), aNotice('c', true)],
+        saved: [aNotice('a', true), aNotice('c', true)],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it('reports notices it cannot load and starts empty', async () => {
+      // Arrange
+      const { board, store } = aBoard([aNotice('a')]);
+      store.failing = true;
+
+      // Act
+      const [, failure] = await board.load();
+
+      // Assert
+      expect({ failure, list: board.list() }).toEqual({
+        failure: new StorageFailure(new Error('disk')),
+        list: [],
+      });
+    });
+  });
+});

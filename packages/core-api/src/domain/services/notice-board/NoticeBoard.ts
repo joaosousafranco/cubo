@@ -1,0 +1,111 @@
+import { MAX_NOTICES, type Notice, type NoticeBody } from '@cubo/contract/contract/Notices';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
+
+import type { StorageFailure } from '../../models/StorageFailure';
+import type { Task } from '../../models/Task';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { NoticeStore } from '../../ports/NoticeStore';
+import { type OfficeEvent, OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock, IdGenerator } from '../../ports/System';
+
+type Seen = {
+  readonly status: Task['status'];
+  readonly permissionId?: string;
+  readonly asks?: boolean;
+};
+
+/**
+ * The office's notifications: what services announce, and what the board sees in task changes itself (a raised hand, a failed
+ * task). It keeps the newest {@link MAX_NOTICES}; whoever hears the office's events (the hub) hands each to {@link heard} and
+ * sends the notices it gives back out at once.
+ */
+@Injectable()
+export class NoticeBoard {
+  private notices: readonly Notice[] = [];
+  private readonly seen = new Map<string, Seen>();
+
+  constructor(
+    @Inject(forwardRef(() => OfficeEvents)) private readonly events: OfficeEvents,
+    private readonly store: NoticeStore,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+  ) {}
+
+  async load(): Promise<Result<void, StorageFailure>> {
+    const [notices, failure] = await this.store.load();
+    if (notices) this.notices = notices.slice(0, MAX_NOTICES);
+    return failure ? Fail(failure) : Ok(undefined);
+  }
+
+  list(): readonly Notice[] {
+    return this.notices;
+  }
+
+  /** The notices an event raises, kept: the one a service announces, or those the board sees in a task's change. */
+  heard(event: OfficeEvent): readonly Notice[] {
+    if (event.type === 'notice') return [this.post(event.notice)];
+    if (event.type === 'task.changed') return this.watch(event.task);
+    return [];
+  }
+
+  markRead(ids: readonly string[]): void {
+    this.change(
+      this.notices.map((notice) => (ids.includes(notice.id) ? { ...notice, read: true } : notice)),
+    );
+  }
+
+  markAllRead(): void {
+    this.change(this.notices.map((notice) => ({ ...notice, read: true })));
+  }
+
+  clearRead(): void {
+    this.change(this.notices.filter((notice) => !notice.read));
+  }
+
+  private post(body: NoticeBody): Notice {
+    const notice: Notice = {
+      ...body,
+      id: this.ids.newId('notice'),
+      at: this.clock.now(),
+      read: false,
+    };
+    this.change([notice, ...this.notices].slice(0, MAX_NOTICES));
+    return notice;
+  }
+
+  /** A task raised its hand, or failed, since the board last saw it. */
+  private watch(task: Task): readonly Notice[] {
+    const before = this.seen.get(task.id);
+    const permission = task.status === 'waiting' ? task.pendingPermission : undefined;
+    const [question] = task.needsReply ?? [];
+    this.seen.set(task.id, {
+      status: task.status,
+      ...(permission ? { permissionId: permission.id } : {}),
+      ...(question ? { asks: true } : {}),
+    });
+    const about = {
+      taskId: task.id,
+      title: task.title,
+      ...(task.staffId ? { staffId: task.staffId } : {}),
+    };
+    const posted: Notice[] = [];
+    if (permission && before?.permissionId !== permission.id) {
+      posted.push(this.post({ kind: 'needsYou', ...about, question: permission.title }));
+    }
+    if (question && !before?.asks) {
+      posted.push(this.post({ kind: 'needsYou', ...about, question: question.text }));
+    }
+    if (task.status === 'failed' && task.failure && before?.status !== 'failed') {
+      posted.push(this.post({ kind: 'taskFailed', ...about, message: task.failure.message }));
+    }
+    return posted;
+  }
+
+  private change(notices: readonly Notice[]): void {
+    this.notices = notices;
+    void this.store.save(notices);
+    this.events.publish({ type: 'office.changed' });
+  }
+}

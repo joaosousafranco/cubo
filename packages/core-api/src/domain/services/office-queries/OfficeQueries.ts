@@ -1,0 +1,181 @@
+import type { OfficeSnapshot, WorkshopView } from '@cubo/contract/contract/OfficeSnapshot';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { AppRules } from '../../models/AppRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { DesignRules } from '../../models/DesignRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PlaybookRules } from '../../models/PlaybookRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Staffing } from '../../models/Staffing';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffingPolicies } from '../../models/StaffingPolicies';
+import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ActingLog } from '../acting-log/ActingLog';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { AgentTypesService } from '../agent-types-service/AgentTypesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { AppsService } from '../apps-service/AppsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConnectorsService } from '../connectors-service/ConnectorsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { DesignStudio } from '../design-studio/DesignStudio';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorBrowsers } from '../floor-browsers/FloorBrowsers';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorChats } from '../floor-chats/FloorChats';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorLead } from '../floor-lead/FloorLead';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorTerminals } from '../floor-terminals/FloorTerminals';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorsService } from '../floors-service/FloorsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HarnessesService } from '../harnesses-service/HarnessesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { NotebookService } from '../notebook-service/NotebookService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { NoticeBoard } from '../notice-board/NoticeBoard';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RulesService } from '../rules-service/RulesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SettingsService } from '../settings-service/SettingsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SkillLibrary } from '../skill-library/SkillLibrary';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SkillSources } from '../skill-sources/SkillSources';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffService } from '../staff-service/StaffService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TasksService } from '../tasks-service/TasksService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { UsageLedger } from '../usage-ledger/UsageLedger';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { VisitorsService } from '../visitors-service/VisitorsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Workshops } from '../workshops/Workshops';
+
+/** What the windows read of the office: everything they show, in one snapshot. */
+@Injectable()
+export class OfficeQueries {
+  constructor(
+    private readonly floors: FloorsService,
+    private readonly staff: StaffService,
+    private readonly agentTypes: AgentTypesService,
+    private readonly harnesses: HarnessesService,
+    private readonly tasks: TasksService,
+    private readonly settings: SettingsService,
+    private readonly notices: NoticeBoard,
+    private readonly terminals: FloorTerminals,
+    private readonly browsers: FloorBrowsers,
+    private readonly chats: FloorChats,
+    private readonly rules: RulesService,
+    private readonly acting: ActingLog,
+    private readonly skills: SkillLibrary,
+    private readonly skillSources: SkillSources,
+    private readonly usage: UsageLedger,
+    private readonly lead: FloorLead,
+    private readonly connectors: ConnectorsService,
+    private readonly playbooks: PlaybookLibrary,
+    private readonly notebook: NotebookService,
+    private readonly apps: AppsService,
+    private readonly visitors: VisitorsService,
+    private readonly workshops: Workshops,
+    private readonly designs: DesignStudio,
+    private readonly staffing: Staffing,
+    private readonly staffingPolicies: StaffingPolicies,
+    private readonly playbookRules: PlaybookRules,
+    private readonly appRules: AppRules,
+    private readonly designRules: DesignRules,
+  ) {}
+
+  async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
+    const [floors, floorsFailure] = await this.floors.list();
+    if (floorsFailure) return Fail(floorsFailure);
+    const [staff, staffFailure] = await this.staff.list();
+    if (staffFailure) return Fail(staffFailure);
+    const [agentTypes, agentTypesFailure] = await this.agentTypes.list();
+    if (agentTypesFailure) return Fail(agentTypesFailure);
+    const [harnesses, harnessesFailure] = await this.harnesses.list();
+    if (harnessesFailure) return Fail(harnessesFailure);
+    const [connectors, connectorsFailure] = await this.connectors.list();
+    if (connectorsFailure) return Fail(connectorsFailure);
+    const tasks = this.tasks.list();
+    const settings = this.settings.current();
+    const today = this.usage.today();
+    const tokens = (from: ReadonlyMap<string, number>, id: string) => {
+      const count = from.get(id);
+      return count ? { tokensToday: count } : {};
+    };
+    return Ok({
+      floors: floors.map((floor) => ({ ...floor, ...tokens(today.floors, floor.id) })),
+      staff: staff.map((member) => {
+        const floor = floors.find((f) => f.id === member.floorId);
+        const since = this.staffing.withoutWorkSince(member, tasks);
+        const releaseAt =
+          floor && since
+            ? this.staffingPolicies.releaseDue(this.staffingPolicies.staffingPolicy(floor), since)
+            : undefined;
+        return {
+          ...member,
+          ...(releaseAt ? { releaseAt } : {}),
+          ...tokens(today.staff, member.id),
+        };
+      }),
+      agentTypes: agentTypes.map((type) =>
+        type.harnessId
+          ? { ...type, harnessId: type.harnessId }
+          : { ...type, harnessId: settings.officeHarnessId, anyHarness: true },
+      ),
+      harnesses,
+      tasks,
+      settings,
+      notices: this.notices.list(),
+      terminals: this.terminals.list(),
+      browserTabs: this.browsers.list(),
+      floorChats: this.chats.list().map(({ sessionId: _session, ...chat }) => chat),
+      rules: this.rules.list(),
+      acting: this.acting.list(),
+      leadLog: this.lead.list(),
+      connectors,
+      skills: this.skills
+        .list()
+        .map(({ id, description, userInvocable, text, builtIn, floors, files, registry }) => ({
+          id,
+          description,
+          userInvocable,
+          text,
+          builtIn,
+          ...(floors ? { floors } : {}),
+          ...(files?.length
+            ? { files: files.map((file) => ({ path: file.path, size: file.text.length })) }
+            : {}),
+          ...(registry ? { registry } : {}),
+        })),
+      ...this.workshopViews(),
+      playbooks: this.playbooks
+        .list()
+        .map(({ createdAt: _created, updatedAt: _updated, ...playbook }) => ({
+          ...playbook,
+          record: this.playbookRules.playbookRecord(playbook.id, tasks),
+        })),
+      skillSources: this.skillSources.list().map(({ addedAt: _added, ...source }) => source),
+      notebook: this.notebook.list().map((entry) => {
+        const { updatedAt: _updated, ...view } = entry;
+        return { ...view, ...this.notebook.flags(entry) };
+      }),
+      apps: this.apps.list().map((app) => this.appRules.appView(app, this.apps.runningOf(app.id))),
+      visitors: this.visitors.list(),
+      designs: this.designs.list().map((design) => this.designRules.withoutPages(design)),
+    });
+  }
+
+  private workshopViews(): { workshops?: readonly WorkshopView[] } {
+    const workshops = this.workshops.list().map(({ folder: _folder, ...workshop }) => workshop);
+    return workshops.length > 0 ? { workshops } : {};
+  }
+}

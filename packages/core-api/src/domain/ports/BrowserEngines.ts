@@ -1,0 +1,65 @@
+import type { Result } from '@jsfsi-core/ts-crossplatform';
+
+import type { BrowserFrame, BrowserInput } from '../models/Browser';
+import type { BrowserFailure } from '../models/BrowserFailure';
+
+/** One page of a browser. */
+export abstract class BrowserPage {
+  abstract readonly id: string;
+  abstract navigate(url: string): Promise<Result<void, BrowserFailure>>;
+  abstract back(): Promise<Result<void, BrowserFailure>>;
+  abstract forward(): Promise<Result<void, BrowserFailure>>;
+  abstract reload(): Promise<Result<void, BrowserFailure>>;
+  /** Pictures of the page as it changes, sized to fit `width` by `height`. */
+  abstract watch(
+    width: number,
+    height: number,
+    onFrame: (frame: BrowserFrame) => void,
+  ): Promise<Result<void, BrowserFailure>>;
+  abstract unwatch(): Promise<void>;
+  abstract input(input: BrowserInput): Promise<Result<void, BrowserFailure>>;
+  /** Runs a script in the page and gives back its value, as JSON allows. */
+  abstract evaluate(expression: string): Promise<Result<unknown, BrowserFailure>>;
+  /** A PNG of what the page shows, in base64. */
+  abstract screenshot(): Promise<Result<string, BrowserFailure>>;
+  abstract close(): Promise<void>;
+}
+
+export type BrowserPageEvents = {
+  /** The page's title or address changed. */
+  changed(page: BrowserPage, info: { readonly title: string; readonly url: string }): void;
+  /** A page opened another, a pop-up or a link to a new window; `opener` is undefined when it is not known. */
+  opened(
+    page: BrowserPage,
+    opener: BrowserPage | undefined,
+    info: { readonly title: string; readonly url: string },
+  ): void;
+  /** The page closed itself. */
+  closed(page: BrowserPage): void;
+  /** The browser ended: it crashed, or was closed outside the office. */
+  ended(): void;
+};
+
+/** A running browser, with its own profile. */
+export abstract class BrowserEngine {
+  abstract newPage(url: string): Promise<Result<BrowserPage, BrowserFailure>>;
+  abstract close(): Promise<void>;
+}
+
+/** Starts browsers: headless Chrome, each with a profile of its own that keeps sign-ins. */
+export abstract class BrowserEngines {
+  abstract launch(
+    profileDir: string,
+    events: BrowserPageEvents,
+  ): Promise<Result<BrowserEngine, BrowserFailure>>;
+  /**
+   * Follows a browser that runs already, as an agent's Playwright browser does: every page it has and opens comes as
+   * `opened`. Closing it only lets go of it.
+   */
+  abstract connect(
+    endpoint: string,
+    events: BrowserPageEvents,
+  ): Promise<Result<BrowserEngine, BrowserFailure>>;
+  /** Deletes a profile, with its sign-ins and history. */
+  abstract forget(profileDir: string): Promise<void>;
+}
