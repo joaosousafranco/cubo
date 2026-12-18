@@ -1788,6 +1788,35 @@ describe('TaskRunner', () => {
       }).toEqual({ status: 'closed', prompts: [], closed: true });
     });
 
+    it.each([
+      ['stopped', (runner: TaskRunner) => runner.stop('task-1')],
+      ['stopped by the office shutting down', (runner: TaskRunner) => runner.shutdown()],
+    ])('starts no turn for a task %s while its run mode is set, and closes its session', async (_, stopIt) => {
+      // Arrange
+      const context = setup();
+      await context.journal.load();
+      const get = context.staff.get.bind(context.staff);
+      let reads = 0;
+      vi.spyOn(context.staff, 'get').mockImplementation(async (id) => {
+        reads += 1;
+        // The second read resolves the task again to set its run mode, once its session is open.
+        if (reads === 2) await stopIt(context.runner);
+        return get(id);
+      });
+
+      // Act
+      const result = await context.runner.start('task-1', { kind: 'first' });
+      await flush();
+
+      // Assert
+      expect({
+        ok: result[1] === undefined,
+        status: context.journal.get('task-1')!.status,
+        prompts: context.runtime.lastSession.prompts,
+        closed: context.runtime.lastSession.closed,
+      }).toEqual({ ok: true, status: 'stopped', prompts: [], closed: true });
+    });
+
     it('dismisses a task at rest and leaves a closed one as it is', async () => {
       // Arrange
       const context = setup({ tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', status: 'closed' })] });

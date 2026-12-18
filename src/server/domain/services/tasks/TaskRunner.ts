@@ -269,6 +269,11 @@ export class TaskRunner {
       this.stopRequests.delete(taskId);
       return Ok(undefined);
     }
+    // Stopped while its run mode was set, by the person or the office shutting down: its session closes, no turn starts.
+    if (this.stopRequests.delete(taskId)) {
+      await this.closeSession(taskId, session);
+      return Ok(undefined);
+    }
     const opening = promptFor(starting, intent, resumedContext);
     // After a rewind the new session starts from a recap of the conversation up to there; it is said once.
     const recap = resumedContext ? '' : (starting.recap ?? '');
