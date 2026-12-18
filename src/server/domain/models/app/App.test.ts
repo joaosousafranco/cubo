@@ -12,11 +12,13 @@ import {
   grantsFor,
   leadBrief,
   madeGrants,
+  onWallOf,
   parseApp,
   regrant,
   stateOn,
   withGlobal,
   withRun,
+  withWall,
 } from './App';
 import { InvalidAppFailure } from './failures/InvalidAppFailure';
 
@@ -274,6 +276,65 @@ describe('a global app', () => {
       statesAt: undefined,
       at: 'later',
     });
+  });
+});
+
+describe('the floor wall', () => {
+  it('hangs the app on a floor’s wall and takes it down, each floor on its own', () => {
+    // Arrange
+    const app = anApp({ global: true });
+
+    // Act
+    const hung = withWall(withWall(app, 'floor-2', true, 'then'), 'floor-1', true, 'later');
+    const again = withWall(hung, 'floor-1', true, 'later');
+    const down = withWall(hung, 'floor-2', false, 'last');
+
+    // Assert
+    expect({
+      hung: [hung.wallFloors, hung.updatedAt],
+      again: again.wallFloors,
+      down: [down.wallFloors, down.updatedAt],
+      allDown: withWall(withWall(down, 'floor-1', false, 'end'), 'floor-1', false, 'end').wallFloors,
+    }).toEqual({
+      hung: [['floor-2', 'floor-1'], 'later'],
+      again: ['floor-2', 'floor-1'],
+      down: [['floor-1'], 'last'],
+      allDown: undefined,
+    });
+  });
+
+  it('is on a floor’s wall only while it is on that floor', () => {
+    // Arrange
+    const app = anApp({ wallFloors: ['floor-1', 'floor-2'] });
+
+    // Act
+    const on = [onWallOf(app, 'floor-1'), onWallOf(app, 'floor-2'), onWallOf(anApp(), 'floor-1')];
+
+    // Assert
+    expect(on).toEqual([true, false, false]);
+  });
+
+  it('leaves the other floors’ walls when it goes back to its own floor', () => {
+    // Arrange
+    const both = anApp({ global: true, wallFloors: ['floor-2', 'floor-1'] });
+    const other = anApp({ global: true, wallFloors: ['floor-2'] });
+
+    // Act
+    const walls = [withGlobal(both, false, 'later').wallFloors, withGlobal(other, false, 'later').wallFloors];
+
+    // Assert
+    expect(walls).toEqual([['floor-1'], undefined]);
+  });
+
+  it('is not on any wall as a copy on another floor', () => {
+    // Arrange
+    const app = anApp({ wallFloors: ['floor-1'] });
+
+    // Act
+    const copy = copyOf(app, 'app-2', 'floor-2', 'later');
+
+    // Assert
+    expect(copy.wallFloors).toBeUndefined();
   });
 });
 

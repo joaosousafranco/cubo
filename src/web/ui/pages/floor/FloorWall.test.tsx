@@ -76,7 +76,7 @@ describe('FloorWall', () => {
 
     // Act
     const shown = within(screens)
-      .getAllByRole('button')
+      .getAllByRole('button', { name: /^Open / })
       .map((button) => button.textContent);
     await user.click(within(screens).getByRole('button', { name: 'Open Release notes' }));
 
@@ -104,7 +104,7 @@ describe('FloorWall', () => {
         .map((item) => item.textContent),
     }).toEqual({
       title: 'What the floor shows',
-      cues: 16,
+      cues: 17,
       signs: [
         'Working',
         'Needs you',
@@ -194,7 +194,7 @@ describe('FloorWall', () => {
     const copy = { ...BOARD, id: 'board-b', floorId: 'b' };
     emitSnapshot(client, aSnapshot({ floors: FLOORS, apps: [BOARD, copy] }));
     const tiles = within(screen.getByRole('region', { name: 'Screens' }))
-      .getAllByRole('button')
+      .getAllByRole('button', { name: /^Open / })
       .map((button) => button.textContent);
     await user.click(addButton());
 
@@ -513,5 +513,102 @@ describe('FloorWall', () => {
 
     // Assert
     expect(line).toBe(true);
+  });
+
+  it('hangs an app on the wall and takes one down with the pin on its tile, keeping focus on the pin', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const apps = [anApp(), anApp({ id: 'app-2', title: 'Board', wallFloors: ['floor-1'] })];
+    const { user } = renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot: aSnapshot({ apps }), client });
+    const hang = screen.getByRole('button', { name: 'Hang Release notes on the wall' });
+
+    // Act
+    await user.click(hang);
+    const focused = document.activeElement === hang;
+    await user.click(screen.getByRole('button', { name: 'Take Board off the wall' }));
+
+    // Assert
+    expect({
+      pressed: [hang.getAttribute('aria-pressed'), screen.getByRole('button', { name: /Board off/ }).ariaPressed],
+      focused,
+      count: screen.getByText('On the wall: 1 of 3').isConnected,
+      sent: client.commands.map((command) => [command.name, command.input]),
+    }).toEqual({
+      pressed: ['false', 'true'],
+      focused: true,
+      count: true,
+      sent: [
+        ['apps.setOnWall', { appId: 'app-1', floorId: 'floor-1', onWall: true }],
+        ['apps.setOnWall', { appId: 'app-2', floorId: 'floor-1', onWall: false }],
+      ],
+    });
+  });
+
+  it('says the wall is full on the pin of an app not on it, and sends nothing when it is pressed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const apps = [
+      ...['a', 'b', 'c'].map((id) => anApp({ id, title: `Screen ${id}`, wallFloors: ['floor-1'] })),
+      anApp({ id: 'off', title: 'Spare' }),
+    ];
+    const { user } = renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot: aSnapshot({ apps }), client });
+    const spare = screen.getByRole('button', { name: 'The wall is full: take a screen off first: Spare' });
+
+    // Act
+    await user.click(spare);
+
+    // Assert
+    expect({
+      disabled: spare.getAttribute('aria-disabled'),
+      takeDown: screen.getByRole('button', { name: 'Take Screen a off the wall' }).getAttribute('aria-disabled'),
+      count: screen.getByText('On the wall: 3 of 3').isConnected,
+      sent: client.commands,
+    }).toEqual({ disabled: 'true', takeDown: 'false', count: true, sent: [] });
+  });
+
+  it('sends one change for a second press while the first is sent, and says when sending it throws', async () => {
+    // Arrange
+    vi.mocked(toast.error).mockClear();
+    const client = new FakeOfficeClient();
+    let fail: (error: Error) => void = () => undefined;
+    vi.spyOn(client, 'command').mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const { user } = renderWithOffice(<FloorWall floor={aFloor()} />, {
+      snapshot: aSnapshot({ apps: [anApp()] }),
+      client,
+    });
+    const hang = screen.getByRole('button', { name: 'Hang Release notes on the wall' });
+
+    // Act
+    await user.click(hang);
+    await user.click(hang);
+    const busy = hang.getAttribute('aria-disabled');
+    await act(async () => fail(new Error('offline')));
+
+    // Assert
+    await waitFor(() => expect(hang.getAttribute('aria-disabled')).toBe('false'));
+    expect({
+      busy,
+      calls: vi.mocked(client.command).mock.calls.length,
+      errors: vi.mocked(toast.error).mock.calls,
+    }).toEqual({ busy: 'true', calls: 1, errors: [["Couldn't change the wall. Try again."]] });
+  });
+
+  it('speaks Portuguese on the pin and the count', async () => {
+    // Arrange
+    renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot: aSnapshot({ apps: [anApp()] }) });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect({
+      pin: screen.getByRole('button', { name: 'Pendurar Release notes na parede' }).isConnected,
+      count: screen.getByText('Na parede: 0 de 3').isConnected,
+    }).toEqual({ pin: true, count: true });
   });
 });

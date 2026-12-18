@@ -387,6 +387,24 @@ describe('OfficeQueries', () => {
     ]);
   });
 
+  it('tells which floors an app hangs on, once it is hung on a wall', async () => {
+    // Arrange
+    const office = testOffice();
+    office.appFolders.write('/apps/w', 'APP.md', '---\nname: w\ndescription: W.\n---\n## Go\nRun: make');
+    const grants = { page: false, lead: false, tools: false, automations: false, commands: ['go'] };
+    const [app] = await office.apps.install('floor-1', '/apps/w', grants);
+    const [before] = await queriesFor(office).snapshot();
+    await office.apps.setOnWall(app!.id, 'floor-1', true);
+
+    // Act
+    const [hung] = await queriesFor(office).snapshot();
+    await office.apps.setOnWall(app!.id, 'floor-1', false);
+    const [down] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect([before, hung, down].map((each) => each?.apps[0]?.wallFloors)).toEqual([undefined, ['floor-1'], undefined]);
+  });
+
   it('sends no app state in the snapshot, however large, only a mark of it that changes with each print', async () => {
     // Arrange
     const office = testOffice();
