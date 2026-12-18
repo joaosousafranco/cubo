@@ -44,7 +44,8 @@ beforeAll(async () => {
       body,
     });
     if (request.url === '/openapi.json') return response.end(JSON.stringify(SPEC));
-    if (request.url === '/slow') return setTimeout(() => response.end('late'), 200);
+    // Never answers: the caller's own time limit is the only way the call ends, however busy the machine is.
+    if (request.url === '/slow') return;
     if (request.url === '/broken.json') return response.writeHead(500, 'Server Error').end('boom');
     if (request.url === '/graphql') return response.end('{"data":{"ok":true}}');
     return response.end(`${request.method} ${request.url}`);
@@ -54,7 +55,13 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
 });
 
-afterAll(() => new Promise((resolve) => server.close(resolve)));
+afterAll(
+  () =>
+    new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }),
+);
 beforeEach(() => seen.splice(0));
 
 const rest = (address: string): Connector => ({
@@ -96,8 +103,9 @@ describe('HttpApis', () => {
   });
 
   it('says what the API answered when it fails, what it is not and when it is out of reach or too slow', async () => {
-    // Arrange
-    const apis = new HttpApis(50);
+    // Arrange: only the call to the API that never answers runs with a short time limit.
+    const apis = new HttpApis();
+    const impatient = new HttpApis(50);
 
     // Act
     const failures = [
@@ -105,7 +113,7 @@ describe('HttpApis', () => {
       (await apis.call(rest(`${base}/broken.json`), { operation: 'x', input: {} }, undefined))[1],
       (await apis.call(rest(`${base}/openapi.json`), { operation: 'gone', input: {} }, undefined))[1],
       (
-        await apis.call(rest(`${base}/openapi.json`), { operation: 'slow', input: {} }, undefined)
+        await impatient.call(rest(`${base}/openapi.json`), { operation: 'slow', input: {} }, undefined)
       )[1]?.message.startsWith(`Could not reach 127.0.0.1:`),
       (await apis.operations(rest('http://127.0.0.1:1/openapi.json'), undefined))[1]?.message.startsWith(
         'Could not reach 127.0.0.1:1:',
