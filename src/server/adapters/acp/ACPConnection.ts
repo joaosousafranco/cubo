@@ -156,10 +156,16 @@ export class ACPConnection {
     return this.routing.handlers.size === 0 && this.opening === 0;
   }
 
-  /** Counts a session being opened as using the connection until the returned release runs, once it attached or failed. */
+  /**
+   * Counts a session being opened as using the connection until the returned release runs, once it attached or failed; a
+   * release that runs again changes nothing.
+   */
   holdForOpening(): () => void {
     this.opening += 1;
+    let held = true;
     return () => {
+      if (!held) return;
+      held = false;
       this.opening -= 1;
     };
   }

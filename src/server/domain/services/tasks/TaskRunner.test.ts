@@ -50,6 +50,12 @@ class FakeStaffer implements QueueStaffer {
   finish(): void {
     this.release?.();
   }
+
+  readonly ended: string[] = [];
+
+  async turnEnded(task: Task): Promise<void> {
+    this.ended.push(task.id);
+  }
 }
 
 function setup(
@@ -2155,14 +2161,9 @@ describe('TaskRunner', () => {
       'starts no turn for $followUp when $ender while the turn’s checkpoint was kept',
       async ({ endTurn, end, status }) => {
         // Arrange
-        let release = () => {};
         const checkpoints = new FakeCheckpoints();
-        const take = checkpoints.take.bind(checkpoints);
-        checkpoints.take = async (taskId, folder, label) => {
-          await new Promise<void>((resolve) => (release = resolve));
-          return take(taskId, folder, label);
-        };
-        const { journal, runner, runtime } = setup({ checkpoints });
+        checkpoints.holding = true;
+        const { journal, runner, runtime, staffer } = setup({ checkpoints });
         await journal.load();
         const turn = runner.start('task-1', { kind: 'first' });
         await flush();
@@ -2176,7 +2177,7 @@ describe('TaskRunner', () => {
         try {
           const ending = end(runner);
           await flush();
-          release();
+          checkpoints.release();
           await ending;
           await turn.catch((error: unknown) => unhandled.push(error));
           await flush();
@@ -2185,9 +2186,15 @@ describe('TaskRunner', () => {
         }
 
         // Assert
-        expect({ prompts: runtime.lastSession.prompts, status: journal.get('task-1')!.status, unhandled }).toEqual({
+        expect({
+          prompts: runtime.lastSession.prompts,
+          status: journal.get('task-1')!.status,
+          ended: staffer.ended,
+          unhandled,
+        }).toEqual({
           prompts: ['Fix the bug'],
           status,
+          ended: [],
           unhandled: [],
         });
       },
