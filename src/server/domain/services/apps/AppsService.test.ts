@@ -768,6 +768,78 @@ describe('AppsService', () => {
     });
   });
 
+  it('hangs an app on a floor’s wall and takes it down, and keeps it there when installed again', async () => {
+    // Arrange
+    const { apps, appId } = await installed();
+
+    // Act
+    const [hung] = await apps.setOnWall(appId, 'floor-1', true);
+    const [again] = await apps.reinstall(appId);
+    const [down] = await apps.setOnWall(appId, 'floor-1', false);
+
+    // Assert
+    expect([hung?.wallFloors, again?.wallFloors, down?.wallFloors]).toEqual([['floor-1'], ['floor-1'], undefined]);
+  });
+
+  it('hangs a global app on any floor’s wall, and leaves the other floors’ walls when it is only on its own again', async () => {
+    // Arrange
+    const { apps, appId } = await installed();
+    await apps.setGlobal(appId, true);
+
+    // Act
+    await apps.setOnWall(appId, 'floor-2', true);
+    const [both] = await apps.setOnWall(appId, 'floor-1', true);
+    const [local] = await apps.setGlobal(appId, false);
+
+    // Assert
+    expect([both?.wallFloors, local?.wallFloors]).toEqual([['floor-2', 'floor-1'], ['floor-1']]);
+  });
+
+  it('refuses an app that is gone or not on the floor, and a wall that is full', async () => {
+    // Arrange
+    const { apps, appFolders, appId } = await installed();
+    const hungIds: string[] = [];
+    for (const name of ['one', 'two', 'three']) {
+      appFolders.write(`/apps/${name}`, 'APP.md', APP_MD.replace('release-notes', name));
+      appFolders.write(`/apps/${name}`, 'page.html', '<h1>Page</h1>');
+      const [app] = await apps.install('floor-1', `/apps/${name}`, ALL);
+      await apps.setOnWall(app?.id ?? '', 'floor-1', true);
+      hungIds.push(app?.id ?? '');
+    }
+
+    // Act
+    const failures = [
+      (await apps.setOnWall('nope', 'floor-1', true))[1],
+      (await apps.setOnWall(appId, 'floor-2', true))[1],
+      (await apps.setOnWall(appId, 'floor-1', true))[1],
+    ];
+    const [taken] = await apps.setOnWall(hungIds[0] ?? '', 'floor-1', false);
+    const [hung] = await apps.setOnWall(appId, 'floor-1', true);
+
+    // Assert
+    expect({ failures, taken: taken?.wallFloors, hung: hung?.wallFloors }).toEqual({
+      failures: [
+        new AppNotFoundFailure('nope'),
+        new InvalidAppFailure('Release notes is not on that floor.'),
+        new InvalidAppFailure('The wall has 3 screens already: take one down first.'),
+      ],
+      taken: undefined,
+      hung: ['floor-1'],
+    });
+  });
+
+  it('hangs an app that is on the wall already only once', async () => {
+    // Arrange
+    const { apps, appId } = await installed();
+    await apps.setOnWall(appId, 'floor-1', true);
+
+    // Act
+    const [again] = await apps.setOnWall(appId, 'floor-1', true);
+
+    // Assert
+    expect(again?.wallFloors).toEqual(['floor-1']);
+  });
+
   it('says when it cannot keep an app it updates', async () => {
     // Arrange
     const { apps, appRecords } = await installed();

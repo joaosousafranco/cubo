@@ -1,6 +1,6 @@
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
-import type { AppGrants, AppRun, AppRunner } from '#shared/kernel/Apps';
+import { type AppGrants, type AppRun, type AppRunner, MAX_WALL_SCREENS } from '#shared/kernel/Apps';
 
 import type { AgentType } from '../../models/agent-type/AgentType';
 import {
@@ -15,11 +15,13 @@ import {
   MAX_APP_PAGE,
   MAX_APP_TEXT,
   madeGrants,
+  onWallOf,
   parseApp,
   regrant,
   stateOn,
   withGlobal,
   withRun,
+  withWall,
 } from '../../models/app/App';
 import type { AppFolderFailure } from '../../models/app/failures/AppFolderFailure';
 import { AppNotFoundFailure } from '../../models/app/failures/AppNotFoundFailure';
@@ -194,6 +196,25 @@ export class AppsService {
     const [app, missing] = this.find(appId);
     if (missing) return Fail(missing);
     return this.globalize(app, global);
+  }
+
+  /**
+   * Hangs the app on the floor's wall as a screen, or takes it down. The app is on the floor, and a wall holds at most
+   * {@link MAX_WALL_SCREENS} screens.
+   */
+  async setOnWall(
+    appId: string,
+    floorId: string,
+    onWall: boolean,
+  ): Promise<Result<App, AppNotFoundFailure | InvalidAppFailure | StorageFailure>> {
+    const [app, missing] = this.find(appId);
+    if (missing) return Fail(missing);
+    if (!availableOn(app, floorId)) return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
+    const hung = this.list().filter((each) => each.id !== app.id && onWallOf(each, floorId));
+    if (onWall && hung.length >= MAX_WALL_SCREENS) {
+      return Fail(new InvalidAppFailure(`The wall has ${MAX_WALL_SCREENS} screens already: take one down first.`));
+    }
+    return this.keep(withWall(app, floorId, onWall, this.clock.now()));
   }
 
   /** Copies the app to another floor, with what it may do; the copy runs there and keeps its own state. */
@@ -376,6 +397,7 @@ export class AppsService {
       ...(app.states === undefined ? {} : { states: app.states }),
       ...(app.stateAt === undefined ? {} : { stateAt: app.stateAt }),
       ...(app.statesAt === undefined ? {} : { statesAt: app.statesAt }),
+      ...(app.wallFloors === undefined ? {} : { wallFloors: app.wallFloors }),
       grants: regrant(app, read),
       installedAt,
       updatedAt: this.clock.now(),

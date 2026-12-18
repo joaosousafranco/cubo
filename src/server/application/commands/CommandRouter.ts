@@ -86,6 +86,7 @@ export type OfficeServices = {
     | 'grant'
     | 'remove'
     | 'setGlobal'
+    | 'setOnWall'
     | 'copy'
     | 'run'
     | 'ask'
@@ -368,6 +369,9 @@ function routesFor({
     'apps.remove': route(COMMANDS['apps.remove'], ({ appId }) => apps.remove(appId)),
     'apps.setGlobal': route(COMMANDS['apps.setGlobal'], async ({ appId, global }) =>
       settled(await apps.setGlobal(appId, global)),
+    ),
+    'apps.setOnWall': route(COMMANDS['apps.setOnWall'], async ({ appId, floorId, onWall }) =>
+      settled(await apps.setOnWall(appId, floorId, onWall)),
     ),
     'apps.copy': route(COMMANDS['apps.copy'], async ({ appId, floorId }) => {
       const [app, failure] = await apps.copy(appId, floorId);

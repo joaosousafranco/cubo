@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import type { AppPreview, AppView, OfficeSnapshot } from '#shared/contract/OfficeSnapshot';
-import type { AppGrants } from '#shared/kernel/Apps';
+import { type AppGrants, MAX_WALL_SCREENS } from '#shared/kernel/Apps';
+
+export { MAX_WALL_SCREENS } from '#shared/kernel/Apps';
 
 export { PAGE_POLICY, pageDocument } from '#shared/kernel/PageDocument';
 
@@ -73,6 +75,27 @@ export function floorFor(app: Pick<AppView, 'floorId' | 'global'>, currentFloorI
 /** A floor's apps, its own and the global ones, as they are on it, by title. */
 export function appsOn(snapshot: Pick<OfficeSnapshot, 'apps'>, floorId: string): readonly AppView[] {
   return snapshot.apps.filter((app) => availableOn(app, floorId)).map((app) => onFloor(app, floorId));
+}
+
+/** The apps hung on a floor's wall as screens, as they are on it, by title. */
+export function wallAppsOn(snapshot: Pick<OfficeSnapshot, 'apps'>, floorId: string): readonly AppView[] {
+  return appsOn(snapshot, floorId).filter((app) => app.wallFloors?.includes(floorId) === true);
+}
+
+/** Whether a floor's wall holds as many screens as it can. */
+export function wallFull(snapshot: Pick<OfficeSnapshot, 'apps'>, floorId: string): boolean {
+  return wallAppsOn(snapshot, floorId).length >= MAX_WALL_SCREENS;
+}
+
+/** How an app's screen on the wall reads at a glance. */
+export type WallStatus = 'running' | 'failed' | 'ok' | 'idle';
+
+/** An app's status on the wall: a command running, its last run failed, it ran or has a state, or nothing yet. */
+export function wallStatus(app: Pick<AppView, 'running' | 'runs' | 'stateMark'>): WallStatus {
+  if (app.running.length > 0) return 'running';
+  const last = app.runs.at(-1);
+  if (last) return last.ok ? 'ok' : 'failed';
+  return app.stateMark ? 'ok' : 'idle';
 }
 
 /** The floors an app can be copied to: every other floor without an app of its name. */

@@ -667,6 +667,7 @@ export const pt: Dictionary = {
       clock: 'Relógio de parede',
       whiteboard: 'Quadro branco',
       huddle: 'Anel à mesa',
+      screen: 'Ecrã na parede',
     },
     cueHint: {
       pose: 'o que alguém a trabalhar está a fazer agora (a escrever, a ler, a correr um comando, num browser) ou, se não, em que ponto está a sua tarefa; o mesmo em todas as vistas.',
@@ -675,6 +676,8 @@ export const pt: Dictionary = {
       clock: 'a hora atual e quanto falta até à próxima ronda de uma tarefa que se repete.',
       whiteboard: 'o trabalho em curso e o passo em que cada parte vai.',
       huddle: 'duas ou mais pessoas estão a trabalhar juntas na mesma parte do trabalho.',
+      screen:
+        'uma app que o piso pendurou na parede, com o seu estado e um ponto que diz como está; escolha-o para abrir a app.',
     },
     pose: {
       typing: 'a escrever',
@@ -1456,6 +1459,21 @@ export const pt: Dictionary = {
       nothingToCopy: 'Não há apps noutros pisos para copiar',
       copyFailed: 'Não foi possível copiar a app. Tente de novo.',
       create: 'Criar uma app…',
+      hang: 'Pendurar {{title}} na parede',
+      takeDown: 'Tirar {{title}} da parede',
+      full: 'A parede está cheia: tire primeiro um ecrã',
+      count: 'Na parede: {{count}} de {{max}}',
+      show: 'Mostrar na parede do piso',
+      showHint: 'Um ecrã desta app fica pendurado na parede deste piso, ao lado do relógio. Escolhê-lo abre este ecrã.',
+      showFull: 'A parede está cheia ({{max}} de {{max}}): tire primeiro um ecrã.',
+      failed: 'Não foi possível mudar a parede. Tente de novo.',
+    },
+    wallScreen: 'Abrir {{title}}, {{status}}',
+    wallStatus: {
+      ok: 'em dia',
+      running: 'a correr um comando',
+      failed: 'a última execução falhou',
+      idle: 'ainda não correu',
     },
   },
   connections: {

@@ -118,6 +118,7 @@ export function FloorPage() {
               zoom={zoom}
               onPerson={openPerson}
               onOpenBoard={openBoard}
+              onOpenApp={(appId) => openDialog({ kind: 'app', appId })}
               onHire={(departmentId) => openDialog({ kind: 'hire', floorId: floor.id, departmentId })}
             />
           </section>

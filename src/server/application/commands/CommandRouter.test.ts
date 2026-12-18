@@ -240,14 +240,16 @@ describe('CommandRouter', () => {
     await office.apps.remove(office.apps.list().find((each) => each.floorId === 'floor-2')?.id ?? '');
     const global = await router.execute('apps.setGlobal', { appId, global: true });
     const ran = await router.execute('apps.run', { appId, command: 'refresh', floorId: 'floor-2' });
+    const hung = await router.execute('apps.setOnWall', { appId, floorId: 'floor-2', onWall: true });
 
     // Assert
-    expect({ created, copied, refused: refused.ok, global, ran }).toEqual({
+    expect({ created, copied, refused: refused.ok, global, ran, hung }).toEqual({
       created: { ok: true, value: { taskId: expect.any(String) } },
       copied: { ok: true, value: { id: expect.any(String) } },
       refused: false,
       global: { ok: true, value: null },
       ran: { ok: true, value: expect.objectContaining({ output: 'web' }) },
+      hung: { ok: true, value: null },
     });
   });
 

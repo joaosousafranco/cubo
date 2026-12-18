@@ -12,6 +12,7 @@ import { useDialogs } from '../dialogs/DialogsContext';
 import { useDock } from '../dock/DockControl';
 import { withApp } from '../dock/DockState';
 import { AppScreen } from './AppScreen';
+import { WallSwitch } from './WallSwitch';
 
 /**
  * An app's screen on the floor it is used on (the floor the user is on, for a global app): its page with its live state,
@@ -39,6 +40,7 @@ export function AppScreenDialog({ appId }: { appId: string }) {
             {floor && <> · {t(app.global ? 'apps.globalOn' : 'apps.onFloor', { floor: floor.name })}</>}
           </DialogDescription>
         </DialogHeader>
+        {floor && <WallSwitch app={app} floorId={floorId} />}
         <AppScreen
           app={app}
           floorId={floorId}
