@@ -456,7 +456,10 @@ function Chair({ x, y }: { x: number; y: number }) {
 /** Whether a desk keeps a little plant: some do, the same ones every time. */
 const hasPlant = (desk: Desk) => Math.round(desk.x * 10 + desk.y * 7) % 3 === 0;
 
-/** A desk on a bench: its top on two side panels, a laptop open toward whoever sits there, a monitor beside it, a mug. */
+/**
+ * A desk on a bench: its top on two side panels, a laptop open toward whoever sits there, a monitor beside it, a mug.
+ * Only drawn: it lets the pointer through to the person or the Hire control it is painted over.
+ */
 function DeskTop({ desk, lit = false }: { desk: Desk; lit?: boolean }) {
   const { x, y } = desk;
   const { width, depth } = DESK_SIZE;
@@ -473,7 +476,7 @@ function DeskTop({ desk, lit = false }: { desk: Desk; lit?: boolean }) {
   const center = lift(project(x + width / 2, y + depth / 2), top);
   const glow = lift(project(x + 0.75, y + 0.22), top + 0.3);
   return (
-    <g aria-hidden>
+    <g aria-hidden className="pointer-events-none" data-desk-top>
       <IsoBox x={x + 0.04} y={y + 0.04} w={0.06} d={depth - 0.08} h={top} color="var(--scene-desk-side)" />
       <IsoBox x={x} y={y + depth - 0.12} z={0.18} w={width} d={0.04} h={0.28} color="var(--scene-desk-side)" />
       <IsoBox x={x + width - 0.1} y={y + 0.04} w={0.06} d={depth - 0.08} h={top} color="var(--scene-desk-side)" />
@@ -731,6 +734,9 @@ function HireDesk({ desk, departmentId, onHire }: { desk: Desk; departmentId: st
   const seat = seatOf(desk);
   const card = cardPointOf(desk);
   const hire = () => onHire(departmentId);
+  // The desk is drawn across the gap between the sign and its label; this unseen area makes that gap part of the control.
+  const left = Math.min(seat.x, card.x) - 12;
+  const top = seat.y - 38;
   return (
     // biome-ignore lint/a11y/useSemanticElements: SVG has no <button>; a focusable group with key handling is the accessible equivalent.
     <g
@@ -741,6 +747,14 @@ function HireDesk({ desk, departmentId, onHire }: { desk: Desk; departmentId: st
       onKeyDown={activate(hire)}
       className="cursor-pointer opacity-70 outline-none hover:opacity-100 focus-visible:opacity-100"
     >
+      <rect
+        data-hit-area
+        x={left}
+        y={top}
+        width={Math.max(seat.x, card.x) + 12 - left}
+        height={card.y + 4 - top}
+        fill="transparent"
+      />
       <circle
         cx={seat.x}
         cy={seat.y - 26}
