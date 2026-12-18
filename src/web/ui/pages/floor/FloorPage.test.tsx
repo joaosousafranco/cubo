@@ -1346,6 +1346,40 @@ describe('FloorPage', () => {
       expect(await screen.findByRole('dialog', { name: 'Hire into Engineering' })).toBeInTheDocument();
     });
 
+    it('lets a click on the desk drawn over a free desk reach its Hire control', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot() });
+      const hire = screen.getByRole('button', { name: 'Hire' });
+      const desk = hire.closest('[data-desk]');
+
+      // Act
+      const drawn = Array.from(desk?.querySelectorAll('[data-desk-top]') ?? []);
+
+      // Assert
+      expect(drawn.map((top) => top.classList.contains('pointer-events-none'))).toEqual([true]);
+    });
+
+    it('catches a click anywhere from the top of a free desk’s Hire sign to the foot of its label', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot() });
+      const hire = screen.getByRole('button', { name: 'Hire' });
+      const sign = hire.querySelector('circle');
+      const label = hire.querySelector('text');
+
+      // Act
+      const area = hire.querySelector('rect[data-hit-area]');
+
+      // Assert
+      const at = (element: Element | null, name: string) => Number(element?.getAttribute(name));
+      const signTop = at(sign, 'cy') - at(sign, 'r');
+      expect({
+        fill: area?.getAttribute('fill'),
+        coversTheSign: at(area, 'y') <= signTop && at(area, 'x') <= at(sign, 'cx') - at(sign, 'r'),
+        coversTheLabel: at(area, 'y') + at(area, 'height') >= at(label, 'y') && at(area, 'x') <= at(label, 'x'),
+        reachesRight: at(area, 'x') + at(area, 'width') >= Math.max(at(sign, 'cx') + at(sign, 'r'), at(label, 'x')),
+      }).toEqual({ fill: 'transparent', coversTheSign: true, coversTheLabel: true, reachesRight: true });
+    });
+
     it('hires from a free desk with the keyboard', async () => {
       // Arrange
       renderWithOffice(<FloorPage />, { ...route, snapshot: aSnapshot() });
