@@ -261,6 +261,8 @@ export const COMMANDS = {
   /** On every floor, or only on the floor it was made on. */
   'apps.setGlobal': z.object({ appId: id, global: z.boolean() }),
   'apps.copy': z.object({ appId: id, floorId: id }),
+  /** Hangs the app on the floor's wall as a screen, or takes it down. */
+  'apps.setOnWall': z.object({ appId: id, floorId: id, onWall: z.boolean() }),
   /** On the floor it is used on: a global app runs on any floor; left out, its own floor. */
   'apps.run': z.object({ appId: id, command: text(80), floorId: id.optional() }),
   'apps.ask': z.object({ appId: id, request: text(4000), floorId: id.optional() }),

@@ -7,7 +7,7 @@ import { colleaguesAwaited } from './TaskTree';
 export type Pose = 'typing' | 'reading' | 'running' | 'browsing' | 'thinking' | 'waiting';
 
 /** Every cue the floor draws, in the order its legend explains them. */
-export const FLOOR_CUES = ['pose', 'light', 'handoff', 'clock', 'whiteboard', 'huddle'] as const;
+export const FLOOR_CUES = ['pose', 'light', 'handoff', 'clock', 'whiteboard', 'screen', 'huddle'] as const;
 
 export type FloorCue = (typeof FLOOR_CUES)[number];
 

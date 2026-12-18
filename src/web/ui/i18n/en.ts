@@ -655,6 +655,7 @@ export const en = {
       clock: 'Wall clock',
       whiteboard: 'Whiteboard',
       huddle: 'Ring at the table',
+      screen: 'Screen on the wall',
     },
     cueHint: {
       pose: 'what someone at work is doing now (typing, reading, running a command, in a browser), or else where their task stands; the same in every look.',
@@ -663,6 +664,8 @@ export const en = {
       clock: 'the time now, and how long until the next round of a repeating task.',
       whiteboard: 'the work going on and the step each piece is at.',
       huddle: 'two or more people are working on the same piece of work together.',
+      screen:
+        'an app the floor hung on its wall, with its state and a dot for how it is doing; pick it to open the app.',
     },
     pose: {
       typing: 'typing',
@@ -1434,6 +1437,21 @@ export const en = {
       nothingToCopy: 'No apps on other floors to copy',
       copyFailed: "Couldn't copy the app. Try again.",
       create: 'Create an app…',
+      hang: 'Hang {{title}} on the wall',
+      takeDown: 'Take {{title}} off the wall',
+      full: 'The wall is full: take a screen off first',
+      count: 'On the wall: {{count}} of {{max}}',
+      show: 'Show on the floor wall',
+      showHint: 'A screen for this app hangs on this floor’s wall, beside the clock. Picking it opens this screen.',
+      showFull: 'The wall is full ({{max}} of {{max}}): take a screen off first.',
+      failed: "Couldn't change the wall. Try again.",
+    },
+    wallScreen: 'Open {{title}}, {{status}}',
+    wallStatus: {
+      ok: 'up to date',
+      running: 'running a command',
+      failed: 'its last run failed',
+      idle: 'not run yet',
     },
   },
   connections: {

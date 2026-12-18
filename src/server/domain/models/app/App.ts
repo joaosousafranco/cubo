@@ -49,6 +49,8 @@ export type App = AppManifest & {
   readonly stateAt?: string;
   /** When its state on each other floor was last printed, by floor id. */
   readonly statesAt?: Readonly<Record<string, string>>;
+  /** The floors whose wall it hangs on as a screen, by floor id: its own, or any floor when it is global. */
+  readonly wallFloors?: readonly string[];
   readonly runs: readonly AppRun[];
   readonly installedAt: string;
   readonly updatedAt: string;
@@ -247,16 +249,45 @@ export function withRun(app: App, command: AppCommand, run: AppRun, printed: str
   return { ...app, ...changed, runs, updatedAt: run.at };
 }
 
-/** The app made global, or only on its own floor again: then what it printed on the other floors goes. */
+/** The app with the walls it hangs on: none is left out. */
+function onWalls(app: App, wallFloors: readonly string[]): App {
+  const { wallFloors: _wallFloors, ...rest } = app;
+  return wallFloors.length > 0 ? { ...rest, wallFloors } : rest;
+}
+
+/** Whether the app hangs on the floor's wall: it is on the floor and the floor hung it. */
+export function onWallOf(app: Pick<App, 'floorId' | 'global' | 'wallFloors'>, floorId: string): boolean {
+  return availableOn(app, floorId) && (app.wallFloors ?? []).includes(floorId);
+}
+
+/** The app hung on the floor's wall as a screen, or taken down from it. */
+export function withWall(app: App, floorId: string, onWall: boolean, now: string): App {
+  const others = (app.wallFloors ?? []).filter((each) => each !== floorId);
+  return { ...onWalls(app, onWall ? [...others, floorId] : others), updatedAt: now };
+}
+
+/**
+ * The app made global, or only on its own floor again: then what it printed on the other floors goes, and so do the
+ * other floors' walls.
+ */
 export function withGlobal(app: App, global: boolean, now: string): App {
   if (global) return { ...app, global: true, updatedAt: now };
   const { states: _states, statesAt: _statesAt, global: _global, ...rest } = app;
-  return { ...rest, updatedAt: now };
+  const own = (app.wallFloors ?? []).filter((each) => each === app.floorId);
+  return { ...onWalls(rest, own), updatedAt: now };
 }
 
-/** A copy of the app on another floor: what it is and what it may do, without its runs or its state. */
+/** A copy of the app on another floor: what it is and what it may do, without its runs, its state or a wall. */
 export function copyOf(app: App, id: string, floorId: string, now: string): App {
-  const { global: _global, state: _state, states: _states, stateAt: _stateAt, statesAt: _statesAt, ...rest } = app;
+  const {
+    global: _global,
+    state: _state,
+    states: _states,
+    stateAt: _stateAt,
+    statesAt: _statesAt,
+    wallFloors: _wallFloors,
+    ...rest
+  } = app;
   return { ...rest, id, floorId, runs: [], installedAt: now, updatedAt: now };
 }
 

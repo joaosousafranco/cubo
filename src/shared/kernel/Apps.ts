@@ -49,5 +49,7 @@ export const MAX_STATE_LINE = 200;
 export const MAX_APP_RUNS = 10;
 /** How much of a run's output an app keeps. */
 export const MAX_RUN_OUTPUT = 4000;
+/** The most app screens a floor's wall holds. */
+export const MAX_WALL_SCREENS = 3;
 /** The most commands an app has. */
 export const MAX_APP_COMMANDS = 12;
