@@ -349,7 +349,8 @@ function PalettePanel({
  *
  * Dismissed, it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
  * When that has left the page, sits in a dialog that is closing (a menu sliding out) or is hidden, the focus goes to
- * `returnFocusTo`. After an action it leaves the focus where the action put it.
+ * `returnFocusTo`. An action that moves the focus (into a dialog it opens, say) keeps it there; one that moves none, such
+ * as choosing a theme, gives it back as a dismiss does.
  */
 export function CommandPalette({
   chooseTheme,
@@ -364,19 +365,21 @@ export function CommandPalette({
 }) {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
-  const acted = useRef(false);
   // Before the dialog moves the focus in: its own effects come after this one.
   useLayoutEffect(() => {
     if (!open) return;
-    acted.current = false;
     if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
   }, [open]);
   const giveFocusBack = (event: Event) => {
     event.preventDefault();
     const from = opener.current;
     opener.current = null;
-    // An action that ran put the focus where it belongs: on a new page, in a dialog it opened.
-    if (acted.current) return;
+    // The palette has left the page by now, which drops the focus on the body, unless an action put it somewhere: in a
+    // dialog it opened, say. That stays where it is.
+    const now = document.activeElement;
+    const moved =
+      now !== null && now !== document.body && !(event.target instanceof Node && event.target.contains(now));
+    if (moved) return;
     // A menu that closed may still be on the page while it slides out, or the opener may be hidden now.
     const gone =
       !from?.isConnected ||
@@ -414,14 +417,7 @@ export function CommandPalette({
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
-          <PalettePanel
-            chooseTheme={chooseTheme}
-            close={() => {
-              acted.current = true;
-              setOpen(false);
-            }}
-            onCloseAutoFocus={giveFocusBack}
-          />
+          <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} onCloseAutoFocus={giveFocusBack} />
         )}
       </Dialog>
     </>

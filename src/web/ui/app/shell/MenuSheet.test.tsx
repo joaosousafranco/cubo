@@ -176,6 +176,39 @@ describe('MenuSheet', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the menu' })));
   });
 
+  it('gives the focus to the menu button when the search closes while the menu is still sliding out', async () => {
+    // Arrange
+    // The test page paints no styles: the menu's panel plays a slide-in while open and a slide-out once closed, so
+    // the sheet stays on the page, closed, as it does in a browser while it slides out.
+    const paint = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const painted = paint(element, pseudo);
+      if (element.querySelector('h2')?.textContent !== 'Menu') return painted;
+      return new Proxy(painted, {
+        get: (target, key) => {
+          if (key === 'animationName') return element.getAttribute('data-state') === 'closed' ? 'out' : 'in';
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    const menuButton = screen.getByRole('button', { name: 'Open the menu' });
+    await user.click(menuButton);
+    await user.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' }));
+    await screen.findByRole('dialog', { name: 'Search and commands' });
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(document.activeElement).toBe(menuButton));
+    expect(document.querySelector('[role="dialog"][data-state="closed"]')?.querySelector('h2')?.textContent).toBe(
+      'Menu',
+    );
+    styles.mockRestore();
+  });
+
   it('opens the office settings from the menu', async () => {
     // Arrange
     const { user } = renderWithOffice(<AppBar />, onFloor);
