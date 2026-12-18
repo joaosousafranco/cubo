@@ -785,13 +785,14 @@ export class TaskRunner {
         this.journal.record(taskId, { type: 'notice', severity: 'warning', text: notice });
       }
       await this.checkpoint(taskId, entryId);
-      const idle = this.stillIdleIn(taskId, session);
-      if (idle && (await this.sendQueuedMessages(taskId))) {
+      if (this.stillIdleIn(taskId, session) && (await this.sendQueuedMessages(taskId))) {
         return false;
       }
       await this.recycleIfAsked(taskId, session);
-      // Stopped, closed or shut down while the checkpoint was kept: whatever ended the task already freed its place.
-      if (!idle) return false;
+      // Stopped, closed or shut down while the checkpoint was kept: whatever ended the task already freed its place, so
+      // the turn neither ends for the staffer nor pumps. A task still idle whose session was closed meanwhile (its person
+      // changed, or it was rewound) still ends its turn: its report goes out and its place is freed.
+      if (this.closed || this.journal.get(taskId)!.status !== 'idle') return false;
       await this.staffer.turnEnded?.(this.journal.get(taskId)!);
     }
     return true;
