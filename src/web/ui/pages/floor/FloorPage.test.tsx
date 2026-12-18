@@ -921,6 +921,113 @@ describe('FloorPage', () => {
       });
     });
 
+    describe('bottom column', () => {
+      const visiting = {
+        ...snapshot,
+        visitors: [{ sessionId: 'outside-1', floorId: 'floor-1', harnessId: 'claude-code', canMoveIn: true }],
+      };
+      const parts = () => {
+        const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
+        const column = corner?.parentElement;
+        const bar = screen.getByRole('button', { name: 'Zoom in' }).parentElement;
+        return { corner, column, bar };
+      };
+      const labels = (root: Element | null | undefined) =>
+        Array.from(root?.querySelectorAll('button') ?? []).map(
+          (button) => button.getAttribute('aria-label') ?? button.textContent?.trim(),
+        );
+
+      it('lists the zoom bar before the visitors and the wall in the DOM, so Tab reaches it first', () => {
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Assert
+        const { column } = parts();
+        const order = labels(column);
+        expect({
+          children: Array.from(column?.children ?? []).map((child) => child.querySelectorAll('button').length > 0),
+          zoom: order.slice(0, 3),
+          door: order.indexOf('Visitors1'),
+          wall: order.indexOf('Add an app to the wall') > order.indexOf('Visitors1'),
+        }).toEqual({
+          children: [true, true],
+          zoom: ['Zoom in', 'Zoom out', 'Reset zoom'],
+          door: 3,
+          wall: true,
+        });
+      });
+
+      it.each([
+        ['visitors and an open wall', visiting, undefined],
+        ['visitors and a header-only wall', visiting, 'closed'],
+        ['no visitors and an open wall', snapshot, undefined],
+        ['no visitors and a header-only wall', snapshot, 'closed'],
+      ])('lets clicks through the column but not through the bar or the stack, with %s', (_name, data, wall) => {
+        // Arrange
+        if (wall) localStorage.setItem('cubo.floorWall', wall);
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: data });
+
+        // Assert
+        const { corner, column, bar } = parts();
+        expect({
+          column: column?.classList.contains('pointer-events-none'),
+          bar: [bar?.classList.contains('pointer-events-auto'), bar?.classList.contains('pointer-events-none')],
+          stack: [corner?.classList.contains('pointer-events-auto'), corner?.classList.contains('pointer-events-none')],
+          wall: screen.getByRole('region', { name: 'The wall' }).isConnected,
+          door: screen.queryByRole('button', { name: /^Visitors/ }) !== null,
+        }).toEqual({
+          column: true,
+          bar: [true, false],
+          stack: [true, false],
+          wall: true,
+          door: data === visiting,
+        });
+      });
+
+      it('keeps the zoom bar working with visitors at the door and the wall hidden', async () => {
+        // Arrange
+        localStorage.setItem('cubo.floorWall', 'closed');
+        const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Act
+        await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+        await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+        await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+
+        // Assert
+        expect(screen.getByText('125%').isConnected).toBe(true);
+      });
+
+      it('shows the visitors alone in the column on the board, with no zoom bar and no wall, at the door’s old place', () => {
+        // Arrange
+        localStorage.setItem(LOOK_KEY, 'board');
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Assert
+        const stack = screen.getByRole('button', { name: /^Visitors/ }).parentElement;
+        const column = stack?.parentElement;
+        expect({
+          zoom: ['Zoom in', 'Zoom out', 'Reset zoom'].map((name) => screen.queryByRole('button', { name })),
+          wall: screen.queryByRole('region', { name: 'The wall' }),
+          children: column?.children.length,
+          column: column?.classList.contains('pointer-events-none'),
+          stack: ['pointer-events-auto', 'self-start', 'lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10'].map(
+            (name) => stack?.classList.contains(name),
+          ),
+        }).toEqual({
+          zoom: [null, null, null],
+          wall: null,
+          children: 1,
+          column: true,
+          stack: [true, true, true, true, true, true],
+        });
+      });
+    });
+
     it('marks everyone with their work sign, named, with a tooltip, in its state’s colour', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
