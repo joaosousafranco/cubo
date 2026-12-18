@@ -879,7 +879,46 @@ describe('FloorPage', () => {
 
       // Assert
       const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
-      expect(corner?.classList.contains('max-h-[calc(100%-2rem)]')).toBe(true);
+      const column = corner?.parentElement;
+      expect({
+        narrow: ['max-h-[calc(100%-2rem)]', 'min-h-0'].map((name) => column?.classList.contains(name)),
+        wide: corner?.classList.contains('lg:max-h-[calc(100%-2rem)]'),
+      }).toEqual({ narrow: [true, true], wide: true });
+    });
+
+    it('puts the zoom bar above the door and the wall below the wide layout, so neither covers it', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
+      const column = corner?.parentElement;
+      const bar = screen.getByRole('button', { name: 'Zoom in' }).parentElement;
+      expect({
+        together: bar?.parentElement === column,
+        barFirst: column?.firstElementChild === bar,
+        column: [
+          'absolute',
+          'inset-x-4',
+          'bottom-4',
+          'flex-col',
+          'items-end',
+          'pointer-events-none',
+          'lg:contents',
+        ].map((name) => column?.classList.contains(name)),
+        bar: ['pointer-events-auto', 'lg:absolute', 'lg:right-4', 'lg:bottom-4'].map((name) =>
+          bar?.classList.contains(name),
+        ),
+        corner: ['pointer-events-auto', 'self-start', 'lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10'].map(
+          (name) => corner?.classList.contains(name),
+        ),
+      }).toEqual({
+        together: true,
+        barFirst: true,
+        column: [true, true, true, true, true, true, true],
+        bar: [true, true, true, true],
+        corner: [true, true, true, true, true, true],
+      });
     });
 
     it('marks everyone with their work sign, named, with a tooltip, in its state’s colour', () => {
