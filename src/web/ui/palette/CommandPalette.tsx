@@ -349,8 +349,9 @@ function PalettePanel({
  *
  * Dismissed, it gives the focus back to what had it when it opened: its button, or where the reader was before Ctrl K.
  * When that has left the page, sits in a dialog that is closing (a menu sliding out) or is hidden, the focus goes to
- * `returnFocusTo`. An action that moves the focus (into a dialog it opens, say) keeps it there; one that moves none, such
- * as choosing a theme, gives it back as a dismiss does.
+ * `returnFocusTo`. The focus is given back only while it is on the body or inside the closing palette: an action that
+ * moves it elsewhere (into a dialog it opens, say) keeps it there; one that moves none, such as choosing a theme, gives
+ * it back as a dismiss does.
  */
 export function CommandPalette({
   chooseTheme,
