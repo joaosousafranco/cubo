@@ -28,6 +28,7 @@ import { composeInstructions } from '../../models/task/Instructions';
 import { autonomyOf } from '../../models/task/PermissionPolicy';
 import {
   abandonTask,
+  canRestart,
   changeRunMode,
   closeTask,
   contextStartedOver,
@@ -118,6 +119,8 @@ export class TaskRunner {
   private readonly recycling = new Set<string>();
   private readonly staffing = new Set<string>();
   private readonly unstaffed = new Set<string>();
+  /** Tasks with a turn under way, ending included: their queued messages are theirs to send, not the dispatcher's. */
+  private readonly turning = new Set<string>();
   /** Turns the user interrupted, with what they added when they steered. */
   private readonly interrupts = new Map<string, { readonly steer?: string }>();
   /** The folder each live session works in: where files sent to its agent go. */
@@ -170,7 +173,15 @@ export class TaskRunner {
     this.dispatch();
   }
 
+  /** Whether the task's person may take a turn now: they already work, or fewer people work than the office's limit. */
+  hasRoomFor(task: Task): boolean {
+    const tasks = this.journal.all();
+    const alreadyWorking = task.staffId !== undefined && isBusy(task.staffId, tasks);
+    return alreadyWorking || peopleWorking(tasks) + this.staffing.size < this.settings.current().maxWorking;
+  }
+
   private dispatch(): void {
+    if (!this.sendHeldMessages()) return;
     const { maxWorking } = this.settings.current();
     const queued = this.journal
       .all()
@@ -193,6 +204,26 @@ export class TaskRunner {
         });
       }
     }
+  }
+
+  /**
+   * Sends the messages held for idle or stopped tasks while the office was at its limit, the longest waiting first, while
+   * there is room. Whether there may be room left for queued tasks.
+   */
+  private sendHeldMessages(): boolean {
+    const held = this.journal
+      .all()
+      .filter((task) => task.queuedMessages.length > 0 && (task.status === 'idle' || canRestart(task)))
+      .filter((task) => !this.turning.has(task.id))
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    for (const task of held) {
+      if (!this.hasRoomFor(task)) return false;
+      const text = task.queuedMessages.join('\n\n');
+      this.journal.save({ ...task, queuedMessages: [] });
+      if (task.status === 'idle' && this.sessions.has(task.id)) void this.runTurn(task.id, text);
+      else void this.start(task.id, { kind: 'message', text });
+    }
+    return true;
   }
 
   async start(taskId: string, intent: StartIntent): Promise<Result<void, InvalidTaskTransitionFailure>> {
@@ -678,6 +709,18 @@ export class TaskRunner {
 
   /** A turn; the session's first one (`opening`) also starts with the floor's notebook. */
   private async runTurn(taskId: string, text: string, prompt = text, opening = false): Promise<void> {
+    this.turning.add(taskId);
+    let ended = false;
+    try {
+      ended = await this.takeTurn(taskId, text, prompt, opening);
+    } finally {
+      this.turning.delete(taskId);
+    }
+    if (ended) this.pump();
+  }
+
+  /** One turn, and the turns its queued messages or a steer start. Whether it ended here, so the office moves on. */
+  private async takeTurn(taskId: string, text: string, prompt: string, opening: boolean): Promise<boolean> {
     const session = this.sessions.get(taskId)!;
     this.journal.save(turnStarted(this.journal.get(taskId)!, this.clock.now())[0]!);
     const attachments = await this.attachments.take(taskId);
@@ -698,7 +741,7 @@ export class TaskRunner {
     const interrupted = this.interrupts.get(taskId);
     this.interrupts.delete(taskId);
     // Dismissed while it worked: the task is closed and its session gone, so how the turn ended no longer matters.
-    if (task.status === 'closed') return;
+    if (task.status === 'closed') return false;
     if (failure) {
       this.fail(taskId, failure);
       await this.closeSession(taskId, session);
@@ -708,7 +751,7 @@ export class TaskRunner {
       await this.checkpoint(taskId, entryId);
       if (interrupted.steer !== undefined) {
         await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
-        return;
+        return false;
       }
       await this.recycleIfAsked(taskId, session);
     } else if (end.stopReason === 'cancelled' || stopRequested) {
@@ -724,12 +767,12 @@ export class TaskRunner {
       }
       await this.checkpoint(taskId, entryId);
       if (await this.sendQueuedMessages(taskId)) {
-        return;
+        return false;
       }
       await this.recycleIfAsked(taskId, session);
       await this.staffer.turnEnded?.(this.journal.get(taskId)!);
     }
-    this.pump();
+    return true;
   }
 
   /** Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none. */

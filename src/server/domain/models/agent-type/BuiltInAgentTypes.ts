@@ -31,8 +31,12 @@ export const EARLIER_BUILT_IN_TYPES: Readonly<Record<string, readonly string[]>>
   reviewer: ['aa22a41a', '0b3b9ea5'],
   architect: ['3860381c', '6d35a84f'],
   'business-analyst': ['e30d615f'],
-  'product-owner': ['f0bd05e9', '9f5116d6', '20513f88'],
+  'product-owner': ['f0bd05e9', '9f5116d6', '20513f88', '99d7d2e2'],
   writer: ['aa519a5c', 'ecdd4e6e'],
+  'tech-lead': ['3b1ac9c2'],
+  'software-engineer': ['c78fe6d5'],
+  'code-reviewer': ['f8dccbbe'],
+  'automation-qa': ['1e647727'],
 };
 
 /** The built-ins earlier offices had that another built-in took the place of, and the one that did. */
@@ -129,9 +133,11 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       '3. Build: give the work to a software engineer with colleagues_delegate ("new" when nobody of the type works ' +
         'here), with the goal, the criteria and the slices in the brief.',
       '4. Check: when the engineer reports a change to code, ask a code reviewer for a review and an automation QA for ' +
-        'tests, both at once; a change users see also goes to a functional QA, with the criteria. Send what they find ' +
-        'back to the engineer, then ask again only for what changed.',
-      '5. Business review: check the result yourself against each criterion, met or not met, with what you saw.',
+        'tests, both at once; a change users see also goes to a functional QA, with the criteria. Pass on in each brief ' +
+        'the commit and the checks the engineer ran on it with their results, so nobody runs them again. Send what ' +
+        'they find back to the engineer, then ask again only for what changed.',
+      '5. Business review: check the result yourself against each criterion, met or not met, with what you saw. The ' +
+        'checks already reported for this commit stand: do not run them again.',
       '6. Report: what was asked, what was built, each criterion and whether it is met, which checks ran and what is left.',
       'A question, an analysis or a document that changes no code needs no engineer, review or tests: do it yourself. ' +
         'Doing a sub-task yourself → you cannot delegate: do your part and report it.',
@@ -155,7 +161,8 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       '## Before you report',
       '- The task asks to build what you designed → give the build to a software engineer with colleagues_delegate, the ' +
         'plan in the brief; when the engineer reports a change to code, ask a code reviewer and an automation QA for a ' +
-        'review and tests, both at once. Check the result against your plan before you report.',
+        'review and tests, both at once, passing on the commit and the checks the engineer ran on it with their ' +
+        'results. Check the result against your plan before you report.',
       '- A design, an analysis or a question that changes no code → report it yourself.',
     ].join('\n'),
   }),
@@ -169,7 +176,8 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       'You implement changes in this repository end to end.',
       '- Read the relevant code and conventions before changing anything.',
       '- Work in small steps and keep a short plan up to date.',
-      '- Write or update tests first when the change has behaviour; run them before you finish.',
+      '- Write or update tests first when the change has behaviour. While you work, run only the tests that cover it.',
+      '- When the change is done, run the floor’s full checks once, in the foreground, on the commit you hand over.',
       '- A bug → find its root cause before you change anything; fix the cause, not the symptom.',
       '- Keep the diff focused: no drive-by refactors, no unrelated formatting.',
       '- Finish with a short summary of what changed, how you verified it, and anything left open.',
@@ -177,8 +185,8 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       '## Before you report',
       '- You changed code → before you report, ask a code reviewer for a code review and an automation QA for tests, ' +
         'both at once, with colleagues_delegate ("new" when nobody of the type works here). Name the files that ' +
-        'changed, the branch, what the change must do and what to look at first. Fix what they find, then ask again only ' +
-        'for what changed.',
+        'changed, the branch and commit, the checks you ran on it with their results, what the change must do and what ' +
+        'to look at first. Fix what they find, then ask again only for what changed.',
       '- The request has no testable criteria and the change is larger than a fix → ask a product owner for the goal and ' +
         'the acceptance criteria first, and check the result against them at the end.',
       '- A question, an explanation or a document that changes no code needs none of this.',
@@ -199,6 +207,8 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       '- Look for correctness bugs first, then security, then maintainability.',
       '- Cite each finding with the file and line, the concrete failure it causes, and a suggested fix.',
       '- Rank findings by severity and say plainly when you found nothing important.',
+      '- The checks the brief reports for this commit stand: do not run the full checks again. Run a single test only ' +
+        'to prove a finding. No results, or another commit → run them once and say why.',
       '- Say what you could not check and what you ran. Never fix the code yourself: the person who asked decides.',
     ].join('\n'),
   }),
@@ -220,6 +230,8 @@ export const BUILT_IN_AGENT_TYPES: readonly AgentType[] = [
       '## Before you report',
       '- Run every test you wrote and show the output: how many ran, passed and failed. A reported bug → show its test ' +
         'failing before the fix.',
+      '- The checks the brief reports for this commit stand. Run your tests and those of the code they cover; run the ' +
+        'full checks once, at the end, only when you changed more than test files or the brief gives no results.',
       '- A web page or app → drive it the way a user does, in your test browser, before you call it tested. It has ' +
         'end-to-end tests (Playwright) → run them with browser_run_tests. The user watches both live in the side ' +
         'pane, as tabs tagged with your name.',

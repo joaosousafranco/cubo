@@ -1945,6 +1945,55 @@ describe('TaskRunner', () => {
       });
     });
 
+    it('sends messages held at the limit once there is room, the longest waiting first', async () => {
+      // Arrange
+      const staff = ['staff-1', 'staff-2', 'staff-3'].map((id) => aStaffMember({ id }));
+      const held = { status: 'stopped' as const, sessionId: 'old' };
+      const tasks = [
+        aTask({ id: 'task-1' }),
+        aTask({
+          id: 'task-2',
+          staffId: 'staff-2',
+          ...held,
+          queuedMessages: ['first'],
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+        aTask({
+          id: 'task-3',
+          staffId: 'staff-3',
+          ...held,
+          queuedMessages: ['third'],
+          updatedAt: '2026-12-11T12:00:00.000Z',
+        }),
+      ];
+      const { journal, runner, runtime } = await started({ staff, tasks, settings: { maxWorking: 1 } });
+      runtime.sessions[0]!.finishTurn();
+      await flush();
+
+      // Act
+      journal.save({ ...journal.get('task-1')!, queuedMessages: ['later'], updatedAt: '2026-12-11T11:00:00.000Z' });
+      runner.pump();
+      await flush();
+      const whileAtLimit = journal.get('task-1')!.status;
+      runtime.sessions[1]!.finishTurn();
+      await flush();
+
+      // Assert
+      expect({
+        whileAtLimit,
+        statuses: journal.all().map((t) => [t.id, t.status, t.queuedMessages]),
+        prompts: runtime.sessions.map((session) => session.prompts.at(-1)),
+      }).toEqual({
+        whileAtLimit: 'idle',
+        statuses: [
+          ['task-1', 'working', []],
+          ['task-2', 'idle', []],
+          ['task-3', 'stopped', ['third']],
+        ],
+        prompts: ['later', 'first'],
+      });
+    });
+
     it('starts the next queued task when a turn ends', async () => {
       const tasks = [aTask({ id: 'task-1' }), aTask({ id: 'task-2', createdAt: '2026-12-11T10:00:09.000Z' })];
       const { journal, runner, runtime } = await started({ tasks, settings: { maxWorking: 1 } });

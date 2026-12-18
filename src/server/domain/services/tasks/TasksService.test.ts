@@ -816,6 +816,61 @@ Who: software-engineer
       },
     );
 
+    it.each<Task['status']>(['idle', 'stopped'])(
+      'holds a message for a %s task at the limit, and sends it once there is room',
+      async (status) => {
+        // Arrange
+        const office = await loaded({
+          settings: { maxWorking: 1 },
+          staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Joan' })],
+          tasks: [aTask({ id: 'held', staffId: 'staff-2', status, sessionId: 'old' })],
+        });
+        await office.tasksService.create(FOR_RITA);
+        await flush();
+
+        // Act
+        await office.tasksService.send('held', 'and the docs');
+        await flush();
+        const whileAtLimit = office.journal.get('held')!;
+        const sessionsWhileAtLimit = office.runtime.sessions.length;
+        office.runtime.sessions[0]!.finishTurn();
+        await flush();
+        await flush();
+
+        // Assert
+        expect({
+          status: whileAtLimit.status,
+          held: whileAtLimit.queuedMessages,
+          sessionsWhileAtLimit,
+          after: office.journal.get('held')!.status,
+          prompts: office.runtime.lastSession.prompts,
+        }).toEqual({
+          status,
+          held: ['and the docs'],
+          sessionsWhileAtLimit: 1,
+          after: 'working',
+          prompts: ['and the docs'],
+        });
+      },
+    );
+
+    it('sends a message at the limit at once when the task’s person already works', async () => {
+      // Arrange
+      const office = await loaded({
+        settings: { maxWorking: 1 },
+        tasks: [aTask({ id: 'other', status: 'idle', sessionId: 'old' })],
+      });
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+
+      // Act
+      await office.tasksService.send('other', 'and the docs');
+      await flush();
+
+      // Assert
+      expect(office.runtime.lastSession.prompts).toEqual(['and the docs']);
+    });
+
     it('queues a message while the task is working', async () => {
       const office = await loaded();
       await office.tasksService.create(FOR_RITA);
