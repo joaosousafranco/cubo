@@ -4,10 +4,14 @@
 // Errors go to stderr with exit code 1.
 //
 //   node .cubo/apps/kanban/board.mjs state
-//   node .cubo/apps/kanban/board.mjs add "<title>" ["<detail>"] [--by <name>]
+//   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin [--by <name>] [--design <designId>]
 //   node .cubo/apps/kanban/board.mjs start [<id>]        (no id: read from the CUBO_INPUT env var)
-//   node .cubo/apps/kanban/board.mjs done <id>
+//   node .cubo/apps/kanban/board.mjs check <id> <n>      (tick item n of the done checklist; uncheck unticks it)
+//   node .cubo/apps/kanban/board.mjs done <id>           (only when all six items are ticked)
 //   node .cubo/apps/kanban/board.mjs clear-done
+//
+// A card file is markdown: a "# <title>" line, then the sections in SECTIONS below. `add` refuses a card whose title
+// or any required section is missing or blank (the ready gate); "N/A" and a short reason counts as filled.
 //
 // The board lives in the floor's folder. Run from a git worktree of the floor (where a lead works), it still finds the
 // floor's board: the main checkout's .cubo/kanban.json. KANBAN_FILE names another file, for trying it out.
@@ -27,16 +31,42 @@ import {
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 const MAX_TITLE = 120;
-const MAX_DETAIL = 2000;
+const MAX_SECTION = 4000;
+const MAX_FILE = 60000;
 const MAX_NAME = 80;
 const ID = /^[a-z0-9]{6}$/;
+const DESIGN_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const BARE_NA = /^n\/?a[\s.:;,\-\u2013\u2014]*$/i;
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 10000;
+/** A card's sections, in the order a card file and the lead's brief have them. */
+const SECTIONS = [
+  { key: 'what', heading: 'What', required: true },
+  { key: 'why', heading: 'Why', required: true },
+  { key: 'how', heading: 'How', required: true },
+  { key: 'acceptanceCriteria', heading: 'Acceptance Criteria', required: true },
+  { key: 'assumptions', heading: 'Assumptions', required: true },
+  { key: 'risks', heading: 'Risks / Alternatives', required: true },
+  { key: 'tradeoffs', heading: 'Tradeoffs', required: true },
+  { key: 'dependencies', heading: 'Dependencies', required: false },
+  { key: 'estimate', heading: 'Estimate', required: false },
+  { key: 'security', heading: 'Security', required: false },
+];
+/** The done checklist every card gets; `done` waits until each item is ticked. */
+const DOD = [
+  'Every acceptance criterion is met, with evidence.',
+  'Builds, lint and typecheck pass with no new warnings.',
+  'A test that fails without the change and passes with it; the suite passes.',
+  'Reviewed for correctness, simplicity, naming, security (OWASP Top 10), performance and architecture.',
+  'Docs updated where behaviour or setup changed.',
+  'No secrets, credentials or personal data committed.',
+];
 const USAGE = [
   'Usage: node .cubo/apps/kanban/board.mjs <verb>',
   '  state',
-  '  add "<title>" ["<detail>"] [--by <name>]',
+  '  add <card.md> | --stdin [--by <name>] [--design <designId>]',
   '  start [<id>]   (no id: reads CUBO_INPUT)',
+  '  check <id> <n> | uncheck <id> <n>   (n: 1 to 6)',
   '  done <id>',
   '  clear-done',
 ].join('\n');
@@ -144,35 +174,141 @@ function find(board, id) {
   return task;
 }
 
+/** Reads `add`'s words: one card file or --stdin, and --by, --design. */
 function parseAdd(args) {
-  const words = [];
+  const files = [];
   let by = 'unknown';
+  let designId;
+  let stdin = false;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--by') {
       by = (args[i + 1] ?? '').trim();
       i += 1;
-      if (!by || by.length > MAX_NAME) throw new BoardError(`--by takes a name of 1 to ${MAX_NAME} characters.`);
+      if (!by || by.length > MAX_NAME)
+        throw new BoardError(`--by takes a name of 1 to ${MAX_NAME} characters.`);
+    } else if (args[i] === '--design') {
+      designId = (args[i + 1] ?? '').trim();
+      i += 1;
+      if (!DESIGN_ID.test(designId)) {
+        throw new BoardError(
+          '--design takes a design id: letters, digits, "-" and "_", as designs_list shows it.',
+        );
+      }
+    } else if (args[i] === '--stdin') {
+      stdin = true;
     } else {
-      words.push(args[i]);
+      files.push(args[i]);
     }
   }
-  if (words.length > 2) throw new BoardError('add takes a title and at most one detail; quote each.');
-  const title = (words[0] ?? '').trim();
-  const detail = (words[1] ?? '').trim();
-  if (!title || title.length > MAX_TITLE) {
+  if (files.length + (stdin ? 1 : 0) !== 1) {
+    throw new BoardError(
+      files.length + (stdin ? 1 : 0) === 0
+        ? `add takes a card file (or --stdin) in the card template.\n${USAGE}`
+        : 'add takes one card file, or --stdin, not both or more.',
+    );
+  }
+  let text;
+  try {
+    text = readFileSync(stdin ? 0 : files[0], 'utf8');
+  } catch {
+    throw new BoardError(
+      `Cannot read the card file ${stdin ? 'from stdin' : files[0]}. add takes a markdown file in the card template of .cubo/apps/kanban/APP.md.`,
+    );
+  }
+  if (text.length > MAX_FILE)
+    throw new BoardError(`A card file has at most ${MAX_FILE} characters.`);
+  return { card: readCard(text), by, designId };
+}
+
+/** A heading's name as written, folded so "Risks/Alternatives" and "risks / alternatives" are the same. */
+function fold(name) {
+  return name
+    .toLowerCase()
+    .replace(/\s*\/\s*/g, ' / ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The card a markdown file describes, when it passes the ready gate. */
+function readCard(text) {
+  let title;
+  let current;
+  const found = new Map();
+  let fenced = false;
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const heading = fenced ? null : /^(#{1,2})(?:\s+(.*?))?\s*$/.exec(line);
+    if (heading?.[1] === '#' && title === undefined && !current) {
+      title = (heading[2] ?? '').trim();
+    } else if (heading?.[1] === '##') {
+      const written = (heading[2] ?? '').trim();
+      const section = SECTIONS.find((each) => fold(each.heading) === fold(written));
+      if (!section) {
+        throw new BoardError(
+          `Unknown section "${written.slice(0, 60)}". A card has: ${SECTIONS.map((each) => each.heading).join(', ')}.`,
+        );
+      }
+      if (found.has(section.key))
+        throw new BoardError(`The section "${section.heading}" appears twice.`);
+      current = section;
+      found.set(section.key, []);
+    } else if (current) {
+      found.get(current.key).push(line);
+    }
+  }
+  const card = {};
+  const missing = [];
+  if (!title) missing.push('Title');
+  else if (title.length > MAX_TITLE)
     throw new BoardError(`A card's title has 1 to ${MAX_TITLE} characters.`);
+  for (const section of SECTIONS) {
+    const value = (found.get(section.key) ?? []).join('\n').trim();
+    if (value.length > MAX_SECTION) {
+      throw new BoardError(`${section.heading} has at most ${MAX_SECTION} characters.`);
+    }
+    if (BARE_NA.test(value)) missing.push(`${section.heading} (N/A needs a short reason)`);
+    else if (value) card[section.key] = value;
+    else if (section.required) missing.push(section.heading);
   }
-  if (detail.length > MAX_DETAIL) {
-    throw new BoardError(`A card's detail has at most ${MAX_DETAIL} characters.`);
+  if (missing.length > 0) {
+    throw new BoardError(
+      `The card is not ready; these are missing or blank: ${missing.join(', ')}.\n` +
+        'Fill each one, or write N/A and a short reason. The template is in .cubo/apps/kanban/APP.md.',
+    );
   }
-  return { title, detail, by };
+  return { title, ...card };
+}
+
+function checklist(task) {
+  return Array.isArray(task.dod) ? task.dod : DOD.map((text) => ({ text, done: false }));
+}
+
+function itemFrom(value) {
+  const n = Number((value ?? '').trim());
+  if (!Number.isInteger(n) || n < 1 || n > DOD.length) {
+    throw new BoardError(`Say which checklist item: an item number from 1 to ${DOD.length}.`);
+  }
+  return n;
 }
 
 function brief(task) {
+  const command = 'node .cubo/apps/kanban/board.mjs';
+  const sections = SECTIONS.filter((section) => task[section.key]).map(
+    (section) => `## ${section.heading}\n${task[section.key]}\n`,
+  );
   return [
     `Lead kanban card ${task.id}: ${task.title}`,
-    task.detail,
-    `Build it as a normal delivery. When it is done run: node .cubo/apps/kanban/board.mjs done ${task.id}`,
+    '',
+    ...sections,
+    ...(task.designId
+      ? [`Design: ${task.designId} (read it with the office's design_read tool)`, '']
+      : []),
+    'Build it as a normal delivery. Tick each item of the done checklist when it is true, with evidence:',
+    ...checklist(task).map(
+      (item, index) =>
+        `${index + 1}. ${item.text}\n   Tick it: ${command} check ${task.id} ${index + 1}`,
+    ),
+    `When all six are ticked, run: ${command} done ${task.id}`,
   ].join('\n');
 }
 
@@ -185,14 +321,15 @@ function run(verb, args) {
     case 'state':
       return show(read(file));
     case 'add': {
-      const { title, detail, by } = parseAdd(args);
+      const { card, by, designId } = parseAdd(args);
       return withLock(file, () => {
         const board = read(file);
         board.tasks.push({
           id: newId(board.tasks),
-          title,
-          detail,
           status: 'todo',
+          ...card,
+          ...(designId ? { designId } : {}),
+          dod: DOD.map((text) => ({ text, done: false })),
           createdBy: by,
           createdAt: now(),
           startedAt: null,
@@ -216,6 +353,24 @@ function run(verb, args) {
         return brief(task);
       });
     }
+    case 'check':
+    case 'uncheck': {
+      const id = idFrom(args[0]);
+      const n = itemFrom(args[1]);
+      return withLock(file, () => {
+        const board = read(file);
+        const task = find(board, id);
+        if (task.status !== 'in-progress') {
+          throw new BoardError(
+            `Card ${id} is ${task.status}; only a card In progress has its checklist ticked.`,
+          );
+        }
+        task.dod = checklist(task);
+        task.dod[n - 1].done = verb === 'check';
+        write(file, board);
+        return show(board);
+      });
+    }
     case 'done': {
       const id = idFrom(args[0]);
       return withLock(file, () => {
@@ -225,6 +380,18 @@ function run(verb, args) {
           throw new BoardError(`Card ${id} is still in Todo; start it before it can be done.`);
         }
         if (task.status === 'in-progress') {
+          const left = checklist(task)
+            .map((item, index) => ({ ...item, n: index + 1 }))
+            .filter((item) => !item.done);
+          if (left.length > 0) {
+            throw new BoardError(
+              [
+                `Card ${id} has ${left.length} done-checklist items left:`,
+                ...left.map((item) => `${item.n}. ${item.text}`),
+                `Tick each when it is true: node .cubo/apps/kanban/board.mjs check ${id} <n>`,
+              ].join('\n'),
+            );
+          }
           task.status = 'done';
           task.doneAt = now();
           write(file, board);

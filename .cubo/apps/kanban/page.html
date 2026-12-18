@@ -79,6 +79,33 @@
   .card.dragging { opacity: 0.5; }
   .card.pending { border-style: dashed; }
   .title { font-weight: 600; overflow-wrap: anywhere; }
+  .title-button { all: unset; display: block; cursor: pointer; border-radius: 4px; }
+  .title-button:hover { text-decoration: underline; }
+  .title-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card { cursor: pointer; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .badge { font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.complete { color: var(--done); border-color: currentColor; }
+  .badge.design { color: var(--accent); border-color: currentColor; }
+  dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); overflow: auto; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+  .panel-head { position: sticky; top: 0; background: var(--card); display: flex; align-items: flex-start; gap: 10px;
+    padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  .panel-head h2 { font-size: 16px; text-transform: none; letter-spacing: 0; margin: 0; flex: 1; overflow-wrap: anywhere; display: block; }
+  .panel-body { padding: 12px 16px 16px; }
+  .panel-body h3 { font-size: 13px; margin: 14px 0 4px; }
+  .panel-body h3:first-child { margin-top: 0; }
+  .panel-body .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .people { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
+  .people dt { color: var(--muted); }
+  .people dd { margin: 0; }
+  .dod { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .dod li { display: flex; gap: 8px; align-items: flex-start; }
+  .dod .tick { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 4px; border: 1.5px solid var(--muted);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+  .dod li.ticked .tick { background: var(--done); border-color: var(--done); color: var(--card); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .detail { color: var(--muted); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .meta { color: var(--muted); font-size: 12px; margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -101,6 +128,13 @@
   <section id="in-progress" aria-labelledby="in-progress-heading"><h2 id="in-progress-heading"><span class="dot"></span><span class="name"></span><span class="count"></span></h2><ol></ol></section>
   <section id="done" aria-labelledby="done-heading"><h2 id="done-heading"><span class="dot"></span><span class="name"></span><span class="count"></span></h2><ol></ol></section>
 </div>
+<dialog id="panel" aria-labelledby="panel-title">
+  <div class="panel-head">
+    <h2 id="panel-title">Kanban</h2>
+    <button type="button" id="panel-close"></button>
+  </div>
+  <div class="panel-body" id="panel-body"></div>
+</dialog>
 <script>
   'use strict';
   const TEXT = {
@@ -119,8 +153,45 @@
       confirmYes: 'Clear',
       confirmNo: 'Cancel',
       startFailed: 'Could not start "{title}". Check that the Start command is switched on, then try again.',
-      hint: 'Drag a card from Todo to In progress to start its lead.',
+      hint: 'Click a card for its details. Drag one from Todo to In progress to start its lead.',
       loading: 'Loading…',
+      progress: '{done}/{total} done',
+      progressLabel: '{done} of {total} done-checklist items ticked',
+      designBadge: 'Design',
+      openDetails: 'Open the details of "{title}"',
+      close: 'Close',
+      designLinked: 'Linked design: {id}',
+      checklist: 'Done checklist',
+      ticked: 'ticked',
+      notTicked: 'not ticked',
+      people: 'People and times',
+      id: 'Card',
+      status: 'Status',
+      createdBy: 'Made by',
+      createdAt: 'Made',
+      startedAt: 'Started',
+      doneAt: 'Done',
+      notYet: 'Not yet',
+      sections: {
+        what: 'What',
+        why: 'Why',
+        how: 'How',
+        acceptanceCriteria: 'Acceptance criteria',
+        assumptions: 'Assumptions',
+        risks: 'Risks / Alternatives',
+        tradeoffs: 'Tradeoffs',
+        dependencies: 'Dependencies',
+        estimate: 'Estimate',
+        security: 'Security',
+      },
+      dod: [
+        'Every acceptance criterion is met, with evidence.',
+        'Builds, lint and typecheck pass with no new warnings.',
+        'A test that fails without the change and passes with it; the suite passes.',
+        'Reviewed for correctness, simplicity, naming, security (OWASP Top 10), performance and architecture.',
+        'Docs updated where behaviour or setup changed.',
+        'No secrets, credentials or personal data committed.',
+      ],
     },
     pt: {
       title: 'Kanban',
@@ -137,15 +208,55 @@
       confirmYes: 'Limpar',
       confirmNo: 'Cancelar',
       startFailed: 'Não foi possível iniciar "{title}". Confirme que o comando Iniciar está ativo e tente de novo.',
-      hint: 'Arraste um cartão de Por fazer para Em curso para iniciar o seu líder.',
+      hint: 'Clique num cartão para ver os detalhes. Arraste um de Por fazer para Em curso para iniciar o seu líder.',
       loading: 'A carregar…',
+      progress: '{done}/{total} feitos',
+      progressLabel: '{done} de {total} itens da lista de conclusão marcados',
+      designBadge: 'Design',
+      openDetails: 'Abrir os detalhes de "{title}"',
+      close: 'Fechar',
+      designLinked: 'Design ligado: {id}',
+      checklist: 'Lista de conclusão',
+      ticked: 'marcado',
+      notTicked: 'por marcar',
+      people: 'Pessoas e datas',
+      id: 'Cartão',
+      status: 'Estado',
+      createdBy: 'Criado por',
+      createdAt: 'Criado',
+      startedAt: 'Iniciado',
+      doneAt: 'Feito',
+      notYet: 'Ainda não',
+      sections: {
+        what: 'O quê',
+        why: 'Porquê',
+        how: 'Como',
+        acceptanceCriteria: 'Critérios de aceitação',
+        assumptions: 'Pressupostos',
+        risks: 'Riscos / Alternativas',
+        tradeoffs: 'Compromissos',
+        dependencies: 'Dependências',
+        estimate: 'Estimativa',
+        security: 'Segurança',
+      },
+      dod: [
+        'Todos os critérios de aceitação são cumpridos, com evidência.',
+        'Build, lint e verificação de tipos passam sem avisos novos.',
+        'Um teste que falha sem a alteração e passa com ela; a suite passa.',
+        'Revisto quanto a correção, simplicidade, nomes, segurança (OWASP Top 10), desempenho e arquitetura.',
+        'Documentação atualizada onde o comportamento ou a configuração mudaram.',
+        'Sem segredos, credenciais ou dados pessoais no commit.',
+      ],
     },
   };
+  const SECTION_KEYS = ['what', 'why', 'how', 'acceptanceCriteria', 'assumptions', 'risks', 'tradeoffs', 'dependencies', 'estimate', 'security'];
   const LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
   const LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
   document.documentElement.lang = LOCALE;
   function t(key, values) {
-    return TEXT[LANG][key].replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
+    const text = TEXT[LANG][key];
+    if (typeof text !== 'string') return text;
+    return text.replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
   }
   const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
   function when(iso) {
@@ -168,6 +279,9 @@
   let errorText = '';
   /** The card the user started, until the board shows it moved or Start is known to have failed. */
   let pending = null;
+  /** The card whose details are open, and the button to give focus back to when they close. */
+  let openId = null;
+  let returnFocus = null;
 
   function post(command, input) {
     const message = input === undefined ? { type: 'cubo:run', command } : { type: 'cubo:run', command, input };
@@ -239,8 +353,28 @@
     const status = statusOf(task);
     const item = element('li', 'card');
     item.dataset.id = task.id;
-    item.append(element('div', 'title', task.title));
-    if (task.detail) item.append(element('div', 'detail', task.detail));
+    const title = element('button', 'title title-button', task.title);
+    title.type = 'button';
+    title.dataset.role = 'open';
+    title.setAttribute('aria-label', t('openDetails', { title: task.title }));
+    title.setAttribute('aria-haspopup', 'dialog');
+    title.addEventListener('click', () => openDetails(task.id, title));
+    item.append(title);
+    item.addEventListener('click', (event) => {
+      if (!event.target.closest('button')) openDetails(task.id, title);
+    });
+    const summary = typeof task.what === 'string' ? task.what : task.detail;
+    if (summary) item.append(element('div', 'detail', summary));
+    const badges = element('div', 'badges');
+    const dod = checklistOf(task);
+    if (dod.length > 0) {
+      const ticked = dod.filter((each) => each.done).length;
+      const progress = element('span', ticked === dod.length ? 'badge complete' : 'badge', t('progress', { done: ticked, total: dod.length }));
+      progress.title = t('progressLabel', { done: ticked, total: dod.length });
+      badges.append(progress);
+    }
+    if (designOf(task)) badges.append(element('span', 'badge design', t('designBadge')));
+    if (badges.childElementCount > 0) item.append(badges);
     const meta = element('div', 'meta');
     meta.append(element('span', 'id', `#${task.id}`));
     if (task.createdBy) meta.append(element('span', '', t('by', { name: task.createdBy })));
@@ -257,6 +391,7 @@
       item.draggable = canStart(task);
       const start = element('button', '', t('start'));
       start.type = 'button';
+      start.dataset.role = 'start';
       start.disabled = !canStart(task);
       start.setAttribute('aria-label', t('startLabel', { title: task.title }));
       start.addEventListener('click', () => startCard(task.id));
@@ -318,7 +453,9 @@
   }
 
   function render() {
-    const focusedId = document.activeElement?.closest?.('.card')?.dataset.id;
+    const focusedCard = document.activeElement?.closest?.('.card');
+    const focusedId = focusedCard?.dataset.id;
+    const focusedRole = document.activeElement?.dataset?.role ?? 'open';
     for (const column of COLUMNS) {
       const section = document.getElementById(column);
       const cards = board.tasks.filter((task) => statusOf(task) === column);
@@ -329,13 +466,94 @@
       if (cards.length === 0) list.append(element('li', 'empty', loaded ? t('empty') : t('loading')));
     }
     if (focusedId) {
-      const again = document.querySelector(`.card[data-id="${CSS.escape(focusedId)}"] button`);
+      const card = document.querySelector(`.card[data-id="${CSS.escape(focusedId)}"]`);
+      const again = card?.querySelector(`button[data-role="${focusedRole}"]`) ?? card?.querySelector('button[data-role="open"]');
       if (again && !again.disabled) again.focus();
     }
     renderClear(board.tasks.filter((task) => task.status === 'done').length);
     const message = document.getElementById('message');
     message.textContent = errorText;
     message.hidden = !errorText;
+    renderDetails();
+  }
+
+  function checklistOf(task) {
+    return Array.isArray(task.dod) ? task.dod.filter((each) => each && typeof each.text === 'string') : [];
+  }
+  function designOf(task) {
+    return typeof task.designId === 'string' && task.designId ? task.designId : '';
+  }
+  /** A checklist item's text in the page's language when it is one of the six every card gets. */
+  function itemText(item, index) {
+    return item.text === TEXT.en.dod[index] ? TEXT[LANG].dod[index] : item.text;
+  }
+
+  function openDetails(id, from) {
+    openId = id;
+    returnFocus = from ?? null;
+    renderDetails();
+    const panel = document.getElementById('panel');
+    if (!panel.open) panel.showModal();
+    document.getElementById('panel-close').focus();
+  }
+
+  function closeDetails() {
+    const panel = document.getElementById('panel');
+    if (panel.open) panel.close();
+  }
+
+  function row(list, label, value) {
+    list.append(element('dt', '', label), element('dd', '', value));
+  }
+  function stamp(iso) {
+    return iso ? when(iso) || iso : t('notYet');
+  }
+
+  /** Draws the open card's details, every text through textContent so card text never becomes markup. */
+  function renderDetails() {
+    const panel = document.getElementById('panel');
+    if (!openId) return;
+    const task = find(openId);
+    if (!task) {
+      closeDetails();
+      return;
+    }
+    document.getElementById('panel-title').textContent = task.title;
+    const body = document.getElementById('panel-body');
+    const parts = [];
+    for (const key of SECTION_KEYS) {
+      if (typeof task[key] !== 'string' || !task[key]) continue;
+      parts.push(element('h3', '', t('sections')[key]), element('p', 'text', task[key]));
+    }
+    if (typeof task.detail === 'string' && task.detail && !task.what) parts.push(element('p', 'text', task.detail));
+    const design = designOf(task);
+    if (design) parts.push(element('h3', '', t('designBadge')), element('p', 'text', t('designLinked', { id: design })));
+    const dod = checklistOf(task);
+    if (dod.length > 0) {
+      const ticked = dod.filter((each) => each.done).length;
+      parts.push(element('h3', '', `${t('checklist')} · ${t('progress', { done: ticked, total: dod.length })}`));
+      const list = element('ol', 'dod');
+      dod.forEach((item, index) => {
+        const entry = element('li', item.done ? 'ticked' : '');
+        const tick = element('span', 'tick', item.done ? '✓' : '');
+        tick.setAttribute('aria-hidden', 'true');
+        entry.append(tick, element('span', '', `${index + 1}. ${itemText(item, index)}`), element('span', 'sr-only', ` (${t(item.done ? 'ticked' : 'notTicked')})`));
+        list.append(entry);
+      });
+      parts.push(list);
+    }
+    parts.push(element('h3', '', t('people')));
+    const people = element('dl', 'people');
+    row(people, t('id'), `#${task.id}`);
+    row(people, t('status'), COLUMNS.includes(statusOf(task)) ? t(statusOf(task)) : String(task.status ?? ''));
+    row(people, t('createdBy'), typeof task.createdBy === 'string' ? task.createdBy : '');
+    row(people, t('createdAt'), stamp(task.createdAt));
+    row(people, t('startedAt'), stamp(task.startedAt));
+    row(people, t('doneAt'), stamp(task.doneAt));
+    parts.push(people);
+    const scroll = panel.scrollTop;
+    body.replaceChildren(...parts);
+    panel.scrollTop = scroll;
   }
 
   const target = document.getElementById('in-progress');
@@ -373,6 +591,23 @@
     }
     follow();
     render();
+  });
+
+  const panel = document.getElementById('panel');
+  const closeButton = document.getElementById('panel-close');
+  closeButton.textContent = t('close');
+  closeButton.addEventListener('click', closeDetails);
+  panel.addEventListener('close', () => {
+    const id = openId;
+    openId = null;
+    const back = returnFocus?.isConnected
+      ? returnFocus
+      : document.querySelector(`.card[data-id="${CSS.escape(id ?? '')}"] button[data-role="open"]`);
+    returnFocus = null;
+    back?.focus();
+  });
+  panel.addEventListener('click', (event) => {
+    if (event.target === panel) closeDetails();
   });
 
   document.getElementById('heading').textContent = t('title');

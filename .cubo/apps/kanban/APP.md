@@ -6,18 +6,45 @@ page: page.html
 lead: product-owner
 ---
 
-The floor's kanban board, kept in `.cubo/kanban.json` in the floor's folder. Each card has an id, a title, a detail, its
-status (`todo`, `in-progress` or `done`), who added it and when it was added, started and done.
+The floor's kanban board, kept in `.cubo/kanban.json` in the floor's folder. Each card has an id, a title, the sections
+of the card template, an optional design id, its status (`todo`, `in-progress` or `done`), a done checklist, who added
+it and when it was added, started and done.
 
-**Any agent** adds a card from its shell, in the floor's folder or one of its worktrees:
+**Any agent** adds a card from its shell, in the floor's folder or one of its worktrees, by writing the card as a
+markdown file in the template below and passing it to `add` (or piping it with `--stdin`):
 
-    node .cubo/apps/kanban/board.mjs add "<title>" ["<detail>"] --by <your name>
+    node .cubo/apps/kanban/board.mjs add card.md --by <your name> [--design <designId>]
 
-The title has 1 to 120 characters, the detail at most 2,000. `node .cubo/apps/kanban/board.mjs state` prints the board.
+`--design` links a design from `designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board.
 
-**The lead of a card** gets a brief that starts with "Lead kanban card <id>". Build the card's work as a normal delivery:
-goals, acceptance criteria, the specialists who build and check it, and a review. When the work is done, move the card
-to Done:
+**The ready gate:** `add` refuses a card whose title or any required section is missing or blank, and names each gap.
+Write `N/A` and a short reason for a section that does not apply; a bare `N/A` does not count. The title has 1 to 120
+characters, each section at most 4,000.
+
+Card template (Dependencies, Estimate and Security are optional):
+
+    # <title>
+
+    ## What
+    ## Why
+    ## How
+    ## Acceptance Criteria
+    ## Assumptions
+    ## Risks / Alternatives
+    ## Tradeoffs
+    ## Dependencies
+    ## Estimate
+    ## Security
+
+**The lead of a card** gets a brief that starts with "Lead kanban card <id>", with the card's sections and its done
+checklist. Build the card's work as a normal delivery: goals, acceptance criteria, the specialists who build and check
+it, and a review. Tick each checklist item when it is true, with evidence (`uncheck` unticks one):
+
+    node .cubo/apps/kanban/board.mjs check <id> <n>
+
+The six items: every acceptance criterion met with evidence; build, lint and typecheck pass; a test that fails without
+the change and passes with it; reviewed; docs updated; no secrets committed. When all six are ticked, move the card to
+Done; `done` refuses while any item is open:
 
     node .cubo/apps/kanban/board.mjs done <id>
 
