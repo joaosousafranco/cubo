@@ -6,13 +6,16 @@
 //   node .cubo/apps/kanban/board.mjs state
 //   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin --by <name> [--design <designId>]
 //   node .cubo/apps/kanban/board.mjs start [<id>]        (no id: read from the CUBO_INPUT env var)
-//   node .cubo/apps/kanban/board.mjs check <id> <n> [--by <lead>]              (verification point n passes)
-//   node .cubo/apps/kanban/board.mjs uncheck <id> <n> [--by <lead>]            (back to waiting)
-//   node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" [--by <lead>]    (point n failed; check clears it)
-//   node .cubo/apps/kanban/board.mjs ask <id> "<question>" [--by <lead>]       (an open question for the user)
-//   node .cubo/apps/kanban/board.mjs answered <id>                             (the question is answered)
-//   node .cubo/apps/kanban/board.mjs done <id>           (only when all six verification points pass)
+//   node .cubo/apps/kanban/board.mjs check <id> <n> --by <lead>              (verification point n passes)
+//   node .cubo/apps/kanban/board.mjs uncheck <id> <n> --by <lead>            (back to waiting)
+//   node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" --by <lead>    (point n failed; check clears it)
+//   node .cubo/apps/kanban/board.mjs ask <id> "<question>" --by <lead>       (an open question for the user)
+//   node .cubo/apps/kanban/board.mjs answered <id> --by <lead>               (the question is answered)
+//   node .cubo/apps/kanban/board.mjs done <id> --by <lead>   (only when all six verification points pass)
 //   node .cubo/apps/kanban/board.mjs clear-done
+//
+// --by is required on add and on every verb that changes a card's progress; start and clear-done are the user's, from
+// the page. A name is not "unknown" (in any case) and does not start with "--": that is the next option, not a name.
 //
 // A card file is markdown: a "# <title>" line, then the sections in SECTIONS below. `add` refuses a card whose title
 // or any required section is missing or blank (the ready gate); "N/A" and a short reason counts as filled.
@@ -83,11 +86,11 @@ const USAGE = [
   '  state',
   '  add <card.md> | --stdin --by <name> [--design <designId>]',
   '  start [<id>]   (no id: reads CUBO_INPUT)',
-  '  check <id> <n> | uncheck <id> <n> [--by <lead>]   (n: 1 to 6)',
-  '  fail <id> <n> "<reason>" [--by <lead>]',
-  '  ask <id> "<question>" [--by <lead>]',
-  '  answered <id>',
-  '  done <id>',
+  '  check <id> <n> | uncheck <id> <n> --by <lead>   (n: 1 to 6)',
+  '  fail <id> <n> "<reason>" --by <lead>',
+  '  ask <id> "<question>" --by <lead>',
+  '  answered <id> --by <lead>',
+  '  done <id> --by <lead>',
   '  clear-done',
 ].join('\n');
 
@@ -278,14 +281,12 @@ function parseAdd(args) {
   let stdin = false;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--by') {
-      by = (args[i + 1] ?? '').trim();
+      by = nameFrom(args[i + 1]);
       i += 1;
-      if (!by || by.length > MAX_NAME)
-        throw new BoardError(`--by takes a name of 1 to ${MAX_NAME} characters.`);
     } else if (args[i] === '--design') {
       designId = (args[i + 1] ?? '').trim();
       i += 1;
-      if (!DESIGN_ID.test(designId)) {
+      if (!DESIGN_ID.test(designId) || designId.startsWith('--')) {
         throw new BoardError(
           '--design takes a design id: letters, digits, "-" and "_", as designs_list shows it.',
         );
@@ -303,6 +304,7 @@ function parseAdd(args) {
         : 'add takes one card file, or --stdin, not both or more.',
     );
   }
+  if (!by) throw missingBy('add', 'who added the card');
   let text;
   try {
     text = readFileSync(stdin ? 0 : files[0], 'utf8');
@@ -313,13 +315,7 @@ function parseAdd(args) {
   }
   if (text.length > MAX_FILE)
     throw new BoardError(`A card file has at most ${MAX_FILE} characters.`);
-  const card = readCard(text);
-  if (!by) {
-    throw new BoardError(
-      'add needs --by <your name>, so the board shows who added the card. Add --by <your name> and run it again.',
-    );
-  }
-  return { card, by, designId };
+  return { card: readCard(text), by, designId };
 }
 
 /** A heading's name as written, folded so "Risks/Alternatives" and "risks / alternatives" are the same. */
@@ -406,20 +402,44 @@ function checklist(task) {
   });
 }
 
-/** Splits `--by <name>` from a verb's other words. */
-function withBy(args) {
+/**
+ * The name `--by` gives: 1 to MAX_NAME characters, not "unknown" (the placeholder of cards from before names were
+ * required) and not the next option, such as "--design".
+ */
+function nameFrom(value) {
+  const name = (value ?? '').trim();
+  if (
+    !name ||
+    name.length > MAX_NAME ||
+    name.toLowerCase() === 'unknown' ||
+    name.startsWith('--')
+  ) {
+    throw new BoardError(
+      `--by takes a name of 1 to ${MAX_NAME} characters, not "unknown" and not starting with "--".`,
+    );
+  }
+  return name;
+}
+
+function missingBy(verb, what) {
+  return new BoardError(
+    `${verb} needs --by <your name>, so the board shows ${what}. Add --by <your name> and run it again.`,
+  );
+}
+
+/** Splits `--by <name>` from a verb's other words; a verb that changes a card's progress needs it. */
+function withBy(verb, args) {
   const words = [];
   let by;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--by') {
-      by = (args[i + 1] ?? '').trim();
+      by = nameFrom(args[i + 1]);
       i += 1;
-      if (!by || by.length > MAX_NAME)
-        throw new BoardError(`--by takes a name of 1 to ${MAX_NAME} characters.`);
     } else {
       words.push(args[i]);
     }
   }
+  if (!by) throw missingBy(verb, 'who changed the card');
   return { words, by };
 }
 
@@ -461,8 +481,8 @@ function brief(task) {
     'Fix it, then check it again.',
     `When you need the user to decide something, ask on the board as well as in your task:`,
     `   ${command} ask ${task.id} "<question>" --by <your name>`,
-    `and once it is answered: ${command} answered ${task.id}`,
-    `When all six pass, run: ${command} done ${task.id}`,
+    `and once it is answered: ${command} answered ${task.id} --by <your name>`,
+    `When all six pass, run: ${command} done ${task.id} --by <your name>`,
   ].join('\n');
 }
 
@@ -470,7 +490,8 @@ function brief(task) {
 function run(verb, args) {
   const file = boardFile();
   const now = () => new Date().toISOString();
-  const show = (board) => JSON.stringify(board);
+  // Version first; a board saved before it had one is version VERSION.
+  const show = (board) => JSON.stringify({ version: VERSION, ...board });
   switch (verb) {
     case 'state':
       return show(read(file));
@@ -509,7 +530,7 @@ function run(verb, args) {
     case 'check':
     case 'uncheck':
     case 'fail': {
-      const { words, by } = withBy(args);
+      const { words, by } = withBy(verb, args);
       const id = idFrom(words[0]);
       const n = itemFrom(words[1]);
       const reason = verb === 'fail' ? textFrom(words[2], 'reason', MAX_REASON) : undefined;
@@ -528,12 +549,12 @@ function run(verb, args) {
           state: verb === 'check' ? 'ok' : verb === 'fail' ? 'fail' : 'wait',
           ...(reason ? { reason } : {}),
         };
-        if (by) task.lead = by;
+        task.lead = by;
         return show(write(file, board));
       });
     }
     case 'ask': {
-      const { words, by } = withBy(args);
+      const { words, by } = withBy(verb, args);
       const id = idFrom(words[0]);
       const text = textFrom(words[1], 'question', MAX_QUESTION);
       return withLock(file, () => {
@@ -542,22 +563,25 @@ function run(verb, args) {
         if (task.status === 'done')
           throw new BoardError(`Card ${id} is done; it has nothing left to ask.`);
         task.question = { text, askedAt: now() };
-        if (by) task.lead = by;
+        task.lead = by;
         return show(write(file, board));
       });
     }
     case 'answered': {
-      const id = idFrom(args[0]);
+      const { words, by } = withBy(verb, args);
+      const id = idFrom(words[0]);
       return withLock(file, () => {
         const board = read(file, { changing: true });
         const task = find(board, id);
         if (!task.question) return show(board);
         delete task.question;
+        task.lead = by;
         return show(write(file, board));
       });
     }
     case 'done': {
-      const id = idFrom(args[0]);
+      const { words, by } = withBy(verb, args);
+      const id = idFrom(words[0]);
       return withLock(file, () => {
         const board = read(file, { changing: true });
         const task = find(board, id);
@@ -576,12 +600,13 @@ function run(verb, args) {
                   (item) =>
                     `${item.n}. ${item.text} (${item.state === 'fail' ? `failed: ${item.reason ?? ''}` : 'waiting'})`,
                 ),
-                `Pass each when it is true: node .cubo/apps/kanban/board.mjs check ${id} <n>`,
+                `Pass each when it is true: node .cubo/apps/kanban/board.mjs check ${id} <n> --by <your name>`,
               ].join('\n'),
             );
           }
           task.status = 'done';
           task.doneAt = now();
+          task.lead = by;
           return show(write(file, board));
         }
         return show(board);

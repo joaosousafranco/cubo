@@ -117,6 +117,8 @@
   .points .reason { display: block; font-size: 12px; overflow-wrap: anywhere; }
   .points li.fail .icon, .points li.fail .reason { color: var(--err); }
   .design-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; overflow-wrap: anywhere; }
+  .added-by { overflow-wrap: anywhere; min-width: 0; }
+  .no-checklist { margin: 8px 0 0; font-size: 13px; }
   .question { margin-top: 16px; padding: 10px; border-radius: 8px; border: 1px solid var(--warn); }
   .question h3 { margin-top: 0; color: var(--warn); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -138,7 +140,7 @@
 <div class="board">
   <section class="column" id="todo" aria-labelledby="todo-heading"><h2 id="todo-heading">Todo</h2><ol class="cards"></ol></section>
   <section class="column" id="in-progress" aria-labelledby="in-progress-heading"><h2 id="in-progress-heading">In progress</h2><ol class="cards"></ol></section>
-  <section class="column" id="done" aria-labelledby="done-heading"><h2 id="done-heading">Done</h2><ol class="cards"></ol></section>
+  <section class="column" id="done" aria-labelledby="done-heading"><h2 id="done-heading" tabindex="-1">Done</h2><ol class="cards"></ol></section>
 </div>
 <dialog id="panel" aria-labelledby="panel-title">
   <div class="detail">
@@ -195,6 +197,7 @@
       designLinked: '{id} · opens once enabled',
       points: 'Verification points',
       passed: '{ok}/{total} passed',
+      noChecklist: 'This card was done before the board kept a checklist.',
       automatic: 'automatic',
       agent: 'agent',
       state: { wait: 'waiting', ok: 'passed', fail: 'failed' },
@@ -267,6 +270,7 @@
       designLinked: '{id} · abre quando estiver ativo',
       points: 'Pontos de verificação',
       passed: '{ok}/{total} passaram',
+      noChecklist: 'Este cartão foi concluído antes de o quadro guardar uma lista de verificação.',
       automatic: 'automático',
       agent: 'agente',
       state: { wait: 'em espera', ok: 'passou', fail: 'falhou' },
@@ -516,10 +520,12 @@
       const yes = element('button', 'danger', t('confirmYes'));
       yes.type = 'button';
       yes.dataset.focus = 'clear-yes';
+      // Clear removes the buttons focus was on: focus goes to the Done column's heading, where the cards were.
       yes.addEventListener('click', () => {
         confirming = false;
         post('clear-done');
         render();
+        document.getElementById('done-heading').focus();
       });
       const no = element('button', '', t('confirmNo'));
       no.type = 'button';
@@ -614,7 +620,7 @@
     const main = document.getElementById('panel-main');
     const head = element('div', 'row');
     head.append(element('span', 'id', `#${task.id}`));
-    head.append(element('span', '', t('addedBy', { name: authorOf(task) })));
+    head.append(element('span', 'added-by', t('addedBy', { name: authorOf(task) })));
     const title = element('h2', '', task.title);
     title.id = 'panel-title';
     const parts = [head, title];
@@ -657,8 +663,10 @@
     close.dataset.focus = 'panel-close';
     close.addEventListener('click', closeDetails);
     top.append(close);
-    const list = element('ol', 'points');
-    for (const item of points) {
+    // A Done card from before the board kept a checklist has no points to show: one line says so instead.
+    const list = hasChecklist(task) ? element('ol', 'points') : element('p', 'muted no-checklist', t('noChecklist'));
+    const shown = hasChecklist(task) ? points : [];
+    for (const item of shown) {
       const entry = element('li', item.state);
       const icon = element('span', 'icon', item.state === 'ok' ? '✓' : item.state === 'fail' ? '✕' : '○');
       icon.setAttribute('aria-hidden', 'true');

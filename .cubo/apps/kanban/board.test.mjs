@@ -79,7 +79,7 @@ function started(title = 'X') {
 }
 
 function checkAll(id) {
-  for (let n = 1; n <= 6; n += 1) board(['check', id, String(n)]);
+  for (let n = 1; n <= 6; n += 1) board(['check', id, String(n), '--by', 'Grace']);
 }
 
 beforeEach(() => {
@@ -94,7 +94,7 @@ describe('happy path', () => {
 
     // Assert
     assert.equal(run.code, 0);
-    assert.deepEqual(JSON.parse(run.out), { tasks: [] });
+    assert.deepEqual(JSON.parse(run.out), { version: 1, tasks: [] });
   });
 
   test('add reads the card file into Todo with every section, the author, the time and an open checklist', () => {
@@ -192,8 +192,8 @@ describe('happy path', () => {
     });
     assert.ok(run.out.includes(`${cmd} fail ${task.id} <n> "<reason>" --by <your name>`));
     assert.ok(run.out.includes(`${cmd} ask ${task.id} "<question>" --by <your name>`));
-    assert.ok(run.out.includes(`${cmd} answered ${task.id}`));
-    assert.ok(run.out.endsWith(`When all six pass, run: ${cmd} done ${task.id}`));
+    assert.ok(run.out.includes(`${cmd} answered ${task.id} --by <your name>`));
+    assert.ok(run.out.endsWith(`When all six pass, run: ${cmd} done ${task.id} --by <your name>`));
     assert.equal(tasks()[0].status, 'in-progress');
     assert.ok(Date.parse(tasks()[0].startedAt));
   });
@@ -217,7 +217,7 @@ describe('happy path', () => {
     // Act
     const check = board(['check', task.id, '3', '--by', 'Grace']);
     const states = tasks()[0].dod.map((item) => item.state);
-    const uncheck = board(['uncheck', task.id, '3']);
+    const uncheck = board(['uncheck', task.id, '3', '--by', 'Grace']);
 
     // Assert
     assert.equal(check.code, 0);
@@ -236,7 +236,7 @@ describe('happy path', () => {
     // Act
     const fail = board(['fail', task.id, '2', 'Lint reports 3 new warnings', '--by', 'Grace']);
     const failed = tasks()[0].dod[1];
-    const check = board(['check', task.id, '2']);
+    const check = board(['check', task.id, '2', '--by', 'Grace']);
 
     // Assert
     assert.equal(fail.code, 0);
@@ -264,9 +264,9 @@ describe('happy path', () => {
       'Grace',
     ]);
     const asked = tasks()[0];
-    const answered = board(['answered', task.id]);
+    const answered = board(['answered', task.id, '--by', 'Grace']);
     const before = readFileSync(file, 'utf8');
-    const again = board(['answered', task.id]);
+    const again = board(['answered', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(ask.code, 0);
@@ -287,9 +287,9 @@ describe('happy path', () => {
     writeFileSync(file, JSON.stringify(old));
 
     // Act
-    const blocked = board(['done', task.id]);
-    board(['check', task.id, '5']);
-    const done = board(['done', task.id]);
+    const blocked = board(['done', task.id, '--by', 'Grace']);
+    board(['check', task.id, '5', '--by', 'Grace']);
+    const done = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(blocked.code, 1);
@@ -307,9 +307,9 @@ describe('happy path', () => {
     checkAll(task.id);
 
     // Act
-    const first = board(['done', task.id]);
+    const first = board(['done', task.id, '--by', 'Grace']);
     const before = readFileSync(file, 'utf8');
-    const again = board(['done', task.id]);
+    const again = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(first.code, 0);
@@ -325,7 +325,7 @@ describe('happy path', () => {
     const doing = started('doing');
     const done = started('done');
     checkAll(done.id);
-    board(['done', done.id]);
+    board(['done', done.id, '--by', 'Grace']);
 
     // Act
     const run = board(['clear-done']);
@@ -476,11 +476,11 @@ describe('error handling', () => {
   test('done with items waiting or failed fails, lists them and leaves the card In progress', () => {
     // Arrange
     const task = started();
-    for (const n of ['1', '2', '4', '6']) board(['check', task.id, n]);
-    board(['fail', task.id, '3', 'The new test passes without the change']);
+    for (const n of ['1', '2', '4', '6']) board(['check', task.id, n, '--by', 'Grace']);
+    board(['fail', task.id, '3', 'The new test passes without the change', '--by', 'Grace']);
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 1);
@@ -499,22 +499,22 @@ describe('error handling', () => {
     const doing = started('doing');
     const done = started('done');
     checkAll(done.id);
-    board(['done', done.id]);
+    board(['done', done.id, '--by', 'Grace']);
 
     // Act
-    const zero = board(['check', doing.id, '0']);
-    const seven = board(['check', doing.id, '7']);
-    const word = board(['uncheck', doing.id, 'two']);
-    const none = board(['check', doing.id]);
-    const onTodo = board(['check', todo.id, '1']);
-    const onDone = board(['uncheck', done.id, '1']);
-    const unknown = board(['check', 'zzzzzz', '1']);
-    const noReason = board(['fail', doing.id, '1', '  ']);
-    const longReason = board(['fail', doing.id, '1', 'r'.repeat(501)]);
-    const failDone = board(['fail', done.id, '1', 'late']);
-    const noQuestion = board(['ask', doing.id]);
-    const askDone = board(['ask', done.id, 'Why?']);
-    const longQuestion = board(['ask', doing.id, 'q'.repeat(1001)]);
+    const zero = board(['check', doing.id, '0', '--by', 'Grace']);
+    const seven = board(['check', doing.id, '7', '--by', 'Grace']);
+    const word = board(['uncheck', doing.id, 'two', '--by', 'Grace']);
+    const none = board(['check', doing.id, '--by', 'Grace']);
+    const onTodo = board(['check', todo.id, '1', '--by', 'Grace']);
+    const onDone = board(['uncheck', done.id, '1', '--by', 'Grace']);
+    const unknown = board(['check', 'zzzzzz', '1', '--by', 'Grace']);
+    const noReason = board(['fail', doing.id, '1', '  ', '--by', 'Grace']);
+    const longReason = board(['fail', doing.id, '1', 'r'.repeat(501), '--by', 'Grace']);
+    const failDone = board(['fail', done.id, '1', 'late', '--by', 'Grace']);
+    const noQuestion = board(['ask', doing.id, '--by', 'Grace']);
+    const askDone = board(['ask', done.id, 'Why?', '--by', 'Grace']);
+    const longQuestion = board(['ask', doing.id, 'q'.repeat(1001), '--by', 'Grace']);
     const badBy = board(['check', doing.id, '1', '--by', '']);
 
     // Assert
@@ -554,7 +554,7 @@ describe('error handling', () => {
     // Act
     const doing = board(['start', task.id]);
     checkAll(task.id);
-    board(['done', task.id]);
+    board(['done', task.id, '--by', 'Grace']);
     const done = board(['start', task.id]);
 
     // Assert
@@ -591,8 +591,8 @@ describe('error handling', () => {
     const task = added();
 
     // Act
-    const todo = board(['done', task.id]);
-    const unknown = board(['done', 'zzzzzz']);
+    const todo = board(['done', task.id, '--by', 'Grace']);
+    const unknown = board(['done', 'zzzzzz', '--by', 'Grace']);
 
     // Assert
     assert.equal(todo.code, 1);
@@ -634,12 +634,12 @@ describe('error paths of every verb', () => {
     // Act
     const runs = [
       board(['start', 'zzzzzz']),
-      board(['check', 'zzzzzz', '1']),
-      board(['uncheck', 'zzzzzz', '1']),
-      board(['fail', 'zzzzzz', '1', 'why']),
-      board(['ask', 'zzzzzz', 'Why?']),
-      board(['answered', 'zzzzzz']),
-      board(['done', 'zzzzzz']),
+      board(['check', 'zzzzzz', '1', '--by', 'Grace']),
+      board(['uncheck', 'zzzzzz', '1', '--by', 'Grace']),
+      board(['fail', 'zzzzzz', '1', 'why', '--by', 'Grace']),
+      board(['ask', 'zzzzzz', 'Why?', '--by', 'Grace']),
+      board(['answered', 'zzzzzz', '--by', 'Grace']),
+      board(['done', 'zzzzzz', '--by', 'Grace']),
     ];
 
     // Assert
@@ -658,12 +658,12 @@ describe('error paths of every verb', () => {
     // Act
     const runs = [
       board(['start', 'ABCDEF']),
-      board(['check', 'abc', '1']),
-      board(['uncheck', 'abcdefg', '1']),
-      board(['fail', '../x', '1', 'why']),
-      board(['ask', 'ab cd!', 'Why?']),
-      board(['answered', 'ABCDEF']),
-      board(['done', 'abc-12']),
+      board(['check', 'abc', '1', '--by', 'Grace']),
+      board(['uncheck', 'abcdefg', '1', '--by', 'Grace']),
+      board(['fail', '../x', '1', 'why', '--by', 'Grace']),
+      board(['ask', 'ab cd!', 'Why?', '--by', 'Grace']),
+      board(['answered', 'ABCDEF', '--by', 'Grace']),
+      board(['done', 'abc-12', '--by', 'Grace']),
     ];
 
     // Assert
@@ -677,12 +677,12 @@ describe('error paths of every verb', () => {
     // Act
     const runs = [
       board(['start', '']),
-      board(['check']),
-      board(['uncheck']),
-      board(['fail']),
-      board(['ask']),
-      board(['answered']),
-      board(['done']),
+      board(['check', '--by', 'Grace']),
+      board(['uncheck', '--by', 'Grace']),
+      board(['fail', '--by', 'Grace']),
+      board(['ask', '--by', 'Grace']),
+      board(['answered', '--by', 'Grace']),
+      board(['done', '--by', 'Grace']),
     ];
 
     // Assert
@@ -698,8 +698,8 @@ describe('error paths of every verb', () => {
     const task = started();
 
     // Act
-    const noItem = board(['fail', task.id]);
-    const noReason = board(['fail', task.id, '2']);
+    const noItem = board(['fail', task.id, '--by', 'Grace']);
+    const noReason = board(['fail', task.id, '2', '--by', 'Grace']);
 
     // Assert
     assert.equal(noItem.code, 1);
@@ -714,9 +714,9 @@ describe('error paths of every verb', () => {
     const task = started();
 
     // Act
-    const half = board(['check', task.id, '1.5']);
-    const negative = board(['check', task.id, '-1']);
-    const spaced = board(['check', task.id, ' 2 ']);
+    const half = board(['check', task.id, '1.5', '--by', 'Grace']);
+    const negative = board(['check', task.id, '-1', '--by', 'Grace']);
+    const spaced = board(['check', task.id, ' 2 ', '--by', 'Grace']);
 
     // Assert
     assert.equal(half.code, 1);
@@ -809,9 +809,9 @@ describe('error paths of every verb', () => {
 
     // Act
     const runs = [
-      board(['check', task.id, '1']),
-      board(['uncheck', task.id, '1']),
-      board(['fail', task.id, '1', 'why']),
+      board(['check', task.id, '1', '--by', 'Grace']),
+      board(['uncheck', task.id, '1', '--by', 'Grace']),
+      board(['fail', task.id, '1', 'why', '--by', 'Grace']),
     ];
 
     // Assert
@@ -827,7 +827,7 @@ describe('error paths of every verb', () => {
     const task = started();
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 1);
@@ -840,11 +840,11 @@ describe('error paths of every verb', () => {
   test('done with five passed and one failed names the single point left', () => {
     // Arrange
     const task = started();
-    for (const n of ['1', '2', '3', '4', '5']) board(['check', task.id, n]);
-    board(['fail', task.id, '6', 'A token is in .env']);
+    for (const n of ['1', '2', '3', '4', '5']) board(['check', task.id, n, '--by', 'Grace']);
+    board(['fail', task.id, '6', 'A token is in .env', '--by', 'Grace']);
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 1);
@@ -857,10 +857,10 @@ describe('error paths of every verb', () => {
     // Arrange
     const task = started();
     checkAll(task.id);
-    board(['uncheck', task.id, '4']);
+    board(['uncheck', task.id, '4', '--by', 'Grace']);
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 1);
@@ -873,9 +873,9 @@ describe('error paths of every verb', () => {
     const before = readFileSync(file, 'utf8');
 
     // Act
-    const answered = board(['answered', task.id]);
+    const answered = board(['answered', task.id, '--by', 'Grace']);
     const after = readFileSync(file, 'utf8');
-    const ask = board(['ask', task.id, 'Which format?']);
+    const ask = board(['ask', task.id, 'Which format?', '--by', 'Grace']);
 
     // Assert
     assert.equal(answered.code, 0);
@@ -887,10 +887,10 @@ describe('error paths of every verb', () => {
   test('a second question replaces the open one', () => {
     // Arrange
     const task = started();
-    board(['ask', task.id, 'First?']);
+    board(['ask', task.id, 'First?', '--by', 'Grace']);
 
     // Act
-    const run = board(['ask', task.id, 'Second?']);
+    const run = board(['ask', task.id, 'Second?', '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 0);
@@ -1014,7 +1014,7 @@ describe('boards in the old format', () => {
     const task = oldBoard(DOD.map((text) => ({ text, done: false })));
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 1);
@@ -1027,7 +1027,7 @@ describe('boards in the old format', () => {
     const task = oldBoard(DOD.map((text) => ({ text, done: true })));
 
     // Act
-    const run = board(['done', task.id]);
+    const run = board(['done', task.id, '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 0);
@@ -1039,7 +1039,7 @@ describe('boards in the old format', () => {
     const task = oldBoard(DOD.map((text, index) => ({ text, done: index < 2 })));
 
     // Act
-    const run = board(['check', task.id, '3']);
+    const run = board(['check', task.id, '3', '--by', 'Grace']);
 
     // Assert
     assert.equal(run.code, 0);
@@ -1058,8 +1058,8 @@ describe('boards in the old format', () => {
     const task = oldBoard(undefined);
 
     // Act
-    const blocked = board(['done', task.id]);
-    const check = board(['check', task.id, '1']);
+    const blocked = board(['done', task.id, '--by', 'Grace']);
+    const check = board(['check', task.id, '1', '--by', 'Grace']);
 
     // Assert
     assert.equal(blocked.code, 1);
@@ -1101,8 +1101,8 @@ describe('a missing or corrupt board file', () => {
     // Act
     const runs = [
       board(['start', 'abcdef']),
-      board(['done', 'abcdef']),
-      board(['answered', 'abcdef']),
+      board(['done', 'abcdef', '--by', 'Grace']),
+      board(['answered', 'abcdef', '--by', 'Grace']),
     ];
 
     // Assert
@@ -1159,10 +1159,10 @@ describe('a missing or corrupt board file', () => {
         board(['state']),
         board(['add', '--by', 'Ada', cardFile()]),
         board(['start', 'abcdef']),
-        board(['check', 'abcdef', '1']),
-        board(['ask', 'abcdef', 'Why?']),
-        board(['answered', 'abcdef']),
-        board(['done', 'abcdef']),
+        board(['check', 'abcdef', '1', '--by', 'Grace']),
+        board(['ask', 'abcdef', 'Why?', '--by', 'Grace']),
+        board(['answered', 'abcdef', '--by', 'Grace']),
+        board(['done', 'abcdef', '--by', 'Grace']),
         board(['clear-done']),
       ];
 
@@ -1196,11 +1196,11 @@ describe('clear-done', () => {
     const todo = added('todo');
     const doing = started('doing');
     board(['check', doing.id, '2', '--by', 'Grace']);
-    board(['fail', doing.id, '3', 'flaky']);
-    board(['ask', doing.id, 'Which?']);
+    board(['fail', doing.id, '3', 'flaky', '--by', 'Grace']);
+    board(['ask', doing.id, 'Which?', '--by', 'Grace']);
     const done = started('done');
     checkAll(done.id);
-    board(['done', done.id]);
+    board(['done', done.id, '--by', 'Grace']);
     const kept = tasks().filter((task) => task.id !== done.id);
 
     // Act
@@ -1235,7 +1235,7 @@ describe('clear-done', () => {
     for (const title of ['a', 'b']) {
       const task = started(title);
       checkAll(task.id);
-      board(['done', task.id]);
+      board(['done', task.id, '--by', 'Grace']);
     }
 
     // Act
@@ -1303,7 +1303,7 @@ describe('shell-looking input is plain text', () => {
     // Act
     const start = board(['start', task.id]);
     const fail = board(['fail', task.id, '1', text, '--by', 'Grace']);
-    const ask = board(['ask', task.id, text]);
+    const ask = board(['ask', task.id, text, '--by', 'Grace']);
 
     // Assert
     assert.equal(start.code, 0);
@@ -1321,8 +1321,8 @@ describe('shell-looking input is plain text', () => {
     const task = started();
 
     // Act
-    const id = board(['done', `$(touch ${pwned})`]);
-    const item = board(['check', task.id, `1; touch ${pwned}`]);
+    const id = board(['done', `$(touch ${pwned})`, '--by', 'Grace']);
+    const item = board(['check', task.id, `1; touch ${pwned}`, '--by', 'Grace']);
 
     // Assert
     assert.equal(id.code, 1);
@@ -1416,7 +1416,7 @@ describe('concurrency and the lock', () => {
 
     // Act
     const runs = await Promise.all(
-      ['1', '2', '3', '4', '5', '6'].map((n) => boardAsync(['check', task.id, n])),
+      ['1', '2', '3', '4', '5', '6'].map((n) => boardAsync(['check', task.id, n, '--by', 'Grace'])),
     );
 
     // Assert
