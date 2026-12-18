@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { removeStaleLock, write } from './board.mjs';
+import { removeStaleLock, withLock, write } from './board.mjs';
 
 const BOARD = join(dirname(fileURLToPath(import.meta.url)), 'board.mjs');
 const DOD = [
@@ -228,6 +228,44 @@ describe('the board version', () => {
     assert.deepEqual(readdirSync(folder), ['kanban.json']);
   });
 
+  for (const [name, content] of [
+    ['with no tasks list', '{"version":2}'],
+    ['whose tasks are not cards', '{"version":2,"tasks":[null]}'],
+  ]) {
+    test(`a board of an unknown version ${name} says to update board.mjs, not to fix the board`, () => {
+      // Arrange
+      writeFileSync(file, content);
+
+      // Act
+      const runs = [board(['state']), board(['done', 'abcdef'])];
+
+      // Assert
+      for (const run of runs) {
+        assert.equal(run.code, 1);
+        assert.match(
+          run.err,
+          /version 2.*knows version 1.*Update \.cubo\/apps\/kanban\/board\.mjs/s,
+        );
+        assert.doesNotMatch(run.err, /fix or remove/);
+      }
+      assert.equal(readFileSync(file, 'utf8'), content);
+    });
+  }
+
+  test('a board with a null task is not valid, and done leaves it as it is', () => {
+    // Arrange
+    writeFileSync(file, '{"tasks":[null]}');
+
+    // Act
+    const result = board(['done', 'abcdef']);
+
+    // Assert
+    assert.equal(result.code, 1);
+    assert.match(result.err, /The board .* is not valid; fix or remove it/);
+    assert.doesNotMatch(result.err, /TypeError/);
+    assert.equal(readFileSync(file, 'utf8'), '{"tasks":[null]}');
+  });
+
   test('a board of an unknown version can still be read', () => {
     // Arrange
     boardWith([], { version: 2 });
@@ -284,6 +322,49 @@ describe('the stale lock', () => {
 
     // Act
     const act = () => removeStaleLock(lock, seen);
+
+    // Assert
+    assert.doesNotThrow(act);
+    assert.equal(existsSync(lock), false);
+  });
+});
+
+describe('the lock around a change', () => {
+  test('a change that lost its lock to a new one leaves the new lock in place', () => {
+    // Arrange
+    const lock = `${file}.lock`;
+    const change = () => {
+      renameSync(lock, join(folder, 'taken-over'));
+      writeFileSync(lock, 'another holder');
+      return 'changed';
+    };
+
+    // Act
+    const result = withLock(file, change);
+
+    // Assert
+    assert.equal(result, 'changed');
+    assert.equal(readFileSync(lock, 'utf8'), 'another holder');
+  });
+
+  test('a change that kept its lock removes it', () => {
+    // Arrange
+    const lock = `${file}.lock`;
+
+    // Act
+    const held = withLock(file, () => existsSync(lock));
+
+    // Assert
+    assert.equal(held, true);
+    assert.equal(existsSync(lock), false);
+  });
+
+  test('a change whose lock went away is no error', () => {
+    // Arrange
+    const lock = `${file}.lock`;
+
+    // Act
+    const act = () => withLock(file, () => renameSync(lock, join(folder, 'gone')));
 
     // Assert
     assert.doesNotThrow(act);

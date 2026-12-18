@@ -127,10 +127,30 @@ function read(file) {
   } catch {
     throw new BoardError(`The board ${file} is not valid JSON; fix or remove it.`);
   }
+  // The version first: a newer board in a shape this copy does not know needs a newer copy, not a fix.
+  const known = board?.version === undefined || board.version === VERSION;
+  const cards = Array.isArray(board?.tasks) && board.tasks.every(isCard);
+  if (!known && !cards) throw unknownVersion(file, board.version, 'cannot read it');
   if (!board || !Array.isArray(board.tasks)) {
     throw new BoardError(`The board ${file} has no "tasks" list; fix or remove it.`);
   }
+  if (!cards) {
+    const n = board.tasks.findIndex((task) => !isCard(task)) + 1;
+    throw new BoardError(
+      `The board ${file} is not valid; fix or remove it. Entry ${n} of its "tasks" list is not a card.`,
+    );
+  }
   return board;
+}
+
+function isCard(task) {
+  return task !== null && typeof task === 'object' && !Array.isArray(task);
+}
+
+function unknownVersion(file, version, refusal) {
+  return new BoardError(
+    `The board ${file} is version ${JSON.stringify(version)}; this copy of the kanban app knows version ${VERSION}, so it ${refusal}. Update .cubo/apps/kanban/board.mjs.`,
+  );
 }
 
 /**
@@ -139,9 +159,7 @@ function read(file) {
  */
 function write(file, board) {
   if (board.version !== undefined && board.version !== VERSION) {
-    throw new BoardError(
-      `The board ${file} is version ${JSON.stringify(board.version)}; this copy of the kanban app knows version ${VERSION}, so it does not change it. Update .cubo/apps/kanban/board.mjs.`,
-    );
+    throw unknownVersion(file, board.version, 'does not change it');
   }
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
@@ -161,6 +179,9 @@ function sameFile(a, b) {
 /**
  * Removes a lock seen as stale only if it is still that lock: another agent may have taken it over and made a fresh
  * one in the meantime. The lock is moved aside first (one atomic step), then looked at; a fresh one goes back.
+ * A race of microseconds is left: while a fresh lock is aside, a third agent can take the board (then the fresh lock
+ * does not go back and two agents hold it at once), or the fresh lock's holder can finish (then the lock that goes
+ * back is an orphan, taken over once it is stale). Both need a lock seen as stale, so a change of over LOCK_STALE_MS.
  */
 function removeStaleLock(lock, seen) {
   const aside = `${lock}.${process.pid}.${randomBytes(4).toString('hex')}.stale`;
@@ -209,12 +230,15 @@ function withLock(file, change) {
     return change();
   } finally {
     // Remove the lock only if it is still ours: a change that took longer than LOCK_STALE_MS may have lost it.
+    // Closed before it is removed, as Windows does not remove a file that is still open.
+    let ours = false;
     try {
-      if (sameFile(fstatSync(handle), statSync(lock))) rmSync(lock, { force: true });
+      ours = sameFile(fstatSync(handle), statSync(lock));
     } catch {
       // The lock is gone already.
     }
     closeSync(handle);
+    if (ours) rmSync(lock, { force: true });
   }
 }
 
@@ -585,4 +609,4 @@ if (isMain()) {
   }
 }
 
-export { removeStaleLock, write };
+export { removeStaleLock, withLock, write };

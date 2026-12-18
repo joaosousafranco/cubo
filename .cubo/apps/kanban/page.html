@@ -346,20 +346,24 @@
     return typeof value === 'string' ? value : '';
   }
 
-  /** A card's verification points, reading boards from before the points had states. */
+  /**
+   * A card's six verification points, read as board.mjs's checklist() reads them, so the page and `done` agree: a
+   * missing or broken point is waiting with the master text, a tick from before points had states (done: true) has
+   * passed, and point n is numbered by its place, the number check <id> <n> uses.
+   */
   function pointsOf(task) {
-    if (!Array.isArray(task.dod)) return [];
-    // Numbered before any is dropped, so point n keeps the number board.mjs's check <id> <n> uses.
-    return task.dod
-      .map((item, index) => ({ item, index }))
-      .filter(({ item }) => item && typeof item.text === 'string')
-      .map(({ item, index }) => ({
+    const saved = Array.isArray(task.dod) ? task.dod : [];
+    return TEXT.en.dod.map((master, index) => {
+      const item = saved[index] && typeof saved[index] === 'object' ? saved[index] : {};
+      const state = ['wait', 'ok', 'fail'].includes(item.state) ? item.state : item.done === true ? 'ok' : 'wait';
+      return {
         n: index + 1,
-        text: item.text,
-        state: ['wait', 'ok', 'fail'].includes(item.state) ? item.state : item.done === true ? 'ok' : 'wait',
-        reason: text(item.reason),
-        auto: typeof item.auto === 'boolean' ? item.auto : AUTO[index] === true,
-      }));
+        text: typeof item.text === 'string' ? item.text : master,
+        state,
+        reason: state === 'fail' ? text(item.reason) : '',
+        auto: AUTO[index],
+      };
+    });
   }
   /** A point's text in the page's language when it is one of the six every card gets. */
   function pointText(item, index) {
