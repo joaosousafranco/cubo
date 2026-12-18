@@ -2249,7 +2249,7 @@ describe('TaskRunner', () => {
       ['its person changed', (runner: TaskRunner) => runner.recycle('staff-1')],
       ['it was rewound', (runner: TaskRunner) => runner.forget('task-1')],
     ])(
-      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, starting no turn on it',
+      'ends the turn of a task whose session closed because %s while the turn’s checkpoint was kept, sending its queued message in a new session',
       async (_, closeIt) => {
         // Arrange
         const checkpoints = new FakeCheckpoints();
@@ -2273,13 +2273,17 @@ describe('TaskRunner', () => {
         expect({
           prompts: session.prompts,
           closed: session.closed,
-          status: journal.get('task-1')!.status,
           ended: staffer.ended,
+          newSession: runtime.lastSession !== session,
+          newPrompt: runtime.lastSession.prompts.at(-1),
+          queued: journal.get('task-1')!.queuedMessages,
         }).toEqual({
           prompts: ['Fix the bug'],
           closed: true,
-          status: 'idle',
           ended: ['task-1'],
+          newSession: true,
+          newPrompt: expect.stringContaining('Also the docs'),
+          queued: [],
         });
       },
     );
