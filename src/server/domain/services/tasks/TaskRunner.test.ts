@@ -2124,10 +2124,39 @@ describe('TaskRunner', () => {
       await flush();
 
       // Assert
+      // `sessions: 1` is task-1's own session: no new session was opened for task-2.
       expect({
         task2: [journal.get('task-2')!.status, journal.get('task-2')!.queuedMessages],
         sessions: runtime.sessions.length,
       }).toEqual({ task2: [held.status, ['go on']], sessions: 1 });
+    });
+
+    it('starts nothing when a task is staffed after shutdown, keeping the queue and the held message', async () => {
+      // Arrange
+      const staff = ['staff-1', 'staff-2'].map((id) => aStaffMember({ id }));
+      const tasks = [
+        // Made next, so staffing it holds the only place ahead of the held message.
+        aTask({ id: 'waiting', staffId: undefined, prioritisedAt: '2026-12-11T10:00:01.000Z' }),
+        aTask({ id: 'held', staffId: 'staff-2', status: 'stopped', sessionId: 'old', queuedMessages: ['go on'] }),
+      ];
+      const { journal, runner, runtime, staffer } = setup({ staff, tasks, settings: { maxWorking: 1 } });
+      staffer.hold = true;
+      await journal.load();
+      runner.pump();
+      await flush();
+
+      // Act
+      await runner.shutdown();
+      staffer.finish();
+      await flush();
+
+      // Assert
+      expect({
+        staffed: staffer.staffed,
+        waiting: journal.get('waiting')!.status,
+        held: [journal.get('held')!.status, journal.get('held')!.queuedMessages],
+        sessions: runtime.sessions.length,
+      }).toEqual({ staffed: ['waiting'], waiting: 'queued', held: ['stopped', ['go on']], sessions: 0 });
     });
 
     it('lets a turn that ends after shutdown stopped it leave the task stopped', async () => {
