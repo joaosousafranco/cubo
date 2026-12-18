@@ -15,22 +15,38 @@ function focusable(element: Element | null | undefined): element is Focusable {
   return (element instanceof HTMLElement || element instanceof SVGElement) && element !== document.body;
 }
 
-/** Where the focus goes back to when the dialog closes, and where instead when that has left the page. */
-type Opener = { readonly element?: Focusable; readonly fallback?: Focusable };
+/**
+ * Where the focus goes back to when the dialog closes: the first of these still on the page as it closes, so each one
+ * after the first is where to go instead when those before it have left.
+ */
+type Opener = readonly Focusable[];
+
+/** The opener of each open dialog, by the dialog's own element, for a dialog opened from inside it to fall back on. */
+const openers = new WeakMap<Element, Opener>();
 
 /**
- * What has the focus as the dialog opens, if anything does. A menu item leaves with its menu as the dialog opens, so for
- * one the menu's own button, which labels the menu, is kept to go back to instead.
+ * What has the focus as the dialog opens, if anything does, then where to go instead. A menu item leaves with its menu
+ * as the dialog opens, so for one the menu's own button, which labels the menu, comes next. Something inside another
+ * dialog may leave with that dialog, so after it comes that dialog's own opener, and so on as deep as dialogs were
+ * opened from dialogs. The command palette is a dialog too, so one its choice opened goes back to where the palette
+ * would. Last comes the `fallback` the dialog was given, if it is on the page as the dialog opens.
  */
-function currentOpener(): Opener {
+function currentOpener(fallback: Focusable | null | undefined): Opener {
+  const last = focusable(fallback) ? [fallback] : [];
   const focused = document.activeElement;
-  if (!focusable(focused)) return {};
+  if (!focusable(focused)) return last;
   const menuButton = focused.closest('[role="menu"]')?.getAttribute('aria-labelledby');
-  const fallback = menuButton ? document.getElementById(menuButton) : null;
-  return { element: focused, fallback: focusable(fallback) ? fallback : undefined };
+  const menu = menuButton ? document.getElementById(menuButton) : null;
+  const outer = focused.closest('[role="dialog"]');
+  return [focused, ...(focusable(menu) ? [menu] : []), ...((outer && openers.get(outer)) ?? []), ...last];
 }
 
-const OpenerContext = createContext<Opener>({});
+const OpenerContext = createContext<Opener>([]);
+
+type DialogProps = React.ComponentProps<typeof DialogPrimitive.Root> & {
+  /** Where the focus goes back to when nothing the dialog was opened from is on the page any more as it closes. */
+  readonly fallbackFocus?: React.RefObject<Focusable | null>;
+};
 
 /**
  * The office opens its dialogs from anywhere, with no trigger for the dialog to give the focus back to, so on closing it
@@ -41,9 +57,10 @@ const OpenerContext = createContext<Opener>({});
  * select). A dialog opened from an effect or a server event has no such opener, so it places the focus itself, as
  * `InterruptedTasks` does.
  */
-export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  const [opening, setOpening] = useState(() => ({ open, opener: open ? currentOpener() : {} }));
-  if (opening.open !== open) setOpening({ open, opener: open ? currentOpener() : opening.opener });
+export function Dialog({ open, fallbackFocus, ...props }: DialogProps) {
+  const opened = () => currentOpener(fallbackFocus?.current);
+  const [opening, setOpening] = useState(() => ({ open, opener: open ? opened() : [] }));
+  if (opening.open !== open) setOpening({ open, opener: open ? opened() : opening.opener });
   return (
     <OpenerContext.Provider value={opening.opener}>
       <DialogPrimitive.Root open={open} {...props} />
@@ -52,17 +69,16 @@ export function Dialog({ open, ...props }: React.ComponentProps<typeof DialogPri
 }
 
 /**
- * On closing, the focus goes back to the opener, or to its fallback when the opener has left the page; but not when
- * something else (a field the close showed, say) has taken the focus meanwhile. The dialog has left the page by then,
- * so focus that was in it is already back on the page itself.
+ * On closing, the focus goes back to the first of the opener's chain still on the page; but not when something else (a
+ * field the close showed, say) has taken the focus meanwhile. The dialog has left the page by then, so focus that was
+ * in it is already back on the page itself.
  */
-function useFocusBack(onCloseAutoFocus: ((event: Event) => void) | undefined) {
-  const { element, fallback } = useContext(OpenerContext);
+function useFocusBack(opener: Opener, onCloseAutoFocus: ((event: Event) => void) | undefined) {
   return (event: Event) => {
     onCloseAutoFocus?.(event);
     if (event.defaultPrevented) return;
     if (focusable(document.activeElement)) return;
-    const target = [element, fallback].find((candidate) => candidate?.isConnected);
+    const target = opener.find((candidate) => candidate.isConnected);
     if (!target) return;
     target.focus();
     // A menu may be labelled by a heading or a span, which ignores focus(): then the focus is left where Radix puts it,
@@ -76,10 +92,19 @@ export function DialogContent({
   className,
   children,
   onCloseAutoFocus,
+  ref,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+}: Omit<React.ComponentProps<typeof DialogPrimitive.Content>, 'ref'> & {
+  readonly ref?: React.RefObject<HTMLDivElement | null>;
+}) {
   const { t } = useTranslation();
-  const focusBack = useFocusBack(onCloseAutoFocus);
+  const opener = useContext(OpenerContext);
+  const focusBack = useFocusBack(opener, onCloseAutoFocus);
+  // Kept by the dialog's element, which is what a dialog opened from inside this one finds around its own opener.
+  const keepOpener = (element: HTMLDivElement | null) => {
+    if (element) openers.set(element, opener);
+    if (ref) ref.current = element;
+  };
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -90,6 +115,7 @@ export function DialogContent({
           className,
         )}
         {...props}
+        ref={keepOpener}
         onCloseAutoFocus={focusBack}
       >
         {children}

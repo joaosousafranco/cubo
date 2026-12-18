@@ -1,5 +1,5 @@
 import { CornerDownLeft, type LucideIcon, Pin, Search } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keptItem, localKey } from '../../adapters/LocalStore';
 import {
@@ -333,6 +333,7 @@ function PalettePanel({ chooseTheme, close }: { chooseTheme: (theme: Theme) => v
 export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
@@ -348,6 +349,7 @@ export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) =>
   return (
     <>
       <Button
+        ref={button}
         variant="outline"
         size="sm"
         aria-keyshortcuts="Control+K Meta+K"
@@ -360,7 +362,8 @@ export function CommandPalette({ chooseTheme }: { chooseTheme: (theme: Theme) =>
         <span className="hidden md:inline">{t('palette.search')}</span>
         <kbd className="hidden rounded border bg-muted px-1 font-sans text-[10px] md:inline">{shortcut}</kbd>
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      {/* Opened with Ctrl K from something that has since gone, the palette and what it opened give the focus to its button. */}
+      <Dialog open={open} onOpenChange={setOpen} fallbackFocus={button}>
         {open && <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} />}
       </Dialog>
     </>
