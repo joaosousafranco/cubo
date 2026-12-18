@@ -51,11 +51,7 @@ type Pending = {
 export type WorkshopStartOptions = { readonly floorId?: string; readonly targetId?: string };
 
 type StartFailure =
-  | InvalidChatMessageFailure
-  | HarnessNotFoundFailure
-  | StorageFailure
-  | ConnectionFailure
-  | Failure;
+  InvalidChatMessageFailure | HarnessNotFoundFailure | StorageFailure | ConnectionFailure | Failure;
 
 /**
  * The workshops: conversations in which the office's harness writes an agent type, a skill or a guard rail with the user,

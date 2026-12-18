@@ -53,8 +53,7 @@ export const APPS_FOLDER = '.cubo/apps';
 
 /** Where the person who makes an app writes it: in the project for its floor, or in the user's apps folder for all. */
 export type AppPlace =
-  | { readonly global: false }
-  | { readonly global: true; readonly folder: string };
+  { readonly global: false } | { readonly global: true; readonly folder: string };
 /** The steps of how an app is written that read the same wherever it goes. */
 export const APP_MANIFEST_STEP =
   '2. Its `APP.md` starts with frontmatter between two `---` lines: `name` (lower-case letters, digits and hyphens), ' +
