@@ -31,6 +31,49 @@ describe('Elevator', () => {
     ]);
   });
 
+  it('writes its title and the floor counts in the rail text at 80%, the strength that reads on the rail', () => {
+    // Act
+    renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Assert
+    const rail = screen.getByRole('complementary', { name: 'Floors' });
+    expect({
+      title: within(rail).getByRole('heading', { name: 'Floors' }).classList.contains('text-rail-foreground/80'),
+      counts: screen.getByText('2 working').parentElement?.classList.contains('text-rail-foreground/80'),
+      faint: rail.querySelectorAll('[class*="text-rail-foreground/60"]').length,
+    }).toEqual({ title: true, counts: true, faint: 0 });
+  });
+
+  it('writes "N waiting" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
+    // Arrange
+    const waitingOnBoth = aSnapshot({
+      ...snapshot,
+      tasks: [...snapshot.tasks, aTask({ id: 'task-5', floorId: 'floor-2', staffId: 'staff-9', status: 'waiting' })],
+    });
+
+    // Act
+    renderWithOffice(<Elevator />, { ...route, snapshot: waitingOnBoth });
+
+    // Assert
+    const rail = screen.getByRole('complementary', { name: 'Floors' });
+    const row = (name: string) =>
+      within(rail)
+        .getAllByRole('link')
+        .find((link) => link.textContent?.includes(name));
+    const current = within(row('orders-api') ?? rail).getByText('1 waiting');
+    const other = within(row('billing') ?? rail).getByText('1 waiting');
+    const look = (count: HTMLElement | undefined) => ({
+      classes: count?.className,
+      dot: count?.querySelector('[aria-hidden="true"]')?.classList.contains('bg-warning'),
+    });
+    expect({ current: look(current), other: look(other) }).toEqual({
+      current: { classes: expect.stringContaining('text-rail-foreground'), dot: true },
+      other: { classes: expect.stringContaining('dark:text-warning'), dot: true },
+    });
+    expect(current?.className).not.toContain('text-warning');
+    expect(other?.className.split(' ')).not.toContain('text-warning');
+  });
+
   it('goes to a floor', async () => {
     // Arrange
     const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });

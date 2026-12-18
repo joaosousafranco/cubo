@@ -794,6 +794,34 @@ describe('FloorPage', () => {
       });
     });
 
+    it('rings a person in the focus colour, edged in the page colour, on keyboard focus only', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      const ada = within(scene).getByRole('button', { name: 'Ada, Working, thinking' });
+      const ring = ada.querySelector(':scope > .focus-ring');
+      expect({
+        shows: ada
+          .getAttribute('class')
+          ?.split(' ')
+          .filter((name) => name.includes('.focus-ring')),
+        ring: [ring?.getAttribute('class'), ring?.getAttribute('fill')],
+        strokes: Array.from(ring?.querySelectorAll('circle') ?? []).map((circle) => [
+          circle.getAttribute('stroke'),
+          circle.getAttribute('stroke-width'),
+        ]),
+      }).toEqual({
+        shows: ['[&:focus-visible_.focus-ring]:opacity-100'],
+        ring: ['focus-ring opacity-0', 'none'],
+        strokes: [
+          ['var(--background)', '6'],
+          ['var(--ring)', '3'],
+        ],
+      });
+    });
+
     it('seats the floor’s lead at the head desk, crowned', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot: led });
@@ -808,7 +836,7 @@ describe('FloorPage', () => {
         .find((label) => !WALL.includes(label ?? ''));
       expect({
         first: firstPerson,
-        crown: lead.querySelectorAll('path[fill="var(--warning)"]').length,
+        crown: lead.querySelectorAll('path[fill="var(--primary)"]').length,
       }).toEqual({ first: 'Grace, Floor director, Needs you, waiting', crown: 1 });
     });
 
