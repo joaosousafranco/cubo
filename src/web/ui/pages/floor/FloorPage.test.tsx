@@ -879,7 +879,155 @@ describe('FloorPage', () => {
 
       // Assert
       const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
-      expect(corner?.classList.contains('max-h-[calc(100%-2rem)]')).toBe(true);
+      const column = corner?.parentElement;
+      expect({
+        narrow: ['max-h-[calc(100%-2rem)]', 'min-h-0'].map((name) => column?.classList.contains(name)),
+        wide: corner?.classList.contains('lg:max-h-[calc(100%-2rem)]'),
+      }).toEqual({ narrow: [true, true], wide: true });
+    });
+
+    it('puts the zoom bar above the door and the wall below the wide layout, so neither covers it', () => {
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Assert
+      const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
+      const column = corner?.parentElement;
+      const bar = screen.getByRole('button', { name: 'Zoom in' }).parentElement;
+      // The bar and the door-and-wall stack share one column, the bar first.
+      expect(bar?.parentElement).toBe(column);
+      expect(column?.firstElementChild).toBe(bar);
+      // Below the wide layout the column sits along the bottom, stacked and right-aligned, letting clicks through.
+      expect(column).toHaveClass('absolute', 'inset-x-4', 'bottom-4', 'flex-col', 'items-end', 'pointer-events-none');
+      // From the wide layout on, the column steps aside and its children place themselves.
+      expect(column).toHaveClass('lg:contents');
+      // The bar takes clicks and goes back to the bottom-right corner on the wide layout.
+      expect(bar).toHaveClass('pointer-events-auto', 'lg:absolute', 'lg:right-4', 'lg:bottom-4');
+      // The stack takes clicks and keeps to the left of the column.
+      expect(corner).toHaveClass('pointer-events-auto', 'self-start');
+      // On the wide layout the stack goes back to the bottom-left corner.
+      expect(corner).toHaveClass('lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10');
+    });
+
+    it('lets Tab reach the zoom bar before the open whiteboard', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
+      await user.click(within(scene).getByRole('button', { name: 'Open the whiteboard' }));
+
+      // Act
+      const zoom = screen.getByRole('button', { name: 'Zoom in' });
+      const close = screen.getByRole('button', { name: 'Close the whiteboard' });
+
+      // Assert
+      expect(zoom.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    describe('bottom column', () => {
+      const visiting = {
+        ...snapshot,
+        visitors: [{ sessionId: 'outside-1', floorId: 'floor-1', harnessId: 'claude-code', canMoveIn: true }],
+      };
+      const parts = () => {
+        const corner = screen.getByRole('region', { name: 'The wall' }).parentElement;
+        const column = corner?.parentElement;
+        const bar = screen.getByRole('button', { name: 'Zoom in' }).parentElement;
+        return { corner, column, bar };
+      };
+      const labels = (root: Element | null | undefined) =>
+        Array.from(root?.querySelectorAll('button') ?? []).map(
+          (button) => button.getAttribute('aria-label') ?? button.textContent?.trim(),
+        );
+
+      it('lists the zoom bar before the visitors and the wall in the DOM, so Tab reaches it first', () => {
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Assert
+        const { column } = parts();
+        const order = labels(column);
+        expect({
+          children: Array.from(column?.children ?? []).map((child) => child.querySelectorAll('button').length > 0),
+          zoom: order.slice(0, 3),
+          door: order.indexOf('Visitors1'),
+          wall: order.indexOf('Add an app to the wall') > order.indexOf('Visitors1'),
+        }).toEqual({
+          children: [true, true],
+          zoom: ['Zoom in', 'Zoom out', 'Reset zoom'],
+          door: 3,
+          wall: true,
+        });
+      });
+
+      it.each([
+        ['visitors and an open wall', visiting, undefined],
+        ['visitors and a header-only wall', visiting, 'closed'],
+        ['no visitors and an open wall', snapshot, undefined],
+        ['no visitors and a header-only wall', snapshot, 'closed'],
+      ])('lets clicks through the column but not through the bar or the stack, with %s', (_name, data, wall) => {
+        // Arrange
+        if (wall) localStorage.setItem('cubo.floorWall', wall);
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: data });
+
+        // Assert
+        const { corner, column, bar } = parts();
+        expect({
+          column: column?.classList.contains('pointer-events-none'),
+          bar: [bar?.classList.contains('pointer-events-auto'), bar?.classList.contains('pointer-events-none')],
+          stack: [corner?.classList.contains('pointer-events-auto'), corner?.classList.contains('pointer-events-none')],
+          wall: screen.getByRole('region', { name: 'The wall' }).isConnected,
+          door: screen.queryByRole('button', { name: /^Visitors/ }) !== null,
+        }).toEqual({
+          column: true,
+          bar: [true, false],
+          stack: [true, false],
+          wall: true,
+          door: data === visiting,
+        });
+      });
+
+      it('keeps the zoom bar working with visitors at the door and the wall hidden', async () => {
+        // Arrange
+        localStorage.setItem('cubo.floorWall', 'closed');
+        const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Act
+        await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+        await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+        await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+
+        // Assert
+        expect(screen.getByText('125%').isConnected).toBe(true);
+      });
+
+      it('shows the visitors alone in the column on the board, with no zoom bar and no wall, at the door’s old place', () => {
+        // Arrange
+        localStorage.setItem(LOOK_KEY, 'board');
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: visiting });
+
+        // Assert
+        const stack = screen.getByRole('button', { name: /^Visitors/ }).parentElement;
+        const column = stack?.parentElement;
+        expect({
+          zoom: ['Zoom in', 'Zoom out', 'Reset zoom'].map((name) => screen.queryByRole('button', { name })),
+          wall: screen.queryByRole('region', { name: 'The wall' }),
+          children: column?.children.length,
+          column: column?.classList.contains('pointer-events-none'),
+          stack: ['pointer-events-auto', 'self-start', 'lg:absolute', 'lg:bottom-4', 'lg:left-4', 'lg:z-10'].map(
+            (name) => stack?.classList.contains(name),
+          ),
+        }).toEqual({
+          zoom: [null, null, null],
+          wall: null,
+          children: 1,
+          column: true,
+          stack: [true, true, true, true, true, true],
+        });
+      });
     });
 
     it('marks everyone with their work sign, named, with a tooltip, in its state’s colour', () => {
