@@ -1439,7 +1439,7 @@ export const en = {
       create: 'Create an app…',
       hang: 'Hang {{title}} on the wall',
       takeDown: 'Take {{title}} off the wall',
-      full: 'The wall is full: take a screen off first',
+      full: 'The wall is full, take a screen off first',
       count: 'On the wall: {{count}} of {{max}}',
       show: 'Show on the floor wall',
       showHint: 'A screen for this app hangs on this floor’s wall, beside the clock. Picking it opens this screen.',

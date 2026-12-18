@@ -11,6 +11,7 @@ import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../test/fixtu
 import { locationSpy, renderWithOffice } from '../../test/renderWithOffice';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
+import i18n from '../i18n/i18n';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
@@ -376,6 +377,24 @@ describe('AppScreenDialog', () => {
       blockedState: [true, true],
       hung: [false, 'true'],
     });
+  });
+
+  it('gives the reason the wall is full in formal Portuguese', async () => {
+    // Arrange
+    const full = ['a', 'b', 'c'].map((id) => anApp({ id, wallFloors: ['floor-1'] }));
+    renderWithOffice(<Open appId="spare" />, {
+      route: '/floors/floor-1',
+      snapshot: aSnapshot({ apps: [...full, anApp({ id: 'spare' })] }),
+    });
+    await screen.findByRole('switch', { name: 'Show on the floor wall' });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const reason = screen.queryByText('A parede está cheia (3 de 3): tire primeiro um ecrã.') !== null;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(reason).toBe(true);
   });
 
   it('says when it cannot change the wall, and lets the switch be used again', async () => {

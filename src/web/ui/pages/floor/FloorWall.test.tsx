@@ -552,7 +552,7 @@ describe('FloorWall', () => {
       anApp({ id: 'off', title: 'Spare' }),
     ];
     const { user } = renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot: aSnapshot({ apps }), client });
-    const spare = screen.getByRole('button', { name: 'The wall is full: take a screen off first: Spare' });
+    const spare = screen.getByRole('button', { name: 'The wall is full, take a screen off first: Spare' });
 
     // Act
     await user.click(spare);
@@ -564,6 +564,23 @@ describe('FloorWall', () => {
       count: screen.getByText('On the wall: 3 of 3').isConnected,
       sent: client.commands,
     }).toEqual({ disabled: 'true', takeDown: 'false', count: true, sent: [] });
+  });
+
+  it('says in formal Portuguese on a blocked pin that the wall is full, naming the app once', async () => {
+    // Arrange
+    const apps = [
+      ...['a', 'b', 'c'].map((id) => anApp({ id, title: `Screen ${id}`, wallFloors: ['floor-1'] })),
+      anApp({ id: 'off', title: 'Spare' }),
+    ];
+    renderWithOffice(<FloorWall floor={aFloor()} />, { snapshot: aSnapshot({ apps }) });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const named = screen.queryByRole('button', { name: 'A parede está cheia, tire primeiro um ecrã: Spare' }) !== null;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(named).toBe(true);
   });
 
   it('sends one change for a second press while the first is sent, and says when sending it throws', async () => {
