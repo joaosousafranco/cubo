@@ -120,6 +120,23 @@ describe('Selectors', () => {
     expect(queue).toEqual(['first', 'second']);
   });
 
+  it('lists the tasks made next first in a floor’s queue, the latest made next first', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'first', status: 'queued', updatedAt: '2026-12-11T09:00:00.000Z' }),
+        aTask({ id: 'next-before', status: 'queued', prioritisedAt: '2026-12-11T10:00:00.000Z' }),
+        aTask({ id: 'next', status: 'queued', prioritisedAt: '2026-12-11T10:30:00.000Z' }),
+      ],
+    });
+
+    // Act
+    const queue = queuedOnFloor(snapshot, 'floor-1').map((t) => t.id);
+
+    // Assert
+    expect(queue).toEqual(['next', 'next-before', 'first']);
+  });
+
   it.each([
     [['idle', 'waiting', 'working'], 'waiting'],
     [['idle', 'starting'], 'working'],

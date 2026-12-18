@@ -500,6 +500,7 @@ describe('CommandRouter', () => {
     ['tasks.interrupt', { taskId: 'nope' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.steer', { taskId: 'nope', text: 'hi' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.restart', { taskId: 'nope' }, notFound('TaskNotFoundFailure', 'taskId')],
+    ['tasks.prioritise', { taskId: 'nope' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.setRunMode', { taskId: 'nope', runMode: 'plan' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.setModel', { taskId: 'nope', modelId: 'm' }, notFound('TaskNotFoundFailure', 'taskId')],
     ['tasks.setEffort', { taskId: 'nope', effortId: 'high' }, notFound('TaskNotFoundFailure', 'taskId')],

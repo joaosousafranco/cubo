@@ -34,6 +34,7 @@ import {
   giveName,
   isActive,
   isOpen,
+  prioritiseTask,
   queueMessage,
   type Task,
   taskStopped,
@@ -493,6 +494,17 @@ export class TasksService {
     // Stopping keeps the task, so it is still in the journal.
     const stopped = this.journal.get(taskId)!;
     if (stopped.repeat && !stopped.repeat.paused) this.journal.save(pauseRepeat(stopped, true, this.clock.now())[0]!);
+    return Ok(undefined);
+  }
+
+  /** Makes a queued task the next to start, ahead of the queue of every floor. */
+  async prioritise(taskId: string): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure>> {
+    const [task, notFound] = this.find(taskId);
+    if (notFound) return Fail(notFound);
+    const [prioritised, failure] = prioritiseTask(task, this.clock.now());
+    if (failure) return Fail(failure);
+    this.journal.save(prioritised);
+    this.runner.pump();
     return Ok(undefined);
   }
 

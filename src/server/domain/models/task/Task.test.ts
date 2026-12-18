@@ -22,6 +22,7 @@ import {
   type PermissionRequest,
   permissionRequested,
   permissionSettled,
+  prioritiseTask,
   queueMessage,
   sessionOpened,
   type Task,
@@ -356,6 +357,31 @@ describe('Task', () => {
       const [, failure] = act(newTask({ status })) as [Task, InvalidTaskTransitionFailure];
 
       expect(failure).toEqual(new InvalidTaskTransitionFailure('task-1', status, action));
+    });
+  });
+
+  describe('prioritiseTask', () => {
+    it('makes a queued task the next to start, until it starts', () => {
+      // Arrange
+      const queued = newTask();
+
+      // Act
+      const [prioritised] = prioritiseTask(queued, LATER);
+      const [starting] = markStarting(prioritised!, LATER);
+
+      // Assert
+      expect({ prioritised, starting: starting!.prioritisedAt }).toEqual({
+        prioritised: { ...queued, prioritisedAt: LATER, updatedAt: LATER },
+        starting: undefined,
+      });
+    });
+
+    it('refuses a task that is not waiting in the queue', () => {
+      // Act
+      const [, failure] = prioritiseTask(newTask({ status: 'working' }), LATER);
+
+      // Assert
+      expect(failure).toEqual(new InvalidTaskTransitionFailure('task-1', 'working', 'prioritise'));
     });
   });
 

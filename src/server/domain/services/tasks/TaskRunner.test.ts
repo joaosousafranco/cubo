@@ -1945,6 +1945,33 @@ describe('TaskRunner', () => {
       });
     });
 
+    it('starts the task made next first, the latest made next before the others, ahead of held messages', async () => {
+      // Arrange
+      const staff = ['s1', 's2', 's3', 's4', 's5'].map((id) => aStaffMember({ id }));
+      const tasks = [
+        aTask({ id: 'held', staffId: 's5', status: 'stopped', sessionId: 'old', queuedMessages: ['go on'] }),
+        aTask({ id: 'oldest', staffId: 's1', createdAt: '2026-12-11T10:00:01.000Z' }),
+        aTask({ id: 'next-before', staffId: 's2', prioritisedAt: '2026-12-11T10:05:00.000Z' }),
+        aTask({ id: 'next', staffId: 's3', prioritisedAt: '2026-12-11T10:06:00.000Z' }),
+        aTask({ id: 'newest', staffId: 's4', createdAt: '2026-12-11T10:00:09.000Z' }),
+      ];
+      const { journal, runner } = setup({ staff, tasks, settings: { maxWorking: 1 } });
+      await journal.load();
+
+      // Act
+      runner.pump();
+      await flush();
+
+      // Assert
+      expect(journal.all().map((t) => [t.id, t.status])).toEqual([
+        ['held', 'stopped'],
+        ['oldest', 'queued'],
+        ['next-before', 'queued'],
+        ['next', 'working'],
+        ['newest', 'queued'],
+      ]);
+    });
+
     it('sends messages held at the limit once there is room, the longest waiting first', async () => {
       // Arrange
       const staff = ['staff-1', 'staff-2', 'staff-3'].map((id) => aStaffMember({ id }));

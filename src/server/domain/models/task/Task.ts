@@ -113,6 +113,8 @@ export type Task = {
    * helper keeps their desk while the task is open, even after their part reported.
    */
   readonly dismissedAt?: string;
+  /** When the user made the queued task the next to start, whatever its floor; gone once it starts. */
+  readonly prioritisedAt?: string;
   /** The office asked its lead, once, to share the task out, after a turn they did alone, giving nothing out. */
   readonly sharingAsked?: true;
   /** A task of the user's own that another task's person started, when the office split the user's request. */
@@ -251,6 +253,7 @@ function withoutTransientState(task: Task): Task {
     interruptedAt: _interruptedAt,
     cancelledAt: _cancelledAt,
     needsReply: _needsReply,
+    prioritisedAt: _prioritisedAt,
     review: _review,
     doing: _doing,
     operation: _operation,
@@ -264,6 +267,11 @@ function withoutTransientState(task: Task): Task {
 function withoutRepeat(task: Task): Task {
   const { repeat: _repeat, ...rest } = task;
   return rest;
+}
+
+/** The user makes a queued task the next to start, ahead of every other floor's; the latest one made next goes first. */
+export function prioritiseTask(task: Task, now: string): Transition {
+  return transition(task, 'prioritise', ['queued'], (t) => ({ ...t, prioritisedAt: now, updatedAt: now }));
 }
 
 export function markStarting(task: Task, now: string): Transition {

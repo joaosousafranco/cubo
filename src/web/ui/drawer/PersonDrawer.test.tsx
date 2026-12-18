@@ -365,6 +365,20 @@ describe('PersonDrawer', () => {
       expect(client.commands).toEqual([{ name: 'tasks.close', input: { taskId: 'task-1' } }]);
     });
 
+    it('makes the task the next to start', async () => {
+      // Arrange
+      const { user, client } = renderWithOffice(<PersonDrawer />, {
+        route: '/?task=task-1',
+        snapshot: aSnapshot({ tasks: [waiting] }),
+      });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Make next' }));
+
+      // Assert
+      expect(client.commands).toEqual([{ name: 'tasks.prioritise', input: { taskId: 'task-1' } }]);
+    });
+
     it('closes when the reader closes it', async () => {
       // Arrange
       const { user } = renderWithOffice(<PersonDrawer />, {

@@ -449,6 +449,7 @@ function routesFor({
       tasks.byYou(taskId, () => tasks.steer(taskId, text, attachments)),
     ),
     'tasks.restart': route(COMMANDS['tasks.restart'], ({ taskId }) => tasks.restart(taskId)),
+    'tasks.prioritise': route(COMMANDS['tasks.prioritise'], ({ taskId }) => tasks.prioritise(taskId)),
     'tasks.ship': route(COMMANDS['tasks.ship'], ({ taskId, way, picks }) => swept(review.ship(taskId, way, picks))),
     'tasks.keep': route(COMMANDS['tasks.keep'], ({ taskId }) => swept(review.keep(taskId))),
     'tasks.playbookMoveOn': route(COMMANDS['tasks.playbookMoveOn'], ({ taskId }) =>

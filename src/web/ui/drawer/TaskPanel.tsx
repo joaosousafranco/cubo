@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowUpToLine,
   Copy,
   CornerLeftUp,
   Files,
@@ -230,6 +231,12 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
             <Button size="sm" variant="outline" onClick={() => void run('tasks.restart', { taskId: task.id })}>
               <RotateCcw />
               {t('drawer.restart')}
+            </Button>
+          )}
+          {task.status === 'queued' && (
+            <Button size="sm" variant="outline" onClick={() => void run('tasks.prioritise', { taskId: task.id })}>
+              <ArrowUpToLine />
+              {t('drawer.makeNext')}
             </Button>
           )}
           {canClose(task) && (
