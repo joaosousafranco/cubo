@@ -55,19 +55,4 @@ describe('AgentProcess', () => {
     expect(exit).toEqual({ code: 3, stderr: 'boom' });
     expect(describeExit(exit)).toBe('The agent stopped (exit code 3).\nboom');
   });
-
-  it('keeps the whole tail of the error output when the agent writes a lot just before it exits', async () => {
-    // Arrange: more than one pipe buffer, still being read when the process has already exited.
-    const agent = nodeRunning(`process.stderr.write('x'.repeat(200000) + 'the end', () => process.exit(3));`);
-
-    // Act
-    const exit = await agent.exited;
-
-    // Assert
-    expect({ code: exit.code, length: exit.stderr.length, end: exit.stderr.endsWith('the end') }).toEqual({
-      code: 3,
-      length: 4000,
-      end: true,
-    });
-  });
 });

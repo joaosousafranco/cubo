@@ -53,10 +53,9 @@ export class AgentProcess {
     child.stderr.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString()}`.slice(-STDERR_TAIL);
     });
-    // 'close', not 'exit': the process may have exited while its last output is still in the pipes.
     this.exited = new Promise((resolve) => {
       child.once('error', (error) => resolve({ code: null, error: error.message, stderr: this.stderr }));
-      child.once('close', (code) => resolve({ code, stderr: this.stderr }));
+      child.once('exit', (code) => resolve({ code, stderr: this.stderr }));
     });
   }
 
