@@ -1,7 +1,15 @@
 // Tests for board.mjs: node --test .cubo/apps/kanban/board.test.mjs
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
@@ -600,5 +608,814 @@ describe('error handling', () => {
     // Assert
     assert.equal(run.code, 1);
     assert.match(run.err, /Unknown verb "move"/);
+  });
+});
+
+describe('error paths of every verb', () => {
+  test('every verb that takes an id fails on an unknown id and leaves the board as it is', () => {
+    // Arrange
+    added();
+    const before = readFileSync(file, 'utf8');
+
+    // Act
+    const runs = [
+      board(['start', 'zzzzzz']),
+      board(['check', 'zzzzzz', '1']),
+      board(['uncheck', 'zzzzzz', '1']),
+      board(['fail', 'zzzzzz', '1', 'why']),
+      board(['ask', 'zzzzzz', 'Why?']),
+      board(['answered', 'zzzzzz']),
+      board(['done', 'zzzzzz']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /No card has the id zzzzzz/);
+      assert.equal(run.out, '');
+    }
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  test('every verb that takes an id fails on a malformed id', () => {
+    // Arrange
+    added();
+
+    // Act
+    const runs = [
+      board(['start', 'ABCDEF']),
+      board(['check', 'abc', '1']),
+      board(['uncheck', 'abcdefg', '1']),
+      board(['fail', '../x', '1', 'why']),
+      board(['ask', 'ab cd!', 'Why?']),
+      board(['answered', 'ABCDEF']),
+      board(['done', 'abc-12']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /is not a card id/);
+    }
+  });
+
+  test('every verb that takes an id fails without one', () => {
+    // Act
+    const runs = [
+      board(['start', '']),
+      board(['check']),
+      board(['uncheck']),
+      board(['fail']),
+      board(['ask']),
+      board(['answered']),
+      board(['done']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /Say which card: its id/);
+    }
+    assert.equal(existsSync(file), false);
+  });
+
+  test('fail without an item number or without a reason fails and leaves the item waiting', () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const noItem = board(['fail', task.id]);
+    const noReason = board(['fail', task.id, '2']);
+
+    // Assert
+    assert.equal(noItem.code, 1);
+    assert.match(noItem.err, /item number from 1 to 6/);
+    assert.equal(noReason.code, 1);
+    assert.match(noReason.err, /reason of 1 to 500/);
+    assert.equal(tasks()[0].dod[1].state, 'wait');
+  });
+
+  test('an item number that is not a whole number fails; one with spaces around it passes', () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const half = board(['check', task.id, '1.5']);
+    const negative = board(['check', task.id, '-1']);
+    const spaced = board(['check', task.id, ' 2 ']);
+
+    // Assert
+    assert.equal(half.code, 1);
+    assert.match(half.err, /item number from 1 to 6/);
+    assert.equal(negative.code, 1);
+    assert.equal(spaced.code, 0);
+    assert.equal(tasks()[0].dod[1].state, 'ok');
+  });
+
+  test('--by over 80 characters or with no name fails on add, check, fail and ask', () => {
+    // Arrange
+    const task = started();
+    const long = 'n'.repeat(81);
+
+    // Act
+    const runs = [
+      board(['add', cardFile(), '--by', long]),
+      board(['add', cardFile(), '--by']),
+      board(['check', task.id, '1', '--by', long]),
+      board(['fail', task.id, '1', 'why', '--by', '   ']),
+      board(['ask', task.id, 'Why?', '--by']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /--by takes a name of 1 to 80/);
+    }
+    assert.equal(tasks().length, 1);
+    assert.equal(tasks()[0].dod[0].state, 'wait');
+    assert.equal('question' in tasks()[0], false);
+  });
+
+  test('--by of exactly 80 characters is kept', () => {
+    // Act
+    const run = board(['add', cardFile(), '--by', 'n'.repeat(80)]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].createdBy, 'n'.repeat(80));
+  });
+
+  test('add with no --by records the author as unknown', () => {
+    // Act
+    const run = board(['add', cardFile()]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].createdBy, 'unknown');
+  });
+
+  test('a card started twice keeps its first start time', () => {
+    // Arrange
+    const task = started();
+    const first = tasks()[0].startedAt;
+
+    // Act
+    const again = board(['start', task.id]);
+
+    // Assert
+    assert.equal(again.code, 1);
+    assert.match(
+      again.err,
+      new RegExp(`Card ${task.id} is in-progress; only a card in Todo can start`),
+    );
+    assert.equal(tasks()[0].startedAt, first);
+  });
+
+  test('check, uncheck and fail on a Todo card fail and leave its checklist waiting', () => {
+    // Arrange
+    const task = added();
+
+    // Act
+    const runs = [
+      board(['check', task.id, '1']),
+      board(['uncheck', task.id, '1']),
+      board(['fail', task.id, '1', 'why']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /is todo; only a card In progress/);
+    }
+    assert.ok(tasks()[0].dod.every((item) => item.state === 'wait'));
+  });
+
+  test('done with no item passed lists all six as waiting', () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const run = board(['done', task.id]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /6 verification points left/);
+    DOD.forEach((text, index) => {
+      assert.ok(run.err.includes(`${index + 1}. ${text} (waiting)`), text);
+    });
+  });
+
+  test('done with five passed and one failed names the single point left', () => {
+    // Arrange
+    const task = started();
+    for (const n of ['1', '2', '3', '4', '5']) board(['check', task.id, n]);
+    board(['fail', task.id, '6', 'A token is in .env']);
+
+    // Act
+    const run = board(['done', task.id]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /1 verification point left:/);
+    assert.ok(run.err.includes(`6. ${DOD[5]} (failed: A token is in .env)`));
+    assert.equal(tasks()[0].status, 'in-progress');
+  });
+
+  test('done after a pass is unchecked again fails', () => {
+    // Arrange
+    const task = started();
+    checkAll(task.id);
+    board(['uncheck', task.id, '4']);
+
+    // Act
+    const run = board(['done', task.id]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.ok(run.err.includes(`4. ${DOD[3]} (waiting)`));
+  });
+
+  test('ask on a Todo card is allowed; answered with no open question changes nothing', () => {
+    // Arrange
+    const task = added();
+    const before = readFileSync(file, 'utf8');
+
+    // Act
+    const answered = board(['answered', task.id]);
+    const after = readFileSync(file, 'utf8');
+    const ask = board(['ask', task.id, 'Which format?']);
+
+    // Assert
+    assert.equal(answered.code, 0);
+    assert.equal(after, before);
+    assert.equal(ask.code, 0);
+    assert.equal(tasks()[0].question.text, 'Which format?');
+  });
+
+  test('a second question replaces the open one', () => {
+    // Arrange
+    const task = started();
+    board(['ask', task.id, 'First?']);
+
+    // Act
+    const run = board(['ask', task.id, 'Second?']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].question.text, 'Second?');
+  });
+
+  test('no verb prints the usage and fails', () => {
+    // Act
+    const run = board([]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /^Usage: node \.cubo\/apps\/kanban\/board\.mjs <verb>/);
+  });
+});
+
+describe('ready gate edges', () => {
+  test('a section with only blank lines is blank and fails the gate', () => {
+    // Act
+    const run = board(['add', cardFile(markdown('X', { ...SECTIONS, What: '\n   \n\t\n' }))]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /missing or blank: What\./);
+    assert.equal(existsSync(file), false);
+  });
+
+  test('a heading with no section name fails as an unknown section', () => {
+    // Act
+    const run = board(['add', cardFile(`${markdown()}\n##\nmore`)]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /Unknown section ""/);
+  });
+
+  test('sub-headings and a second "#" line inside a section stay part of its text', () => {
+    // Arrange
+    const how = '### Step 1\nDo it.\n# Not a title\nDone.';
+
+    // Act
+    const run = board(['add', cardFile(markdown('X', { ...SECTIONS, How: how }))]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].title, 'X');
+    assert.equal(tasks()[0].how, how);
+  });
+
+  test('a card file with Windows line endings reads the same', () => {
+    // Act
+    const run = board(['add', cardFile(markdown().replace(/\n/g, '\r\n'))]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].what, SECTIONS.What);
+    assert.equal(tasks()[0].acceptanceCriteria, SECTIONS['Acceptance Criteria']);
+  });
+
+  test('a card file over 60000 characters fails', () => {
+    // Act
+    const run = board(['add', cardFile(`${markdown()}\n${' '.repeat(60001)}`)]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /at most 60000 characters/);
+    assert.equal(existsSync(file), false);
+  });
+
+  test('add --stdin with nothing on stdin fails the gate', () => {
+    // Act
+    const run = board(['add', '--stdin'], {}, { input: '' });
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /not ready/);
+  });
+
+  test('add with both a file and --stdin fails', () => {
+    // Act
+    const run = board(['add', cardFile(), '--stdin'], {}, { input: markdown() });
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /one card file, or --stdin, not both/);
+    assert.equal(existsSync(file), false);
+  });
+});
+
+describe('boards in the old format', () => {
+  function oldBoard(dod, status = 'in-progress') {
+    const task = added();
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    old.tasks[0].status = status;
+    if (dod === undefined) delete old.tasks[0].dod;
+    else old.tasks[0].dod = dod;
+    writeFileSync(file, JSON.stringify(old));
+    return task;
+  }
+
+  test('state prints an old board as it is stored', () => {
+    // Arrange
+    oldBoard(DOD.map((text) => ({ text, done: true })));
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+
+    // Act
+    const run = board(['state']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(JSON.parse(run.out), stored);
+  });
+
+  test('done on an old card with every tick done:false lists all six as waiting', () => {
+    // Arrange
+    const task = oldBoard(DOD.map((text) => ({ text, done: false })));
+
+    // Act
+    const run = board(['done', task.id]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /6 verification points left/);
+    assert.equal(tasks()[0].status, 'in-progress');
+  });
+
+  test('done on an old card with every tick done:true moves it to Done', () => {
+    // Arrange
+    const task = oldBoard(DOD.map((text) => ({ text, done: true })));
+
+    // Act
+    const run = board(['done', task.id]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].status, 'done');
+  });
+
+  test('a check on an old card turns every tick into a state, keeping its done ticks', () => {
+    // Arrange
+    const task = oldBoard(DOD.map((text, index) => ({ text, done: index < 2 })));
+
+    // Act
+    const run = board(['check', task.id, '3']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(
+      tasks()[0].dod,
+      DOD.map((text, index) => ({
+        text,
+        state: index < 3 ? 'ok' : 'wait',
+        auto: AUTO[index],
+      })),
+    );
+  });
+
+  test('a card from before the checklist (no dod) gets the six points on its first check', () => {
+    // Arrange
+    const task = oldBoard(undefined);
+
+    // Act
+    const blocked = board(['done', task.id]);
+    const check = board(['check', task.id, '1']);
+
+    // Assert
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.err, /6 verification points left/);
+    assert.equal(check.code, 0);
+    assert.deepEqual(
+      tasks()[0].dod,
+      DOD.map((text, index) => ({ text, state: index === 0 ? 'ok' : 'wait', auto: AUTO[index] })),
+    );
+  });
+
+  test('an old Todo card with no dod starts and its brief lists the six points', () => {
+    // Arrange
+    const task = oldBoard(undefined, 'todo');
+
+    // Act
+    const run = board(['start', task.id]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    for (const [index, text] of DOD.entries()) {
+      assert.ok(run.out.includes(`${index + 1}. ${text}`), text);
+    }
+  });
+});
+
+describe('a missing or corrupt board file', () => {
+  test('state on a missing board prints an empty board and does not create the file', () => {
+    // Act
+    const run = board(['state']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(existsSync(file), false);
+    assert.equal(existsSync(dirname(file)), false);
+  });
+
+  test('a verb on a card of a missing board fails with no card and creates no board', () => {
+    // Act
+    const runs = [
+      board(['start', 'abcdef']),
+      board(['done', 'abcdef']),
+      board(['answered', 'abcdef']),
+    ];
+
+    // Assert
+    for (const run of runs) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /No card has the id abcdef/);
+    }
+    assert.equal(existsSync(file), false);
+  });
+
+  test('clear-done on a missing board writes an empty board', () => {
+    // Act
+    const run = board(['clear-done']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(JSON.parse(run.out), { tasks: [] });
+    assert.deepEqual(tasks(), []);
+  });
+
+  test('add on a missing board creates its folder and the file', () => {
+    // Act
+    const run = board(['add', cardFile()]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks().length, 1);
+  });
+
+  for (const [name, content, message] of [
+    ['an empty file', '', /not valid JSON/],
+    ['truncated JSON', '{"tasks": [{"id": "abc', /not valid JSON/],
+    ['an object with no tasks', '{}', /has no "tasks" list/],
+    ['tasks that is not a list', '{"tasks": {}}', /has no "tasks" list/],
+    ['null', 'null', /has no "tasks" list/],
+    ['a list', '[]', /has no "tasks" list/],
+  ]) {
+    test(`${name} fails every verb, is left as it is and leaves no lock or temp file`, () => {
+      // Arrange
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, content);
+
+      // Act
+      const runs = [
+        board(['state']),
+        board(['add', cardFile()]),
+        board(['start', 'abcdef']),
+        board(['check', 'abcdef', '1']),
+        board(['ask', 'abcdef', 'Why?']),
+        board(['answered', 'abcdef']),
+        board(['done', 'abcdef']),
+        board(['clear-done']),
+      ];
+
+      // Assert
+      for (const run of runs) {
+        assert.equal(run.code, 1);
+        assert.match(run.err, message);
+        assert.ok(run.err.includes(file), 'names the file');
+      }
+      assert.equal(readFileSync(file, 'utf8'), content);
+      assert.deepEqual(readdirSync(dirname(file)), ['kanban.json']);
+    });
+  }
+
+  test('KANBAN_FILE as a relative path is read from the current folder', () => {
+    // Act
+    const run = board(['add', cardFile()], { KANBAN_FILE: 'boards/k.json' });
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(
+      JSON.parse(readFileSync(join(folder, 'boards', 'k.json'), 'utf8')).tasks.length,
+      1,
+    );
+  });
+});
+
+describe('clear-done', () => {
+  test('leaves every Todo and In progress card exactly as it was', () => {
+    // Arrange
+    const todo = added('todo');
+    const doing = started('doing');
+    board(['check', doing.id, '2', '--by', 'Grace']);
+    board(['fail', doing.id, '3', 'flaky']);
+    board(['ask', doing.id, 'Which?']);
+    const done = started('done');
+    checkAll(done.id);
+    board(['done', done.id]);
+    const kept = tasks().filter((task) => task.id !== done.id);
+
+    // Act
+    const run = board(['clear-done']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(tasks(), kept);
+    assert.deepEqual(JSON.parse(run.out).tasks, kept);
+    assert.deepEqual(
+      kept.map((task) => task.id),
+      [todo.id, doing.id],
+    );
+  });
+
+  test('with no Done card leaves the board unchanged', () => {
+    // Arrange
+    added('a');
+    started('b');
+    const before = tasks();
+
+    // Act
+    const run = board(['clear-done']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(tasks(), before);
+  });
+
+  test('with only Done cards empties the board', () => {
+    // Arrange
+    for (const title of ['a', 'b']) {
+      const task = started(title);
+      checkAll(task.id);
+      board(['done', task.id]);
+    }
+
+    // Act
+    const run = board(['clear-done']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.deepEqual(tasks(), []);
+  });
+});
+
+describe('shell-looking input is plain text', () => {
+  const nasty = (pwned) => `"; rm -rf x; $(touch ${pwned}) \`touch ${pwned}\` 'q' \\ && echo $HOME`;
+
+  test('a card title, its sections and --by keep the text as written and run nothing', () => {
+    // Arrange
+    const pwned = join(folder, 'pwned');
+    const text = nasty(pwned);
+    const card = markdown(text.slice(0, 120), {
+      ...SECTIONS,
+      What: text,
+      How: `| ${text} > /tmp/x`,
+    });
+
+    // Act
+    const run = board(['add', cardFile(card), '--by', text.slice(0, 80)]);
+
+    // Assert
+    assert.equal(run.code, 0);
+    const [task] = tasks();
+    assert.equal(task.title, text.slice(0, 120));
+    assert.equal(task.what, text);
+    assert.equal(task.how, `| ${text} > /tmp/x`);
+    assert.equal(task.createdBy, text.slice(0, 80));
+    assert.equal(existsSync(pwned), false);
+  });
+
+  test('the same text through --stdin is kept as written', () => {
+    // Arrange
+    const pwned = join(folder, 'pwned');
+    const text = nasty(pwned);
+
+    // Act
+    const run = board(['add', '--stdin'], {}, { input: markdown('X', { ...SECTIONS, Why: text }) });
+
+    // Assert
+    assert.equal(run.code, 0);
+    assert.equal(tasks()[0].why, text);
+    assert.equal(existsSync(pwned), false);
+  });
+
+  test('a fail reason and a question keep the text as written, and the brief prints it back', () => {
+    // Arrange
+    const pwned = join(folder, 'pwned');
+    const text = nasty(pwned);
+    const task = added('X');
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    old.tasks[0].what = text;
+    writeFileSync(file, JSON.stringify(old));
+
+    // Act
+    const start = board(['start', task.id]);
+    const fail = board(['fail', task.id, '1', text, '--by', 'Grace']);
+    const ask = board(['ask', task.id, text]);
+
+    // Assert
+    assert.equal(start.code, 0);
+    assert.ok(start.out.includes(`## What\n${text}\n`));
+    assert.equal(fail.code, 0);
+    assert.equal(tasks()[0].dod[0].reason, text);
+    assert.equal(ask.code, 0);
+    assert.equal(tasks()[0].question.text, text);
+    assert.equal(existsSync(pwned), false);
+  });
+
+  test('shell characters as an id or an item number are refused, not run', () => {
+    // Arrange
+    const pwned = join(folder, 'pwned');
+    const task = started();
+
+    // Act
+    const id = board(['done', `$(touch ${pwned})`]);
+    const item = board(['check', task.id, `1; touch ${pwned}`]);
+
+    // Assert
+    assert.equal(id.code, 1);
+    assert.match(id.err, /is not a card id/);
+    assert.equal(item.code, 1);
+    assert.match(item.err, /item number/);
+    assert.equal(existsSync(pwned), false);
+  });
+});
+
+describe('concurrency and the lock', () => {
+  function boardAsync(args) {
+    const { CUBO_INPUT: _input, ...rest } = process.env;
+    return new Promise((done) => {
+      const child = spawn(process.execPath, [BOARD, ...args], {
+        cwd: folder,
+        env: { ...rest, KANBAN_FILE: file },
+      });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (chunk) => {
+        out += chunk;
+      });
+      child.stderr.on('data', (chunk) => {
+        err += chunk;
+      });
+      child.on('close', (code) => done({ code, out: out.trim(), err: err.trim() }));
+    });
+  }
+
+  test('two add processes at once both keep their cards', async () => {
+    // Arrange
+    const a = cardFile(markdown('A'), 'a.md');
+    const b = cardFile(markdown('B'), 'b.md');
+
+    // Act
+    const runs = await Promise.all([boardAsync(['add', a]), boardAsync(['add', b])]);
+
+    // Assert
+    for (const run of runs) assert.equal(run.code, 0, run.err);
+    assert.deepEqual(
+      tasks()
+        .map((task) => task.title)
+        .sort(),
+      ['A', 'B'],
+    );
+  });
+
+  test('ten add processes at once keep all ten cards with distinct ids', async () => {
+    // Arrange
+    const titles = Array.from({ length: 10 }, (_, index) => `card ${index}`);
+    const files = titles.map((title, index) => cardFile(markdown(title), `${index}.md`));
+
+    // Act
+    const runs = await Promise.all(files.map((path) => boardAsync(['add', path])));
+
+    // Assert
+    for (const run of runs) assert.equal(run.code, 0, run.err);
+    assert.deepEqual(
+      tasks()
+        .map((task) => task.title)
+        .sort(),
+      [...titles].sort(),
+    );
+    assert.equal(new Set(tasks().map((task) => task.id)).size, 10);
+    assert.deepEqual(readdirSync(dirname(file)), ['kanban.json']);
+  });
+
+  test('two processes starting the same card at once: exactly one starts it', async () => {
+    // Arrange
+    const task = added();
+
+    // Act
+    const runs = await Promise.all([
+      boardAsync(['start', task.id]),
+      boardAsync(['start', task.id]),
+    ]);
+
+    // Assert
+    assert.deepEqual(runs.map((run) => run.code).sort(), [0, 1]);
+    assert.match(runs.find((run) => run.code === 1).err, /only a card in Todo can start/);
+    assert.equal(tasks()[0].status, 'in-progress');
+  });
+
+  test('checks of all six points at once all land', async () => {
+    // Arrange
+    const task = started();
+
+    // Act
+    const runs = await Promise.all(
+      ['1', '2', '3', '4', '5', '6'].map((n) => boardAsync(['check', task.id, n])),
+    );
+
+    // Assert
+    for (const run of runs) assert.equal(run.code, 0, run.err);
+    assert.ok(tasks()[0].dod.every((item) => item.state === 'ok'));
+  });
+
+  test('a stale lock (over 10 seconds old) is taken over and removed', () => {
+    // Arrange
+    mkdirSync(dirname(file), { recursive: true });
+    const lock = `${file}.lock`;
+    writeFileSync(lock, '');
+    const old = new Date(Date.now() - 20000);
+    utimesSync(lock, old, old);
+
+    // Act
+    const run = board(['add', cardFile()]);
+
+    // Assert
+    assert.equal(run.code, 0, run.err);
+    assert.equal(tasks().length, 1);
+    assert.equal(existsSync(lock), false);
+  });
+
+  test('a fresh lock held by another process makes add fail as busy and leaves the board as it is', () => {
+    // Arrange
+    added('first');
+    const before = readFileSync(file, 'utf8');
+    const lock = `${file}.lock`;
+    writeFileSync(lock, '');
+
+    // Act
+    const run = board(['add', cardFile(markdown('second'))]);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.match(run.err, /The board is busy; try again in a moment/);
+    assert.equal(readFileSync(file, 'utf8'), before);
+    assert.equal(existsSync(lock), true, 'the other holder keeps its lock');
+  });
+
+  test('a failing verb releases the lock', () => {
+    // Arrange
+    added();
+
+    // Act
+    const failed = board(['start', 'zzzzzz']);
+    const next = board(['add', cardFile(markdown('next'))]);
+
+    // Assert
+    assert.equal(failed.code, 1);
+    assert.equal(existsSync(`${file}.lock`), false);
+    assert.equal(next.code, 0);
   });
 });
