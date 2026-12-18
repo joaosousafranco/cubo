@@ -73,6 +73,20 @@ function Palette({
   return <CommandPalette chooseTheme={chooseTheme} open={open} onOpenChange={setOpen} returnFocusTo={returnFocusTo} />;
 }
 
+/** The palette beside a field that can have the focus as Ctrl K is pressed, and a way to take that field away. */
+function Beside({ chooseTheme }: { chooseTheme: () => void }) {
+  const [field, setField] = useState(true);
+  return (
+    <>
+      {field && <input aria-label="elsewhere" />}
+      <button type="button" onClick={() => setField(false)}>
+        remove the field
+      </button>
+      <Palette chooseTheme={chooseTheme} />
+    </>
+  );
+}
+
 function renderPalette(options: RenderOptions = {}) {
   const chooseTheme = vi.fn();
   const rendered = renderWithOffice(<Palette chooseTheme={chooseTheme} />, { snapshot: SNAPSHOT, ...options });
@@ -360,6 +374,79 @@ describe('CommandPalette', () => {
       await waitFor(() => expect(document.activeElement).toBe(fallback));
       opener.remove();
       fallback.remove();
+    });
+  });
+
+  describe('focus after a dialog a choice opened', () => {
+    const paletteButton = () => screen.getByRole('button', { name: 'Search or do anything' });
+
+    async function chooseSettings(user: ReturnType<typeof renderWithOffice>['user']) {
+      await user.type(await screen.findByRole('combobox'), 'Office settings');
+      press('Enter');
+      await screen.findByRole('dialog', { name: 'Office settings' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search and commands' })).toBeNull());
+    }
+
+    it('goes back to the palette button the palette was opened from', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      await user.click(paletteButton());
+      await chooseSettings(user);
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
+    });
+
+    it('goes back to what had the focus as Ctrl K opened the palette', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<Beside chooseTheme={vi.fn()} />, { snapshot: SNAPSHOT });
+      const field = screen.getByRole('textbox', { name: 'elsewhere' });
+      await user.click(field);
+      await user.keyboard('{Control>}k{/Control}');
+      await chooseSettings(user);
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(field));
+    });
+
+    it('goes back to the palette button when what had the focus as Ctrl K opened the palette is gone', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<Beside chooseTheme={vi.fn()} />, { snapshot: SNAPSHOT });
+      const remove = screen.getByRole('button', { name: 'remove the field' });
+      await user.click(screen.getByRole('textbox', { name: 'elsewhere' }));
+      await user.keyboard('{Control>}k{/Control}');
+      await chooseSettings(user);
+      act(() => remove.click());
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('textbox', { name: 'elsewhere' })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
+    });
+
+    it('goes back to the palette button when nothing had the focus as Ctrl K opened the palette', async () => {
+      // Arrange
+      const { user } = renderPalette();
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      await chooseSettings(user);
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
     });
   });
 

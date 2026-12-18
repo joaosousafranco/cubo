@@ -366,6 +366,7 @@ export function CommandPalette({
 }) {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   // Before the dialog moves the focus in: its own effects come after this one.
   useLayoutEffect(() => {
     if (!open) return;
@@ -404,6 +405,7 @@ export function CommandPalette({
   return (
     <>
       <Button
+        ref={button}
         variant="outline"
         size="sm"
         aria-keyshortcuts="Control+K Meta+K"
@@ -416,7 +418,8 @@ export function CommandPalette({
         <span className="hidden md:inline">{t('palette.search')}</span>
         <kbd className="hidden rounded border bg-muted px-1 font-sans text-[10px] md:inline">{shortcut}</kbd>
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      {/* Opened with Ctrl K from something that has since gone, what the palette opened gives the focus to its button. */}
+      <Dialog open={open} onOpenChange={setOpen} fallbackFocus={button}>
         {open && (
           <PalettePanel chooseTheme={chooseTheme} close={() => setOpen(false)} onCloseAutoFocus={giveFocusBack} />
         )}
