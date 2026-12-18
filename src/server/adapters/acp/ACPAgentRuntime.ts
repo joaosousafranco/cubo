@@ -64,8 +64,14 @@ export class ACPAgentRuntime implements AgentRuntime {
       ...(request.servers ?? []).map(stdioServer),
     ];
     const base = { cwd: request.cwd, mcpServers, ...(systemPrompt ? { systemPrompt } : {}) };
+    // Another session closing while this one opens leaves the process running for it.
+    const release = connection.holdForOpening();
     const [opened, failure] = await this.resumeOrCreate(connection, base, request.resumeSessionId);
-    if (failure) return Fail(this.connectionFailure(harness, failure));
+    if (failure) {
+      release();
+      this.releaseIfIdle(connection);
+      return Fail(this.connectionFailure(harness, failure));
+    }
     connection.attach(opened.sessionId, {
       onUpdate: (update) => {
         for (const activity of activitiesFromUpdate(update)) listener.onActivity(activity);
@@ -78,6 +84,7 @@ export class ACPAgentRuntime implements AgentRuntime {
       },
       ...(request.terminals ? { terminals: request.terminals } : {}),
     });
+    release();
     const session = new ACPAgentSession(
       connection,
       {
@@ -219,7 +226,7 @@ export class ACPAgentRuntime implements AgentRuntime {
   }
 
   private releaseIfIdle(connection: ACPConnection): void {
-    if (connection.sessionCount === 0) connection.stop();
+    if (connection.idle) connection.stop();
   }
 
   private async runTerminalLogin(

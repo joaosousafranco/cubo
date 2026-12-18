@@ -1,3 +1,5 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
@@ -381,6 +383,78 @@ describe('ACPAgentRuntime', () => {
       ]);
 
       expect([first[0]!.id, second[0]!.id]).toEqual(['fake-session-1', 'fake-session-2']);
+    });
+
+    it('keeps the agent process for a session still opening when the last open one closes', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const slow = fakeHarness({ FAKE_ACP_NEW_DELAY_MS: '300' });
+      const first = await opened(runtime, slow);
+
+      // Act
+      const opening = runtime.openSession(request(slow).sessionRequest);
+      await first.session.close();
+      const [second, failure] = await opening;
+      const [end] = second ? await second.prompt([{ type: 'text', text: 'still here' }]) : [undefined];
+
+      // Assert
+      expect({ id: second?.id, failure, stopReason: end?.stopReason }).toEqual({
+        id: 'fake-session-2',
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+    });
+
+    it('stops the agent process when the only session opening on it fails', async () => {
+      // Arrange
+      const folder = mkdtempSync(join(tmpdir(), 'cubo-acp-pid-'));
+      const pidFile = join(folder, 'agent.pid');
+      const harness = fakeHarness({ FAKE_ACP_NEW_FAILS: '1', FAKE_ACP_PID_FILE: pidFile });
+      const isRunning = (pid: number) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      try {
+        // Act
+        const [session, failure] = await newRuntime().openSession(request(harness).sessionRequest);
+        const pid = Number(readFileSync(pidFile, 'utf8'));
+        await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+
+        // Assert
+        expect({ session, failure: failure?.message, running: isRunning(pid) }).toEqual({
+          session: undefined,
+          failure: expect.stringContaining('No sessions today'),
+          running: false,
+        });
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('keeps the agent process for a session opening beside one that fails', async () => {
+      // Arrange
+      const runtime = newRuntime();
+      const harness = fakeHarness({ FAKE_ACP_NEW_FAILS: 'first', FAKE_ACP_NEW_DELAY_MS: '300' });
+
+      // Act
+      const [[failed, failure], [second]] = await Promise.all([
+        runtime.openSession(request(harness).sessionRequest),
+        runtime.openSession(request(harness).sessionRequest),
+      ]);
+      const [end] = second ? await second.prompt([{ type: 'text', text: 'still here' }]) : [undefined];
+
+      // Assert
+      expect({ failed, failure: failure?.message, id: second?.id, stopReason: end?.stopReason }).toEqual({
+        failed: undefined,
+        failure: expect.stringContaining('No sessions today'),
+        id: 'fake-session-1',
+        stopReason: 'end_turn',
+      });
     });
 
     it('stops the agent process once its last session closes', async () => {

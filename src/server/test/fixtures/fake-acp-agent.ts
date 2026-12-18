@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
@@ -21,6 +22,7 @@ let signedIn = env.FAKE_ACP_AUTH !== 'required';
 /** A sign-in that ran out: sessions open, but every prompt asks for a sign-in again, as a real agent's expired one does. */
 const signInRanOut = env.FAKE_ACP_AUTH === 'expired';
 let sessionCount = 0;
+let refusedFirstNew = false;
 const sessionModes = new Map<string, string>();
 const systemPrompts = new Map<string, string>();
 const promptsSeen = new Map<string, number>();
@@ -30,6 +32,9 @@ const cancelled = new Set<string>();
 const contextUsed = new Map<string, number>();
 const CONTEXT_WINDOW = 1_000_000;
 const GROW_STEP = 100_000;
+
+// With FAKE_ACP_PID_FILE, the agent says which process it is, for a test to see when it stops.
+if (env.FAKE_ACP_PID_FILE) writeFileSync(env.FAKE_ACP_PID_FILE, String(process.pid));
 
 if (process.argv.includes('--login')) {
   process.stdout.write('Signed in.\n');
@@ -226,9 +231,15 @@ acp
   })
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     requireSignIn();
-    if (env.FAKE_ACP_NEW_FAILS === '1') throw acp.RequestError.internalError({}, 'No sessions today');
+    // FAKE_ACP_NEW_FAILS=1 fails every new session; `first` fails only the first one asked for.
+    if (env.FAKE_ACP_NEW_FAILS === '1' || (env.FAKE_ACP_NEW_FAILS === 'first' && !refusedFirstNew)) {
+      refusedFirstNew = true;
+      throw acp.RequestError.internalError({}, 'No sessions today');
+    }
     sessionCount += 1;
     const sessionId = `fake-session-${sessionCount}`;
+    // With FAKE_ACP_NEW_DELAY_MS, the agent takes that long to open a session, as a busy one does.
+    await sleep(Number(env.FAKE_ACP_NEW_DELAY_MS ?? 0));
     // Before the answer, the earliest an agent could: the client has no handler for the session yet.
     if (env.FAKE_ACP_COMMANDS === '1') {
       await client.notify(acp.methods.client.session.update, {

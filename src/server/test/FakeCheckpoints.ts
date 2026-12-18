@@ -12,8 +12,17 @@ export class FakeCheckpoints implements Checkpoints {
   differing: readonly string[] = [];
   /** Makes the next calls fail. */
   failing = false;
+  /** Makes the next takes wait until `release` runs. */
+  holding = false;
+  private waiting: (() => void)[] = [];
+
+  /** Lets the takes held so far go on. */
+  release(): void {
+    for (const resume of this.waiting.splice(0)) resume();
+  }
 
   async take(taskId: string, folder: string, label: string): Promise<Result<void, WorkspaceFailure>> {
+    if (this.holding) await new Promise<void>((resume) => this.waiting.push(resume));
     if (this.failing) return Fail(new WorkspaceFailure('git is not available'));
     this.taken.push({ taskId, folder, label });
     return Ok(undefined);
