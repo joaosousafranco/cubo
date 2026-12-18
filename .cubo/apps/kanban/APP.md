@@ -15,7 +15,8 @@ markdown file in the template below and passing it to `add` (or piping it with `
 
     node .cubo/apps/kanban/board.mjs add card.md --by <your name> [--design <designId>]
 
-`--design` links a design from `designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board.
+`--by` is required: `add` refuses a card without it and leaves the board as it is. `--design` links a design from
+`designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board.
 
 **The ready gate:** `add` refuses a card whose title or any required section is missing or blank, and names each gap.
 Write `N/A` and a short reason for a section that does not apply; a bare `N/A` does not count. The title has 1 to 120

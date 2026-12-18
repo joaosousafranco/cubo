@@ -206,11 +206,24 @@ describe('the board version', () => {
     );
 
     // Act
-    const result = board(['add', card]);
+    const result = board(['add', card, '--by', 'Ada']);
 
     // Assert
     assert.equal(result.code, 0, result.err);
     assert.equal(saved().version, 1);
+    assert.deepEqual(JSON.parse(result.out), saved());
+  });
+
+  test('a board with no version prints what is written: the version too', () => {
+    // Arrange
+    boardWith([]);
+
+    // Act
+    const result = board(['uncheck', 'abc123', '1']);
+
+    // Assert
+    assert.equal(result.code, 0, result.err);
+    assert.deepEqual(JSON.parse(result.out), saved());
   });
 
   test('a board of a version this copy does not know is not changed, and says why', () => {
@@ -251,6 +264,36 @@ describe('the board version', () => {
       assert.equal(readFileSync(file, 'utf8'), content);
     });
   }
+
+  test('a board of an unknown version with valid cards says to update board.mjs before any rule of a changing verb', () => {
+    // Arrange
+    boardWith([], { version: 2 });
+    const before = readFileSync(file, 'utf8');
+    const card = join(folder, 'card.md');
+    writeFileSync(card, '# Missing every section');
+
+    // Act
+    const runs = [
+      board(['add', card, '--by', 'Ada']),
+      board(['start', 'abc123']),
+      board(['check', 'abc123', '1']),
+      board(['uncheck', 'abc123', '1']),
+      board(['fail', 'abc123', '1', 'red']),
+      board(['ask', 'abc123', 'Which?']),
+      board(['answered', 'abc123']),
+      board(['done', 'abc123']),
+      board(['done', 'zzzzzz']),
+      board(['clear-done']),
+    ];
+
+    // Assert
+    for (const run of runs.slice(1)) {
+      assert.equal(run.code, 1);
+      assert.match(run.err, /version 2.*knows version 1.*Update \.cubo\/apps\/kanban\/board\.mjs/s);
+    }
+    assert.match(runs[0].err, /not ready/);
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
 
   test('a board with a null task is not valid, and done leaves it as it is', () => {
     // Arrange

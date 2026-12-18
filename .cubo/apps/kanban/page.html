@@ -70,7 +70,7 @@
 
   .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px 14px; }
   @media (max-width: 640px) { .board, .strip { grid-template-columns: 1fr; } }
-  .column { background: var(--column); border-radius: 8px; padding: 8px; min-height: 160px; border: 2px solid transparent; }
+  .column { background: var(--column); border-radius: 8px; padding: 8px; min-height: 160px; min-width: 0; border: 2px solid transparent; }
   .column.over { background: var(--drop); border-color: var(--accent); border-style: dashed; }
   .column h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 4px 8px; display: flex; gap: 6px; }
   .column h2 .count { color: var(--muted); font-weight: 500; }
@@ -86,6 +86,7 @@
   .badge { font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); overflow-wrap: anywhere; }
   .badge.design { color: var(--accent); border-color: currentColor; }
   .badge.lead { color: var(--warn); border-color: currentColor; }
+  .badge.by { max-width: 100%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
   .badge.ask { color: var(--warn); border-color: currentColor; font-weight: 600; }
   .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; display: flex; }
   .bar i { display: block; height: 100%; background: var(--ok); }
@@ -180,6 +181,8 @@
       progress: '{ok} of {total} verification points passed',
       close: 'Close',
       addedBy: 'added by {name}',
+      by: 'by {name}',
+      unknownAgent: 'unknown agent',
       people: 'People and times',
       createdBy: 'Made by',
       createdAt: 'Made',
@@ -250,6 +253,8 @@
       progress: '{ok} de {total} pontos de verificação passaram',
       close: 'Fechar',
       addedBy: 'criado por {name}',
+      by: 'por {name}',
+      unknownAgent: 'agente desconhecido',
       people: 'Pessoas e datas',
       createdBy: 'Criado por',
       createdAt: 'Criado',
@@ -383,6 +388,15 @@
   function leadOf(task) {
     return text(task.lead) || t('aLead');
   }
+  /** Who added the card; a card from before `add` needed --by says "unknown" (or nothing): a translated placeholder. */
+  function authorOf(task) {
+    const name = text(task.createdBy).trim();
+    return name && name !== 'unknown' ? name : t('unknownAgent');
+  }
+  /** A Done card from an old board may have no saved checklist: then it has no progress to show, not "0 of 6". */
+  function hasChecklist(task) {
+    return task.status !== 'done' || Array.isArray(task.dod);
+  }
 
   function openDetails(id, from) {
     openId = id;
@@ -413,13 +427,16 @@
 
     const row = element('div', 'row');
     row.append(element('span', 'id', `#${task.id}`));
+    const by = element('span', 'badge by', t('by', { name: authorOf(task) }));
+    by.title = by.textContent;
+    row.append(by);
     if (designOf(task)) row.append(element('span', 'badge design', t('designBadge')));
     if (task.status === 'in-progress') row.append(element('span', 'badge lead', `● ${leadOf(task)}`));
     if (questionOf(task)) row.append(element('span', 'badge ask', t('needsYou')));
     item.append(row);
 
-    const points = pointsOf(task);
-    if (points.length > 0) {
+    if (hasChecklist(task)) {
+      const points = pointsOf(task);
       const ok = points.filter((each) => each.state === 'ok').length;
       const bad = points.filter((each) => each.state === 'fail').length;
       const bar = element('div', 'bar');
@@ -482,6 +499,13 @@
     }
   }
 
+  /** Closes the Clear done confirmation without clearing anything; focus goes back to Clear done. */
+  function cancelClear() {
+    confirming = false;
+    render();
+    document.getElementById('clear')?.focus();
+  }
+
   function renderClear(doneCount) {
     const area = document.getElementById('clear-area');
     area.replaceChildren();
@@ -500,11 +524,7 @@
       const no = element('button', '', t('confirmNo'));
       no.type = 'button';
       no.dataset.focus = 'clear-no';
-      no.addEventListener('click', () => {
-        confirming = false;
-        render();
-        document.getElementById('clear').focus();
-      });
+      no.addEventListener('click', cancelClear);
       box.append(yes, no);
       area.append(box);
       if (focusConfirm) no.focus();
@@ -594,12 +614,12 @@
     const main = document.getElementById('panel-main');
     const head = element('div', 'row');
     head.append(element('span', 'id', `#${task.id}`));
-    if (text(task.createdBy)) head.append(element('span', '', t('addedBy', { name: task.createdBy })));
+    head.append(element('span', '', t('addedBy', { name: authorOf(task) })));
     const title = element('h2', '', task.title);
     title.id = 'panel-title';
     const parts = [head, title];
     const people = element('dl', 'people');
-    row(people, t('createdBy'), text(task.createdBy) || '–');
+    row(people, t('createdBy'), authorOf(task));
     row(people, t('createdAt'), stamp(task.createdAt));
     if (task.status !== 'todo') row(people, t('lead'), leadOf(task));
     row(people, t('startedAt'), stamp(task.startedAt));
@@ -628,7 +648,9 @@
     const top = element('div', 'aside-head');
     const points = pointsOf(task);
     const ok = points.filter((each) => each.state === 'ok').length;
-    top.append(element('h3', '', `${t('points')} · ${t('passed', { ok, total: points.length })}`));
+    top.append(
+      element('h3', '', hasChecklist(task) ? `${t('points')} · ${t('passed', { ok, total: points.length })}` : t('points')),
+    );
     const close = element('button', '', t('close'));
     close.type = 'button';
     close.id = 'panel-close';
@@ -699,6 +721,12 @@
   });
   panel.addEventListener('click', (event) => {
     if (event.target === panel) closeDetails();
+  });
+  // Esc cancels the Clear done confirmation, as Cancel does. While the details are open, Esc closes them instead.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !confirming || panel.open) return;
+    event.preventDefault();
+    cancelClear();
   });
 
   window.addEventListener('message', (event) => {
