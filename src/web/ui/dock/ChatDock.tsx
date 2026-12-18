@@ -13,6 +13,7 @@ import { cn } from '../components/primitives/utils';
 import { MicButton } from '../components/speech/MicButton';
 import { ContextMeter } from '../drawer/TaskRoomParts';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
+import { useChatSuggestion } from './ChatSuggestion';
 import { chatTabs } from './DockTabs';
 
 /** The tab of a chat not started yet: its first message starts it. */
@@ -30,6 +31,7 @@ export function ChatComposer({
   onStop,
   label,
   note,
+  focus = false,
 }: {
   working: boolean;
   onSend: (text: string) => Promise<boolean>;
@@ -37,12 +39,18 @@ export function ChatComposer({
   /** What the box asks for, and the line under it; the floor chat's by default. */
   label?: string;
   note?: string;
+  /** The box takes the focus when it shows, or when this turns on. */
+  focus?: boolean;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const ready = text.trim().length > 0 && !sending;
   const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (focus) box.current?.focus();
+  }, [focus]);
 
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -93,7 +101,7 @@ export function ChatComposer({
   );
 }
 
-function ChatConversation({ chat }: { chat: FloorChatView }) {
+function ChatConversation({ chat, focus }: { chat: FloorChatView; focus: boolean }) {
   const { t } = useTranslation();
   const store = useOfficeStore();
   const run = useCommand();
@@ -133,7 +141,12 @@ function ChatConversation({ chat }: { chat: FloorChatView }) {
         )}
         <div ref={end} />
       </div>
-      <ChatComposer working={chat.working} onSend={send} onStop={() => void run('chats.stop', { chatId: chat.id })} />
+      <ChatComposer
+        working={chat.working}
+        onSend={send}
+        onStop={() => void run('chats.stop', { chatId: chat.id })}
+        focus={focus}
+      />
     </>
   );
 }
@@ -149,6 +162,12 @@ export function ChatDock({ floor }: { floor: FloorView }) {
   const [chosen, setChosen] = useState<string>();
   const [confirming, setConfirming] = useState<FloorChatView>();
   const current = chosen === DRAFT ? undefined : (chats.find((chat) => chat.id === chosen) ?? chats[0]);
+  const { focusRequested, focusTaken } = useChatSuggestion();
+
+  // The message box took the focus asked for (its effect runs first), so the next time the chat shows it does not.
+  useEffect(() => {
+    if (focusRequested) focusTaken();
+  }, [focusRequested, focusTaken]);
 
   const start = async (text: string) => {
     const [value, failure] = await run('chats.start', { floorId: floor.id, text });
@@ -231,7 +250,7 @@ export function ChatDock({ floor }: { floor: FloorView }) {
         </div>
       )}
       {current ? (
-        <ChatConversation key={current.id} chat={current} />
+        <ChatConversation key={current.id} chat={current} focus={focusRequested} />
       ) : (
         <>
           <div className="grid flex-1 place-items-center p-6 text-center text-sm text-muted-foreground">
@@ -241,7 +260,7 @@ export function ChatDock({ floor }: { floor: FloorView }) {
               <p>{t('dock.chat.introBody', { floor: floor.name })}</p>
             </div>
           </div>
-          <ChatComposer key={`draft-${floor.id}`} working={false} onSend={start} />
+          <ChatComposer key={`draft-${floor.id}`} working={false} onSend={start} focus={focusRequested} />
         </>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { PermissionRequestView } from '#shared/contract/OfficeSnapshot';
@@ -38,6 +39,7 @@ export function RequestCard({
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
+  const note = useId();
   if (request.access) {
     return <FolderAccessCard request={request} access={request.access} personName={personName} onAnswer={onAnswer} />;
   }
@@ -60,11 +62,31 @@ export function RequestCard({
       )}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option) => (
-          <Button key={option.id} size="sm" variant={variant(option.kind)} onClick={() => onAnswer(option.id)}>
-            {option.name}
+          <Button
+            key={option.id}
+            size="sm"
+            variant={variant(option.kind)}
+            aria-describedby={option.recommended ? note : undefined}
+            onClick={() => onAnswer(option.id)}
+            className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal [overflow-wrap:anywhere]"
+          >
+            {/* One run of text, so a long label wraps inside the card with the star beside its first word. */}
+            <span>
+              {option.recommended && (
+                <span aria-hidden="true" className="mr-1.5">
+                  ★
+                </span>
+              )}
+              {option.name}
+            </span>
           </Button>
         ))}
       </div>
+      {request.options.some((option) => option.recommended) && (
+        <p id={note} className="text-xs text-muted-foreground">
+          <span aria-hidden="true">★</span> {t('drawer.recommends', { name: personName })}
+        </p>
+      )}
     </section>
   );
 }

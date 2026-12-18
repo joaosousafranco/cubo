@@ -156,6 +156,25 @@ describe('LeadAnswer', () => {
     ]);
   });
 
+  it('keeps the agent’s recommendation beside the lead’s suggestion, within the most a question may have', () => {
+    // Arrange
+    const questions = [
+      { text: 'Which way?', options: ['Per line', 'Per invoice', 'Per order'], recommended: 'Per order' },
+      { text: 'Which branch?', options: ['main', 'develop'], recommended: 'main' },
+      { text: 'Which tag?', options: ['v1', 'v2'], recommended: 'v2' },
+    ];
+
+    // Act
+    const suggested = withSuggestions(questions, ['Per invoice', 'main', undefined], 2);
+
+    // Assert
+    expect(suggested).toEqual([
+      { text: 'Which way?', options: ['Per invoice', 'Per order'], recommended: 'Per order' },
+      { text: 'Which branch?', options: ['main', 'develop'], recommended: 'main' },
+      { text: 'Which tag?', options: ['v1', 'v2'], recommended: 'v2' },
+    ]);
+  });
+
   it('opens the triage question as the lead', () => {
     // Act
     const preface = leadTriagePreface('Marta', 'orders-api');

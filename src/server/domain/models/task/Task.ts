@@ -33,6 +33,8 @@ export type PermissionOption = {
   readonly id: string;
   readonly name: string;
   readonly kind: PermissionOptionKind;
+  /** The choice the agent's question recommends; set on one option of a question at most. */
+  readonly recommended?: boolean;
 };
 
 export type PermissionRequest = {

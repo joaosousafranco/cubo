@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 
+import { ChatSuggestionProvider } from './ChatSuggestion';
 import { type DockState, readDock, writeDock } from './DockState';
 
 export type DockControl = {
@@ -13,7 +14,10 @@ export type DockControl = {
 
 const DockContext = createContext<DockControl | null>(null);
 
-/** The dock's state, shared so that anything in the office, a link in agent text say, can open it on a pane. */
+/**
+ * The dock's state, shared so that anything in the office, a link in agent text say, can open it on a pane; with it,
+ * whether the office suggests its chat (see ChatSuggestion).
+ */
 export function DockProvider({ children }: { children: ReactNode }) {
   const [dock, setDock] = useState<DockState>(() => readDock(localStorage));
   const [browserTab, chooseBrowserTab] = useState<string>();
@@ -25,7 +29,11 @@ export function DockProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const control = useMemo(() => ({ dock, change, browserTab, chooseBrowserTab }), [dock, change, browserTab]);
-  return <DockContext.Provider value={control}>{children}</DockContext.Provider>;
+  return (
+    <DockContext.Provider value={control}>
+      <ChatSuggestionProvider>{children}</ChatSuggestionProvider>
+    </DockContext.Provider>
+  );
 }
 
 export function useDock(): DockControl {

@@ -1,5 +1,5 @@
 import { MessageCircleQuestion, Send } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { TaskView } from '#shared/contract/OfficeSnapshot';
@@ -15,24 +15,55 @@ const OTHER = Symbol('other');
 
 type Answer = string | typeof OTHER;
 
+type Question = NonNullable<TaskView['needsReply']>[number];
+
+/** The answer the agent recommends for a question, when it is one of the answers offered. */
+function recommendedOf(question: Question): string | undefined {
+  const { recommended } = question;
+  return recommended !== undefined && question.options.includes(recommended) ? recommended : undefined;
+}
+
 /**
- * The questions the last turn's reply asks the user, each with short answers to pick: the ones the reply names, or yes and
- * no, and always Other, which opens a box for an answer of the user's own. The answers given go to the task as one
- * message.
+ * The questions the last turn's reply asks the user, each with the short answers the reply names and always Other, which
+ * opens a box for an answer of the user's own; an open question, which names none, has only the box. The answer the
+ * agent recommends opens picked and starred. The answers given go to the task as one message.
  */
 export function NeedsQuestions({ task, personName }: { task: TaskView; personName: string }) {
-  const { t } = useTranslation();
-  const run = useCommand();
-  const [answers, setAnswers] = useState<Readonly<Record<number, Answer>>>({});
-  const [own, setOwn] = useState<Readonly<Record<number, string>>>({});
   const questions = task.needsReply ?? [];
   if (task.status !== 'idle' || questions.length === 0) return null;
-  const given = (index: number) => {
-    const answer = answers[index];
+  return (
+    <QuestionsCard key={JSON.stringify(questions)} taskId={task.id} questions={questions} personName={personName} />
+  );
+}
+
+/** The card for one set of questions: a new set opens it afresh, on its own recommendations. */
+function QuestionsCard({
+  taskId,
+  questions,
+  personName,
+}: {
+  taskId: string;
+  questions: readonly Question[];
+  personName: string;
+}) {
+  const { t } = useTranslation();
+  const run = useCommand();
+  const noteId = useId();
+  const [answers, setAnswers] = useState<Readonly<Record<number, Answer>>>(() =>
+    Object.fromEntries(
+      questions.flatMap((question, index) => {
+        const recommended = recommendedOf(question);
+        return recommended === undefined ? [] : [[index, recommended]];
+      }),
+    ),
+  );
+  const [own, setOwn] = useState<Readonly<Record<number, string>>>({});
+  const given = (question: Question, index: number) => {
+    const answer = question.options.length === 0 ? OTHER : answers[index];
     return answer === OTHER ? (own[index] ?? '').trim() : (answer ?? '');
   };
   const picked = questions.flatMap((question, index) => {
-    const answer = given(index);
+    const answer = given(question, index);
     return answer ? [{ question: question.text, answer }] : [];
   });
   const pick = (index: number, answer: Answer) =>
@@ -40,11 +71,25 @@ export function NeedsQuestions({ task, personName }: { task: TaskView; personNam
       const { [index]: previous, ...rest } = current;
       return previous === answer ? rest : { ...rest, [index]: answer };
     });
+  // The ring stands off the chip on the card's colour, so it shows on a picked chip's solid fill as on an unpicked one;
+  // a word too long for the card breaks rather than overflowing it.
   const chip = (pressed: boolean) =>
     cn(
-      'cursor-pointer rounded-full border bg-background px-2.5 py-0.5 text-xs hover:bg-accent',
-      pressed && 'border-primary bg-primary/10',
+      'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-accent',
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+      pressed && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
     );
+  const ownBox = (index: number, question: Question, autoFocus: boolean) => (
+    <Textarea
+      autoFocus={autoFocus}
+      rows={2}
+      aria-label={t('needs.otherAnswer', { question: question.text })}
+      placeholder={t('needs.otherHint')}
+      value={own[index] ?? ''}
+      onChange={(event) => setOwn((current) => ({ ...current, [index]: event.target.value }))}
+      className="min-h-0 bg-background text-sm"
+    />
+  );
   return (
     <section
       aria-label={t('needs.title', { name: personName })}
@@ -55,49 +100,59 @@ export function NeedsQuestions({ task, personName }: { task: TaskView; personNam
         {t('needs.title', { name: personName })}
       </h4>
       <ol className="flex flex-col gap-3">
-        {questions.map((question, index) => (
-          <li key={question.text} className="flex flex-col gap-1.5">
-            <p>{question.text}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {(question.options.length > 0 ? question.options : [t('needs.yes'), t('needs.no')]).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={answers[index] === option}
-                  onClick={() => pick(index, option)}
-                  className={chip(answers[index] === option)}
-                >
-                  {option}
-                </button>
-              ))}
-              <button
-                type="button"
-                aria-pressed={answers[index] === OTHER}
-                onClick={() => pick(index, OTHER)}
-                className={chip(answers[index] === OTHER)}
-              >
-                {t('needs.other')}
-              </button>
-            </div>
-            {answers[index] === OTHER && (
-              <Textarea
-                autoFocus
-                rows={2}
-                aria-label={t('needs.otherAnswer', { question: question.text })}
-                placeholder={t('needs.otherHint')}
-                value={own[index] ?? ''}
-                onChange={(event) => setOwn((current) => ({ ...current, [index]: event.target.value }))}
-                className="min-h-0 bg-background text-sm"
-              />
-            )}
-          </li>
-        ))}
+        {questions.map((question, index) => {
+          const recommended = recommendedOf(question);
+          const note = `${noteId}-${index}`;
+          return (
+            <li key={question.text} className="flex flex-col gap-1.5">
+              <p>{question.text}</p>
+              {question.options.length === 0 ? (
+                ownBox(index, question, false)
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {question.options.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={answers[index] === option}
+                        aria-describedby={option === recommended ? note : undefined}
+                        onClick={() => pick(index, option)}
+                        className={chip(answers[index] === option)}
+                      >
+                        {option === recommended && <span aria-hidden="true">★</span>}
+                        {option}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-pressed={answers[index] === OTHER}
+                      onClick={() => pick(index, OTHER)}
+                      className={chip(answers[index] === OTHER)}
+                    >
+                      {t('needs.other')}
+                    </button>
+                  </div>
+                  {recommended !== undefined && (
+                    <p id={note} aria-live="polite" className="text-xs text-muted-foreground">
+                      <span aria-hidden="true">★</span>{' '}
+                      {answers[index] === recommended
+                        ? t('needs.recommends', { name: personName })
+                        : t('needs.recommended', { name: personName, answer: recommended })}
+                    </p>
+                  )}
+                  {answers[index] === OTHER && ownBox(index, question, true)}
+                </>
+              )}
+            </li>
+          );
+        })}
       </ol>
       <Button
         size="sm"
         className="self-start"
         disabled={picked.length === 0}
-        onClick={() => void run('tasks.send', { taskId: task.id, text: replyText(picked) })}
+        onClick={() => void run('tasks.send', { taskId, text: replyText(picked) })}
       >
         <Send />
         {t('needs.send', { count: picked.length })}
