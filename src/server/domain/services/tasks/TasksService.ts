@@ -397,7 +397,10 @@ export class TasksService {
     });
   }
 
-  /** A message for the task's person: it goes now when they are free, and waits in the queue while they work. */
+  /**
+   * A message for the task's person: it goes now when they are free, and waits in the queue while they work, or while the
+   * office is at its limit of people working and they are not among them.
+   */
   async send(
     taskId: string,
     text: string,
@@ -410,9 +413,10 @@ export class TasksService {
     if (task.status === 'closed') return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'send'));
     const [, kept] = await this.keep(taskId, attachments);
     if (kept) return Fail(kept);
-    if (task.status === 'idle' && this.runner.hasSession(taskId)) {
+    const free = (task.status === 'idle' || canRestart(task)) && this.runner.hasRoomFor(task);
+    if (free && task.status === 'idle' && this.runner.hasSession(taskId)) {
       void this.runner.send(taskId, message);
-    } else if (task.status === 'idle' || canRestart(task)) {
+    } else if (free) {
       void this.runner.start(taskId, { kind: 'message', text: message });
     } else {
       this.journal.save(queueMessage(task, message, this.clock.now())[0]!);

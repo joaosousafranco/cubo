@@ -187,7 +187,7 @@ export function stepBrief(playbook: TaskPlaybook): string {
   }
   lines.push(
     step.gate
-      ? `When your step is done, end your turn saying what you did: the office then checks ${gateText(step.gate)} and moves the work on, or sends it back to you.`
+      ? `When your step is done, end your turn saying what you did: the office then checks ${gateText(step.gate)} and moves the work on, or sends it back to you. You need not run those checks first: run the tests that cover your step.`
       : 'When your step is done, end your turn saying what you did: the office then moves the work on.',
   );
   return lines.join('\n\n');

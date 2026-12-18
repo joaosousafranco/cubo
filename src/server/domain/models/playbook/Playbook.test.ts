@@ -193,8 +193,8 @@ describe('Playbook', () => {
     // Assert
     expect(briefs).toEqual([
       'This task follows the playbook “Bug fix”: 1. Reproduce (automation-qa), 2. Fix (software-engineer), 3. Approve (you).\n\nYou do step 1 of 3: Reproduce.\n\nWrite a failing test.\n\nWhen your step is done, end your turn saying what you did: the office then moves the work on.',
-      'This task follows the playbook “Bug fix”: 1. Reproduce (automation-qa), 2. Fix (software-engineer), 3. Approve (you).\n\nYou do step 2 of 3: Fix.\n\nMake it pass.\n\nWhoever did “Reproduce” handed the work over with:\nThe test fails.\n\nWhen your step is done, end your turn saying what you did: the office then checks every check of the floor’s rules and moves the work on, or sends it back to you.',
-      'This task follows the playbook “Bug fix”: 1. Reproduce (automation-qa), 2. Fix (software-engineer).\n\nYou do step 2 of 2: Fix.\n\nWhen your step is done, end your turn saying what you did: the office then checks every check of the floor’s rules and moves the work on, or sends it back to you.',
+      'This task follows the playbook “Bug fix”: 1. Reproduce (automation-qa), 2. Fix (software-engineer), 3. Approve (you).\n\nYou do step 2 of 3: Fix.\n\nMake it pass.\n\nWhoever did “Reproduce” handed the work over with:\nThe test fails.\n\nWhen your step is done, end your turn saying what you did: the office then checks every check of the floor’s rules and moves the work on, or sends it back to you. You need not run those checks first: run the tests that cover your step.',
+      'This task follows the playbook “Bug fix”: 1. Reproduce (automation-qa), 2. Fix (software-engineer).\n\nYou do step 2 of 2: Fix.\n\nWhen your step is done, end your turn saying what you did: the office then checks every check of the floor’s rules and moves the work on, or sends it back to you. You need not run those checks first: run the tests that cover your step.',
     ]);
   });
 
@@ -203,7 +203,9 @@ describe('Playbook', () => {
     const brief = stepBrief({ ...STARTED, steps: [{ ...STARTED.steps[0]!, gate: 'Unit tests' }] });
 
     // Assert
-    expect(brief).toContain('the office then checks “Unit tests” and moves the work on, or sends it back to you.');
+    expect(brief).toContain(
+      'the office then checks “Unit tests” and moves the work on, or sends it back to you. You need not run those checks first: run the tests that cover your step.',
+    );
   });
 
   it('moves on when a gate passes, keeping the last of what was handed over, and comes to you at your seat', () => {
