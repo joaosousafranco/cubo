@@ -126,11 +126,11 @@ export function FloorPage() {
             <BoardView floor={floor} groups={groups} lounge={lounge} onPerson={openPerson} onOpenBoard={openBoard} />
           </div>
         )}
-        {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
         {/*
           The door and the wall share the bottom-left corner, one above the other, so neither hides the other. Below the
           wide layout the zoom bar rides above them on the right, in one column, so the wall cannot cover it on a narrow
-          screen; from the wide layout on, the column steps aside and each keeps its own corner.
+          screen; from the wide layout on, the column steps aside and each keeps its own corner. The whiteboard comes after
+          the column, so Tab reaches the zoom bar first; its own z-30 keeps it on top.
         */}
         <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex max-h-[calc(100%-2rem)] min-h-0 flex-col items-end gap-2 lg:contents">
           {office && (
@@ -172,6 +172,7 @@ export function FloorPage() {
             {office && <FloorWall floor={floor} />}
           </div>
         </div>
+        {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
       </div>
       {/* Its own row below the floor, so it never covers a floor control. */}
       {empty && <EmptyFloorCard floor={floor} />}
