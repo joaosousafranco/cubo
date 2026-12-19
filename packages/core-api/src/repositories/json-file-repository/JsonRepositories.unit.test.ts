@@ -16,6 +16,7 @@ import { JsonFloorChatsRepository } from '../floor-chats-repository/JsonFloorCha
 import { JsonFloorsRepository } from '../floors-repository/JsonFloorsRepository';
 import { JsonGuardRailsRepository } from '../guard-rails-repository/JsonGuardRailsRepository';
 import { JsonHarnessesRepository } from '../harnesses-repository/JsonHarnessesRepository';
+import { JsonKeptScriptsRepository } from '../kept-scripts-repository/JsonKeptScriptsRepository';
 import { JsonLeadEntriesRepository } from '../lead-entries-repository/JsonLeadEntriesRepository';
 import { JsonMaterializedSetsRepository } from '../materialized-sets-repository/JsonMaterializedSetsRepository';
 import { JsonNotebookRepository } from '../notebook-repository/JsonNotebookRepository';
@@ -59,6 +60,7 @@ describe('JSON repositories', () => {
     ['harnesses.json', (folder: OfficeDataFolder) => new JsonHarnessesRepository(folder)],
     ['lead.json', (folder: OfficeDataFolder) => new JsonLeadEntriesRepository(folder)],
     ['materialized.json', (folder: OfficeDataFolder) => new JsonMaterializedSetsRepository(folder)],
+    ['scripts.json', (folder: OfficeDataFolder) => new JsonKeptScriptsRepository(folder)],
     ['notebook.json', (folder: OfficeDataFolder) => new JsonNotebookRepository(folder)],
     ['playbook-seeds.json', (folder: OfficeDataFolder) => new JsonPlaybookSeedsRepository(folder)],
     ['playbooks.json', (folder: OfficeDataFolder) => new JsonPlaybooksRepository(folder)],

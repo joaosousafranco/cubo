@@ -12,6 +12,7 @@ import {
 } from '@cubo/contract/kernel/KeptScripts';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+import type { FileContent } from './Files';
 import { InvalidKeptScriptFailure } from './InvalidKeptScriptFailure';
 import type { KeptScript, ScriptPlace } from './KeptScript';
 
@@ -28,6 +29,13 @@ export type ReadProposal = {
   readonly stagedPath: string;
   readonly name: string;
   readonly extension: string;
+  readonly description: string;
+  readonly usage: string;
+};
+
+/** What the user may change of a script: its name, what it does and how it runs. */
+export type ScriptDetails = {
+  readonly name: string;
   readonly description: string;
   readonly usage: string;
 };
@@ -68,6 +76,13 @@ export class KeptScripts {
         'The script’s file needs an extension of letters and digits, such as .mjs, .py or .sh.',
       );
     }
+    const [details, invalid] = this.readDetails(input);
+    if (invalid) return Fail(invalid);
+    return Ok({ stagedPath, extension, ...details });
+  }
+
+  /** A script's name, what it does and how it runs, trimmed and within their limits. */
+  readDetails(input: ScriptDetails): Result<ScriptDetails, InvalidKeptScriptFailure> {
     if (!this.names.isName(input.name)) {
       return this.refuse(
         `The name must be kebab-case, at most ${MAX_SCRIPT_NAME} characters, such as db-report.`,
@@ -83,7 +98,20 @@ export class KeptScripts {
         `Say how to run it in at most ${MAX_SCRIPT_USAGE} characters, with ${SCRIPT_PATH_TOKEN} where its path goes.`,
       );
     }
-    return Ok({ stagedPath, name: input.name, extension, description, usage });
+    return Ok({ name: input.name, description, usage });
+  }
+
+  /**
+   * A script from a file of the task's folder, as the folder's reader gave it: text only, within the size limit. The reader
+   * puts U+FFFD where the bytes are not UTF-8, so a script holding it is refused as not UTF-8.
+   */
+  readContent(content: FileContent): Result<string, InvalidKeptScriptFailure> {
+    if (content.kind === 'binary') return this.refuse('The script is not text.');
+    if (content.kind === 'tooLarge') {
+      return this.refuse(`The script is larger than ${MAX_SCRIPT_BYTES / 1024} KB.`);
+    }
+    if (content.text.includes('\uFFFD')) return this.refuse('The script is not UTF-8 text.');
+    return this.readText(new TextEncoder().encode(content.text));
   }
 
   /** A script's text: at most {@link MAX_SCRIPT_BYTES}, valid UTF-8, with no NUL. */

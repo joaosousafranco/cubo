@@ -7,6 +7,7 @@ import type { DesignStudio } from '../../domain/services/design-studio/DesignStu
 import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 import type { FloorLead } from '../../domain/services/floor-lead/FloorLead';
 import type { FloorsService } from '../../domain/services/floors-service/FloorsService';
+import type { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import type { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import type { NoticeBoard } from '../../domain/services/notice-board/NoticeBoard';
 import type { OfficeBootstrap } from '../../domain/services/office-bootstrap/OfficeBootstrap';
@@ -39,6 +40,7 @@ type Step =
   | 'sources'
   | 'sync'
   | 'notebook'
+  | 'scripts'
   | 'apps'
   | 'designs'
   | 'skillSeeds'
@@ -86,6 +88,7 @@ function loadingThat(failing?: Step) {
     mock<FloorsService>({ inspectAll: step('floors') }),
     mock<TasksService>({ recover: step('tasks') }),
     mock<TemporaryStaff>({ sweep: step('temporaryStaff') }),
+    mock<KeptScriptsService>({ load: step('scripts') }),
   );
   return { loading, steps, rules };
 }
@@ -116,6 +119,7 @@ describe('OfficeLoading', () => {
         'sources',
         'sync',
         'notebook',
+        'scripts',
         'apps',
         'designs',
         'skillSeeds',

@@ -54,6 +54,26 @@ describe('KeptScripts', () => {
       expect(text).toBe("print('é')\n");
     });
 
+    it('reads a script from a text file of the task’s folder', () => {
+      // Act
+      const [text] = rules.readContent({ kind: 'text', text: 'echo hi\n', size: 8 });
+
+      // Assert
+      expect(text).toBe('echo hi\n');
+    });
+
+    it('reads a script’s details, trimmed', () => {
+      // Act
+      const [details] = rules.readDetails({
+        name: 'db-report',
+        description: ' Counts. ',
+        usage: ' sh {path} ',
+      });
+
+      // Assert
+      expect(details).toEqual({ name: 'db-report', description: 'Counts.', usage: 'sh {path}' });
+    });
+
     it('names a script’s file and place', () => {
       // Act
       const named = [
@@ -204,6 +224,26 @@ describe('KeptScripts', () => {
     ])('refuses %s', (_case, change) => {
       // Act
       const [, failure] = rules.readProposal({ ...PROPOSAL, ...change });
+
+      // Assert
+      expect(failure).toBeInstanceOf(InvalidKeptScriptFailure);
+    });
+
+    it.each([
+      ['binary', { kind: 'binary', size: 4 } as const],
+      ['too large to read', { kind: 'tooLarge', size: 5_000_000 } as const],
+      ['not UTF-8', { kind: 'text', text: 'a\uFFFDb', size: 5 } as const],
+      [
+        'larger than a script may be',
+        {
+          kind: 'text',
+          text: 'a'.repeat(MAX_SCRIPT_BYTES + 1),
+          size: MAX_SCRIPT_BYTES + 1,
+        } as const,
+      ],
+    ])('refuses a file of the task’s folder that is %s', (_case, content) => {
+      // Act
+      const [, failure] = rules.readContent(content);
 
       // Assert
       expect(failure).toBeInstanceOf(InvalidKeptScriptFailure);
