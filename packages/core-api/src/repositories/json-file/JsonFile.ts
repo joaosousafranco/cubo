@@ -14,7 +14,11 @@ const PRIVATE_FOLDER = 0o700;
  * file, and writes that come while one runs coalesced into the latest value.
  */
 export class JsonFile {
-  private latest: unknown;
+  /** What the file is to become next: a value to write, or gone. */
+  private latest: { readonly remove: true } | { readonly remove: false; readonly value: unknown } =
+    {
+      remove: true,
+    };
   private pending = false;
   private writing: Promise<Result<void, StorageFailure>> | undefined;
   private sequence = 0;
@@ -31,10 +35,7 @@ export class JsonFile {
   }
 
   write(value: unknown): Promise<Result<void, StorageFailure>> {
-    this.latest = value;
-    this.pending = true;
-    this.writing ??= this.drain();
-    return this.writing;
+    return this.queue({ remove: false, value });
   }
 
   /** Resolves once the write in flight, if any, has finished. */
@@ -42,23 +43,40 @@ export class JsonFile {
     await this.writing;
   }
 
-  async remove(): Promise<Result<void, StorageFailure>> {
-    try {
-      await rm(this.path, { force: true });
-      return Ok(undefined);
-    } catch (error) {
-      return Fail(new StorageFailure(error));
-    }
+  /**
+   * Removes the file once the write in flight is done, so that write cannot bring it back; a write that comes after
+   * runs after the remove.
+   */
+  remove(): Promise<Result<void, StorageFailure>> {
+    return this.queue({ remove: true });
+  }
+
+  /** Writes and removes run one at a time, in order; the ones that come while one runs coalesce into the latest. */
+  private queue(next: JsonFile['latest']): Promise<Result<void, StorageFailure>> {
+    this.latest = next;
+    this.pending = true;
+    this.writing ??= this.drain();
+    return this.writing;
   }
 
   private async drain(): Promise<Result<void, StorageFailure>> {
     let result: Result<void, StorageFailure> = Ok(undefined);
     while (this.pending) {
       this.pending = false;
-      result = await this.writeNow(this.latest);
+      const next = this.latest;
+      result = next.remove ? await this.removeNow() : await this.writeNow(next.value);
     }
     this.writing = undefined;
     return result;
+  }
+
+  private async removeNow(): Promise<Result<void, StorageFailure>> {
+    try {
+      await rm(this.path, { force: true });
+      return Ok(undefined);
+    } catch (error) {
+      return Fail(new StorageFailure(error));
+    }
   }
 
   private async writeNow(value: unknown): Promise<Result<void, StorageFailure>> {
