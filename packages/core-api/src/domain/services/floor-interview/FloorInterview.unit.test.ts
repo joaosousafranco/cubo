@@ -13,6 +13,7 @@ import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidNotebookEntryFailure } from '../../models/InvalidNotebookEntryFailure';
 import { InvalidPathFailure } from '../../models/InvalidPathFailure';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
+import { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import { OracleFailure } from '../../models/OracleFailure';
@@ -136,6 +137,7 @@ function interview(options: Options = {}) {
       },
     }),
     office.notebook,
+    office.spec,
     office.playbookLibrary,
     mock<SettingsService>({
       current: () => ({ ...DEFAULT_SETTINGS, defaultRunMode: options.runMode ?? 'streamlined' }),
@@ -454,6 +456,75 @@ describe('FloorInterview', () => {
       });
     });
 
+    it('proposes the first spec’s requirements switched on, one capability for each name, to wait for you', async () => {
+      // Arrange
+      const { service, office } = interview();
+
+      // Act
+      await service.setUp('floor-9', {
+        hires: [],
+        autonomy: { preset: 'balanced', reason: '' },
+        spec: [
+          {
+            capability: 'Checkout',
+            title: 'Pay by card',
+            statement: 'The shop takes card payments.',
+            when: 'a client pays by card',
+            then: 'the order is paid',
+          },
+          {
+            capability: 'Checkout',
+            title: 'Wrong',
+            statement: 'Switched off.',
+            when: 'never',
+            then: 'never',
+            on: false,
+          },
+          {
+            capability: 'checkout',
+            title: 'Refund',
+            statement: 'The shop refunds a paid order.',
+            when: 'a client asks for a refund',
+            then: 'the money goes back',
+          },
+        ],
+      });
+
+      // Assert
+      expect(
+        office.spec.list('floor-9').map(({ name, description, kept, source, requirements }) => ({
+          name,
+          description,
+          kept,
+          source,
+          requirements: requirements.map(({ title, statement, scenarios }) => ({
+            title,
+            statement,
+            scenarios: scenarios.map(({ when, then }) => `${when} -> ${then}`),
+          })),
+        })),
+      ).toEqual([
+        {
+          name: 'Checkout',
+          description: '',
+          kept: false,
+          source: { kind: 'interview' },
+          requirements: [
+            {
+              title: 'Pay by card',
+              statement: 'The shop takes card payments.',
+              scenarios: ['a client pays by card -> the order is paid'],
+            },
+            {
+              title: 'Refund',
+              statement: 'The shop refunds a paid order.',
+              scenarios: ['a client asks for a refund -> the money goes back'],
+            },
+          ],
+        },
+      ]);
+    });
+
     it('keeps the floor’s plan-first setting and sets up a team with no loop and no first task', async () => {
       // Arrange
       const { service, office, created } = interview();
@@ -530,6 +601,12 @@ describe('FloorInterview', () => {
         note: (
           await task.service.setUp('floor-9', { ...lone, notes: [{ kind: 'link', text: ' ' }] })
         )[1],
+        spec: (
+          await task.service.setUp('floor-9', {
+            ...lone,
+            spec: [{ capability: ' ', title: 'T', statement: 'S', when: 'w', then: 't' }],
+          })
+        )[1],
       };
 
       // Assert
@@ -541,6 +618,7 @@ describe('FloorInterview', () => {
         schedule: new InvalidRepeatFailure('no'),
         task: new InvalidTaskFailure('refused Add tests to the cart'),
         note: new InvalidNotebookEntryFailure('Say what the floor learned.'),
+        spec: new InvalidSpecFailure('name', 'Name the capability.'),
       });
     });
 

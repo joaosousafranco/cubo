@@ -220,6 +220,52 @@ describe('OnboardingInterview', () => {
     ]);
   });
 
+  it('shows the first draft of the spec, and sends each requirement switched on or off', async () => {
+    // Arrange
+    const spec = [
+      {
+        capability: 'Checkout',
+        title: 'Pay by card',
+        statement: 'The shop takes card payments.',
+        when: 'a client pays by card',
+        then: 'the order is paid',
+      },
+      {
+        capability: 'Catalogue',
+        title: 'Search',
+        statement: 'Clients find products by name.',
+        when: 'a client searches for mugs',
+        then: 'mugs are listed',
+      },
+    ];
+    const { user, client } = interview({ 'floors.proposeTeam': Ok({ ...TEAM, spec }) });
+    await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+    const draft = await screen.findByRole('group', { name: 'A first draft of the spec' });
+
+    // Act
+    await user.click(within(draft).getByRole('switch', { name: /Search/ }));
+    await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+    // Assert
+    expect({
+      shown: within(draft).getByText('When a client pays by card, then the order is paid.')
+        .isConnected,
+      sent: sent(client, 'floors.setUp'),
+    }).toEqual({
+      shown: true,
+      sent: [
+        expect.objectContaining({
+          team: expect.objectContaining({
+            spec: [
+              { ...spec[0], on: true },
+              { ...spec[1], on: false },
+            ],
+          }),
+        }),
+      ],
+    });
+  });
+
   it('shows the playbook the first task follows, among those that fit the floor, and lets you change it', async () => {
     // Arrange
     const team = { ...TEAM, firstTask: { ...TEAM.firstTask!, playbookId: 'quick' } };

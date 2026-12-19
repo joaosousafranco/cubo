@@ -768,6 +768,10 @@ export const en = {
     notes: 'What a new person here should know',
     notesHint:
       'Kept in the floor notebook: every new task here starts with them. Switch off what is wrong.',
+    spec: 'A first draft of the spec',
+    specHint:
+      'What the product does, as the folder says it. Proposed on the Spec tab, where it waits for you to keep it. Switch off what is wrong.',
+    specScenario: 'When {{when}}, then {{then}}.',
     everyMinutes: 'Every (minutes)',
     instruction: 'Each round',
     firstTask: 'First task',

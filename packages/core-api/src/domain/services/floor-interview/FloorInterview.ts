@@ -37,6 +37,8 @@ import { OfficeOracle, type OracleAskFailure } from '../office-oracle/OfficeOrac
 import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRepeats } from '../task-repeats/TaskRepeats';
@@ -65,6 +67,8 @@ export class FloorInterview {
     @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
     private readonly repeats: TaskRepeats,
     private readonly notebook: NotebookService,
+    /** Where the interview's first draft of the floor's spec waits for the user to keep it. */
+    private readonly spec: SpecService,
     private readonly playbooks: PlaybookLibrary,
     /** The office's own run mode, which the proposed dial starts from. */
     private readonly settings: SettingsService,
@@ -162,7 +166,8 @@ export class FloorInterview {
 
   /**
    * Sets the floor up as the team says: a department for each name, its people, the dial, then the notebook's first
-   * entries, the loop and the first task. The interview is done once the team sits; a loop or task that fails to start leaves the team in place.
+   * entries, the first spec's capabilities as proposals that wait for the user, the loop and the first task. The
+   * interview is done once the team sits; a loop or task that fails to start leaves the team in place.
    */
   async setUp(
     floorId: string,
@@ -201,6 +206,10 @@ export class FloorInterview {
     for (const note of team.notes ?? []) {
       const [, noteFailure] = await this.notebook.add(floorId, note, { kind: 'interview' });
       if (noteFailure) return Fail(noteFailure);
+    }
+    for (const draft of this.interview.specDraftsOf(team.spec ?? [])) {
+      const [, specFailure] = await this.spec.propose(floorId, draft, { kind: 'interview' });
+      if (specFailure) return Fail(specFailure);
     }
     if (team.loop) {
       const [looping, loopFailure] = await this.tasks.create({

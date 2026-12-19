@@ -1,4 +1,14 @@
-import { MAX_STARTER_HIRES, MAX_STARTER_NOTES } from '@cubo/contract/kernel/Interview';
+import {
+  MAX_STARTER_HIRES,
+  MAX_STARTER_NOTES,
+  MAX_STARTER_REQUIREMENTS,
+} from '@cubo/contract/kernel/Interview';
+import {
+  CAPABILITY_NAME_MAX,
+  REQUIREMENT_STATEMENT_MAX,
+  REQUIREMENT_TITLE_MAX,
+  SCENARIO_PART_MAX,
+} from '@cubo/contract/kernel/Spec';
 import { anAgentType } from '../../../test/builders';
 import { TestModels } from '../../../test/TestModels';
 import { MAX_QUESTIONS, MAX_READ_FILES, READ_CHARS } from './Interview';
@@ -178,6 +188,10 @@ describe('Interview', () => {
           'hire: <agent type name from the list> | <department name> | <why, in one line>',
         ),
         notes: instruction.includes('note: <convention, gotcha, decision or link> |'),
+        spec: instruction.includes(
+          'spec: <capability name> | <requirement title> | <what it must do, in one sentence> | <when this ' +
+            `happens> | <then this is true> (up to ${MAX_STARTER_REQUIREMENTS} lines;`,
+        ),
       }).toEqual({
         found: true,
         types: true,
@@ -185,6 +199,7 @@ describe('Interview', () => {
         unanswered: false,
         format: true,
         notes: true,
+        spec: true,
       });
     });
 
@@ -393,6 +408,64 @@ describe('Interview', () => {
       ]).toEqual(['quick', 'quick', { title: 'Go', prompt: 'Do it', reason: '' }, undefined]);
     });
 
+    it('reads the first spec’s requirements, leaving out lines that miss a part or run over a limit', () => {
+      // Act
+      const [team] = models.interview.parseProposal(
+        [
+          'task: Start | Write the README',
+          '- spec: Checkout | Pay by card | The shop takes card payments. | a client pays by card | the order is paid',
+          'spec: Checkout | Refund | The shop refunds. | a client asks for a refund |',
+          'SPEC: Catalogue | Search | Clients find products by name. | a client searches for mugs | mugs are listed',
+          `spec: ${'c'.repeat(CAPABILITY_NAME_MAX + 1)} | Title | Statement. | when | then`,
+          `spec: Checkout | ${'t'.repeat(REQUIREMENT_TITLE_MAX + 1)} | Statement. | when | then`,
+          `spec: Checkout | Title | ${'s'.repeat(REQUIREMENT_STATEMENT_MAX + 1)} | when | then`,
+          `spec: Checkout | Title | Statement. | ${'w'.repeat(SCENARIO_PART_MAX + 1)} | then`,
+          `spec: Checkout | Title | Statement. | when | ${'t'.repeat(SCENARIO_PART_MAX + 1)}`,
+          'spec:',
+        ].join('\n'),
+        types,
+      );
+
+      // Assert
+      expect(team?.spec).toEqual([
+        {
+          capability: 'Checkout',
+          title: 'Pay by card',
+          statement: 'The shop takes card payments.',
+          when: 'a client pays by card',
+          then: 'the order is paid',
+        },
+        {
+          capability: 'Catalogue',
+          title: 'Search',
+          statement: 'Clients find products by name.',
+          when: 'a client searches for mugs',
+          then: 'mugs are listed',
+        },
+      ]);
+    });
+
+    it('reads a few requirements at most, and none when the proposal has no spec lines', () => {
+      // Act
+      const [many] = models.interview.parseProposal(
+        [
+          'task: Start | Write the README',
+          ...Array.from(
+            { length: MAX_STARTER_REQUIREMENTS + 2 },
+            (_, index) => `spec: Checkout | Rule ${index} | It holds. | it runs | it holds`,
+          ),
+        ].join('\n'),
+        types,
+      );
+      const [none] = models.interview.parseProposal('task: Start | Write the README', types);
+
+      // Assert
+      expect({ many: many?.spec?.length, none: none && 'spec' in none }).toEqual({
+        many: MAX_STARTER_REQUIREMENTS,
+        none: false,
+      });
+    });
+
     it('reads a proposal with only a first task, and fails when it proposes nobody and nothing to do', () => {
       // Act
       const [onlyTask] = models.interview.parseProposal('task: Start | Write the README', types);
@@ -404,6 +477,44 @@ describe('Interview', () => {
         task: 'Start',
         failure: new OracleFailure('the model proposed no team'),
       });
+    });
+  });
+
+  describe('specDraftsOf', () => {
+    it('groups the requirements switched on by capability, in any case, keeping the order they came in', () => {
+      // Act
+      const drafts = models.interview.specDraftsOf([
+        { capability: 'Checkout', title: 'Pay', statement: 'Takes cards.', when: 'a', then: 'b' },
+        { capability: 'Catalogue', title: 'Search', statement: 'Finds.', when: 'c', then: 'd' },
+        { capability: 'Checkout', title: 'Off', statement: 'No.', when: 'e', then: 'f', on: false },
+        {
+          capability: ' checkout ',
+          title: 'Refund',
+          statement: 'Refunds.',
+          when: 'g',
+          then: 'h',
+          on: true,
+        },
+      ]);
+
+      // Assert
+      expect(drafts).toEqual([
+        {
+          name: 'Checkout',
+          description: '',
+          requirements: [
+            { title: 'Pay', statement: 'Takes cards.', scenarios: [{ when: 'a', then: 'b' }] },
+            { title: 'Refund', statement: 'Refunds.', scenarios: [{ when: 'g', then: 'h' }] },
+          ],
+        },
+        {
+          name: 'Catalogue',
+          description: '',
+          requirements: [
+            { title: 'Search', statement: 'Finds.', scenarios: [{ when: 'c', then: 'd' }] },
+          ],
+        },
+      ]);
     });
   });
 });

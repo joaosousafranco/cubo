@@ -781,6 +781,10 @@ export const pt: Dictionary = {
     notes: 'O que uma pessoa nova aqui deve saber',
     notesHint:
       'Guardado no caderno do piso: cada nova tarefa aqui começa com isto. Desligue o que estiver errado.',
+    spec: 'Um primeiro rascunho da especificação',
+    specHint:
+      'O que o produto faz, tal como a pasta o diz. Fica proposto no separador Especificação, à espera de que o guarde. Desligue o que estiver errado.',
+    specScenario: 'Quando {{when}}, então {{then}}.',
     everyMinutes: 'A cada (minutos)',
     instruction: 'Em cada ronda',
     firstTask: 'Primeira tarefa',

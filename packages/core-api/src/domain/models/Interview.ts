@@ -6,20 +6,29 @@ import {
   LOOP_MINUTES,
   MAX_STARTER_HIRES,
   MAX_STARTER_NOTES,
+  MAX_STARTER_REQUIREMENTS,
   type StarterHire,
   type StarterLoop,
   type StarterNote,
+  type StarterRequirement,
   type StarterTask,
   type StarterTeam,
 } from '@cubo/contract/kernel/Interview';
 import { ENTRY_TEXT_MAX, NOTEBOOK_KINDS } from '@cubo/contract/kernel/Notebook';
 import type { RunMode } from '@cubo/contract/kernel/RunMode';
+import {
+  CAPABILITY_NAME_MAX,
+  REQUIREMENT_STATEMENT_MAX,
+  REQUIREMENT_TITLE_MAX,
+  SCENARIO_PART_MAX,
+} from '@cubo/contract/kernel/Spec';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import type { AgentType } from './AgentType';
 import { OracleFailure } from './OracleFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OracleText } from './OracleText';
+import type { CapabilityDraft } from './SpecCapability';
 
 /** The most files the office looks through in a new floor's folder. */
 export const SURVEY_FILES = 2000;
@@ -200,7 +209,8 @@ export class Interview {
         'answers ask for another.',
       `Propose a starter team: 1 to ${MAX_STARTER_HIRES} people, the fewest that cover the work, each in a department ` +
         'named for what it does; how freely they work; a loop only when some work comes back again and again (checking ' +
-        'new issues, a nightly report); the first task worth doing; and what a new person here should know.',
+        'new issues, a nightly report); the first task worth doing; what a new person here should know; and a first ' +
+        'draft of what the product does, as the folder says it.',
       'Reply with these lines and nothing else:',
       'hire: <agent type name from the list> | <department name> | <why, in one line> (one line per person)',
       'autonomy: <careful, balanced or autopilot> | <why, in one line>',
@@ -209,6 +219,9 @@ export class Interview {
       'task: <the first task’s short name> | <the first task, standing on its own> | <why it comes first>',
       'note: <convention, gotcha, decision or link> | <what a new person on this floor should know, as the folder says ' +
         `it, in one line> (up to ${MAX_STARTER_NOTES} lines; leave them out when the folder says nothing worth keeping)`,
+      'spec: <capability name> | <requirement title> | <what it must do, in one sentence> | <when this happens> | ' +
+        `<then this is true> (up to ${MAX_STARTER_REQUIREMENTS} lines; requirements of one capability share its ` +
+        'name; leave them out when the folder does not say what the product does)',
       ...(playbooks.length > 0
         ? [
             'playbook: <playbook name from the list below> | <why the first task follows it> (leave this line out when ' +
@@ -254,6 +267,7 @@ export class Interview {
     let loop: StarterLoop | undefined;
     let firstTask: StarterTask | undefined;
     const notes: StarterNote[] = [];
+    const spec: StarterRequirement[] = [];
     let playbook: Playbooked | undefined;
     for (const raw of answer.split('\n')) {
       const line = this.oracleText.trimChars(raw.trim(), '*`- ');
@@ -290,6 +304,9 @@ export class Interview {
         const [kind = '', text = ''] = this.fields(line, 'note:');
         const known = NOTEBOOK_KINDS.find((each) => each === kind.toLowerCase());
         if (known && text) notes.push({ kind: known, text: text.slice(0, ENTRY_TEXT_MAX) });
+      } else if (lower.startsWith('spec:') && spec.length < MAX_STARTER_REQUIREMENTS) {
+        const requirement = this.requirementOf(this.fields(line, 'spec:'));
+        if (requirement) spec.push(requirement);
       } else if (lower.startsWith('playbook:') && !playbook) {
         const [name = ''] = this.fields(line, 'playbook:');
         playbook = this.findPlaybookNamed(playbooks, name);
@@ -305,6 +322,48 @@ export class Interview {
         ? { firstTask: playbook ? { ...firstTask, playbookId: playbook.id } : firstTask }
         : {}),
       ...(notes.length > 0 ? { notes } : {}),
+      ...(spec.length > 0 ? { spec } : {}),
     });
+  }
+
+  /**
+   * The first spec's capabilities, as proposals: the requirements switched on, grouped by capability name in any case,
+   * each in the order it came in. The interview says no more of a capability than its name.
+   */
+  specDraftsOf(requirements: readonly StarterRequirement[]): CapabilityDraft[] {
+    const drafts = new Map<string, CapabilityDraft>();
+    for (const requirement of requirements.filter((each) => each.on !== false)) {
+      const name = requirement.capability.trim();
+      const key = name.toLowerCase();
+      const draft = drafts.get(key) ?? { name, description: '', requirements: [] };
+      drafts.set(key, {
+        ...draft,
+        requirements: [
+          ...draft.requirements,
+          {
+            title: requirement.title,
+            statement: requirement.statement,
+            scenarios: [{ when: requirement.when, then: requirement.then }],
+          },
+        ],
+      });
+    }
+    return [...drafts.values()];
+  }
+
+  /**
+   * A requirement read from a spec line's parts; a line missing a part, or with one over its limit, is left out rather
+   * than cut, since a cut sentence may say something else.
+   */
+  private requirementOf(parts: readonly string[]): StarterRequirement | undefined {
+    const [capability = '', title = '', statement = '', when = '', then = ''] = parts;
+    const fits = (text: string, max: number) => text.length > 0 && text.length <= max;
+    const valid =
+      fits(capability, CAPABILITY_NAME_MAX) &&
+      fits(title, REQUIREMENT_TITLE_MAX) &&
+      fits(statement, REQUIREMENT_STATEMENT_MAX) &&
+      fits(when, SCENARIO_PART_MAX) &&
+      fits(then, SCENARIO_PART_MAX);
+    return valid ? { capability, title, statement, when, then } : undefined;
   }
 }

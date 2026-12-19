@@ -5,7 +5,12 @@ import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Auton
 import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
 import { DEPARTMENT_COLORS } from '../kernel/DepartmentColor';
 import { EXPORT_FORMATS, EXPORT_LANGUAGES, MAX_DESIGN_TEXT } from '../kernel/Designs';
-import { LOOP_MINUTES, MAX_STARTER_HIRES, MAX_STARTER_NOTES } from '../kernel/Interview';
+import {
+  LOOP_MINUTES,
+  MAX_STARTER_HIRES,
+  MAX_STARTER_NOTES,
+  MAX_STARTER_REQUIREMENTS,
+} from '../kernel/Interview';
 import {
   MAX_SCRIPT_DESCRIPTION,
   MAX_SCRIPT_NAME,
@@ -153,6 +158,19 @@ export const STARTER_TEAM = z.object({
       }),
     )
     .max(MAX_STARTER_NOTES)
+    .optional(),
+  spec: z
+    .array(
+      z.object({
+        capability: z.string().trim().min(1).max(CAPABILITY_NAME_MAX),
+        title: z.string().trim().min(1).max(REQUIREMENT_TITLE_MAX),
+        statement: z.string().trim().min(1).max(REQUIREMENT_STATEMENT_MAX),
+        when: z.string().trim().min(1).max(SCENARIO_PART_MAX),
+        then: z.string().trim().min(1).max(SCENARIO_PART_MAX),
+        on: z.boolean().optional(),
+      }),
+    )
+    .max(MAX_STARTER_REQUIREMENTS)
     .optional(),
 });
 
