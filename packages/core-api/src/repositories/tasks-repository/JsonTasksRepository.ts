@@ -3,13 +3,19 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import type { Task } from '../../domain/models/Task';
-import { JsonFileRepository } from '../json-file-repository/JsonFileRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorDataFiles } from '../floor-split-repository/FloorDataFiles';
+import { FloorSplitRepository } from '../floor-split-repository/FloorSplitRepository';
 import type { TasksRepository } from './TasksRepository';
 
 /** The tasks, without their transcripts. */
 @Injectable()
-export class JsonTasksRepository extends JsonFileRepository<Task> implements TasksRepository {
-  constructor(folder: OfficeDataFolder) {
-    super(folder.path('tasks.json'));
+export class JsonTasksRepository extends FloorSplitRepository<Task> implements TasksRepository {
+  constructor(folder: OfficeDataFolder, files: FloorDataFiles) {
+    super(folder, files, 'tasks.json', false);
+  }
+
+  protected placeOf(r: Task): string | undefined {
+    return r.floorId;
   }
 }
