@@ -15,6 +15,7 @@ import type {
 import type { UsageReportView } from '@cubo/contract/contract/Usage';
 import type { AppStateMark } from '@cubo/contract/kernel/Apps';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
+import type { SpecCapabilityView } from '@cubo/contract/kernel/Spec';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 
 export const NOW = '2026-12-11T10:00:00.000Z';
@@ -160,6 +161,21 @@ export function anEntry(overrides: Partial<NotebookEntryView> = {}): NotebookEnt
     createdAt: '2026-12-01T10:00:00.000Z',
     unused: false,
     broken: false,
+    ...overrides,
+  };
+}
+
+export function aCapability(overrides: Partial<SpecCapabilityView> = {}): SpecCapabilityView {
+  return {
+    id: 'capability-1',
+    floorId: 'floor-1',
+    name: 'Checkout',
+    description: 'Turns a cart into a paid order.',
+    requirements: [],
+    kept: true,
+    source: { kind: 'you' },
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
     ...overrides,
   };
 }

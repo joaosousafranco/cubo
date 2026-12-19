@@ -74,7 +74,8 @@
         "packages/core-api/src/domain/models/SpecText*.ts",
         "packages/core-api/src/domain/services/spec-service/**",
         "packages/core-api/src/communication/controllers/spec/**",
-        "packages/core-api/src/communication/tools/spec-tools/**"
+        "packages/core-api/src/communication/tools/spec-tools/**",
+        "packages/console/src/ui/pages/rules/Spec*.tsx"
       ],
       "linter": { "rules": { "suspicious": { "noThenProperty": "off" } } }
     },
