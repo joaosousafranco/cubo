@@ -81,6 +81,13 @@ export class UsageLedger implements TokenRecorder {
     this.events.publish({ type: 'office.changed' });
   }
 
+  /** Forgets the entries of a floor that is gone. */
+  dropFloor(floorId: string): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.floorId === floorId) this.entries.delete(key);
+    }
+  }
+
   today(): TokensToday {
     const day = this.usageEntries.localDay(this.clock.now());
     const staff = new Map<string, number>();

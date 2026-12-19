@@ -8,6 +8,7 @@ import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFo
 
 import { DEFAULT_SETTINGS } from '../../domain/models/OfficeSettings';
 import { StorageFailure } from '../../domain/models/StorageFailure';
+import { FloorDataFiles } from '../floor-split-repository/FloorDataFiles';
 import { JsonChatTranscriptStore } from '../json-chat-transcript-store/JsonChatTranscriptStore';
 import { JsonFileRepository } from '../json-file-repository/JsonFileRepository';
 import { JsonNameTurnStore } from '../json-name-turn-store/JsonNameTurnStore';
@@ -32,6 +33,8 @@ afterEach(async () => {
 function dataFolder(root: string): OfficeDataFolder {
   return mock<OfficeDataFolder>({
     path: (...segments: string[]) => join(root, ...segments),
+    floorPath: (floorId: string, ...segments: string[]) =>
+      join(root, 'floors', floorId, ...segments),
     globalPath: (...segments: string[]) => join(root, 'global', ...segments),
   });
 }
@@ -352,9 +355,17 @@ describe('JSON persistence', () => {
       freed: 460_000,
     };
 
+    async function aFloor(files: FloorDataFiles, id: string): Promise<void> {
+      await mkdir(join(folder, 'floors', id), { recursive: true });
+      await writeFile(join(folder, 'floors', id, 'floor.json'), '{}');
+      expect(await files.floorIds()).toContain(id);
+    }
+
     it('has no entries until they are saved, then reads them back', async () => {
       // Arrange
-      const store = new JsonUsageStore(dataFolder(folder));
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
 
       // Act
       const [before] = await store.load();
@@ -365,25 +376,111 @@ describe('JSON persistence', () => {
       expect({ before, after }).toEqual({ before: [], after: [entry] });
     });
 
-    it('leaves out entries it cannot read and reports a broken file', async () => {
+    it('saves each floor’s entries to its own usage file', async () => {
       // Arrange
-      const path = join(folder, 'usage.json');
-      const store = new JsonUsageStore(dataFolder(folder));
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      const other = { ...entry, floorId: 'floor-2' };
+
+      // Act
+      await store.save([entry, other]);
+
+      // Assert
+      expect({
+        first: await fileContent(join(folder, 'floors', 'floor-1', 'usage.json')),
+        second: await fileContent(join(folder, 'floors', 'floor-2', 'usage.json')),
+      }).toEqual({ first: [entry], second: [other] });
+    });
+
+    it('loads the entries of every floor', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      await aFloor(files, 'floor-3');
+      const other = { ...entry, floorId: 'floor-2' };
+      await writeFile(join(folder, 'floors', 'floor-1', 'usage.json'), JSON.stringify([entry]));
+      await writeFile(join(folder, 'floors', 'floor-2', 'usage.json'), JSON.stringify([other]));
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      const [loaded] = await store.load();
+
+      // Assert
+      expect(loaded).toEqual([entry, other]);
+    });
+
+    it('does not write a floor that has no folder', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      await store.save([entry, { ...entry, floorId: 'gone' }]);
+
+      // Assert
+      expect({
+        kept: await fileContent(join(folder, 'floors', 'floor-1', 'usage.json')),
+        gone: await stat(join(folder, 'floors', 'gone')).catch(() => 'missing'),
+      }).toEqual({ kept: [entry], gone: 'missing' });
+    });
+
+    it('leaves out entries it cannot read and a floor’s file that does not parse', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      const path = join(folder, 'floors', 'floor-1', 'usage.json');
+      const broken = join(folder, 'floors', 'floor-2', 'usage.json');
+      const store = new JsonUsageStore(dataFolder(folder), files);
 
       // Act
       await writeFile(path, JSON.stringify([entry, { ...entry, day: 'yesterday' }]));
-      const [some] = await store.load();
+      await writeFile(broken, '{nope');
+      const [some, someFailure] = await store.load();
       await writeFile(path, JSON.stringify({ not: 'a list' }));
       const [none] = await store.load();
-      await writeFile(path, '{nope');
-      const [, failure] = await store.load();
 
       // Assert
-      expect({ some, none, failure }).toEqual({
+      expect({ some, someFailure, none }).toEqual({
         some: [entry],
+        someFailure: undefined,
         none: [],
-        failure: expect.any(StorageFailure),
       });
+    });
+
+    it('lets go of a floor’s file once its pending write is done', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      const pending = store.save([entry]);
+
+      // Act
+      await store.forgetFloor('floor-1');
+      await store.forgetFloor('never-written');
+      const [saved] = await pending;
+
+      // Assert
+      expect(saved).toBeUndefined();
+      expect(await fileContent(join(folder, 'floors', 'floor-1', 'usage.json'))).toEqual([entry]);
+    });
+
+    it('reports a floor’s file it fails to write', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await mkdir(join(folder, 'floors', 'floor-1', 'usage.json'));
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      const [, failure] = await store.save([entry]);
+
+      // Assert
+      expect(failure).toBeInstanceOf(StorageFailure);
     });
   });
 });

@@ -56,8 +56,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     const top = await readdir(office.dataDir);
 
     // Assert
-    // usage.json is exempt until Task 4 moves the usage store by floor.
-    expect(top.filter((name) => name.endsWith('.json') && name !== 'usage.json')).toEqual([]);
+    expect(top.filter((name) => name.endsWith('.json'))).toEqual([]);
   });
 
   it('runs a task against an ACP agent and streams its reply', async () => {
