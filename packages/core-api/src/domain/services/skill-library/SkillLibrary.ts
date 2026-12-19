@@ -193,8 +193,10 @@ export class SkillLibrary {
       });
       if (saveFailure) return Fail(saveFailure);
     }
+    // The skill leaves the library only once its record is gone, so it does not come back on the next start.
+    const [, removeFailure] = await this.repository.remove(skillId);
+    if (removeFailure) return Fail(removeFailure);
     this.skills.delete(skillId);
-    void this.repository.remove(skillId);
     this.events.publish({ type: 'office.changed' });
     return Ok(undefined);
   }
