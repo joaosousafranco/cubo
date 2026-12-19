@@ -1,8 +1,9 @@
 import { CHECK_STATES, NEXT_RUN_STATES, PULL_REQUEST_STATES } from '@cubo/contract/kernel/Review';
-import { Fail, isFailure, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, type Failure, isFailure, Ok } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
+import { DeskTaskFailure } from '../../../domain/models/DeskTaskFailure';
 import { NoBranchFailure } from '../../../domain/models/NoBranchFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
@@ -49,13 +50,7 @@ export class ReviewTools extends ToolFamily {
         run: async ({ taskId }, report) => {
           const [outcome, failure] = await this.desk.report(taskId, report);
           if (failure) {
-            return Fail(
-              new ToolRefusal(
-                isFailure(NoBranchFailure)(failure)
-                  ? 'Not reported: this task works in the floor’s folder, on no branch of its own, so there is no pull request to follow.'
-                  : 'Not reported: this task is gone.',
-              ),
-            );
+            return Fail(new ToolRefusal(this.refusal(failure)));
           }
           if (outcome) return Ok(SETTLED[outcome === 'dropped' ? 'dropped' : 'delivered']);
           return Ok(
@@ -64,5 +59,13 @@ export class ReviewTools extends ToolFamily {
         },
       }),
     ];
+  }
+
+  private refusal(failure: Failure): string {
+    if (isFailure(NoBranchFailure)(failure))
+      return 'Not reported: this task works in the floor’s folder, on no branch of its own, so there is no pull request to follow.';
+    if (isFailure(DeskTaskFailure)(failure))
+      return 'Not reported: the floor director’s desk follows no pull request; the director routes the work, and never builds it.';
+    return 'Not reported: this task is gone.';
   }
 }
