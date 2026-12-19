@@ -49,15 +49,13 @@ export class JsonUsageStore implements UsageStore, FloorRecords {
   }
 
   /**
-   * Every floor's entries. A floor's file that cannot be read is left out, unless no floor's file could be read for a
-   * reason other than its content (no permission, say): then the ledger is not there to show, and that is reported.
+   * Every floor's entries. A floor's file that cannot be read is left out, and kept from being written over: a damaged
+   * floor never stops the office from starting.
    */
   async load(): Promise<Result<readonly UsageEntry[], StorageFailure>> {
     const floorIds = await this.floorFiles.floorIds();
     const perFloor = await Promise.all(floorIds.map((floorId) => this.read(floorId)));
-    const unread = perFloor.flatMap(([, failure]) => (failure ? [failure] : []));
-    if (floorIds.length > 0 && unread.length === floorIds.length) return Fail(this.joined(unread));
-    return Ok(perFloor.flatMap(([entries]) => entries ?? []));
+    return Ok(perFloor.flat());
   }
 
   async save(entries: readonly UsageEntry[]): Promise<Result<void, StorageFailure>> {
@@ -96,27 +94,23 @@ export class JsonUsageStore implements UsageStore, FloorRecords {
     return new StorageFailure(new Error(failures.map((each) => String(each.error)).join('\n')));
   }
 
-  /** A floor's entries; a file that does not parse has none, and one that cannot be read at all is reported. */
-  private async read(floorId: string): Promise<Result<readonly UsageEntry[], StorageFailure>> {
+  /** A floor's entries; a file that cannot be read has none. */
+  private async read(floorId: string): Promise<readonly UsageEntry[]> {
     const path = this.folder.floorPath(floorId, 'usage.json');
     const file = new JsonFile(path);
     const [content, failure] = await file.read();
     const list = z.array(z.unknown()).safeParse(content);
     if (failure || (content !== undefined && !list.success)) {
       this.damaged.add(path);
-      return failure && !(failure.error instanceof SyntaxError)
-        ? Fail(new StorageFailure(new Error(`${path}: ${String(failure.error)}`)))
-        : Ok([]);
+      return [];
     }
-    if (!list.success) return Ok([]);
+    if (!list.success) return [];
     this.damaged.delete(path);
     if (!this.files.has(path)) this.files.set(path, file);
-    return Ok(
-      list.data.flatMap((item) => {
-        const entry = entrySchema.safeParse(item);
-        return entry.success ? [entry.data] : [];
-      }),
-    );
+    return list.data.flatMap((item) => {
+      const entry = entrySchema.safeParse(item);
+      return entry.success ? [entry.data] : [];
+    });
   }
 
   private fileOf(floorId: string): JsonFile {
