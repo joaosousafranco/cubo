@@ -6,6 +6,7 @@ import type { NoticeStore } from '../src/domain/ports/NoticeStore';
 
 export class InMemoryNoticeStore implements NoticeStore {
   failing = false;
+  savingFails = false;
 
   constructor(public saved: readonly Notice[] = []) {}
 
@@ -14,6 +15,7 @@ export class InMemoryNoticeStore implements NoticeStore {
   }
 
   async save(notices: readonly Notice[]): Promise<Result<void, StorageFailure>> {
+    if (this.savingFails) return Fail(new StorageFailure(new Error('disk')));
     this.saved = notices;
     return Ok(undefined);
   }

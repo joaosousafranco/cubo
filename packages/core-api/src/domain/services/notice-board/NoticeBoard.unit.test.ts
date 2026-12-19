@@ -301,6 +301,22 @@ describe('NoticeBoard', () => {
   });
 
   describe('error handling', () => {
+    it('reports notices it cannot save when dropping the tasks’, and still tells the windows', async () => {
+      // Arrange
+      const { board, store, outlet } = aBoard([aNotice('a')]);
+      await board.load();
+      store.savingFails = true;
+
+      // Act
+      const [, failure] = await board.dropTasks(['task-1']);
+
+      // Assert
+      expect({ failure, events: outlet.events }).toEqual({
+        failure: new StorageFailure(new Error('disk')),
+        events: [{ type: 'office.changed' }],
+      });
+    });
+
     it('reports notices it cannot load and starts empty', async () => {
       // Arrange
       const { board, store } = aBoard([aNotice('a')]);

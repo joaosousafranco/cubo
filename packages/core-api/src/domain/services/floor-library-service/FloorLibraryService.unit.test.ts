@@ -55,8 +55,9 @@ async function setup({
   const agentTypes = new InMemoryRepository<AgentType>(types);
   const staffRepository = new InMemoryRepository<StaffMember>(staff);
   const events = new RecordingEvents();
+  const skillRecords = new InMemoryRepository<Skill>(skills);
   const library = new SkillLibrary(
-    new InMemoryRepository<Skill>(skills),
+    skillRecords,
     agentTypes,
     events,
     new FixedClock(),
@@ -106,6 +107,7 @@ async function setup({
     agentTypes,
     staff: staffRepository,
     library,
+    skillRecords,
     skillSources,
     sourceRecords,
     events,
@@ -663,6 +665,41 @@ describe('FloorLibraryService', () => {
 
       // Assert
       expect(failures).toEqual([storageFailure, storageFailure]);
+    });
+
+    it('tells the windows of what it removed before a step failed', async () => {
+      // Arrange
+      const { service, agentTypes, events } = await setup({
+        types: [
+          anAgentType({ id: 'mine', floorId: 'floor-1' }),
+          anAgentType({ id: 'builder', skills: ['alone'] }),
+        ],
+        skills: [aSkill('alone', ['floor-1'])],
+      });
+      agentTypes.failOn('save', storageFailure);
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        changed: events.ofType('office.changed').length,
+        types: agentTypes.all().map((type) => type.id),
+      }).toEqual({ failure: storageFailure, changed: 1, types: ['builder'] });
+    });
+
+    it('says when a registry’s skill left on no floor cannot be removed', async () => {
+      // Arrange
+      const { service, library, skillRecords } = await setup();
+      library.mirror('gone', [{ text: aSkill('lint').text, files: [] }], ['floor-1']);
+      skillRecords.failOn('remove', storageFailure);
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({ failure, skills: library.list() }).toEqual({ failure: storageFailure, skills: [] });
     });
 
     it('answers any other failure of a source as a storage failure', async () => {
