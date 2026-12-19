@@ -10,6 +10,7 @@ import { NotebookTools } from '../../communication/tools/notebook-tools/Notebook
 import { ReviewTools } from '../../communication/tools/review-tools/ReviewTools';
 import { RuleTools } from '../../communication/tools/rule-tools/RuleTools';
 import { ScheduleTools } from '../../communication/tools/schedule-tools/ScheduleTools';
+import { ScriptTools } from '../../communication/tools/script-tools/ScriptTools';
 import { SkillPrompts } from '../../communication/tools/skill-prompts/SkillPrompts';
 import { SkillTools } from '../../communication/tools/skill-tools/SkillTools';
 import { TaskSkills } from '../../communication/tools/task-skills/TaskSkills';
@@ -36,6 +37,7 @@ export const toolsProviders: Provider[] = [
   LeadTools,
   RuleTools,
   NotebookTools,
+  ScriptTools,
   ScheduleTools,
   SkillTools,
   TerminalTools,

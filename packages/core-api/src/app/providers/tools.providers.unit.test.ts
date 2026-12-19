@@ -14,6 +14,7 @@ import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { FloorTerminals } from '../../domain/services/floor-terminals/FloorTerminals';
+import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import { PermissionDesk } from '../../domain/services/permission-desk/PermissionDesk';
 import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
@@ -41,6 +42,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   FloorTerminals,
   FloorsRepository,
   IdGenerator,
+  KeptScriptsService,
   NotebookService,
   PermissionDesk,
   ReviewDesk,
