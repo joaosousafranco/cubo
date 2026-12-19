@@ -1,4 +1,8 @@
-import type { KeptScriptView, NotebookEntryView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type {
+  KeptScriptView,
+  NotebookEntryView,
+  TaskView,
+} from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
