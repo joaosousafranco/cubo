@@ -70,6 +70,7 @@ import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
+import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { FolderBrowser } from '../../domain/ports/FolderBrowser';
 import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
@@ -108,6 +109,7 @@ import { DesignsRepository } from '../../repositories/designs-repository/Designs
 import { JsonDesignsRepository } from '../../repositories/designs-repository/JsonDesignsRepository';
 import { FloorChatsRepository } from '../../repositories/floor-chats-repository/FloorChatsRepository';
 import { JsonFloorChatsRepository } from '../../repositories/floor-chats-repository/JsonFloorChatsRepository';
+import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { JsonFloorsRepository } from '../../repositories/floors-repository/JsonFloorsRepository';
 import { GuardRailsRepository } from '../../repositories/guard-rails-repository/GuardRailsRepository';
@@ -215,6 +217,8 @@ export const adaptersProviders: Provider[] = [
   { provide: KeptScriptFiles, useClass: NodeKeptScriptFiles },
   { provide: Worktrees, useClass: GitWorktrees },
   { provide: TranscriptStore, useExisting: TaskTranscriptStore },
+  FloorDataFiles,
+  { provide: FloorDataFolders, useExisting: FloorDataFiles },
   { provide: ActingRecordsRepository, useClass: JsonActingRecordsRepository },
   { provide: AgentTypeSeedsRepository, useClass: JsonAgentTypeSeedsRepository },
   { provide: AgentTypesRepository, useClass: JsonAgentTypesRepository },

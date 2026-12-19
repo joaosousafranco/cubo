@@ -37,6 +37,11 @@ export class JsonFile {
     return this.writing;
   }
 
+  /** Resolves once the write in flight, if any, has finished. */
+  async settled(): Promise<void> {
+    await this.writing;
+  }
+
   async remove(): Promise<Result<void, StorageFailure>> {
     try {
       await rm(this.path, { force: true });

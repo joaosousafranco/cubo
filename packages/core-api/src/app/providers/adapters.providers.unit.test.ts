@@ -9,9 +9,11 @@ import { FolderCheckpoints } from '../../adapters/folder-checkpoints/FolderCheck
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
+import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { TranscriptStore } from '../../domain/ports/TranscriptStore';
 import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
+import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
 import { InMemoryTranscripts } from '../../repositories/in-memory-transcripts/InMemoryTranscripts';
 import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript-store/JsonChatTranscriptStore';
 import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
@@ -63,6 +65,18 @@ describe('adapters providers', () => {
       expect(chat).toBeInstanceOf(JsonChatTranscriptStore);
       expect(workshop).toBeInstanceOf(InMemoryTranscripts);
       expect(plain).toBe(task);
+      await module.close();
+    });
+
+    it('binds the floor data folders port to the floor data files', async () => {
+      // Arrange
+      const module = await compiled();
+
+      // Act
+      const folders = module.get(FloorDataFolders);
+
+      // Assert
+      expect(folders).toBe(module.get(FloorDataFiles));
       await module.close();
     });
 
