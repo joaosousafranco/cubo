@@ -1,4 +1,5 @@
 import { AgentActivities } from '@cubo/contract/kernel/AgentActivities';
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { Attachments } from '@cubo/contract/kernel/Attachments';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
@@ -86,6 +87,7 @@ import { WorktreeNames } from '../../domain/models/WorktreeNames';
  */
 export const modelsProviders: Provider[] = [
   AgentActivities,
+  AppInput,
   Attachments,
   Autonomy,
   Compaction,

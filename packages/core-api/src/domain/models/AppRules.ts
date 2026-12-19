@@ -1,9 +1,13 @@
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import {
+  APP_INPUT_VARIABLE,
   type AppCommand,
   type AppGrants,
   type AppRun,
   type AppStateMark,
   MAX_APP_COMMANDS,
+  MAX_APP_INPUT,
   MAX_APP_RUNS,
   MAX_RUN_OUTPUT,
   MAX_STATE_LINE,
@@ -41,7 +45,18 @@ const MAX_RUN = 500;
 /** Reads an app's APP.md, keeps its grants, runs and wall places, and writes the briefs its lead and makers read. */
 @Injectable()
 export class AppRules {
-  constructor(private readonly skillFiles: SkillFiles) {}
+  constructor(
+    private readonly skillFiles: SkillFiles,
+    private readonly appInput: AppInput,
+  ) {}
+
+  /** Why a page's input may not reach a command, in words, or nothing when it may. */
+  inputProblem(input: string | undefined): string | undefined {
+    if (input === undefined) return undefined;
+    const problem = this.appInput.problem(input);
+    if (problem === 'tooLong') return `A command’s input has at most ${MAX_APP_INPUT} characters.`;
+    return problem === 'control' ? 'A command’s input has no control characters.' : undefined;
+  }
 
   private invalid<T>(message: string): Result<T, InvalidAppFailure> {
     return Fail(new InvalidAppFailure(message));
@@ -72,6 +87,12 @@ export class AppRules {
     const run = fields.get('run') ?? '';
     if (!run || run.length > MAX_RUN)
       return this.invalid(`"${title}" needs a "Run:" line with its shell command.`);
+    if (run.toUpperCase().includes(APP_INPUT_VARIABLE)) {
+      return this.invalid(
+        `"${title}" names ${APP_INPUT_VARIABLE} on its "Run:" line: read ${APP_INPUT_VARIABLE} inside the script, so ` +
+          'the shell never reads the input.',
+      );
+    }
     const state = (fields.get('state') ?? 'no').toLowerCase();
     if (state !== 'yes' && state !== 'no')
       return this.invalid(`"State:" of "${title}" is "yes" or "no".`);
@@ -206,15 +227,19 @@ export class AppRules {
 
   /**
    * What an app an agent made may do at first: show its page, hand work to its lead and run each command when the user runs
-   * it; not run through people's tools or automations until the user switches that on.
+   * it; not run through people's tools or automations until the user switches that on. When its commands hand work to a
+   * lead (it lists `leads`, or a command has `Lead: yes`), handing work to its lead and the commands that start it stay
+   * off too, so a page cannot start tasks before the user switches them on in Library › Apps.
    */
-  madeGrants(manifest: Pick<AppManifest, 'page' | 'lead' | 'commands'>): AppGrants {
+  madeGrants(manifest: Pick<AppManifest, 'page' | 'lead' | 'leads' | 'commands'>): AppGrants {
+    const handsOff =
+      manifest.leads !== undefined || manifest.commands.some((command) => command.lead);
     return this.grantsFor(manifest, {
       page: true,
-      lead: true,
+      lead: !handsOff,
       tools: false,
       automations: false,
-      commands: manifest.commands.map((command) => command.name),
+      commands: manifest.commands.filter((command) => !command.lead).map((command) => command.name),
     });
   }
 
@@ -368,14 +393,15 @@ export class AppRules {
   }
 
   /**
-   * What a command that starts its lead printed: the agent type its first line names when that line is `Lead: <type>`,
-   * as it is written, and the request after it; otherwise all it printed is the request, for the app's own lead.
+   * What a command that starts its lead printed: the agent type its first line names when that line is `Lead: <type>`
+   * with one agent type id (lower-case letters, digits and hyphens), and the request after it; otherwise all it printed
+   * is the request, for the app's own lead.
    */
   leadRequest(printed: string): { readonly request: string; readonly agentTypeId?: string } {
     const text = printed.replace(/\r\n/g, '\n').trim();
-    const named = /^lead:(.*)(?:\n|$)/i.exec(text);
+    const named = /^[Ll][Ee][Aa][Dd]:[ \t]*([a-z0-9-]+)[ \t]*(?:\n|$)/.exec(text);
     if (!named) return { request: text };
-    return { agentTypeId: named[1]!.trim(), request: text.slice(named[0].length).trim() };
+    return { agentTypeId: named[1]!, request: text.slice(named[0].length).trim() };
   }
 
   /** What the app's lead reads before the user's request: the app, what it knows, its commands and its state now. */

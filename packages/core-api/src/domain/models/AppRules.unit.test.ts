@@ -216,6 +216,14 @@ describe('AppRules', () => {
         withFields('name: x\ndescription: d', '## Go\nRun: make\nLead: sometimes'),
         '"Lead:" of "Go" is "yes" or "no"',
       ],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own variable syntax, as an APP.md would write it
+      ...['node go.js $CUBO_INPUT', 'node go.js "${cubo_input}"', 'go.cmd %Cubo_Input%'].map(
+        (run): [string, string, string] => [
+          `CUBO_INPUT on the "Run:" line (${run})`,
+          withFields('name: x\ndescription: d', `## Go\nRun: ${run}`),
+          '"Go" names CUBO_INPUT on its "Run:" line: read CUBO_INPUT inside the script',
+        ],
+      ),
       [
         'twin commands',
         withFields('name: x\ndescription: d', '## Go\nRun: a\n## go\nRun: b'),
@@ -689,6 +697,33 @@ describe('AppRules', () => {
         commands: ['refresh-notes', 'publish'],
       });
     });
+
+    it('leaves the lead and the commands that start it off for an app whose commands hand work to a lead', () => {
+      // Arrange
+      const [listsLeads] = models.appRules.parseApp(
+        withFields('name: x\ndescription: d\nlead: writer\nleads: tester', '## Go\nRun: make'),
+        TYPES,
+      );
+      const [startsLead] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\n## Ask\nRun: ask\nLead: yes',
+        ),
+        TYPES,
+      );
+
+      // Act
+      const grants = [
+        models.appRules.madeGrants(listsLeads!),
+        models.appRules.madeGrants(startsLead!),
+      ];
+
+      // Assert
+      expect(grants).toEqual([
+        { page: false, lead: false, tools: false, automations: false, commands: ['go'] },
+        { page: false, lead: false, tools: false, automations: false, commands: ['go'] },
+      ]);
+    });
   });
 
   describe('buildBrief', () => {
@@ -707,6 +742,7 @@ describe('AppRules', () => {
         unlimited: brief.includes('with no size limit'),
         running: brief.includes('`running` is an array of the names of the commands running now'),
         input: brief.includes('may add `input`') && brief.includes('the env var `CUBO_INPUT`'),
+        inputNotOnRun: brief.includes('Never put `CUBO_INPUT` on the `Run:` line'),
         lead: brief.includes('`Lead: yes` when what it prints is a request for its lead'),
         namedLead: brief.includes('first printed line is `Lead: <agent type id>`'),
         leads: brief.includes('`leads` (the other agent types'),
@@ -718,6 +754,7 @@ describe('AppRules', () => {
         unlimited: true,
         running: true,
         input: true,
+        inputNotOnRun: true,
         lead: true,
         namedLead: true,
         leads: true,
@@ -773,17 +810,19 @@ describe('AppRules', () => {
     });
 
     describe('error handling', () => {
-      it('keeps what a `Lead:` line names as it is, even when it is empty or not one word', () => {
+      it('names no agent type when a first `Lead:` line is empty or not one agent type id', () => {
         // Act
         const requests = [
           models.appRules.leadRequest('Lead:\nGo'),
           models.appRules.leadRequest('Lead: product owner'),
+          models.appRules.leadRequest('Lead: Writer'),
         ];
 
         // Assert
         expect(requests).toEqual([
-          { agentTypeId: '', request: 'Go' },
-          { agentTypeId: 'product owner', request: '' },
+          { request: 'Lead:\nGo' },
+          { request: 'Lead: product owner' },
+          { request: 'Lead: Writer' },
         ]);
       });
     });
