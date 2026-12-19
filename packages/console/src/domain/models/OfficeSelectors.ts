@@ -11,6 +11,8 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
+import { PERSON_STATE, type PersonState, STATE_RANK, type TaskState } from './WorkState';
+
 export type PersonStatus = 'waiting' | 'working' | 'failed' | 'queued' | 'idle' | 'free';
 
 export type DepartmentGroup = {
@@ -186,12 +188,38 @@ export class OfficeSelectors {
     return task && status === 'idle' && this.taskChip(task) === 'cancelled' ? 'cancelled' : status;
   }
 
-  /** The task a person is busy with: the one asking for attention first, then the latest. */
+  /** Where a task stands, the one way every row, badge, dot, group and flow station reads it. */
+  taskState(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): TaskState {
+    switch (task.status) {
+      case 'waiting':
+        return 'needsYou';
+      case 'idle':
+        if (this.needsReply(task)) return 'needsYou';
+        return this.hasOpenSubTasks(snapshot, task) ? 'withColleagues' : 'toReview';
+      case 'stopped':
+        return task.cancelledAt === undefined ? 'stopped' : 'cancelled';
+      default:
+        return task.status;
+    }
+  }
+
+  /** Where a person stands: their current task's state, where starting reads as working; free with no open task. */
+  personState(snapshot: OfficeSnapshot, staffId: string): PersonState {
+    const task = this.currentTaskOf(snapshot, staffId);
+    return task ? PERSON_STATE[this.taskState(snapshot, task)] : 'free';
+  }
+
+  /** The task behind a person's state: their most pressing open task, the latest of those equally pressing. */
   currentTaskOf(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
-    const tasks = this.openTasksOf(snapshot, staffId);
-    const status = this.personStatus(snapshot, staffId);
-    const statuses = STATUS_PRIORITY.find(([name]) => name === status)?.[1] ?? [];
-    return tasks.find((task) => statuses.includes(task.status)) ?? tasks[0];
+    const rank = (task: TaskView) => STATE_RANK[this.taskState(snapshot, task)];
+    return this.openTasksOf(snapshot, staffId).reduce<TaskView | undefined>(
+      (best, task) => (best && rank(best) <= rank(task) ? best : task),
+      undefined,
+    );
+  }
+
+  private hasOpenSubTasks(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): boolean {
+    return snapshot.tasks.some((sub) => sub.parentTaskId === task.id && sub.status !== 'closed');
   }
 
   /** Whether the turn that ended asks the user something. */
