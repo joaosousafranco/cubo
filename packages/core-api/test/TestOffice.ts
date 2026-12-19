@@ -234,7 +234,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const oracleRuntime = new FakeAgentRuntime();
   const scratch = new FakeScratchSpace();
-  const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch, floors);
+  const folderInspector = new FakeFolders(
+    options.folders ?? ['/work/orders-api', '/work/billing'],
+    options.repositories,
+  );
+  const oracle = new OfficeOracle(
+    oracleRuntime,
+    harnesses,
+    settingsProvider,
+    scratch,
+    floors,
+    folderInspector,
+  );
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();
   grants.listen('http://127.0.0.1:4517/mcp');
@@ -539,10 +550,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffingPolicies,
   );
   const folderRemover = new FakeFolderRemover();
-  const folderInspector = new FakeFolders(
-    options.folders ?? ['/work/orders-api', '/work/billing'],
-    options.repositories,
-  );
   const agentTypesService = new AgentTypesService(
     agentTypes,
     harnesses,
