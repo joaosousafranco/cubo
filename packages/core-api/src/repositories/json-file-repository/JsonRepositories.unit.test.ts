@@ -1,10 +1,21 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { LeadEntry } from '@cubo/contract/kernel/Lead';
 import { mock } from '@jsfsi-core/ts-crossplatform';
-import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
-import { OfficeDataFolder as RealFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import type { App } from '../../domain/models/App';
+import type { Design } from '../../domain/models/Design';
+import type { FloorChat } from '../../domain/models/FloorChat';
+import type { KeptScript } from '../../domain/models/KeptScript';
+import type { MaterializedSet } from '../../domain/models/MaterializedSet';
+import type { NotebookEntry } from '../../domain/models/NotebookEntry';
+import type { Rule } from '../../domain/models/Rule';
+import type { StaffMember } from '../../domain/models/StaffMember';
+import type { Task } from '../../domain/models/Task';
+import type { Identified, Repository } from '../../domain/ports/Repository';
+import type { ActingRecord } from '../../domain/services/acting-log/ActingLog';
 import { JsonActingRecordsRepository } from '../acting-records-repository/JsonActingRecordsRepository';
 import { JsonAgentTypeSeedsRepository } from '../agent-type-seeds-repository/JsonAgentTypeSeedsRepository';
 import { JsonAgentTypesRepository } from '../agent-types-repository/JsonAgentTypesRepository';
@@ -80,137 +91,206 @@ describe('JSON repositories', () => {
 
 type Split = {
   file: string;
-  make: (folder: RealFolder, files: FloorDataFiles) => { save(item: never): Promise<unknown> };
   floor: object;
   global?: object;
+  saveFloor: (folder: OfficeDataFolder, files: FloorDataFiles) => Promise<unknown>;
+  saveGlobal?: (folder: OfficeDataFolder, files: FloorDataFiles) => Promise<unknown>;
 };
+
+function split<T extends Identified>(
+  file: string,
+  make: (folder: OfficeDataFolder, files: FloorDataFiles) => Repository<T>,
+  floor: T,
+  global?: T,
+): Split {
+  return {
+    file,
+    floor,
+    global,
+    saveFloor: (folder, files) => make(folder, files).save(floor),
+    saveGlobal: global ? (folder, files) => make(folder, files).save(global) : undefined,
+  };
+}
 
 const splits: [string, Split][] = [
   [
     'tasks',
-    {
-      file: 'tasks.json',
-      make: (f, d) => new JsonTasksRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'tasks.json',
+      (folder, files) => new JsonTasksRepository(folder, files),
+      mock<Task>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'staff',
-    {
-      file: 'staff.json',
-      make: (f, d) => new JsonStaffRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'staff.json',
+      (folder, files) => new JsonStaffRepository(folder, files),
+      mock<StaffMember>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'floor chats',
-    {
-      file: 'chats.json',
-      make: (f, d) => new JsonFloorChatsRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'chats.json',
+      (folder, files) => new JsonFloorChatsRepository(folder, files),
+      mock<FloorChat>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'notebook',
-    {
-      file: 'notebook.json',
-      make: (f, d) => new JsonNotebookRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'notebook.json',
+      (folder, files) => new JsonNotebookRepository(folder, files),
+      mock<NotebookEntry>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'acting records',
-    {
-      file: 'acting.json',
-      make: (f, d) => new JsonActingRecordsRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'acting.json',
+      (folder, files) => new JsonActingRecordsRepository(folder, files),
+      mock<ActingRecord>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'lead entries',
-    {
-      file: 'lead.json',
-      make: (f, d) => new JsonLeadEntriesRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'lead.json',
+      (folder, files) => new JsonLeadEntriesRepository(folder, files),
+      mock<LeadEntry>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'designs',
-    {
-      file: 'designs.json',
-      make: (f, d) => new JsonDesignsRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-    },
+    split(
+      'designs.json',
+      (folder, files) => new JsonDesignsRepository(folder, files),
+      mock<Design>({ id: 'a', floorId: 'floor-1' }),
+    ),
   ],
   [
     'materialized sets',
-    {
-      file: 'materialized.json',
-      make: (f, d) => new JsonMaterializedSetsRepository(f, d),
-      floor: { id: 'floor-1:.claude' },
-    },
+    split(
+      'materialized.json',
+      (folder, files) => new JsonMaterializedSetsRepository(folder, files),
+      mock<MaterializedSet>({ id: 'floor-1:.claude' }),
+    ),
   ],
   [
     'rules',
-    {
-      file: 'rules.json',
-      make: (f, d) => new JsonRulesRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-      global: { id: 'g' },
-    },
+    split(
+      'rules.json',
+      (folder, files) => new JsonRulesRepository(folder, files),
+      mock<Rule>({ id: 'a', floorId: 'floor-1' }),
+      mock<Rule>({ id: 'g' }),
+    ),
   ],
   [
     'apps',
-    {
-      file: 'apps.json',
-      make: (f, d) => new JsonAppsRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1' },
-      global: { id: 'g', floorId: 'floor-1', global: true },
-    },
+    split(
+      'apps.json',
+      (folder, files) => new JsonAppsRepository(folder, files),
+      mock<App>({ id: 'a', floorId: 'floor-1' }),
+      mock<App>({ id: 'g', floorId: 'floor-1', global: true }),
+    ),
   ],
   [
     'kept scripts',
-    {
-      file: 'scripts.json',
-      make: (f, d) => new JsonKeptScriptsRepository(f, d),
-      floor: { id: 'a', floorId: 'floor-1', scope: 'floor' },
-      global: { id: 'g', floorId: 'floor-1', scope: 'global' },
-    },
+    split(
+      'scripts.json',
+      (folder, files) => new JsonKeptScriptsRepository(folder, files),
+      mock<KeptScript>({ id: 'a', floorId: 'floor-1', scope: 'floor' }),
+      mock<KeptScript>({ id: 'g', floorId: 'floor-1', scope: 'global' }),
+    ),
   ],
 ];
 
-function realFolder(): RealFolder {
+function realFolder(): OfficeDataFolder {
   const config = { get: () => ({ CUBO_DATA_DIR: root }) };
-  return new RealFolder(mock<ConstructorParameters<typeof RealFolder>[0]>(config));
+  return new OfficeDataFolder(mock<ConstructorParameters<typeof OfficeDataFolder>[0]>(config));
+}
+
+async function floorFolder(id: string): Promise<void> {
+  await mkdir(join(root, 'floors', id), { recursive: true });
+  await writeFile(join(root, 'floors', id, 'floor.json'), JSON.stringify({ id }));
 }
 
 describe('floor split JSON repositories', () => {
   it.each(splits)('%s saves a record under its floor', async (_, spec) => {
     // Arrange
     const folder = realFolder();
-    const repository = spec.make(folder, new FloorDataFiles(folder));
 
     // Act
-    await repository.save(spec.floor as never);
+    await spec.saveFloor(folder, new FloorDataFiles(folder));
 
     // Assert
     const kept = JSON.parse(await readFile(join(root, 'floors', 'floor-1', spec.file), 'utf8'));
     expect(kept).toEqual([spec.floor]);
   });
 
-  it.each(splits.filter(([, spec]) => spec.global))(
+  it.each(splits.filter(([, spec]) => spec.saveGlobal))(
     '%s saves an office-wide record under global',
     async (_, spec) => {
       // Arrange
       const folder = realFolder();
-      const repository = spec.make(folder, new FloorDataFiles(folder));
 
       // Act
-      await repository.save(spec.global as never);
+      await spec.saveGlobal?.(folder, new FloorDataFiles(folder));
 
       // Assert
       const kept = JSON.parse(await readFile(join(root, 'global', spec.file), 'utf8'));
       expect(kept).toEqual([spec.global]);
     },
   );
+
+  it('moves an app that becomes global out of its floor file', async () => {
+    // Arrange
+    await floorFolder('floor-1');
+    const folder = realFolder();
+    const files = new FloorDataFiles(folder);
+    const repository = new JsonAppsRepository(folder, files);
+    await repository.save(mock<App>({ id: 'a', floorId: 'floor-1' }));
+
+    // Act
+    await repository.save(mock<App>({ id: 'a', floorId: 'floor-1', global: true }));
+    await repository.list();
+
+    // Assert
+    const fresh = new JsonAppsRepository(folder, new FloorDataFiles(folder));
+    const [listed] = await fresh.list();
+    const onFloor = JSON.parse(
+      await readFile(join(root, 'floors', 'floor-1', 'apps.json'), 'utf8'),
+    );
+    const inGlobal = JSON.parse(await readFile(join(root, 'global', 'apps.json'), 'utf8'));
+    expect({ onFloor, inGlobal, listed }).toEqual({
+      onFloor: [],
+      inGlobal: [{ id: 'a', floorId: 'floor-1', global: true }],
+      listed: [{ id: 'a', floorId: 'floor-1', global: true }],
+    });
+  });
+
+  it('moves a kept script that becomes global out of its floor file', async () => {
+    // Arrange
+    await floorFolder('floor-1');
+    const folder = realFolder();
+    const repository = new JsonKeptScriptsRepository(folder, new FloorDataFiles(folder));
+    await repository.save(mock<KeptScript>({ id: 'a', floorId: 'floor-1', scope: 'floor' }));
+
+    // Act
+    await repository.save(mock<KeptScript>({ id: 'a', floorId: 'floor-1', scope: 'global' }));
+
+    // Assert
+    const fresh = new JsonKeptScriptsRepository(folder, new FloorDataFiles(folder));
+    const [listed] = await fresh.list();
+    const onFloor = JSON.parse(
+      await readFile(join(root, 'floors', 'floor-1', 'scripts.json'), 'utf8'),
+    );
+    const inGlobal = JSON.parse(await readFile(join(root, 'global', 'scripts.json'), 'utf8'));
+    expect({ onFloor, inGlobal, listed }).toEqual({
+      onFloor: [],
+      inGlobal: [{ id: 'a', floorId: 'floor-1', scope: 'global' }],
+      listed: [{ id: 'a', floorId: 'floor-1', scope: 'global' }],
+    });
+  });
 });
