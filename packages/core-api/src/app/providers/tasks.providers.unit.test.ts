@@ -33,6 +33,7 @@ import { FloorsService } from '../../domain/services/floors-service/FloorsServic
 import { HarnessFolderSync } from '../../domain/services/harness-folder-sync/HarnessFolderSync';
 import { HarnessesService } from '../../domain/services/harnesses-service/HarnessesService';
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
+import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
@@ -87,6 +88,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   HireNamer,
   IdGenerator,
   Machine,
+  KeptScriptsService,
   NotebookService,
   NoticeStore,
   OfficeEvents,

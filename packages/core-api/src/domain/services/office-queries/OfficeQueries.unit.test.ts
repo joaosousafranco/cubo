@@ -12,6 +12,7 @@ import { InMemoryUsageStore } from '../../../../test/InMemoryUsageStore';
 import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import type { KeptScript } from '../../models/KeptScript';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { Skill } from '../../models/Skill';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -58,6 +59,7 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     models.playbookRules,
     models.appRules,
     models.designRules,
+    office.scripts,
   );
 }
 
@@ -104,6 +106,7 @@ describe('OfficeQueries', () => {
       acting: [],
       leadLog: [],
       notebook: [],
+      scripts: [],
       apps: [],
       visitors: [],
       designs: [],
@@ -555,6 +558,53 @@ describe('OfficeQueries', () => {
         createdAt: '2026-01-01T10:00:00.000Z',
         unused: true,
         broken: true,
+      },
+    ]);
+  });
+
+  it('shows the kept scripts with their path and the proposals without their text', async () => {
+    // Arrange
+    const script: KeptScript = {
+      id: 'kept',
+      floorId: 'floor-1',
+      scope: 'floor',
+      name: 'db-report',
+      file: 'db-report.mjs',
+      description: 'Counts.',
+      usage: 'node {path}',
+      source: { kind: 'you' },
+      kept: true,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      updatedAt: '2026-01-01T10:00:00.000Z',
+    };
+    const office = testOffice({
+      scripts: [
+        script,
+        {
+          ...script,
+          id: 'proposal',
+          kept: false,
+          text: 'echo 1',
+          stagedPath: '.cubo/scripts/db-report.mjs',
+          taskId: 'task-1',
+          createdAt: TEST_NOW,
+        },
+      ],
+    });
+    await office.scripts.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.scripts).toEqual([
+      { ...script, path: '/data/floors/floor-1/scripts/db-report.mjs', missing: true },
+      {
+        ...script,
+        id: 'proposal',
+        kept: false,
+        missing: false,
+        createdAt: TEST_NOW,
       },
     ]);
   });
