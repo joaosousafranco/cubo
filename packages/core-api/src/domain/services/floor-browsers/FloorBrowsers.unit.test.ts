@@ -35,7 +35,10 @@ function setup() {
     events,
     new SequentialIds(),
     new FixedClock(),
-    mock<OfficeDataFolder>({ path: (...segments: string[]) => `/data/${segments.join('/')}` }),
+    mock<OfficeDataFolder>({
+      floorPath: (floorId: string, ...segments: string[]) =>
+        `/data/floors/${[floorId, ...segments].join('/')}`,
+    }),
     models.browser,
   );
   const tick = (ms: number) => {
@@ -55,7 +58,7 @@ describe('FloorBrowsers', () => {
   });
 
   describe('start', () => {
-    it('starts the floor’s browser with its own profile and opens a tab at the address', async () => {
+    it('keeps a floor’s browser profile in its floor folder, and opens a tab at the address', async () => {
       // Arrange
       const { browsers, engines, events } = setup();
 
@@ -79,7 +82,7 @@ describe('FloorBrowsers', () => {
           openedBy: YOU,
           createdAt: TEST_NOW,
         },
-        profile: '/data/browsers/floor-1',
+        profile: '/data/floors/floor-1/browser',
         url: 'http://localhost:3000',
         listed: [tab],
         changed: 1,
@@ -106,8 +109,8 @@ describe('FloorBrowsers', () => {
         none: browsers.numbered('floor-2', 2),
       }).toEqual({
         engines: [
-          ['/data/browsers/floor-1', ['about:blank', 'about:blank']],
-          ['/data/browsers/floor-2', ['about:blank']],
+          ['/data/floors/floor-1/browser', ['about:blank', 'about:blank']],
+          ['/data/floors/floor-2/browser', ['about:blank']],
         ],
         numbers: [
           ['floor-1', 1],
@@ -340,7 +343,10 @@ describe('FloorBrowsers', () => {
         events,
         new SequentialIds(),
         new FixedClock(),
-        mock<OfficeDataFolder>({ path: (...segments: string[]) => `/data/${segments.join('/')}` }),
+        mock<OfficeDataFolder>({
+          floorPath: (floorId: string, ...segments: string[]) =>
+            `/data/floors/${[floorId, ...segments].join('/')}`,
+        }),
         models.browser,
       );
       await browsers.start('floor-1', YOU);
@@ -535,7 +541,7 @@ describe('FloorBrowsers', () => {
         left: browsers.list().map((tab) => tab.floorId),
       }).toEqual({
         closed: [true, false],
-        forgotten: ['/data/browsers/floor-1', '/data/browsers/floor-3'],
+        forgotten: ['/data/floors/floor-1/browser', '/data/floors/floor-3/browser'],
         left: ['floor-2'],
       });
     });
@@ -551,7 +557,7 @@ describe('FloorBrowsers', () => {
       await failed;
 
       // Assert
-      expect(engines.forgotten).toEqual(['/data/browsers/floor-1']);
+      expect(engines.forgotten).toEqual(['/data/floors/floor-1/browser']);
     });
 
     it('starts again after its browser ended', async () => {

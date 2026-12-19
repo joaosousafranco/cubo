@@ -24,7 +24,11 @@ const chrome = new ChromeLocations().find();
 function realBrowsers(root: string): ChromeTestBrowsers {
   const runtime = new NodeRuntime();
   return new ChromeTestBrowsers(
-    mock<OfficeDataFolder>({ path: () => root }),
+    mock<OfficeDataFolder>({
+      path: (...segments: string[]) => join(root, ...segments),
+      floorPath: (floorId: string, ...segments: string[]) =>
+        join(root, 'floors', floorId, ...segments),
+    }),
     new ChromeLocations(),
     new ChromeProcess(new ProfileHolders(new NodeProcesses())),
     new QuietRemover(),
@@ -70,7 +74,7 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
     // Arrange
     const root = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
     const browsers = realBrowsers(root);
-    const [browser, failure] = await browsers.open('task-1');
+    const [browser, failure] = await browsers.open({ floorId: 'floor-1', taskId: 'task-1' });
     if (!browser) throw new Error(String(failure?.message));
     const client = stdioClient(browser.server.command, browser.server.args);
     const page = `data:text/html,${encodeURIComponent('<title>Probe</title><h1>Hello</h1>')}`;
@@ -98,7 +102,7 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
       listed.includes('browser_navigate'),
       navigated.includes('Page Title: Probe'),
       picture.startsWith('/9j/'),
-      existsSync(root),
+      existsSync(join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser')),
     ]).toEqual([true, true, true, false]);
     rmSync(root, { recursive: true, force: true });
   }, 60000);

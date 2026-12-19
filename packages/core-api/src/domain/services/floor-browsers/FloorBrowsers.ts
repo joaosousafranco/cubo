@@ -322,6 +322,6 @@ export class FloorBrowsers {
 
   /** The floor's browser profile, where its sign-ins last. */
   private profileOf(floorId: string): string {
-    return this.dataFolder.path('browsers', floorId);
+    return this.dataFolder.floorPath(floorId, 'browser');
   }
 }

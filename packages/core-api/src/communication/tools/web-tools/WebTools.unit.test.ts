@@ -33,7 +33,7 @@ class PromptWebTools extends WebTools {
 }
 
 const DATA_FOLDER = mock<OfficeDataFolder>({
-  path: (...segments: string[]) => `/profiles/${segments.at(-1)}`,
+  floorPath: (floorId: string) => `/profiles/${floorId}`,
 });
 
 const CALLER = { taskId: 'task-1' };

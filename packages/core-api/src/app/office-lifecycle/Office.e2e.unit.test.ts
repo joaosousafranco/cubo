@@ -47,7 +47,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     });
   });
 
-  it('keeps no data file at the top of the data folder', async () => {
+  it('keeps nothing at the top of the data folder but floors and global', async () => {
     // Arrange
     await office.start();
     valueIn(await office.run('floors.open', { path: office.project }), created);
@@ -56,7 +56,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     const top = await readdir(office.dataDir);
 
     // Assert
-    expect(top.filter((name) => name.endsWith('.json'))).toEqual([]);
+    expect(top.filter((name) => !['floors', 'global'].includes(name))).toEqual([]);
   });
 
   it('runs a task against an ACP agent and streams its reply', async () => {

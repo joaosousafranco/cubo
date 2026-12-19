@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -60,7 +61,7 @@ function browsersWith(root: string, options: Collaborators = {}): ChromeTestBrow
     }
   }
   return new ScriptedBrowsers(
-    mock<OfficeDataFolder>({ path: () => root }),
+    folderAt(root),
     chromePath ? mock<ChromeLocations>({ find: chromePath }) : new ChromeLocations(),
     launch
       ? mock<ChromeProcess>({ launch })
@@ -73,7 +74,19 @@ function browsersWith(root: string, options: Collaborators = {}): ChromeTestBrow
   );
 }
 
-const ROOT = join('/data', 'test-browsers');
+const ROOT = '/data';
+const place = (taskId: string, floorId = 'floor-1') => ({ floorId, taskId });
+const taskFolder = (taskId: string, floorId = 'floor-1') =>
+  join(ROOT, 'floors', floorId, 'tasks', taskId, 'test-browser');
+
+/** A data folder at `root`, as the office lays it out. */
+function folderAt(root: string): OfficeDataFolder {
+  return mock<OfficeDataFolder>({
+    path: (...segments: string[]) => join(root, ...segments),
+    floorPath: (floorId: string, ...segments: string[]) =>
+      join(root, 'floors', floorId, ...segments),
+  });
+}
 
 function fakeChrome(port: number) {
   const ending: { end: () => void } = { end: () => undefined };
@@ -128,12 +141,12 @@ function setup({ noChrome = false, connectFails = false, failOn = '' } = {}) {
 }
 
 describe('ChromeTestBrowsers', () => {
-  it('starts a Chrome of the task’s own and gives Playwright’s MCP server attached to it', async () => {
+  it('opens a task’s test browser in its task folder, and starts a Chrome of its own and gives Playwright’s MCP server attached to it', async () => {
     // Arrange
     const { browsers, launched } = setup();
 
     // Act
-    const [browser] = await browsers.open('task-1');
+    const [browser] = await browsers.open(place('task-1'));
 
     // Assert
     expect([browser, launched]).toEqual([
@@ -149,21 +162,21 @@ describe('ChromeTestBrowsers', () => {
             '--viewport-size',
             '1280x800',
             '--output-dir',
-            join(ROOT, 'task-1', 'output'),
+            join(taskFolder('task-1'), 'output'),
           ],
         },
         guide: TEST_BROWSER_GUIDE,
         endpoint: 'ws://127.0.0.1:9000/devtools/browser/x',
       },
-      [{ path: '/usr/bin/chrome', profile: join(ROOT, 'task-1', 'profile') }],
+      [{ path: '/usr/bin/chrome', profile: join(taskFolder('task-1'), 'profile') }],
     ]);
   });
 
   it('closes a task’s browser and deletes its profile, and replaces one opened again', async () => {
     // Arrange
     const { browsers, chromes, removed } = setup();
-    await browsers.open('task-1');
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
+    await browsers.open(place('task-1'));
 
     // Act
     await browsers.close('task-1');
@@ -171,14 +184,14 @@ describe('ChromeTestBrowsers', () => {
     // Assert
     expect([chromes.map((chrome) => chrome.launch.stopped), removed]).toEqual([
       [1, 1],
-      [join(ROOT, 'task-1'), join(ROOT, 'task-1'), join(ROOT, 'task-1')],
+      [taskFolder('task-1'), taskFolder('task-1')],
     ]);
   });
 
   it('forgets a browser that ended on its own', async () => {
     // Arrange
     const { browsers, chromes } = setup();
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     chromes[0]?.end();
     await Promise.resolve();
     await Promise.resolve();
@@ -193,8 +206,8 @@ describe('ChromeTestBrowsers', () => {
   it('keeps a browser opened again after the one it replaced ended', async () => {
     // Arrange
     const { browsers, chromes } = setup();
-    await browsers.open('task-1');
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
+    await browsers.open(place('task-1'));
     await Promise.resolve();
 
     // Act
@@ -204,19 +217,77 @@ describe('ChromeTestBrowsers', () => {
     expect(chromes[1]?.launch.stopped).toBe(1);
   });
 
-  it('closes them all and clears what an earlier office left', async () => {
+  it('closes them all', async () => {
     // Arrange
     const { browsers, chromes, removed } = setup();
-    await browsers.open('task-1');
-    await browsers.open('task-2');
+    await browsers.open(place('task-1'));
+    await browsers.open(place('task-2', 'floor-2'));
 
     // Act
     await browsers.closeAll();
 
     // Assert
-    expect([chromes.map((chrome) => chrome.launch.stopped), removed.at(-1)]).toEqual([
+    expect([chromes.map((chrome) => chrome.launch.stopped), removed.slice(-2)]).toEqual([
       [1, 1],
-      ROOT,
+      [taskFolder('task-1'), taskFolder('task-2', 'floor-2')],
+    ]);
+  });
+
+  it('closeAll clears the test browsers of every floor, and nothing else of their tasks', async () => {
+    // Arrange
+    const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
+    const kept = [
+      join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json'),
+      join(data, 'floors', 'floor-2', 'tasks', 'task-3', 'attachments.json'),
+      join(data, 'floors', 'floor-2', 'browser', 'Default'),
+    ];
+    for (const dir of ['floor-1/tasks/task-1', 'floor-1/tasks/task-2', 'floor-2/tasks/task-3'])
+      mkdirSync(join(data, 'floors', dir, 'test-browser', 'profile'), { recursive: true });
+    mkdirSync(join(data, 'floors', 'floor-2', 'browser'), { recursive: true });
+    for (const file of kept) writeFileSync(file, '{}');
+    writeFileSync(join(data, 'floors', 'stray.txt'), '');
+    const browsers = browsersWith(data);
+
+    // Act
+    await browsers.closeAll();
+
+    // Assert
+    expect({
+      cleared: ['floor-1/tasks/task-1', 'floor-1/tasks/task-2', 'floor-2/tasks/task-3'].map((dir) =>
+        existsSync(join(data, 'floors', dir, 'test-browser')),
+      ),
+      kept: kept.map((file) => existsSync(file)),
+    }).toEqual({ cleared: [false, false, false], kept: [true, true, true] });
+    rmSync(data, { recursive: true, force: true });
+  });
+
+  it('closeAll is fine when the office has no floors yet', async () => {
+    // Arrange
+    const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
+    const browsers = browsersWith(data);
+
+    // Act
+    const closing = browsers.closeAll();
+
+    // Assert
+    await expect(closing).resolves.toBeUndefined();
+    rmSync(data, { recursive: true, force: true });
+  });
+
+  it('refuses a place that is not a safe name, launching nothing', async () => {
+    // Arrange
+    const { browsers, launched } = setup();
+
+    // Act
+    const failures = [
+      (await browsers.open(place('../x')))[1],
+      (await browsers.open(place('task-1', '..')))[1],
+    ];
+
+    // Assert
+    expect([failures.map((failure) => failure?.message), launched]).toEqual([
+      ['Invalid task place: floor-1/../x', 'Invalid task place: ../task-1'],
+      [],
     ]);
   });
 
@@ -231,8 +302,8 @@ describe('ChromeTestBrowsers', () => {
 
     // Act
     const failures = [
-      (await missing.browsers.open('task-1'))[1],
-      (await failing.open('task-1'))[1],
+      (await missing.browsers.open(place('task-1')))[1],
+      (await failing.open(place('task-1')))[1],
     ];
 
     // Assert
@@ -249,7 +320,7 @@ describe('ChromeTestBrowsers', () => {
     });
 
     // Act
-    const [, failure] = await browsers.open('task-1');
+    const [, failure] = await browsers.open(place('task-1'));
     await browsers.closeAll();
 
     // Assert
@@ -261,7 +332,7 @@ describe('ChromeTestBrowsers watching', () => {
   it('connects to the task’s browser to send its pictures, and lets go when unwatched or closed', async () => {
     // Arrange
     const { browsers, sockets } = setup();
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     const frames: string[] = [];
 
     // Act
@@ -280,9 +351,9 @@ describe('ChromeTestBrowsers watching', () => {
     // Arrange
     const none = setup();
     const unreachable = setup({ connectFails: true });
-    await unreachable.browsers.open('task-1');
+    await unreachable.browsers.open(place('task-1'));
     const refusing = setup({ failOn: 'Target.setDiscoverTargets' });
-    await refusing.browsers.open('task-1');
+    await refusing.browsers.open(place('task-1'));
 
     // Act
     const failures = [
@@ -357,7 +428,7 @@ describe('ChromeTestBrowsers test runs', () => {
   it('shows the watchers the run’s browser while it runs, then the agent’s own again, telling where it is', async () => {
     // Arrange
     const { browsers, endpoints, runs, finishes } = runSetup({ found: [undefined, 'ws://run'] });
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     const sources: (string | undefined)[] = [];
     await browsers.watch('task-1', 640, 480, (frame) => sources.push(frame.source));
 
@@ -388,7 +459,7 @@ describe('ChromeTestBrowsers test runs', () => {
   it('tells which browser each picture is of', async () => {
     // Arrange
     const { browsers, sockets, finishes } = runSetup({ found: ['ws://run'] });
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     const sources: (string | undefined)[] = [];
     await browsers.watch('task-1', 640, 480, (frame) => sources.push(frame.source));
     page(sockets[0]);
@@ -431,7 +502,7 @@ describe('ChromeTestBrowsers test runs', () => {
       found: ['ws://run'],
       failing: ['ws://run'],
     });
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     await browsers.watch('task-1', 640, 480, () => undefined);
 
     // Act
@@ -501,7 +572,7 @@ describe('ChromeTestBrowsers test runs', () => {
   it('lets go of the agent’s browser when its connection drops, and of a screen it replaced', async () => {
     // Arrange
     const { browsers, sockets } = runSetup();
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
     await browsers.watch('task-1', 640, 480, () => undefined);
     await browsers.watch('task-1', 640, 480, () => undefined);
 
@@ -537,7 +608,7 @@ describe('ChromeTestBrowsers connecting by default', () => {
       launch: async () => Ok(fakeChrome(1).launch),
       remove: async () => undefined,
     });
-    await browsers.open('task-1');
+    await browsers.open(place('task-1'));
 
     // Act
     const [, failure] = await browsers.watch('task-1', 1, 1, () => undefined);
@@ -568,7 +639,7 @@ describe('ChromeTestBrowsers finding Playwright’s MCP server', () => {
     }
     const runtime = new NodeRuntime();
     const browsers = new Elsewhere(
-      mock<OfficeDataFolder>({ path: () => ROOT }),
+      folderAt(ROOT),
       new ChromeLocations(),
       mock<ChromeProcess>(),
       new QuietRemover(),

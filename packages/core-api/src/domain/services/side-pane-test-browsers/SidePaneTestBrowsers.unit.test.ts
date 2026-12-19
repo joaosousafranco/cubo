@@ -41,7 +41,7 @@ describe('SidePaneTestBrowsers', () => {
     const { browsers, inner, followed, released } = setup();
 
     // Act
-    const [browser] = await browsers.open('task-1');
+    const [browser] = await browsers.open({ floorId: 'floor-1', taskId: 'task-1' });
     await browsers.close('task-1');
 
     // Assert
@@ -59,7 +59,7 @@ describe('SidePaneTestBrowsers', () => {
     inner.failing = 'No Chrome';
 
     // Act
-    const [, failure] = await browsers.open('task-1');
+    const [, failure] = await browsers.open({ floorId: 'floor-1', taskId: 'task-1' });
 
     // Assert
     expect({ failure, followed }).toEqual({
@@ -97,7 +97,7 @@ describe('SidePaneTestBrowsers', () => {
     const { browsers, followed } = setup(false);
 
     // Act
-    await browsers.open('task-1');
+    await browsers.open({ floorId: 'floor-1', taskId: 'task-1' });
 
     // Assert
     expect(followed).toEqual([]);

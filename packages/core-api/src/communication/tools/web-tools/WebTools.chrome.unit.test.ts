@@ -49,7 +49,10 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       new RecordingEvents(),
       new SequentialIds(),
       new FixedClock(),
-      mock<OfficeDataFolder>({ path: (...segments: string[]) => join(folder, ...segments) }),
+      mock<OfficeDataFolder>({
+        floorPath: (floorId: string, ...segments: string[]) =>
+          join(folder, 'floors', floorId, ...segments),
+      }),
       models.browser,
     );
     const tools = new Map(

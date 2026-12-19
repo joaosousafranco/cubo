@@ -2,17 +2,19 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { BrowserFrame } from '../src/domain/models/Browser';
 import { BrowserFailure } from '../src/domain/models/BrowserFailure';
+import type { TaskPlace } from '../src/domain/models/TaskPlace';
 import type { TestBrowser, TestBrowsers, TestRunReport } from '../src/domain/ports/TestBrowsers';
 
 /** Test browsers that only remember who asked for them. */
 export class FakeTestBrowsers implements TestBrowsers {
-  readonly opened: string[] = [];
+  readonly opened: TaskPlace[] = [];
   readonly closed: string[] = [];
   closedAll = 0;
   failing: string | undefined;
 
-  async open(taskId: string): Promise<Result<TestBrowser, BrowserFailure>> {
-    this.opened.push(taskId);
+  async open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>> {
+    const { taskId } = place;
+    this.opened.push(place);
     if (this.failing) return Fail(new BrowserFailure(this.failing));
     return Ok({
       server: {
