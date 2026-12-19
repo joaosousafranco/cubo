@@ -85,7 +85,7 @@ describe('toolsProviders', () => {
         prompts: [],
         names: expect.arrayContaining([
           'colleagues_delegate',
-          'leads_list',
+          'floor_tasks',
           'skills_read',
           'delivery_report',
         ]),

@@ -249,6 +249,7 @@ export const pt: Dictionary = {
     subTaskOfGone: 'Subtarefa de uma tarefa que já não existe',
     startedFrom: 'Iniciada a partir de “{{title}}”',
     startedFromGone: 'Iniciada a partir de uma tarefa que já não existe',
+    givenByDirector: 'Dada por {{name}}, diretor do piso, para si',
     openTheTask: 'Abrir a tarefa',
     conversation: 'Conversa',
     flowTab: 'Fluxo',

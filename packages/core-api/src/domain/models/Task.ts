@@ -115,6 +115,8 @@ export type Task = {
   readonly startedFrom?: string;
   /** The app whose lead this task was handed to: its tokens count against the app on the Usage page. */
   readonly startedByApp?: string;
+  /** The floor director who started this task for the user, from what the user told them. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
   /**
    * The floor director's desk: their one conversation with the user, which gets the office's notices too. Nobody closes,
    * stops or drops it by hand while they direct the floor; it closes when they are fired.

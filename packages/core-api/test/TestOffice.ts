@@ -430,16 +430,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     models.autonomy,
   );
-  const director = new FloorDirector(
-    lead,
-    floors,
-    staff,
-    journal,
-    tasksService,
-    clock,
-    models.leadWatch,
-    models.taskLifecycle,
-  );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
   const appFolders = new FakeAppFolders();
@@ -663,6 +653,17 @@ export function testOffice(options: TestOfficeOptions = {}) {
     agentTypes,
     models.taskLifecycle,
     models.taskCards,
+  );
+  const director = new FloorDirector(
+    lead,
+    floors,
+    staff,
+    journal,
+    tasksService,
+    clock,
+    models.leadWatch,
+    models.taskLifecycle,
+    taskCardBoard,
   );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(

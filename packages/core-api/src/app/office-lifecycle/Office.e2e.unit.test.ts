@@ -418,20 +418,24 @@ describe('Office (end to end with a real ACP agent process)', () => {
         started,
       );
       await agentReply(desk.id, 'turn 1 ');
-      await office.run('tasks.send', { taskId: desk.id, text: 'call leads_list', attachments: [] });
-      const listed = await agentReply(desk.id, 'Leads on the floor');
       await office.run('tasks.send', {
         taskId: desk.id,
-        text: `call leads_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
+        text: 'call floor_tasks',
         attachments: [],
       });
-      const sent = await agentReply(desk.id, 'Sent to the lead');
+      const listed = await agentReply(desk.id, 'Tasks on the floor');
+      await office.run('tasks.send', {
+        taskId: desk.id,
+        text: `call floor_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
+        attachments: [],
+      });
+      const sent = await agentReply(desk.id, 'Sent to');
       await agentReply(leadTask.id, 'Use the staging data');
       const leadTranscript = await office.transcript(leadTask.id);
       // The lead is no director: the tools refuse them.
       await office.run('tasks.send', {
         taskId: leadTask.id,
-        text: 'call leads_list',
+        text: 'call floor_tasks',
         attachments: [],
       });
       const refused = await agentReply(leadTask.id, 'floor director may');
@@ -466,10 +470,8 @@ describe('Office (end to end with a real ACP agent process)', () => {
         seatedIn: true,
         directorType: 'floor-director',
         desk: [desk.id],
-        listed: expect.stringContaining(
-          `- ${leadTask.id} "Background named task": Grace (${echo.id}), `,
-        ),
-        sent: `Sent to the lead of "Background named task".`,
+        listed: expect.stringContaining(`- ${leadTask.id}: Background named task [`),
+        sent: `Sent to "Background named task".`,
         heard: true,
         refused: expect.stringContaining('Only the floor director may use this tool.'),
       });

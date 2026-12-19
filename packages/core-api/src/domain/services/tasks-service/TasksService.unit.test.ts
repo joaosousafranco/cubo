@@ -551,6 +551,23 @@ describe('TasksService', () => {
       });
     });
 
+    it('keeps who gave the task for the user when the floor director started it', async () => {
+      // Arrange
+      const office = await loaded({ agentTypes: [anAgentType()] });
+
+      // Act
+      const creating = office.tasksService.create({
+        ...AUTO,
+        prompt: 'Fix the login',
+        givenByDirector: { staffId: 'staff-9', name: 'Dora' },
+      });
+      await answerOracle(office, 'type: software-engineer\nname: Login');
+      const [start] = await creating;
+
+      // Assert
+      expect(start?.task.givenByDirector).toEqual({ staffId: 'staff-9', name: 'Dora' });
+    });
+
     it('races attempts at the same work on a git floor, each its own task, never split', async () => {
       // Arrange
       const office = await loaded({ floors: [aFloor({ git: { baseBranch: 'main' } })] });

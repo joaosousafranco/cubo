@@ -87,12 +87,12 @@ describe('FloorDirector', () => {
           [
             'desk',
             `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed (The agent stopped answering.). ` +
-              'Look with leads_list, help with leads_message or leads_restart, or ask the user.',
+              'Look with floor_tasks, help with floor_message or leads_restart, or ask the user.',
           ],
           [
             'desk',
             `[Office] Rita's task "Fix the bug" (quiet) looks blocked: it has been working without a word for 15 minutes. ` +
-              'Look with leads_list, help with leads_message or leads_restart, or ask the user.',
+              'Look with floor_tasks, help with floor_message or leads_restart, or ask the user.',
           ],
           ['desk', expect.stringContaining('(lead-1) looks blocked: the task failed')],
         ],
@@ -134,6 +134,7 @@ describe('FloorDirector', () => {
         built.clock,
         models.leadWatch,
         models.taskLifecycle,
+        built.taskCardBoard,
       );
 
       // Act
@@ -164,7 +165,7 @@ describe('FloorDirector', () => {
         sent: [
           [
             opened?.id,
-            `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed. Look with leads_list, help with leads_message or leads_restart, or ask the user.`,
+            `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed. Look with floor_tasks, help with floor_message or leads_restart, or ask the user.`,
           ],
         ],
         helped: [`lead-1 failed ${ago(1000)}`],
@@ -366,43 +367,55 @@ describe('FloorDirector', () => {
     });
     const LEAD = aTask({ id: 'lead-2', title: 'Ship it', status: 'idle' });
 
-    it('lists the open lead tasks of the floor, with their parts and why they look blocked', async () => {
+    it('lists the open tasks of the floor as cards, with why they look blocked and the questions waiting on the user', async () => {
       // Arrange
-      const built = office([FAILED, LEAD, PART, DESK, aTask({ id: 'done', status: 'closed' })]);
+      const asking = aTask({
+        id: 'asking',
+        title: 'Which one',
+        status: 'idle',
+        needsReply: [
+          { text: 'A?', options: [] },
+          { text: 'B?', options: [] },
+        ],
+        pendingPermission: { id: 'p', title: 'Run it', options: [], requestedAt: TEST_NOW },
+      });
+      const built = office([
+        FAILED,
+        LEAD,
+        PART,
+        asking,
+        DESK,
+        aTask({ id: 'done', status: 'closed' }),
+        aTask({ id: 'elsewhere', floorId: 'floor-2' }),
+      ]);
 
       // Act
-      const [view] = await built.director.leads('desk');
+      const [view, failure] = await built.director.tasks('desk');
 
       // Assert
       expect({
+        failure,
         floorName: view?.floorName,
         director: view?.director,
-        leads: view?.leads.map((each) => ({
-          id: each.task.id,
-          person: each.person,
-          parts: each.parts.map((part) => part.id),
-          blocked: each.blocked,
-        })),
+        tasks: view?.tasks
+          .map((each) => ({
+            id: each.card.taskId,
+            parent: each.card.parentTaskId,
+            blocked: each.blocked,
+            waiting: each.waiting,
+          }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
       }).toEqual({
+        failure: undefined,
         floorName: 'orders-api',
         director: 'Dora',
-        leads: [
-          { id: 'lead-1', person: 'Rita', parts: [], blocked: 'failed' },
-          { id: 'lead-2', person: 'Rita', parts: ['part'], blocked: undefined },
+        tasks: [
+          { id: 'asking', parent: undefined, blocked: undefined, waiting: 3 },
+          { id: 'lead-1', parent: undefined, blocked: 'failed', waiting: 0 },
+          { id: 'lead-2', parent: undefined, blocked: undefined, waiting: 0 },
+          { id: 'part', parent: 'lead-2', blocked: undefined, waiting: 0 },
         ],
       });
-    });
-
-    it('names a lead by type when the office cannot read its people', async () => {
-      // Arrange
-      const built = office([FAILED, DESK]);
-      built.staff.failOn('list', new StorageFailure('disk'));
-
-      // Act
-      const [view] = await built.director.leads('desk');
-
-      // Assert
-      expect(view?.leads[0]?.person).toBe('software-engineer');
     });
 
     it('works only for the director', async () => {
@@ -412,11 +425,12 @@ describe('FloorDirector', () => {
 
       // Act
       const results = [
-        await built.director.leads('lead-1'),
-        await built.director.leads('gone'),
-        await without.director.leads('desk'),
+        await built.director.tasks('lead-1'),
+        await built.director.tasks('gone'),
+        await without.director.tasks('desk'),
         await built.director.message('lead-1', 'lead-1', 'Hi'),
         await built.director.restart('lead-1', 'lead-1'),
+        await built.director.startTask('lead-1', 'Do it'),
       ];
 
       // Assert
@@ -426,10 +440,11 @@ describe('FloorDirector', () => {
         new NotFloorDirectorFailure('desk'),
         new NotFloorDirectorFailure('lead-1'),
         new NotFloorDirectorFailure('lead-1'),
+        new NotFloorDirectorFailure('lead-1'),
       ]);
     });
 
-    it('messages a lead as the director, and keeps it in the seat log', async () => {
+    it('messages a task as the director, and keeps it in the seat log', async () => {
       // Arrange
       const built = office([LEAD, DESK]);
 
@@ -455,18 +470,26 @@ describe('FloorDirector', () => {
       });
     });
 
-    it('messages a lead task still waiting for its person', async () => {
+    it('messages a sub-task, and a task still waiting for its person', async () => {
       // Arrange
       const { staffId: _nobody, ...waiting } = aTask({ id: 'waiting', status: 'queued' });
-      const built = office([waiting, DESK]);
+      const built = office([waiting, LEAD, PART, DESK]);
 
       // Act
       await built.director.message('desk', 'waiting', 'Start with the tests.');
+      await built.director.message('desk', 'part', 'Use the fixture.');
 
       // Assert
-      expect(
-        built.lead.list().map(({ kind, taskId, staffId }) => ({ kind, taskId, staffId })),
-      ).toEqual([{ kind: 'messaged', taskId: 'waiting', staffId: undefined }]);
+      expect({
+        sent: built.send.mock.calls.map(([taskId]) => taskId),
+        log: built.lead.list().map(({ kind, taskId, staffId }) => ({ kind, taskId, staffId })),
+      }).toEqual({
+        sent: ['waiting', 'part'],
+        log: [
+          { kind: 'messaged', taskId: 'part', staffId: 'staff-1' },
+          { kind: 'messaged', taskId: 'waiting', staffId: undefined },
+        ],
+      });
     });
 
     it('restarts a lead’s task, and keeps it in the seat log', async () => {
@@ -490,7 +513,56 @@ describe('FloorDirector', () => {
       });
     });
 
-    it('acts only on the floor’s open lead tasks, and says when the office could not', async () => {
+    it('starts a task for the user through the office’s triage, given by the director, and keeps it in the seat log', async () => {
+      // Arrange
+      const built = office([DESK]);
+      const started = aTask({ id: 'new-task', title: 'Fix the login' });
+      const create = vi
+        .spyOn(built.tasksService, 'create')
+        .mockResolvedValue(Ok({ task: started, outcome: 'assigned', also: [], notStarted: [] }));
+
+      // Act
+      const [task, failure] = await built.director.startTask('desk', 'Fix the login');
+
+      // Assert
+      expect({
+        task: task?.id,
+        failure,
+        created: create.mock.calls,
+        log: built.lead.list().map(({ kind, taskId, text }) => ({ kind, taskId, text })),
+      }).toEqual({
+        task: 'new-task',
+        failure: undefined,
+        created: [
+          [
+            {
+              floorId: 'floor-1',
+              prompt: 'Fix the login',
+              target: { kind: 'auto' },
+              givenByDirector: { staffId: 'staff-9', name: 'Dora' },
+            },
+          ],
+        ],
+        log: [{ kind: 'started', taskId: 'new-task', text: 'Fix the login' }],
+      });
+    });
+
+    it('says when the office could not start the task', async () => {
+      // Arrange
+      const built = office([DESK]);
+      vi.spyOn(built.tasksService, 'create').mockResolvedValue(Fail(new StorageFailure('disk')));
+
+      // Act
+      const [, failure] = await built.director.startTask('desk', 'Fix the login');
+
+      // Assert
+      expect({ failure, log: built.lead.list() }).toEqual({
+        failure: new StorageFailure('disk'),
+        log: [],
+      });
+    });
+
+    it('acts only on the floor’s open tasks other than the desk, and says when the office could not', async () => {
       // Arrange
       const built = office([
         FAILED,
@@ -506,22 +578,22 @@ describe('FloorDirector', () => {
 
       // Act
       const results = [
-        await built.director.message('desk', 'part', 'Hi'),
         await built.director.message('desk', 'desk', 'Hi'),
         await built.director.message('desk', 'done', 'Hi'),
         await built.director.message('desk', 'elsewhere', 'Hi'),
+        await built.director.restart('desk', 'part'),
         await built.director.restart('desk', 'gone'),
         await built.director.restart('desk', 'lead-2'),
-        await built.director.message('desk', 'lead-2', 'Hi'),
+        await built.director.message('desk', 'part', 'Hi'),
       ];
 
       // Assert
       expect({ failures: results.map(([, failure]) => failure), log: built.lead.list() }).toEqual({
         failures: [
-          new NotALeadTaskFailure('part'),
           new NotALeadTaskFailure('desk'),
           new NotALeadTaskFailure('done'),
           new NotALeadTaskFailure('elsewhere'),
+          new NotALeadTaskFailure('part'),
           new NotALeadTaskFailure('gone'),
           refused,
           new StorageFailure('disk'),
