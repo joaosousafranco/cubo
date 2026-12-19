@@ -549,6 +549,35 @@ describe('OfficeOracle', () => {
     }).toEqual({ writtenAtOnce: 0, written: 1, prompt: 'Written late', answer: 'ok' });
   });
 
+  describe('error handling, a briefing that throws', () => {
+    it('answers that question with a failure, and the floor’s next question still runs', async () => {
+      // Arrange
+      const { runtime, oracle } = setup();
+      const broken = oracle.askInFloorLine({
+        kind: 'lead',
+        floorId: 'floor-1',
+        instruction: async () => {
+          throw new Error('the cards could not be read');
+        },
+      });
+      const next = oracle.askInFloorLine({ kind: 'lead', floorId: 'floor-1', instruction: 'A2' });
+
+      // Act
+      const [, failure] = await broken;
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+
+      // Assert
+      expect({ failure, next: (await next)[0], prompts: runtime.sessions.length }).toEqual({
+        failure: new OracleFailure('the question could not be written'),
+        next: 'ok',
+        prompts: 1,
+      });
+      await expect(oracle.shutdown()).resolves.toBeUndefined();
+    });
+  });
+
   it('stops a director’s question when the one asking cancels it, and waits for the floor’s line on shutdown', async () => {
     // Arrange
     const { runtime, oracle } = setup();
