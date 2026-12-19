@@ -1,8 +1,9 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import { aFloor, aPerson, aSnapshot } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { LeadSeat } from './LeadSeat';
 
 const SINCE = '2026-12-01T10:00:00.000Z';
@@ -83,7 +84,13 @@ describe('LeadSeat', () => {
           text: 'failed now',
         }),
         entry({ kind: 'started', taskId: 't8', taskTitle: 'Add a login page' }),
-        entry({ kind: 'conflict', taskId: 't9', taskTitle: 'Fix VAT', text: 'src/vat.ts' }),
+        entry({
+          kind: 'conflict',
+          taskId: 't9',
+          taskTitle: 'Fix VAT',
+          text: 'Add VAT reports',
+          key: 't9|t3',
+        }),
       ],
     });
 
@@ -100,7 +107,7 @@ describe('LeadSeat', () => {
       'Rui wrote to Ada on “Fix VAT”',
       'Rui was told “Fix VAT” looks blocked',
       'Rui started “Add a login page” for you',
-      'Rui was told “Fix VAT” overlaps another task: src/vat.ts',
+      'Rui was told “Fix VAT” overlaps “Add VAT reports”',
     ]);
   });
 
@@ -120,5 +127,21 @@ describe('LeadSeat', () => {
       about: screen.getByText(/^A floor director sits in a department of their own/).isConnected,
       history: screen.queryByRole('list'),
     }).toEqual({ buttons: [], about: true, history: null });
+  });
+
+  it('says in Portuguese that the director started a task for you, as a task given by them says', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })],
+      staff: [ADA, RUI],
+      leadLog: [entry({ kind: 'started', taskId: 't5', taskTitle: 'Página de login' })],
+    });
+    renderWithOffice(<LeadSeat person={RUI} />, { snapshot });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect(screen.getByText('Rui começou “Página de login” para si').isConnected).toBe(true);
   });
 });

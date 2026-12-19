@@ -260,6 +260,7 @@ function AskConversation({ chat }: { chat: FloorChatView }) {
 /** Ask the person anything: it starts no task and changes nothing; "Make it a task" carries the conversation over. */
 export function PersonAsk({ person }: { person: StaffMemberView }) {
   const personCards = useInjection(PersonCards);
+  const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
@@ -288,13 +289,15 @@ export function PersonAsk({ person }: { person: StaffMemberView }) {
     return true;
   };
   const said = current ? entries[current.id] : undefined;
-  const makeTask = (from: readonly TranscriptEntry[]) =>
-    openDialog({
-      kind: 'newTask',
-      floorId: person.floorId,
-      staffId: person.id,
-      prompt: personCards.conversationBrief(from, { you: t('card.you'), person: person.name }),
-    });
+  // The floor director takes work as a message at their desk, never as a new task.
+  const makeTask = (from: readonly TranscriptEntry[]) => {
+    const prompt = personCards.conversationBrief(from, { you: t('card.you'), person: person.name });
+    openDialog(
+      floorLeads.isLead(snapshot, person)
+        ? { kind: 'messageDirector', staffId: person.id, prompt }
+        : { kind: 'newTask', floorId: person.floorId, staffId: person.id, prompt },
+    );
+  };
 
   return (
     <section aria-label={t('card.ask', { name: person.name })} className="flex flex-col gap-2">

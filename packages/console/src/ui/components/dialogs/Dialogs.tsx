@@ -49,7 +49,7 @@ function dialogFor(dialog: DialogRequest | undefined) {
     case 'hireDirector':
       return <HireDirectorDialog floorId={dialog.floorId} />;
     case 'messageDirector':
-      return <MessageDirectorDialog staffId={dialog.staffId} />;
+      return <MessageDirectorDialog staffId={dialog.staffId} prompt={dialog.prompt} />;
     case 'person':
       return <PersonDialog staffId={dialog.staffId} />;
     case 'fire':
