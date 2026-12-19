@@ -10,6 +10,7 @@ import {
 import { TestModels } from '../../../../test/TestModels';
 import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
@@ -550,6 +551,23 @@ describe('TasksService', () => {
       });
     });
 
+    it('keeps who gave the task for the user when the floor director started it', async () => {
+      // Arrange
+      const office = await loaded({ agentTypes: [anAgentType()] });
+
+      // Act
+      const creating = office.tasksService.create({
+        ...AUTO,
+        prompt: 'Fix the login',
+        givenByDirector: { staffId: 'staff-9', name: 'Dora' },
+      });
+      await answerOracle(office, 'type: software-engineer\nname: Login');
+      const [start] = await creating;
+
+      // Assert
+      expect(start?.task.givenByDirector).toEqual({ staffId: 'staff-9', name: 'Dora' });
+    });
+
     it('races attempts at the same work on a git floor, each its own task, never split', async () => {
       // Arrange
       const office = await loaded({ floors: [aFloor({ git: { baseBranch: 'main' } })] });
@@ -630,6 +648,19 @@ describe('TasksService', () => {
     it('fails when the office has no agent types but one-task ones', async () => {
       // Arrange
       const office = await loaded({ agentTypes: [anAgentType({ id: 'task-1', temporary: true })] });
+
+      // Act
+      const [, failure] = await office.tasksService.create(AUTO);
+
+      // Assert
+      expect(failure).toEqual(new TriageFailure('the office has no agent types'));
+    });
+
+    it('fails when the office has no agent types but the hidden floor director', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [anAgentType({ id: 'floor-director', hidden: true })],
+      });
 
       // Act
       const [, failure] = await office.tasksService.create(AUTO);
@@ -1725,6 +1756,390 @@ Who: software-engineer
       const [, failure] = await act(office.tasksService);
 
       expect(failure).toEqual(new TaskNotFoundFailure('nope'));
+    });
+  });
+
+  describe('the floor director’s desk', () => {
+    const DORA = aStaffMember({ id: 'staff-9', name: 'Dora', agentTypeId: 'floor-director' });
+    const DESK = aTask({
+      id: 'desk',
+      staffId: 'staff-9',
+      agentTypeId: 'floor-director',
+      status: 'stopped',
+      desk: true,
+    });
+    const FOR_DORA: NewTaskInput = {
+      floorId: 'floor-1',
+      prompt: 'Look at the login bug',
+      target: { kind: 'person', staffId: 'staff-9' },
+    };
+
+    function directed(tasks: Task[], lead: string | null = 'staff-9') {
+      return loaded({
+        floors: [aFloor(lead ? { lead: { staffId: lead, since: TEST_NOW } } : {})],
+        staff: [aStaffMember(), DORA],
+        agentTypes: [anAgentType(), anAgentType({ id: 'floor-director', hidden: true })],
+        tasks,
+      });
+    }
+
+    describe('happy path', () => {
+      it('restarts the desk', async () => {
+        // Arrange
+        const office = await directed([DESK]);
+
+        // Act
+        const [, failure] = await office.tasksService.restart('desk');
+        await flush();
+
+        // Assert
+        expect({ failure, status: office.journal.get('desk')?.status }).toEqual({
+          failure: undefined,
+          status: 'working',
+        });
+      });
+
+      it('sends a task given to the director to their desk instead', async () => {
+        // Arrange
+        const office = await directed([DESK]);
+        const send = vi.spyOn(office.tasksService, 'send');
+
+        // Act
+        const [start, failure] = await office.tasksService.create(FOR_DORA);
+
+        // Assert
+        expect({
+          failure,
+          task: start?.task.id,
+          staffName: start?.staffName,
+          sent: send.mock.calls,
+          tasks: office.journal.all().map((task) => task.id),
+        }).toEqual({
+          failure: undefined,
+          task: 'desk',
+          staffName: 'Dora',
+          sent: [['desk', 'Look at the login bug', []]],
+          tasks: ['desk'],
+        });
+      });
+
+      it('opens the desk with the task given to a director who has none open', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'closed' }]);
+
+        // Act
+        const [start] = await office.tasksService.create(FOR_DORA);
+
+        // Assert
+        expect({ desk: start?.task.desk, prompt: start?.task.prompt }).toEqual({
+          desk: true,
+          prompt: 'Look at the login bug',
+        });
+      });
+
+      it('gives a task to a person who does not direct the floor as any task', async () => {
+        // Arrange
+        const office = await directed([DESK], null);
+
+        // Act
+        const [start] = await office.tasksService.create(FOR_DORA);
+
+        // Assert
+        expect({ id: start?.task.id, desk: start?.task.desk }).toEqual({
+          id: 'task-1',
+          desk: undefined,
+        });
+      });
+
+      it('closes and stops a desk whose person no longer directs the floor', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'idle' }], null);
+
+        // Act
+        const results = [
+          await office.tasksService.stop('desk'),
+          await office.tasksService.close('desk'),
+        ];
+
+        // Assert
+        expect({
+          failures: results.map(([, failure]) => failure),
+          status: office.journal.get('desk')?.status,
+        }).toEqual({ failures: [undefined, undefined], status: 'closed' });
+      });
+
+      it('opens one desk for messages and openings at once, and sends the others to it', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'closed' }]);
+        const send = vi.spyOn(office.tasksService, 'send');
+
+        // Act
+        const results = await Promise.all([
+          office.tasksService.create(FOR_DORA),
+          office.tasksService.create({ ...FOR_DORA, prompt: 'And the invoices' }),
+          office.tasksService.deskOf(DORA, { prompt: 'Watch over the floor' }),
+        ]);
+
+        // Assert
+        const desks = office.journal.all().filter((task) => task.desk && task.status !== 'closed');
+        expect({
+          desks: desks.map(({ prompt, staffId }) => ({ prompt, staffId })),
+          tasks: results.map(([value]) => value?.task.id),
+          sent: send.mock.calls.map(([taskId, text]) => [taskId, text]),
+        }).toEqual({
+          // The opening asked straight for the desk wins; both messages go to the desk it opened.
+          desks: [{ prompt: 'Watch over the floor', staffId: 'staff-9' }],
+          tasks: [desks[0]!.id, desks[0]!.id, desks[0]!.id],
+          sent: [
+            [desks[0]!.id, 'Look at the login bug'],
+            [desks[0]!.id, 'And the invoices'],
+          ],
+        });
+      });
+
+      it('opens the desk with the message alone: no playbook, race or run mode of a task', async () => {
+        // Arrange
+        const office = await directed([]);
+        await office.playbookLibrary.add(`---
+name: check-and-fix
+title: Check and fix
+description: A tester checks, a developer fixes.
+floors: folder
+---
+## Check
+Who: software-engineer
+
+Find what is broken.
+`);
+
+        // Act
+        const [start, failure] = await office.tasksService.create({
+          ...FOR_DORA,
+          playbookId: 'auto',
+          attempts: 2,
+          runMode: 'yolo',
+        });
+
+        // Assert
+        expect({
+          failure,
+          also: start?.also,
+          tasks: office.journal.all().map(({ staffId, desk, playbook, race }) => ({
+            staffId,
+            desk,
+            playbook,
+            race,
+          })),
+        }).toEqual({
+          failure: undefined,
+          also: [],
+          tasks: [{ staffId: 'staff-9', desk: true, playbook: undefined, race: undefined }],
+        });
+      });
+
+      it('takes the director’s newest open watch task from before desks as the desk, its packet cleared, and opens no second one', async () => {
+        // Arrange
+        const watch = (id: string, createdAt: string) =>
+          aTask({
+            id,
+            staffId: 'staff-9',
+            agentTypeId: 'floor-director',
+            status: 'idle',
+            prompt: 'Watch over the floor\nTell me what you see.',
+            createdAt,
+          });
+        const office = await directed([
+          watch('older-watch', '2026-12-01T00:00:00.000Z'),
+          {
+            ...watch('old-watch', '2026-12-02T00:00:00.000Z'),
+            review: { since: TEST_NOW, summary: 'Watched.', checks: [] },
+            following: { since: TEST_NOW },
+          },
+          { ...watch('sub-watch', '2026-12-03T00:00:00.000Z'), parentTaskId: 'older-watch' },
+          aTask({ id: 'their-other', staffId: 'staff-9', status: 'idle', prompt: 'Fix the bug' }),
+        ]);
+
+        // Act
+        const [desk, failure] = await office.tasksService.deskOf(DORA, {
+          prompt: 'Watch over the floor',
+        });
+        const [again] = await office.tasksService.deskOf(DORA, { prompt: 'Watch over the floor' });
+
+        // Assert
+        const adopted = office.journal.get('old-watch');
+        expect({
+          failure,
+          desk: desk?.task.id,
+          opened: desk?.opened,
+          again: again?.task.id,
+          adopted: { desk: adopted?.desk, review: adopted?.review, following: adopted?.following },
+          desks: office.journal
+            .all()
+            .filter((task) => task.desk)
+            .map((task) => task.id),
+        }).toEqual({
+          failure: undefined,
+          desk: 'old-watch',
+          opened: undefined,
+          again: 'old-watch',
+          adopted: { desk: true, review: undefined, following: undefined },
+          desks: ['old-watch'],
+        });
+      });
+
+      it('opens the desk in a run mode that never plans first, whatever the floor’s dial', async () => {
+        // Arrange
+        const office = await loaded({
+          floors: [
+            aFloor({
+              lead: { staffId: 'staff-9', since: TEST_NOW },
+              autonomy: { preset: 'autopilot', levels: PRESET_LEVELS.autopilot, planFirst: true },
+            }),
+          ],
+          staff: [aStaffMember(), DORA],
+          agentTypes: [
+            anAgentType(),
+            anAgentType({ id: 'floor-director', hidden: true, defaultRunMode: 'plan' }),
+          ],
+          tasks: [],
+        });
+
+        // Act
+        const [desk] = await office.tasksService.deskOf(DORA, { prompt: 'Watch over the floor' });
+
+        // Assert
+        const { runMode, planFirst, levels } = desk!.task;
+        expect({ runMode, planFirst, levels }).toEqual({
+          runMode: 'manual',
+          planFirst: undefined,
+          levels: undefined,
+        });
+      });
+
+      it('opens no desk for a director being fired, even when the watch looks meanwhile', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'idle' }]);
+        const dismiss = office.runner.dismiss.bind(office.runner);
+        vi.spyOn(office.runner, 'dismiss').mockImplementation(async (taskId) => {
+          await dismiss(taskId);
+          await office.director.openDesks();
+        });
+
+        // Act
+        const [, failure] = await office.staffService.fire('staff-9');
+
+        // Assert
+        expect({
+          failure,
+          tasks: office.journal.all().map(({ id, status }) => `${id} ${status}`),
+        }).toEqual({ failure: undefined, tasks: ['desk closed'] });
+      });
+
+      it('closes the desk when the director is fired while it works, past the guard', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'queued' }]);
+        void office.runner.start('desk', { kind: 'first' });
+        await flush();
+        const working = office.journal.get('desk')?.status;
+        const close = vi.spyOn(office.tasksService, 'close');
+        const stop = vi.spyOn(office.tasksService, 'stop');
+
+        // Act
+        const [, failure] = await office.staffService.fire('staff-9');
+        await flush();
+
+        // Assert
+        expect({
+          working,
+          failure,
+          desk: office.journal.get('desk')?.status,
+          cancelled: office.runtime.lastSession.cancelled,
+          lead: office.floors.find('floor-1')?.lead,
+          guarded: [close.mock.calls, stop.mock.calls],
+        }).toEqual({
+          working: 'working',
+          failure: undefined,
+          desk: 'closed',
+          cancelled: 1,
+          lead: undefined,
+          guarded: [[], []],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('refuses to close or stop the desk while its director is seated', async () => {
+        // Arrange
+        const office = await directed([{ ...DESK, status: 'idle' }]);
+
+        // Act
+        const results = [
+          await office.tasksService.stop('desk'),
+          await office.tasksService.close('desk'),
+        ];
+
+        // Assert
+        expect({
+          failures: results.map(([, failure]) => failure),
+          status: office.journal.get('desk')?.status,
+        }).toEqual({
+          failures: [new DeskTaskFailure('desk'), new DeskTaskFailure('desk')],
+          status: 'idle',
+        });
+      });
+
+      it('says why a desk could not open', async () => {
+        // Arrange
+        const office = await directed([]);
+        office.floors.failOn('get', STORAGE);
+
+        // Act
+        const [, failure] = await office.tasksService.deskOf(DORA, { prompt: 'Hi' });
+
+        // Assert
+        expect(failure).toEqual(STORAGE);
+      });
+
+      it('opens the desk with the attachments of the message that opened it', async () => {
+        // Arrange
+        const office = await directed([]);
+        const shot = { name: 'shot.png', mediaType: 'image/png', data: 'aGk=' };
+
+        // Act
+        const [, failure] = await office.tasksService.create({ ...FOR_DORA, attachments: [shot] });
+        await flush();
+
+        // Assert
+        expect({ failure, contents: office.runtime.lastSession.contents[0] }).toEqual({
+          failure: undefined,
+          contents: expect.arrayContaining([
+            { type: 'image', mimeType: 'image/png', data: 'aGk=' },
+          ]),
+        });
+      });
+
+      it('says why a message to the director could not open their desk', async () => {
+        // Arrange
+        const office = await directed([]);
+        vi.spyOn(office.tasksService, 'deskOf').mockResolvedValue(Fail(STORAGE));
+
+        // Act
+        const [, failure] = await office.tasksService.create(FOR_DORA);
+
+        // Assert
+        expect(failure).toEqual(STORAGE);
+      });
+
+      it('says why a task given to the director could not reach their desk', async () => {
+        // Arrange
+        const office = await directed([DESK]);
+
+        // Act
+        const [, failure] = await office.tasksService.create({ ...FOR_DORA, prompt: ' ' });
+
+        // Assert
+        expect(failure).toEqual(new InvalidTaskFailure('A message needs some text.'));
+      });
     });
   });
 });

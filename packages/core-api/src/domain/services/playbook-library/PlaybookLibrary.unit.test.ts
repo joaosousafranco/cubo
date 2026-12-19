@@ -20,6 +20,7 @@ function library(playbooks: Playbook[] = []) {
   const types = new InMemoryRepository<AgentType>([
     anAgentType(),
     anAgentType({ id: 'once', temporary: true }),
+    anAgentType({ id: 'floor-director', hidden: true }),
   ]);
   const events = new RecordingEvents();
   return {
@@ -116,6 +117,7 @@ describe('PlaybookLibrary', () => {
       (await playbooks.update('one', text('two')))[1],
       (await playbooks.update('one', 'nonsense'))[1],
       (await playbooks.add(text('three', 'Three', 'once')))[1]?.constructor,
+      (await playbooks.add(text('four', 'Four', 'floor-director')))[1]?.constructor,
       (await playbooks.update('nope', text('nope')))[1],
       (await playbooks.remove('nope'))[1],
     ];
@@ -127,6 +129,7 @@ describe('PlaybookLibrary', () => {
       new InvalidPlaybookFailure(
         'A playbook starts with frontmatter between two "---" lines, with its name, title and description.',
       ),
+      InvalidPlaybookFailure,
       InvalidPlaybookFailure,
       new PlaybookNotFoundFailure('nope'),
       new PlaybookNotFoundFailure('nope'),

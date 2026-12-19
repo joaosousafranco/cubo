@@ -3,6 +3,7 @@ import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
+import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 import { MAX_CHECK_OUTPUT } from '../../models/Review';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -218,6 +219,74 @@ describe('ReviewDesk', () => {
         ],
         ['folder', undefined, true],
       ]);
+    });
+  });
+
+  describe('the floor director’s desk', () => {
+    const DESK = { status: 'idle' as const, turns: 1, worktree: WORKTREE, desk: true as const };
+
+    it('makes no packet of the desk and follows no pull request from it: the director routes, never builds', async () => {
+      // Arrange
+      const built = await office([aTask(DESK), aTask({ ...DESK, id: 'task-2' })]);
+      replied(built, 'Done with the routing.');
+      replied(built, 'See https://github.com/acme/orders/pull/7', 'task-2');
+
+      // Act
+      await built.review.turnEnded(built.journal.get('task-1')!);
+      await built.review.turnEnded(built.journal.get('task-2')!);
+
+      // Assert
+      expect(built.journal.all().map(({ review, following }) => ({ review, following }))).toEqual([
+        { review: undefined, following: undefined },
+        { review: undefined, following: undefined },
+      ]);
+    });
+
+    it('never finishes the desk on its own, even with a packet left from before', async () => {
+      // Arrange
+      const built = await office([
+        aTask({ ...DESK, review: { ...PACKET, checks: [] }, finishOnItsOwn: true }),
+      ]);
+
+      // Act
+      await built.review.finishOnItsOwn(built.journal.get('task-1')!);
+
+      // Assert
+      expect({
+        status: built.journal.get('task-1')?.status,
+        calls: built.branches.calls,
+      }).toEqual({ status: 'idle', calls: [] });
+    });
+
+    it('refuses to ship, keep, drop, keep as an attempt or follow a pull request of the desk before doing anything', async () => {
+      // Arrange
+      const built = await office([
+        aTask({ ...DESK, review: PACKET, race: { id: 'race-1', attempt: 1, of: 2 } }),
+      ]);
+
+      // Act
+      const results = [
+        await built.review.ship('task-1', 'merge'),
+        await built.review.ship('task-1', 'accept'),
+        await built.review.ship('task-1', 'pullRequest'),
+        await built.review.keep('task-1'),
+        await built.review.drop('task-1'),
+        await built.review.keepAttempt('task-1'),
+        await built.review.report('task-1', { state: 'merged' }),
+      ];
+
+      // Assert
+      expect({
+        failures: results.map(([, failure]) => failure),
+        task: built.journal.get('task-1'),
+        calls: built.branches.calls,
+        said: await said(built),
+      }).toEqual({
+        failures: Array.from({ length: 7 }, () => new DeskTaskFailure('task-1')),
+        task: expect.objectContaining({ status: 'idle', review: PACKET }),
+        calls: [],
+        said: [],
+      });
     });
   });
 

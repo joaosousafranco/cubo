@@ -151,7 +151,7 @@ export class Teamwork {
     mode: TeamworkMode = 'share',
   ): string | undefined {
     const others = types
-      .filter((type) => type.id !== own.id && !type.temporary)
+      .filter((type) => type.id !== own.id && !type.temporary && !type.hidden)
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((type) => `- ${type.id} (${type.title}): ${this.withoutTitle(type)}`.trimEnd());
     if (others.length === 0) return undefined;
@@ -210,7 +210,9 @@ export class Teamwork {
 
   /** The agent type most specialised in a task's requirements, among a floor's types; none when no type writes them. */
   requirementsType(types: readonly AgentType[]): AgentType | undefined {
-    const scored = types.filter((type) => !type.temporary && this.requirementsScore(type) > 0);
+    const scored = types.filter(
+      (type) => !type.temporary && !type.hidden && this.requirementsScore(type) > 0,
+    );
     return [...scored].sort(
       (a, b) => this.requirementsScore(a) - this.requirementsScore(b) || a.id.localeCompare(b.id),
     )[0];

@@ -14,6 +14,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypeRules } from '../../models/AgentTypeRules';
 import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import type { InvalidAgentTypeFailure } from '../../models/InvalidAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
@@ -27,7 +28,8 @@ import { IdGenerator } from '../../ports/System';
 import { AgentTypeNamer } from '../agent-type-namer/AgentTypeNamer';
 
 type SaveFailure = InvalidAgentTypeFailure | HarnessNotFoundFailure | StorageFailure;
-type ChangeFailure = SaveFailure | AgentTypeNotFoundFailure | RegistryEntryFailure;
+type ChangeFailure =
+  SaveFailure | AgentTypeNotFoundFailure | RegistryEntryFailure | HiddenAgentTypeFailure;
 
 /** What a registry's sync did to the agent types: those it keeps, those whose title was taken, those it could not read. */
 export type RegistryTypes = {
@@ -123,7 +125,11 @@ export class AgentTypesService {
   ): Promise<
     Result<
       void,
-      AgentTypeNotFoundFailure | AgentTypeInUseFailure | RegistryEntryFailure | StorageFailure
+      | AgentTypeNotFoundFailure
+      | AgentTypeInUseFailure
+      | RegistryEntryFailure
+      | HiddenAgentTypeFailure
+      | StorageFailure
     >
   > {
     const [, getFailure] = await this.changeable(agentTypeId);
@@ -250,13 +256,19 @@ export class AgentTypesService {
     return Ok(undefined);
   }
 
-  /** A type the user may change: one the office has that no registry brings. */
+  /** A type the user may change: one the office has that no registry brings and the office does not keep hidden. */
   private async changeable(
     agentTypeId: string,
-  ): Promise<Result<AgentType, AgentTypeNotFoundFailure | RegistryEntryFailure | StorageFailure>> {
+  ): Promise<
+    Result<
+      AgentType,
+      AgentTypeNotFoundFailure | RegistryEntryFailure | HiddenAgentTypeFailure | StorageFailure
+    >
+  > {
     const [current, getFailure] = await this.agentTypes.get(agentTypeId);
     if (getFailure) return Fail(getFailure);
     if (!current) return Fail(new AgentTypeNotFoundFailure(agentTypeId));
+    if (current.hidden) return Fail(new HiddenAgentTypeFailure(agentTypeId));
     return current.registry
       ? Fail(new RegistryEntryFailure(agentTypeId, current.registry))
       : Ok(current);

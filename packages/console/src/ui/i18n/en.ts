@@ -247,6 +247,7 @@ export const en = {
     subTaskOfGone: 'Sub-task of a task that is gone',
     startedFrom: 'Started from “{{title}}”',
     startedFromGone: 'Started from a task that is gone',
+    givenByDirector: 'Given by {{name}}, the floor director, for you',
     openTheTask: 'Open the task',
     conversation: 'Conversation',
     flowTab: 'Flow',
@@ -344,6 +345,7 @@ export const en = {
     permission: '{{name}} asks',
     question: '{{name}} asks you to choose',
     recommends: '{{name}} recommends this one.',
+    answeredBy: 'answered by {{name}}, the floor director',
     permissionOutcome: {
       allowed: 'Allowed',
       denied: 'Denied',
@@ -789,11 +791,9 @@ export const en = {
   lead: {
     badge: 'Floor director',
     title: 'Floor director',
-    make: 'Make floor director',
-    stepDown: 'Step down',
+    message: 'Message the floor director',
     since:
       'Directs {{floor}} since {{date}}: watches over the leads and helps the blocked ones, answers questions before they reach you, passes your instructions on, and proposes rules for your OK.',
-    replaces: 'Takes the head desk from {{name}}.',
     about:
       'A floor director sits in a department of their own. They watch over the people leading tasks and help the blocked ones, answer questions before they reach you, pass your instructions on, and propose rules for your OK. They cannot change rules or autonomy.',
     history: 'What the head desk did lately',
@@ -808,6 +808,8 @@ export const en = {
       helped: '{{lead}} was told “{{task}}” looks blocked',
       messaged: '{{lead}} wrote to {{name}} on “{{task}}”',
       restarted: '{{lead}} restarted “{{task}}”',
+      started: '{{lead}} started “{{task}}” for you',
+      conflict: '{{lead}} was told “{{task}}” overlaps “{{text}}”',
     },
   },
   card: {
@@ -1270,10 +1272,17 @@ export const en = {
       copy: 'Its own copy of the floor folder is deleted: changes not accepted in Review are lost.',
       confirm: 'Close the task',
     },
+    messageDirector: {
+      title: 'Message {{name}}, the floor director',
+      about:
+        'It goes to their desk: they pass it on to the lead of a task it belongs to, or start a new task for it, and tell you where it went.',
+      message: 'Message',
+      send: 'Send',
+    },
     hireDirector: {
       title: 'Hire a director for {{floor}}',
       about:
-        'They sit in a department of their own, watch over the people leading tasks, help the ones that look blocked, and answer their questions before they reach you. Write to them to pass instructions on to the leads.',
+        'They sit in a department of their own and stay until you fire them: they watch over the floor’s tasks, keep them out of each other’s way, and take what you write to them to the right lead or start a new task for it.',
       confirm: 'Hire director',
     },
     hire: {
@@ -2555,8 +2564,12 @@ export const en = {
     InvalidDepartmentNameFailure: 'A department name has 1 to 40 characters.',
     DepartmentHasStaffFailure: 'Move or fire the people in this department first.',
     StaffNotFoundFailure: 'That person is no longer here.',
-    StaffNotOnFloorFailure: 'Only someone who works on the floor can direct it.',
-    FloorHasLeadFailure: 'This floor already has a director. Have them step down first.',
+    FloorHasLeadFailure: 'This floor already has a director, who stays until you fire them.',
+    DirectorStaysFailure:
+      'The floor director stays in their office, of their type, until you fire them.',
+    DeskTaskFailure: 'The floor director’s desk stays open for as long as they are hired.',
+    HiddenAgentTypeFailure:
+      'That agent type belongs to the office: nobody is hired as it or changed to it, no work is given to it, and it is not edited.',
     InvalidStaffFailure: '{{reason}}',
     AgentTypeNotFoundFailure: 'That agent type is gone.',
     AgentTypeInUseFailure:

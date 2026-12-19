@@ -8,9 +8,12 @@ import { useSnapshot } from './OfficeHooks';
 
 const NOT_CLOSABLE = new Set(['starting', 'working', 'waiting', 'closed']);
 
-/** Whether a task can be closed: it is not running now, and not closed already. */
+/**
+ * Whether a task can be closed: it is not running now, and not closed already. The floor director's desk never closes by
+ * hand: it stays open for as long as they are hired.
+ */
 export function canClose(task: TaskView): boolean {
-  return !NOT_CLOSABLE.has(task.status);
+  return !task.desk && !NOT_CLOSABLE.has(task.status);
 }
 
 export type CloseTask = {

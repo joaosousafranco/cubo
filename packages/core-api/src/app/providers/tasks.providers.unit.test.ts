@@ -25,6 +25,7 @@ import { AppsService } from '../../domain/services/apps-service/AppsService';
 import { CompactingRuntime } from '../../domain/services/compacting-runtime/CompactingRuntime';
 import { ConnectorsService } from '../../domain/services/connectors-service/ConnectorsService';
 import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
+import { FilesService } from '../../domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
@@ -76,6 +77,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   ConnectorsRepository,
   ConnectorsService,
   DesignStudio,
+  FilesService,
   FloorBrowsers,
   FloorChats,
   FloorLead,
@@ -143,7 +145,7 @@ describe('tasksProviders', () => {
       const built = CLASSES.map((type) => module.get(type) instanceof type);
 
       // Assert
-      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 30, all: true });
+      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 31, all: true });
       await module.close();
     });
 

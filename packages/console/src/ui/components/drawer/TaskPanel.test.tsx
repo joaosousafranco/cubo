@@ -55,6 +55,24 @@ describe('TaskPanel', () => {
     });
 
     it.each([
+      ['working', []],
+      ['idle', []],
+      ['failed', ['Restart']],
+    ] as const)(
+      'offers the floor director’s %s desk no stop or close, only a restart',
+      (status, actions) => {
+        // Act
+        renderPanel(aTask({ status, desk: true }));
+
+        // Assert
+        const offered = ['Stop', 'Restart', 'Make next', 'Close task'].filter((name) =>
+          screen.queryByRole('button', { name }),
+        );
+        expect(offered).toEqual(actions);
+      },
+    );
+
+    it.each([
       ['working', 'Stop', 'tasks.stop'],
       ['failed', 'Restart', 'tasks.restart'],
       ['queued', 'Make next', 'tasks.prioritise'],
@@ -870,6 +888,12 @@ describe('RunModeSelect', () => {
       ],
       ['a sub-task of a task that is gone', SUB, [SUB], 'Sub-task of a task that is gone'],
       ['a started task', aTask({ startedFrom: 'lead' }), [LEAD], 'Started from “Fix VAT”'],
+      [
+        'a task given by the floor director',
+        aTask({ givenByDirector: { staffId: 'staff-9', name: 'Marta' } }),
+        [],
+        'Given by Marta, the floor director, for you',
+      ],
       [
         'a task started from one that is gone',
         aTask({ startedFrom: 'lead' }),

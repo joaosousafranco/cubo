@@ -263,6 +263,27 @@ describe('FinishButton', () => {
     ]);
   });
 
+  it('offers the floor director’s desk neither finish nor review: the director routes, never builds', () => {
+    // Arrange
+    const idle = aTask({ status: 'idle', desk: true });
+    const packet = aTask({ id: 'task-2', status: 'idle', desk: true, review: REVIEW });
+
+    // Act
+    renderPart(
+      <>
+        <FinishButton task={idle} />
+        <FinishButton task={packet} />
+      </>,
+      [idle, packet],
+    );
+
+    // Assert
+    expect({
+      finish: screen.queryByRole('button', { name: 'Finish' }),
+      review: screen.queryByRole('link', { name: 'Review' }),
+    }).toEqual({ finish: null, review: null });
+  });
+
   it('opens the packet once the work is in review', () => {
     // Arrange
     const task = aTask({ status: 'idle', review: REVIEW });

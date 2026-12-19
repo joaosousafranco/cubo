@@ -11,7 +11,12 @@ import { HarnessAuthenticationFailure } from '../../models/HarnessAuthentication
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { OracleFailure } from '../../models/OracleFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import { OfficeOracle, ORACLE_INSTRUCTIONS } from './OfficeOracle';
+import {
+  ANSWER_TIMEOUT_MS,
+  DIRECTOR_ANSWER_MS,
+  OfficeOracle,
+  ORACLE_INSTRUCTIONS,
+} from './OfficeOracle';
 
 /** An oracle whose model has `timeoutMs` to answer. */
 class TimedOracle extends OfficeOracle {
@@ -26,10 +31,15 @@ class TimedOracle extends OfficeOracle {
   }
 }
 
+/** An oracle whose director has `directorMs` to answer. */
+class QuickDirectorOracle extends OfficeOracle {
+  protected override readonly directorMs = 30;
+}
+
 /** The folders on disk: the second floor's folder is gone. */
 const FOLDERS = ['/work/orders-api', '/work/orders-api.worktrees/fix'];
 
-function setup(timeoutMs?: number) {
+function setup(timeoutMs?: number, quickDirector = false) {
   const runtime = new FakeAgentRuntime();
   const harnesses = new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]);
   const scratch = new FakeScratchSpace();
@@ -37,8 +47,16 @@ function setup(timeoutMs?: number) {
     aFloor({ id: 'floor-1', path: '/work/orders-api' }),
     aFloor({ id: 'floor-2', path: '/work/gone' }),
   ]);
-  const oracle =
-    timeoutMs === undefined
+  const oracle = quickDirector
+    ? new QuickDirectorOracle(
+        runtime,
+        harnesses,
+        new FixedSettings(),
+        scratch,
+        floors,
+        new FakeFolders(FOLDERS),
+      )
+    : timeoutMs === undefined
       ? new OfficeOracle(
           runtime,
           harnesses,
@@ -410,6 +428,183 @@ describe('OfficeOracle', () => {
       sessionsWhileFirstRuns: 1,
       first: 'One',
       second: 'Two',
+    });
+  });
+
+  it('asks a floor’s questions one at a time, while another floor and the office line go on', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    const first = oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' });
+    const second = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
+    const other = oracle.askInFloorLine({ kind: 'lead', instruction: 'B1', floorId: 'floor-2' });
+    const background = oracle.askInLine({ kind: 'name', instruction: 'N1' });
+    await flush();
+    const prompts = () => runtime.sessions.map((session) => session.prompts[0]).sort();
+    const whileFirstRuns = prompts();
+
+    // Act
+    const firstSession = runtime.sessions.find((session) => session.prompts[0] === 'A1');
+    firstSession?.emit({ type: 'message', role: 'agent', text: 'one' });
+    firstSession?.finishTurn();
+    await first;
+    await flush();
+    const afterFirst = prompts();
+    const secondSession = runtime.sessions.find((session) => session.prompts[0] === 'A2');
+    secondSession?.emit({ type: 'message', role: 'agent', text: 'two' });
+    secondSession?.finishTurn();
+
+    // Assert
+    expect({
+      whileFirstRuns,
+      afterFirst,
+      first: (await first)[0],
+      second: (await second)[0],
+    }).toEqual({
+      whileFirstRuns: ['A1', 'B1', 'N1'],
+      afterFirst: ['A1', 'A2', 'B1', 'N1'],
+      first: 'one',
+      second: 'two',
+    });
+    await oracle.shutdown();
+    await Promise.all([other, background]);
+  });
+
+  it('gives a director its own time to answer, not the office’s', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const { runtime, oracle } = setup();
+    const answering = oracle.askInFloorLine({
+      kind: 'lead',
+      instruction: 'A1',
+      floorId: 'floor-1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Act
+    await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS + 1000);
+    const stillAsking = runtime.lastSession.cancelled === 0;
+    await vi.advanceTimersByTimeAsync(DIRECTOR_ANSWER_MS - ANSWER_TIMEOUT_MS);
+    const [, failure] = await answering;
+    vi.useRealTimers();
+
+    // Assert
+    expect({ stillAsking, failure }).toEqual({
+      stillAsking: true,
+      failure: new OracleFailure('the model did not answer within 120 seconds'),
+    });
+  });
+
+  it('never opens a director’s question whose time ran out waiting in line', async () => {
+    // Arrange
+    const { runtime, oracle } = setup(undefined, true);
+    const original = runtime.openSession.bind(runtime);
+    vi.spyOn(runtime, 'openSession').mockImplementationOnce(async (request) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return original(request);
+    });
+    const first = oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' });
+    const second = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
+
+    // Act
+    const [, firstFailure] = await first;
+    const [, secondFailure] = await second;
+
+    // Assert
+    expect({
+      firstFailure,
+      secondFailure,
+      prompts: runtime.sessions.map((session) => session.prompts[0]),
+    }).toEqual({
+      firstFailure: new OracleFailure('the question was cancelled'),
+      secondFailure: new OracleFailure('the question was cancelled'),
+      prompts: ['A1'],
+    });
+  });
+
+  it('writes a director’s instruction when its turn in the line comes', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    let written = 0;
+    const answering = oracle.askInFloorLine({
+      kind: 'lead',
+      floorId: 'floor-1',
+      instruction: async () => {
+        written += 1;
+        return 'Written late';
+      },
+    });
+    const writtenAtOnce = written;
+
+    // Act
+    await flush();
+    runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+    runtime.lastSession.finishTurn();
+
+    // Assert
+    expect({
+      writtenAtOnce,
+      written,
+      prompt: runtime.lastSession.prompts[0],
+      answer: (await answering)[0],
+    }).toEqual({ writtenAtOnce: 0, written: 1, prompt: 'Written late', answer: 'ok' });
+  });
+
+  describe('error handling, a briefing that throws', () => {
+    it('answers that question with a failure, and the floor’s next question still runs', async () => {
+      // Arrange
+      const { runtime, oracle } = setup();
+      const broken = oracle.askInFloorLine({
+        kind: 'lead',
+        floorId: 'floor-1',
+        instruction: async () => {
+          throw new Error('the cards could not be read');
+        },
+      });
+      const next = oracle.askInFloorLine({ kind: 'lead', floorId: 'floor-1', instruction: 'A2' });
+
+      // Act
+      const [, failure] = await broken;
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+
+      // Assert
+      expect({ failure, next: (await next)[0], prompts: runtime.sessions.length }).toEqual({
+        failure: new OracleFailure('the question could not be written'),
+        next: 'ok',
+        prompts: 1,
+      });
+      await expect(oracle.shutdown()).resolves.toBeUndefined();
+    });
+  });
+
+  it('stops a director’s question when the one asking cancels it, and waits for the floor’s line on shutdown', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    const cancel = new AbortController();
+    const asking = oracle.askInFloorLine({
+      kind: 'lead',
+      instruction: 'A1',
+      floorId: 'floor-1',
+      signal: cancel.signal,
+    });
+    const queued = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
+    await flush();
+
+    // Act
+    cancel.abort();
+    const [, cancelled] = await asking;
+    await oracle.shutdown();
+
+    // Assert
+    expect({
+      cancelled,
+      queued: (await queued)[1],
+      sessions: runtime.sessions.map((session) => session.closed),
+    }).toEqual({
+      cancelled: new OracleFailure('the question was cancelled'),
+      queued: new OracleFailure('the question was cancelled'),
+      sessions: [true, true],
     });
   });
 

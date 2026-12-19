@@ -21,7 +21,7 @@ import type { Rule } from '../src/domain/models/Rule';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
 import type { StaffMember } from '../src/domain/models/StaffMember';
-import type { Task } from '../src/domain/models/Task';
+import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { Identified } from '../src/domain/ports/Repository';
@@ -72,6 +72,7 @@ import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
+import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../src/domain/services/task-context-resolver/TaskContextResolver';
 import { TaskJournal } from '../src/domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
@@ -209,6 +210,10 @@ export function testOffice(options: TestOfficeOptions = {}) {
     rules,
     models.permissionPolicy,
     models.taskLifecycle,
+    // The desk and the lead each need the other: the desk reaches the lead once it is built below.
+    mock<FloorLead>({
+      answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
+    }),
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);
@@ -358,6 +363,28 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffing,
     models.staffingPolicies,
     models.taskLifecycle,
+    // The lead and the staff each need the other: the staff reach the lead once it is built below.
+    mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
+  );
+  const opened: { root: string; path: string }[] = [];
+  const filesService = new FilesService(
+    floors,
+    journal,
+    new NodeWorkspaceFiles(models.files),
+    new GitChangesReader(new GitCommand(), models.files),
+    { open: (root, path) => void opened.push({ root, path }) },
+    copies,
+    models.taskLifecycle,
+    models.files,
+  );
+  const taskCardBoard = new TaskCardBoard(
+    journal,
+    filesService,
+    staff,
+    agentTypes,
+    models.taskLifecycle,
+    models.taskCards,
+    floors,
   );
   const lead = new FloorLead(
     floors,
@@ -371,10 +398,11 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     staffService,
     models.floorRules,
-    models.staffing,
     models.leadAnswerText,
     journal,
     models.taskLifecycle,
+    taskCardBoard,
+    models.taskCards,
   );
   const staffing = new TaskStaffing(
     floors,
@@ -427,16 +455,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.repeat,
     models.attachments,
     models.autonomy,
-  );
-  const director = new FloorDirector(
-    lead,
-    floors,
-    staff,
-    journal,
-    tasksService,
-    clock,
-    models.leadWatch,
-    models.taskLifecycle,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
@@ -609,6 +627,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     notices,
     floorLibrary,
     usage,
+    lead,
   );
   const interview = new FloorInterview(
     floors,
@@ -643,16 +662,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.harnessRules,
     models.agentTypeRules,
   );
-  const opened: { root: string; path: string }[] = [];
-  const filesService = new FilesService(
+  const director = new FloorDirector(
+    lead,
     floors,
+    staff,
     journal,
-    new NodeWorkspaceFiles(models.files),
-    new GitChangesReader(new GitCommand(), models.files),
-    { open: (root, path) => void opened.push({ root, path }) },
-    copies,
+    tasksService,
+    clock,
+    models.leadWatch,
     models.taskLifecycle,
-    models.files,
+    taskCardBoard,
+    models.taskCards,
+    models.taskOverlaps,
   );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(
@@ -852,6 +873,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ptys,
     terminals,
     filesService,
+    taskCardBoard,
     opened,
     attachments,
     grants,
@@ -900,6 +922,10 @@ export async function answerOracle(
   answer: string,
 ): Promise<void> {
   await flush();
+  // The director's briefing reads the floor's files first, so its question may open a moment later.
+  await vi.waitFor(() => {
+    if (office.oracleRuntime.sessions.length === 0) throw new Error('the oracle asked nothing yet');
+  });
   const session = office.oracleRuntime.lastSession;
   session.emit({ type: 'message', role: 'agent', text: answer });
   session.finishTurn();

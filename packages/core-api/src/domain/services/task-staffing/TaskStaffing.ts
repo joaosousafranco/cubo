@@ -121,7 +121,7 @@ export class TaskStaffing {
     const [inputs, failure] = await this.inputs(floorId, options.taskId);
     if (failure) return Fail(failure);
     if (target.kind === 'person') return this.checkPerson(inputs, target.staffId);
-    const [agentType, typeFailure] = await this.agentType(target.agentTypeId);
+    const [agentType, typeFailure] = await this.agentType(target.agentTypeId, true);
     if (typeFailure) return Fail(typeFailure);
     const [check, checkFailure] = this.staffing.checkStaffing(
       await this.request(inputs, agentType, options.hireName),
@@ -142,7 +142,7 @@ export class TaskStaffing {
       if (personFailure) return Fail(personFailure);
       return Ok({ assignment: this.settled(result.check.decision), agentType: result.agentType });
     }
-    const [agentType, typeFailure] = await this.agentType(target.agentTypeId);
+    const [agentType, typeFailure] = await this.agentType(target.agentTypeId, true);
     if (typeFailure) return Fail(typeFailure);
     const request = await this.request(inputs, agentType, options.hireName);
     const joinDepartmentId = await this.departmentThatFits(request, options.signal);
@@ -220,12 +220,16 @@ export class TaskStaffing {
     });
   }
 
+  /** A type by its id; a hidden one is the office's own, so it is unknown to anyone choosing a type to staff. */
   private async agentType(
     agentTypeId: string,
+    choosing = false,
   ): Promise<Result<AgentType, AgentTypeNotFoundFailure | StorageFailure>> {
     const [agentType, failure] = await this.agentTypes.get(agentTypeId);
     if (failure) return Fail(failure);
-    return agentType ? Ok(agentType) : Fail(new AgentTypeNotFoundFailure(agentTypeId));
+    return agentType && !(choosing && agentType.hidden)
+      ? Ok(agentType)
+      : Fail(new AgentTypeNotFoundFailure(agentTypeId));
   }
 
   private async request(
@@ -261,7 +265,9 @@ export class TaskStaffing {
       const typeIds = new Set(
         staff.filter((s) => s.departmentId === d.id).map((s) => s.agentTypeId),
       );
-      const work = (types ?? []).filter((t) => typeIds.has(t.id)).map((t) => t.description);
+      const work = (types ?? [])
+        .filter((t) => typeIds.has(t.id) && !t.hidden)
+        .map((t) => t.description);
       return { id: d.id, name: d.name, work };
     });
     const [answer] = await this.oracle.ask({

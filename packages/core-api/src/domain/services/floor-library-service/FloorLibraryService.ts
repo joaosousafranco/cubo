@@ -13,6 +13,7 @@ import type { Floor } from '../../models/Floor';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLibrary } from '../../models/FloorLibrary';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -60,6 +61,7 @@ export class FloorLibraryService {
       | AgentTypeNotFoundFailure
       | AgentTypeInUseFailure
       | RegistryEntryFailure
+      | HiddenAgentTypeFailure
       | FloorNotFoundFailure
       | StorageFailure
     >
@@ -67,6 +69,7 @@ export class FloorLibraryService {
     const [found, failure] = await this.typeOn(agentTypeId, floorId);
     if (failure) return Fail(failure);
     const { type, floor } = found;
+    if (type.hidden) return Fail(new HiddenAgentTypeFailure(agentTypeId));
     if (type.registry) return Fail(new RegistryEntryFailure(agentTypeId, type.registry));
     const [everyone, staffFailure] = await this.staff.list();
     if (staffFailure) return Fail(staffFailure);
@@ -162,7 +165,8 @@ export class FloorLibraryService {
   ): Promise<Result<AgentType, AgentTypeNotFoundFailure | FloorNotFoundFailure | StorageFailure>> {
     const [type, typeFailure] = await this.agentTypes.get(agentTypeId);
     if (typeFailure) return Fail(typeFailure);
-    if (!type || type.temporary) return Fail(new AgentTypeNotFoundFailure(agentTypeId));
+    if (!type || type.temporary || type.hidden)
+      return Fail(new AgentTypeNotFoundFailure(agentTypeId));
     const [floor, floorFailure] = await this.floor(floorId);
     if (floorFailure) return Fail(floorFailure);
     const missing = (type.skills ?? []).flatMap((id) => {

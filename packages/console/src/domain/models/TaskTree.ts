@@ -30,9 +30,12 @@ export type TaskTeam = {
   readonly done: readonly TaskView[];
 };
 
-/** Where a task came from: the task it is part of, or the task that started it, and that task's person. */
+/**
+ * Where a task came from: the task it is part of, or the task that started it, and that task's person; or the floor
+ * director, named in `by`, who started it for the user.
+ */
 export type TaskOrigin = {
-  readonly kind: 'subTask' | 'startedFrom';
+  readonly kind: 'subTask' | 'startedFrom' | 'givenByDirector';
   readonly task?: TaskView;
   readonly by?: string;
 };
@@ -207,7 +210,10 @@ export class TaskTree {
 
   originOf(snapshot: OfficeSnapshot, task: TaskView): TaskOrigin | undefined {
     const from = task.parentTaskId ?? task.startedFrom;
-    if (!from) return undefined;
+    if (!from)
+      return task.givenByDirector
+        ? { kind: 'givenByDirector', by: task.givenByDirector.name }
+        : undefined;
     const source = this.selectors.taskById(snapshot, from);
     const by = source ? this.selectors.personById(snapshot, source.staffId)?.name : undefined;
     return {

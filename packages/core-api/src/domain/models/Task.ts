@@ -20,6 +20,12 @@ import type { Worktree } from './Worktree';
 
 export const MAX_TITLE_LENGTH = 80;
 
+/** The title of the director's desk: the task they watch over the floor from and talk to the user in. */
+export const DESK_TITLE = 'Watch over the floor';
+
+/** The run mode of the director's desk: it routes the work and never builds it, so it never plans first. */
+export const DESK_RUN_MODE: RunMode = 'manual';
+
 export type TaskStatus =
   'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
 
@@ -115,6 +121,13 @@ export type Task = {
   readonly startedFrom?: string;
   /** The app whose lead this task was handed to: its tokens count against the app on the Usage page. */
   readonly startedByApp?: string;
+  /** The floor director who started this task for the user, from what the user told them. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
+  /**
+   * The floor director's desk: their one conversation with the user, which gets the office's notices too. Nobody closes,
+   * stops or drops it by hand while they direct the floor; it closes when they are fired.
+   */
+  readonly desk?: true;
   /** The turn ended asking the user: the questions the office read in the reply. The next turn clears them. */
   readonly needsReply?: readonly ReplyQuestion[];
   /** What its person is doing now, while it works: typing, reading, running a command, in a browser, thinking. */

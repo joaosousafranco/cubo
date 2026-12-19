@@ -193,32 +193,34 @@ describe('HireDialog', () => {
 
 describe('HireDirectorDialog', () => {
   const hireDirector: DialogRequest = { kind: 'hireDirector', floorId: 'floor-1' };
-  const withDirectorType = aSnapshot({
-    agentTypes: [anAgentType(), anAgentType({ id: 'unit-director', title: 'Unit Director' })],
-  });
 
-  it('hires a Unit Director by default and opens the new director', async () => {
+  it('hires the floor’s director, saying what they do, and opens them', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={hireDirector} />, {
-      snapshot: withDirectorType,
+      snapshot: twoTypes,
     });
     client.commandResults['floors.hireLead'] = Ok({ id: 'staff-9' });
-    await screen.findByRole('dialog', { name: 'Hire a director for orders-api' });
+    const dialog = await screen.findByRole('dialog', { name: 'Hire a director for orders-api' });
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Hire director' }));
     await waitFor(() => expect(locationSpy.current).toBe('/?person=staff-9'));
 
     // Assert
-    expect({ commands: client.commands, location: locationSpy.current }).toEqual({
-      commands: [
-        { name: 'floors.hireLead', input: { floorId: 'floor-1', agentTypeId: 'unit-director' } },
-      ],
+    expect({
+      picker: screen.queryByRole('combobox'),
+      says: dialog.textContent?.includes('stay until you fire them'),
+      commands: client.commands,
+      location: locationSpy.current,
+    }).toEqual({
+      picker: null,
+      says: true,
+      commands: [{ name: 'floors.hireLead', input: { floorId: 'floor-1' } }],
       location: '/?person=staff-9',
     });
   });
 
-  it('hires another type, the first one when the floor has no Unit Director, in Portuguese too', async () => {
+  it('hires the director in Portuguese too, staying where it is when the answer names nobody', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={hireDirector} />, {
       snapshot: twoTypes,
@@ -226,19 +228,21 @@ describe('HireDirectorDialog', () => {
     act(() => {
       void i18n.changeLanguage('pt-PT');
     });
-    await screen.findByRole('dialog', { name: 'Contratar um diretor para orders-api' });
-    const first = (screen.getByLabelText('Tipo de agente') as HTMLSelectElement).value;
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Contratar um diretor para orders-api',
+    });
 
     // Act
-    await user.selectOptions(screen.getByLabelText('Tipo de agente'), 'Reviewer');
     await user.click(screen.getByRole('button', { name: 'Contratar diretor' }));
 
     // Assert
-    expect({ first, commands: client.commands, location: locationSpy.current }).toEqual({
-      first: 'software-engineer',
-      commands: [
-        { name: 'floors.hireLead', input: { floorId: 'floor-1', agentTypeId: 'reviewer' } },
-      ],
+    expect({
+      says: dialog.textContent?.includes('até o despedir'),
+      commands: client.commands,
+      location: locationSpy.current,
+    }).toEqual({
+      says: true,
+      commands: [{ name: 'floors.hireLead', input: { floorId: 'floor-1' } }],
       location: '/',
     });
   });
@@ -246,7 +250,7 @@ describe('HireDirectorDialog', () => {
   it('stays open when the floor already has a director', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={hireDirector} />, {
-      snapshot: withDirectorType,
+      snapshot: twoTypes,
     });
     client.commandResults['floors.hireLead'] = Fail(
       new OfficeFailure({ name: 'FloorHasLeadFailure' }),
@@ -263,17 +267,87 @@ describe('HireDirectorDialog', () => {
     });
   });
 
-  it('cannot hire without an agent type', async () => {
-    // Act
-    renderWithOffice(<Open request={hireDirector} />, { snapshot: aSnapshot({ agentTypes: [] }) });
-
-    // Assert
-    expect(await screen.findByRole('button', { name: 'Hire director' })).toBeDisabled();
-  });
-
   it('shows nothing for a floor that is gone', () => {
     // Act
     renderWithOffice(<Open request={{ kind: 'hireDirector', floorId: 'gone' }} />);
+
+    // Assert
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('MessageDirectorDialog', () => {
+  const message: DialogRequest = { kind: 'messageDirector', staffId: 'staff-1' };
+  const directed = aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })] });
+
+  it('writes to the floor director: only the message goes, with nothing of a new task', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={message} />, { snapshot: directed });
+    const dialog = await screen.findByRole('dialog', { name: 'Message Ada, the floor director' });
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Add a VAT report');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    expect({
+      pickers: dialog.querySelectorAll('select').length,
+      commands: client.commands,
+      open: screen.queryByRole('dialog'),
+    }).toEqual({
+      pickers: 0,
+      commands: [
+        {
+          name: 'tasks.create',
+          input: {
+            floorId: 'floor-1',
+            prompt: 'Add a VAT report',
+            target: { kind: 'person', staffId: 'staff-1' },
+            startId: expect.any(String),
+          },
+        },
+      ],
+      open: null,
+    });
+  });
+
+  it('sends nothing empty, in Portuguese too', async () => {
+    // Arrange
+    renderWithOffice(<Open request={message} />, { snapshot: directed });
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+
+    // Act
+    await screen.findByRole('dialog', { name: 'Escrever a Ada, diretor do piso' });
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
+  });
+
+  it('sends the files attached with the message', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={message} />, { snapshot: directed });
+    await screen.findByRole('dialog');
+    const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+
+    // Act
+    await user.upload(screen.getByTestId('attach-input'), file);
+    await screen.findByText('notes.txt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    expect(client.commands[0]?.input).toEqual(
+      expect.objectContaining({
+        prompt: '{file 1}',
+        attachments: [{ name: 'notes.txt', mediaType: 'text/plain', data: 'aGVsbG8=' }],
+      }),
+    );
+  });
+
+  it('shows nothing for someone who is gone', () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'messageDirector', staffId: 'gone' }} />);
 
     // Assert
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -323,6 +397,72 @@ describe('PersonDialog', () => {
         },
       },
     ]);
+  });
+
+  it('shows the floor director’s department and type without a choice, and saves neither', async () => {
+    // Arrange
+    const director = aSnapshot({
+      floors: [
+        aFloor({
+          lead: { staffId: 'staff-1', since: NOW },
+          departments: [
+            { id: 'dep-1', name: 'Engineering', color: 'violet' },
+            { id: 'office', name: 'Director’s office', color: 'amber' },
+          ],
+        }),
+      ],
+      staff: [aPerson({ departmentId: 'office', agentTypeId: 'floor-director' })],
+      agentTypes: [
+        anAgentType(),
+        anAgentType({ id: 'floor-director', title: 'Floor Director', hidden: true }),
+      ],
+    });
+    const { user, client } = renderWithOffice(<Open request={edit} />, { snapshot: director });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+    const department = screen.getByLabelText('Department');
+    const type = screen.getByLabelText('Agent type');
+    const tags = [department.tagName, type.tagName];
+
+    // Act
+    await user.type(screen.getByLabelText('Notes'), 'Calm.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({
+      tags,
+      department: [department.getAttribute('value'), department.hasAttribute('readonly')],
+      type: [type.getAttribute('value'), type.hasAttribute('readonly')],
+      commands: client.commands,
+    }).toEqual({
+      tags: ['INPUT', 'INPUT'],
+      department: ['Director’s office', true],
+      type: ['Floor Director', true],
+      commands: [
+        {
+          name: 'staff.update',
+          input: { staffId: 'staff-1', name: 'Ada', notes: 'Calm.', look: aPerson().look },
+        },
+      ],
+    });
+  });
+
+  it('shows the floor director’s type by its id, and no department, when both are gone', async () => {
+    // Arrange
+    const director = aSnapshot({
+      floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW }, departments: [] })],
+      staff: [aPerson({ departmentId: 'office', agentTypeId: 'floor-director' })],
+      agentTypes: [anAgentType()],
+    });
+
+    // Act
+    renderWithOffice(<Open request={edit} />, { snapshot: director });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Assert
+    expect([
+      screen.getByLabelText('Department').getAttribute('value'),
+      screen.getByLabelText('Agent type').getAttribute('value'),
+    ]).toEqual(['', 'floor-director']);
   });
 
   it('gives the person a new look', async () => {
@@ -896,6 +1036,16 @@ describe('CloseTaskDialog', () => {
       'Its own copy of the floor folder is deleted: changes not accepted in Review are lost.',
     );
     expect(dialog.textContent).not.toContain('hired for this task alone');
+  });
+
+  it('shows nothing for the floor director’s desk, which never closes by hand', () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'closeTask', taskId: 'task-1' }} />, {
+      snapshot: aSnapshot({ tasks: [aTask({ status: 'idle', desk: true })] }),
+    });
+
+    // Assert
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows nothing for a task that is gone', () => {

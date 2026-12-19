@@ -36,6 +36,7 @@ import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import type { AgentTerminals } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
 import type { ActingLog } from '../acting-log/ActingLog';
+import type { FloorLead } from '../floor-lead/FloorLead';
 import type { HarnessFolderSync } from '../harness-folder-sync/HarnessFolderSync';
 import type { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
 import type { NotebookService } from '../notebook-service/NotebookService';
@@ -163,6 +164,7 @@ function setup(
     mock<RulesService>({ broken: async () => undefined, allowed: async () => undefined }),
     models.permissionPolicy,
     models.taskLifecycle,
+    mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const staffer = new FakeStaffer(journal);
@@ -743,6 +745,21 @@ describe('TaskRunner', () => {
           cwd: runtime.requests[0]!.cwd,
           saved: journal.get('task-1')!.worktree,
         }).toEqual({ made: [worktree], cwd: worktree.path, saved: worktree });
+      });
+
+      it('runs the floor director’s desk in the floor’s folder, with no worktree or branch of its own', async () => {
+        // Act
+        const { runtime, journal, worktrees } = await started({
+          floor: gitFloor,
+          tasks: [aTask({ desk: true })],
+        });
+
+        // Assert
+        expect({
+          made: worktrees.made,
+          cwd: runtime.requests[0]!.cwd,
+          saved: journal.get('task-1')!.worktree,
+        }).toEqual({ made: [], cwd: gitFloor.path, saved: undefined });
       });
 
       it('carries on in the worktree it already has', async () => {

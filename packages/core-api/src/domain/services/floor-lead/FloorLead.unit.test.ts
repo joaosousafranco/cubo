@@ -8,13 +8,17 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { DIRECTOR_DEPARTMENT } from '../../models/Floor';
 import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
-import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
-import { StaffNotOnFloorFailure } from '../../models/StaffNotOnFloorFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import { MAX_LEAD_ENTRIES } from './FloorLead';
 
 const RITA = aStaffMember();
 const MARTA = aStaffMember({ id: 'staff-2', name: 'Marta', agentTypeId: 'reviewer' });
+const ZOE = aStaffMember({
+  id: 'staff-4',
+  name: 'Zoe',
+  agentTypeId: 'reviewer',
+  floorId: 'floor-2',
+});
 const RUI = aStaffMember({ id: 'staff-3', name: 'Rui', floorId: 'floor-2' });
 const REVIEWER = anAgentType({
   id: 'reviewer',
@@ -22,6 +26,7 @@ const REVIEWER = anAgentType({
   instructions: 'Keep changes small.',
   harnessId: 'harness-2',
 });
+const DIRECTOR_TYPE = anAgentType({ id: 'floor-director', title: 'Floor Director', hidden: true });
 const WORKTREE = { repository: '/work/orders-api', path: '/work/trees/fix', branch: 'fix' };
 const QUESTIONS = [
   { text: 'Round per line or per invoice?', options: ['Per line', 'Per invoice'] },
@@ -36,7 +41,7 @@ function office(lead: string | null = 'staff-2') {
       aFloor({ id: 'floor-2', name: 'finance', path: '/work/finance' }),
     ],
     staff: [RITA, MARTA, RUI],
-    agentTypes: [anAgentType(), REVIEWER],
+    agentTypes: [anAgentType(), REVIEWER, DIRECTOR_TYPE],
     harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
   });
 }
@@ -53,269 +58,98 @@ const entry = (index: number, overrides: Partial<LeadEntry> = {}): LeadEntry => 
 
 describe('FloorLead', () => {
   describe('the seat', () => {
-    it('seats a person of the floor, changes who sits there, and leaves the desk empty, keeping each in the log', async () => {
+    it('hires a floor director into the director’s office and seats them, keeping it in the log', async () => {
       // Arrange
       const built = office(null);
 
       // Act
-      const seated = await built.lead.seat('floor-1', 'staff-2');
-      const again = await built.lead.seat('floor-1', 'staff-2');
-      const changed = await built.lead.seat('floor-1', 'staff-1');
+      const [hired, failure] = await built.lead.hire('floor-1');
       const [floor] = await built.floors.get('floor-1');
-      const emptied = await built.lead.seat('floor-1', null);
-      const stillEmpty = await built.lead.seat('floor-1', null);
-      const [after] = await built.floors.get('floor-1');
       await flush();
-
-      // Assert
-      expect({
-        results: [seated, again, changed, emptied, stillEmpty].map(([, failure]) => failure),
-        lead: floor?.lead,
-        after: after?.lead,
-        log: built.lead.list().map(({ kind, leadName }) => `${kind} ${leadName}`),
-        stored: built.leadRecords.all().length,
-      }).toEqual({
-        results: [undefined, undefined, undefined, undefined, undefined],
-        lead: { staffId: 'staff-1', since: TEST_NOW },
-        after: undefined,
-        log: ['left Rita', 'seated Rita', 'left Marta', 'seated Marta'],
-        stored: 4,
-      });
-    });
-
-    it('empties a desk whose lead is gone without a log entry', async () => {
-      // Arrange
-      const built = office('staff-9');
-
-      // Act
-      const [, failure] = await built.lead.seat('floor-1', null);
-
-      // Assert
-      expect({
-        failure,
-        lead: (await built.floors.get('floor-1'))[0]?.lead,
-        log: built.lead.list(),
-      }).toEqual({
-        failure: undefined,
-        lead: undefined,
-        log: [],
-      });
-    });
-
-    it('seats only a person who works on the floor', async () => {
-      // Arrange
-      const built = office();
-
-      // Act
-      const results = [
-        await built.lead.seat('floor-9', 'staff-1'),
-        await built.lead.seat('floor-1', 'staff-9'),
-        await built.lead.seat('floor-1', 'staff-3'),
-      ];
-
-      // Assert
-      expect(results.map(([, failure]) => failure)).toEqual([
-        new FloorNotFoundFailure('floor-9'),
-        new StaffNotFoundFailure('staff-9'),
-        new StaffNotOnFloorFailure('staff-3', 'floor-1'),
-      ]);
-    });
-
-    it('says when the office cannot read or keep the seat', async () => {
-      // Arrange
-      const failure = new StorageFailure('disk');
-      const unreadable = office();
-      unreadable.floors.failOn('get', failure);
-      const noStaff = office();
-      noStaff.staff.failOn('get', failure);
-      const unsaved = office();
-      unsaved.floors.failOn('save', failure);
-
-      // Act
-      const results = [
-        await unreadable.lead.seat('floor-1', 'staff-1'),
-        await noStaff.lead.seat('floor-1', 'staff-1'),
-        await unsaved.lead.seat('floor-1', 'staff-1'),
-        await unsaved.lead.seat('floor-1', null),
-      ];
-
-      // Assert
-      expect(results.map(([, each]) => each)).toEqual([failure, failure, failure, failure]);
-    });
-  });
-
-  describe("the director's office", () => {
-    /** Who sits in which department, by name, and the floor's departments. */
-    async function seating(built: ReturnType<typeof office>) {
-      const [floor] = await built.floors.get('floor-1');
-      const departments = floor?.departments ?? [];
-      const nameOf = (id: string) => departments.find((d) => d.id === id)?.name;
-      return {
-        people: Object.fromEntries(
-          built.staff
-            .all()
-            .filter((s) => s.floorId === 'floor-1')
-            .map((s) => [s.name, nameOf(s.departmentId)]),
-        ),
-        departments: departments.map((d) => `${d.name}${d.director ? ' (director)' : ''}`),
-      };
-    }
-
-    it('moves whoever sits at the head desk into it, and whoever leaves to the department staffing picks', async () => {
-      // Arrange
-      const built = office(null);
-
-      // Act
-      await built.lead.seat('floor-1', 'staff-2');
-      const marta = await seating(built);
-      await built.lead.seat('floor-1', 'staff-1');
-      const rita = await seating(built);
-      await built.lead.seat('floor-1', null);
-      const nobody = await seating(built);
-
-      // Assert
-      expect({ marta, rita, nobody }).toEqual({
-        marta: {
-          people: { Rita: 'Engineering', Marta: DIRECTOR_DEPARTMENT },
-          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`],
-        },
-        rita: {
-          people: { Rita: DIRECTOR_DEPARTMENT, Marta: 'Reviewer' },
-          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`, 'Reviewer'],
-        },
-        nobody: {
-          people: { Rita: 'Engineering', Marta: 'Reviewer' },
-          departments: ['Engineering', 'Reviewer'],
-        },
-      });
-    });
-
-    it('leaves a lead seated before directors had an office where they sit', async () => {
-      // Arrange
-      const built = office('staff-2');
-
-      // Act
-      const [, failure] = await built.lead.seat('floor-1', null);
-
-      // Assert
-      expect({ failure, ...(await seating(built)) }).toEqual({
-        failure: undefined,
-        people: { Rita: 'Engineering', Marta: 'Engineering' },
-        departments: ['Engineering'],
-      });
-    });
-
-    it('keeps a director whose type is gone, or whose department name is the office’s own, where they sit', async () => {
-      // Arrange
-      const gone = office(null);
-      await gone.lead.seat('floor-1', 'staff-2');
-      await gone.agentTypes.remove('reviewer');
-      const clash = office(null);
-      await clash.agentTypes.save({ ...REVIEWER, title: DIRECTOR_DEPARTMENT });
-      await clash.lead.seat('floor-1', 'staff-2');
-
-      // Act
-      await gone.lead.seat('floor-1', null);
-      await clash.lead.seat('floor-1', null);
-
-      // Assert
-      expect([(await seating(gone)).people.Marta, (await seating(clash)).people.Marta]).toEqual([
-        DIRECTOR_DEPARTMENT,
-        DIRECTOR_DEPARTMENT,
-      ]);
-    });
-
-    it('says when it cannot move a person in or out', async () => {
-      // Arrange
-      const failure = new StorageFailure('disk');
-      const noMoveIn = office(null);
-      vi.spyOn(noMoveIn.staffService, 'update').mockResolvedValueOnce(Fail(failure));
-      const noList = office(null);
-      await noList.lead.seat('floor-1', 'staff-2');
-      noList.staff.failOn('list', failure);
-      const noMoveOut = office(null);
-      await noMoveOut.lead.seat('floor-1', 'staff-2');
-      vi.spyOn(noMoveOut.staffService, 'update').mockResolvedValueOnce(Fail(failure));
-      const noReplace = office(null);
-      await noReplace.lead.seat('floor-1', 'staff-2');
-      const update = noReplace.staffService.update.bind(noReplace.staffService);
-      vi.spyOn(noReplace.staffService, 'update')
-        .mockImplementationOnce(update)
-        .mockResolvedValueOnce(Fail(failure));
-      const noDepartment = office(null);
-      await noDepartment.lead.seat('floor-1', 'staff-2');
-      const save = noDepartment.floors.save.bind(noDepartment.floors);
-      vi.spyOn(noDepartment.floors, 'save')
-        .mockImplementationOnce(save)
-        .mockResolvedValueOnce(Fail(failure));
-      const noFloor = office(null);
-      await noFloor.lead.seat('floor-1', 'staff-2');
-      const get = noFloor.floors.get.bind(noFloor.floors);
-      vi.spyOn(noFloor.floors, 'get')
-        .mockImplementationOnce(get)
-        .mockImplementationOnce(get)
-        .mockResolvedValueOnce(Fail(failure));
-
-      // Act
-      const results = [
-        await noMoveIn.lead.seat('floor-1', 'staff-2'),
-        await noList.lead.seat('floor-1', null),
-        await noMoveOut.lead.seat('floor-1', null),
-        await noReplace.lead.seat('floor-1', 'staff-1'),
-        await noDepartment.lead.seat('floor-1', null),
-        await noFloor.lead.seat('floor-1', null),
-      ];
-
-      // Assert
-      expect(results.map(([, each]) => each)).toEqual([
-        failure,
-        failure,
-        failure,
-        failure,
-        failure,
-        failure,
-      ]);
-    });
-
-    it('hires a director of the type into it and seats them', async () => {
-      // Arrange
-      const built = office(null);
-
-      // Act
-      const [hired, failure] = await built.lead.hire('floor-1', 'reviewer');
-      const [floor] = await built.floors.get('floor-1');
 
       // Assert
       expect({
         failure,
         type: hired?.agentTypeId,
-        seated: floor?.lead?.staffId === hired?.id,
-        department: floor?.departments.find((d) => d.id === hired?.departmentId)?.director,
-      }).toEqual({ failure: undefined, type: 'reviewer', seated: true, department: true });
+        lead: floor?.lead,
+        department: floor?.departments.find((d) => d.id === hired?.departmentId)?.name,
+        log: built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`),
+      }).toEqual({
+        failure: undefined,
+        type: 'floor-director',
+        lead: { staffId: hired?.id, since: TEST_NOW },
+        department: DIRECTOR_DEPARTMENT,
+        log: [`seated ${hired?.id}`],
+      });
+    });
+
+    it('hires one director when two hires for the floor come at once', async () => {
+      // Arrange
+      const built = office(null);
+
+      // Act
+      const results = await Promise.all([built.lead.hire('floor-1'), built.lead.hire('floor-1')]);
+
+      // Assert
+      const directors = built.staff
+        .all()
+        .filter((member) => member.agentTypeId === 'floor-director');
+      expect({
+        failures: results.map(([, failure]) => failure),
+        directors: directors.map((member) => member.id),
+        lead: built.floors.find('floor-1')?.lead?.staffId,
+        offices: built.floors
+          .find('floor-1')
+          ?.departments.filter((d) => d.name === DIRECTOR_DEPARTMENT).length,
+      }).toEqual({
+        failures: [undefined, new FloorHasLeadFailure('floor-1')],
+        directors: [results[0]?.[0]?.id],
+        lead: results[0]?.[0]?.id,
+        offices: 1,
+      });
     });
 
     it('hires no second director, and leaves the floor as it was when nobody could be hired', async () => {
       // Arrange
       const taken = office('staff-2');
-      const unknown = office(null);
+      const noType = office(null);
+      await noType.agentTypes.remove('floor-director');
 
       // Act
-      const [, takenFailure] = await taken.lead.hire('floor-1', 'reviewer');
-      const [, unknownFailure] = await unknown.lead.hire('floor-1', 'nobody-type');
-      const [, missing] = await unknown.lead.hire('floor-9', 'reviewer');
+      const [, takenFailure] = await taken.lead.hire('floor-1');
+      const [, noTypeFailure] = await noType.lead.hire('floor-1');
+      const [, missing] = await noType.lead.hire('floor-9');
 
       // Assert
       expect({
         takenFailure,
-        unknownFailure,
+        noTypeFailure,
         missing,
-        departments: (await seating(unknown)).departments,
+        departments: noType.floors.find('floor-1')?.departments.map((d) => d.name),
       }).toEqual({
         takenFailure: new FloorHasLeadFailure('floor-1'),
-        unknownFailure: new AgentTypeNotFoundFailure('nobody-type'),
+        noTypeFailure: new AgentTypeNotFoundFailure('floor-director'),
         missing: new FloorNotFoundFailure('floor-9'),
         departments: ['Engineering'],
       });
+    });
+
+    it('still hires after a hire for the floor that threw', async () => {
+      // Arrange
+      const built = office(null);
+      vi.spyOn(built.floors, 'get').mockRejectedValueOnce(new Error('disk'));
+
+      // Act
+      const [thrown, hired] = await Promise.allSettled([
+        built.lead.hire('floor-1'),
+        built.lead.hire('floor-1'),
+      ]);
+
+      // Assert
+      expect({
+        thrown: thrown.status,
+        hired: hired.status === 'fulfilled' ? hired.value[0]?.agentTypeId : undefined,
+      }).toEqual({ thrown: 'rejected', hired: 'floor-director' });
     });
 
     it('says when it cannot read the floor, keep the office or seat the hire', async () => {
@@ -326,17 +160,73 @@ describe('FloorLead', () => {
       const unsaved = office(null);
       unsaved.floors.failOn('save', failure);
       const unseated = office(null);
-      vi.spyOn(unseated.lead, 'seat').mockResolvedValueOnce(Fail(failure));
+      const save = unseated.floors.save.bind(unseated.floors);
+      vi.spyOn(unseated.floors, 'save')
+        .mockImplementationOnce(save)
+        .mockResolvedValueOnce(Fail(failure));
 
       // Act
       const results = [
-        await unreadable.lead.hire('floor-1', 'reviewer'),
-        await unsaved.lead.hire('floor-1', 'reviewer'),
-        await unseated.lead.hire('floor-1', 'reviewer'),
+        await unreadable.lead.hire('floor-1'),
+        await unsaved.lead.hire('floor-1'),
+        await unseated.lead.hire('floor-1'),
       ];
 
       // Assert
       expect(results.map(([, each]) => each)).toEqual([failure, failure, failure]);
+    });
+
+    it('frees the desk when the director is fired: the log keeps that they left and their office goes away', async () => {
+      // Arrange
+      const built = office(null);
+      const [hired] = await built.lead.hire('floor-1');
+
+      // Act
+      const [, failure] = await built.staffService.fire(hired!.id);
+      const [floor] = await built.floors.get('floor-1');
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        lead: floor?.lead,
+        departments: floor?.departments.map((d) => d.name),
+        log: built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`),
+      }).toEqual({
+        failure: undefined,
+        lead: undefined,
+        departments: ['Engineering'],
+        log: [`left ${hired!.id}`, `seated ${hired!.id}`],
+      });
+    });
+
+    it('leaves the desk as it is when someone else leaves, and says when it cannot free it', async () => {
+      // Arrange
+      const failure = new StorageFailure('disk');
+      const built = office('staff-2');
+      const unreadable = office('staff-2');
+      unreadable.floors.failOn('get', failure);
+      const unsaved = office('staff-2');
+      unsaved.floors.failOn('save', failure);
+
+      // Act
+      const results = [
+        await built.lead.leave(RITA),
+        await built.lead.leave(RUI),
+        await unreadable.lead.leave(MARTA),
+        await unsaved.lead.leave(MARTA),
+      ];
+
+      // Assert
+      expect({
+        failures: results.map(([, each]) => each),
+        lead: built.floors.find('floor-1')?.lead,
+        log: built.lead.list(),
+      }).toEqual({
+        failures: [undefined, undefined, failure, failure],
+        lead: { staffId: 'staff-2', since: TEST_NOW },
+        log: [],
+      });
     });
   });
 
@@ -386,6 +276,46 @@ describe('FloorLead', () => {
         stored: (await built.leadRecords.list())[0]?.length,
         oldest: (await built.leadRecords.get(`old-${MAX_LEAD_ENTRIES - 1}`))[0],
       }).toEqual({ count: MAX_LEAD_ENTRIES, stored: MAX_LEAD_ENTRIES, oldest: undefined });
+    });
+  });
+
+  describe('conflict entries', () => {
+    it('keeps a conflict entry when later entries push the log past its size, and forgets one on request', async () => {
+      // Arrange
+      const built = office();
+      await built.leadRecords.save(entry(0, { id: 'conflict-1', kind: 'conflict', text: 'a|b' }));
+      for (let index = 1; index <= MAX_LEAD_ENTRIES; index += 1)
+        await built.leadRecords.save(entry(index));
+      await built.lead.load();
+      const loaded = built.lead.list().map((each) => each.id);
+      const director = RITA;
+
+      // Act
+      for (let index = 0; index < MAX_LEAD_ENTRIES; index += 1)
+        built.lead.note('floor-1', director, { kind: 'left' });
+      await flush();
+      const kept = built.lead.list().filter((each) => each.kind === 'conflict');
+      const events = vi.spyOn(built.events, 'publish');
+      built.lead.forget('conflict-1');
+      built.lead.forget('missing');
+      await flush();
+
+      // Assert
+      expect({
+        loaded: loaded.includes('conflict-1'),
+        kept: kept.map((each) => each.id),
+        count: built.lead.list().length,
+        forgotten: built.lead.list().some((each) => each.id === 'conflict-1'),
+        stored: (await built.leadRecords.get('conflict-1'))[0],
+        published: events.mock.calls.filter(([event]) => event.type === 'office.changed').length,
+      }).toEqual({
+        loaded: true,
+        kept: ['conflict-1'],
+        count: MAX_LEAD_ENTRIES,
+        forgotten: false,
+        stored: undefined,
+        published: 1,
+      });
     });
   });
 
@@ -532,6 +462,123 @@ describe('FloorLead', () => {
       expect(built.oracleRuntime.requests[0]?.cwd).toBe(folder);
     });
 
+    it('briefs the lead with the asking task’s card and its parent’s, and the floor’s other cards', async () => {
+      // Arrange
+      const built = testOffice({
+        tasks: [
+          aTask({
+            id: 'parent',
+            title: 'Ship invoices',
+            prompt: 'Ship the invoices feature',
+            status: 'working',
+          }),
+          aTask({ parentTaskId: 'parent', title: 'Fix the VAT rounding', status: 'working' }),
+          aTask({
+            id: 'other',
+            title: 'Add the export',
+            prompt: 'CSV of invoices',
+            status: 'working',
+          }),
+          aTask({ id: 'abroad', floorId: 'floor-2', title: 'Pay the taxes', status: 'working' }),
+        ],
+        folders: ['/work/orders-api', '/work/finance'],
+        floors: [
+          aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } }),
+          aFloor({ id: 'floor-2', name: 'finance', path: '/work/finance' }),
+        ],
+        staff: [RITA, MARTA],
+        agentTypes: [anAgentType(), REVIEWER],
+        harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
+      });
+      await built.journal.load();
+
+      // Act
+      const deciding = built.lead.answer(built.journal.get('task-1')!, 'reply', QUESTIONS);
+      await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+      await deciding;
+
+      // Assert
+      const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+      const [asking = '', floor = ''] = prompt
+        .split('What the floor is doing:')[1]!
+        .split('The floor’s other tasks:');
+      expect({
+        askingOwn: asking.includes('Fix the VAT rounding'),
+        askingParent: asking.includes('Ship invoices'),
+        floorOther: floor.includes('Add the export'),
+        floorNotAsking: floor.includes('Fix the VAT rounding') || floor.includes('Ship invoices'),
+        floorNotAbroad: floor.includes('Pay the taxes'),
+      }).toEqual({
+        askingOwn: true,
+        askingParent: true,
+        floorOther: true,
+        floorNotAsking: false,
+        floorNotAbroad: false,
+      });
+    });
+
+    it('briefs the lead with the task’s title and prompt when the board has no card for it', async () => {
+      // Arrange
+      const built = office();
+
+      // Act
+      const deciding = built.lead.answer(aTask({ title: 'Lost one' }), 'reply', QUESTIONS);
+      await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+      await deciding;
+
+      // Assert
+      const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+      expect(prompt.includes('The task asking:\nLost one')).toBe(true);
+    });
+
+    it('asks one floor’s questions one at a time, and another floor’s at once', async () => {
+      // Arrange
+      const built = testOffice({
+        tasks: [
+          aTask({ id: 'a' }),
+          aTask({ id: 'b' }),
+          aTask({ id: 'c', floorId: 'floor-2', staffId: 'staff-3' }),
+        ],
+        folders: ['/work/orders-api', '/work/finance'],
+        floors: [
+          aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } }),
+          aFloor({
+            id: 'floor-2',
+            name: 'finance',
+            path: '/work/finance',
+            lead: { staffId: 'staff-4', since: TEST_NOW },
+          }),
+        ],
+        staff: [RITA, MARTA, RUI, ZOE],
+        agentTypes: [anAgentType(), REVIEWER],
+        harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
+      });
+      await built.journal.load();
+
+      // Act
+      const first = built.lead.answer(built.journal.get('a')!, 'reply', QUESTIONS);
+      const second = built.lead.answer(built.journal.get('b')!, 'reply', QUESTIONS);
+      const other = built.lead.answer(built.journal.get('c')!, 'reply', QUESTIONS);
+      await vi.waitFor(() => expect(built.oracleRuntime.sessions.length).toBeGreaterThan(1));
+      await flush();
+      const whileFirstRuns = built.oracleRuntime.sessions.length;
+      for (const session of [...built.oracleRuntime.sessions]) {
+        session.emit({ type: 'message', role: 'agent', text: 'answer: 1 | A\nanswer: 2 | B' });
+        session.finishTurn();
+      }
+      await vi.waitFor(() => expect(built.oracleRuntime.sessions.length).toBe(3));
+      const last = built.oracleRuntime.lastSession;
+      last.emit({ type: 'message', role: 'agent', text: 'answer: 1 | A\nanswer: 2 | B' });
+      last.finishTurn();
+
+      // Assert
+      expect({
+        whileFirstRuns,
+        kinds: [(await first).kind, (await second).kind, (await other).kind],
+        sessions: built.oracleRuntime.sessions.length,
+      }).toEqual({ whileFirstRuns: 2, kinds: ['answered', 'answered', 'answered'], sessions: 3 });
+    });
+
     it('passes the questions it cannot settle to the user, with its suggestion first', async () => {
       // Arrange
       const built = office();
@@ -648,6 +695,252 @@ describe('FloorLead', () => {
         decision: { kind: 'user', questions: QUESTIONS },
         first: 'passed',
         counted: 'answered',
+      });
+    });
+  });
+
+  describe('questions asked mid-turn', () => {
+    const QUESTION = {
+      id: 'q-1',
+      title: 'Which rounding?',
+      detail: 'Totals differ by a cent.',
+      question: true as const,
+      requestedAt: TEST_NOW,
+      options: [
+        { id: 'choice:0', name: 'Per line', kind: 'allow_once' as const, recommended: true },
+        { id: 'choice:1', name: 'Per invoice', kind: 'allow_once' as const },
+        { id: 'decline', name: 'Decline', kind: 'reject_once' as const },
+      ],
+    };
+
+    describe('happy path', () => {
+      it('picks the option it names, keeps it in the log, tells the user and proposes its rule', async () => {
+        // Arrange
+        const built = office();
+
+        // Act
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 |  per INVOICE \nrule: Round per invoice.');
+        const decision = await deciding;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect({
+          decision,
+          asks: prompt.includes(
+            'In the middle of their turn they ask you to pick one option:\n1. Which rounding?\nOptions: Per line / Per invoice\nWhat they give with the question:\n<<<\nTotals differ by a cent.',
+          ),
+          exactly: prompt.includes('give one option’s name exactly as written'),
+          log: built.lead
+            .list()
+            .map(({ kind, text, taskId, staffId }) => [kind, text, taskId, staffId]),
+          notice: built.events.events.find((event) => event.type === 'notice'),
+        }).toEqual({
+          decision: { kind: 'answered', optionId: 'choice:1', by: 'Marta' },
+          asks: true,
+          exactly: true,
+          log: [
+            [
+              'answered',
+              '[Marta, the floor lead, answers your questions]\n1. Which rounding?\n   → Per invoice',
+              'task-1',
+              'staff-1',
+            ],
+            ['proposed', 'Round per invoice.', 'task-1', 'staff-1'],
+          ],
+          notice: {
+            type: 'notice',
+            notice: {
+              kind: 'leadAnswered',
+              taskId: 'task-1',
+              title: 'Fix the bug',
+              staffId: 'staff-1',
+              leadName: 'Marta',
+              count: 1,
+            },
+          },
+        });
+      });
+
+      it('passes to the user, recommending the one option it leaned to', async () => {
+        // Arrange
+        const built = office();
+
+        // Act
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 | Per invoice, but ask the user');
+        const decision = await deciding;
+
+        // Assert
+        expect({ decision, log: built.lead.list().map(({ kind, text }) => [kind, text]) }).toEqual({
+          decision: { kind: 'user', recommendedOptionId: 'choice:1' },
+          log: [['passed', '0/1']],
+        });
+      });
+
+      it('answers a sub-task’s question too, one asked without a detail', async () => {
+        // Arrange
+        const built = office();
+        const { detail: _detail, ...bare } = QUESTION;
+
+        // Act
+        const deciding = built.lead.answerMidTurn(
+          aTask({ id: 'sub', parentTaskId: 'task-1' }),
+          bare,
+        );
+        await answerOracle(built, 'answer: 1 | Per line');
+        const decision = await deciding;
+
+        // Assert
+        expect(decision).toEqual({ kind: 'answered', optionId: 'choice:0', by: 'Marta' });
+      });
+
+      it('gives the agent the option the director picks while the question waits', async () => {
+        // Arrange
+        const built = office();
+        await built.tasks.save(aTask({ status: 'working' }));
+        await built.journal.load();
+
+        // Act
+        const asking = built.permissions.ask('task-1', QUESTION);
+        await answerOracle(built, 'answer: 1 | Per line');
+        const decision = await asking;
+
+        // Assert
+        expect({ decision, status: built.journal.get('task-1')?.status }).toEqual({
+          decision: { outcome: 'selected', optionId: 'choice:0' },
+          status: 'working',
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('passes without a recommendation when it passes, names no option, or names more than one', async () => {
+        // Arrange
+        const built = office();
+        const decisions = [];
+
+        // Act
+        for (const answer of [
+          'pass: 1',
+          'answer: 1 | Ask the user',
+          'answer: 1 | Per line or per invoice',
+        ]) {
+          const deciding = built.lead.answerMidTurn(
+            aTask({ id: `t-${decisions.length}` }),
+            QUESTION,
+          );
+          await answerOracle(built, answer);
+          decisions.push(await deciding);
+        }
+
+        // Assert
+        expect(decisions).toEqual([{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }]);
+      });
+
+      it('leaves the question to the user without a director, for the director’s own task, and when its model fails', async () => {
+        // Arrange
+        const built = office();
+        const noModel = office();
+        await noModel.agentTypes.save({ ...REVIEWER, harnessId: 'gone' });
+
+        // Act
+        const decisions = [
+          await built.lead.answerMidTurn(
+            aTask({ floorId: 'floor-2', staffId: 'staff-3' }),
+            QUESTION,
+          ),
+          await built.lead.answerMidTurn(aTask({ staffId: 'staff-2' }), QUESTION),
+          await noModel.lead.answerMidTurn(aTask(), QUESTION),
+        ];
+
+        // Assert
+        expect({ decisions, asked: built.oracleRuntime.sessions.length }).toEqual({
+          decisions: [{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }],
+          asked: 0,
+        });
+      });
+
+      it('leaves the question to the user when its briefing cannot be written, and answers the next one', async () => {
+        // Arrange
+        const built = office();
+        vi.spyOn(built.taskCardBoard, 'cardsOf').mockRejectedValueOnce(new Error('disk'));
+
+        // Act
+        const first = await built.lead.answerMidTurn(aTask(), QUESTION);
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 | Per line');
+        const second = await deciding;
+
+        // Assert
+        expect({ first, second }).toEqual({
+          first: { kind: 'user' },
+          second: { kind: 'answered', optionId: 'choice:0', by: 'Marta' },
+        });
+      });
+
+      it('leaves a question with only refusals to pick to the user, without asking the director', async () => {
+        // Arrange
+        const built = office();
+        const refusals = {
+          ...QUESTION,
+          options: QUESTION.options.filter((o) => o.id === 'decline'),
+        };
+
+        // Act
+        const decision = await built.lead.answerMidTurn(aTask(), refusals);
+
+        // Assert
+        expect({
+          decision,
+          asked: built.oracleRuntime.sessions.length,
+          log: built.lead.list(),
+        }).toEqual({ decision: { kind: 'user' }, asked: 0, log: [] });
+      });
+
+      it('leaves the fourth answer in a row to the user, counting turn-end and mid-turn answers together', async () => {
+        // Arrange
+        const built = office();
+        const answers = [];
+
+        // Act
+        for (const [index, midTurn] of [true, false, true].entries()) {
+          const deciding = midTurn
+            ? built.lead.answerMidTurn(aTask(), QUESTION)
+            : built.lead.answer(aTask(), 'reply', QUESTIONS);
+          await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+          answers.push([index, (await deciding).kind]);
+        }
+        const fourth = await built.lead.answerMidTurn(aTask(), QUESTION);
+
+        // Assert
+        expect({ answers, fourth, last: built.lead.list()[0]?.kind }).toEqual({
+          answers: [
+            [0, 'answered'],
+            [1, 'answered'],
+            [2, 'answered'],
+          ],
+          fourth: { kind: 'user' },
+          last: 'passed',
+        });
+      });
+
+      it('leaves a waiting question as it is on a floor without a director', async () => {
+        // Arrange
+        const built = office(null);
+        await built.tasks.save(aTask({ status: 'working' }));
+        await built.journal.load();
+
+        // Act
+        void built.permissions.ask('task-1', QUESTION);
+        await flush();
+        await flush();
+
+        // Assert
+        expect({
+          waiting: built.journal.get('task-1')?.pendingPermission?.options,
+          asked: built.oracleRuntime.sessions.length,
+        }).toEqual({ waiting: QUESTION.options, asked: 0 });
       });
     });
   });

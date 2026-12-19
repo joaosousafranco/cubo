@@ -125,6 +125,8 @@ export type AgentTypeView = {
   readonly anyHarness?: boolean;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
+  /** The office's own, kept out of the library and the hire lists; nobody changes or removes it. */
+  readonly hidden?: boolean;
   readonly model?: string;
   /** The effort its new hires get; left out, the harness's own. */
   readonly effort?: string;
@@ -364,6 +366,8 @@ export type TaskView = {
   readonly prioritisedAt?: string;
   /** Started by this task's person when the office split the user's request into separate tasks. */
   readonly startedFrom?: string;
+  /** The floor director who started this task for the user. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
   /**
    * The turn ended asking the user these questions, each with its short answers (none for an open question) and the one
    * the agent recommends, when it said so.
@@ -403,6 +407,8 @@ export type TaskView = {
   readonly reviewRounds?: number;
   /** A session started outside the office that moved in as this task. */
   readonly movedIn?: true;
+  /** The floor director's desk: their one conversation with the user, which stays open for as long as they are hired. */
+  readonly desk?: true;
 };
 
 /** A review packet: the lead's summary and the checks the office ran on the work. */
