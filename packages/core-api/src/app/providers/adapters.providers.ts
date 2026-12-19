@@ -121,6 +121,8 @@ import { JsonNoticeStore } from '../../repositories/json-notice-store/JsonNotice
 import { JsonSettingsStore } from '../../repositories/json-settings-store/JsonSettingsStore';
 import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
 import { JsonUsageStore } from '../../repositories/json-usage-store/JsonUsageStore';
+import { JsonKeptScriptsRepository } from '../../repositories/kept-scripts-repository/JsonKeptScriptsRepository';
+import { KeptScriptsRepository } from '../../repositories/kept-scripts-repository/KeptScriptsRepository';
 import { JsonLeadEntriesRepository } from '../../repositories/lead-entries-repository/JsonLeadEntriesRepository';
 import { LeadEntriesRepository } from '../../repositories/lead-entries-repository/LeadEntriesRepository';
 import { JsonMaterializedSetsRepository } from '../../repositories/materialized-sets-repository/JsonMaterializedSetsRepository';
@@ -227,6 +229,7 @@ export const adaptersProviders: Provider[] = [
   { provide: LeadEntriesRepository, useClass: JsonLeadEntriesRepository },
   { provide: MaterializedSetsRepository, useClass: JsonMaterializedSetsRepository },
   { provide: NotebookRepository, useClass: JsonNotebookRepository },
+  { provide: KeptScriptsRepository, useClass: JsonKeptScriptsRepository },
   { provide: PlaybookSeedsRepository, useClass: JsonPlaybookSeedsRepository },
   { provide: PlaybooksRepository, useClass: JsonPlaybooksRepository },
   { provide: RulesRepository, useClass: JsonRulesRepository },

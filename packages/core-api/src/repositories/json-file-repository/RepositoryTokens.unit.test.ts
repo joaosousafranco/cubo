@@ -10,6 +10,7 @@ import { FloorChatsRepository } from '../floor-chats-repository/FloorChatsReposi
 import { FloorsRepository } from '../floors-repository/FloorsRepository';
 import { GuardRailsRepository } from '../guard-rails-repository/GuardRailsRepository';
 import { HarnessesRepository } from '../harnesses-repository/HarnessesRepository';
+import { KeptScriptsRepository } from '../kept-scripts-repository/KeptScriptsRepository';
 import { LeadEntriesRepository } from '../lead-entries-repository/LeadEntriesRepository';
 import { MaterializedSetsRepository } from '../materialized-sets-repository/MaterializedSetsRepository';
 import { NotebookRepository } from '../notebook-repository/NotebookRepository';
@@ -37,6 +38,7 @@ describe('repository tokens', () => {
     ['HarnessesRepository', HarnessesRepository],
     ['LeadEntriesRepository', LeadEntriesRepository],
     ['MaterializedSetsRepository', MaterializedSetsRepository],
+    ['KeptScriptsRepository', KeptScriptsRepository],
     ['NotebookRepository', NotebookRepository],
     ['PlaybookSeedsRepository', PlaybookSeedsRepository],
     ['PlaybooksRepository', PlaybooksRepository],

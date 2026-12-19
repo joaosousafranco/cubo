@@ -9,6 +9,7 @@ import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
 import { FloorsService } from '../../domain/services/floors-service/FloorsService';
 import { HarnessesService } from '../../domain/services/harnesses-service/HarnessesService';
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
+import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
@@ -31,6 +32,7 @@ export const peopleProviders: Provider[] = [
   FloorsService,
   HarnessesService,
   HireNamer,
+  KeptScriptsService,
   NotebookService,
   OfficeSessions,
   PlaybookLibrary,

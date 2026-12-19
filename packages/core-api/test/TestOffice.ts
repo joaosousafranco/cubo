@@ -12,6 +12,7 @@ import type { Design } from '../src/domain/models/Design';
 import type { Floor } from '../src/domain/models/Floor';
 import type { FloorChat } from '../src/domain/models/FloorChat';
 import type { Harness } from '../src/domain/models/Harness';
+import type { KeptScript } from '../src/domain/models/KeptScript';
 import type { MaterializedSet } from '../src/domain/models/MaterializedSet';
 import type { NotebookEntry } from '../src/domain/models/NotebookEntry';
 import { DEFAULT_SETTINGS, type OfficeSettings } from '../src/domain/models/OfficeSettings';
@@ -50,6 +51,7 @@ import { FolderSkills } from '../src/domain/services/folder-skills/FolderSkills'
 import type { HarnessFolderSync } from '../src/domain/services/harness-folder-sync/HarnessFolderSync';
 import { HarnessesService } from '../src/domain/services/harnesses-service/HarnessesService';
 import { HireNamer } from '../src/domain/services/hire-namer/HireNamer';
+import { KeptScriptsService } from '../src/domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../src/domain/services/notebook-service/NotebookService';
 import { OfficeBootstrap } from '../src/domain/services/office-bootstrap/OfficeBootstrap';
 import { OfficeOracle } from '../src/domain/services/office-oracle/OfficeOracle';
@@ -77,6 +79,7 @@ import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
 import { TaskRepeats } from '../src/domain/services/task-repeats/TaskRepeats';
 import { TaskRewind } from '../src/domain/services/task-rewind/TaskRewind';
 import { TaskStaffing } from '../src/domain/services/task-staffing/TaskStaffing';
+import { TaskTerminalAccess } from '../src/domain/services/task-terminal-access/TaskTerminalAccess';
 import { TaskTerminals } from '../src/domain/services/task-terminals/TaskTerminals';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
@@ -99,6 +102,7 @@ import { FakeCheckpoints } from './FakeCheckpoints';
 import { FakeConnectorClients } from './FakeConnectorClients';
 import { FakeDeckRenderer } from './FakeDeckRenderer';
 import { FakeFileStamps } from './FakeFileStamps';
+import { FakeKeptScriptFiles } from './FakeKeptScriptFiles';
 import { FakeMachine } from './FakeMachine';
 import { FakePseudoTerminals } from './FakePseudoTerminals';
 import { FakeScratchSpace } from './FakeScratchSpace';
@@ -140,6 +144,7 @@ export type TestOfficeOptions = {
   /** The built-in agent types the office already seeded. */
   readonly typeSeeds?: Identified[];
   readonly notebook?: NotebookEntry[];
+  readonly scripts?: KeptScript[];
   readonly apps?: App[];
   readonly designs?: Design[];
   /** Tasks' prompts carry their rules, as in the office; left out so other tests see their prompts as sent. */
@@ -256,6 +261,20 @@ export function testOffice(options: TestOfficeOptions = {}) {
     events,
     clock,
     models.notebookEntries,
+  );
+  const scriptRecords = new InMemoryRepository<KeptScript>(options.scripts ?? []);
+  const scriptFiles = new FakeKeptScriptFiles();
+  const scripts = new KeptScriptsService(
+    scriptRecords,
+    scriptFiles,
+    new NodeWorkspaceFiles(models.files),
+    new TaskTerminalAccess(journal, floors, staff, permissions, ids, models.taskLifecycle),
+    journal,
+    floors,
+    ids,
+    events,
+    clock,
+    models.keptScripts,
   );
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(floors, ptys, events, ids, clock, models.terminal);
@@ -755,6 +774,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     stamps,
     notebook,
     notebookRecords,
+    scripts,
+    scriptRecords,
+    scriptFiles,
     connectors,
     connectorRecords,
     connectorSecrets,

@@ -17,6 +17,7 @@ export type IdKind =
   | 'opened-floor'
   | 'permission'
   | 'rule'
+  | 'script'
   | 'src'
   | 'sub'
   | 'tab'

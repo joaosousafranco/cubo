@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { FileStamps } from '../../domain/ports/FileStamps';
+import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
@@ -19,10 +20,12 @@ import { SettingsService } from '../../domain/services/settings-service/Settings
 import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
+import { TaskTerminalAccess } from '../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
 import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
+import { KeptScriptsRepository } from '../../repositories/kept-scripts-repository/KeptScriptsRepository';
 import { LeadEntriesRepository } from '../../repositories/lead-entries-repository/LeadEntriesRepository';
 import { NotebookRepository } from '../../repositories/notebook-repository/NotebookRepository';
 import { PlaybooksRepository } from '../../repositories/playbooks-repository/PlaybooksRepository';
@@ -48,6 +51,8 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   FolderRemover,
   HarnessesRepository,
   IdGenerator,
+  KeptScriptFiles,
+  KeptScriptsRepository,
   LeadEntriesRepository,
   NameTurnStore,
   NotebookRepository,
@@ -63,6 +68,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TaskJournal,
   TaskRunner,
   TasksService,
+  TaskTerminalAccess,
   WorkspaceFiles,
   Worktrees,
 ];
@@ -88,7 +94,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 19,
+        built: 20,
       });
     });
   });
