@@ -48,17 +48,23 @@ export class JsonUsageStore implements UsageStore, FloorRecords {
     floorFiles.register(this);
   }
 
+  /**
+   * Every floor's entries. A floor's file that cannot be read is left out, unless no floor's file could be read for a
+   * reason other than its content (no permission, say): then the ledger is not there to show, and that is reported.
+   */
   async load(): Promise<Result<readonly UsageEntry[], StorageFailure>> {
     const floorIds = await this.floorFiles.floorIds();
     const perFloor = await Promise.all(floorIds.map((floorId) => this.read(floorId)));
-    return Ok(perFloor.flat());
+    const unread = perFloor.flatMap(([, failure]) => (failure ? [failure] : []));
+    if (floorIds.length > 0 && unread.length === floorIds.length) return Fail(this.joined(unread));
+    return Ok(perFloor.flatMap(([entries]) => entries ?? []));
   }
 
   async save(entries: readonly UsageEntry[]): Promise<Result<void, StorageFailure>> {
     const floorIds = await this.floorFiles.floorIds();
     const results = await Promise.all(floorIds.map((floorId) => this.saveFloor(floorId, entries)));
-    const failure = results.find((result) => result !== undefined);
-    return failure ? Fail(failure) : Ok(undefined);
+    const failures = results.flatMap((failure) => (failure ? [failure] : []));
+    return failures.length > 0 ? Fail(this.joined(failures)) : Ok(undefined);
   }
 
   async forgetFloor(floorId: string): Promise<void> {
@@ -82,25 +88,35 @@ export class JsonUsageStore implements UsageStore, FloorRecords {
     const own = entries.filter((entry) => entry.floorId === floorId);
     if (own.length === 0 && !this.files.has(path)) return undefined;
     const [, failure] = await this.fileOf(floorId).write(own);
-    return failure;
+    return failure && new StorageFailure(new Error(`${path}: ${String(failure.error)}`));
   }
 
-  private async read(floorId: string): Promise<readonly UsageEntry[]> {
+  /** One failure that names every file of the ones given. */
+  private joined(failures: readonly StorageFailure[]): StorageFailure {
+    return new StorageFailure(new Error(failures.map((each) => String(each.error)).join('\n')));
+  }
+
+  /** A floor's entries; a file that does not parse has none, and one that cannot be read at all is reported. */
+  private async read(floorId: string): Promise<Result<readonly UsageEntry[], StorageFailure>> {
     const path = this.folder.floorPath(floorId, 'usage.json');
     const file = new JsonFile(path);
     const [content, failure] = await file.read();
     const list = z.array(z.unknown()).safeParse(content);
     if (failure || (content !== undefined && !list.success)) {
       this.damaged.add(path);
-      return [];
+      return failure && !(failure.error instanceof SyntaxError)
+        ? Fail(new StorageFailure(new Error(`${path}: ${String(failure.error)}`)))
+        : Ok([]);
     }
-    if (!list.success) return [];
+    if (!list.success) return Ok([]);
     this.damaged.delete(path);
     if (!this.files.has(path)) this.files.set(path, file);
-    return list.data.flatMap((item) => {
-      const entry = entrySchema.safeParse(item);
-      return entry.success ? [entry.data] : [];
-    });
+    return Ok(
+      list.data.flatMap((item) => {
+        const entry = entrySchema.safeParse(item);
+        return entry.success ? [entry.data] : [];
+      }),
+    );
   }
 
   private fileOf(floorId: string): JsonFile {
