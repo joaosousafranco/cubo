@@ -17,7 +17,7 @@ export class JsonNoticeStore implements NoticeStore {
   private readonly file: JsonFile;
 
   constructor(folder: OfficeDataFolder) {
-    this.file = new JsonFile(folder.path('notices.json'));
+    this.file = new JsonFile(folder.globalPath('notices.json'));
   }
 
   async load(): Promise<Result<readonly Notice[], StorageFailure>> {

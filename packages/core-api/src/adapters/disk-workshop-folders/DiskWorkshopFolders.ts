@@ -18,7 +18,7 @@ export class DiskWorkshopFolders implements WorkshopFolders {
   private readonly root: string;
 
   constructor(folder: OfficeDataFolder) {
-    this.root = folder.path('workshops');
+    this.root = folder.globalPath('workshops');
   }
 
   async create(workshopId: string): Promise<Result<string, StorageFailure>> {

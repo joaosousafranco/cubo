@@ -13,7 +13,7 @@ export class NodeScratchSpace implements ScratchSpace {
   private readonly root: string;
 
   constructor(folder: OfficeDataFolder) {
-    this.root = folder.path('scratch');
+    this.root = folder.globalPath('scratch');
   }
 
   async create(kind: string): Promise<string> {

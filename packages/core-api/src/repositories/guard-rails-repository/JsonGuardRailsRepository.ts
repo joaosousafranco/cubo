@@ -13,6 +13,6 @@ export class JsonGuardRailsRepository
   implements GuardRailsRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('guard-rails.json'));
+    super(folder.globalPath('guard-rails.json'));
   }
 }

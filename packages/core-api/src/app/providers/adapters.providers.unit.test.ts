@@ -26,6 +26,7 @@ const tokenOf = (provider: Provider) => ('provide' in provider ? provider.provid
 async function compiled() {
   const folder = mock<OfficeDataFolder>({
     path: (...segments: string[]) => join(tmpdir(), 'cubo-di', ...segments),
+    globalPath: (...segments: string[]) => join(tmpdir(), 'cubo-di', 'global', ...segments),
   });
   return Test.createTestingModule({
     providers: [

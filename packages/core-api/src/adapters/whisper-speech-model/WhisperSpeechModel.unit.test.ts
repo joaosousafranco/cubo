@@ -8,7 +8,7 @@ import type { WhisperModelLoader } from '../whisper-model-loader/WhisperModelLoa
 import { WhisperSpeechModel } from './WhisperSpeechModel';
 
 const folder = mock<OfficeDataFolder>({
-  path: (...segments: string[]) => join('/data', ...segments),
+  globalPath: (...segments: string[]) => join('/data', 'global', ...segments),
 });
 
 afterEach(() => {
@@ -35,7 +35,7 @@ describe('WhisperSpeechModel', () => {
         loadFailure: undefined,
         english: 'hello en',
         any: 'hello any',
-        loads: [[join('/data', 'models')]],
+        loads: [[join('/data', 'global', 'models')]],
       });
     });
   });

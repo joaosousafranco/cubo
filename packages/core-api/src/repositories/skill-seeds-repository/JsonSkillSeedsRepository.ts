@@ -13,6 +13,6 @@ export class JsonSkillSeedsRepository
   implements SkillSeedsRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('skill-seeds.json'));
+    super(folder.globalPath('skill-seeds.json'));
   }
 }

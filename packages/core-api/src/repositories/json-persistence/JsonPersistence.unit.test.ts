@@ -30,7 +30,10 @@ afterEach(async () => {
 });
 
 function dataFolder(root: string): OfficeDataFolder {
-  return mock<OfficeDataFolder>({ path: (...segments: string[]) => join(root, ...segments) });
+  return mock<OfficeDataFolder>({
+    path: (...segments: string[]) => join(root, ...segments),
+    globalPath: (...segments: string[]) => join(root, 'global', ...segments),
+  });
 }
 
 async function fileContent(path: string): Promise<unknown> {
@@ -232,7 +235,8 @@ describe('JSON persistence', () => {
     });
 
     it('keeps the valid stored settings and ignores invalid files', async () => {
-      const path = join(folder, 'settings.json');
+      const path = join(folder, 'global', 'settings.json');
+      await mkdir(join(folder, 'global'), { recursive: true });
       const store = new JsonSettingsStore(dataFolder(folder));
 
       await writeFile(path, JSON.stringify({ autoHire: false }));
@@ -264,7 +268,8 @@ describe('JSON persistence', () => {
 
     it('ignores a file that holds no turn and reports one it cannot read', async () => {
       // Arrange
-      const path = join(folder, 'hire-names.json');
+      const path = join(folder, 'global', 'hire-names.json');
+      await mkdir(join(folder, 'global'), { recursive: true });
       await writeFile(path, JSON.stringify({ next: -2 }));
       const [invalid] = await new JsonNameTurnStore(dataFolder(folder)).load();
       await writeFile(path, '{nope');
@@ -305,7 +310,8 @@ describe('JSON persistence', () => {
 
     it('leaves out notices it cannot read and reports a broken file', async () => {
       // Arrange
-      const path = join(folder, 'notices.json');
+      const path = join(folder, 'global', 'notices.json');
+      await mkdir(join(folder, 'global'), { recursive: true });
       const store = new JsonNoticeStore(dataFolder(folder));
 
       // Act

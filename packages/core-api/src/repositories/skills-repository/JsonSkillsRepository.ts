@@ -10,6 +10,6 @@ import type { SkillsRepository } from './SkillsRepository';
 @Injectable()
 export class JsonSkillsRepository extends JsonFileRepository<Skill> implements SkillsRepository {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('skills.json'));
+    super(folder.globalPath('skills.json'));
   }
 }

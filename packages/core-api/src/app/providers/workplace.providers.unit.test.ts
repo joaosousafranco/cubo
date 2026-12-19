@@ -106,7 +106,10 @@ describe('workplaceProviders', () => {
           ...workplaceProviders,
           ...modelsProviders,
           ...OUTSIDE.map((type) => ({ provide: type, useValue: mock() })),
-          { provide: OfficeDataFolder, useValue: mock<OfficeDataFolder>({ path: () => '/data' }) },
+          {
+            provide: OfficeDataFolder,
+            useValue: mock<OfficeDataFolder>({ path: () => '/data', globalPath: () => '/data' }),
+          },
         ],
       }).compile();
 

@@ -18,7 +18,7 @@ export class WhisperSpeechModel implements SpeechModel {
     folder: OfficeDataFolder,
     private readonly loader: WhisperModelLoader,
   ) {
-    this.cacheDir = folder.path('models');
+    this.cacheDir = folder.globalPath('models');
   }
 
   async load(): Promise<Result<void, SpeechUnavailableFailure>> {

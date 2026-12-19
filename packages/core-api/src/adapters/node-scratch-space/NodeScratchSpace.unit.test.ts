@@ -9,7 +9,7 @@ import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFo
 import { NodeScratchSpace } from './NodeScratchSpace';
 
 function dataFolderAt(directory: string): OfficeDataFolder {
-  return mock<OfficeDataFolder>({ path: () => directory });
+  return mock<OfficeDataFolder>({ globalPath: () => directory });
 }
 
 describe('NodeScratchSpace', () => {

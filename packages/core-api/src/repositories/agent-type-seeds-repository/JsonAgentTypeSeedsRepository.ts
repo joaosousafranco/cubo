@@ -13,6 +13,6 @@ export class JsonAgentTypeSeedsRepository
   implements AgentTypeSeedsRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('agent-type-seeds.json'));
+    super(folder.globalPath('agent-type-seeds.json'));
   }
 }

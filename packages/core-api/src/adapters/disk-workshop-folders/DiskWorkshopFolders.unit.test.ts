@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 function dataFolderAt(directory: string): OfficeDataFolder {
-  return mock<OfficeDataFolder>({ path: () => directory });
+  return mock<OfficeDataFolder>({ globalPath: () => directory });
 }
 
 describe('DiskWorkshopFolders', () => {

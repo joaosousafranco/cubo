@@ -96,7 +96,7 @@ class QuickRenderer extends ChromeDeckRenderer {
 }
 
 const DATA = mock<OfficeDataFolder>({
-  path: (...segments: string[]) => ['/profiles', ...segments].join('/'),
+  globalPath: (...segments: string[]) => ['/profiles', 'global', ...segments].join('/'),
 });
 
 function setup(chrome = new FakeChrome(), overrides: Overrides = {}) {
@@ -134,7 +134,7 @@ describe('ChromeDeckRenderer', () => {
     }).toEqual({
       pdf: '%PDF',
       pages: ['<p>Plan</p>'],
-      launched: [['/usr/bin/chrome', '/profiles/deck-export']],
+      launched: [['/usr/bin/chrome', '/profiles/global/deck-export']],
       calls: [
         ['Target.createTarget', undefined],
         ['Target.attachToTarget', undefined],
