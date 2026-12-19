@@ -195,10 +195,10 @@ export class SkillLibrary {
     }
     // The skill leaves the library only once its record is gone, so it does not come back on the next start.
     const [, removeFailure] = await this.repository.remove(skillId);
-    if (removeFailure) return Fail(removeFailure);
-    this.skills.delete(skillId);
+    if (!removeFailure) this.skills.delete(skillId);
+    // The types lost the skill either way, so the windows are told even when its record stays.
     this.events.publish({ type: 'office.changed' });
-    return Ok(undefined);
+    return removeFailure ? Fail(removeFailure) : Ok(undefined);
   }
 
   /**

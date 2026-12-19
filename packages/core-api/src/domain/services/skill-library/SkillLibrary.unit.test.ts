@@ -247,18 +247,28 @@ describe('SkillLibrary', () => {
     },
   );
 
-  it('keeps a skill whose file cannot be removed, and says so', async () => {
+  it('keeps a skill whose file cannot be removed, says so, and tells the windows of the types that lost it', async () => {
     // Arrange
-    const { skillLibrary, repository } = await library([aSkill('test-first')]);
+    const { skillLibrary, repository, agentTypes, events } = await library(
+      [aSkill('test-first')],
+      [anAgentType({ skills: ['test-first'] })],
+    );
     repository.failOn('remove', new StorageFailure('disk'));
 
     // Act
     const [, failure] = await skillLibrary.remove('test-first');
 
     // Assert
-    expect({ failure, kept: skillLibrary.get('test-first')?.id }).toEqual({
+    expect({
+      failure,
+      kept: skillLibrary.get('test-first')?.id,
+      types: agentTypes.all().map((type) => type.skills),
+      changed: events.ofType('office.changed').length,
+    }).toEqual({
       failure: new StorageFailure('disk'),
       kept: 'test-first',
+      types: [[]],
+      changed: 1,
     });
   });
 
