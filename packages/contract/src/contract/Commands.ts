@@ -6,6 +6,12 @@ import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
 import { DEPARTMENT_COLORS } from '../kernel/DepartmentColor';
 import { EXPORT_FORMATS, EXPORT_LANGUAGES, MAX_DESIGN_TEXT } from '../kernel/Designs';
 import { LOOP_MINUTES, MAX_STARTER_HIRES, MAX_STARTER_NOTES } from '../kernel/Interview';
+import {
+  MAX_SCRIPT_DESCRIPTION,
+  MAX_SCRIPT_NAME,
+  MAX_SCRIPT_USAGE,
+  SCRIPT_SCOPES,
+} from '../kernel/KeptScripts';
 import { MODEL_TIERS } from '../kernel/Models';
 import { ENTRY_TEXT_MAX, NOTEBOOK_KINDS } from '../kernel/Notebook';
 import { OFFICE_TOOLS } from '../kernel/OfficeTools';
@@ -268,6 +274,16 @@ export const COMMANDS = {
   'notebook.keep': z.object({ entryId: id }),
   'notebook.drop': z.object({ entryId: id }),
   'notebook.export': z.object({ floorId: id }),
+  'scripts.keep': z.object({ scriptId: id }),
+  'scripts.update': z.object({
+    scriptId: id,
+    name: z.string().max(MAX_SCRIPT_NAME),
+    description: z.string().max(MAX_SCRIPT_DESCRIPTION),
+    usage: z.string().max(MAX_SCRIPT_USAGE),
+  }),
+  'scripts.drop': z.object({ scriptId: id }),
+  'scripts.remove': z.object({ scriptId: id }),
+  'scripts.setScope': z.object({ scriptId: id, scope: z.enum(SCRIPT_SCOPES) }),
   /**
    * Starts a task whose person makes the app the user describes on the floor; a global one in the user's apps folder,
    * on every floor.
