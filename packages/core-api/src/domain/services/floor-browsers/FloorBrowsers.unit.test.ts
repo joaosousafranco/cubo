@@ -58,7 +58,18 @@ describe('FloorBrowsers', () => {
   });
 
   describe('start', () => {
-    it('keeps a floor’s browser profile in its floor folder, and opens a tab at the address', async () => {
+    it('keeps a floor’s browser profile in its floor folder', async () => {
+      // Arrange
+      const { browsers, engines } = setup();
+
+      // Act
+      await browsers.start('floor-1', YOU, 'localhost:3000');
+
+      // Assert
+      expect(engines.last.profileDir).toBe('/data/floors/floor-1/browser');
+    });
+
+    it('opens a tab at the address', async () => {
       // Arrange
       const { browsers, engines, events } = setup();
 
@@ -68,7 +79,6 @@ describe('FloorBrowsers', () => {
       // Assert
       expect({
         tab,
-        profile: engines.last.profileDir,
         url: engines.page().url,
         listed: browsers.list('floor-1'),
         changed: events.ofType('office.changed').length,
@@ -82,7 +92,6 @@ describe('FloorBrowsers', () => {
           openedBy: YOU,
           createdAt: TEST_NOW,
         },
-        profile: '/data/floors/floor-1/browser',
         url: 'http://localhost:3000',
         listed: [tab],
         changed: 1,

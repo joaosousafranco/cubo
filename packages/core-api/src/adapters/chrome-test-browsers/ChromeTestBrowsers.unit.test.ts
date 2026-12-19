@@ -146,7 +146,21 @@ function setup({ noChrome = false, connectFails = false, failOn = '' } = {}) {
 }
 
 describe('ChromeTestBrowsers', () => {
-  it('opens a task’s test browser in its task folder, and starts a Chrome of its own and gives Playwright’s MCP server attached to it', async () => {
+  it('opens a task’s test browser in its task folder', async () => {
+    // Arrange
+    const { browsers, launched } = setup();
+
+    // Act
+    const [browser] = await browsers.open(place('task-1'));
+
+    // Assert
+    expect({ profile: launched[0]?.profile, args: browser?.server.args.slice(-2) }).toEqual({
+      profile: join(taskFolder('task-1'), 'profile'),
+      args: ['--output-dir', join(taskFolder('task-1'), 'output')],
+    });
+  });
+
+  it('starts a Chrome of its own and gives Playwright’s MCP server attached to it', async () => {
     // Arrange
     const { browsers, launched } = setup();
 
@@ -238,18 +252,12 @@ describe('ChromeTestBrowsers', () => {
     ]);
   });
 
-  it('closeAll clears the test browsers of every floor, and nothing else of their tasks', async () => {
+  it('closeAll clears the test browsers of every floor', async () => {
     // Arrange
     const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
-    const kept = [
-      join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json'),
-      join(data, 'floors', 'floor-2', 'tasks', 'task-3', 'attachments.json'),
-      join(data, 'floors', 'floor-2', 'browser', 'Default'),
-    ];
-    for (const dir of ['floor-1/tasks/task-1', 'floor-1/tasks/task-2', 'floor-2/tasks/task-3'])
+    const tasks = ['floor-1/tasks/task-1', 'floor-1/tasks/task-2', 'floor-2/tasks/task-3'];
+    for (const dir of tasks)
       mkdirSync(join(data, 'floors', dir, 'test-browser', 'profile'), { recursive: true });
-    mkdirSync(join(data, 'floors', 'floor-2', 'browser'), { recursive: true });
-    for (const file of kept) writeFileSync(file, '{}');
     writeFileSync(join(data, 'floors', 'stray.txt'), '');
     const browsers = browsersWith(data);
 
@@ -257,12 +265,33 @@ describe('ChromeTestBrowsers', () => {
     await browsers.closeAll();
 
     // Assert
-    expect({
-      cleared: ['floor-1/tasks/task-1', 'floor-1/tasks/task-2', 'floor-2/tasks/task-3'].map((dir) =>
-        existsSync(join(data, 'floors', dir, 'test-browser')),
-      ),
-      kept: kept.map((file) => existsSync(file)),
-    }).toEqual({ cleared: [false, false, false], kept: [true, true, true] });
+    expect(tasks.map((dir) => existsSync(join(data, 'floors', dir, 'test-browser')))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    rmSync(data, { recursive: true, force: true });
+  });
+
+  it('closeAll leaves everything else of the tasks and floors', async () => {
+    // Arrange
+    const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
+    const kept = [
+      join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json'),
+      join(data, 'floors', 'floor-2', 'tasks', 'task-3', 'attachments.json'),
+      join(data, 'floors', 'floor-2', 'browser', 'Default'),
+    ];
+    for (const dir of ['floor-1/tasks/task-1', 'floor-2/tasks/task-3'])
+      mkdirSync(join(data, 'floors', dir, 'test-browser', 'profile'), { recursive: true });
+    mkdirSync(join(data, 'floors', 'floor-2', 'browser'), { recursive: true });
+    for (const file of kept) writeFileSync(file, '{}');
+    const browsers = browsersWith(data);
+
+    // Act
+    await browsers.closeAll();
+
+    // Assert
+    expect(kept.map((file) => existsSync(file))).toEqual([true, true, true]);
     rmSync(data, { recursive: true, force: true });
   });
 
