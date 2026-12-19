@@ -906,7 +906,7 @@ export class TaskRunner {
     });
     const rules = this.rules.forPlace(this.journal.get(taskId)!);
     const notebook = opening ? this.notebook.open(this.journal.get(taskId)!) : '';
-    const scripts = opening ? this.scripts.open(this.journal.get(taskId)!) : '';
+    const scripts = opening ? await this.scripts.open(this.journal.get(taskId)!) : '';
     const content = await this.promptContent(
       taskId,
       session,

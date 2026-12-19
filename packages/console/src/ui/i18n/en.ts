@@ -2480,6 +2480,36 @@ export const en = {
     generic: 'Something went wrong.',
     InvalidNotebookEntryFailure: '{{message}}',
     NotebookEntryNotFoundFailure: 'That notebook entry was dropped.',
+    InvalidKeptScriptFailure: '{{message}}',
+    InvalidKeptScriptFailure_backslash:
+      'Write the path with forward slashes, such as .cubo/scripts/db-report.mjs.',
+    InvalidKeptScriptFailure_path:
+      'Write the script in .cubo/scripts/ in your folder, and give its path from there.',
+    InvalidKeptScriptFailure_extension:
+      'The script’s file needs an extension of letters and digits, such as .mjs, .py or .sh.',
+    InvalidKeptScriptFailure_name:
+      'The name must be kebab-case, at most 64 characters and not a device name such as con or nul, such as db-report.',
+    InvalidKeptScriptFailure_description: 'Say what it does in at most 300 characters.',
+    InvalidKeptScriptFailure_usage:
+      'Say how to run it in at most 300 characters, with {path} where its path goes.',
+    InvalidKeptScriptFailure_notText: 'The script is not text.',
+    InvalidKeptScriptFailure_tooLarge: 'The script is larger than 100 KB.',
+    InvalidKeptScriptFailure_notUtf8: 'The script is not UTF-8 text.',
+    InvalidKeptScriptFailure_nul: 'The script is not text: it holds a NUL.',
+    InvalidKeptScriptFailure_proposals: 'A task proposes at most 3 scripts.',
+    InvalidKeptScriptFailure_unreadable: 'The office cannot read the script in the task’s folder.',
+    InvalidKeptScriptFailure_link:
+      'The script must be a file in .cubo/scripts/, not a link to one elsewhere.',
+    InvalidKeptScriptFailure_dropKept: 'Only a proposal is dropped; remove a kept script.',
+    InvalidKeptScriptFailure_taken:
+      'A script named {{script}} is already kept for this floor. Rename this one or drop it.',
+    InvalidKeptScriptFailure_clash:
+      'The floor {{floor}} keeps its own script named {{script}}. Rename one of them first.',
+    InvalidKeptScriptFailure_floorGone:
+      'The floor this script came from is gone, so it stays shared with every floor.',
+    InvalidKeptScriptFailure_missing:
+      'The script’s file is gone: put it back, or remove the script.',
+    KeptScriptNotFoundFailure: 'That script was removed.',
     ConnectorNotFoundFailure: 'That connection was removed.',
     InvalidAppFailure: '{{message}}',
     AppFolderFailure: '{{message}}',

@@ -260,6 +260,22 @@ describe('KeptScripts', () => {
       expect(failure).toBeInstanceOf(InvalidKeptScriptFailure);
     });
 
+    it('asks for forward slashes when the path has backslashes', () => {
+      // Act
+      const [, failure] = rules.readProposal({
+        ...PROPOSAL,
+        path: '.cubo\\scripts\\db-report.ps1',
+      });
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidKeptScriptFailure(
+          'Write the path with forward slashes, such as .cubo/scripts/db-report.mjs.',
+          'backslash',
+        ),
+      );
+    });
+
     it.each([
       ['binary', { kind: 'binary', size: 4 } as const],
       ['too large to read', { kind: 'tooLarge', size: 5_000_000 } as const],

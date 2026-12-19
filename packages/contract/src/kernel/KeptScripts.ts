@@ -23,11 +23,13 @@ export const SCRIPT_PATH_TOKEN = '{path}';
 export type ScriptSource = EntrySource;
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Names Windows keeps for devices: a file called so cannot be written there. */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 /** What a kept script may be called. */
 export class KeptScriptNames {
-  /** A kebab-case name of at most {@link MAX_SCRIPT_NAME} characters. */
+  /** A kebab-case name of at most {@link MAX_SCRIPT_NAME} characters, and not one Windows keeps for a device. */
   isName(text: string): boolean {
-    return text.length <= MAX_SCRIPT_NAME && NAME.test(text);
+    return text.length <= MAX_SCRIPT_NAME && NAME.test(text) && !RESERVED.test(text);
   }
 }

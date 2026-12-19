@@ -13,7 +13,11 @@ import {
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import type { FileContent } from './Files';
-import { InvalidKeptScriptFailure } from './InvalidKeptScriptFailure';
+import {
+  InvalidKeptScriptFailure,
+  type KeptScriptSubject,
+  type KeptScriptWhy,
+} from './InvalidKeptScriptFailure';
 import type { KeptScript, ScriptPlace } from './KeptScript';
 
 /** What an agent sends to propose keeping a script. */
@@ -61,12 +65,19 @@ export class KeptScripts {
 
   readProposal(input: ScriptProposalInput): Result<ReadProposal, InvalidKeptScriptFailure> {
     const stagedPath = input.path.trim();
+    if (stagedPath.includes('\\')) {
+      return this.refuse(
+        'backslash',
+        `Write the path with forward slashes, such as ${SCRIPT_STAGING}/db-report.mjs.`,
+      );
+    }
     const inside = stagedPath.startsWith(`${SCRIPT_STAGING}/`)
       ? stagedPath.slice(SCRIPT_STAGING.length + 1)
       : '';
     const segments = inside.split('/');
     if (!inside || !segments.every((segment) => SEGMENT.test(segment))) {
       return this.refuse(
+        'path',
         `Write the script in ${SCRIPT_STAGING}/ in your folder, and give its path from there.`,
       );
     }
@@ -75,6 +86,7 @@ export class KeptScripts {
     const extension = dot > 0 ? file.slice(dot + 1) : '';
     if (!EXTENSION.test(extension)) {
       return this.refuse(
+        'extension',
         'The script’s file needs an extension of letters and digits, such as .mjs, .py or .sh.',
       );
     }
@@ -87,16 +99,21 @@ export class KeptScripts {
   readDetails(input: ScriptDetails): Result<ScriptDetails, InvalidKeptScriptFailure> {
     if (!this.names.isName(input.name)) {
       return this.refuse(
-        `The name must be kebab-case, at most ${MAX_SCRIPT_NAME} characters, such as db-report.`,
+        'name',
+        `The name must be kebab-case, at most ${MAX_SCRIPT_NAME} characters and not a device name such as con or nul, such as db-report.`,
       );
     }
     const description = input.description.trim();
     if (!description || description.length > MAX_SCRIPT_DESCRIPTION) {
-      return this.refuse(`Say what it does in at most ${MAX_SCRIPT_DESCRIPTION} characters.`);
+      return this.refuse(
+        'description',
+        `Say what it does in at most ${MAX_SCRIPT_DESCRIPTION} characters.`,
+      );
     }
     const usage = input.usage.trim();
     if (!usage.includes(SCRIPT_PATH_TOKEN) || usage.length > MAX_SCRIPT_USAGE) {
       return this.refuse(
+        'usage',
         `Say how to run it in at most ${MAX_SCRIPT_USAGE} characters, with ${SCRIPT_PATH_TOKEN} where its path goes.`,
       );
     }
@@ -108,26 +125,29 @@ export class KeptScripts {
    * puts U+FFFD where the bytes are not UTF-8, so a script holding it is refused as not UTF-8.
    */
   readContent(content: FileContent): Result<string, InvalidKeptScriptFailure> {
-    if (content.kind === 'binary') return this.refuse('The script is not text.');
+    if (content.kind === 'binary') return this.refuse('notText', 'The script is not text.');
     if (content.kind === 'tooLarge') {
-      return this.refuse(`The script is larger than ${MAX_SCRIPT_BYTES / 1024} KB.`);
+      return this.refuse('tooLarge', `The script is larger than ${MAX_SCRIPT_BYTES / 1024} KB.`);
     }
-    if (content.text.includes('\uFFFD')) return this.refuse('The script is not UTF-8 text.');
+    if (content.text.includes('\uFFFD'))
+      return this.refuse('notUtf8', 'The script is not UTF-8 text.');
     return this.readText(new TextEncoder().encode(content.text));
   }
 
   /** A script's text: at most {@link MAX_SCRIPT_BYTES}, valid UTF-8, with no NUL. */
   readText(bytes: Uint8Array): Result<string, InvalidKeptScriptFailure> {
     if (bytes.byteLength > MAX_SCRIPT_BYTES) {
-      return this.refuse(`The script is larger than ${MAX_SCRIPT_BYTES / 1024} KB.`);
+      return this.refuse('tooLarge', `The script is larger than ${MAX_SCRIPT_BYTES / 1024} KB.`);
     }
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {
-      return this.refuse('The script is not UTF-8 text.');
+      return this.refuse('notUtf8', 'The script is not UTF-8 text.');
     }
-    return text.includes('\0') ? this.refuse('The script is not text: it holds a NUL.') : Ok(text);
+    return text.includes('\0')
+      ? this.refuse('nul', 'The script is not text: it holds a NUL.')
+      : Ok(text);
   }
 
   fileOf(name: string, extension: string): string {
@@ -186,7 +206,11 @@ export class KeptScripts {
     return `${BLOCK_TITLE}\n${lines.join('\n')}\n\n`;
   }
 
-  private refuse<T>(message: string): Result<T, InvalidKeptScriptFailure> {
-    return Fail(new InvalidKeptScriptFailure(message));
+  private refuse<T>(
+    why: KeptScriptWhy,
+    message: string,
+    subject?: KeptScriptSubject,
+  ): Result<T, InvalidKeptScriptFailure> {
+    return Fail(new InvalidKeptScriptFailure(message, why, subject));
   }
 }

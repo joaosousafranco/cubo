@@ -1,10 +1,11 @@
 import type { KeptScriptView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aKeptScript, aSnapshot } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { useSnapshot } from '../../app/OfficeHooks';
 import { KeptScriptCard } from './KeptScriptCard';
 
 function renderCard(script: KeptScriptView = aKeptScript(), client = new FakeOfficeClient()) {
@@ -17,6 +18,16 @@ function renderCard(script: KeptScriptView = aKeptScript(), client = new FakeOff
     ),
     client,
   };
+}
+
+/** The card of the snapshot's first script, as the snapshot changes. */
+function LiveCard() {
+  const snapshot = useSnapshot();
+  return (
+    <ul>
+      <KeptScriptCard script={snapshot.scripts[0]!} />
+    </ul>
+  );
 }
 
 const sent = (client: FakeOfficeClient) =>
@@ -58,6 +69,36 @@ describe('KeptScriptCard', () => {
         code: 'CODE',
         hidden: null,
       });
+    });
+
+    it('shows the new code once a new version is kept', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.scriptTexts = { 'script-1': 'old code' };
+      const { user } = renderWithOffice(<LiveCard />, {
+        client,
+        snapshot: aSnapshot({ scripts: [aKeptScript()] }),
+      });
+      await user.click(screen.getByRole('button', { name: 'Show code' }));
+      await screen.findByText('old code');
+      client.scriptTexts = { 'script-1': 'new code' };
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({
+            scripts: [aKeptScript({ updatedAt: '2026-12-19T10:00:00.000Z' })],
+          }),
+        }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Show code' }));
+
+      // Assert
+      expect({
+        code: (await screen.findByText('new code')).textContent,
+        old: screen.queryByText('old code'),
+      }).toEqual({ code: 'new code', old: null });
     });
 
     it('edits its name, what it does and how it runs in place, and leaves it as it was on cancel', async () => {

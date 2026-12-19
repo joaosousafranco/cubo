@@ -59,7 +59,15 @@ type Options = {
 async function office(options: Options = {}) {
   const repository = new InMemoryRepository<KeptScript>(options.scripts ?? []);
   const files = new FakeKeptScriptFiles();
-  for (const [path, text] of Object.entries(options.files ?? {})) files.files.set(path, text);
+  // Every kept script's file is there unless the test gives the files.
+  const given =
+    options.files ??
+    Object.fromEntries(
+      (options.scripts ?? [])
+        .filter((script) => script.kept)
+        .map((script) => [files.pathOf(models.keptScripts.placeOf(script), script.file), 'x']),
+    );
+  for (const [path, text] of Object.entries(given)) files.files.set(path, text);
   const removed: string[] = [];
   const resolves = { ...options.resolves };
   const reads: string[] = [];
@@ -150,7 +158,7 @@ describe('KeptScriptsService', () => {
         file: built.files.files.get('/data/floors/floor-1/scripts/db-report.mjs'),
         removed: built.removed,
         path: built.service.pathOf(kept!),
-        block: built.service.open({ floorId: 'floor-1' }),
+        block: await built.service.open({ floorId: 'floor-1' }),
       }).toEqual({
         kept: {
           id: 'script-1',
@@ -351,7 +359,7 @@ describe('KeptScriptsService', () => {
         onGlobal,
         floor: floor!.scope,
         onFloor: [...built.files.files.keys()],
-        f2: built.service.open({ floorId: 'floor-2' }),
+        f2: await built.service.open({ floorId: 'floor-2' }),
       }).toEqual({
         global: 'global',
         onGlobal: ['/data/global/scripts/db-report.mjs'],
@@ -483,7 +491,7 @@ describe('KeptScriptsService', () => {
       });
 
       // Act
-      const block = built.service.open({ floorId: 'floor-1' });
+      const block = await built.service.open({ floorId: 'floor-1' });
 
       // Assert
       expect(block).toEqual(
@@ -597,6 +605,77 @@ describe('KeptScriptsService', () => {
       expect(built.removed).toEqual([]);
     });
 
+    it('notices a file deleted while the office runs as the next task starts, and one put back', async () => {
+      // Arrange
+      const path = '/data/floors/floor-1/scripts/db-report.mjs';
+      const built = await office({ scripts: [aScript()], files: { [path]: 'x' } });
+      built.files.files.delete(path);
+
+      // Act
+      const gone = await built.service.open({ floorId: 'floor-1' });
+      const missing = built.service.isMissing('old-1');
+      built.files.files.set(path, 'x');
+      const back = await built.service.open({ floorId: 'floor-1' });
+
+      // Assert
+      expect({
+        gone,
+        missing,
+        back: back.includes('db-report'),
+        now: built.service.isMissing('old-1'),
+      }).toEqual({
+        gone: '',
+        missing: true,
+        back: true,
+        now: false,
+      });
+    });
+
+    it('reads a file put back after it went missing, and no longer shows it missing', async () => {
+      // Arrange
+      const built = await office({ scripts: [aScript()], files: {} });
+      built.files.files.set('/data/floors/floor-1/scripts/db-report.mjs', 'back');
+
+      // Act
+      const [text] = await built.service.text('old-1');
+
+      // Assert
+      expect({ text, missing: built.service.isMissing('old-1') }).toEqual({
+        text: 'back',
+        missing: false,
+      });
+    });
+
+    it('keeps one script when two proposals of a name are kept at once', async () => {
+      // Arrange
+      const built = await office();
+      await built.service.propose('task-1', PROPOSAL);
+      await built.service.propose('task-1', PROPOSAL);
+
+      // Act
+      await Promise.all([built.service.keep('script-1'), built.service.keep('script-2')]);
+
+      // Assert
+      expect(built.service.list().map((script) => [script.id, script.kept])).toEqual([
+        ['script-1', true],
+      ]);
+    });
+
+    it('takes at most three proposals from a task sent at once', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      await Promise.all(
+        ['one', 'two', 'three', 'four'].map((name) =>
+          built.service.propose('task-1', { ...PROPOSAL, name }),
+        ),
+      );
+
+      // Assert
+      expect(built.service.list()).toHaveLength(3);
+    });
+
     it('gives no path for a proposal', async () => {
       // Arrange
       const built = await office();
@@ -653,6 +732,7 @@ describe('KeptScriptsService', () => {
       expect({ failure, reads: built.reads, scripts: built.service.list() }).toEqual({
         failure: new InvalidKeptScriptFailure(
           'The script must be a file in .cubo/scripts/ in your folder, not a link to one elsewhere.',
+          'link',
         ),
         reads: [],
         scripts: [],
@@ -671,6 +751,7 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The office cannot read .cubo/scripts/db-report.mjs in your folder.',
+          'unreadable',
         ),
       );
     });
@@ -741,6 +822,8 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'A script named db-report is already kept for this floor. Rename this one or drop it.',
+          'taken',
+          { script: 'db-report' },
         ),
       );
     });
@@ -756,8 +839,29 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The floor this script came from is gone, so it stays shared with every floor.',
+          'floorGone',
         ),
       );
+    });
+
+    it('refuses to rename or move a script whose file is gone', async () => {
+      // Arrange
+      const built = await office({ scripts: [aScript()], files: {} });
+
+      // Act
+      const [, renamed] = await built.service.update('old-1', {
+        name: 'orders',
+        description: 'x',
+        usage: '{path}',
+      });
+      const [, moved] = await built.service.setScope('old-1', 'global');
+
+      // Assert
+      const refusal = new InvalidKeptScriptFailure(
+        'The script’s file is gone: put it back, or remove the script.',
+        'missing',
+      );
+      expect({ renamed, moved }).toEqual({ renamed: refusal, moved: refusal });
     });
 
     it('refuses a fourth proposal from a task', async () => {
@@ -771,7 +875,9 @@ describe('KeptScriptsService', () => {
       const [, failure] = await built.service.propose('task-1', { ...PROPOSAL, name: 'four' });
 
       // Assert
-      expect(failure).toEqual(new InvalidKeptScriptFailure('A task proposes at most 3 scripts.'));
+      expect(failure).toEqual(
+        new InvalidKeptScriptFailure('A task proposes at most 3 scripts.', 'proposals'),
+      );
     });
 
     it('refuses a proposal from a task that is gone', async () => {
@@ -818,14 +924,19 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The office cannot read .cubo/scripts/db-report.mjs in your folder.',
+          'unreadable',
         ),
       );
     });
 
     it.each([
-      [{ kind: 'binary', size: 10 } as const, 'The script is not text.'],
-      [{ kind: 'tooLarge', size: 200_000 } as const, 'The script is larger than 100 KB.'],
-    ])('refuses a proposal of a %o file', async (content, message) => {
+      [{ kind: 'binary', size: 10 } as const, 'The script is not text.', 'notText'],
+      [
+        { kind: 'tooLarge', size: 200_000 } as const,
+        'The script is larger than 100 KB.',
+        'tooLarge',
+      ],
+    ] as const)('refuses a proposal of a %o file', async (content, message, why) => {
       // Arrange
       const built = await office({ content });
 
@@ -834,7 +945,7 @@ describe('KeptScriptsService', () => {
 
       // Assert
       expect({ failure, scripts: built.service.list() }).toEqual({
-        failure: new InvalidKeptScriptFailure(message),
+        failure: new InvalidKeptScriptFailure(message, why),
         scripts: [],
       });
     });
@@ -907,6 +1018,8 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'A script named other is already kept for this floor. Rename this one or drop it.',
+          'taken',
+          { script: 'other' },
         ),
       );
     });
@@ -975,6 +1088,8 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The floor Billing keeps its own script named db-report. Rename one of them first.',
+          'clash',
+          { floor: 'Billing', script: 'db-report' },
         ),
       );
     });
@@ -992,6 +1107,8 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The floor orders-api keeps its own script named db-report. Rename one of them first.',
+          'clash',
+          { floor: 'orders-api', script: 'db-report' },
         ),
       );
     });
@@ -1009,6 +1126,8 @@ describe('KeptScriptsService', () => {
       expect(failure).toEqual(
         new InvalidKeptScriptFailure(
           'The floor floor-9 keeps its own script named db-report. Rename one of them first.',
+          'clash',
+          { floor: 'floor-9', script: 'db-report' },
         ),
       );
     });
@@ -1027,11 +1146,11 @@ describe('KeptScriptsService', () => {
 
     it('shows a script whose file is gone as missing, reads no text and still removes it', async () => {
       // Arrange
-      const built = await office({ scripts: [aScript()] });
+      const built = await office({ scripts: [aScript()], files: {} });
 
       // Act
       const missing = built.service.isMissing('old-1');
-      const block = built.service.open({ floorId: 'floor-1' });
+      const block = await built.service.open({ floorId: 'floor-1' });
       const [, text] = await built.service.text('old-1');
       const [, removed] = await built.service.remove('old-1');
 
@@ -1123,7 +1242,10 @@ describe('KeptScriptsService', () => {
 
       // Assert
       expect(failure).toEqual(
-        new InvalidKeptScriptFailure('Only a proposal is dropped; remove a kept script.'),
+        new InvalidKeptScriptFailure(
+          'Only a proposal is dropped; remove a kept script.',
+          'dropKept',
+        ),
       );
     });
 

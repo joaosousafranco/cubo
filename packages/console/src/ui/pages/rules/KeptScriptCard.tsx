@@ -206,7 +206,8 @@ export function KeptScriptCard({ script, floorId }: { script: KeptScriptView; fl
           </span>
         )}
       </p>
-      <ScriptCode scriptId={script.id} />
+      {/* A new version changes `updatedAt`: the viewer starts again, so it never shows the old code. */}
+      <ScriptCode key={`${script.id}:${script.updatedAt}`} scriptId={script.id} />
       {confirming ? (
         <fieldset className="flex flex-wrap items-center gap-2 text-sm">
           <span className="flex-1">{t('scripts.confirmRemove')}</span>

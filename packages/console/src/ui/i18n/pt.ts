@@ -2528,6 +2528,37 @@ export const pt: Dictionary = {
     generic: 'Algo correu mal.',
     InvalidNotebookEntryFailure: '{{message}}',
     NotebookEntryNotFoundFailure: 'Essa entrada do caderno foi descartada.',
+    InvalidKeptScriptFailure: '{{message}}',
+    InvalidKeptScriptFailure_backslash:
+      'Escreva o caminho com barras normais, como .cubo/scripts/db-report.mjs.',
+    InvalidKeptScriptFailure_path:
+      'Escreva o script em .cubo/scripts/ na sua pasta e indique o caminho a partir daí.',
+    InvalidKeptScriptFailure_extension:
+      'O ficheiro do script precisa de uma extensão de letras e algarismos, como .mjs, .py ou .sh.',
+    InvalidKeptScriptFailure_name:
+      'O nome tem de estar em kebab-case, com no máximo 64 caracteres, e não pode ser um nome de dispositivo como con ou nul; por exemplo db-report.',
+    InvalidKeptScriptFailure_description: 'Diga o que faz em no máximo 300 caracteres.',
+    InvalidKeptScriptFailure_usage:
+      'Diga como se corre em no máximo 300 caracteres, com {path} onde vai o seu caminho.',
+    InvalidKeptScriptFailure_notText: 'O script não é texto.',
+    InvalidKeptScriptFailure_tooLarge: 'O script tem mais de 100 KB.',
+    InvalidKeptScriptFailure_notUtf8: 'O script não é texto UTF-8.',
+    InvalidKeptScriptFailure_nul: 'O script não é texto: contém um NUL.',
+    InvalidKeptScriptFailure_proposals: 'Uma tarefa propõe no máximo 3 scripts.',
+    InvalidKeptScriptFailure_unreadable:
+      'O escritório não consegue ler o script na pasta da tarefa.',
+    InvalidKeptScriptFailure_link:
+      'O script tem de ser um ficheiro em .cubo/scripts/, não uma ligação para outro sítio.',
+    InvalidKeptScriptFailure_dropKept: 'Só se descarta uma proposta; um script guardado remove-se.',
+    InvalidKeptScriptFailure_taken:
+      'Já há um script guardado chamado {{script}} para este piso. Mude o nome deste ou descarte-o.',
+    InvalidKeptScriptFailure_clash:
+      'O piso {{floor}} tem o seu próprio script chamado {{script}}. Mude o nome de um deles primeiro.',
+    InvalidKeptScriptFailure_floorGone:
+      'O piso de onde este script veio já não existe, por isso continua partilhado com todos os pisos.',
+    InvalidKeptScriptFailure_missing:
+      'O ficheiro do script desapareceu: reponha-o ou remova o script.',
+    KeptScriptNotFoundFailure: 'Esse script foi removido.',
     ConnectorNotFoundFailure: 'Essa ligação foi removida.',
     InvalidAppFailure: '{{message}}',
     AppFolderFailure: '{{message}}',
