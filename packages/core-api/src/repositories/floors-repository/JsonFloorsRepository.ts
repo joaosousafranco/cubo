@@ -42,8 +42,9 @@ export class JsonFloorsRepository implements FloorsRepository, FloorRecords {
   async remove(id: string): Promise<Result<void, StorageFailure>> {
     const floors = await this.loaded();
     floors.delete(id);
-    const file = this.fileOf(id);
+    const file = this.files.get(id) ?? new JsonFile(this.folder.floorPath(id, 'floor.json'));
     await file.settled();
+    this.files.delete(id);
     return file.remove();
   }
 

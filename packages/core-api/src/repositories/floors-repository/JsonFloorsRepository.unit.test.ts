@@ -74,6 +74,7 @@ describe('JsonFloorsRepository', () => {
   it('saves a floor to its floor.json', async () => {
     // Arrange
     const { repository } = repositoryOver();
+    await repository.save(mock<Floor>({ id: 'floor-1', name: 'Old' }));
 
     // Act
     await repository.save(floor('floor-1'));
@@ -148,5 +149,17 @@ describe('JsonFloorsRepository', () => {
     // Assert
     const [listed] = await repository.list();
     expect(listed).toEqual([]);
+  });
+  it('keeps no file of a floor it removed', async () => {
+    // Arrange
+    const { repository } = repositoryOver();
+    await repository.save(floor('floor-1'));
+
+    // Act
+    const [, failure] = await repository.remove('nope');
+    await repository.remove('floor-1');
+
+    // Assert
+    expect({ failure, files: repository['files'].size }).toEqual({ failure: undefined, files: 0 });
   });
 });
