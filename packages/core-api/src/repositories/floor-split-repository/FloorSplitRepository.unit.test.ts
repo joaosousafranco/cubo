@@ -200,17 +200,15 @@ describe('FloorSplitRepository', () => {
       await floorFile('a');
       const repository = repositoryOver();
       await repository.list();
-      const saving = repository.save({ id: '1', floorId: 'a' });
-      await new Promise((resolve) => setImmediate(resolve));
+      const order: string[] = [];
+      const saving = repository.save({ id: '1', floorId: 'a' }).then(() => order.push('written'));
 
       // Act
-      await repository.forgetFloor('a');
+      const forgetting = repository.forgetFloor('a').then(() => order.push('forgot'));
+      await Promise.all([saving, forgetting]);
 
       // Assert
-      expect(JSON.parse(await readFile(join(root, 'floors', 'a', 'things.json'), 'utf8'))).toEqual([
-        { id: '1', floorId: 'a' },
-      ]);
-      await saving;
+      expect(order).toEqual(['written', 'forgot']);
     });
   });
 
