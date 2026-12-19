@@ -333,27 +333,34 @@ describe('FloorsService', () => {
       }).toEqual({ failure: STORAGE, changedAfter: 1, floors: 1 });
     });
 
-    it('closing reports notices it cannot save, after telling the windows, and stops there', async () => {
+    it('closing carries on when the notices cannot be saved, and reports that at the end', async () => {
       // Arrange
-      const office = testOffice({ tasks: [aTask()] });
+      const office = testOffice({ tasks: [aTask()], staff: [aStaffMember()] });
       await office.journal.load();
       const leave = vi.spyOn(office.floorLibrary, 'leaveFloor');
-      let changedBefore = 0;
-      vi.spyOn(office.notices, 'dropTasks').mockImplementation(async () => {
-        changedBefore = office.events.ofType('office.changed').length;
-        return Fail(STORAGE);
-      });
+      vi.spyOn(office.notices, 'dropTasks').mockResolvedValue(Fail(STORAGE));
 
       // Act
-      const [, failure] = await office.floorsService.close('floor-1');
+      const [, failure] = await office.floorsService.close('floor-1', true);
 
       // Assert
       expect({
         failure,
-        changedAfter: office.events.ofType('office.changed').length - changedBefore,
         left: leave.mock.calls.length,
+        staff: office.staff.all().length,
         floors: office.floors.all().length,
-      }).toEqual({ failure: STORAGE, changedAfter: 1, left: 0, floors: 1 });
+        folder: office.floorData.removed,
+        deleted: office.folderRemover.removed,
+        changed: office.events.ofType('office.changed').length > 0,
+      }).toEqual({
+        failure: STORAGE,
+        left: 1,
+        staff: 0,
+        floors: 0,
+        folder: ['floor-1'],
+        deleted: ['/work/orders-api.worktrees', '/work/orders-api'],
+        changed: true,
+      });
     });
 
     it('tidies the worktrees of a git floor it closes', async () => {
