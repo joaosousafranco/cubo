@@ -43,10 +43,12 @@ export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecor
     return file.write(entries);
   }
 
-  remove(floorId: string, id: string): Promise<Result<void, StorageFailure>> {
+  /** Removes the transcript once its pending write is done, so that write cannot bring the file back. */
+  async remove(floorId: string, id: string): Promise<Result<void, StorageFailure>> {
     const [file, invalid] = this.fileOf(floorId, id);
-    if (invalid) return Promise.resolve(Fail(invalid));
+    if (invalid) return Fail(invalid);
     this.cached(floorId).delete(file.path);
+    await file.settled();
     return file.remove();
   }
 
