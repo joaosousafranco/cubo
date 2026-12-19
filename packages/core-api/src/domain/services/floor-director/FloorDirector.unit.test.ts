@@ -10,6 +10,7 @@ import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
+import type { TaskCard } from '../../models/TaskCard';
 import { FloorLead } from '../floor-lead/FloorLead';
 import { DESK_TITLE, FloorDirector } from './FloorDirector';
 
@@ -137,6 +138,8 @@ describe('FloorDirector', () => {
         models.leadWatch,
         models.taskLifecycle,
         built.taskCardBoard,
+        models.taskCards,
+        models.taskOverlaps,
       );
 
       // Act
@@ -239,6 +242,170 @@ describe('FloorDirector', () => {
       }).toEqual({
         sent: [`[Office] software-engineer's task "Fix the bug"`],
         broken: [],
+      });
+    });
+  });
+
+  describe('overlaps', () => {
+    const card = (taskId: string, files: readonly string[], parentTaskId?: string): TaskCard => ({
+      taskId,
+      title: `Task ${taskId}`,
+      status: 'working',
+      ...(parentTaskId ? { parentTaskId } : {}),
+      rootTaskId: parentTaskId ?? taskId,
+      runMode: 'manual',
+      person: 'Rita',
+      type: 'Software engineer',
+      goal: `Goal of ${taskId}`,
+      direction: [],
+      files,
+    });
+    const conflicts = (built: ReturnType<typeof office>) =>
+      built.lead
+        .list()
+        .filter((entry) => entry.kind === 'conflict')
+        .map((entry) => entry.text);
+    const withCards = (cards: TaskCard[]) => {
+      const built = office([DESK]);
+      const cardsOf = vi
+        .spyOn(built.taskCardBoard, 'cardsOf')
+        .mockImplementation(async () => cards);
+      return { built, cards, cardsOf };
+    };
+
+    describe('happy path', () => {
+      it('tells the desk once about two trees that share files, naming both tasks and the files, and not about a task and its sub-task', async () => {
+        // Arrange
+        const { built } = withCards([
+          card('a', ['src/a.ts', 'src/b.ts']),
+          card('a-1', ['src/a.ts'], 'a'),
+          card('b', ['src/a.ts', 'src/c.ts']),
+        ]);
+
+        // Act
+        await built.director.watch();
+        await built.director.watch();
+
+        // Assert
+        expect({ sent: built.send.mock.calls, conflicts: conflicts(built) }).toEqual({
+          sent: [
+            [
+              'desk',
+              [
+                '[Office] These tasks work on the same files:',
+                models.taskCards.describe(card('a', ['src/a.ts', 'src/b.ts'])),
+                models.taskCards.describe(card('b', ['src/a.ts', 'src/c.ts'])),
+                'Shared files: src/a.ts',
+                'Look with floor_tasks and tell them how to share the work with floor_message, or ask the user.',
+              ].join('\n\n'),
+            ],
+          ],
+          conflicts: ['a|b'],
+        });
+      });
+
+      it('lists at most twenty of the shared files', async () => {
+        // Arrange
+        const files = Array.from({ length: 25 }, (_, i) => `f${String(i).padStart(2, '0')}.ts`);
+        const { built } = withCards([card('a', files), card('b', files)]);
+
+        // Act
+        await built.director.watch();
+
+        // Assert
+        const shared = String(built.send.mock.calls[0]?.[1]).split('\n\n').at(-2);
+        expect(shared).toBe(`Shared files: ${files.slice(0, 20).join(', ')}`);
+      });
+
+      it('does not tell again after the office restarts, and tells again when the overlap ended and came back', async () => {
+        // Arrange
+        const { built, cards } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        await built.director.watch();
+        const restartedLead = new FloorLead(
+          built.floors,
+          built.staff,
+          built.agentTypes,
+          built.rules,
+          built.leadRecords,
+          built.oracle,
+          built.events,
+          new SequentialIds(),
+          built.clock,
+          built.staffService,
+          models.floorRules,
+          models.leadAnswerText,
+          built.journal,
+          models.taskLifecycle,
+          built.taskCardBoard,
+          models.taskCards,
+        );
+        await restartedLead.load();
+        const restarted = new FloorDirector(
+          restartedLead,
+          built.floors,
+          built.staff,
+          built.journal,
+          built.tasksService,
+          built.clock,
+          models.leadWatch,
+          models.taskLifecycle,
+          built.taskCardBoard,
+          models.taskCards,
+          models.taskOverlaps,
+        );
+        await restarted.watch();
+        const afterRestart = built.send.mock.calls.length;
+        cards.splice(0, cards.length, card('a', ['x.ts']), card('b', ['y.ts']));
+        await restarted.watch();
+        const whileApart = conflicts({ ...built, lead: restartedLead });
+        await flush();
+        const stored = (await built.leadRecords.list())[0]?.filter((e) => e.kind === 'conflict');
+        cards.splice(0, cards.length, card('a', ['x.ts']), card('b', ['x.ts']));
+        await restarted.watch();
+
+        // Assert
+        expect({
+          afterRestart,
+          whileApart,
+          stored,
+          total: built.send.mock.calls.length,
+          conflicts: restartedLead
+            .list()
+            .filter((e) => e.kind === 'conflict')
+            .map((e) => e.text),
+        }).toEqual({
+          afterRestart: 1,
+          whileApart: [],
+          stored: [],
+          total: 2,
+          conflicts: ['a|b'],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('tells again on the next round what it could not tell', async () => {
+        // Arrange
+        const { built } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        built.send.mockResolvedValueOnce(
+          Fail(new InvalidTaskTransitionFailure('desk', 'working', 'send')),
+        );
+
+        // Act
+        await built.director.watch();
+        const afterFailure = conflicts(built);
+        await built.director.watch();
+
+        // Assert
+        expect({
+          afterFailure,
+          conflicts: conflicts(built),
+          sent: built.send.mock.calls.length,
+        }).toEqual({
+          afterFailure: [],
+          conflicts: ['a|b'],
+          sent: 2,
+        });
       });
     });
   });

@@ -235,6 +235,46 @@ describe('FloorLead', () => {
     });
   });
 
+  describe('conflict entries', () => {
+    it('keeps a conflict entry when later entries push the log past its size, and forgets one on request', async () => {
+      // Arrange
+      const built = office();
+      await built.leadRecords.save(entry(0, { id: 'conflict-1', kind: 'conflict', text: 'a|b' }));
+      for (let index = 1; index <= MAX_LEAD_ENTRIES; index += 1)
+        await built.leadRecords.save(entry(index));
+      await built.lead.load();
+      const loaded = built.lead.list().map((each) => each.id);
+      const director = RITA;
+
+      // Act
+      for (let index = 0; index < MAX_LEAD_ENTRIES; index += 1)
+        built.lead.note('floor-1', director, { kind: 'left' });
+      await flush();
+      const kept = built.lead.list().filter((each) => each.kind === 'conflict');
+      const events = vi.spyOn(built.events, 'publish');
+      built.lead.forget('conflict-1');
+      built.lead.forget('missing');
+      await flush();
+
+      // Assert
+      expect({
+        loaded: loaded.includes('conflict-1'),
+        kept: kept.map((each) => each.id),
+        count: built.lead.list().length,
+        forgotten: built.lead.list().some((each) => each.id === 'conflict-1'),
+        stored: (await built.leadRecords.get('conflict-1'))[0],
+        published: events.mock.calls.filter(([event]) => event.type === 'office.changed').length,
+      }).toEqual({
+        loaded: true,
+        kept: ['conflict-1'],
+        count: MAX_LEAD_ENTRIES,
+        forgotten: false,
+        stored: undefined,
+        published: 1,
+      });
+    });
+  });
+
   describe('handing out work', () => {
     it('opens the triage question as the lead, and as before on a floor without one', async () => {
       // Arrange
