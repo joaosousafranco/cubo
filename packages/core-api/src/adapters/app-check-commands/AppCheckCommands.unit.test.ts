@@ -10,6 +10,10 @@ const PRINT_INPUT = node(
   "process.stdout.write(process.env.CUBO_INPUT === undefined ? '<none>' : process.env.CUBO_INPUT)",
 );
 
+const PRINT_INPUT_JSON = node(
+  'process.stdout.write(JSON.stringify(process.env.CUBO_INPUT ?? null))',
+);
+
 describe('AppCheckCommands', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -55,6 +59,31 @@ describe('AppCheckCommands', () => {
       // Assert
       expect(output).toBe('kept');
     });
+
+    it.each([
+      ['empty', ''],
+      ['unicode', 'Olá ção — 漢字 🃏'],
+      ['a newline', 'a\ntouch pwned\nb'],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the input is shell variable syntax the command must get as it is
+      ['variables', '$HOME ${PATH} %PATH%'],
+      ['200 characters', '; touch pwned; $(touch pwned) `touch pwned`'.padEnd(200, 'x')],
+    ])(
+      'gives an input that is %s to the command exactly, and the shell never runs it',
+      async (_, input) => {
+        // Arrange
+        const folder = mkdtempSync(join(tmpdir(), 'app-input-'));
+        const commands = new AppCheckCommands();
+
+        // Act
+        const [output] = await commands.run(PRINT_INPUT_JSON, folder, 10_000, input);
+
+        // Assert
+        expect({ output, pwned: existsSync(join(folder, 'pwned')) }).toEqual({
+          output: JSON.stringify(input),
+          pwned: false,
+        });
+      },
+    );
   });
 
   describe('error handling', () => {

@@ -161,6 +161,37 @@ describe('AppScreenDialog', () => {
     ]);
   });
 
+  it('runs a command with an input of 200 characters, and ignores a page message whose input is longer', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const longest = 'x'.repeat(200);
+    const ask = (input: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh', input },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+
+    // Act
+    await ask(`${longest}y`);
+    await ask(longest);
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      {
+        name: 'apps.run',
+        input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', input: longest },
+      },
+    ]);
+  });
+
   it('shows what else came of a command’s last run', async () => {
     // Arrange
     const note = 'Started its lead: task task-9.';

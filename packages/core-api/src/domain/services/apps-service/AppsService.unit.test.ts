@@ -1062,6 +1062,23 @@ describe('AppsService', () => {
         ).toBe(run?.note);
       });
 
+      it('gives the command an input of exactly 200 characters, and an empty one as empty', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+        appCommands.prints('a', 'b');
+        const longest = 'x'.repeat(200);
+
+        // Act
+        const [atLimit] = await apps.run(appId, 'refresh', 'you', undefined, longest);
+        const [empty] = await apps.run(appId, 'refresh', 'you', undefined, '');
+
+        // Assert
+        expect({ ok: [atLimit?.ok, empty?.ok], inputs: appCommands.inputs }).toEqual({
+          ok: [true, true],
+          inputs: [longest, ''],
+        });
+      });
+
       it('starts its lead whoever ran the command, as far as the user let them', async () => {
         // Arrange
         const { apps, appCommands, appId, journal } = await board({
@@ -1310,6 +1327,33 @@ describe('AppsService', () => {
           expect({ lead: again?.grants.lead, leads: again?.leads }).toEqual({
             lead: false,
             leads: ['writer'],
+          });
+        });
+
+        it('switches off handing work to its lead when it is installed again with another lead of its own', async () => {
+          // Arrange
+          const { apps, appFolders, appId, appCommands, journal } = await board();
+          appFolders.write(
+            BOARD,
+            'APP.md',
+            BOARD_MD.replace('lead: writer', 'lead: software-engineer'),
+          );
+          appCommands.prints('Go');
+
+          // Act
+          const [again] = await apps.reinstall(appId);
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            lead: again?.grants.lead,
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({
+            lead: false,
+            note: 'Board may not hand work to its lead, so its lead did not start.',
+            tasks: 0,
           });
         });
 
