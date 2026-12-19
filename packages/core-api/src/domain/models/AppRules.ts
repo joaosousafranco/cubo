@@ -321,6 +321,17 @@ export class AppRules {
     return { ...rest, id, floorId, runs: [], installedAt: now, updatedAt: now };
   }
 
+  /**
+   * What a command that starts its lead printed: the agent type its first line names when that line is `Lead: <type>`,
+   * as it is written, and the request after it; otherwise all it printed is the request, for the app's own lead.
+   */
+  leadRequest(printed: string): { readonly request: string; readonly agentTypeId?: string } {
+    const text = printed.replace(/\r\n/g, '\n').trim();
+    const named = /^lead:(.*)(?:\n|$)/i.exec(text);
+    if (!named) return { request: text };
+    return { agentTypeId: named[1]!.trim(), request: text.slice(named[0].length).trim() };
+  }
+
   /** What the app's lead reads before the user's request: the app, what it knows, its commands and its state now. */
   leadBrief(app: App, request: string, floorId = app.floorId): string {
     const state = this.stateOn(app, floorId);

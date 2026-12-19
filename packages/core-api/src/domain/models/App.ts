@@ -61,7 +61,9 @@ export const APP_MANIFEST_STEP =
   'needs judgment, `lead` (an agent type of the office). Then what its lead should know. Then a `## ` section per ' +
   "command: its title, a `Run:` line with a shell command, `State: yes` when what it prints is the app's live " +
   'state, and `Lead: yes` when what it prints is a request for its lead: when the command succeeds and prints ' +
-  'something, and the user lets the app hand work to its lead, a task for its lead starts with what it printed.';
+  'something, and the user lets the app hand work to its lead, a task for its lead starts with what it printed. ' +
+  'When its first printed line is `Lead: <agent type id>`, a person of that type leads instead (e.g. the type a ' +
+  'card names); the type must be one of the office, and the rest is the request.';
 export const APP_PAGE_STEP =
   '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
   'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +

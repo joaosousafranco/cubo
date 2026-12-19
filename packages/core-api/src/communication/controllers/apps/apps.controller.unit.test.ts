@@ -183,8 +183,8 @@ describe('AppsController', () => {
         });
 
         // Assert
-        expect({ ok: result.ok, ran: vi.mocked(apps.run).mock.calls.length }).toEqual({
-          ok: false,
+        expect({ result, ran: vi.mocked(apps.run).mock.calls.length }).toEqual({
+          result: expect.objectContaining({ ok: false }),
           ran: 0,
         });
       });

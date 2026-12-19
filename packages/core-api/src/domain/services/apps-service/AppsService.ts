@@ -419,10 +419,20 @@ export class AppsService {
     if (!app.lead || !app.grants.lead)
       return Fail(new InvalidAppFailure(`${app.title} has no lead to ask.`));
     if (!request.trim()) return Fail(new InvalidAppFailure('Say what the lead should do.'));
+    return this.startLead(app, request.trim(), floorId, app.lead);
+  }
+
+  /** A task on the floor for a person of the lead's agent type, who reads the app first. */
+  private async startLead(
+    app: App,
+    request: string,
+    floorId: string,
+    agentTypeId: string,
+  ): Promise<Result<{ readonly taskId: string }, Failure>> {
     const [started, failure] = await this.tasks.create({
       floorId,
-      prompt: this.appRules.leadBrief(app, request.trim(), floorId),
-      target: { kind: 'agentType', agentTypeId: app.lead },
+      prompt: this.appRules.leadBrief(app, request, floorId),
+      target: { kind: 'agentType', agentTypeId },
       maySplit: false,
       startedByApp: app.id,
     });
@@ -431,16 +441,25 @@ export class AppsService {
   }
 
   /**
-   * Hands what a command that starts its lead printed to the app's lead, as the app is now: what came of it, for its run.
+   * Hands what a command that starts its lead printed to a lead, as the app is now: what came of it, for its run. The
+   * lead is the agent type a first `Lead: <type>` line names, which must be one of the office's, or else the app's own.
+   * Either way the user must have let the app hand work to its lead, which an app without its own lead cannot be.
    */
-  private async handOff(appId: string, request: string, floorId: string): Promise<string> {
+  private async handOff(appId: string, printed: string, floorId: string): Promise<string> {
     const app = this.apps.get(appId);
     if (!app) return 'The app was removed while its command ran, so its lead did not start.';
-    if (!request.trim()) return 'It printed nothing, so its lead did not start.';
+    const { request, agentTypeId } = this.appRules.leadRequest(printed);
+    if (!request) return 'It printed nothing, so its lead did not start.';
     if (!app.lead) return `${app.title} has no lead, so no lead started.`;
     if (!app.grants.lead)
       return `${app.title} may not hand work to its lead, so its lead did not start.`;
-    const [started, failure] = await this.ask(app.id, request, floorId);
+    if (agentTypeId !== undefined) {
+      const [types, unread] = await this.agentTypes.list();
+      if (unread) return 'Its lead did not start: the office could not read its agent types.';
+      if (!types.some((type) => !type.temporary && type.id === agentTypeId))
+        return `Its lead did not start: "${agentTypeId}" is not an agent type of the office.`;
+    }
+    const [started, failure] = await this.startLead(app, request, floorId, agentTypeId ?? app.lead);
     if (failure) {
       const why = isFailure(InvalidAppFailure)(failure)
         ? failure.message
