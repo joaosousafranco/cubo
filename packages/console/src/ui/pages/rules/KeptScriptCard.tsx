@@ -138,9 +138,9 @@ function ScriptCode({ scriptId }: { scriptId: string }) {
 /**
  * A script a floor keeps, or a proposal of one: what it does, how it runs, where it came from and which floors see it. A
  * proposal is kept, edited or dropped; a kept script edited, shared with every floor or kept for its own, or removed after
- * asking.
+ * asking. A shared script goes back to its own floor only from that floor's page (`floorId`).
  */
-export function KeptScriptCard({ script }: { script: KeptScriptView }) {
+export function KeptScriptCard({ script, floorId }: { script: KeptScriptView; floorId?: string }) {
   const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
@@ -232,7 +232,7 @@ export function KeptScriptCard({ script }: { script: KeptScriptView }) {
           <IconButton label={t('scripts.editShort')} onClick={() => setEditing(true)}>
             <Pencil aria-hidden />
           </IconButton>
-          {script.kept && (
+          {script.kept && (!global || floorId === undefined || floorId === script.floorId) && (
             <Button
               size="sm"
               variant="outline"

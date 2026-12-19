@@ -10,7 +10,7 @@ import { RulesSection } from './RulesSection';
 const KEPT = aKeptScript();
 const GLOBAL = aKeptScript({
   id: 'global',
-  floorId: 'floor-2',
+  floorId: 'floor-1',
   scope: 'global',
   name: 'csv-clean',
   file: 'csv-clean.py',
@@ -101,6 +101,29 @@ describe('ScriptsTab', () => {
       ],
       elsewhere: null,
     });
+  });
+
+  it('says when some kept scripts are left out of a first prompt', () => {
+    // Arrange
+    const many = Array.from({ length: 32 }, (_, index) =>
+      aKeptScript({ id: `s${index}`, name: `s${index}` }),
+    );
+
+    // Act
+    renderScripts({ scripts: [...many, aKeptScript({ id: 'gone', name: 'gone', missing: true })] });
+
+    // Assert
+    expect(screen.getByText(/left out/).textContent).toBe(
+      'A task starts with the 30 newest kept scripts; the 2 oldest are left out.',
+    );
+  });
+
+  it('offers to keep a shared script for its own floor only on that floor', () => {
+    // Act
+    renderScripts({ scripts: [{ ...GLOBAL, floorId: 'floor-2' }] });
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'Keep for this floor only' })).toBeNull();
   });
 
   it('says no script is kept yet', () => {

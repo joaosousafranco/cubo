@@ -50,6 +50,8 @@ export type ListedScript = {
 
 const SEGMENT = /^[\w@+-][\w.@+-]*$/;
 const EXTENSION = /^[A-Za-z0-9]+$/;
+/** Characters a shell reads in a path unless it is quoted. */
+const SHELL_SPECIAL = /[\s'&()$;|<>`!*?]/;
 const BLOCK_TITLE = '[Kept scripts: run one of these instead of redoing its work]';
 
 /** The rules of kept scripts: what may be proposed, where files go, what a floor sees, and how a first prompt lists them. */
@@ -168,13 +170,18 @@ export class KeptScripts {
 
   /**
    * The block a task's first prompt carries after the notebook: the scripts given, oldest first, at most
-   * {@link MAX_LISTED_SCRIPTS} (the newest), each with how to run it from its full path. Empty without scripts.
+   * {@link MAX_LISTED_SCRIPTS} (the newest), each with how to run it from its full path, quoted once when a shell would
+   * read it otherwise. Empty without scripts.
    */
   scriptsBlock(scripts: readonly ListedScript[]): string {
     if (scripts.length === 0) return '';
     const lines = scripts.slice(-MAX_LISTED_SCRIPTS).map((script) => {
-      const path = script.path.includes(' ') ? `"${script.path}"` : script.path;
-      return `- ${script.name}: ${script.description} Run: ${script.usage.replaceAll(SCRIPT_PATH_TOKEN, path)}`;
+      const path = SHELL_SPECIAL.test(script.path) ? `"${script.path}"` : script.path;
+      const usage = script.usage
+        .replaceAll(`"${SCRIPT_PATH_TOKEN}"`, `"${script.path}"`)
+        .replaceAll(`'${SCRIPT_PATH_TOKEN}'`, `'${script.path}'`)
+        .replaceAll(SCRIPT_PATH_TOKEN, path);
+      return `- ${script.name}: ${script.description} Run: ${usage}`;
     });
     return `${BLOCK_TITLE}\n${lines.join('\n')}\n\n`;
   }

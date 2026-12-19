@@ -178,6 +178,37 @@ describe('KeptScripts', () => {
       );
     });
 
+    it('quotes a path once when the usage already quotes it, and a path with shell characters', () => {
+      // Act
+      const block = rules.scriptsBlock([
+        {
+          name: 'a',
+          description: 'A.',
+          usage: 'node "{path}"',
+          path: '/Users/Ana Lima/.cubo/global/scripts/a.mjs',
+        },
+        {
+          name: 'b',
+          description: 'B.',
+          usage: "sh '{path}'",
+          path: '/Users/Ana Lima/.cubo/global/scripts/b.sh',
+        },
+        {
+          name: 'c',
+          description: 'C.',
+          usage: 'sh {path}',
+          path: '/home/o(n)e/.cubo/global/scripts/c.sh',
+        },
+      ]);
+
+      // Assert
+      expect(block.trim().split('\n').slice(1)).toEqual([
+        '- a: A. Run: node "/Users/Ana Lima/.cubo/global/scripts/a.mjs"',
+        "- b: B. Run: sh '/Users/Ana Lima/.cubo/global/scripts/b.sh'",
+        '- c: C. Run: sh "/home/o(n)e/.cubo/global/scripts/c.sh"',
+      ]);
+    });
+
     it('lists the newest scripts when there are too many, still oldest first, and nothing for none', () => {
       // Arrange
       const many = Array.from({ length: MAX_LISTED_SCRIPTS + 1 }, (_, index) => ({

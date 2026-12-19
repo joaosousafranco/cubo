@@ -1054,6 +1054,9 @@ export const en = {
     toThisFloor: 'Keep for this floor only',
     remove: 'Remove',
     confirmRemove: 'Remove this script? Its file is deleted and new tasks stop seeing it.',
+    leftOut_one: 'A task starts with the {{max}} newest kept scripts; the oldest one is left out.',
+    leftOut_other:
+      'A task starts with the {{max}} newest kept scripts; the {{count}} oldest are left out.',
   },
   turns: {
     tab: 'Turns',
