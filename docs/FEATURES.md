@@ -301,6 +301,10 @@ where each lives and how it maps to ACP.
 | R20 | **Visitors (3.6).** Sessions started outside the office in a floor’s folder wait at its door; *Move in* makes one a task. | Done | `ACP` `session/list` and `session/resume` or `session/load`. |
 | R21 | **Deterministic work goes to a script.** People whose type may run commands are told to write and run a short script for work a program does exactly (reading, filtering, counting, converting or checking many rows, files or records) and read only its result, instead of pulling the raw data into the conversation; a script worth running again they suggest for the repository when it belongs to the project, or propose to keep for the floor (R22). | Done | `SCRIPTS_SECTION` in every person's instructions (`Instructions.composeInstructions`); the scripts run with the harness's own tools, the office runs none. |
 | R22 | **Kept scripts.** A person writes a script worth running again in `.cubo/scripts/` in their folder and proposes keeping it (at most 3 per task); the proposal rides in the review packet with its code, and a name the floor already sees makes it a new version. Kept, its file lives in `~/.cubo/floors/<floor>/scripts`, or in `~/.cubo/global/scripts` once shared with every floor; every new task on the floor starts with the list of kept scripts and how to run each, after the notebook. The Rules page's *Scripts* tab lists proposals and kept scripts, shows their code, and keeps, edits, shares, moves back or removes them; a script whose file is gone shows as missing and is left out of prompts. Closing a floor removes its scripts. | Done | `KeptScriptsService` (records in `scripts.json`, files through the `KeptScriptFiles` port), the `scripts_propose` office tool (not given to a type that may not run commands), the `scripts.*` commands, `GET /api/scripts/:scriptId/text`, the snapshot's `scripts`; the office never runs a script. |
+| R23 | **A living spec per floor.** Each floor keeps a spec of what its product does: capabilities, each with requirements (a title and a sentence), each with when/then scenarios. Ids stay the same when others are removed. A capability has a name, a description and where it came from (you, the interview or a person’s task); it is a proposal until you keep it. A floor holds at most 100 capabilities, a capability 50 requirements, a requirement 10 scenarios. The spec lives in the office’s data, never in your repository, and closing the floor removes it. | Done | `SRV` `SpecService`, `FloorSpec`; commands `spec.addCapability`, `spec.updateCapability`, `spec.removeCapability`, `spec.keep`, `spec.addRequirement`, `spec.updateRequirement`, `spec.removeRequirement`; the `spec` part of the snapshot; limits in `kernel/Spec.ts`. |
+| R24 | **The Spec tab.** On the Rules page (`?rules=spec`), proposals come first, with *Keep* and *Drop* and a count on the tab, then the kept capabilities. You add, edit and remove capabilities and their requirements and scenarios there. An empty spec says so. | Done | `WEB` `SpecTab`, `SpecCapabilityCard`, `SpecCapabilityForm`, `SpecRequirementForm`. |
+| R25 | **The spec in every task, and `spec_read`.** Every new task’s opening prompt carries the index of the floor’s kept capabilities (at most 40; nothing when there are none), after the kept scripts. Every person can read the index or one capability, by name or id, with `spec_read`. The floor director’s answers are briefed with the index too. Proposals reach no prompt, no `spec_read` and no director until you keep them. | Done | `SRV` `SpecText` (`INDEX_MAX`), `TaskRunner`, `FloorLead`; `MCP` `spec_read` (`SpecTools`). |
+| R26 | **A first spec from the interview.** The onboarding interview proposes up to 8 draft requirements, shown with on and off switches; the ones left on are saved as proposals that wait on the Spec tab. | Done | `SRV` `Interview` (`spec:` lines, `specDraftsOf`). |
 
 The top bar follows the roadmap too: Floor, Tasks, Review, Files, Library and Skills, then the setup pages (under *More*
 on narrow screens) and *New task*. The Library holds the Playbooks, Connections and Apps sections together with Agent
@@ -347,10 +351,10 @@ types and the floor's Rules.
 | N. Repeating tasks (4) | 4 | 0 | 0 |
 | O. Notifications (2) | 2 | 0 | 0 |
 | P. Account and settings (4) | 4 | 0 | 0 |
-| R. A team that delivers (22) | 22 | 0 | 0 |
+| R. A team that delivers (26) | 26 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
 | T. Automatic compaction (5) | 5 | 0 | 0 |
-| **All 170** | **170** | **0** | **0** |
+| **All 174** | **174** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 
