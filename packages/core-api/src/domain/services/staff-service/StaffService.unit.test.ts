@@ -802,6 +802,22 @@ describe('StaffService', () => {
       expect(missing).toEqual(new StaffNotFoundFailure('nope'));
     });
 
+    it('reports a storage failure when the floor cannot be read after the person left', async () => {
+      // Arrange
+      const office = testOffice();
+      const remove = office.staff.remove.bind(office.staff);
+      vi.spyOn(office.staff, 'remove').mockImplementation(async (id) => {
+        office.floors.failOn('get', STORAGE);
+        return remove(id);
+      });
+
+      // Act
+      const [, failure] = await office.staffService.fire('staff-1');
+
+      // Assert
+      expect(failure).toEqual(STORAGE);
+    });
+
     it.each([
       ['staff', 'get'],
       ['staff', 'remove'],

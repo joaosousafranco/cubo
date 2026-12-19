@@ -84,20 +84,14 @@ export class FloorDirector {
 
   /**
    * The director's desk: one task per floor, theirs for as long as they are hired, where the office's notices and the user's
-   * messages reach them. It opens when the floor has a director and none is open; none without a director.
+   * messages reach them. It opens when the floor has a director and none is open, one at a time per floor; none without a
+   * director.
    */
   async desk(floorId: string): Promise<Result<Task | undefined, CreateTaskFailure>> {
     const seated = await this.lead.director(floorId);
     if (!seated) return Ok(undefined);
-    const open = this.tasks.openDesk(seated.lead);
-    if (open) return Ok(open);
-    const [started, failure] = await this.tasks.create({
-      floorId,
-      prompt: DESK_TITLE,
-      target: { kind: 'person', staffId: seated.lead.id },
-      desk: true,
-    });
-    return failure ? Fail(failure) : Ok(started.task);
+    const [desk, failure] = await this.tasks.deskOf(seated.lead, { prompt: DESK_TITLE });
+    return failure ? Fail(failure) : Ok(desk.task);
   }
 
   /** Opens the desk of every floor's director who has none: a director seated before desks gets one at start. */

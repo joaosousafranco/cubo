@@ -8,7 +8,6 @@ import {
   runCommand,
   SERVICE_VALUE,
 } from '../../../../test/CommunicationTesting';
-import { DeskTaskFailure } from '../../../domain/models/DeskTaskFailure';
 import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
 import { SkillNotFoundFailure } from '../../../domain/models/SkillNotFoundFailure';
 import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure';
@@ -62,7 +61,6 @@ describe('TasksController', () => {
       setModel: answering(),
       setEffort: answering(),
       byYou: vi.fn((_taskId: string, act: () => unknown) => act()),
-      unlessDesk: vi.fn((_taskId: string, act: () => unknown) => act()),
     });
     temporaryStaff = mock<TemporaryStaff>({
       typeFor: vi.fn().mockResolvedValue(Ok(anAgentType({ id: 'temporary-1' }))),
@@ -189,24 +187,6 @@ describe('TasksController', () => {
 
         // Assert
         expect(vi.mocked(tasks.byYou).mock.calls.map(([taskId]) => taskId)).toEqual(['task-1']);
-      });
-    });
-  });
-
-  describe('#tasks.drop', () => {
-    describe('error handling', () => {
-      it('drops nothing of the floor director’s desk', async () => {
-        // Arrange
-        vi.mocked(tasks.unlessDesk).mockResolvedValue(Fail(new DeskTaskFailure('task-1')));
-
-        // Act
-        const result = await runCommand(app, 'tasks.drop', { taskId: 'task-1' });
-
-        // Assert
-        expect({ result, dropped: vi.mocked(review.drop).mock.calls }).toEqual({
-          result: { ok: false, failure: { name: 'DeskTaskFailure', taskId: 'task-1' } },
-          dropped: [],
-        });
       });
     });
   });

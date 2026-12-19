@@ -1270,6 +1270,13 @@ export const en = {
       copy: 'Its own copy of the floor folder is deleted: changes not accepted in Review are lost.',
       confirm: 'Close the task',
     },
+    messageDirector: {
+      title: 'Message {{name}}, the floor director',
+      about:
+        'It goes to their desk: they pass it on to the lead of a task it belongs to, or start a new task for it, and tell you where it went.',
+      message: 'Message',
+      send: 'Send',
+    },
     hireDirector: {
       title: 'Hire a director for {{floor}}',
       about:

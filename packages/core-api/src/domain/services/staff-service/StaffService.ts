@@ -329,11 +329,16 @@ export class StaffService {
       );
   }
 
-  /** The person leaves: their open tasks close, they go, and so does their department when they were its last. */
+  /**
+   * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; their open tasks
+   * close, they go, and so does their department when they were its last.
+   */
   private async remove(
     member: StaffMember,
     notice: NoticeBody,
   ): Promise<Result<void, StorageFailure>> {
+    const [, seatFailure] = await this.lead.leave(member);
+    if (seatFailure) return Fail(seatFailure);
     const openTasks = this.journal
       .all()
       .filter((task) => task.staffId === member.id && this.taskLifecycle.isOpen(task));
@@ -342,8 +347,6 @@ export class StaffService {
     if (removeFailure) return Fail(removeFailure);
     const [, departmentFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
     if (departmentFailure) return Fail(departmentFailure);
-    const [, seatFailure] = await this.lead.leave(member);
-    if (seatFailure) return Fail(seatFailure);
     this.events.publish({ type: 'office.changed' });
     this.events.publish({ type: 'notice', notice });
     return Ok(undefined);

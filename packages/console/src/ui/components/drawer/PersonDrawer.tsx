@@ -56,7 +56,14 @@ export function PersonDrawer() {
   const oneTask = selectors.hereForOneTask(snapshot, person);
   const context = personContexts.personContext(snapshot, person);
   // Work for the floor's director goes to their desk, as a message: the office sends it there.
-  const giveTask = floorLeads.isLead(snapshot, person) ? t('lead.message') : t('drawer.giveTask');
+  const director = floorLeads.isLead(snapshot, person);
+  const giveTask = director ? t('lead.message') : t('drawer.giveTask');
+  const giveWork = () =>
+    openDialog(
+      director
+        ? { kind: 'messageDirector', staffId: person.id }
+        : { kind: 'newTask', floorId: person.floorId, staffId: person.id },
+    );
 
   return (
     <Sheet open onOpenChange={(open) => !open && drawer.close()}>
@@ -106,12 +113,7 @@ export function PersonDrawer() {
             )}
           </div>
           <div className="flex gap-1 max-sm:w-full max-sm:justify-end">
-            <Button
-              size="sm"
-              onClick={() =>
-                openDialog({ kind: 'newTask', floorId: person.floorId, staffId: person.id })
-              }
-            >
+            <Button size="sm" onClick={giveWork}>
               <ClipboardPlus />
               {giveTask}
             </Button>
@@ -178,11 +180,7 @@ export function PersonDrawer() {
               <p className="text-sm text-muted-foreground">
                 {t('drawer.noTasks', { name: person.name })}
               </p>
-              <Button
-                onClick={() =>
-                  openDialog({ kind: 'newTask', floorId: person.floorId, staffId: person.id })
-                }
-              >
+              <Button onClick={giveWork}>
                 <ClipboardPlus />
                 {giveTask}
               </Button>

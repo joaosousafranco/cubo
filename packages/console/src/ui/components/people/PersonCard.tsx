@@ -504,7 +504,11 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  openDialog({ kind: 'newTask', floorId: person.floorId, staffId: person.id })
+                  openDialog(
+                    director
+                      ? { kind: 'messageDirector', staffId: person.id }
+                      : { kind: 'newTask', floorId: person.floorId, staffId: person.id },
+                  )
                 }
               >
                 <ClipboardPlus />

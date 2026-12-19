@@ -332,7 +332,7 @@ describe('PersonCard', () => {
         .filter(({ name }) => name === 'tasks.create')
         .map(({ name, input }) => [name, input]),
       hint: screen.queryByText('Ada starts on it as a new task, and can change things.'),
-      giving: await screen.findByRole('dialog', { name: 'Give Ada a task' }),
+      giving: await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }),
     }).toEqual({
       sent: [
         [

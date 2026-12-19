@@ -1294,6 +1294,13 @@ export const pt: Dictionary = {
       copy: 'A sua cópia própria da pasta do piso é apagada: as alterações não aceites na Revisão perdem-se.',
       confirm: 'Fechar a tarefa',
     },
+    messageDirector: {
+      title: 'Escrever a {{name}}, diretor do piso',
+      about:
+        'Vai para a secretária dele: passa-a ao responsável da tarefa a que diz respeito, ou começa uma nova tarefa para ela, e diz-lhe para onde foi.',
+      message: 'Mensagem',
+      send: 'Enviar',
+    },
     hireDirector: {
       title: 'Contratar um diretor para {{floor}}',
       about:
