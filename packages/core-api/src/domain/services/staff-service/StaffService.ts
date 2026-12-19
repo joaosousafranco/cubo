@@ -194,7 +194,7 @@ export class StaffService {
     const [member, getFailure] = await this.staff.get(staffId);
     if (getFailure) return Fail(getFailure);
     if (!member) return Fail(new StaffNotFoundFailure(staffId));
-    if (changes.agentTypeId) {
+    if (changes.agentTypeId && changes.agentTypeId !== member.agentTypeId) {
       const [next, typeFailure] = await this.agentTypes.get(changes.agentTypeId);
       if (typeFailure) return Fail(typeFailure);
       if (next?.hidden) return Fail(new HiddenAgentTypeFailure(next.id));

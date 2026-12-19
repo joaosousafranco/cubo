@@ -265,7 +265,9 @@ export class TaskStaffing {
       const typeIds = new Set(
         staff.filter((s) => s.departmentId === d.id).map((s) => s.agentTypeId),
       );
-      const work = (types ?? []).filter((t) => typeIds.has(t.id)).map((t) => t.description);
+      const work = (types ?? [])
+        .filter((t) => typeIds.has(t.id) && !t.hidden)
+        .map((t) => t.description);
       return { id: d.id, name: d.name, work };
     });
     const [answer] = await this.oracle.ask({

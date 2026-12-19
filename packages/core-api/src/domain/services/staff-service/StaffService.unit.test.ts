@@ -583,10 +583,36 @@ describe('StaffService', () => {
       const office = testOffice();
 
       // Act
-      const [, failure] = await office.staffService.update('staff-1', { agentTypeId: 'nope' });
+      const [updated, failure] = await office.staffService.update('staff-1', {
+        agentTypeId: 'nope',
+      });
 
       // Assert
-      expect(failure instanceof HiddenAgentTypeFailure).toBe(false);
+      expect({ type: updated?.agentTypeId, failure }).toEqual({
+        type: 'nope',
+        failure: undefined,
+      });
+    });
+
+    it('accepts the hidden type a person already has, so a director can be edited', async () => {
+      // Arrange
+      const office = testOffice({
+        agentTypes: [anAgentType({ id: 'floor-director', hidden: true })],
+        staff: [aStaffMember({ agentTypeId: 'floor-director' })],
+      });
+
+      // Act
+      const [updated, failure] = await office.staffService.update('staff-1', {
+        agentTypeId: 'floor-director',
+        name: 'Zé',
+      });
+
+      // Assert
+      expect({ type: updated?.agentTypeId, name: updated?.name, failure }).toEqual({
+        type: 'floor-director',
+        name: 'Zé',
+        failure: undefined,
+      });
     });
 
     it('reports a storage failure when reading the type someone is moved to', async () => {
@@ -596,7 +622,7 @@ describe('StaffService', () => {
 
       // Act
       const [, failure] = await office.staffService.update('staff-1', {
-        agentTypeId: 'software-engineer',
+        agentTypeId: 'automation-qa',
       });
 
       // Assert

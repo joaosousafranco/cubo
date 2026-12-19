@@ -232,6 +232,33 @@ describe('TaskStaffing', () => {
       });
     });
 
+    it('leaves a hidden type out of what a department does, when asking which department fits', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [
+          anAgentType(),
+          tester,
+          anAgentType({
+            id: 'floor-director',
+            description: 'Directs the whole floor',
+            hidden: true,
+          }),
+        ],
+        floors: [aFloor({ departments: [engineering, docs] })],
+        staff: [
+          aStaffMember({ id: 'director', agentTypeId: 'floor-director', departmentId: 'docs' }),
+        ],
+      });
+
+      // Act
+      const assigning = office.staffing.assign('floor-1', TESTERS, { hireName: 'Zeno' });
+      await answerOracle(office, '1');
+      await assigning;
+
+      // Assert
+      expect(office.oracleRuntime.sessions[0]?.prompts[0]).not.toContain('Directs the whole floor');
+    });
+
     it('opens a department for the type when none fits, or the office cannot tell', async () => {
       // Arrange
       const options = {
