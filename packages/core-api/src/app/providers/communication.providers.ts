@@ -20,6 +20,8 @@ import { PlaybooksController } from '../../communication/controllers/playbooks/p
 import { PreferencesController } from '../../communication/controllers/preferences/preferences.controller';
 import { ReviewsController } from '../../communication/controllers/reviews/reviews.controller';
 import { RulesController } from '../../communication/controllers/rules/rules.controller';
+import { ScriptTextController } from '../../communication/controllers/scripts/script-text.controller';
+import { ScriptsController } from '../../communication/controllers/scripts/scripts.controller';
 import { SettingsController } from '../../communication/controllers/settings/settings.controller';
 import { SkillSourcesController } from '../../communication/controllers/skill-sources/skill-sources.controller';
 import { SkillsController } from '../../communication/controllers/skills/skills.controller';
@@ -75,6 +77,7 @@ export const communicationControllers: Type[] = [
   PreferencesController,
   ReviewsController,
   RulesController,
+  ScriptsController,
   SettingsController,
   SkillSourcesController,
   SkillsController,
@@ -88,6 +91,7 @@ export const communicationControllers: Type[] = [
   SnapshotController,
   UsageController,
   TranscriptsController,
+  ScriptTextController,
   FoldersController,
   FileBrowsingController,
   TerminalHistoryController,

@@ -35,6 +35,8 @@ import { FloorsService } from '../floors-service/FloorsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HarnessesService } from '../harnesses-service/HarnessesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NotebookService } from '../notebook-service/NotebookService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NoticeBoard } from '../notice-board/NoticeBoard';
@@ -91,6 +93,7 @@ export class OfficeQueries {
     private readonly playbookRules: PlaybookRules,
     private readonly appRules: AppRules,
     private readonly designRules: DesignRules,
+    private readonly scripts: KeptScriptsService,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -167,6 +170,11 @@ export class OfficeQueries {
       notebook: this.notebook.list().map((entry) => {
         const { updatedAt: _updated, ...view } = entry;
         return { ...view, ...this.notebook.flags(entry) };
+      }),
+      scripts: this.scripts.list().map((script) => {
+        const { text: _text, stagedPath: _staged, taskId: _task, ...view } = script;
+        const path = this.scripts.pathOf(script);
+        return { ...view, ...(path ? { path } : {}), missing: this.scripts.isMissing(script.id) };
       }),
       apps: this.apps.list().map((app) => this.appRules.appView(app, this.apps.runningOf(app.id))),
       visitors: this.visitors.list(),
