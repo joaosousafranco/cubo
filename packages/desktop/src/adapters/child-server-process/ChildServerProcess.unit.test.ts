@@ -58,8 +58,13 @@ function listen() {
   return { heard, complaints, exit, listener };
 }
 
-const until = async (check: () => boolean): Promise<void> => {
-  while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
+/** Waits until the check holds; fails the test, instead of hanging it, when it does not hold within the time given. */
+const until = async (check: () => boolean, timeoutMs = 5_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`It did not happen within ${timeoutMs} ms.`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 };
 
 describe('ChildServerProcess', () => {
