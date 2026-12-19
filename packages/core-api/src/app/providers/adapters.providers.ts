@@ -40,6 +40,7 @@ import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
 import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
 import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
 import { NodeFolderRemover } from '../../adapters/node-folder-remover/NodeFolderRemover';
+import { NodeKeptScriptFiles } from '../../adapters/node-kept-script-files/NodeKeptScriptFiles';
 import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
 import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePseudoTerminals';
@@ -72,6 +73,7 @@ import { FileStamps } from '../../domain/ports/FileStamps';
 import { FolderBrowser } from '../../domain/ports/FolderBrowser';
 import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
+import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
@@ -208,6 +210,7 @@ export const adaptersProviders: Provider[] = [
   { provide: WorkshopFolders, useClass: DiskWorkshopFolders },
   { provide: WorkshopTranscriptStore, useClass: InMemoryTranscripts },
   { provide: WorkspaceFiles, useClass: NodeWorkspaceFiles },
+  { provide: KeptScriptFiles, useClass: NodeKeptScriptFiles },
   { provide: Worktrees, useClass: GitWorktrees },
   { provide: TranscriptStore, useExisting: TaskTranscriptStore },
   { provide: ActingRecordsRepository, useClass: JsonActingRecordsRepository },

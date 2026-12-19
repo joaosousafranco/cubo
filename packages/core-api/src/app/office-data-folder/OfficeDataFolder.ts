@@ -18,4 +18,14 @@ export class OfficeDataFolder {
   path(...segments: string[]): string {
     return join(this.root, ...segments);
   }
+
+  /** Where a floor's own things are kept: everything of one floor under `floors/<floorId>`. */
+  floorPath(floorId: string, ...segments: string[]): string {
+    return this.path('floors', floorId, ...segments);
+  }
+
+  /** Where the things of every floor are kept, under `global`. */
+  globalPath(...segments: string[]): string {
+    return this.path('global', ...segments);
+  }
 }
