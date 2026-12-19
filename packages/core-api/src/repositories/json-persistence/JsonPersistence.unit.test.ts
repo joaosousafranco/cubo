@@ -469,6 +469,98 @@ describe('JSON persistence', () => {
       expect(await fileContent(join(folder, 'floors', 'floor-1', 'usage.json'))).toEqual([entry]);
     });
 
+    it('does not overwrite a damaged usage file', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      const damaged = join(folder, 'floors', 'floor-1', 'usage.json');
+      await writeFile(damaged, '{nope');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.load();
+
+      // Act
+      const [, failure] = await store.save([entry, { ...entry, floorId: 'floor-2' }]);
+
+      // Assert
+      expect({
+        content: await readFile(damaged, 'utf8'),
+        other: await fileContent(join(folder, 'floors', 'floor-2', 'usage.json')),
+        failure: failure instanceof StorageFailure && String(failure.error),
+      }).toEqual({
+        content: '{nope',
+        other: [{ ...entry, floorId: 'floor-2' }],
+        failure: expect.stringContaining(damaged),
+      });
+    });
+
+    it('does not overwrite a usage file that is not a list', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const path = join(folder, 'floors', 'floor-1', 'usage.json');
+      await writeFile(path, JSON.stringify({ not: 'a list' }));
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.load();
+
+      // Act
+      const [, failure] = await store.save([entry]);
+
+      // Assert
+      expect({ content: await fileContent(path), failed: failure !== undefined }).toEqual({
+        content: { not: 'a list' },
+        failed: true,
+      });
+    });
+
+    it('does not write a forgotten floor with no entries', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const path = join(folder, 'floors', 'floor-1', 'usage.json');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.save([entry]);
+      await store.forgetFloor('floor-1');
+      await rm(path);
+
+      // Act
+      await store.save([]);
+
+      // Assert
+      expect(await stat(path).catch(() => 'missing')).toBe('missing');
+    });
+
+    it('does not create a usage file for a floor with no usage', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.load();
+
+      // Act
+      await store.save([entry]);
+
+      // Assert
+      expect(
+        await stat(join(folder, 'floors', 'floor-2', 'usage.json')).catch(() => 'missing'),
+      ).toBe('missing');
+    });
+
+    it('clears a known floor whose entries are gone', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.save([entry]);
+
+      // Act
+      await store.save([]);
+
+      // Assert
+      expect(await fileContent(join(folder, 'floors', 'floor-1', 'usage.json'))).toEqual([]);
+    });
+
     it('reports a floor’s file it fails to write', async () => {
       // Arrange
       const files = new FloorDataFiles(dataFolder(folder));
