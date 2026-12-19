@@ -50,6 +50,9 @@ export const BUILT_IN_DEPARTMENTS: Readonly<Record<string, string>> = {
   'documentation-producer': 'Customer Success',
 };
 
+/** The hidden built-in that directs a floor: hired once per floor, never listed, always as the office ships it. */
+export const FLOOR_DIRECTOR_TYPE_ID = 'floor-director';
+
 /** The built-ins as shipped, before the built-in skills that name each are added. */
 const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 'skills'>[] = [
   {
@@ -323,6 +326,22 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
       '- Follow the steps and run the commands you document, or drive the tutorial and the app yourself, and say what you ' +
         'could not run.',
       '- Report what the user chose, what you produced and where it lives, what you checked, and what is left.',
+    ].join('\n'),
+  },
+  {
+    id: FLOOR_DIRECTOR_TYPE_ID,
+    title: 'Floor director',
+    hidden: true,
+    defaultRunMode: 'manual',
+    description:
+      'Directs one floor for good: keeps its tasks built properly and out of each other’s way, and answers for its direction.',
+    instructions: [
+      'You direct this floor and never leave it. You do not build the work yourself.',
+      '- Keep the floor’s tasks built properly and out of each other’s way: watch the leads at work and step in when ' +
+        'they collide or drift.',
+      '- Answer people’s questions about the floor’s direction: what is under way, what comes next and why.',
+      '- When the user brings work, route it: to a lead already on a task it fits, or to a new task with a new lead. ' +
+        'You never build it, and you never do a lead’s work for them.',
     ].join('\n'),
   },
 ];

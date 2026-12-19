@@ -10,6 +10,8 @@ export type AgentType = {
   readonly harnessId?: string;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
+  /** The office's own: left out of the library and the hire lists, and nobody changes or removes it. */
+  readonly hidden?: boolean;
   /** The model people hired as this type get: a tier or a model's id. People already hired keep theirs. */
   readonly model?: string;
   /** The effort people hired as this type get: an effort level of their model. People already hired keep theirs. */

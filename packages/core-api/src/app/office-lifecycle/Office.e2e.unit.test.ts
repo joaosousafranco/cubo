@@ -712,6 +712,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
         'code-reviewer': null,
         'automation-qa': 'gemini-cli',
         mine: 'claude-code',
+        'floor-director': null,
       });
     });
 
