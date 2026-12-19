@@ -1470,6 +1470,8 @@ export const pt: Dictionary = {
       leadHint: 'O trabalho que pede critério passa a ser uma tarefa para um {{type}}.',
       leadsHint:
         'O trabalho que pede critério passa a ser uma tarefa para um {{type}}. Um comando que inicia o seu líder pode também passar trabalho a: {{types}}.',
+      leadStartsHint:
+        'Os comandos marcados para iniciar o líder iniciam uma tarefa com o que imprimem, sem lhe perguntar.',
       tools: 'Deixar as pessoas usá-la',
       toolsHint: 'As pessoas do piso podem correr os comandos ligados com as suas ferramentas.',
       automations: 'Deixar as automatizações corrê-la',
@@ -1506,6 +1508,10 @@ export const pt: Dictionary = {
     resizeHint:
       'Arraste, ou use as setas, para redimensionar a app; faça duplo clique para a altura habitual',
     loadingPage: 'A abrir a página…',
+    inputRefused: {
+      tooLong: '“{{title}}” não correu: a página deu-lhe mais de {{max}} caracteres.',
+      control: '“{{title}}” não correu: a página deu-lhe caracteres de controlo.',
+    },
     inDock: 'Abrir no painel lateral',
     manage: 'Gerir na Biblioteca',
     screens: 'Ecrãs',

@@ -161,7 +161,7 @@ describe('AppScreenDialog', () => {
     ]);
   });
 
-  it('runs a command with an input of 200 characters, and ignores a page message whose input is longer', async () => {
+  it('runs a command with an input of 200 characters, and tells the reader when the page gives a longer one or a control character', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['apps.page'] = Ok('<p>hi</p>');
@@ -179,8 +179,11 @@ describe('AppScreenDialog', () => {
         );
       });
 
+    vi.mocked(toast.error).mockClear();
+
     // Act
     await ask(`${longest}y`);
+    await ask('card\u00007');
     await ask(longest);
 
     // Assert
@@ -189,6 +192,10 @@ describe('AppScreenDialog', () => {
         name: 'apps.run',
         input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', input: longest },
       },
+    ]);
+    expect(vi.mocked(toast.error).mock.calls).toEqual([
+      ['“Refresh” did not run: the page gave it more than 200 characters.'],
+      ['“Refresh” did not run: the page gave it control characters.'],
     ]);
   });
 

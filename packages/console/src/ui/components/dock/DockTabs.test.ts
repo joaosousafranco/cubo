@@ -3,6 +3,7 @@ import type {
   FloorChatView,
   TerminalTabView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
 
 import { aDeck, aMockup, anApp, aPerson, aSnapshot } from '../../../../test/fixtures';
@@ -24,7 +25,7 @@ const NOW = '2026-12-11T10:00:00.000Z';
 
 const MODELS = {
   selectors: new OfficeSelectors(),
-  apps: new Apps(),
+  apps: new Apps(new AppInput()),
   designs: new Designs(new PageDocument()),
 };
 

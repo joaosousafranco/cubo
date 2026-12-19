@@ -1,7 +1,8 @@
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { aFloor, anApp, aSnapshot, aStateMark } from '../../../test/fixtures';
 import { Apps } from './Apps';
 
-const apps = new Apps();
+const apps = new Apps(new AppInput());
 
 describe('Apps', () => {
   it('reads what an inspect, a page and a page’s request answer', () => {
@@ -28,6 +29,7 @@ describe('Apps', () => {
       apps.readRunRequest({ type: 'other', command: 'refresh' }),
       apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'card-7; rm -rf ~' }),
       apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'x'.repeat(201) }),
+      apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'card\u00007' }),
       apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 7 }),
       apps.readAppPreview({
         ...preview,
@@ -44,7 +46,8 @@ describe('Apps', () => {
       { command: 'refresh' },
       undefined,
       { command: 'start', input: 'card-7; rm -rf ~' },
-      undefined,
+      { command: 'start', refused: 'tooLong' },
+      { command: 'start', refused: 'control' },
       undefined,
       [{ name: 'start', title: 'Start', run: 'node b.mjs', state: false, lead: true }],
     ]);

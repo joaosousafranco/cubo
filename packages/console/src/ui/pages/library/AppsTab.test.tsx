@@ -149,7 +149,7 @@ describe('AppsTab', () => {
     ).toEqual([
       'Run “Start”Runs node board.mjs start in the floor’s folder, with no model. What it prints starts its lead.',
       'Run “Show”Runs node board.mjs in the floor’s folder, with no model; what it prints becomes the app’s state. What it prints starts its lead.',
-      'Ask its leadWork that needs judgment becomes a task for a Software Engineer. A command that starts its lead may also hand work to: Software Engineer, tester.',
+      'Ask its leadWork that needs judgment becomes a task for a Software Engineer. A command that starts its lead may also hand work to: Software Engineer, tester. Commands marked to start the lead start a task with what they print, without asking.',
     ]);
   });
 
