@@ -7,7 +7,14 @@ export type AppCommand = {
   readonly run: string;
   /** What it prints becomes the app's live state, which its page shows. */
   readonly state: boolean;
+  /** What it prints, when it succeeds, is a request for the app's lead: a lead task starts with it. */
+  readonly lead?: boolean;
 };
+
+/** The env var a command reads the input its page gave it from. */
+export const APP_INPUT_VARIABLE = 'CUBO_INPUT';
+/** The longest input a page may give a command. */
+export const MAX_APP_INPUT = 200;
 
 /**
  * What the user let an app do, each switched on its own at install: run each of its commands, show its page, hand work to
@@ -34,6 +41,8 @@ export type AppRun = {
   readonly by: AppRunner;
   readonly ok: boolean;
   readonly output: string;
+  /** What else came of it: for a command that starts its lead, whether the lead started and why not. */
+  readonly note?: string;
 };
 
 /**

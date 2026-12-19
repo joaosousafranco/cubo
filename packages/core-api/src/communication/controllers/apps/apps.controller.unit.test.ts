@@ -95,7 +95,13 @@ describe('AppsController', () => {
         'apps.run',
         { appId: 'app-1', command: 'refresh', floorId: 'floor-1' },
         () => apps.run,
-        ['app-1', 'refresh', 'you', 'floor-1'],
+        ['app-1', 'refresh', 'you', 'floor-1', undefined],
+      ],
+      [
+        'apps.run',
+        { appId: 'app-1', command: 'start', floorId: 'floor-1', input: '$(touch pwned)' },
+        () => apps.run,
+        ['app-1', 'start', 'you', 'floor-1', '$(touch pwned)'],
       ],
       [
         'apps.ask',
@@ -161,6 +167,25 @@ describe('AppsController', () => {
         expect(result).toEqual({
           ok: false,
           failure: { name: 'FloorNotFoundFailure', floorId: 'nope' },
+        });
+      });
+    });
+  });
+
+  describe('#apps.run', () => {
+    describe('error handling', () => {
+      it('refuses an input over 200 characters without running the command', async () => {
+        // Act
+        const result = await runCommand(app, 'apps.run', {
+          appId: 'app-1',
+          command: 'start',
+          input: 'x'.repeat(201),
+        });
+
+        // Assert
+        expect({ ok: result.ok, ran: vi.mocked(apps.run).mock.calls.length }).toEqual({
+          ok: false,
+          ran: 0,
         });
       });
     });

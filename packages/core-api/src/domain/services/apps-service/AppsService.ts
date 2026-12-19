@@ -2,9 +2,10 @@ import {
   type AppGrants,
   type AppRun,
   type AppRunner,
+  MAX_APP_INPUT,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
-import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
@@ -306,13 +307,17 @@ export class AppsService {
 
   /**
    * Runs one of the app's commands in its floor's folder, with no model: by the user, by a person's tool or by an
-   * automation, each only as far as the user let it. What a state command printed becomes the app's state.
+   * automation, each only as far as the user let it. What a state command printed becomes the app's state. A page's
+   * `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and prints
+   * something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the run
+   * notes whether it started and why not.
    */
   async run(
     appId: string,
     commandName: string,
     by: AppRunner,
     on?: string,
+    input?: string,
   ): Promise<
     Result<AppRun, AppNotFoundFailure | InvalidAppFailure | FloorNotFoundFailure | StorageFailure>
   > {
@@ -323,6 +328,11 @@ export class AppsService {
       return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
     const command = app.commands.find((each) => each.name === commandName);
     if (!command) return Fail(new InvalidAppFailure(`${app.title} has no command ${commandName}.`));
+    if (input !== undefined && input.length > MAX_APP_INPUT) {
+      return Fail(
+        new InvalidAppFailure(`A command’s input has at most ${MAX_APP_INPUT} characters.`),
+      );
+    }
     if (!app.grants.commands.includes(command.name)) {
       return Fail(new InvalidAppFailure(`${command.title} of ${app.title} is switched off.`));
     }
@@ -344,14 +354,17 @@ export class AppsService {
       command.run,
       floor.path,
       APP_COMMAND_TIMEOUT_MS,
+      input,
     );
     this.running.delete(key);
+    const note = command.lead && !failed ? await this.handOff(app.id, printed, floorId) : undefined;
     const run: AppRun = {
       command: command.name,
       at: this.clock.now(),
       by,
       ok: !failed,
       output: failed ? failed.message : printed,
+      ...(note === undefined ? {} : { note }),
     };
     // The app may have been removed or changed while the command ran.
     const latest = this.apps.get(app.id);
@@ -415,6 +428,26 @@ export class AppsService {
     });
     if (failure) return Fail(failure);
     return Ok({ taskId: started.task.id });
+  }
+
+  /**
+   * Hands what a command that starts its lead printed to the app's lead, as the app is now: what came of it, for its run.
+   */
+  private async handOff(appId: string, request: string, floorId: string): Promise<string> {
+    const app = this.apps.get(appId);
+    if (!app) return 'The app was removed while its command ran, so its lead did not start.';
+    if (!request.trim()) return 'It printed nothing, so its lead did not start.';
+    if (!app.lead) return `${app.title} has no lead, so no lead started.`;
+    if (!app.grants.lead)
+      return `${app.title} may not hand work to its lead, so its lead did not start.`;
+    const [started, failure] = await this.ask(app.id, request, floorId);
+    if (failure) {
+      const why = isFailure(InvalidAppFailure)(failure)
+        ? failure.message
+        : 'the office could not start its task.';
+      return `Its lead did not start: ${why}`;
+    }
+    return `Started its lead: task ${started.taskId}.`;
   }
 
   /** The app on every floor, or only on its own floor again; on every floor only when no other app has its name. */

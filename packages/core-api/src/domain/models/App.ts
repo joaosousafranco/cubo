@@ -59,16 +59,19 @@ export const APP_MANIFEST_STEP =
   '2. Its `APP.md` starts with frontmatter between two `---` lines: `name` (lower-case letters, digits and hyphens), ' +
   '`title`, `description` (what it is for, one sentence), `page` (its page file, e.g. `page.html`) and, when work ' +
   'needs judgment, `lead` (an agent type of the office). Then what its lead should know. Then a `## ` section per ' +
-  "command: its title, a `Run:` line with a shell command, and `State: yes` when what it prints is the app's live " +
-  'state.';
+  "command: its title, a `Run:` line with a shell command, `State: yes` when what it prints is the app's live " +
+  'state, and `Lead: yes` when what it prints is a request for its lead: when the command succeeds and prints ' +
+  'something, and the user lets the app hand work to its lead, a task for its lead starts with what it printed.';
 export const APP_PAGE_STEP =
   '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
   'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +
   'limit, or `null` before one ran; `running` is an array of the names of the commands running now, empty when ' +
   'none is, so a button is busy while `running.includes("<command name>")`, never while `running` is truthy. ' +
   'It runs a command with ' +
-  '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`. A command\'s name is its title ' +
-  'in lower case with hyphens.';
+  '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`, and may add `input`, a string of ' +
+  'at most 200 characters (e.g. the id of the item clicked): the command reads it from the env var `CUBO_INPUT`, ' +
+  'never from its own text, so its `Run:` line stays the same on every OS (e.g. the script reads ' +
+  "`process.env.CUBO_INPUT`). A command's name is its title in lower case with hyphens.";
 export const APP_INSTALL_STEP =
   "4. Try each command in the floor's folder first, then call the office tool `apps_install` with the folder";
 export const APP_INSTALL_CHECK =

@@ -55,7 +55,7 @@ export class AppRules {
       .replace(/^-+|-+$/g, '');
   }
 
-  /** Reads a command's section: its title from the heading, then `Run:` and `State:` lines. */
+  /** Reads a command's section: its title from the heading, then `Run:`, `State:` and `Lead:` lines. */
   private readCommand(
     heading: string,
     lines: readonly string[],
@@ -66,7 +66,7 @@ export class AppRules {
       return this.invalid(`A command's title has 1 to ${MAX_TITLE} characters.`);
     const fields = new Map<string, string>();
     for (const line of lines) {
-      const field = /^(run|state):\s*(.*)$/i.exec(line.trim());
+      const field = /^(run|state|lead):\s*(.*)$/i.exec(line.trim());
       if (field) fields.set(field[1]!.toLowerCase(), field[2]!.trim());
     }
     const run = fields.get('run') ?? '';
@@ -75,13 +75,22 @@ export class AppRules {
     const state = (fields.get('state') ?? 'no').toLowerCase();
     if (state !== 'yes' && state !== 'no')
       return this.invalid(`"State:" of "${title}" is "yes" or "no".`);
-    return Ok({ name, title, run, state: state === 'yes' });
+    const lead = (fields.get('lead') ?? 'no').toLowerCase();
+    if (lead !== 'yes' && lead !== 'no')
+      return this.invalid(`"Lead:" of "${title}" is "yes" or "no".`);
+    return Ok({
+      name,
+      title,
+      run,
+      state: state === 'yes',
+      ...(lead === 'yes' ? { lead: true } : {}),
+    });
   }
 
   /**
    * Reads an APP.md: frontmatter with its `name`, `title`, `description`, its `page` file and its `lead` (an agent type's
-   * id), then what the lead should know, then a `## ` section per command with its `Run:` line and whether what it prints is
-   * the app's state (`State: yes`).
+   * id), then what the lead should know, then a `## ` section per command with its `Run:` line, whether what it prints is
+   * the app's state (`State: yes`) and whether it is a request that starts the app's lead (`Lead: yes`).
    */
   parseApp(text: string, agentTypeIds: readonly string[]): Result<AppManifest, InvalidAppFailure> {
     const source = text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -182,8 +191,8 @@ export class AppRules {
   }
 
   /**
-   * The grants an app keeps when it is installed again from its folder: a command whose shell command changed, and a new
-   * one, start switched off.
+   * The grants an app keeps when it is installed again from its folder: a command whose shell command changed, one that
+   * starts its lead now or no longer does, and a new one, start switched off.
    */
   regrant(before: Pick<App, 'commands' | 'grants'>, after: AppManifest): AppGrants {
     const kept = after.commands.filter((command) =>
@@ -191,6 +200,7 @@ export class AppRules {
         (old) =>
           old.name === command.name &&
           old.run === command.run &&
+          old.lead === command.lead &&
           before.grants.commands.includes(old.name),
       ),
     );

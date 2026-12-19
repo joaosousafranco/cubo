@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_APP_COMMANDS } from '../kernel/Apps';
+import { MAX_APP_COMMANDS, MAX_APP_INPUT } from '../kernel/Apps';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '../kernel/Attachments';
 import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Autonomy';
 import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
@@ -293,7 +293,13 @@ export const COMMANDS = {
   /** Hangs the app on the floor's wall as a screen, or takes it down. */
   'apps.setOnWall': z.object({ appId: id, floorId: id, onWall: z.boolean() }),
   /** On the floor it is used on: a global app runs on any floor; left out, its own floor. */
-  'apps.run': z.object({ appId: id, command: z.string().max(80), floorId: id.optional() }),
+  'apps.run': z.object({
+    appId: id,
+    command: z.string().max(80),
+    floorId: id.optional(),
+    /** What the page gives the command, as the env var CUBO_INPUT; never part of the command text. */
+    input: z.string().max(MAX_APP_INPUT).optional(),
+  }),
   'apps.ask': z.object({ appId: id, request: z.string().max(4000), floorId: id.optional() }),
   'apps.page': z.object({ appId: id }),
   'apps.state': z.object({ appId: id, floorId: id }),
