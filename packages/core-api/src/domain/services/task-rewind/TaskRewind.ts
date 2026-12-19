@@ -38,23 +38,14 @@ export class TaskRewind {
 
   /** What rewinding to the turn would do: the files it puts back, or the other task whose work it would undo. */
   async preview(taskId: string, entryId: string): Promise<Result<RewindPreview, Failure>> {
-    const [turn, failure] = await this.turn(taskId, entryId);
-    if (failure) return Fail(failure);
-    const [files, changedFailure] = await this.checkpoints.changed(
-      { floorId: turn.task.floorId, taskId },
-      turn.folder,
-      entryId,
-    );
-    if (changedFailure) return Fail(changedFailure);
-    const blockedBy = this.taskLifecycle.ownFolder(turn.task)
-      ? undefined
-      : await this.blockedBy(turn, files);
-    return Ok({ files, ...(blockedBy ? { blockedBy } : {}) });
+    const [previewed, failure] = await this.previewed(taskId, entryId);
+    return failure ? Fail(failure) : Ok(previewed.preview);
   }
 
   async rewind(taskId: string, entryId: string): Promise<Result<void, Failure>> {
-    const [preview, previewFailure] = await this.preview(taskId, entryId);
+    const [previewed, previewFailure] = await this.previewed(taskId, entryId);
     if (previewFailure) return Fail(previewFailure);
+    const { turn, preview } = previewed;
     if (preview.blockedBy) {
       const { title, file } = preview.blockedBy;
       return Fail(
@@ -63,10 +54,9 @@ export class TaskRewind {
         ),
       );
     }
-    const [turn] = await this.turn(taskId, entryId);
     const [, restoreFailure] = await this.checkpoints.restore(
-      { floorId: turn!.task.floorId, taskId },
-      turn!.folder,
+      this.taskLifecycle.placeOf(turn.task),
+      turn.folder,
       entryId,
     );
     if (restoreFailure) return Fail(restoreFailure);
@@ -89,6 +79,25 @@ export class TaskRewind {
       recap: this.rewindPlan.recapOf(kept),
     });
     return Ok(undefined);
+  }
+
+  /** The turn to rewind to, with what rewinding to it would do. */
+  private async previewed(
+    taskId: string,
+    entryId: string,
+  ): Promise<Result<{ turn: Turn; preview: RewindPreview }, Failure>> {
+    const [turn, failure] = await this.turn(taskId, entryId);
+    if (failure) return Fail(failure);
+    const [files, changedFailure] = await this.checkpoints.changed(
+      this.taskLifecycle.placeOf(turn.task),
+      turn.folder,
+      entryId,
+    );
+    if (changedFailure) return Fail(changedFailure);
+    const blockedBy = this.taskLifecycle.ownFolder(turn.task)
+      ? undefined
+      : await this.blockedBy(turn, files);
+    return Ok({ turn, preview: { files, ...(blockedBy ? { blockedBy } : {}) } });
   }
 
   /** The task, the turn's checkpoint and the folder it works in, when the task can be rewound to it. */

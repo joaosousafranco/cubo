@@ -438,7 +438,7 @@ export class TasksService {
       ? this.taskLifecycle.giveName(following, plan.name, now)
       : [undefined];
     const [, keepFailure] = await this.attachments.keep(
-      { floorId: task.floorId, taskId: task.id },
+      this.taskLifecycle.placeOf(task),
       input.attachments ?? [],
     );
     if (keepFailure) return Fail(keepFailure);
@@ -549,7 +549,7 @@ export class TasksService {
   ): Promise<Result<void, InvalidTaskFailure | StorageFailure>> {
     const [, invalid] = this.checkAttachments(attachments);
     if (invalid) return Fail(invalid);
-    return this.attachments.keep({ floorId: task.floorId, taskId: task.id }, attachments);
+    return this.attachments.keep(this.taskLifecycle.placeOf(task), attachments);
   }
 
   /**

@@ -21,6 +21,7 @@ import {
   type TaskStatus,
 } from './Task';
 import type { TaskCopy } from './TaskCopy';
+import type { TaskPlace } from './TaskPlace';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRepeatRounds } from './TaskRepeatRounds';
 import type { ReplyQuestion } from './TurnReading';
@@ -299,6 +300,11 @@ export class TaskLifecycle {
   /** The folder a task works in apart from the floor's (its worktree or its copy); undefined when it works in the floor's. */
   ownFolder(task: Pick<Task, 'worktree' | 'copy'> | undefined): string | undefined {
     return task?.worktree?.path ?? task?.copy?.path;
+  }
+
+  /** Where the task's own files are kept: the floor it belongs to and its id. */
+  placeOf(task: Pick<Task, 'id' | 'floorId'>): TaskPlace {
+    return { floorId: task.floorId, taskId: task.id };
   }
 
   closeTask(task: Task, now: string): Transition {

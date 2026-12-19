@@ -740,4 +740,14 @@ describe('TaskLifecycle', () => {
       expect(folder).toBe(expected);
     });
   });
+
+  describe('placeOf', () => {
+    it('is the floor the task belongs to and its id', () => {
+      // Act
+      const place = models.taskLifecycle.placeOf({ id: 'task-1', floorId: 'floor-1' });
+
+      // Assert
+      expect(place).toEqual({ floorId: 'floor-1', taskId: 'task-1' });
+    });
+  });
 });
