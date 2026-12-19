@@ -26,6 +26,8 @@ import { RuleTools } from '../rule-tools/RuleTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ScheduleTools } from '../schedule-tools/ScheduleTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ScriptTools } from '../script-tools/ScriptTools';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillTools } from '../skill-tools/SkillTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TerminalTools } from '../terminal-tools/TerminalTools';
@@ -35,7 +37,10 @@ import type { ToolFamily } from '../tool-family/ToolFamily';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WebTools } from '../web-tools/WebTools';
 
-/** Which of the office's own tools a task's agent gets: those its agent type uses, and the ones everyone gets. */
+/**
+ * Which of the office's own tools a task's agent gets: those its agent type uses, and the ones everyone gets; a type that may
+ * not run commands gets no script tools.
+ */
 @Injectable()
 export class TaskToolbox {
   private readonly families: readonly ToolFamily[];
@@ -56,6 +61,7 @@ export class TaskToolbox {
     apps: AppTools,
     designs: DesignTools,
     review: ReviewTools,
+    scripts: ScriptTools,
     private readonly officeTools: OfficeTools,
   ) {
     this.families = [
@@ -72,6 +78,7 @@ export class TaskToolbox {
       apps,
       designs,
       review,
+      scripts,
     ];
   }
 
@@ -82,6 +89,7 @@ export class TaskToolbox {
     return this.families
       .flatMap((family) => family.tools())
       .filter((tool) => {
+        if (tool.name.startsWith('scripts_') && type?.mayRun === false) return false;
         const family = this.officeToolOf(tool.name);
         return !family || uses.includes(family);
       });

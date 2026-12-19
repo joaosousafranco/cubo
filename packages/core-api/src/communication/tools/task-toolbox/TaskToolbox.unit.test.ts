@@ -15,6 +15,7 @@ import type { OfficeTool } from '../office-tool/OfficeTool';
 import type { ReviewTools } from '../review-tools/ReviewTools';
 import type { RuleTools } from '../rule-tools/RuleTools';
 import type { ScheduleTools } from '../schedule-tools/ScheduleTools';
+import type { ScriptTools } from '../script-tools/ScriptTools';
 import type { SkillTools } from '../skill-tools/SkillTools';
 import type { TerminalTools } from '../terminal-tools/TerminalTools';
 import type { TestRunTools } from '../test-run-tools/TestRunTools';
@@ -63,6 +64,7 @@ function toolbox(types: AgentType[]) {
     family<AppTools>(),
     family<DesignTools>(),
     family<ReviewTools>('delivery_report'),
+    family<ScriptTools>('scripts_propose'),
     models.officeTools,
   );
 }
@@ -77,7 +79,13 @@ describe('TaskToolbox', () => {
       const tools = await names(toolbox([anAgentType({ id: 'own', builtIn: false })]));
 
       // Assert
-      expect(tools).toEqual(['delegate', 'terminal_run', 'web_click', 'delivery_report']);
+      expect(tools).toEqual([
+        'delegate',
+        'terminal_run',
+        'web_click',
+        'delivery_report',
+        'scripts_propose',
+      ]);
     });
 
     it('leaves out the floor tools a type was not given', async () => {
@@ -89,9 +97,19 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'web_click', 'delivery_report'],
-        ['delegate', 'browser_run_tests', 'delivery_report'],
+        ['delegate', 'web_click', 'delivery_report', 'scripts_propose'],
+        ['delegate', 'browser_run_tests', 'delivery_report', 'scripts_propose'],
       ]);
+    });
+
+    it('keeps the script tools from a type that may not run commands', async () => {
+      // Act
+      const tools = await names(
+        toolbox([anAgentType({ id: 'own', builtIn: false, mayRun: false })]),
+      );
+
+      // Assert
+      expect(tools).toEqual(['delegate', 'terminal_run', 'web_click', 'delivery_report']);
     });
   });
 
@@ -105,8 +123,8 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'delivery_report'],
-        ['delegate', 'delivery_report'],
+        ['delegate', 'delivery_report', 'scripts_propose'],
+        ['delegate', 'delivery_report', 'scripts_propose'],
       ]);
     });
   });
