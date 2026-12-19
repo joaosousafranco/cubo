@@ -275,7 +275,7 @@ describe('TaskJournal', () => {
 
       // Assert
       expect({ id, entries, saved: store.transcripts.size }).toEqual({
-        id: '',
+        id: undefined,
         entries: [],
         saved: 0,
       });

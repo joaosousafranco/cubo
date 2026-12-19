@@ -988,9 +988,12 @@ export class TaskRunner {
     return this.journal.get(taskId)!.status === 'idle' && this.sessions.get(taskId) === session;
   }
 
-  /** Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none. */
-  private async checkpoint(taskId: string, entryId: string): Promise<void> {
-    if (this.journal.get(taskId)!.parentTaskId) return;
+  /**
+   * Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none, and a
+   * turn whose entry was not added has nothing to rewind to.
+   */
+  private async checkpoint(taskId: string, entryId: string | undefined): Promise<void> {
+    if (entryId === undefined || this.journal.get(taskId)!.parentTaskId) return;
     const place = { floorId: this.journal.get(taskId)!.floorId, taskId };
     const taking = this.checkpoints.take(place, this.workspaces.get(taskId)!, entryId);
     this.taking.set(taking, taskId);

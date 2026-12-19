@@ -132,10 +132,13 @@ export class TaskJournal {
     }
   }
 
-  /** Adds an entry to the task's conversation and gives back its id; a task that is gone has no conversation to add to. */
-  addEntry(taskId: string, entry: NewEntry): string {
+  /**
+   * Adds an entry to the task's conversation and gives back its id; a task that is gone has no conversation to add to,
+   * and gets none.
+   */
+  addEntry(taskId: string, entry: NewEntry): string | undefined {
     const floorId = this.floorOf(taskId);
-    return floorId ? this.book.add(floorId, taskId, entry) : '';
+    return floorId ? this.book.add(floorId, taskId, entry) : undefined;
   }
 
   /** Writes the task's conversation anew, as a rewind left it. */
