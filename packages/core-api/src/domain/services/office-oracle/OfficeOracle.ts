@@ -14,6 +14,8 @@ import { AgentRuntime } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ScratchSpace } from '../../ports/ScratchSpace';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FolderInspector } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
 
 export type OracleQuestion = {
@@ -59,6 +61,7 @@ export class OfficeOracle {
     private readonly settings: SettingsService,
     private readonly scratch: ScratchSpace,
     private readonly floors: FloorsRepository,
+    private readonly folders: FolderInspector,
   ) {}
 
   ask(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
@@ -99,11 +102,15 @@ export class OfficeOracle {
     return answer;
   }
 
-  /** The folder of the floor a question is about; none when it has no floor, or the floor is gone or cannot be read. */
+  /**
+   * The folder of the floor a question is about; none when it has no floor, the floor is gone or cannot be read, or its
+   * folder is no longer on disk.
+   */
   private async floorFolder(floorId: string | undefined): Promise<string | undefined> {
     if (floorId === undefined) return undefined;
     const [floor] = await this.floors.get(floorId);
-    return floor?.path;
+    if (!floor) return undefined;
+    return (await this.folders.access(floor.path)) === 'missing' ? undefined : floor.path;
   }
 
   private async answer(

@@ -4,6 +4,7 @@ import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { flush } from '../../../../test/TestOffice';
+import { FakeFolders } from '../../../../test/TestSystem';
 import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
@@ -21,9 +22,12 @@ class TimedOracle extends OfficeOracle {
     floors: InMemoryRepository<Floor>,
     protected override readonly timeoutMs: number,
   ) {
-    super(runtime, harnesses, new FixedSettings(), scratch, floors);
+    super(runtime, harnesses, new FixedSettings(), scratch, floors, new FakeFolders(FOLDERS));
   }
 }
+
+/** The folders on disk: the second floor's folder is gone. */
+const FOLDERS = ['/work/orders-api'];
 
 function setup(timeoutMs?: number) {
   const runtime = new FakeAgentRuntime();
@@ -31,10 +35,18 @@ function setup(timeoutMs?: number) {
   const scratch = new FakeScratchSpace();
   const floors = new InMemoryRepository<Floor>([
     aFloor({ id: 'floor-1', path: '/work/orders-api' }),
+    aFloor({ id: 'floor-2', path: '/work/gone' }),
   ]);
   const oracle =
     timeoutMs === undefined
-      ? new OfficeOracle(runtime, harnesses, new FixedSettings(), scratch, floors)
+      ? new OfficeOracle(
+          runtime,
+          harnesses,
+          new FixedSettings(),
+          scratch,
+          floors,
+          new FakeFolders(FOLDERS),
+        )
       : new TimedOracle(runtime, harnesses, scratch, floors, timeoutMs);
   return { runtime, harnesses, scratch, floors, oracle };
 }
@@ -66,6 +78,7 @@ describe('OfficeOracle', () => {
     it.each([
       ['the floor is gone', 'floor-9', false],
       ['the floors cannot be read', 'floor-1', true],
+      ['the floor’s folder is gone from disk', 'floor-2', false],
     ])('falls back to a scratch folder when %s', async (_name, floorId, unreadable) => {
       // Arrange
       const { runtime, scratch, floors, oracle } = setup();
