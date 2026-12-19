@@ -126,6 +126,23 @@ describe('AppRules', () => {
       ]);
     });
 
+    it('reads a command that starts its lead, and one that says it does not', () => {
+      // Act
+      const [manifest] = models.appRules.parseApp(
+        withFields(
+          'name: board\ndescription: A board.\nlead: writer',
+          '## Start\nRun: node board.mjs start\nLead: YES\n## Show\nRun: node board.mjs\nLead: no',
+        ),
+        TYPES,
+      );
+
+      // Assert
+      expect(manifest?.commands).toEqual([
+        { name: 'start', title: 'Start', run: 'node board.mjs start', state: false, lead: true },
+        { name: 'show', title: 'Show', run: 'node board.mjs', state: false },
+      ]);
+    });
+
     it.each([
       ['no frontmatter', 'name: x', 'An APP.md starts with frontmatter'],
       [
@@ -161,6 +178,11 @@ describe('AppRules', () => {
         'a bad state',
         withFields('name: x\ndescription: d', '## Go\nRun: make\nState: maybe'),
         '"yes" or "no"',
+      ],
+      [
+        'a bad lead',
+        withFields('name: x\ndescription: d', '## Go\nRun: make\nLead: sometimes'),
+        '"Lead:" of "Go" is "yes" or "no"',
       ],
       [
         'twin commands',
@@ -244,6 +266,35 @@ describe('AppRules', () => {
         automations: false,
         commands: ['refresh-notes'],
       });
+    });
+  });
+
+  describe('regrant', () => {
+    it('switches off a command that now starts its lead, or no longer does, when installed again', () => {
+      // Arrange
+      const [before] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\n## Stop\nRun: halt\nLead: yes',
+        ),
+        TYPES,
+      );
+      const [after] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\nLead: yes\n## Stop\nRun: halt',
+        ),
+        TYPES,
+      );
+
+      // Act
+      const grants = models.appRules.regrant(
+        { commands: before!.commands, grants: { ...anApp().grants, commands: ['go', 'stop'] } },
+        after!,
+      );
+
+      // Assert
+      expect(grants.commands).toEqual([]);
     });
   });
 
@@ -556,6 +607,8 @@ describe('AppRules', () => {
         messages: ['cubo:state', 'cubo:run'].every((message) => brief.includes(message)),
         unlimited: brief.includes('with no size limit'),
         running: brief.includes('`running` is an array of the names of the commands running now'),
+        input: brief.includes('may add `input`') && brief.includes('the env var `CUBO_INPUT`'),
+        lead: brief.includes('`Lead: yes` when what it prints is a request for its lead'),
       }).toEqual({
         start: true,
         folder: true,
@@ -563,6 +616,8 @@ describe('AppRules', () => {
         messages: true,
         unlimited: true,
         running: true,
+        input: true,
+        lead: true,
       });
     });
   });

@@ -88,9 +88,9 @@ export class AppTools extends ToolFamily {
               ),
             );
           }
-          return run.ok
-            ? Ok(run.output || 'It printed nothing.')
-            : Fail(new ToolRefusal(run.output));
+          if (!run.ok) return Fail(new ToolRefusal(run.output));
+          const printed = run.output || 'It printed nothing.';
+          return Ok(run.note ? `${printed}\n\n${run.note}` : printed);
         },
       }),
       this.define({

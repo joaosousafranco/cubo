@@ -18,10 +18,27 @@ export class ShellCheckCommands implements CheckCommands {
   protected readonly maxOutput: number = MAX_CHECK_OUTPUT;
 
   run(command: string, cwd: string, timeoutMs: number): Promise<Result<string, CheckFailure>> {
+    return this.execute(command, cwd, timeoutMs);
+  }
+
+  /** Runs the command through the shell, with the office's environment or the one given. */
+  protected execute(
+    command: string,
+    cwd: string,
+    timeoutMs: number,
+    env?: NodeJS.ProcessEnv,
+  ): Promise<Result<string, CheckFailure>> {
     return new Promise((resolve) => {
       exec(
         command,
-        { cwd, timeout: timeoutMs, maxBuffer: this.maxOutput, windowsHide: true, encoding: 'utf8' },
+        {
+          cwd,
+          timeout: timeoutMs,
+          maxBuffer: this.maxOutput,
+          windowsHide: true,
+          encoding: 'utf8',
+          ...(env ? { env } : {}),
+        },
         (error, stdout, stderr) => {
           if (!error) {
             resolve(Ok(stdout.trim()));

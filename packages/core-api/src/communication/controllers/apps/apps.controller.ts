@@ -86,9 +86,9 @@ export class AppsController {
 
   @Command('apps.run')
   async run(
-    @CommandInput('apps.run') { appId, command, floorId }: ParsedCommand<'apps.run'>,
+    @CommandInput('apps.run') { appId, command, floorId, input }: ParsedCommand<'apps.run'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.apps.run(appId, command, 'you', floorId));
+    return commandResult(await this.apps.run(appId, command, 'you', floorId, input));
   }
 
   @Command('apps.ask')
