@@ -1463,10 +1463,13 @@ export const pt: Dictionary = {
       commandHint: 'Corre {{run}} na pasta do piso, sem modelo.',
       commandStateHint:
         'Corre {{run}} na pasta do piso, sem modelo; o que imprime passa a ser o estado da app.',
+      commandLeadHint: 'O que imprime inicia o seu líder.',
       page: 'Mostrar a página',
       pageHint: 'No ecrã da app. A página não chega à rede.',
       lead: 'Pedir ao líder',
       leadHint: 'O trabalho que pede critério passa a ser uma tarefa para um {{type}}.',
+      leadNamedHint:
+        'O trabalho que pede critério passa a ser uma tarefa para um {{type}}, ou para o tipo de agente do escritório que um comando que inicia o seu líder indicar.',
       tools: 'Deixar as pessoas usá-la',
       toolsHint: 'As pessoas do piso podem correr os comandos ligados com as suas ferramentas.',
       automations: 'Deixar as automatizações corrê-la',

@@ -1,5 +1,5 @@
 import type { AppPreview, AppView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
-import { type AppGrants, MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
+import { type AppGrants, MAX_APP_INPUT, MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
 import { z } from 'zod';
 
 export { MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
@@ -18,7 +18,13 @@ const preview = z.object({
   lead: z.string().optional(),
   instructions: z.string(),
   commands: z.array(
-    z.object({ name: z.string(), title: z.string(), run: z.string(), state: z.boolean() }),
+    z.object({
+      name: z.string(),
+      title: z.string(),
+      run: z.string(),
+      state: z.boolean(),
+      lead: z.boolean().optional(),
+    }),
   ),
 });
 
@@ -27,6 +33,15 @@ export type WallStatus = 'running' | 'failed' | 'ok' | 'idle';
 
 /** An app of another floor that can be copied onto a floor, with the floor it is on. */
 export type CopyableApp<F> = { readonly app: AppView; readonly floor: F };
+
+/** What a page asks to run: a command's name, and the input it gives it as `CUBO_INPUT`. */
+export type RunRequest = { readonly command: string; readonly input?: string };
+
+const runRequest = z.object({
+  type: z.literal(RUN_MESSAGE),
+  command: z.string().min(1),
+  input: z.string().max(MAX_APP_INPUT).optional(),
+});
 
 /** An app command an automation may run first: its key ("appId/command") and how it reads ("App: Command"). */
 export type AppStep = { readonly key: string; readonly label: string };
@@ -49,12 +64,12 @@ export class Apps {
     return typeof value === 'string' ? value : undefined;
   }
 
-  /** What a page asks for: the name of a command to run. */
-  readRunRequest(value: unknown): string | undefined {
-    const parsed = z
-      .object({ type: z.literal(RUN_MESSAGE), command: z.string().min(1) })
-      .safeParse(value);
-    return parsed.success ? parsed.data.command : undefined;
+  /** What a page asks for: a command to run, with the input it gives it; nothing when the input is too long. */
+  readRunRequest(value: unknown): RunRequest | undefined {
+    const parsed = runRequest.safeParse(value);
+    if (!parsed.success) return undefined;
+    const { command, input } = parsed.data;
+    return input === undefined ? { command } : { command, input };
   }
 
   /** The grants the install screen starts from: the page, the lead and every command on; people and automations off. */

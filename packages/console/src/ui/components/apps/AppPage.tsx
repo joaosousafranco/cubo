@@ -95,9 +95,9 @@ export function AppPage({
   useEffect(() => {
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
-      const command = floorApps.readRunRequest(event.data);
-      if (command && app.grants.commands.includes(command)) {
-        void run('apps.run', { appId: app.id, command, floorId });
+      const request = floorApps.readRunRequest(event.data);
+      if (request && app.grants.commands.includes(request.command)) {
+        void run('apps.run', { appId: app.id, ...request, floorId });
       }
     };
     window.addEventListener('message', listen);
