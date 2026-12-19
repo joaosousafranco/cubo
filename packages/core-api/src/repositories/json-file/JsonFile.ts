@@ -38,6 +38,11 @@ export class JsonFile {
     return this.queue({ remove: false, value });
   }
 
+  /** Whether a write or remove is running or waiting. */
+  get busy(): boolean {
+    return this.writing !== undefined;
+  }
+
   /** Resolves once the write in flight, if any, has finished. */
   async settled(): Promise<void> {
     await this.writing;
