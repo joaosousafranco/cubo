@@ -26,6 +26,8 @@ import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
 import { StaffNotOnFloorFailure } from '../../models/StaffNotOnFloorFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { MAX_OPTIONS, type ReplyQuestion } from '../../models/TurnReading';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
@@ -36,6 +38,8 @@ import { OfficeOracle } from '../office-oracle/OfficeOracle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 import { type HireFailure, StaffService } from '../staff-service/StaffService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskJournal } from '../task-journal/TaskJournal';
 
 /** How many entries the seats keep, every floor together: the oldest go first. */
 export const MAX_LEAD_ENTRIES = 300;
@@ -88,6 +92,8 @@ export class FloorLead {
     private readonly floorRules: FloorRules,
     private readonly staffingCheck: Staffing,
     private readonly leadAnswerText: LeadAnswerText,
+    private readonly journal: TaskJournal,
+    private readonly taskLifecycle: TaskLifecycle,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -261,6 +267,10 @@ export class FloorLead {
     const [answer, failure] = await this.oracle.askInLine({
       kind: 'lead',
       floorId: floor.id,
+      folder: this.taskLifecycle.folderOf(
+        task,
+        task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined,
+      ),
       instruction: this.leadAnswerText.leadAnswerInstruction({
         lead: { name: seated.lead.name, instructions: seated.type?.instructions },
         floorName: floor.name,

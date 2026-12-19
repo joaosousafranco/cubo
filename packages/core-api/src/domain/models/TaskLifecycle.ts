@@ -302,6 +302,17 @@ export class TaskLifecycle {
     return task?.worktree?.path ?? task?.copy?.path;
   }
 
+  /**
+   * The folder a task's sessions work in apart from the floor's: its own, or for a sub-task its parent task's; undefined
+   * when it works in the floor's folder.
+   */
+  folderOf(
+    task: Pick<Task, 'worktree' | 'copy' | 'parentTaskId'>,
+    parent: Pick<Task, 'worktree' | 'copy'> | undefined,
+  ): string | undefined {
+    return this.ownFolder(task) ?? (task.parentTaskId ? this.ownFolder(parent) : undefined);
+  }
+
   /** Where the task's own files are kept: the floor it belongs to and its id. */
   placeOf(task: Pick<Task, 'id' | 'floorId'>): TaskPlace {
     return { floorId: task.floorId, taskId: task.id };

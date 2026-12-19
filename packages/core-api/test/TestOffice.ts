@@ -373,6 +373,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.floorRules,
     models.staffing,
     models.leadAnswerText,
+    journal,
+    models.taskLifecycle,
   );
   const staffing = new TaskStaffing(
     floors,

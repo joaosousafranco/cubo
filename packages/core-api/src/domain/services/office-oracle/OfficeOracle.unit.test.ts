@@ -27,7 +27,7 @@ class TimedOracle extends OfficeOracle {
 }
 
 /** The folders on disk: the second floor's folder is gone. */
-const FOLDERS = ['/work/orders-api'];
+const FOLDERS = ['/work/orders-api', '/work/orders-api.worktrees/fix'];
 
 function setup(timeoutMs?: number) {
   const runtime = new FakeAgentRuntime();
@@ -71,6 +71,38 @@ describe('OfficeOracle', () => {
         created: scratch.created,
         removed: scratch.removed,
       }).toEqual({ answer: 'ok', cwd: '/work/orders-api', created: [], removed: [] });
+    });
+  });
+
+  describe('happy path, a task folder', () => {
+    it.each([
+      ['the task’s folder', '/work/orders-api.worktrees/fix', '/work/orders-api.worktrees/fix'],
+      [
+        'the floor’s folder when the task’s is gone from disk',
+        '/work/gone-task',
+        '/work/orders-api',
+      ],
+    ])('opens in %s', async (_name, folder, expected) => {
+      // Arrange
+      const { runtime, scratch, oracle } = setup();
+
+      // Act
+      const answering = oracle.ask({
+        kind: 'lead',
+        instruction: 'Which?',
+        floorId: 'floor-1',
+        folder,
+      });
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+      await answering;
+
+      // Assert
+      expect({ cwd: runtime.requests[0]?.cwd, created: scratch.created }).toEqual({
+        cwd: expected,
+        created: [],
+      });
     });
   });
 

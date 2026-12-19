@@ -112,6 +112,8 @@ describe('FloorDirector', () => {
         models.floorRules,
         models.staffing,
         models.leadAnswerText,
+        built.journal,
+        models.taskLifecycle,
       );
       await restartedLead.load();
       const restarted = new FloorDirector(
