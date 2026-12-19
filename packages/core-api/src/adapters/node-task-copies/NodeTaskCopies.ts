@@ -80,9 +80,10 @@ type Base = {
 type Write = { readonly path: string; readonly text?: string };
 
 /**
- * Task copies under the office's data folder, in `copy` of the task's folder on its floor: the copy in `files`, the base's stamps in `base.json`
- * and the base's text files, by hash, in `base`. Files are cloned where the file system can (copy-on-write), and the
- * folders a copy links to are symbolic links, or directory junctions on Windows, which need no rights.
+ * Task copies under the office's data folder, in `copy` of the task's folder on its floor: the copy in `files`, the
+ * base's stamps in `base.json` and the base's text files, by hash, in `base`. Files are cloned where the file system
+ * can (copy-on-write), and the folders a copy links to are symbolic links, or directory junctions on Windows, which
+ * need no rights.
  */
 @Injectable()
 export class NodeTaskCopies implements TaskCopies {
@@ -304,8 +305,8 @@ export class NodeTaskCopies implements TaskCopies {
   }
 
   /**
-   * What an error writing a file says: another program holds it (EBUSY; EPERM on Windows, where a held file answers so),
-   * or the account may not write it (EACCES; EPERM elsewhere).
+   * What an error writing a file says: another program holds it (EBUSY; EPERM on Windows, where a held file answers
+   * so), or the account may not write it (EACCES; EPERM elsewhere).
    */
   private blockOf(code: string): WriteBlock | undefined {
     if (code === 'EBUSY') return 'locked';
@@ -338,9 +339,10 @@ export class NodeTaskCopies implements TaskCopies {
   }
 
   /**
-   * What a fix gives the person for paths they may not write, every one of them: each path, or for one not there yet the
-   * nearest folder above it that is, or past the listed limit the folder they share. None when a path, or what the fix
-   * names, is a link, leads out of the folder through one, or cannot be followed: the fix would hand over what it leads to.
+   * What a fix gives the person for paths they may not write, every one of them: each path, or for one not there yet
+   * the nearest folder above it that is, or past the listed limit the folder they share. None when a path, or what the
+   * fix names, is a link, leads out of the folder through one, or cannot be followed: the fix would hand over what it
+   * leads to.
    */
   private async fixTargets(root: string, paths: readonly string[]): Promise<FixPaths> {
     const top = await realpath(root);
@@ -353,7 +355,10 @@ export class NodeTaskCopies implements TaskCopies {
     return named;
   }
 
-  /** Whether a path is no link and its real place is inside a folder; not when it cannot be followed (a link to nowhere). */
+  /**
+   * Whether a path is no link and its real place is inside a folder; not when it cannot be followed (a link to
+   * nowhere).
+   */
   private async insideThrough(top: string, path: string): Promise<boolean> {
     try {
       const from = relative(top, await realpath(path));
@@ -414,7 +419,9 @@ export class NodeTaskCopies implements TaskCopies {
     }
   }
 
-  /** Writes one of the task's files to the floor: its merged text, or its version as it is (deleted when it deleted it). */
+  /**
+   * Writes one of the task's files to the floor: its merged text, or its version as it is (deleted when it deleted it).
+   */
   private async writeBack(
     copyRoot: string,
     floorRoot: string,
