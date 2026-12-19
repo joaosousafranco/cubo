@@ -44,6 +44,11 @@ export type AppManifest = {
   readonly page?: string;
   /** The agent type that leads it: what needs judgment goes to a person of that type. */
   readonly lead?: string;
+  /**
+   * The other agent types a command that starts its lead may hand work to, with a first `Lead: <type>` line: the user
+   * sees them when they let the app hand work to its lead. Its own lead always may.
+   */
+  readonly leads?: readonly string[];
   /** What its lead reads before the work: the APP.md's text before the first command. */
   readonly instructions: string;
   readonly commands: readonly AppCommand[];
@@ -58,13 +63,15 @@ export type AppPlace =
 export const APP_MANIFEST_STEP =
   '2. Its `APP.md` starts with frontmatter between two `---` lines: `name` (lower-case letters, digits and hyphens), ' +
   '`title`, `description` (what it is for, one sentence), `page` (its page file, e.g. `page.html`) and, when work ' +
-  'needs judgment, `lead` (an agent type of the office). Then what its lead should know. Then a `## ` section per ' +
+  'needs judgment, `lead` (an agent type of the office) and, when its commands hand work to other types, `leads` ' +
+  '(the other agent types they may hand work to, e.g. `leads: tester, software-engineer`). Then what its lead should ' +
+  'know. Then a `## ` section per ' +
   "command: its title, a `Run:` line with a shell command, `State: yes` when what it prints is the app's live " +
   'state, and `Lead: yes` when what it prints is a request for its lead: when the command succeeds and prints ' +
   'something, and the user lets the app hand work to its lead, a task for its lead starts with what it printed. ' +
   'When its first printed line is `Lead: <agent type id>`, a person of that type leads instead (e.g. the type a ' +
-  "card names) and the rest is the request; the type must be one of the office's, the app still needs its own " +
-  '`lead`, and that line never holds what the page gave as input.';
+  "card names) and the rest is the request; the type must be the app's own `lead` or one of its `leads`, or no " +
+  'task starts, and that line never holds what the page gave as input.';
 export const APP_PAGE_STEP =
   '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
   'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +

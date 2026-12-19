@@ -7,7 +7,7 @@ import { InvalidAppFailure } from './InvalidAppFailure';
 
 const models = new TestModels();
 
-const TYPES = ['software-engineer', 'writer'];
+const TYPES = ['software-engineer', 'writer', 'tester'];
 
 const APP = [
   '---',
@@ -143,6 +143,28 @@ describe('AppRules', () => {
       ]);
     });
 
+    it('reads the other agent types its commands may hand work to, once each, in brackets or not', () => {
+      // Act
+      const [listed, bracketed, none] = [
+        'leads: tester, software-engineer tester',
+        'leads: [tester,writer]',
+        'leads:',
+      ].map(
+        (leads) =>
+          models.appRules.parseApp(
+            withFields(`name: board\ndescription: A board.\nlead: writer\n${leads}`),
+            TYPES,
+          )[0],
+      );
+
+      // Assert
+      expect([listed?.leads, bracketed?.leads, none && 'leads' in none]).toEqual([
+        ['tester', 'software-engineer'],
+        ['tester', 'writer'],
+        false,
+      ]);
+    });
+
     it.each([
       ['no frontmatter', 'name: x', 'An APP.md starts with frontmatter'],
       [
@@ -164,6 +186,16 @@ describe('AppRules', () => {
         'an .html file',
       ],
       ['an unknown lead', withFields('name: x\ndescription: d\nlead: pilot'), 'Its lead "pilot"'],
+      [
+        'an unknown type in its leads',
+        withFields('name: x\ndescription: d\nlead: writer\nleads: tester, pilot'),
+        '"pilot" in its leads is not an agent type',
+      ],
+      [
+        'leads without its own lead',
+        withFields('name: x\ndescription: d\nleads: tester'),
+        'needs its own "lead"',
+      ],
       [
         'a command without a name',
         withFields('name: x\ndescription: d', '## !!!\nRun: make'),
@@ -295,6 +327,55 @@ describe('AppRules', () => {
 
       // Assert
       expect(grants.commands).toEqual([]);
+    });
+  });
+
+  describe('leads', () => {
+    it('switches off handing work to its lead when the types it may hand work to changed', () => {
+      // Arrange
+      const read = (leads: string) =>
+        models.appRules.parseApp(
+          withFields(`name: x\ndescription: d\nlead: writer${leads}`),
+          TYPES,
+        )[0]!;
+      const installed = (leads: string) => ({
+        commands: read(leads).commands,
+        leads: read(leads).leads,
+        grants: { ...anApp().grants, commands: ['go'] },
+      });
+
+      // Act
+      const grants = [
+        models.appRules.regrant(
+          installed('\nleads: tester, software-engineer'),
+          read('\nleads: software-engineer tester'),
+        ),
+        models.appRules.regrant(installed(''), read('')),
+        models.appRules.regrant(installed(''), read('\nleads: tester')),
+        models.appRules.regrant(installed('\nleads: tester'), read('')),
+        models.appRules.regrant(installed('\nleads: tester'), read('\nleads: software-engineer')),
+      ].map((each) => each.lead);
+
+      // Assert
+      expect(grants).toEqual([true, true, false, false, false]);
+    });
+
+    it('lets a command hand work to its own lead and the types it lists, and no other', () => {
+      // Arrange
+      const app = anApp({ leads: ['tester'] });
+
+      // Act
+      const may = ['writer', 'tester', 'software-engineer'].map((type) => [
+        models.appRules.mayLead(app, type),
+        models.appRules.mayLead(anApp(), type),
+      ]);
+
+      // Assert
+      expect(may).toEqual([
+        [true, true],
+        [true, false],
+        [false, false],
+      ]);
     });
   });
 
@@ -610,6 +691,7 @@ describe('AppRules', () => {
         input: brief.includes('may add `input`') && brief.includes('the env var `CUBO_INPUT`'),
         lead: brief.includes('`Lead: yes` when what it prints is a request for its lead'),
         namedLead: brief.includes('first printed line is `Lead: <agent type id>`'),
+        leads: brief.includes('`leads` (the other agent types'),
       }).toEqual({
         start: true,
         folder: true,
@@ -620,6 +702,7 @@ describe('AppRules', () => {
         input: true,
         lead: true,
         namedLead: true,
+        leads: true,
       });
     });
   });

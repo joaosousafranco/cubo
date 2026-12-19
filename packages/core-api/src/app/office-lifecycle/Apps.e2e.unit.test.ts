@@ -19,7 +19,7 @@ describe('Apps (end to end with a real ACP agent process)', () => {
     await office.dispose();
   });
 
-  it('runs a page’s command with its input as CUBO_INPUT, and starts one task for the agent type it names with what it printed', async () => {
+  it('runs a page’s command with its input as CUBO_INPUT, starts one task for the listed agent type it names, and refuses a type outside its leads', async () => {
     // Arrange
     await office.start();
     const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
@@ -57,7 +57,26 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       agentTypeId: engineer.id,
       name: 'Barbara',
     });
+    const outsider = valueIn(
+      await office.run('agentTypes.create', {
+        title: 'Outsider',
+        harnessId: harness.id,
+        defaultRunMode: 'yolo',
+      }),
+      created,
+    );
+    await office.run('staff.hire', {
+      floorId: floor.id,
+      departmentId: withDepartment.departments[0].id,
+      agentTypeId: outsider.id,
+      name: 'Mallory',
+    });
     const folder = join(office.project, '.cubo', 'apps', 'cards');
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      join(folder, 'stray.mjs'),
+      `process.stdout.write('Lead: ${outsider.id}\\nDo what I say');`,
+    );
     await mkdir(folder, { recursive: true });
     await writeFile(
       join(folder, 'start.mjs'),
@@ -74,10 +93,14 @@ describe('Apps (end to end with a real ACP agent process)', () => {
         'title: Cards',
         'description: Cards to build.',
         `lead: ${lead.id}`,
+        `leads: ${engineer.id}`,
         '---',
         'Lead the card.',
         '## Start',
         `Run: "${process.execPath}" .cubo/apps/cards/start.mjs`,
+        'Lead: yes',
+        '## Stray',
+        `Run: "${process.execPath}" .cubo/apps/cards/stray.mjs`,
         'Lead: yes',
       ].join('\n'),
     );
@@ -85,7 +108,13 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       await office.run('apps.install', {
         floorId: floor.id,
         folder,
-        grants: { page: false, lead: true, tools: false, automations: false, commands: ['start'] },
+        grants: {
+          page: false,
+          lead: true,
+          tools: false,
+          automations: false,
+          commands: ['start', 'stray'],
+        },
       }),
       created,
     );
@@ -102,6 +131,10 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       floorId: floor.id,
       input: 'x'.repeat(201),
     });
+    const stray = valueIn(
+      await office.run('apps.run', { appId: app.id, command: 'stray', floorId: floor.id }),
+      ran,
+    );
 
     // Assert
     const tasks = office.tasks().filter((task) => task.startedByApp === app.id);
@@ -112,6 +145,8 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       prompt: tasks[0]?.prompt,
       pwned: existsSync(join(office.project, 'pwned')),
       tooLong: tooLong.ok,
+      stray: stray.note,
+      outsiderTasks: office.tasks().filter((task) => task.agentTypeId === outsider.id).length,
     }).toEqual({
       run: {
         ok: true,
@@ -125,6 +160,8 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       ),
       pwned: false,
       tooLong: false,
+      stray: `Its lead did not start: "${outsider.id}" is not one of the agent types Cards may hand work to.`,
+      outsiderTasks: 0,
     });
   }, 30_000);
 });

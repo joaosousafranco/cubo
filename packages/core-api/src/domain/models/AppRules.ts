@@ -88,8 +88,33 @@ export class AppRules {
   }
 
   /**
+   * Reads the `leads` field: agent type ids, apart by commas or spaces, in brackets or not, each once and each one of the
+   * office's. An app that lists them has its own lead.
+   */
+  private readLeads(
+    value: string,
+    lead: string | undefined,
+    agentTypeIds: readonly string[],
+  ): Result<readonly string[], InvalidAppFailure> {
+    const leads = [
+      ...new Set(
+        value
+          .replace(/^\[|\]$/g, '')
+          .split(/[\s,]+/)
+          .filter(Boolean),
+      ),
+    ];
+    if (leads.length > 0 && lead === undefined)
+      return this.invalid('An app with "leads" needs its own "lead".');
+    const unknown = leads.find((each) => !agentTypeIds.includes(each));
+    if (unknown !== undefined)
+      return this.invalid(`"${unknown}" in its leads is not an agent type of the office.`);
+    return Ok(leads);
+  }
+
+  /**
    * Reads an APP.md: frontmatter with its `name`, `title`, `description`, its `page` file and its `lead` (an agent type's
-   * id), then what the lead should know, then a `## ` section per command with its `Run:` line, whether what it prints is
+   * id) and `leads` (the other agent types its commands may hand work to), then what the lead should know, then a `## ` section per command with its `Run:` line, whether what it prints is
    * the app's state (`State: yes`) and whether it is a request that starts the app's lead (`Lead: yes`).
    */
   parseApp(text: string, agentTypeIds: readonly string[]): Result<AppManifest, InvalidAppFailure> {
@@ -127,6 +152,8 @@ export class AppRules {
     if (lead !== undefined && !agentTypeIds.includes(lead)) {
       return this.invalid(`Its lead "${lead}" is not an agent type of the office.`);
     }
+    const [leads, badLeads] = this.readLeads(fields.get('leads') ?? '', lead, agentTypeIds);
+    if (badLeads) return Fail(badLeads);
     const body = lines.slice(end + 1);
     const first = body.findIndex((line) => /^##\s+/.test(line));
     const sections: { heading: string; lines: string[] }[] = [];
@@ -155,6 +182,7 @@ export class AppRules {
       description,
       ...(page ? { page } : {}),
       ...(lead ? { lead } : {}),
+      ...(leads.length > 0 ? { leads } : {}),
       instructions,
       commands,
     });
@@ -192,9 +220,10 @@ export class AppRules {
 
   /**
    * The grants an app keeps when it is installed again from its folder: a command whose shell command changed, one that
-   * starts its lead now or no longer does, and a new one, start switched off.
+   * starts its lead now or no longer does, and a new one, start switched off; so does handing work to its lead when the
+   * other types it may hand work to changed.
    */
-  regrant(before: Pick<App, 'commands' | 'grants'>, after: AppManifest): AppGrants {
+  regrant(before: Pick<App, 'commands' | 'grants' | 'leads'>, after: AppManifest): AppGrants {
     const kept = after.commands.filter((command) =>
       before.commands.some(
         (old) =>
@@ -206,8 +235,19 @@ export class AppRules {
     );
     return this.grantsFor(after, {
       ...before.grants,
+      lead: before.grants.lead && this.sameLeads(before.leads, after.leads),
       commands: kept.map((command) => command.name),
     });
+  }
+
+  /** Whether two lists of the types an app may hand work to hold the same types. */
+  private sameLeads(before: readonly string[] = [], after: readonly string[] = []): boolean {
+    return before.length === after.length && before.every((each) => after.includes(each));
+  }
+
+  /** Whether a command of the app may hand work to a person of the agent type: its own lead or one of its leads. */
+  mayLead(app: Pick<App, 'lead' | 'leads'>, agentTypeId: string): boolean {
+    return agentTypeId === app.lead || (app.leads ?? []).includes(agentTypeId);
   }
 
   /** Whether the app is on the floor: its own floor, or any floor when it is global. */

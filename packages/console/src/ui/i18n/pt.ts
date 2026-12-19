@@ -1468,8 +1468,8 @@ export const pt: Dictionary = {
       pageHint: 'No ecrã da app. A página não chega à rede.',
       lead: 'Pedir ao líder',
       leadHint: 'O trabalho que pede critério passa a ser uma tarefa para um {{type}}.',
-      leadNamedHint:
-        'O trabalho que pede critério passa a ser uma tarefa para um {{type}}, ou para o tipo de agente do escritório que um comando que inicia o seu líder indicar.',
+      leadsHint:
+        'O trabalho que pede critério passa a ser uma tarefa para um {{type}}. Um comando que inicia o seu líder pode também passar trabalho a: {{types}}.',
       tools: 'Deixar as pessoas usá-la',
       toolsHint: 'As pessoas do piso podem correr os comandos ligados com as suas ferramentas.',
       automations: 'Deixar as automatizações corrê-la',

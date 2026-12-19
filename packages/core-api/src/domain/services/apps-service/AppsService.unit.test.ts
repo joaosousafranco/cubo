@@ -1,4 +1,4 @@
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
 import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
@@ -989,6 +989,7 @@ describe('AppsService', () => {
       'title: Board',
       'description: A board of cards.',
       'lead: writer',
+      'leads: software-engineer',
       '---',
       'Lead each card as a delivery.',
       '## State',
@@ -1118,7 +1119,7 @@ describe('AppsService', () => {
         ungranted.appCommands.prints('brief');
         const leaderless = await board(
           { ...ALL, commands: ['state', 'start'] },
-          BOARD_MD.replace('lead: writer\n', ''),
+          BOARD_MD.replace('lead: writer\nleads: software-engineer\n', ''),
         );
         leaderless.appCommands.prints('brief');
 
@@ -1205,16 +1206,58 @@ describe('AppsService', () => {
             prompt: expect.stringMatching(/The user asks:\nBuild card abc123$/),
           });
         });
+
+        it('starts a task for its own lead when the first `Lead:` line names it', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead: writer\nWrite it up');
+
+          // Act
+          await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect(
+            journal
+              .all()
+              .filter((task) => task.startedByApp === appId)
+              .map((task) => task.agentTypeId),
+          ).toEqual(['writer']);
+        });
       });
 
       describe('error handling', () => {
         it.each([
-          ['an unknown type', 'Lead: ghost\nGo', '"ghost" is not an agent type of the office.'],
-          ['a temporary type', 'Lead: tmp\nGo', '"tmp" is not an agent type of the office.'],
-          ['an empty type', 'Lead:\nGo', '"" is not an agent type of the office.'],
-        ])('refuses %s with a clear note and starts no task', async (_, printed, why) => {
+          [
+            'an unknown type',
+            'Lead: ghost\nGo',
+            BOARD_MD,
+            '"ghost" is not one of the agent types Board may hand work to.',
+          ],
+          [
+            'a temporary type',
+            'Lead: tmp\nGo',
+            BOARD_MD,
+            '"tmp" is not one of the agent types Board may hand work to.',
+          ],
+          [
+            'an empty type',
+            'Lead:\nGo',
+            BOARD_MD,
+            '"" is not one of the agent types Board may hand work to.',
+          ],
+          [
+            'a type of the office its leads do not list',
+            'Lead: software-engineer\nGo',
+            BOARD_MD.replace('leads: software-engineer\n', ''),
+            '"software-engineer" is not one of the agent types Board may hand work to.',
+          ],
+        ])('refuses %s with a clear note and starts no task', async (_, printed, text, why) => {
           // Arrange
-          const { apps, appCommands, appId, journal } = await board();
+          const { apps, appCommands, appId, journal } = await board(
+            { ...ALL, commands: ['state', 'start'] },
+            text,
+          );
           appCommands.prints(printed);
 
           // Act
@@ -1227,6 +1270,47 @@ describe('AppsService', () => {
             note: run?.note,
             tasks: journal.all().filter((task) => task.startedByApp === appId).length,
           }).toEqual({ ok: true, note: `Its lead did not start: ${why}`, tasks: 0 });
+        });
+
+        it('refuses a type its leads list that the office no longer has', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal, agentTypes } = await board();
+          appCommands.prints('Lead: software-engineer\nGo');
+          vi.spyOn(agentTypes, 'list').mockResolvedValueOnce(
+            Ok([anAgentType({ id: 'writer', title: 'Writer' })]),
+          );
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({
+            note: 'Its lead did not start: "software-engineer" is not an agent type of the office.',
+            tasks: 0,
+          });
+        });
+
+        it('switches off handing work to its lead when it is installed again with other leads', async () => {
+          // Arrange
+          const { apps, appFolders, appId } = await board();
+          appFolders.write(
+            BOARD,
+            'APP.md',
+            BOARD_MD.replace('leads: software-engineer', 'leads: writer'),
+          );
+
+          // Act
+          const [again] = await apps.reinstall(appId);
+
+          // Assert
+          expect({ lead: again?.grants.lead, leads: again?.leads }).toEqual({
+            lead: false,
+            leads: ['writer'],
+          });
         });
 
         it('notes why when it names a type but nothing to do, no lead is allowed, or the types cannot be read', async () => {

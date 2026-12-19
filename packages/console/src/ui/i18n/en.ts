@@ -1438,8 +1438,8 @@ export const en = {
       pageHint: 'In the app’s screen. The page cannot reach the network.',
       lead: 'Ask its lead',
       leadHint: 'Work that needs judgment becomes a task for a {{type}}.',
-      leadNamedHint:
-        'Work that needs judgment becomes a task for a {{type}}, or for any agent type of the office that a command which starts its lead names.',
+      leadsHint:
+        'Work that needs judgment becomes a task for a {{type}}. A command that starts its lead may also hand work to: {{types}}.',
       tools: 'Let people use it',
       toolsHint: 'People on the floor can run the commands switched on through their tools.',
       automations: 'Let automations run it',

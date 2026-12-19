@@ -16,6 +16,7 @@ const preview = z.object({
   description: z.string(),
   page: z.string().optional(),
   lead: z.string().optional(),
+  leads: z.array(z.string()).optional(),
   instructions: z.string(),
   commands: z.array(
     z.object({
