@@ -99,9 +99,10 @@ export type NewTaskInput = {
   readonly resumeSessionId?: string;
   /** Whether the office accepts the work once it is done, without asking; left out, the office's setting. */
   readonly finishOnItsOwn?: boolean;
-  /** Opens the floor director's desk: without it, a task for the director goes to the desk they have open. */
-  readonly desk?: true;
 };
+
+/** A task as the office starts it: the floor director's desk is opened only by {@link TasksService.deskOf}. */
+type StartInput = NewTaskInput & { readonly desk?: true };
 
 export type TaskOutcome = Assignment['kind'];
 
@@ -143,11 +144,11 @@ type Plan = {
   readonly playbook?: Playbook;
 };
 
-/** The director's open desk, and their name. */
-type OpenDesk = { readonly task: Task; readonly director: string };
+/** The director's desk, and how it started when it was opened just now. */
+export type Desk = { readonly task: Task; readonly opened?: TaskStart };
 
-/** Where a task goes: as asked, or, for the floor director, to their open desk. */
-type DeskRoute = { readonly input: NewTaskInput; readonly desk?: OpenDesk };
+/** What a desk opened now starts with. */
+export type DeskOpening = { readonly prompt: string; readonly attachments?: readonly Attachment[] };
 
 /** A start the user can cancel until it settles. */
 type Start = { readonly signal: AbortSignal; readonly cancelled: TaskStartCancelledFailure };
@@ -158,6 +159,8 @@ type Found = Result<Task, TaskNotFoundFailure>;
 @Injectable()
 export class TasksService {
   private readonly starts = new Map<string, AbortController>();
+  /** The desk opening now on each floor, so a second opener waits for it. */
+  private readonly deskOpenings = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly journal: TaskJournal,
@@ -245,9 +248,11 @@ export class TasksService {
     const cancel = new AbortController();
     if (startId) this.starts.set(startId, cancel);
     try {
-      const { input, desk } = await this.forDesk(asked);
-      if (desk) return await this.toDesk(desk, input);
-      return await this.start(input, {
+      const seated =
+        asked.target.kind === 'person' ? await this.lead.director(asked.floorId) : undefined;
+      if (seated && asked.target.kind === 'person' && seated.lead.id === asked.target.staffId)
+        return await this.toDesk(seated.lead, asked);
+      return await this.start(asked, {
         signal: cancel.signal,
         cancelled: new TaskStartCancelledFailure(startId),
       });
@@ -257,36 +262,64 @@ export class TasksService {
   }
 
   /**
-   * A task for the floor's director goes to their desk, their one conversation with the user: the desk they have open, or a
-   * desk opened with it when they have none.
+   * A task for the floor's director goes to their desk, their one conversation with the user, as a message: the desk opens
+   * with it when none is open. Only the message and its attachments go: no playbook, race or run mode of a task.
    */
-  private async forDesk(input: NewTaskInput): Promise<DeskRoute> {
-    if (input.desk || input.target.kind !== 'person') return { input };
-    const seated = await this.lead.director(input.floorId);
-    if (seated?.lead.id !== input.target.staffId) return { input };
-    const desk = this.openDesk(seated.lead);
-    return desk
-      ? { input, desk: { task: desk, director: seated.lead.name } }
-      : { input: { ...input, desk: true } };
-  }
-
   private async toDesk(
-    { task, director }: OpenDesk,
+    director: StaffMember,
     input: NewTaskInput,
   ): Promise<Result<TaskStart, CreateTaskFailure>> {
-    const [, failure] = await this.send(task.id, input.prompt, input.attachments ?? []);
+    const attachments = input.attachments ?? [];
+    const [desk, failure] = await this.deskOf(director, { prompt: input.prompt, attachments });
     if (failure) return Fail(failure);
+    if (desk.opened) return Ok(desk.opened);
+    const [, sendFailure] = await this.send(desk.task.id, input.prompt, attachments);
+    if (sendFailure) return Fail(sendFailure);
     return Ok({
-      task: this.journal.get(task.id)!,
+      task: this.journal.get(desk.task.id)!,
       outcome: 'assigned',
-      staffName: director,
+      staffName: director.name,
       also: [],
       notStarted: [],
     });
   }
 
+  /**
+   * The director's desk: the one they have open, or one opened now with `opening`. The only place a desk opens, one at a
+   * time per floor, so a floor never gets two.
+   */
+  async deskOf(
+    director: StaffMember,
+    opening: DeskOpening,
+  ): Promise<Result<Desk, CreateTaskFailure>> {
+    let pending = this.deskOpenings.get(director.floorId);
+    while (pending) {
+      await pending;
+      pending = this.deskOpenings.get(director.floorId);
+    }
+    const open = this.openDesk(director);
+    if (open) return Ok({ task: open });
+    const opened = this.start(
+      {
+        floorId: director.floorId,
+        prompt: opening.prompt,
+        target: { kind: 'person', staffId: director.id },
+        desk: true,
+        ...(opening.attachments?.length ? { attachments: opening.attachments } : {}),
+      },
+      { signal: new AbortController().signal, cancelled: new TaskStartCancelledFailure('') },
+    );
+    this.deskOpenings.set(director.floorId, opened);
+    try {
+      const [started, failure] = await opened;
+      return failure ? Fail(failure) : Ok({ task: started.task, opened: started });
+    } finally {
+      this.deskOpenings.delete(director.floorId);
+    }
+  }
+
   /** The director's open desk on their floor, the newest when there are more. */
-  openDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
+  private openDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
     return this.journal
       .all()
       .filter(
@@ -297,19 +330,6 @@ export class TasksService {
           this.taskLifecycle.isOpen(task),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  }
-
-  /**
-   * Does what the user asked to a task unless it is the floor director's desk, which stays open for as long as they direct
-   * the floor.
-   */
-  async unlessDesk<T, F extends Failure>(
-    taskId: string,
-    act: () => Promise<Result<T, F>>,
-  ): Promise<Result<T, F | DeskTaskFailure>> {
-    const task = this.journal.get(taskId);
-    if (task && (await this.isGuardedDesk(task))) return Fail(new DeskTaskFailure(taskId));
-    return act();
   }
 
   /** A desk whose person still sits at their floor's head desk. */
@@ -327,7 +347,7 @@ export class TasksService {
   }
 
   private async start(
-    asked: NewTaskInput,
+    asked: StartInput,
     start: Start,
   ): Promise<Result<TaskStart, CreateTaskFailure>> {
     const [floor, floorFailure] = await this.floors.get(asked.floorId);
@@ -474,7 +494,7 @@ export class TasksService {
 
   private async startOne(
     floorId: string,
-    input: NewTaskInput,
+    input: StartInput,
     plan: Plan,
     start: Start,
     race?: TaskRace,

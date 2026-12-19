@@ -2,7 +2,7 @@ import type { Look } from '@cubo/contract/kernel/Look';
 import { Looks } from '@cubo/contract/kernel/Looks';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Shuffle } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -10,6 +10,9 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { AttachButton, AttachmentChips } from '../attachments/AttachmentChips';
+import { useAttachments } from '../attachments/useAttachments';
+import { tellStartFailures } from '../failures/startFailures';
 import { EffortPicker } from '../models/EffortPicker';
 import { ModelPicker } from '../models/ModelPicker';
 import { Avatar } from '../people/Avatar';
@@ -138,6 +141,62 @@ export function HireDirectorDialog({ floorId }: { floorId: string }) {
       submitLabel={t('dialogs.hireDirector.confirm')}
       onSubmit={hire}
     />
+  );
+}
+
+/**
+ * A message for the floor's director: the text and its attachments, nothing of a new task. The office takes it to their
+ * desk, where they pass it on to a lead or start a task for it.
+ */
+export function MessageDirectorDialog({ staffId }: { staffId: string }) {
+  const selectors = useInjection(OfficeSelectors);
+  const { t } = useTranslation();
+  const office = useInjection(OfficeStore);
+  const snapshot = useSnapshot();
+  const person = selectors.personById(snapshot, staffId);
+  const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const draft = useAttachments(text, setText, box);
+  if (!person) return null;
+
+  const send = async () => {
+    void office
+      .startTask({
+        floorId: person.floorId,
+        prompt: text,
+        target: { kind: 'person', staffId: person.id },
+        ...(draft.attachments.length > 0 ? { attachments: [...draft.attachments] } : {}),
+      })
+      .then((result) => tellStartFailures(result, t));
+    return true;
+  };
+
+  return (
+    <FormDialog
+      title={t('dialogs.messageDirector.title', { name: person.name })}
+      description={t('dialogs.messageDirector.about')}
+      submitLabel={t('dialogs.messageDirector.send')}
+      canSubmit={text.trim().length > 0}
+      onSubmit={send}
+    >
+      <Field label={t('dialogs.messageDirector.message')} htmlFor="director-message">
+        <div className="flex flex-col gap-2" onDrop={draft.onDrop} onDragOver={draft.onDragOver}>
+          <div className="flex items-start gap-2">
+            <Textarea
+              id="director-message"
+              ref={box}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onPaste={draft.onPaste}
+              className="min-h-24"
+              autoFocus
+            />
+            <AttachButton draft={draft} />
+          </div>
+          <AttachmentChips draft={draft} />
+        </div>
+      </Field>
+    </FormDialog>
   );
 }
 

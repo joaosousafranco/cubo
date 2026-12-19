@@ -276,6 +276,84 @@ describe('HireDirectorDialog', () => {
   });
 });
 
+describe('MessageDirectorDialog', () => {
+  const message: DialogRequest = { kind: 'messageDirector', staffId: 'staff-1' };
+  const directed = aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })] });
+
+  it('writes to the floor director: only the message goes, with nothing of a new task', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={message} />, { snapshot: directed });
+    const dialog = await screen.findByRole('dialog', { name: 'Message Ada, the floor director' });
+
+    // Act
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Add a VAT report');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    expect({
+      pickers: dialog.querySelectorAll('select').length,
+      commands: client.commands,
+      open: screen.queryByRole('dialog'),
+    }).toEqual({
+      pickers: 0,
+      commands: [
+        {
+          name: 'tasks.create',
+          input: {
+            floorId: 'floor-1',
+            prompt: 'Add a VAT report',
+            target: { kind: 'person', staffId: 'staff-1' },
+            startId: expect.any(String),
+          },
+        },
+      ],
+      open: null,
+    });
+  });
+
+  it('sends nothing empty, in Portuguese too', async () => {
+    // Arrange
+    renderWithOffice(<Open request={message} />, { snapshot: directed });
+    act(() => {
+      void i18n.changeLanguage('pt-PT');
+    });
+
+    // Act
+    await screen.findByRole('dialog', { name: 'Escrever a Ada, diretor do piso' });
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeDisabled();
+  });
+
+  it('sends the files attached with the message', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(<Open request={message} />, { snapshot: directed });
+    await screen.findByRole('dialog');
+    const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+
+    // Act
+    await user.upload(screen.getByTestId('attach-input'), file);
+    await screen.findByText('notes.txt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    expect(client.commands[0]?.input).toEqual(
+      expect.objectContaining({
+        prompt: '{file 1}',
+        attachments: [{ name: 'notes.txt', mediaType: 'text/plain', data: 'aGVsbG8=' }],
+      }),
+    );
+  });
+
+  it('shows nothing for someone who is gone', () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'messageDirector', staffId: 'gone' }} />);
+
+    // Assert
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('PersonDialog', () => {
   const edit: DialogRequest = { kind: 'person', staffId: 'staff-1' };
   const snapshot = aSnapshot({

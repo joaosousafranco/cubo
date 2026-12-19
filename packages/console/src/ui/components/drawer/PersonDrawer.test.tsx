@@ -86,7 +86,7 @@ describe('PersonDrawer', () => {
       stepDown: within(drawer).queryByRole('button', { name: 'Step down' }),
       giveTask: within(drawer).queryByRole('button', { name: 'Give a task' }),
       messages: messages.length,
-      giving: await screen.findByRole('dialog', { name: 'Give Ada a task' }),
+      giving: await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }),
     }).toEqual({
       badge: 2,
       stepDown: null,

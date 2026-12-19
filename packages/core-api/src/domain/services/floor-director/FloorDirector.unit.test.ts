@@ -47,15 +47,16 @@ function office(tasks: readonly Task[], director: string | null = 'staff-9') {
   });
   for (const task of tasks) built.journal.save(task);
   const send = vi.spyOn(built.tasksService, 'send').mockResolvedValue(Ok(undefined));
-  // A desk opened goes into the journal, as the office keeps it.
-  const create = vi.spyOn(built.tasksService, 'create').mockImplementation(async (input) => {
-    const opened = { ...DESK, staffId: 'staff-9', id: `opened-${built.journal.all().length}` };
-    built.journal.save(input.desk ? opened : { ...opened, desk: undefined });
-    return Ok({ task: opened, outcome: 'assigned', also: [], notStarted: [] });
-  });
   const restart = vi.spyOn(built.tasksService, 'restart').mockResolvedValue(Ok(undefined));
-  return { ...built, send, create, restart };
+  return { ...built, send, restart };
 }
+
+/** The open desks of the floor, by person and first message. */
+const desks = (built: ReturnType<typeof office>) =>
+  built.journal
+    .all()
+    .filter((task) => task.desk && task.status !== 'closed')
+    .map(({ id, staffId, prompt }) => ({ id, staffId, prompt }));
 
 const helped = (built: ReturnType<typeof office>) =>
   built.lead
@@ -153,24 +154,16 @@ describe('FloorDirector', () => {
       await built.director.watch();
 
       // Assert
+      const [opened] = desks(built);
       expect({
-        created: built.create.mock.calls,
+        desks: desks(built),
         sent: built.send.mock.calls,
         helped: helped(built),
       }).toEqual({
-        created: [
-          [
-            {
-              floorId: 'floor-1',
-              prompt: DESK_TITLE,
-              target: { kind: 'person', staffId: 'staff-9' },
-              desk: true,
-            },
-          ],
-        ],
+        desks: [{ id: opened?.id, staffId: 'staff-9', prompt: DESK_TITLE }],
         sent: [
           [
-            'opened-2',
+            opened?.id,
             `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed. Look with leads_list, help with leads_message or leads_restart, or ask the user.`,
           ],
         ],
@@ -196,7 +189,7 @@ describe('FloorDirector', () => {
     it('tells again on the next round what it could not tell', async () => {
       // Arrange
       const noDesk = office([FAILED]);
-      noDesk.create.mockResolvedValue(Fail(new StorageFailure('disk')));
+      vi.spyOn(noDesk.tasksService, 'deskOf').mockResolvedValue(Fail(new StorageFailure('disk')));
       const deskFails = office([FAILED, DESK]);
       deskFails.send.mockResolvedValueOnce(Fail(new StorageFailure('disk')));
 
@@ -259,19 +252,48 @@ describe('FloorDirector', () => {
       expect({
         failure,
         lead: built.floors.find('floor-1')?.lead?.staffId,
-        created: built.create.mock.calls.map(([input]) => input),
+        desks: desks(built).map(({ staffId, prompt }) => ({ staffId, prompt })),
       }).toEqual({
         failure: undefined,
         lead: hired?.id,
-        created: [
-          {
-            floorId: 'floor-1',
-            prompt: DESK_TITLE,
-            target: { kind: 'person', staffId: hired?.id },
-            desk: true,
-          },
-        ],
+        desks: [{ staffId: hired?.id, prompt: DESK_TITLE }],
       });
+    });
+
+    it('opens one desk when the hire and the watch open it at once', async () => {
+      // Arrange
+      const built = office([], null);
+      const hiring = built.director.hire('floor-1');
+      await vi.waitFor(() => expect(built.floors.find('floor-1')?.lead).toBeDefined());
+
+      // Act
+      const [[hired]] = await Promise.all([
+        hiring,
+        built.director.openDesks(),
+        built.director.openDesks(),
+      ]);
+
+      // Assert
+      expect(desks(built).map(({ staffId }) => staffId)).toEqual([hired?.id]);
+    });
+
+    it('opens one desk when many ask for it at once', async () => {
+      // Arrange
+      const built = office([]);
+
+      // Act
+      const results = await Promise.all([
+        built.director.desk('floor-1'),
+        built.director.desk('floor-1'),
+        built.director.openDesks(),
+      ]);
+
+      // Assert
+      const [opened] = desks(built);
+      expect({
+        desks: desks(built).length,
+        given: results.slice(0, 2).map((result) => result?.[0]?.id),
+      }).toEqual({ desks: 1, given: [opened?.id, opened?.id] });
     });
 
     it('opens no desk when the director could not be hired', async () => {
@@ -282,9 +304,9 @@ describe('FloorDirector', () => {
       const [, failure] = await built.director.hire('floor-1');
 
       // Assert
-      expect({ failure, created: built.create.mock.calls }).toEqual({
+      expect({ failure, desks: desks(built) }).toEqual({
         failure: new FloorHasLeadFailure('floor-1'),
-        created: [],
+        desks: [],
       });
     });
 
@@ -303,12 +325,10 @@ describe('FloorDirector', () => {
           .all()
           .filter((task) => task.desk)
           .map(({ staffId, agentTypeId }) => `${staffId} ${agentTypeId}`),
-        created: built.create.mock.calls.length,
         floor: built.floors.find('floor-1'),
         dora: built.staff.find('staff-9'),
       }).toEqual({
         desks: ['staff-9 unit-director'],
-        created: 1,
         floor: before,
         dora: DORA,
       });
@@ -319,7 +339,7 @@ describe('FloorDirector', () => {
       const withDesk = office([DESK]);
       const without = office([], null);
       const broken = office([]);
-      broken.create.mockResolvedValue(Fail(new StorageFailure('disk')));
+      vi.spyOn(broken.tasksService, 'deskOf').mockResolvedValue(Fail(new StorageFailure('disk')));
 
       // Act
       const results = [
