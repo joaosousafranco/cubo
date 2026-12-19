@@ -247,6 +247,21 @@ describe('SkillLibrary', () => {
     },
   );
 
+  it('keeps a skill whose file cannot be removed, and says so', async () => {
+    // Arrange
+    const { skillLibrary, repository } = await library([aSkill('test-first')]);
+    repository.failOn('remove', new StorageFailure('disk'));
+
+    // Act
+    const [, failure] = await skillLibrary.remove('test-first');
+
+    // Assert
+    expect({ failure, kept: skillLibrary.get('test-first')?.id }).toEqual({
+      failure: new StorageFailure('disk'),
+      kept: 'test-first',
+    });
+  });
+
   describe('built-in skills', () => {
     const BUILT_INS: readonly BuiltInSkill[] = [
       { id: 'delegate', types: ['software-engineer', 'tester'], text: skillText('delegate') },
