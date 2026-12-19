@@ -1,4 +1,4 @@
-import { access, readdir, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -7,6 +7,7 @@ import { Injectable } from '@nestjs/common';
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
+import { JsonFile } from '../json-file/JsonFile';
 
 /** A store that keeps records per floor and can let go of a floor's records. */
 export interface FloorRecords {
@@ -26,20 +27,16 @@ export class FloorDataFiles extends FloorDataFolders {
     this.stores.push(records);
   }
 
-  /** The floors that have a folder with a floor.json; a folder without one is ignored. */
+  /**
+   * The floors that have a folder whose floor.json names that folder. A folder without one, with one that cannot be read,
+   * or with one of another floor (a copy under another name) is ignored, so no store reads or writes it.
+   */
   async floorIds(): Promise<readonly string[]> {
     const entries = await readdir(this.folder.path('floors'), { withFileTypes: true }).catch(
       () => [],
     );
     const folders = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-    const found = await Promise.all(
-      folders.map((id) =>
-        access(this.folder.floorPath(id, 'floor.json')).then(
-          () => true,
-          () => false,
-        ),
-      ),
-    );
+    const found = await Promise.all(folders.map((id) => this.holdsFloor(id)));
     return folders.filter((_, index) => found[index]);
   }
 
@@ -51,5 +48,10 @@ export class FloorDataFiles extends FloorDataFolders {
     } catch (error) {
       return Fail(new StorageFailure(error));
     }
+  }
+
+  private async holdsFloor(id: string): Promise<boolean> {
+    const [content] = await new JsonFile(this.folder.floorPath(id, 'floor.json')).read();
+    return typeof content === 'object' && content !== null && 'id' in content && content.id === id;
   }
 }

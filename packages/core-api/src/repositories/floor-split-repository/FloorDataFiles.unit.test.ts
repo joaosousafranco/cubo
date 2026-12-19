@@ -24,9 +24,9 @@ function filesOver(): FloorDataFiles {
   );
 }
 
-async function floor(id: string): Promise<void> {
+async function floor(id: string, content = JSON.stringify({ id })): Promise<void> {
   await mkdir(join(root, 'floors', id), { recursive: true });
-  await writeFile(join(root, 'floors', id, 'floor.json'), '{}');
+  await writeFile(join(root, 'floors', id, 'floor.json'), content);
 }
 
 describe('FloorDataFiles', () => {
@@ -60,6 +60,34 @@ describe('FloorDataFiles', () => {
       await floor('a');
       await mkdir(join(root, 'floors', 'empty'), { recursive: true });
       await writeFile(join(root, 'floors', 'stray.txt'), 'x');
+      const files = filesOver();
+
+      // Act
+      const ids = await files.floorIds();
+
+      // Assert
+      expect(ids).toEqual(['a']);
+    });
+
+    it('ignores a folder whose floor.json names another floor, as a copy under another name does', async () => {
+      // Arrange
+      await floor('a');
+      await floor('a copy', JSON.stringify({ id: 'a' }));
+      const files = filesOver();
+
+      // Act
+      const ids = await files.floorIds();
+
+      // Assert
+      expect(ids).toEqual(['a']);
+    });
+
+    it('ignores a folder whose floor.json does not parse or holds no floor', async () => {
+      // Arrange
+      await floor('a');
+      await floor('broken', '{ not json');
+      await floor('list', '[]');
+      await floor('nothing', 'null');
       const files = filesOver();
 
       // Act

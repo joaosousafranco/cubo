@@ -40,9 +40,9 @@ function repositoryOver(withGlobal = true): Things {
   return new Things(folder, new FloorDataFiles(folder), withGlobal);
 }
 
-async function floorFile(id: string, content?: string): Promise<string> {
+async function floorFile(id: string, content?: string, floorJsonId = id): Promise<string> {
   await mkdir(join(root, 'floors', id), { recursive: true });
-  await writeFile(join(root, 'floors', id, 'floor.json'), '{}');
+  await writeFile(join(root, 'floors', id, 'floor.json'), JSON.stringify({ id: floorJsonId }));
   const path = join(root, 'floors', id, 'things.json');
   if (content !== undefined) await writeFile(path, content);
   return path;
@@ -169,6 +169,38 @@ describe('FloorSplitRepository', () => {
 
       // Assert
       expect(failure).toBeUndefined();
+    });
+
+    it('reads nothing from a floor folder copied in under another name and never writes it', async () => {
+      // Arrange
+      const both = JSON.stringify([
+        { id: '1', floorId: 'a' },
+        { id: '2', floorId: 'a' },
+      ]);
+      const live = await floorFile('a', both);
+      const copy = await floorFile('a copy', both, 'a');
+      const repository = repositoryOver();
+
+      // Act
+      const [listed] = await repository.list();
+      await repository.save({ id: '1', floorId: 'a' });
+
+      // Assert
+      expect({
+        listed,
+        live: JSON.parse(await readFile(live, 'utf8')),
+        copy: await readFile(copy, 'utf8'),
+      }).toEqual({
+        listed: [
+          { id: '1', floorId: 'a' },
+          { id: '2', floorId: 'a' },
+        ],
+        live: [
+          { id: '1', floorId: 'a' },
+          { id: '2', floorId: 'a' },
+        ],
+        copy: both,
+      });
     });
 
     it('forgets a floor', async () => {
