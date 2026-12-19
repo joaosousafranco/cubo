@@ -75,6 +75,18 @@ describe('OfficeWorkshopLibrary', () => {
     ]);
   });
 
+  it('cannot read a hidden type', async () => {
+    // Arrange
+    const { office, library } = setup();
+    await office.agentTypes.save(anAgentType({ id: 'floor-director', hidden: true }));
+
+    // Act
+    const [, failure] = await library.read('agentType', 'floor-director');
+
+    // Assert
+    expect(failure).toEqual(new AgentTypeNotFoundFailure('floor-director'));
+  });
+
   it('saves an agent type, a new or changed skill and a new guard rail', async () => {
     // Arrange
     const { office, library } = setup();

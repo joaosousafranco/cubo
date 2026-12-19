@@ -122,7 +122,7 @@ export class PlaybookLibrary {
     if (failure) return Fail(failure);
     const [manifest, invalid] = this.playbookRules.parsePlaybook(
       text,
-      types.filter((type) => !type.temporary).map((type) => type.id),
+      types.filter((type) => !type.temporary && !type.hidden).map((type) => type.id),
     );
     if (invalid) return Fail(invalid);
     const now = this.clock.now();

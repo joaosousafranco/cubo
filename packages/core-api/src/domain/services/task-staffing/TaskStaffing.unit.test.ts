@@ -363,6 +363,24 @@ describe('TaskStaffing', () => {
       expect(failure).toEqual(new NoAssigneeFailure('software-engineer', 'Software Engineer'));
     });
 
+    it('treats the hidden floor director type as unknown, for a check or an assignment', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [anAgentType(), anAgentType({ id: 'floor-director', hidden: true })],
+      });
+      const director = { kind: 'agentType' as const, agentTypeId: 'floor-director' };
+
+      // Act
+      const [, checked] = await office.staffing.check('floor-1', director);
+      const [, assigned] = await office.staffing.assign('floor-1', director);
+
+      // Assert
+      expect([checked, assigned]).toEqual([
+        new AgentTypeNotFoundFailure('floor-director'),
+        new AgentTypeNotFoundFailure('floor-director'),
+      ]);
+    });
+
     it('refuses a type nobody does when hiring is off', async () => {
       // Arrange
       const office = await loaded({ staff: [], settings: { autoHire: false } });

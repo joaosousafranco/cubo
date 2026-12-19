@@ -6,6 +6,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { DepartmentNameTakenFailure } from '../../models/DepartmentNameTakenFailure';
 import { DepartmentNotFoundFailure } from '../../models/DepartmentNotFoundFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { InvalidStaffFailure } from '../../models/InvalidStaffFailure';
 import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -204,6 +205,28 @@ describe('StaffService', () => {
           agentTypeId: 'software-engineer',
         }),
       ]);
+    });
+  });
+
+  describe('hiring a director', () => {
+    it('hires a person of the hidden floor director type', async () => {
+      // Arrange
+      const office = testOffice({
+        staff: [],
+        agentTypes: [anAgentType({ id: 'floor-director', hidden: true })],
+      });
+
+      // Act
+      const [member] = await office.staffService.hireDirector({
+        floorId: 'floor-1',
+        departmentId: 'dep-1',
+        name: 'Zé',
+      });
+
+      // Assert
+      expect(member).toEqual(
+        expect.objectContaining({ agentTypeId: 'floor-director', name: 'Zé', autoHired: false }),
+      );
     });
   });
 
@@ -535,6 +558,51 @@ describe('StaffService', () => {
   });
 
   describe('error handling', () => {
+    it('refuses to hire, or move someone to, a hidden type', async () => {
+      // Arrange
+      const office = testOffice({
+        agentTypes: [anAgentType(), anAgentType({ id: 'floor-director', hidden: true })],
+      });
+
+      // Act
+      const [, hired] = await office.staffService.hire({ ...HIRE, agentTypeId: 'floor-director' });
+      const [, updated] = await office.staffService.update('staff-1', {
+        agentTypeId: 'floor-director',
+      });
+
+      // Assert
+      expect([hired, updated, office.staff.all().length]).toEqual([
+        new HiddenAgentTypeFailure('floor-director'),
+        new HiddenAgentTypeFailure('floor-director'),
+        1,
+      ]);
+    });
+
+    it('leaves a move to a type the office does not have to the staff rules', async () => {
+      // Arrange
+      const office = testOffice();
+
+      // Act
+      const [, failure] = await office.staffService.update('staff-1', { agentTypeId: 'nope' });
+
+      // Assert
+      expect(failure instanceof HiddenAgentTypeFailure).toBe(false);
+    });
+
+    it('reports a storage failure when reading the type someone is moved to', async () => {
+      // Arrange
+      const office = testOffice();
+      office.agentTypes.failOn('get', STORAGE);
+
+      // Act
+      const [, failure] = await office.staffService.update('staff-1', {
+        agentTypeId: 'software-engineer',
+      });
+
+      // Assert
+      expect(failure).toEqual(STORAGE);
+    });
+
     it.each([
       ['floor', { ...HIRE, floorId: 'nope' }, new FloorNotFoundFailure('nope')],
       ['department', { ...HIRE, departmentId: 'nope' }, new DepartmentNotFoundFailure('nope')],

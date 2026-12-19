@@ -200,6 +200,7 @@ describe('HarnessFolderSync', () => {
         anAgentType({ id: 'here', harnessId: 'claude-code' }),
         anAgentType({ id: 'hidden', harnessId: 'claude-code' }),
         anAgentType({ id: 'temp', harnessId: 'claude-code', temporary: true }),
+        anAgentType({ id: 'floor-director', harnessId: 'claude-code', hidden: true }),
       ],
     });
 
@@ -213,7 +214,15 @@ describe('HarnessFolderSync', () => {
       here: files.written.has('.claude/agents/here.md'),
       hidden: files.written.has('.claude/agents/hidden.md'),
       temp: files.written.has('.claude/agents/temp.md'),
-    }).toEqual({ review: true, gone: false, here: true, hidden: false, temp: false });
+      director: files.written.has('.claude/agents/floor-director.md'),
+    }).toEqual({
+      review: true,
+      gone: false,
+      here: true,
+      hidden: false,
+      temp: false,
+      director: false,
+    });
   });
 
   it('writes a type on any harness into the office harness’s folder only', async () => {

@@ -382,8 +382,8 @@ export class TasksService {
   ): Promise<Result<TaskTriage, TriageFailure | StorageFailure>> {
     const [listed, failure] = await this.agentTypes.list();
     if (failure) return Fail(failure);
-    // A one-task type is for its own task only.
-    const types = listed.filter((type) => !type.temporary);
+    // A one-task type is for its own task only; a hidden one belongs to the office.
+    const types = listed.filter((type) => !type.temporary && !type.hidden);
     if (types.length === 0) return Fail(new TriageFailure('the office has no agent types'));
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'triage',
