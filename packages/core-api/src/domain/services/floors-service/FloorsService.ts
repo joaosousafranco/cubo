@@ -29,6 +29,7 @@ import type { InvalidFloorFailure } from '../../models/InvalidFloorFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffingPolicies } from '../../models/StaffingPolicies';
 import type { StaffingChanges } from '../../models/StaffingPolicy';
+import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorDataFolders } from '../../ports/FloorDataFolders';
@@ -221,7 +222,7 @@ export class FloorsService {
    * (shells, browsers, chats), its tasks' notices, its people and what only it had in the library go, its worktrees are
    * tidied and, last, its folder in the office's data folder goes. With `deleteFolder`, the folder and its worktrees go
    * from disk too, once the office has checked it may delete them; when it may not, nothing is closed. A data folder that
-   * cannot be removed is answered once the floor is gone.
+   * cannot be removed is answered once the floor is gone, and so are notices that cannot be saved.
    */
   async close(
     floorId: string,
@@ -243,21 +244,34 @@ export class FloorsService {
       this.journal.remove(task.id);
     }
     await release();
-    // From here on, a step that fails tells the windows first: the ones before it already removed what they did.
+    // Notices that cannot be saved do not stop the close part way: the rest goes on, and that failure comes last.
     const [, noticesFailure] = await this.notices.dropTasks(tasks.map((task) => task.id));
-    if (noticesFailure) return this.changedWith(noticesFailure);
+    const [, failure] = await this.closeRest(
+      floor,
+      everyone.filter((m) => m.floorId === floorId),
+      deleteFolder,
+    );
+    if (failure) return Fail(failure);
+    return noticesFailure ? Fail(noticesFailure) : Ok(undefined);
+  }
+
+  /** A close after its tasks: its people, the library, its records, its data folder and, when asked, its folder. */
+  private async closeRest(
+    floor: Floor,
+    people: readonly StaffMember[],
+    deleteFolder: boolean,
+  ): Promise<Result<void, FolderNotDeletableFailure | StorageFailure>> {
+    // From here on, a step that fails tells the windows first: the ones before it already removed what they did.
     // The people go before the library: a source only this floor had is removed only once nobody works as its types.
-    for (const member of everyone.filter((m) => m.floorId === floorId)) {
-      await this.staff.remove(member.id);
-    }
-    const [, libraryFailure] = await this.library.leaveFloor(floorId);
+    for (const member of people) await this.staff.remove(member.id);
+    const [, libraryFailure] = await this.library.leaveFloor(floor.id);
     if (libraryFailure) return this.changedWith(libraryFailure);
-    const [, removeFailure] = await this.floors.remove(floorId);
+    const [, removeFailure] = await this.floors.remove(floor.id);
     if (removeFailure) return this.changedWith(removeFailure);
-    await this.scripts.removeFloor(floorId);
-    this.usage.dropFloor(floorId);
+    await this.scripts.removeFloor(floor.id);
+    this.usage.dropFloor(floor.id);
     if (floor.git) await this.worktrees.tidy(floor.path);
-    const [, folderFailure] = await this.floorData.remove(floorId);
+    const [, folderFailure] = await this.floorData.remove(floor.id);
     this.events.publish({ type: 'office.changed' });
     if (folderFailure) return Fail(folderFailure);
     if (!deleteFolder) return Ok(undefined);
