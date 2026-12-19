@@ -37,7 +37,7 @@ floor-split store to forget the floor.
   with a `StorageFailure` naming its path, so it is never overwritten and the failure reaches the user. Cost if wrong:
   a damaged floor is noticed only when something writes to it.
 - **A failed folder delete is not retried at start.** The floor is already gone from the office; the user can delete
-  the folder by hand. Cost if wrong: a leftover folder reappears as a floor on the next start.
+  the folder by hand. It cannot come back as a floor, since its `floor.json` was removed first. Cost if wrong: a leftover folder takes disk space.
 
 ## Review Focus
 
