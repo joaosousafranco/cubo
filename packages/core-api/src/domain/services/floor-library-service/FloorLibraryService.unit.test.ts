@@ -551,7 +551,7 @@ describe('FloorLibraryService', () => {
       });
     });
 
-    it('takes the floor out of a registry’s entries whose source is gone, removing a type none is left on', async () => {
+    it('takes the floor out of a registry’s entries whose source is gone, removing those none is left on', async () => {
       // Arrange
       const { service, agentTypes, library } = await setup({
         types: [
@@ -560,6 +560,11 @@ describe('FloorLibraryService', () => {
         ],
       });
       library.mirror('gone', [{ text: aSkill('lint').text, files: [] }], ['floor-1']);
+      library.mirror(
+        'gone-too',
+        [{ text: aSkill('format').text, files: [] }],
+        ['floor-1', 'floor-2'],
+      );
 
       // Act
       const [, failure] = await service.leaveFloor('floor-1');
@@ -568,8 +573,12 @@ describe('FloorLibraryService', () => {
       expect({
         failure,
         types: agentTypes.all().map((type) => [type.id, type.floors]),
-        lint: library.get('lint')?.floors,
-      }).toEqual({ failure: undefined, types: [['shared', ['floor-2']]], lint: [] });
+        skills: library.list().map((skill) => [skill.id, skill.floors]),
+      }).toEqual({
+        failure: undefined,
+        types: [['shared', ['floor-2']]],
+        skills: [['format', ['floor-2']]],
+      });
     });
 
     it('leaves every-floor items and other floors’ items alone', async () => {

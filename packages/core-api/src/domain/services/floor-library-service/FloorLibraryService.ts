@@ -239,11 +239,15 @@ export class FloorLibraryService {
       : this.agentTypes.save({ ...type, floors });
   }
 
-  /** A registry's skill whose source is gone is never removed by hand: it stays on the floors left, if none. */
+  /** A registry's skill left on no floor (its source is gone) leaves the library as a sync would drop it. */
   private async leaveSkill(skill: Skill, floorId: string): Promise<Result<void, StorageFailure>> {
     const floors = skill.floors!.filter((id) => id !== floorId);
-    if (floors.length > 0 || skill.registry) {
+    if (floors.length > 0) {
       this.skills.setFloors(skill.id, floors);
+      return Ok(undefined);
+    }
+    if (skill.registry) {
+      this.skills.forgetSkill(skill.id);
       return Ok(undefined);
     }
     const [, failure] = await this.skills.remove(skill.id);
