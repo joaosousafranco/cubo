@@ -14,6 +14,7 @@ import {
 } from '../../models/LeadWatch';
 import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
+import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
@@ -21,15 +22,19 @@ import type { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { FloorLead, type Seated } from '../floor-lead/FloorLead';
+import { FloorLead, type HireLeadFailure, type Seated } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
-import { type MessageFailure, TasksService } from '../tasks-service/TasksService';
+import {
+  type CreateTaskFailure,
+  type MessageFailure,
+  TasksService,
+} from '../tasks-service/TasksService';
 
 /** How often the office looks for blocked leads on the floors with a director. */
 export const WATCH_TICK_MS = 60 * 1000;
 
-/** The title of the task a director watches over the floor from, when they had none open. */
+/** The title of the director's desk: the task they watch over the floor from and talk to the user in. */
 export const DESK_TITLE = 'Watch over the floor';
 
 /** One of the floor's lead tasks, as the director sees it. */
@@ -68,11 +73,45 @@ export class FloorDirector {
     private readonly taskLifecycle: TaskLifecycle,
   ) {}
 
+  /** The user hires the floor's director, who gets their desk at once. */
+  async hire(floorId: string): Promise<Result<StaffMember, HireLeadFailure>> {
+    const [member, failure] = await this.lead.hire(floorId);
+    if (failure) return Fail(failure);
+    // A desk that could not open now opens on the watch's next round.
+    await this.desk(floorId);
+    return Ok(member);
+  }
+
+  /**
+   * The director's desk: one task per floor, theirs for as long as they are hired, where the office's notices and the user's
+   * messages reach them. It opens when the floor has a director and none is open; none without a director.
+   */
+  async desk(floorId: string): Promise<Result<Task | undefined, CreateTaskFailure>> {
+    const seated = await this.lead.director(floorId);
+    if (!seated) return Ok(undefined);
+    const open = this.tasks.openDesk(seated.lead);
+    if (open) return Ok(open);
+    const [started, failure] = await this.tasks.create({
+      floorId,
+      prompt: DESK_TITLE,
+      target: { kind: 'person', staffId: seated.lead.id },
+      desk: true,
+    });
+    return failure ? Fail(failure) : Ok(started.task);
+  }
+
+  /** Opens the desk of every floor's director who has none: a director seated before desks gets one at start. */
+  async openDesks(): Promise<void> {
+    const [floors] = await this.floors.list();
+    for (const floor of floors ?? []) if (floor.lead) await this.desk(floor.id);
+  }
+
   /** Tells each floor's director about the leads that look blocked and that they were not told about yet. */
   async watch(): Promise<void> {
     if (this.watching) return;
     this.watching = true;
     try {
+      await this.openDesks();
       const [floors] = await this.floors.list();
       for (const floor of floors ?? []) {
         const seated = floor.lead ? await this.lead.director(floor.id) : undefined;
@@ -185,24 +224,11 @@ export class FloorDirector {
     }
   }
 
-  /** Tells the director at their desk: their latest open task of their own, or a new one when they have none. */
+  /** Tells the director at their desk. */
   private async tell(seated: Seated, message: string): Promise<boolean> {
-    const desk = this.journal
-      .all()
-      .filter(
-        (task) =>
-          task.staffId === seated.lead.id && !task.parentTaskId && this.taskLifecycle.isOpen(task),
-      )
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    if (desk) {
-      const [, failure] = await this.tasks.send(desk.id, message);
-      return !failure;
-    }
-    const [, failure] = await this.tasks.create({
-      floorId: seated.floor.id,
-      prompt: `${DESK_TITLE}\n\n${message}`,
-      target: { kind: 'person', staffId: seated.lead.id },
-    });
+    const [desk] = await this.desk(seated.floor.id);
+    if (!desk) return false;
+    const [, failure] = await this.tasks.send(desk.id, message);
     return !failure;
   }
 

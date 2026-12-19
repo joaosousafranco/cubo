@@ -5,9 +5,9 @@ import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrow
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorChats } from '../../../domain/services/floor-chats/FloorChats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { FloorInterview } from '../../../domain/services/floor-interview/FloorInterview';
+import { FloorDirector } from '../../../domain/services/floor-director/FloorDirector';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { FloorLead } from '../../../domain/services/floor-lead/FloorLead';
+import { FloorInterview } from '../../../domain/services/floor-interview/FloorInterview';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorTerminals } from '../../../domain/services/floor-terminals/FloorTerminals';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -23,7 +23,7 @@ import { commandResult } from '../commands/commands.mappers';
 export class FloorsController {
   constructor(
     private readonly floors: FloorsService,
-    private readonly lead: FloorLead,
+    private readonly director: FloorDirector,
     private readonly interview: FloorInterview,
     private readonly runner: TaskRunner,
     private readonly terminals: FloorTerminals,
@@ -99,18 +99,12 @@ export class FloorsController {
     return commandResult(await this.floors.setTypeDial(floorId, agentTypeId, preset));
   }
 
-  @Command('floors.setLead')
-  async setLead(
-    @CommandInput('floors.setLead') { floorId, staffId }: ParsedCommand<'floors.setLead'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.lead.seat(floorId, staffId));
-  }
-
+  /** The floor's director is hired, never seated from the staff, and stays until fired. */
   @Command('floors.hireLead')
   async hireLead(
-    @CommandInput('floors.hireLead') { floorId, agentTypeId }: ParsedCommand<'floors.hireLead'>,
+    @CommandInput('floors.hireLead') { floorId }: ParsedCommand<'floors.hireLead'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.lead.hire(floorId, agentTypeId));
+    return commandResult(await this.director.hire(floorId));
   }
 
   @Command('floors.interview')

@@ -840,6 +840,23 @@ describe('CommandPalette', () => {
       });
     });
 
+    it('offers no stop for the floor director’s desk', async () => {
+      // Arrange
+      await openAndType('fix the', {
+        snapshot: { ...SNAPSHOT, tasks: [aTask({ desk: true })] },
+      });
+
+      // Act
+      press('Tab');
+
+      // Assert
+      expect(options().map((option) => option.textContent)).toEqual([
+        'Open the task room',
+        'Show on the floor',
+        'Pin',
+      ]);
+    });
+
     it('asks once more before stopping a task, and forgets the question on moving away', async () => {
       // Arrange
       const { client } = await openAndType('fix the');

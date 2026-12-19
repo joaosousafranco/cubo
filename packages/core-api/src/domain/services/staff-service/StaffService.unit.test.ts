@@ -5,6 +5,7 @@ import { TEST_NOW } from '../../../../test/TestSystem';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import { DepartmentNameTakenFailure } from '../../models/DepartmentNameTakenFailure';
 import { DepartmentNotFoundFailure } from '../../models/DepartmentNotFoundFailure';
+import { DirectorStaysFailure } from '../../models/DirectorStaysFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { InvalidStaffFailure } from '../../models/InvalidStaffFailure';
@@ -281,6 +282,69 @@ describe('StaffService', () => {
         expect(failure).toEqual(new StorageFailure('disk'));
       },
     );
+  });
+
+  describe('the floor director staying', () => {
+    const LED = aFloor({ lead: { staffId: 'staff-1', since: TEST_NOW } });
+
+    it('keeps the director in their office and of their type, and lets other changes through', async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [LED],
+        staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Ana' })],
+        agentTypes: [anAgentType(), anAgentType({ id: 'reviewer' })],
+      });
+
+      // Act
+      const results = [
+        await office.staffService.update('staff-1', { departmentId: 'dep-2' }),
+        await office.staffService.update('staff-1', { agentTypeId: 'reviewer' }),
+        await office.staffService.update('staff-1', {
+          departmentId: 'dep-1',
+          agentTypeId: 'software-engineer',
+          name: 'Zé',
+        }),
+        await office.staffService.update('staff-2', { agentTypeId: 'reviewer' }),
+      ];
+
+      // Assert
+      expect(results.map(([member, failure]) => failure ?? member?.name)).toEqual([
+        new DirectorStaysFailure('staff-1'),
+        new DirectorStaysFailure('staff-1'),
+        'Zé',
+        'Ana',
+      ]);
+    });
+
+    it('never fires the director with the lounge', async () => {
+      // Arrange
+      const office = testOffice({ floors: [LED], staff: [aStaffMember()] });
+      await office.journal.load();
+
+      // Act
+      const [result] = await office.staffService.fireLounge('floor-1', ['staff-1']);
+
+      // Assert
+      expect({ result, left: office.staff.all().map((m) => m.id) }).toEqual({
+        result: { fired: [], kept: ['staff-1'] },
+        left: ['staff-1'],
+      });
+    });
+
+    it('says when it cannot read the floor', async () => {
+      // Arrange
+      const office = testOffice({ floors: [LED], staff: [aStaffMember()] });
+      office.floors.failOn('get', STORAGE);
+
+      // Act
+      const [, updateFailure] = await office.staffService.update('staff-1', {
+        departmentId: 'dep-2',
+      });
+      const [, loungeFailure] = await office.staffService.fireLounge('floor-1', ['staff-1']);
+
+      // Assert
+      expect([updateFailure, loungeFailure]).toEqual([STORAGE, STORAGE]);
+    });
   });
 
   describe('leaving', () => {

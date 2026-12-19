@@ -252,7 +252,8 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           >
             {task.title}
           </h3>
-          {ACTIVE.has(task.status) && (
+          {/* The floor director's desk does not stop: it only restarts. */}
+          {ACTIVE.has(task.status) && !task.desk && (
             <Button
               size="sm"
               variant="outline"

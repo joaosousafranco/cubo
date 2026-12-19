@@ -409,7 +409,7 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
                 `/floors/${task.floorId}?${new URLSearchParams({ ...(task.staffId ? { person: task.staffId } : {}), task: task.id })}`,
               ),
           },
-          ...(ACTIVE.has(task.status)
+          ...(ACTIVE.has(task.status) && !task.desk
             ? [
                 {
                   id: 'stop',

@@ -5,9 +5,7 @@ import { Crown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
-import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
-import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
 /** The mark of the person at the floor's head desk. */
@@ -42,35 +40,21 @@ function useEntryText() {
 }
 
 /**
- * The floor's head desk as a person's card shows it: whether they lead the floor and since when, a button to seat them or
- * have them step down, and what the seat did lately, whoever sat there.
+ * The floor's head desk as a person's card shows it: whether they lead the floor and since when, and what the seat did
+ * lately, whoever sat there. A director is hired for the desk and stays until fired: nobody is seated or unseated here.
  */
 export function LeadSeat({ person }: { person: StaffMemberView }) {
   const floorLeads = useInjection(FloorLeads);
   const { t, i18n } = useTranslation();
   const snapshot = useSnapshot();
-  const { run } = useInjection(OfficeStore);
   const text = useEntryText();
   const seat = floorLeads.seatOf(snapshot, person);
-  const current = floorLeads.leadOf(snapshot, person.floorId);
   const history = floorLeads.seatHistory(snapshot, person.floorId);
   return (
     <section aria-label={t('lead.title')} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <Crown className="size-4 text-muted-foreground" aria-hidden />
         <h3 className="flex-1 text-sm font-medium">{t('lead.title')}</h3>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void run('floors.setLead', {
-              floorId: person.floorId,
-              staffId: seat ? null : person.id,
-            })
-          }
-        >
-          {seat ? t('lead.stepDown') : t('lead.make')}
-        </Button>
       </div>
       <p className="text-xs text-pretty text-muted-foreground">
         {seat
@@ -78,9 +62,7 @@ export function LeadSeat({ person }: { person: StaffMemberView }) {
               floor: seat.floorName,
               date: new Date(seat.since).toLocaleDateString(i18n.language),
             })
-          : current
-            ? t('lead.replaces', { name: current.name })
-            : t('lead.about')}
+          : t('lead.about')}
       </p>
       {history.length > 0 && (
         <ul aria-label={t('lead.history')} className="flex flex-col gap-1 border-l pl-3">

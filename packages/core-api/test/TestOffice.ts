@@ -358,6 +358,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffing,
     models.staffingPolicies,
     models.taskLifecycle,
+    // The lead and the staff each need the other: the staff reach the lead once it is built below.
+    mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
   );
   const lead = new FloorLead(
     floors,
@@ -371,7 +373,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     staffService,
     models.floorRules,
-    models.staffing,
     models.leadAnswerText,
     journal,
     models.taskLifecycle,

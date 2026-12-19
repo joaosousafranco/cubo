@@ -1,6 +1,7 @@
 /**
  * What a floor's director did, as its seat keeps it. `helped` is the office telling the director a lead looks blocked;
- * `messaged` and `restarted` are what the director did about a lead's task.
+ * `messaged` and `restarted` are what the director did about a lead's task; `started` is a task the director started for
+ * the user, and `conflict` an overlap of two tasks handed to the director.
  */
 export type LeadEntryKind =
   | 'seated'
@@ -11,7 +12,9 @@ export type LeadEntryKind =
   | 'proposed'
   | 'helped'
   | 'messaged'
-  | 'restarted';
+  | 'restarted'
+  | 'started'
+  | 'conflict';
 
 /** A floor's lead: the person at the head desk, and since when. */
 export type LeadSeat = { readonly staffId: string; readonly since: string };

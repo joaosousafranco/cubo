@@ -15,16 +15,10 @@ import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
-import type { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
-import type { InvalidStaffFailure } from '../../models/InvalidStaffFailure';
 import { MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LeadAnswerText } from '../../models/LeadAnswerText';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Staffing } from '../../models/Staffing';
 import type { StaffMember } from '../../models/StaffMember';
-import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
-import { StaffNotOnFloorFailure } from '../../models/StaffNotOnFloorFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -50,15 +44,7 @@ export type LeadDecision =
   | { readonly kind: 'answered'; readonly message: string }
   | { readonly kind: 'user'; readonly questions: readonly ReplyQuestion[] };
 
-export type SeatFailure =
-  | FloorNotFoundFailure
-  | StaffNotFoundFailure
-  | StaffNotOnFloorFailure
-  | HiddenAgentTypeFailure
-  | InvalidStaffFailure
-  | StorageFailure;
-
-export type HireLeadFailure = FloorHasLeadFailure | HireFailure | SeatFailure;
+export type HireLeadFailure = FloorHasLeadFailure | HireFailure;
 
 /** The person at a floor's head desk, the floor, and their agent type when it is still there. */
 export type Seated = {
@@ -71,8 +57,8 @@ export type Seated = {
 export type Entry = Omit<LeadEntry, 'id' | 'at' | 'floorId' | 'leadId' | 'leadName'>;
 
 /**
- * A floor's lead, which the user sees as the floor director: any person on the floor, whatever their agent type, sits at
- * the head desk, in a department of their own. The director hands out the work the office decides about, answers its
+ * A floor's lead, which the user sees as the floor director: a person the user hires for the head desk, in a department
+ * of their own, who stays until fired. The director hands out the work the office decides about, answers its
  * people's questions when it can settle them all, and proposes rules for the user's OK. It changes no rule and no
  * autonomy. The seat keeps a log of what it did, newest first, whoever sat there.
  */
@@ -92,7 +78,6 @@ export class FloorLead {
     private readonly clock: Clock,
     @Inject(forwardRef(() => StaffService)) private readonly staffing: StaffService,
     private readonly floorRules: FloorRules,
-    private readonly staffingCheck: Staffing,
     private readonly leadAnswerText: LeadAnswerText,
     private readonly journal: TaskJournal,
     private readonly taskLifecycle: TaskLifecycle,
@@ -110,59 +95,10 @@ export class FloorLead {
   }
 
   /**
-   * Seats a person of the floor at its head desk, in the director's office, or, with `null`, leaves the desk empty. Whoever
-   * leaves the desk goes back to the department the staffing rules pick; an empty director's office goes away.
+   * The user hires the floor's director: a new person of the floor director type, straight into the director's office,
+   * seated at the head desk. They stay until they are fired; a floor whose desk is taken keeps its director.
    */
-  async seat(floorId: string, staffId: string | null): Promise<Result<void, SeatFailure>> {
-    const [floor, floorFailure] = await this.floors.get(floorId);
-    if (floorFailure) return Fail(floorFailure);
-    if (!floor) return Fail(new FloorNotFoundFailure(floorId));
-    const before = await this.seatedOn(floor.id);
-    if (staffId === null) {
-      if (!floor.lead) return Ok(undefined);
-      const { lead: _lead, ...empty } = floor;
-      const [, saveFailure] = await this.floors.save(empty);
-      if (saveFailure) return Fail(saveFailure);
-      if (before) {
-        this.record(floor.id, before.lead, { kind: 'left' });
-        const [, movedFailure] = await this.moveOut(before.lead);
-        if (movedFailure) return Fail(movedFailure);
-      }
-      this.events.publish({ type: 'office.changed' });
-      return Ok(undefined);
-    }
-    const [member, memberFailure] = await this.staff.get(staffId);
-    if (memberFailure) return Fail(memberFailure);
-    if (!member) return Fail(new StaffNotFoundFailure(staffId));
-    if (member.floorId !== floor.id) return Fail(new StaffNotOnFloorFailure(staffId, floor.id));
-    if (before?.lead.id === member.id) return Ok(undefined);
-    const office = this.floorRules.directorDepartment(floor, { id: this.ids.newId('lead') });
-    const [, saveFailure] = await this.floors.save({
-      ...office.floor,
-      lead: { staffId: member.id, since: this.clock.now() },
-    });
-    if (saveFailure) return Fail(saveFailure);
-    if (member.departmentId !== office.department.id) {
-      const [, movedFailure] = await this.staffing.update(member.id, {
-        departmentId: office.department.id,
-      });
-      if (movedFailure) return Fail(movedFailure);
-    }
-    if (before) {
-      this.record(floor.id, before.lead, { kind: 'left' });
-      const [, movedFailure] = await this.moveOut(before.lead);
-      if (movedFailure) return Fail(movedFailure);
-    }
-    this.record(floor.id, member, { kind: 'seated' });
-    this.events.publish({ type: 'office.changed' });
-    return Ok(undefined);
-  }
-
-  /**
-   * The user hires a floor director: a new person of the type, straight into the director's office, seated at the head
-   * desk. A floor whose desk is taken keeps its director: the user unseats them first.
-   */
-  async hire(floorId: string, agentTypeId: string): Promise<Result<StaffMember, HireLeadFailure>> {
+  async hire(floorId: string): Promise<Result<StaffMember, HireLeadFailure>> {
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
@@ -170,19 +106,30 @@ export class FloorLead {
     const office = this.floorRules.directorDepartment(floor, { id: this.ids.newId('lead') });
     const [, saveFailure] = await this.floors.save(office.floor);
     if (saveFailure) return Fail(saveFailure);
-    const [member, hireFailure] = await this.staffing.hire({
+    const [member, hireFailure] = await this.staffing.hireDirector({
       floorId: floor.id,
       departmentId: office.department.id,
-      agentTypeId,
     });
     if (hireFailure) {
       // Nobody was hired: the floor goes back to how it was, without an empty director's office.
       await this.floors.save(floor);
       return Fail(hireFailure);
     }
-    const [, seatFailure] = await this.seat(floor.id, member.id);
+    const [, seatFailure] = await this.seatHired(office.floor, member);
     if (seatFailure) return Fail(seatFailure);
     return Ok(member);
+  }
+
+  /** The director leaves the office: the head desk is left empty, and the log keeps that they left. */
+  async leave(member: StaffMember): Promise<Result<void, StorageFailure>> {
+    const [floor, floorFailure] = await this.floors.get(member.floorId);
+    if (floorFailure) return Fail(floorFailure);
+    if (floor?.lead?.staffId !== member.id) return Ok(undefined);
+    const { lead: _lead, ...empty } = floor;
+    const [, saveFailure] = await this.floors.save(empty);
+    if (saveFailure) return Fail(saveFailure);
+    this.record(floor.id, member, { kind: 'left' });
+    return Ok(undefined);
   }
 
   /** The person at the floor's head desk, while they still work on the floor. */
@@ -195,31 +142,18 @@ export class FloorLead {
     this.record(floorId, director, entry);
   }
 
-  /** A person leaving the head desk goes from the director's office to the department the staffing rules pick. */
-  private async moveOut(member: StaffMember): Promise<Result<void, SeatFailure>> {
-    const [floor, floorFailure] = await this.floors.get(member.floorId);
-    if (floorFailure) return Fail(floorFailure);
-    if (!floor || !this.floorRules.findDepartment(floor, member.departmentId)?.director)
-      return Ok(undefined);
-    const [type] = await this.agentTypes.get(member.agentTypeId);
-    const [everyone, listFailure] = await this.staff.list();
-    if (listFailure) return Fail(listFailure);
-    if (!type) return Ok(undefined);
-    const choice = this.staffingCheck.departmentFor(floor, type, everyone);
-    const departmentId = choice.kind === 'existing' ? choice.department.id : this.ids.newId('lead');
-    if (choice.kind === 'new') {
-      const [withDepartment] = this.floorRules.addDepartment(floor, {
-        id: departmentId,
-        name: choice.name,
-        defaultAgentTypeId: type.id,
-      });
-      // A department of that name is the director's own: the person stays where they are.
-      if (!withDepartment) return Ok(undefined);
-      const [, saveFailure] = await this.floors.save(withDepartment);
-      if (saveFailure) return Fail(saveFailure);
-    }
-    const [, movedFailure] = await this.staffing.update(member.id, { departmentId });
-    return movedFailure ? Fail(movedFailure) : Ok(undefined);
+  /** Seats the director just hired, in their office, at the floor's head desk. */
+  private async seatHired(
+    floor: Floor,
+    member: StaffMember,
+  ): Promise<Result<void, StorageFailure>> {
+    const [, saveFailure] = await this.floors.save({
+      ...floor,
+      lead: { staffId: member.id, since: this.clock.now() },
+    });
+    if (saveFailure) return Fail(saveFailure);
+    this.record(floor.id, member, { kind: 'seated' });
+    return Ok(undefined);
   }
 
   /** How the triage question opens on a floor with a lead: the lead hands out the work. */

@@ -55,6 +55,8 @@ export function PersonDrawer() {
   const effort = person.effort ? modelChoices.effortName(person.effort, harness) : undefined;
   const oneTask = selectors.hereForOneTask(snapshot, person);
   const context = personContexts.personContext(snapshot, person);
+  // Work for the floor's director goes to their desk, as a message: the office sends it there.
+  const giveTask = floorLeads.isLead(snapshot, person) ? t('lead.message') : t('drawer.giveTask');
 
   return (
     <Sheet open onOpenChange={(open) => !open && drawer.close()}>
@@ -111,7 +113,7 @@ export function PersonDrawer() {
               }
             >
               <ClipboardPlus />
-              {t('drawer.giveTask')}
+              {giveTask}
             </Button>
             <Button
               size="icon-sm"
@@ -182,7 +184,7 @@ export function PersonDrawer() {
                 }
               >
                 <ClipboardPlus />
-                {t('drawer.giveTask')}
+                {giveTask}
               </Button>
             </div>
             <PersonRecord person={person} />
@@ -228,14 +230,16 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
             <ArrowUpToLine />
             {t('drawer.makeNext')}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void run('tasks.close', { taskId: task.id })}
-          >
-            <X />
-            {t('drawer.close')}
-          </Button>
+          {!task.desk && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void run('tasks.close', { taskId: task.id })}
+            >
+              <X />
+              {t('drawer.close')}
+            </Button>
+          )}
         </header>
         <div className="flex flex-col gap-3 overflow-auto p-5">
           <p className="text-sm text-muted-foreground">{t('drawer.queuedHint', { type })}</p>

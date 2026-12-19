@@ -14,6 +14,8 @@ import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsService } from '../../domain/services/floors-service/FloorsService';
@@ -82,6 +84,7 @@ export class OfficeLoading {
     private readonly tasks: TasksService,
     private readonly temporaryStaff: TemporaryStaff,
     private readonly scripts: KeptScriptsService,
+    private readonly director: FloorDirector,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -113,6 +116,8 @@ export class OfficeLoading {
       async () => Ok(await this.testBrowsers.closeAll()),
       () => this.floors.inspectAll(),
       () => this.tasks.recover(),
+      // Once the seats and the tasks are in: a director seated before desks gets one.
+      async () => Ok(await this.director.openDesks()),
       // One-task types whose task closed while the office was not there to see it.
       () => this.temporaryStaff.sweep(),
     ]);

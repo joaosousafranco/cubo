@@ -176,7 +176,9 @@ export class TasksController {
   async drop(
     @CommandInput('tasks.drop') { taskId }: ParsedCommand<'tasks.drop'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.drop(taskId)));
+    return commandResult(
+      await this.swept(this.tasks.unlessDesk(taskId, () => this.review.drop(taskId))),
+    );
   }
 
   @Command('tasks.keepAttempt')

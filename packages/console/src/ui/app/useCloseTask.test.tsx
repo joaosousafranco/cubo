@@ -44,6 +44,14 @@ describe('canClose', () => {
     // Assert
     expect(result).toBe(closable);
   });
+
+  it('never closes the floor director’s desk by hand', () => {
+    // Act
+    const result = canClose(aTask({ status: 'idle', desk: true }));
+
+    // Assert
+    expect(result).toBe(false);
+  });
 });
 
 describe('useCloseTask', () => {

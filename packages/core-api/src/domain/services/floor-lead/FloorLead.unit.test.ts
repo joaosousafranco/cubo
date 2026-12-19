@@ -8,8 +8,6 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { DIRECTOR_DEPARTMENT } from '../../models/Floor';
 import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
-import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
-import { StaffNotOnFloorFailure } from '../../models/StaffNotOnFloorFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import { MAX_LEAD_ENTRIES } from './FloorLead';
 
@@ -22,6 +20,7 @@ const REVIEWER = anAgentType({
   instructions: 'Keep changes small.',
   harnessId: 'harness-2',
 });
+const DIRECTOR_TYPE = anAgentType({ id: 'floor-director', title: 'Floor Director', hidden: true });
 const WORKTREE = { repository: '/work/orders-api', path: '/work/trees/fix', branch: 'fix' };
 const QUESTIONS = [
   { text: 'Round per line or per invoice?', options: ['Per line', 'Per invoice'] },
@@ -36,7 +35,7 @@ function office(lead: string | null = 'staff-2') {
       aFloor({ id: 'floor-2', name: 'finance', path: '/work/finance' }),
     ],
     staff: [RITA, MARTA, RUI],
-    agentTypes: [anAgentType(), REVIEWER],
+    agentTypes: [anAgentType(), REVIEWER, DIRECTOR_TYPE],
     harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
   });
 }
@@ -53,266 +52,51 @@ const entry = (index: number, overrides: Partial<LeadEntry> = {}): LeadEntry => 
 
 describe('FloorLead', () => {
   describe('the seat', () => {
-    it('seats a person of the floor, changes who sits there, and leaves the desk empty, keeping each in the log', async () => {
+    it('hires a floor director into the director’s office and seats them, keeping it in the log', async () => {
       // Arrange
       const built = office(null);
 
       // Act
-      const seated = await built.lead.seat('floor-1', 'staff-2');
-      const again = await built.lead.seat('floor-1', 'staff-2');
-      const changed = await built.lead.seat('floor-1', 'staff-1');
+      const [hired, failure] = await built.lead.hire('floor-1');
       const [floor] = await built.floors.get('floor-1');
-      const emptied = await built.lead.seat('floor-1', null);
-      const stillEmpty = await built.lead.seat('floor-1', null);
-      const [after] = await built.floors.get('floor-1');
       await flush();
-
-      // Assert
-      expect({
-        results: [seated, again, changed, emptied, stillEmpty].map(([, failure]) => failure),
-        lead: floor?.lead,
-        after: after?.lead,
-        log: built.lead.list().map(({ kind, leadName }) => `${kind} ${leadName}`),
-        stored: built.leadRecords.all().length,
-      }).toEqual({
-        results: [undefined, undefined, undefined, undefined, undefined],
-        lead: { staffId: 'staff-1', since: TEST_NOW },
-        after: undefined,
-        log: ['left Rita', 'seated Rita', 'left Marta', 'seated Marta'],
-        stored: 4,
-      });
-    });
-
-    it('empties a desk whose lead is gone without a log entry', async () => {
-      // Arrange
-      const built = office('staff-9');
-
-      // Act
-      const [, failure] = await built.lead.seat('floor-1', null);
-
-      // Assert
-      expect({
-        failure,
-        lead: (await built.floors.get('floor-1'))[0]?.lead,
-        log: built.lead.list(),
-      }).toEqual({
-        failure: undefined,
-        lead: undefined,
-        log: [],
-      });
-    });
-
-    it('seats only a person who works on the floor', async () => {
-      // Arrange
-      const built = office();
-
-      // Act
-      const results = [
-        await built.lead.seat('floor-9', 'staff-1'),
-        await built.lead.seat('floor-1', 'staff-9'),
-        await built.lead.seat('floor-1', 'staff-3'),
-      ];
-
-      // Assert
-      expect(results.map(([, failure]) => failure)).toEqual([
-        new FloorNotFoundFailure('floor-9'),
-        new StaffNotFoundFailure('staff-9'),
-        new StaffNotOnFloorFailure('staff-3', 'floor-1'),
-      ]);
-    });
-
-    it('says when the office cannot read or keep the seat', async () => {
-      // Arrange
-      const failure = new StorageFailure('disk');
-      const unreadable = office();
-      unreadable.floors.failOn('get', failure);
-      const noStaff = office();
-      noStaff.staff.failOn('get', failure);
-      const unsaved = office();
-      unsaved.floors.failOn('save', failure);
-
-      // Act
-      const results = [
-        await unreadable.lead.seat('floor-1', 'staff-1'),
-        await noStaff.lead.seat('floor-1', 'staff-1'),
-        await unsaved.lead.seat('floor-1', 'staff-1'),
-        await unsaved.lead.seat('floor-1', null),
-      ];
-
-      // Assert
-      expect(results.map(([, each]) => each)).toEqual([failure, failure, failure, failure]);
-    });
-  });
-
-  describe("the director's office", () => {
-    /** Who sits in which department, by name, and the floor's departments. */
-    async function seating(built: ReturnType<typeof office>) {
-      const [floor] = await built.floors.get('floor-1');
-      const departments = floor?.departments ?? [];
-      const nameOf = (id: string) => departments.find((d) => d.id === id)?.name;
-      return {
-        people: Object.fromEntries(
-          built.staff
-            .all()
-            .filter((s) => s.floorId === 'floor-1')
-            .map((s) => [s.name, nameOf(s.departmentId)]),
-        ),
-        departments: departments.map((d) => `${d.name}${d.director ? ' (director)' : ''}`),
-      };
-    }
-
-    it('moves whoever sits at the head desk into it, and whoever leaves to the department staffing picks', async () => {
-      // Arrange
-      const built = office(null);
-
-      // Act
-      await built.lead.seat('floor-1', 'staff-2');
-      const marta = await seating(built);
-      await built.lead.seat('floor-1', 'staff-1');
-      const rita = await seating(built);
-      await built.lead.seat('floor-1', null);
-      const nobody = await seating(built);
-
-      // Assert
-      expect({ marta, rita, nobody }).toEqual({
-        marta: {
-          people: { Rita: 'Engineering', Marta: DIRECTOR_DEPARTMENT },
-          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`],
-        },
-        rita: {
-          people: { Rita: DIRECTOR_DEPARTMENT, Marta: 'Reviewer' },
-          departments: ['Engineering', `${DIRECTOR_DEPARTMENT} (director)`, 'Reviewer'],
-        },
-        nobody: {
-          people: { Rita: 'Engineering', Marta: 'Reviewer' },
-          departments: ['Engineering', 'Reviewer'],
-        },
-      });
-    });
-
-    it('leaves a lead seated before directors had an office where they sit', async () => {
-      // Arrange
-      const built = office('staff-2');
-
-      // Act
-      const [, failure] = await built.lead.seat('floor-1', null);
-
-      // Assert
-      expect({ failure, ...(await seating(built)) }).toEqual({
-        failure: undefined,
-        people: { Rita: 'Engineering', Marta: 'Engineering' },
-        departments: ['Engineering'],
-      });
-    });
-
-    it('keeps a director whose type is gone, or whose department name is the office’s own, where they sit', async () => {
-      // Arrange
-      const gone = office(null);
-      await gone.lead.seat('floor-1', 'staff-2');
-      await gone.agentTypes.remove('reviewer');
-      const clash = office(null);
-      await clash.agentTypes.save({ ...REVIEWER, title: DIRECTOR_DEPARTMENT });
-      await clash.lead.seat('floor-1', 'staff-2');
-
-      // Act
-      await gone.lead.seat('floor-1', null);
-      await clash.lead.seat('floor-1', null);
-
-      // Assert
-      expect([(await seating(gone)).people.Marta, (await seating(clash)).people.Marta]).toEqual([
-        DIRECTOR_DEPARTMENT,
-        DIRECTOR_DEPARTMENT,
-      ]);
-    });
-
-    it('says when it cannot move a person in or out', async () => {
-      // Arrange
-      const failure = new StorageFailure('disk');
-      const noMoveIn = office(null);
-      vi.spyOn(noMoveIn.staffService, 'update').mockResolvedValueOnce(Fail(failure));
-      const noList = office(null);
-      await noList.lead.seat('floor-1', 'staff-2');
-      noList.staff.failOn('list', failure);
-      const noMoveOut = office(null);
-      await noMoveOut.lead.seat('floor-1', 'staff-2');
-      vi.spyOn(noMoveOut.staffService, 'update').mockResolvedValueOnce(Fail(failure));
-      const noReplace = office(null);
-      await noReplace.lead.seat('floor-1', 'staff-2');
-      const update = noReplace.staffService.update.bind(noReplace.staffService);
-      vi.spyOn(noReplace.staffService, 'update')
-        .mockImplementationOnce(update)
-        .mockResolvedValueOnce(Fail(failure));
-      const noDepartment = office(null);
-      await noDepartment.lead.seat('floor-1', 'staff-2');
-      const save = noDepartment.floors.save.bind(noDepartment.floors);
-      vi.spyOn(noDepartment.floors, 'save')
-        .mockImplementationOnce(save)
-        .mockResolvedValueOnce(Fail(failure));
-      const noFloor = office(null);
-      await noFloor.lead.seat('floor-1', 'staff-2');
-      const get = noFloor.floors.get.bind(noFloor.floors);
-      vi.spyOn(noFloor.floors, 'get')
-        .mockImplementationOnce(get)
-        .mockImplementationOnce(get)
-        .mockResolvedValueOnce(Fail(failure));
-
-      // Act
-      const results = [
-        await noMoveIn.lead.seat('floor-1', 'staff-2'),
-        await noList.lead.seat('floor-1', null),
-        await noMoveOut.lead.seat('floor-1', null),
-        await noReplace.lead.seat('floor-1', 'staff-1'),
-        await noDepartment.lead.seat('floor-1', null),
-        await noFloor.lead.seat('floor-1', null),
-      ];
-
-      // Assert
-      expect(results.map(([, each]) => each)).toEqual([
-        failure,
-        failure,
-        failure,
-        failure,
-        failure,
-        failure,
-      ]);
-    });
-
-    it('hires a director of the type into it and seats them', async () => {
-      // Arrange
-      const built = office(null);
-
-      // Act
-      const [hired, failure] = await built.lead.hire('floor-1', 'reviewer');
-      const [floor] = await built.floors.get('floor-1');
 
       // Assert
       expect({
         failure,
         type: hired?.agentTypeId,
-        seated: floor?.lead?.staffId === hired?.id,
-        department: floor?.departments.find((d) => d.id === hired?.departmentId)?.director,
-      }).toEqual({ failure: undefined, type: 'reviewer', seated: true, department: true });
+        lead: floor?.lead,
+        department: floor?.departments.find((d) => d.id === hired?.departmentId)?.name,
+        log: built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`),
+      }).toEqual({
+        failure: undefined,
+        type: 'floor-director',
+        lead: { staffId: hired?.id, since: TEST_NOW },
+        department: DIRECTOR_DEPARTMENT,
+        log: [`seated ${hired?.id}`],
+      });
     });
 
     it('hires no second director, and leaves the floor as it was when nobody could be hired', async () => {
       // Arrange
       const taken = office('staff-2');
-      const unknown = office(null);
+      const noType = office(null);
+      await noType.agentTypes.remove('floor-director');
 
       // Act
-      const [, takenFailure] = await taken.lead.hire('floor-1', 'reviewer');
-      const [, unknownFailure] = await unknown.lead.hire('floor-1', 'nobody-type');
-      const [, missing] = await unknown.lead.hire('floor-9', 'reviewer');
+      const [, takenFailure] = await taken.lead.hire('floor-1');
+      const [, noTypeFailure] = await noType.lead.hire('floor-1');
+      const [, missing] = await noType.lead.hire('floor-9');
 
       // Assert
       expect({
         takenFailure,
-        unknownFailure,
+        noTypeFailure,
         missing,
-        departments: (await seating(unknown)).departments,
+        departments: noType.floors.find('floor-1')?.departments.map((d) => d.name),
       }).toEqual({
         takenFailure: new FloorHasLeadFailure('floor-1'),
-        unknownFailure: new AgentTypeNotFoundFailure('nobody-type'),
+        noTypeFailure: new AgentTypeNotFoundFailure('floor-director'),
         missing: new FloorNotFoundFailure('floor-9'),
         departments: ['Engineering'],
       });
@@ -326,17 +110,73 @@ describe('FloorLead', () => {
       const unsaved = office(null);
       unsaved.floors.failOn('save', failure);
       const unseated = office(null);
-      vi.spyOn(unseated.lead, 'seat').mockResolvedValueOnce(Fail(failure));
+      const save = unseated.floors.save.bind(unseated.floors);
+      vi.spyOn(unseated.floors, 'save')
+        .mockImplementationOnce(save)
+        .mockResolvedValueOnce(Fail(failure));
 
       // Act
       const results = [
-        await unreadable.lead.hire('floor-1', 'reviewer'),
-        await unsaved.lead.hire('floor-1', 'reviewer'),
-        await unseated.lead.hire('floor-1', 'reviewer'),
+        await unreadable.lead.hire('floor-1'),
+        await unsaved.lead.hire('floor-1'),
+        await unseated.lead.hire('floor-1'),
       ];
 
       // Assert
       expect(results.map(([, each]) => each)).toEqual([failure, failure, failure]);
+    });
+
+    it('frees the desk when the director is fired: the log keeps that they left and their office goes away', async () => {
+      // Arrange
+      const built = office(null);
+      const [hired] = await built.lead.hire('floor-1');
+
+      // Act
+      const [, failure] = await built.staffService.fire(hired!.id);
+      const [floor] = await built.floors.get('floor-1');
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        lead: floor?.lead,
+        departments: floor?.departments.map((d) => d.name),
+        log: built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`),
+      }).toEqual({
+        failure: undefined,
+        lead: undefined,
+        departments: ['Engineering'],
+        log: [`left ${hired!.id}`, `seated ${hired!.id}`],
+      });
+    });
+
+    it('leaves the desk as it is when someone else leaves, and says when it cannot free it', async () => {
+      // Arrange
+      const failure = new StorageFailure('disk');
+      const built = office('staff-2');
+      const unreadable = office('staff-2');
+      unreadable.floors.failOn('get', failure);
+      const unsaved = office('staff-2');
+      unsaved.floors.failOn('save', failure);
+
+      // Act
+      const results = [
+        await built.lead.leave(RITA),
+        await built.lead.leave(RUI),
+        await unreadable.lead.leave(MARTA),
+        await unsaved.lead.leave(MARTA),
+      ];
+
+      // Assert
+      expect({
+        failures: results.map(([, each]) => each),
+        lead: built.floors.find('floor-1')?.lead,
+        log: built.lead.list(),
+      }).toEqual({
+        failures: [undefined, undefined, failure, failure],
+        lead: { staffId: 'staff-2', since: TEST_NOW },
+        log: [],
+      });
     });
   });
 
