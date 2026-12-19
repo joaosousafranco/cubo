@@ -237,7 +237,7 @@ export class SkillLibrary {
     for (const gone of this.list().filter(
       (one) => one.registry === registry && !kept.includes(one.id),
     )) {
-      this.forgotten(gone.id);
+      this.forgetSkill(gone.id);
     }
     return { kept, taken, unreadable };
   }
@@ -254,10 +254,11 @@ export class SkillLibrary {
   /** A registry's skills leave the library with it. */
   forget(registry: string): void {
     for (const skill of this.list().filter((one) => one.registry === registry))
-      this.forgotten(skill.id);
+      this.forgetSkill(skill.id);
   }
 
-  private forgotten(skillId: string): void {
+  /** One registry skill leaves the library, as a sync that no longer finds it drops it. */
+  forgetSkill(skillId: string): void {
     this.skills.delete(skillId);
     void this.repository.remove(skillId);
     this.events.publish({ type: 'office.changed' });
