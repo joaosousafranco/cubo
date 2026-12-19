@@ -1,46 +1,76 @@
-import { join } from 'node:path';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import type { TranscriptStore } from '../../domain/ports/TranscriptStore';
+import type { FloorDataFiles, FloorRecords } from '../floor-split-repository/FloorDataFiles';
 import { JsonFile } from '../json-file/JsonFile';
 
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
-/** Transcripts in a private JSON file each, in one folder. */
-export class JsonTranscriptStore implements TranscriptStore {
-  private readonly files = new Map<string, JsonFile>();
+/** Transcripts in a private JSON file each, kept in their floor's folder. */
+export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecords {
+  private readonly files = new Map<string, Map<string, JsonFile>>();
 
-  constructor(private readonly directory: string) {}
+  constructor(floorFiles: FloorDataFiles) {
+    floorFiles.register(this);
+  }
 
-  async load(taskId: string): Promise<Result<readonly TranscriptEntry[], StorageFailure>> {
-    const [file, invalid] = this.fileOf(taskId);
+  /** Where the transcript of `id` on the floor is kept; both are safe file names. */
+  protected abstract pathOf(floorId: string, id: string): string;
+
+  async load(
+    floorId: string,
+    id: string,
+  ): Promise<Result<readonly TranscriptEntry[], StorageFailure>> {
+    const [file, invalid] = this.fileOf(floorId, id);
     if (invalid) return Fail(invalid);
     const [content, failure] = await file.read();
     if (failure) return Fail(failure);
     return Ok(Array.isArray(content) ? content : []);
   }
 
-  save(taskId: string, entries: readonly TranscriptEntry[]): Promise<Result<void, StorageFailure>> {
-    const [file, invalid] = this.fileOf(taskId);
+  save(
+    floorId: string,
+    id: string,
+    entries: readonly TranscriptEntry[],
+  ): Promise<Result<void, StorageFailure>> {
+    const [file, invalid] = this.fileOf(floorId, id);
     if (invalid) return Promise.resolve(Fail(invalid));
-    this.files.set(file.path, file);
+    this.cached(floorId).set(file.path, file);
     return file.write(entries);
   }
 
-  remove(taskId: string): Promise<Result<void, StorageFailure>> {
-    const [file, invalid] = this.fileOf(taskId);
+  remove(floorId: string, id: string): Promise<Result<void, StorageFailure>> {
+    const [file, invalid] = this.fileOf(floorId, id);
     if (invalid) return Promise.resolve(Fail(invalid));
-    this.files.delete(file.path);
+    this.cached(floorId).delete(file.path);
     return file.remove();
   }
 
-  /** The task's file; the one already writing, so its writes stay in order. */
-  private fileOf(taskId: string): Result<JsonFile, StorageFailure> {
-    if (!SAFE_ID.test(taskId))
-      return Fail(new StorageFailure(new Error(`"${taskId}" is not a valid task id.`)));
-    const path = join(this.directory, `${taskId}.json`);
-    return Ok(this.files.get(path) ?? new JsonFile(path));
+  /** Lets go of a floor's files once their writes have finished. */
+  async forgetFloor(floorId: string): Promise<void> {
+    const files = [...(this.files.get(floorId)?.values() ?? [])];
+    await Promise.all(files.map((file) => file.settled()));
+    this.files.delete(floorId);
+  }
+
+  /** The transcript's file; the one already writing, so its writes stay in order. */
+  private fileOf(floorId: string, id: string): Result<JsonFile, StorageFailure> {
+    if (!SAFE_ID.test(floorId))
+      return Fail(new StorageFailure(new Error(`"${floorId}" is not a valid floor id.`)));
+    if (!SAFE_ID.test(id))
+      return Fail(new StorageFailure(new Error(`"${id}" is not a valid transcript id.`)));
+    const path = this.pathOf(floorId, id);
+    return Ok(this.files.get(floorId)?.get(path) ?? new JsonFile(path));
+  }
+
+  private cached(floorId: string): Map<string, JsonFile> {
+    let files = this.files.get(floorId);
+    if (!files) {
+      files = new Map();
+      this.files.set(floorId, files);
+    }
+    return files;
   }
 }

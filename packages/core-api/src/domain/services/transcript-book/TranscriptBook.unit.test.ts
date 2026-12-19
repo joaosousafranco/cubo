@@ -17,13 +17,13 @@ describe('TranscriptBook', () => {
     );
 
     // Act
-    book.record('task-1', {
+    book.record('floor-1', 'task-1', {
       type: 'compaction',
       record: { at: TEST_NOW, reason: 'mid-turn', before: 352_000, after: 41_000 },
     });
 
     // Assert
-    const [entries] = await book.read('task-1');
+    const [entries] = await book.read('floor-1', 'task-1');
     expect(entries).toEqual([
       {
         kind: 'compaction',
@@ -47,13 +47,13 @@ describe('TranscriptBook', () => {
     );
 
     // Act
-    book.record('task-1', {
+    book.record('floor-1', 'task-1', {
       type: 'compaction',
       record: { at: TEST_NOW, reason: 'between-turns', before: 160_000, failed: true },
     });
 
     // Assert
-    const [entries] = await book.read('task-1');
+    const [entries] = await book.read('floor-1', 'task-1');
     expect(entries).toEqual([
       {
         kind: 'compaction',

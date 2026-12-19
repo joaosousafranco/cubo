@@ -90,6 +90,7 @@ describe('TaskJournal', () => {
 
     it('records streamed messages into the transcript and publishes only what changed', async () => {
       const { journal, store, events } = setup([aTask({ id: 't1' })]);
+      await journal.load();
 
       journal.record('t1', { type: 'message', role: 'agent', text: 'Hel' });
       journal.record('t1', { type: 'message', role: 'agent', text: 'lo' });
@@ -106,6 +107,7 @@ describe('TaskJournal', () => {
 
     it('records tool calls and notices', async () => {
       const { journal } = setup([aTask({ id: 't1' })]);
+      await journal.load();
 
       journal.record('t1', { type: 'tool', toolCallId: 'tool-1', title: 'Read', kind: 'read' });
       journal.record('t1', { type: 'notice', severity: 'warning', text: 'Slow' });
@@ -224,7 +226,7 @@ describe('TaskJournal', () => {
         load: vi.fn().mockResolvedValue(Ok([{ kind: 'user', id: 'u', text: 'hi', at: TEST_NOW }])),
       });
       const journal = new TaskJournal(
-        new InMemoryRepository(),
+        new InMemoryRepository<Task>([aTask({ id: 't1', floorId: 'floor-2' })]),
         store,
         new RecordingEvents(),
         new FixedClock(),
@@ -234,12 +236,49 @@ describe('TaskJournal', () => {
         models.transcript,
       );
 
+      await journal.load();
       await journal.transcript('t1');
       const [entries] = await journal.transcript('t1');
 
       expect(entries).toEqual([{ kind: 'user', id: 'u', text: 'hi', at: TEST_NOW }]);
       expect(store.load).toHaveBeenCalledTimes(1);
-      expect(store.load).toHaveBeenCalledWith('t1');
+      expect(store.load).toHaveBeenCalledWith('floor-2', 't1');
+    });
+
+    it("keeps a task's transcript under the task's floor", async () => {
+      // Arrange
+      const { journal, store } = setup([aTask({ id: 't1', floorId: 'floor-2' })]);
+      await journal.load();
+
+      // Act
+      journal.addEntry('t1', { kind: 'user', text: 'hi' });
+      journal.record('t1', { type: 'notice', severity: 'info', text: 'Ok' });
+      journal.rewrite('t1', []);
+      await journal.flush();
+
+      // Assert
+      expect(store.floors.get('t1')).toBe('floor-2');
+    });
+
+    it('has no conversation for a task that is not there, and writes none', async () => {
+      // Arrange
+      const { journal, store } = setup();
+
+      // Act
+      const id = journal.addEntry('gone', { kind: 'user', text: 'hi' });
+      journal.record('gone', { type: 'message', role: 'agent', text: 'late' });
+      journal.record('gone', { type: 'notice', severity: 'info', text: 'late' });
+      journal.rewrite('gone', []);
+      journal.remove('gone');
+      const [entries] = await journal.transcript('gone');
+      await journal.flush();
+
+      // Assert
+      expect({ id, entries, saved: store.transcripts.size }).toEqual({
+        id: '',
+        entries: [],
+        saved: 0,
+      });
     });
 
     it('removes a task and its transcript', async () => {
@@ -282,7 +321,7 @@ describe('TaskJournal', () => {
         load: vi.fn().mockResolvedValue(Fail(new StorageFailure('disk'))),
       });
       const journal = new TaskJournal(
-        new InMemoryRepository(),
+        new InMemoryRepository<Task>([aTask({ id: 't1', floorId: 'floor-2' })]),
         store,
         new RecordingEvents(),
         new FixedClock(),
@@ -292,6 +331,7 @@ describe('TaskJournal', () => {
         models.transcript,
       );
 
+      await journal.load();
       const [, failure] = await journal.transcript('t1');
 
       expect(failure).toEqual(new StorageFailure('disk'));
