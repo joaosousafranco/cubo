@@ -316,15 +316,18 @@ describe('ReviewPage', () => {
     expect(screen.getByRole('button', { name: 'Merge' })).toBeInTheDocument();
   });
 
-  it('offers no drop for the floor director’s desk', () => {
+  it('offers no ship, keep or drop for the floor director’s desk, on a git floor or a folder floor', () => {
     // Act
-    renderReview([aPacket({ desk: true })]);
+    const { unmount } = renderReview([aPacket({ desk: true })]);
+    const onGit = ['Merge into main', 'Ask for a pull request', 'Keep as branch', 'Drop'].filter(
+      (name) => screen.queryByRole('button', { name }),
+    );
+    unmount();
+    renderReview([aPacket({ desk: true, worktree: undefined })], { git: false });
+    const onFolder = ['Accept', 'Drop'].filter((name) => screen.queryByRole('button', { name }));
 
     // Assert
-    expect({
-      drop: screen.queryByRole('button', { name: 'Drop' }),
-      merge: screen.getByRole('button', { name: 'Merge into main' }).isConnected,
-    }).toEqual({ drop: null, merge: true });
+    expect({ onGit, onFolder }).toEqual({ onGit: [], onFolder: [] });
   });
 
   it('accepts the work on a folder floor', async () => {

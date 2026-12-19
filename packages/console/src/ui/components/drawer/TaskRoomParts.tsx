@@ -242,7 +242,8 @@ function CompactionHistory({ compactions }: { compactions: readonly CompactionRe
 export function FinishButton({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  if (task.parentTaskId || task.status === 'closed') return null;
+  // The floor director's desk never finishes into a packet: the director routes the work, and never builds it.
+  if (task.parentTaskId || task.desk || task.status === 'closed') return null;
   if (task.review) {
     return (
       <Button size="sm" asChild>

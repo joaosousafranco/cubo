@@ -248,52 +248,54 @@ export function ReviewPacket({ task }: { task: TaskView }) {
             {count > 0 ? t('review.sendComments', { count, name }) : t('review.requestChanges')}
           </Button>
           <span className="flex-1" />
-          {task.worktree ? (
+          {/* The floor director's desk stays open: it is never shipped, kept or dropped. */}
+          {!task.desk && (
             <>
-              <Button size="sm" disabled={busy} onClick={() => void ship('merge')}>
-                <GitMerge />
-                {base ? t('review.mergeInto', { base }) : t('review.merge')}
-              </Button>
+              {task.worktree ? (
+                <>
+                  <Button size="sm" disabled={busy} onClick={() => void ship('merge')}>
+                    <GitMerge />
+                    {base ? t('review.mergeInto', { base }) : t('review.merge')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void ship('pullRequest')}
+                  >
+                    <GitPullRequest />
+                    {t('review.pullRequest')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void act(() => run('tasks.keep', { taskId: task.id }))}
+                  >
+                    <Archive />
+                    {t('review.keep')}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={busy || !allPicked(review, picks)}
+                  onClick={() => void ship('accept')}
+                >
+                  <CheckCircle2 />
+                  {t('review.accept')}
+                </Button>
+              )}
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={busy}
-                onClick={() => void ship('pullRequest')}
+                onClick={() => void act(() => run('tasks.drop', { taskId: task.id }))}
               >
-                <GitPullRequest />
-                {t('review.pullRequest')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void act(() => run('tasks.keep', { taskId: task.id }))}
-              >
-                <Archive />
-                {t('review.keep')}
+                <Trash2 />
+                {t('review.drop')}
               </Button>
             </>
-          ) : (
-            <Button
-              size="sm"
-              disabled={busy || !allPicked(review, picks)}
-              onClick={() => void ship('accept')}
-            >
-              <CheckCircle2 />
-              {t('review.accept')}
-            </Button>
-          )}
-          {/* The floor director's desk stays open: dropping would close it. */}
-          {!task.desk && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void act(() => run('tasks.drop', { taskId: task.id }))}
-            >
-              <Trash2 />
-              {t('review.drop')}
-            </Button>
           )}
         </div>
       </section>
