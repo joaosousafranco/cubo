@@ -11,7 +11,11 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { KeptScriptsRepository } from '../../../repositories/kept-scripts-repository/KeptScriptsRepository';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
-import { InvalidKeptScriptFailure } from '../../models/InvalidKeptScriptFailure';
+import {
+  InvalidKeptScriptFailure,
+  type KeptScriptSubject,
+  type KeptScriptWhy,
+} from '../../models/InvalidKeptScriptFailure';
 import type { KeptScript } from '../../models/KeptScript';
 import { KeptScriptNotFoundFailure } from '../../models/KeptScriptNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -36,6 +40,9 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskTerminalAccess } from '../task-terminal-access/TaskTerminalAccess';
 
+/** Ends a wait on a change, whatever the change gave. */
+const settled = (): void => undefined;
+
 type Changed<T = KeptScript> = Result<
   T,
   InvalidKeptScriptFailure | KeptScriptNotFoundFailure | StorageFailure
@@ -50,6 +57,7 @@ type Changed<T = KeptScript> = Result<
 export class KeptScriptsService {
   private readonly scripts = new Map<string, KeptScript>();
   private readonly missing = new Set<string>();
+  private queue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly repository: KeptScriptsRepository,
@@ -96,7 +104,15 @@ export class KeptScriptsService {
    * they proposed; a name the floor already sees makes it a new version of that script. At most
    * {@link MAX_SCRIPT_PROPOSALS} per task.
    */
-  async propose(
+  propose(
+    taskId: string,
+    input: ScriptProposalInput,
+    personName?: string,
+  ): Promise<Result<KeptScript, Failure>> {
+    return this.serial(() => this.proposeNow(taskId, input, personName));
+  }
+
+  private async proposeNow(
     taskId: string,
     input: ScriptProposalInput,
     personName?: string,
@@ -107,22 +123,24 @@ export class KeptScriptsService {
       (script) => script.source.kind === 'task' && script.source.taskId === taskId,
     );
     if (proposed.length >= MAX_SCRIPT_PROPOSALS) {
-      return this.refuse(`A task proposes at most ${MAX_SCRIPT_PROPOSALS} scripts.`);
+      return this.refuse('proposals', `A task proposes at most ${MAX_SCRIPT_PROPOSALS} scripts.`);
     }
     const [read, invalid] = this.keptScripts.readProposal(input);
     if (invalid) return Fail(invalid);
     const seat = await this.access.seat(taskId);
     if (!seat) return Fail(new TaskNotFoundFailure(taskId));
     const [resolved, gone] = await this.workspace.resolve(seat.cwd, read.stagedPath);
-    if (gone) return this.refuse(`The office cannot read ${read.stagedPath} in your folder.`);
+    if (gone)
+      return this.refuse('unreadable', `The office cannot read ${read.stagedPath} in your folder.`);
     if (resolved !== read.stagedPath) {
       return this.refuse(
+        'link',
         `The script must be a file in ${SCRIPT_STAGING}/ in your folder, not a link to one elsewhere.`,
       );
     }
     const [content, unreadable] = await this.workspace.read(seat.cwd, read.stagedPath);
     if (unreadable) {
-      return this.refuse(`The office cannot read ${read.stagedPath} in your folder.`);
+      return this.refuse('unreadable', `The office cannot read ${read.stagedPath} in your folder.`);
     }
     const [text, notText] = this.keptScripts.readContent(content);
     if (notText) return Fail(notText);
@@ -157,7 +175,11 @@ export class KeptScriptsService {
    * Keeps a proposal: writes its file, then its record. A new version takes the old script's place and id, with its own text,
    * what it does and how it runs. The staged file in the task's folder is tidied away.
    */
-  async keep(scriptId: string): Promise<Changed> {
+  keep(scriptId: string): Promise<Changed> {
+    return this.serial(() => this.keepNow(scriptId));
+  }
+
+  private async keepNow(scriptId: string): Promise<Changed> {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
     if (script.kept) return Ok(script);
@@ -171,10 +193,15 @@ export class KeptScriptsService {
   }
 
   /** Drops a proposal and tidies its staged file away. */
-  async drop(scriptId: string): Promise<Changed<void>> {
+  drop(scriptId: string): Promise<Changed<void>> {
+    return this.serial(() => this.dropNow(scriptId));
+  }
+
+  private async dropNow(scriptId: string): Promise<Changed<void>> {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
-    if (script.kept) return this.refuse('Only a proposal is dropped; remove a kept script.');
+    if (script.kept)
+      return this.refuse('dropKept', 'Only a proposal is dropped; remove a kept script.');
     const [, failure] = await this.forget(script);
     if (failure) return Fail(failure);
     await this.tidy(script);
@@ -183,7 +210,11 @@ export class KeptScriptsService {
   }
 
   /** You changed a script's name, what it does or how it runs; a kept script's file follows its name. */
-  async update(scriptId: string, input: ScriptDetails): Promise<Changed> {
+  update(scriptId: string, input: ScriptDetails): Promise<Changed> {
+    return this.serial(() => this.updateNow(scriptId, input));
+  }
+
+  private async updateNow(scriptId: string, input: ScriptDetails): Promise<Changed> {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
     const [details, invalid] = this.keptScripts.readDetails(input);
@@ -201,6 +232,7 @@ export class KeptScriptsService {
       return this.save(replaced ? { ...proposal, replaces: replaced.id } : proposal);
     }
     if (file === script.file) return this.save(changed);
+    if (this.missing.has(script.id)) return this.refuseMissing();
     if (this.taken(changed)) return this.refuseTaken(details.name);
     const place = this.place(script);
     const [, failure] = await this.files.move(place, script.file, place, file);
@@ -211,16 +243,22 @@ export class KeptScriptsService {
   }
 
   /** Moves a script to every floor, or back to its own; refused while a floor keeps its own script of that name. */
-  async setScope(scriptId: string, scope: ScriptScope): Promise<Changed> {
+  setScope(scriptId: string, scope: ScriptScope): Promise<Changed> {
+    return this.serial(() => this.setScopeNow(scriptId, scope));
+  }
+
+  private async setScopeNow(scriptId: string, scope: ScriptScope): Promise<Changed> {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
     if (script.scope === scope) return Ok(script);
     const changed: KeptScript = { ...script, scope, updatedAt: this.clock.now() };
     if (!script.kept) return this.save(changed);
+    if (this.missing.has(script.id)) return this.refuseMissing();
     if (scope === 'floor') {
       const [home] = await this.floors.get(script.floorId);
       if (!home) {
         return this.refuse(
+          'floorGone',
           'The floor this script came from is gone, so it stays shared with every floor.',
         );
       }
@@ -228,8 +266,11 @@ export class KeptScriptsService {
     const floorId = this.keptScripts.scopeClash(this.list(), script, scope);
     if (floorId) {
       const [floor] = await this.floors.get(floorId);
+      const named = floor?.name ?? floorId;
       return this.refuse(
-        `The floor ${floor?.name ?? floorId} keeps its own script named ${script.name}. Rename one of them first.`,
+        'clash',
+        `The floor ${named} keeps its own script named ${script.name}. Rename one of them first.`,
+        { floor: named, script: script.name },
       );
     }
     const [, failure] = await this.files.move(
@@ -246,10 +287,14 @@ export class KeptScriptsService {
   }
 
   /** Removes a kept script's file, then its record; a proposal is dropped. */
-  async remove(scriptId: string): Promise<Changed<void>> {
+  remove(scriptId: string): Promise<Changed<void>> {
+    return this.serial(() => this.removeNow(scriptId));
+  }
+
+  private async removeNow(scriptId: string): Promise<Changed<void>> {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
-    if (!script.kept) return this.drop(scriptId);
+    if (!script.kept) return this.dropNow(scriptId);
     const [, gone] = await this.files.remove(this.place(script), script.file);
     if (gone) return Fail(gone);
     const [, failure] = await this.forget(script);
@@ -258,29 +303,31 @@ export class KeptScriptsService {
     return Ok(undefined);
   }
 
-  /** A proposal's text as it was proposed, or a kept script's file. */
+  /** A proposal's text as it was proposed, or a kept script's file; reading it tells whether the file is there. */
   async text(
     scriptId: string,
   ): Promise<Result<string, KeptScriptNotFoundFailure | StorageFailure>> {
     const script = this.scripts.get(scriptId);
-    if (!script || this.missing.has(scriptId)) {
-      return Fail(new KeptScriptNotFoundFailure(scriptId));
-    }
+    if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
     if (!script.kept) return Ok(script.text ?? '');
     const [text, failure] = await this.files.read(this.place(script), script.file);
     if (isFailure(FileNotFoundFailure)(failure)) {
-      this.missing.add(scriptId);
+      this.markMissing(scriptId, true);
       return Fail(new KeptScriptNotFoundFailure(scriptId));
     }
     if (failure) return Fail(failure);
+    this.markMissing(scriptId, false);
     return Ok(text);
   }
 
-  /** The block a task's first prompt carries: the kept scripts its floor sees whose files are there. */
-  open(task: Pick<Task, 'floorId'>): string {
-    const visible = this.keptScripts
-      .visibleOn(this.list(), task.floorId)
-      .filter((script) => !this.missing.has(script.id));
+  /** The block a task's first prompt carries: the kept scripts its floor sees whose files are there, as they are now. */
+  async open(task: Pick<Task, 'floorId'>): Promise<string> {
+    const visible: KeptScript[] = [];
+    for (const script of this.keptScripts.visibleOn(this.list(), task.floorId)) {
+      const there = await this.files.exists(this.place(script), script.file);
+      this.markMissing(script.id, !there);
+      if (there) visible.push(script);
+    }
     return this.keptScripts.scriptsBlock(
       visible.map((script) => ({
         name: script.name,
@@ -292,7 +339,11 @@ export class KeptScriptsService {
   }
 
   /** A floor is gone: its own scripts and proposals go with it; the scripts every floor sees stay. */
-  async removeFloor(floorId: string): Promise<void> {
+  removeFloor(floorId: string): Promise<void> {
+    return this.serial(() => this.removeFloorNow(floorId));
+  }
+
+  private async removeFloorNow(floorId: string): Promise<void> {
     for (const script of this.list()) {
       if (script.floorId === floorId && (script.scope === 'floor' || !script.kept)) {
         await this.forget(script);
@@ -354,7 +405,9 @@ export class KeptScriptsService {
 
   private refuseTaken<T>(name: string): Result<T, InvalidKeptScriptFailure> {
     return this.refuse(
+      'taken',
       `A script named ${name} is already kept for this floor. Rename this one or drop it.`,
+      { script: name },
     );
   }
 
@@ -392,7 +445,31 @@ export class KeptScriptsService {
     return file.slice(file.lastIndexOf('.') + 1);
   }
 
-  private refuse<T>(message: string): Result<T, InvalidKeptScriptFailure> {
-    return Fail(new InvalidKeptScriptFailure(message));
+  private refuseMissing<T>(): Result<T, InvalidKeptScriptFailure> {
+    return this.refuse('missing', 'The script’s file is gone: put it back, or remove the script.');
+  }
+
+  /** Records whether a kept script's file is gone; the windows hear of a change. */
+  private markMissing(scriptId: string, missing: boolean): void {
+    if (this.missing.has(scriptId) === missing) return;
+    if (missing) this.missing.add(scriptId);
+    else this.missing.delete(scriptId);
+    this.events.publish({ type: 'office.changed' });
+  }
+
+  /** Runs one change after another, so two at once never both pass a check the other would fail. */
+  private serial<T>(change: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(change);
+    // The next change waits for this one however it ends.
+    this.queue = run.then(settled, settled);
+    return run;
+  }
+
+  private refuse<T>(
+    why: KeptScriptWhy,
+    message: string,
+    subject?: KeptScriptSubject,
+  ): Result<T, InvalidKeptScriptFailure> {
+    return Fail(new InvalidKeptScriptFailure(message, why, subject));
   }
 }

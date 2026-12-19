@@ -224,7 +224,7 @@ function setup(
     models.tokens,
     models.attachments,
     new TurnWatch(clock),
-    mock<KeptScriptsService>({ open: () => options.opening?.scripts ?? '' }),
+    mock<KeptScriptsService>({ open: async () => options.opening?.scripts ?? '' }),
   );
   return {
     clock,

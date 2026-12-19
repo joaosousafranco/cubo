@@ -26,6 +26,21 @@ describe('failureMessage', () => {
       { name: 'CopyBlockedFailure', why: 'locked', count: 1 },
       'Another program holds 1 file, or it may not be written: close it and accept again.',
     ],
+    [
+      {
+        name: 'InvalidKeptScriptFailure',
+        why: 'clash',
+        floor: 'Billing',
+        script: 'db-report',
+        message: 'x',
+      },
+      'The floor Billing keeps its own script named db-report. Rename one of them first.',
+    ],
+    [
+      { name: 'InvalidKeptScriptFailure', why: 'unheard of', message: 'Server words.' },
+      'Server words.',
+    ],
+    [{ name: 'KeptScriptNotFoundFailure', scriptId: 's-1' }, 'That script was removed.'],
     [{ name: 'MysteryFailure', message: 'It broke' }, 'It broke'],
     [{ name: 'MysteryFailure', reason: 'For a reason' }, 'For a reason'],
     [{ name: 'MysteryFailure', message: '' }, 'Something went wrong.'],
@@ -36,5 +51,22 @@ describe('failureMessage', () => {
 
     // Assert
     expect(message).toBe(expected);
+  });
+
+  it('explains a kept script refusal in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const message = failureMessage(
+      { name: 'InvalidKeptScriptFailure', why: 'taken', script: 'db-report', message: 'x' },
+      i18n.t,
+    );
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect(message).toBe(
+      'Já há um script guardado chamado db-report para este piso. Mude o nome deste ou descarte-o.',
+    );
   });
 });
