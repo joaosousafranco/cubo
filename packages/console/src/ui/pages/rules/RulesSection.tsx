@@ -8,14 +8,15 @@ import { ActingTab } from './ActingTab';
 import { AutonomyTab } from './AutonomyTab';
 import { NotebookTab } from './NotebookTab';
 import { RulesTab } from './RulesTab';
+import { ScriptsTab } from './ScriptsTab';
 
-const TABS = ['rules', 'autonomy', 'acting', 'notebook'] as const;
+const TABS = ['rules', 'autonomy', 'acting', 'notebook', 'scripts'] as const;
 
 type Tab = (typeof TABS)[number];
 
 const isTab = (value: string | null): value is Tab => TABS.some((tab) => tab === value);
 
-/** How work must be done on a floor: its rules, its autonomy dial, what was done as you and its notebook. */
+/** How work must be done on a floor: its rules, its autonomy dial, what was done as you, its notebook and its scripts. */
 export function RulesSection({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
@@ -27,6 +28,9 @@ export function RulesSection({ floor }: { floor: FloorView }) {
   ).length;
   const proposals = snapshot.notebook.filter(
     (entry) => entry.floorId === floor.id && !entry.kept,
+  ).length;
+  const scriptProposals = snapshot.scripts.filter(
+    (script) => script.floorId === floor.id && !script.kept,
   ).length;
   const acts = snapshot.acting.filter((act) => act.floorId === floor.id).length;
   const choose = (value: string) => {
@@ -65,11 +69,20 @@ export function RulesSection({ floor }: { floor: FloorView }) {
             <span className="rounded-full bg-warning/30 px-1.5 tabular-nums">{proposals}</span>
           )}
         </SegmentedItem>
+        <SegmentedItem value="scripts">
+          {t('rules.tabScripts')}
+          {scriptProposals > 0 && (
+            <span className="rounded-full bg-warning/30 px-1.5 tabular-nums">
+              {scriptProposals}
+            </span>
+          )}
+        </SegmentedItem>
       </Segmented>
       {tab === 'rules' && <RulesTab floor={floor} />}
       {tab === 'autonomy' && <AutonomyTab floor={floor} />}
       {tab === 'acting' && <ActingTab floor={floor} />}
       {tab === 'notebook' && <NotebookTab floor={floor} />}
+      {tab === 'scripts' && <ScriptsTab floor={floor} />}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 } from '@cubo/contract/contract/Files';
 import type { FolderListing } from '@cubo/contract/contract/Folders';
 import type {
+  ScriptText,
   StaffingCheckView,
   TaskStartView,
   TerminalHistoryView,
@@ -161,6 +162,13 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     return this.request(
       `/api/terminals/${encodeURIComponent(tabId)}/history`,
       this.schemas.terminalHistory,
+    );
+  }
+
+  scriptText(scriptId: string): Promise<Result<ScriptText, OfficeFailure>> {
+    return this.request(
+      `/api/scripts/${encodeURIComponent(scriptId)}/text`,
+      this.schemas.scriptText,
     );
   }
 

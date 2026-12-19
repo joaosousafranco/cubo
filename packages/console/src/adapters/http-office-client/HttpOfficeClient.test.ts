@@ -410,6 +410,12 @@ describe('HttpOfficeClient', () => {
         '/api/terminals/tab%201/history',
       ],
       [
+        'a script’s text',
+        (c: HttpOfficeClient) => c.scriptText('script 1'),
+        { text: 'echo 1' },
+        '/api/scripts/script%201/text',
+      ],
+      [
         'a week’s usage',
         (c: HttpOfficeClient) => c.usage({ period: 'week' }),
         REPORT,

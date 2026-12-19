@@ -97,6 +97,22 @@ describe('OfficeStore', () => {
     });
   });
 
+  it('reads a script’s text through the client', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.scriptTexts = { 'script-1': 'echo 1' };
+    const store = new OfficeStore(client, new OfficeStateChanges());
+
+    // Act
+    const texts = [await store.scriptText('script-1'), await store.scriptText('gone')];
+
+    // Assert
+    expect(texts.map(([text, failure]) => text ?? failure?.view.name)).toEqual([
+      { text: 'echo 1' },
+      'KeptScriptNotFoundFailure',
+    ]);
+  });
+
   it('hands each browser tab’s pictures to whoever watches that tab', () => {
     // Arrange
     const { client, store } = connectedStore();
