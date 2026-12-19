@@ -6,6 +6,7 @@ import { mock } from '@jsfsi-core/ts-crossplatform';
 import { TestModels } from '../../../test/TestModels';
 
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 import { FolderSnapshot } from '../folder-snapshot/FolderSnapshot';
@@ -39,6 +40,7 @@ describe('ContentCheckpoints', () => {
       }),
       new FolderSnapshot(new FileSystemErrors(), models.accessRefusalCheck),
       models.taskCopyMerge,
+      new StoredIds(),
     );
   });
 

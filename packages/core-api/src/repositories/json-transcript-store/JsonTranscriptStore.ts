@@ -2,17 +2,19 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { StorageFailure } from '../../domain/models/StorageFailure';
+import type { StoredIds } from '../../domain/models/StoredIds';
 import type { TranscriptStore } from '../../domain/ports/TranscriptStore';
 import type { FloorDataFiles, FloorRecords } from '../floor-split-repository/FloorDataFiles';
 import { JsonFile } from '../json-file/JsonFile';
-
-const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
 /** Transcripts in a private JSON file each, kept in their floor's folder. */
 export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecords {
   private readonly files = new Map<string, Map<string, JsonFile>>();
 
-  constructor(private readonly floorFiles: FloorDataFiles) {
+  constructor(
+    private readonly floorFiles: FloorDataFiles,
+    private readonly ids: StoredIds,
+  ) {
     floorFiles.register(this);
   }
 
@@ -61,9 +63,9 @@ export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecor
 
   /** The transcript's file; the one already writing, so its writes stay in order. */
   private fileOf(floorId: string, id: string): Result<JsonFile, StorageFailure> {
-    if (!SAFE_ID.test(floorId))
+    if (!this.ids.isSafe(floorId))
       return Fail(new StorageFailure(new Error(`"${floorId}" is not a valid floor id.`)));
-    if (!SAFE_ID.test(id))
+    if (!this.ids.isSafe(id))
       return Fail(new StorageFailure(new Error(`"${id}" is not a valid transcript id.`)));
     const path = this.pathOf(floorId, id);
     return Ok(this.files.get(floorId)?.get(path) ?? new JsonFile(path));

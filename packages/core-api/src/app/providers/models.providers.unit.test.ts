@@ -18,7 +18,7 @@ describe('modelsProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: modelsProviders.length,
-        built: 81,
+        built: 82,
       });
     });
   });

@@ -8,6 +8,7 @@ import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFo
 
 import { DEFAULT_SETTINGS } from '../../domain/models/OfficeSettings';
 import { StorageFailure } from '../../domain/models/StorageFailure';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { FloorDataFiles } from '../floor-split-repository/FloorDataFiles';
 import { JsonChatTranscriptStore } from '../json-chat-transcript-store/JsonChatTranscriptStore';
 import { JsonFileRepository } from '../json-file-repository/JsonFileRepository';
@@ -133,14 +134,14 @@ describe('JSON persistence', () => {
       [
         'a task',
         (root: string, files = new FloorDataFiles(dataFolder(root))) =>
-          new JsonTaskTranscriptStore(dataFolder(root), files),
+          new JsonTaskTranscriptStore(dataFolder(root), files, new StoredIds()),
         (root: string) => join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json'),
         'in its task folder',
       ],
       [
         'a chat',
         (root: string, files = new FloorDataFiles(dataFolder(root))) =>
-          new JsonChatTranscriptStore(dataFolder(root), files),
+          new JsonChatTranscriptStore(dataFolder(root), files, new StoredIds()),
         (root: string) => join(root, 'floors', 'floor-1', 'chat-transcripts', 'task-1.json'),
         'in its floor folder',
       ],
@@ -170,6 +171,7 @@ describe('JSON persistence', () => {
       const store = new JsonTaskTranscriptStore(
         dataFolder(folder),
         new FloorDataFiles(dataFolder(folder)),
+        new StoredIds(),
       );
 
       // Act
@@ -186,6 +188,7 @@ describe('JSON persistence', () => {
       const store = new JsonChatTranscriptStore(
         dataFolder(folder),
         new FloorDataFiles(dataFolder(folder)),
+        new StoredIds(),
       );
 
       // Act
