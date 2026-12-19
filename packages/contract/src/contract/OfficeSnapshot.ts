@@ -366,6 +366,8 @@ export type TaskView = {
   readonly prioritisedAt?: string;
   /** Started by this task's person when the office split the user's request into separate tasks. */
   readonly startedFrom?: string;
+  /** The floor director who started this task for the user. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
   /**
    * The turn ended asking the user these questions, each with its short answers (none for an open question) and the one
    * the agent recommends, when it said so.

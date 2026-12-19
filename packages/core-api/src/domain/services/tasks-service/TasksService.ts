@@ -91,6 +91,8 @@ export type NewTaskInput = {
   readonly startedFrom?: string;
   /** The app whose lead this task was handed to, when an app asked its lead. */
   readonly startedByApp?: string;
+  /** The floor director who starts it for the user, from what the user told them. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
   /** The playbook it follows, or {@link AUTO_PLAYBOOK} for the office to choose one that fits, if any does. */
   readonly playbookId?: string;
   /** How many attempts race at the same work, each in its own worktree (or copy, on a floor without git); one when left out. */
@@ -523,6 +525,7 @@ export class TasksService {
       now,
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
+      ...(input.givenByDirector ? { givenByDirector: input.givenByDirector } : {}),
       ...(input.desk ? { desk: true } : {}),
     });
     if (failure) return Fail(failure);

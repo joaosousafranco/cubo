@@ -6,55 +6,83 @@ import { InvalidTaskTransitionFailure } from '../../../domain/models/InvalidTask
 import { BLOCKED_REASONS } from '../../../domain/models/LeadWatch';
 import { NotALeadTaskFailure } from '../../../domain/models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../../domain/models/NotFloorDirectorFailure';
-import type { LeadsView, LeadView } from '../../../domain/services/floor-director/FloorDirector';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskCards } from '../../../domain/models/TaskCard';
+import type {
+  FloorTasksView,
+  FloorTaskView,
+} from '../../../domain/services/floor-director/FloorDirector';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorDirector } from '../../../domain/services/floor-director/FloorDirector';
 import { type OfficeTool, ToolRefusal } from '../office-tool/OfficeTool';
 import { ToolFamily } from '../tool-family/ToolFamily';
 
-/** The tools the floor director watches over the floor's leads with. Everyone sees them; only the director may use them. */
+/** The tools the floor director watches over the floor with. Everyone sees them; only the director may use them. */
 @Injectable()
 export class LeadTools extends ToolFamily {
-  constructor(private readonly director: FloorDirector) {
+  constructor(
+    private readonly director: FloorDirector,
+    private readonly taskCards: TaskCards,
+  ) {
     super();
   }
 
-  /** The floor's leads, as the `leads_list` tool tells them to the director. */
-  describeLeads(view: LeadsView): string {
-    const heading = `Leads on the floor "${view.floorName}" (you, ${view.director}, are its director):`;
-    if (view.leads.length === 0) return `${heading}\nNo lead works on the floor now.`;
-    return [heading, ...view.leads.map((lead) => this.describeLead(lead))].join('\n');
+  /** The floor's open tasks, as the `floor_tasks` tool tells them to the director. */
+  describeTasks(view: FloorTasksView): string {
+    const heading = `Tasks on the floor "${view.floorName}" (you, ${view.director}, are its director):`;
+    if (view.tasks.length === 0) return `${heading}\nNo task is open on the floor now.`;
+    return [heading, ...view.tasks.map((task) => this.describeTask(task))].join('\n');
   }
 
   tools(): OfficeTool[] {
     return [
       this.define({
-        name: 'leads_list',
+        name: 'floor_tasks',
         description:
-          "For the floor director only: the floor's open lead tasks (the people leading the user's tasks), with their " +
-          'status, failures, questions waiting on the user, sub-tasks, and whether they look blocked.',
+          "For the floor director only: the floor's open tasks, each as a short card (title, status, who works on it, " +
+          'its goal, where it is heading and the files it touched), whether it looks blocked and the questions waiting ' +
+          'on the user. Sub-tasks are listed with their parent.',
         input: z.object({}),
         run: async ({ taskId }) => {
-          const [view, failure] = await this.director.leads(taskId);
+          const [view, failure] = await this.director.tasks(taskId);
           return failure
             ? Fail(new ToolRefusal(this.refusalOf(failure)))
-            : Ok(this.describeLeads(view));
+            : Ok(this.describeTasks(view));
         },
       }),
       this.define({
-        name: 'leads_message',
+        name: 'floor_message',
         description:
-          'For the floor director only: send a message to the person leading one of the floor’s tasks, to help them or ' +
-          'pass on an instruction from the user. It goes now when they are free and waits in their queue while they work.',
+          "For the floor director only: send a message to the person working on one of the floor's open tasks, sub-tasks " +
+          'included, to help them, settle an overlap or pass on what the user said (say that it comes from the user). ' +
+          'It goes now when they are free and waits in their queue while they work. Not for your own desk.',
         input: z.object({
-          taskId: z.string().describe('The lead task, as leads_list shows it.'),
-          message: z.string().describe('What to tell the lead.'),
+          taskId: z.string().describe('The task, as floor_tasks shows it.'),
+          message: z.string().describe('What to tell them.'),
         }),
         run: async ({ taskId }, input) => {
           const [task, failure] = await this.director.message(taskId, input.taskId, input.message);
           return failure
             ? Fail(new ToolRefusal(`Not sent: ${this.refusalOf(failure)}`))
-            : Ok(`Sent to the lead of "${task.title}".`);
+            : Ok(`Sent to "${task.title}".`);
+        },
+      }),
+      this.define({
+        name: 'floor_task_start',
+        description:
+          'For the floor director only: start a new task for the user from what they asked. The office reads it, picks ' +
+          'the right person and starts it. Use it for new work; for input to a task already open, use floor_message.',
+        input: z.object({
+          prompt: z.string().describe("The user's request, with what the person needs to start."),
+        }),
+        run: async ({ taskId }, input) => {
+          const [task, failure] = await this.director.startTask(taskId, input.prompt);
+          return failure
+            ? Fail(new ToolRefusal(`Not started: ${this.refusalOf(failure)}`))
+            : Ok(
+                `Started task ${task.id} "${task.title}" for the user. The office may still be placing it with the ` +
+                  'right person, and its title may change; see floor_tasks.',
+              );
         },
       }),
       this.define({
@@ -62,7 +90,7 @@ export class LeadTools extends ToolFamily {
         description:
           'For the floor director only: restart a lead task that failed or was stopped, where it left off, with its ' +
           'stopped sub-tasks.',
-        input: z.object({ taskId: z.string().describe('The lead task, as leads_list shows it.') }),
+        input: z.object({ taskId: z.string().describe('The lead task, as floor_tasks shows it.') }),
         run: async ({ taskId }, input) => {
           const [task, failure] = await this.director.restart(taskId, input.taskId);
           return failure
@@ -73,17 +101,18 @@ export class LeadTools extends ToolFamily {
     ];
   }
 
-  private describeLead({ task, person, parts, blocked }: LeadView): string {
+  private describeTask({ card, blocked, waiting }: FloorTaskView): string {
+    const [first, ...rest] = this.taskCards.describe(card).split('\n');
+    const origin = card.parentTaskId ? ` (a sub-task of ${card.parentTaskId})` : '';
     const details = [
       blocked ? `looks blocked: ${BLOCKED_REASONS[blocked]}` : '',
-      task.failure ? `failure: ${task.failure.message}` : '',
-      task.needsReply?.length ? `${task.needsReply.length} question(s) waiting on the user` : '',
-      parts.length > 0
-        ? `sub-tasks: ${parts.map((part) => `${part.title} (${part.status})`).join(', ')}`
-        : '',
+      waiting > 0 ? `${waiting} question(s) waiting on the user` : '',
     ].filter(Boolean);
-    const more = details.length > 0 ? `; ${details.join('; ')}` : '';
-    return `- ${task.id} "${task.title}": ${person} (${task.agentTypeId}), ${task.status}${more}`;
+    return [
+      `- ${card.taskId}${origin}: ${first}`,
+      ...rest.map((line) => `  ${line}`),
+      ...(details.length > 0 ? [`  ${details.join('; ')}`] : []),
+    ].join('\n');
   }
 
   /** Why the office refused the director, in words the agent reads. */
@@ -91,7 +120,7 @@ export class LeadTools extends ToolFamily {
     if (isFailure(NotFloorDirectorFailure)(failure))
       return 'Only the floor director may use this tool.';
     if (isFailure(NotALeadTaskFailure)(failure)) {
-      return `"${failure.taskId}" is not an open lead task of this floor. Use leads_list for their ids.`;
+      return `"${failure.taskId}" is not an open task of this floor you can use this on. Use floor_tasks for their ids.`;
     }
     if (isFailure(InvalidTaskTransitionFailure)(failure)) {
       return `The task is ${failure.status}: it cannot ${failure.action}.`;

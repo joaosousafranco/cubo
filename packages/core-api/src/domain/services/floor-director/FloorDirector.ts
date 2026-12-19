@@ -16,6 +16,7 @@ import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
 import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
+import type { TaskCard } from '../../models/TaskCard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import type { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -23,6 +24,8 @@ import type { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLead, type HireLeadFailure, type Seated } from '../floor-lead/FloorLead';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskCardBoard } from '../task-card-board/TaskCardBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import {
@@ -37,26 +40,26 @@ export const WATCH_TICK_MS = 60 * 1000;
 /** The title of the director's desk: the task they watch over the floor from and talk to the user in. */
 export const DESK_TITLE = 'Watch over the floor';
 
-/** One of the floor's lead tasks, as the director sees it. */
-export type LeadView = {
-  readonly task: Task;
-  readonly person: string;
-  readonly parts: readonly Task[];
+/** One open task of the floor, as the director sees it: its card, why it looks blocked, the questions waiting on the user. */
+export type FloorTaskView = {
+  readonly card: TaskCard;
   readonly blocked?: BlockedReason;
+  readonly waiting: number;
 };
 
-/** The floor the director watches over and its leads. */
-export type LeadsView = {
+/** The floor the director watches over and its open tasks. */
+export type FloorTasksView = {
   readonly floorName: string;
   readonly director: string;
-  readonly leads: readonly LeadView[];
+  readonly tasks: readonly FloorTaskView[];
 };
 
 type Director = { readonly seated: Seated; readonly task: Task };
 
 /**
  * The floor director at work: the office watches the floor's leads and tells the director about each one that looks
- * blocked, once; the director looks at the leads, messages them and restarts their tasks.
+ * blocked, once; the director looks at the floor's tasks, messages their people, restarts a lead's task and starts work
+ * for the user.
  */
 @Injectable()
 export class FloorDirector {
@@ -67,10 +70,11 @@ export class FloorDirector {
     private readonly floors: FloorsRepository,
     private readonly staff: StaffRepository,
     private readonly journal: TaskJournal,
-    @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
+    @Inject(forwardRef(() => TasksService)) private readonly tasksService: TasksService,
     private readonly clock: Clock,
     private readonly leadWatch: LeadWatch,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly board: TaskCardBoard,
   ) {}
 
   /** The user hires the floor's director, who gets their desk at once. */
@@ -90,7 +94,7 @@ export class FloorDirector {
   async desk(floorId: string): Promise<Result<Task | undefined, CreateTaskFailure>> {
     const seated = await this.lead.director(floorId);
     if (!seated) return Ok(undefined);
-    const [desk, failure] = await this.tasks.deskOf(seated.lead, { prompt: DESK_TITLE });
+    const [desk, failure] = await this.tasksService.deskOf(seated.lead, { prompt: DESK_TITLE });
     return failure ? Fail(failure) : Ok(desk.task);
   }
 
@@ -116,44 +120,40 @@ export class FloorDirector {
     }
   }
 
-  /** The floor's open lead tasks, for the director who calls from one of their tasks. */
-  async leads(callerTaskId: string): Promise<Result<LeadsView, NotFloorDirectorFailure>> {
+  /** The floor's open tasks as cards, for the director who calls from one of their tasks. */
+  async tasks(callerTaskId: string): Promise<Result<FloorTasksView, NotFloorDirectorFailure>> {
     const [director, failure] = await this.directorOf(callerTaskId);
     if (failure) return Fail(failure);
     const { floor, lead } = director.seated;
-    const [staff] = await this.staff.list();
-    const all = this.journal.all();
-    const blocked = this.leadWatch.blockedLeads(all, {
+    const blocked = this.leadWatch.blockedLeads(this.journal.all(), {
       floorId: floor.id,
       directorId: lead.id,
       now: this.clock.now(),
     });
-    const leads = all
-      .filter((task) => this.isLeadTask(task, director.seated))
-      .map((task): LeadView => {
-        const reason = blocked.find((each) => each.taskId === task.id)?.reason;
-        return {
-          task,
-          person: staff?.find((s) => s.id === task.staffId)?.name ?? task.agentTypeId,
-          parts: all.filter(
-            (part) => part.parentTaskId === task.id && this.taskLifecycle.isOpen(part),
-          ),
-          ...(reason ? { blocked: reason } : {}),
-        };
-      });
-    return Ok({ floorName: floor.name, director: lead.name, leads });
+    const cards = await this.board.cardsOf(floor.id);
+    const tasks = cards.map((card): FloorTaskView => {
+      const reason = blocked.find((each) => each.taskId === card.taskId)?.reason;
+      return {
+        card,
+        waiting: this.waitingOn(this.journal.get(card.taskId)),
+        ...(reason ? { blocked: reason } : {}),
+      };
+    });
+    return Ok({ floorName: floor.name, director: lead.name, tasks });
   }
 
-  /** The director's message for a lead: it goes now when they are free, and waits in the queue while they work. */
+  /** The director's message for a task of the floor: it goes now when its person is free, and waits in the queue while they work. */
   async message(
     callerTaskId: string,
     taskId: string,
     text: string,
   ): Promise<Result<Task, NotFloorDirectorFailure | NotALeadTaskFailure | MessageFailure>> {
-    const [target, failure] = await this.leadTask(callerTaskId, taskId);
+    const [director, failure] = await this.directorOf(callerTaskId);
     if (failure) return Fail(failure);
-    const { seated, task } = target;
-    const [, sendFailure] = await this.tasks.send(
+    const { seated } = director;
+    const task = this.journal.get(taskId);
+    if (!task || !this.isOpenTask(task, seated)) return Fail(new NotALeadTaskFailure(taskId));
+    const [, sendFailure] = await this.tasksService.send(
       task.id,
       `[${seated.lead.name}, the floor director] ${text}`,
     );
@@ -164,6 +164,29 @@ export class FloorDirector {
       text: text.trim(),
     });
     return Ok(task);
+  }
+
+  /** Starts a task for the user from what they told the director: the office reads it and finds who takes it. */
+  async startTask(
+    callerTaskId: string,
+    prompt: string,
+  ): Promise<Result<Task, NotFloorDirectorFailure | CreateTaskFailure>> {
+    const [director, failure] = await this.directorOf(callerTaskId);
+    if (failure) return Fail(failure);
+    const { floor, lead } = director.seated;
+    const [started, createFailure] = await this.tasksService.create({
+      floorId: floor.id,
+      prompt,
+      target: { kind: 'auto' },
+      givenByDirector: { staffId: lead.id, name: lead.name },
+    });
+    if (createFailure) return Fail(createFailure);
+    this.lead.note(floor.id, lead, {
+      kind: 'started',
+      ...this.about(started.task),
+      text: prompt.trim(),
+    });
+    return Ok(started.task);
   }
 
   /** Restarts a lead's stopped or failed task where it left off. */
@@ -182,7 +205,7 @@ export class FloorDirector {
     const [target, failure] = await this.leadTask(callerTaskId, taskId);
     if (failure) return Fail(failure);
     const { seated, task } = target;
-    const [, restartFailure] = await this.tasks.restart(task.id);
+    const [, restartFailure] = await this.tasksService.restart(task.id);
     if (restartFailure) return Fail(restartFailure);
     this.lead.note(seated.floor.id, seated.lead, { kind: 'restarted', ...this.about(task) });
     return Ok(task);
@@ -222,7 +245,7 @@ export class FloorDirector {
   private async tell(seated: Seated, message: string): Promise<boolean> {
     const [desk] = await this.desk(seated.floor.id);
     if (!desk) return false;
-    const [, failure] = await this.tasks.send(desk.id, message);
+    const [, failure] = await this.tasksService.send(desk.id, message);
     return !failure;
   }
 
@@ -246,6 +269,16 @@ export class FloorDirector {
     if (!task || !this.isLeadTask(task, director.seated))
       return Fail(new NotALeadTaskFailure(taskId));
     return Ok({ seated: director.seated, task });
+  }
+
+  /** An open task of the floor, a sub-task or not, that is not the director's desk. */
+  private isOpenTask(task: Task, seated: Seated): boolean {
+    return task.floorId === seated.floor.id && !task.desk && this.taskLifecycle.isOpen(task);
+  }
+
+  /** What the user has to answer on a task: its questions, and the permission or question the agent waits on. */
+  private waitingOn(task: Task | undefined): number {
+    return (task?.needsReply?.length ?? 0) + (task?.pendingPermission ? 1 : 0);
   }
 
   /** A lead task: an open top-level task of the floor that is not the director's own. */
@@ -279,7 +312,7 @@ export class FloorDirector {
         : BLOCKED_REASONS[reason];
     return (
       `[Office] ${person}'s task "${task.title}" (${task.id}) looks blocked: ${why}. ` +
-      'Look with leads_list, help with leads_message or leads_restart, or ask the user.'
+      'Look with floor_tasks, help with floor_message or leads_restart, or ask the user.'
     );
   }
 }

@@ -92,6 +92,21 @@ describe('TaskLifecycle', () => {
       }).toEqual({ sub: ['task-0', true], started: ['task-0', false] });
     });
 
+    it('remembers the floor director who gave a task for the user', () => {
+      // Act
+      const [given] = models.taskLifecycle.createTask({
+        ...INPUT_BASE,
+        givenByDirector: { staffId: 'staff-9', name: 'Dora' },
+      });
+      const [plain] = models.taskLifecycle.createTask(INPUT_BASE);
+
+      // Assert
+      expect([given?.givenByDirector, plain ? 'givenByDirector' in plain : true]).toEqual([
+        { staffId: 'staff-9', name: 'Dora' },
+        false,
+      ]);
+    });
+
     it('remembers the app whose lead a task was handed to', () => {
       // Act
       const [byApp] = models.taskLifecycle.createTask({

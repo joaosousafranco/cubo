@@ -21,6 +21,7 @@ import { ChatContexts } from '../../domain/services/session-contexts/ChatContext
 import { WorkshopContexts } from '../../domain/services/session-contexts/WorkshopContexts';
 import { SettingsService } from '../../domain/services/settings-service/SettingsService';
 import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
+import { TaskCardBoard } from '../../domain/services/task-card-board/TaskCardBoard';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
 import { TaskTerminalAccess } from '../../domain/services/task-terminal-access/TaskTerminalAccess';
@@ -71,6 +72,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   RulesRepository,
   SettingsService,
   SkillLibrary,
+  TaskCardBoard,
   StaffRepository,
   TaskJournal,
   TaskRunner,

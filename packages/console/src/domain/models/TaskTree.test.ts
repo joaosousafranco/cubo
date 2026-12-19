@@ -375,6 +375,22 @@ describe('TaskTree', () => {
     });
   });
 
+  describe('originOf given by the floor director', () => {
+    it('names the director who started the task for the user', () => {
+      // Arrange
+      const snapshot = snapshotOf([lead()]);
+
+      // Act
+      const origin = taskTree.originOf(
+        snapshot,
+        aTask({ givenByDirector: { staffId: 'staff-9', name: 'Marta' } }),
+      );
+
+      // Assert
+      expect(origin).toEqual({ kind: 'givenByDirector', by: 'Marta' });
+    });
+  });
+
   describe('taskFlow', () => {
     const plan = (...statuses: ('pending' | 'in_progress' | 'completed')[]) =>
       statuses.map((status, i) => ({

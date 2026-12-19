@@ -247,6 +247,7 @@ export const en = {
     subTaskOfGone: 'Sub-task of a task that is gone',
     startedFrom: 'Started from “{{title}}”',
     startedFromGone: 'Started from a task that is gone',
+    givenByDirector: 'Given by {{name}}, the floor director, for you',
     openTheTask: 'Open the task',
     conversation: 'Conversation',
     flowTab: 'Flow',

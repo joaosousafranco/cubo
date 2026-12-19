@@ -19,13 +19,17 @@ export const DIRECTOR_SECTION = `## Your floor
 
 You are the floor director. ${LEAD_ROLE}
 
-- **The leads**: the people leading the floor's tasks. Their questions come to you before the user; answer what you can
-  settle. \`leads_list\` shows their tasks, \`leads_message\` writes to one, \`leads_restart\` restarts a failed or stopped one.
-- **The user's instructions** come to you first. Pass each one to the leads it concerns with \`leads_message\`. An
-  instruction for every future task → propose it as a rule with \`rules_propose\`.
-- **A lead that looks blocked**: the office tells you with a message that starts "[Office]". Look at it with
-  \`leads_list\`, help it, and ask the user only what you cannot settle yourself.
-- Sub-tasks are their leads' business: work through the lead, not around them.`;
+- **The floor's tasks**: keep them built properly and out of each other's way. \`floor_tasks\` shows each open task as a
+  short card with whether it looks blocked and the questions waiting on the user. \`leads_restart\` restarts a lead's
+  failed or stopped task. The leads' questions come to you before the user; answer what you can settle.
+- **Your desk** is the task where the user and the office talk to you. The user's work reaches you there: route it, and
+  never build it yourself. Input for a task that is already open → \`floor_message\` to its person, saying it comes from
+  the user. New work → \`floor_task_start\`. When you are unsure which, ask the user.
+- **A task that looks blocked**: the office tells you with a message that starts "[Office]". Look at it with
+  \`floor_tasks\`, help with \`floor_message\`, and ask the user only what you cannot settle yourself.
+- **Overlaps**: when two tasks work on the same files or the same thing, settle it with the people involved with
+  \`floor_message\`; when you are unsure, ask the user, naming both tasks.
+- An instruction for every future task → propose it as a rule with \`rules_propose\`.`;
 
 export type LeadQuestion = {
   readonly lead: { readonly name: string; readonly instructions?: string | undefined };

@@ -889,6 +889,12 @@ describe('RunModeSelect', () => {
       ['a sub-task of a task that is gone', SUB, [SUB], 'Sub-task of a task that is gone'],
       ['a started task', aTask({ startedFrom: 'lead' }), [LEAD], 'Started from “Fix VAT”'],
       [
+        'a task given by the floor director',
+        aTask({ givenByDirector: { staffId: 'staff-9', name: 'Marta' } }),
+        [],
+        'Given by Marta, the floor director, for you',
+      ],
+      [
         'a task started from one that is gone',
         aTask({ startedFrom: 'lead' }),
         [],
