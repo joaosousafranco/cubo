@@ -453,9 +453,32 @@ describe('JSON persistence', () => {
 
     async function aFloor(files: FloorDataFiles, id: string): Promise<void> {
       await mkdir(join(folder, 'floors', id), { recursive: true });
-      await writeFile(join(folder, 'floors', id, 'floor.json'), '{}');
+      await writeFile(join(folder, 'floors', id, 'floor.json'), JSON.stringify({ id }));
       expect(await files.floorIds()).toContain(id);
     }
+
+    it('neither reads nor writes a floor folder copied in under another name', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await writeFile(join(folder, 'floors', 'floor-1', 'usage.json'), JSON.stringify([entry]));
+      const copy = join(folder, 'floors', 'floor-1 copy');
+      await mkdir(copy, { recursive: true });
+      await writeFile(join(copy, 'floor.json'), JSON.stringify({ id: 'floor-1' }));
+      const copied = JSON.stringify([entry]);
+      await writeFile(join(copy, 'usage.json'), copied);
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      const [loaded] = await store.load();
+      await store.save([entry]);
+
+      // Assert
+      expect({ loaded, copy: await readFile(join(copy, 'usage.json'), 'utf8') }).toEqual({
+        loaded: [entry],
+        copy: copied,
+      });
+    });
 
     it('has no entries until they are saved, then reads them back', async () => {
       // Arrange
