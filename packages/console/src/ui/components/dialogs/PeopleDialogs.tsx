@@ -2,14 +2,18 @@ import type { Look } from '@cubo/contract/kernel/Look';
 import { Looks } from '@cubo/contract/kernel/Looks';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Shuffle } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { AttachButton, AttachmentChips } from '../attachments/AttachmentChips';
+import { useAttachments } from '../attachments/useAttachments';
+import { tellStartFailures } from '../failures/startFailures';
 import { EffortPicker } from '../models/EffortPicker';
 import { ModelPicker } from '../models/ModelPicker';
 import { Avatar } from '../people/Avatar';
@@ -110,25 +114,21 @@ export function HireDialog({ floorId, departmentId }: { floorId: string; departm
   );
 }
 
-/** The agent type a floor director is hired as, unless the user picks another. */
-export const DIRECTOR_TYPE = 'unit-director';
-
-/** Hires a floor director: a person of the chosen type, in a department of their own, seated at the head desk. */
+/**
+ * Hires the floor's director: the office's own floor director type, in a department of their own, seated at the head desk
+ * until fired.
+ */
 export function HireDirectorDialog({ floorId }: { floorId: string }) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const drawer = useDrawer();
   const snapshot = useSnapshot();
-  const types = selectors.listedTypes(snapshot, floorId);
-  const [agentTypeId, setAgentTypeId] = useState(
-    types.find((type) => type.id === DIRECTOR_TYPE)?.id ?? types[0]?.id ?? '',
-  );
   const floor = selectors.floorById(snapshot, floorId);
   if (!floor) return null;
 
   const hire = async () => {
-    const [person, failure] = await run('floors.hireLead', { floorId, agentTypeId });
+    const [person, failure] = await run('floors.hireLead', { floorId });
     if (failure) return false;
     const parsed = created.safeParse(person);
     if (parsed.success) drawer.open({ staffId: parsed.data.id });
@@ -140,23 +140,63 @@ export function HireDirectorDialog({ floorId }: { floorId: string }) {
       title={t('dialogs.hireDirector.title', { floor: floor.name })}
       description={t('dialogs.hireDirector.about')}
       submitLabel={t('dialogs.hireDirector.confirm')}
-      canSubmit={agentTypeId !== ''}
       onSubmit={hire}
+    />
+  );
+}
+
+/**
+ * A message for the floor's director: the text and its attachments, nothing of a new task. The office takes it to their
+ * desk, where they pass it on to a lead or start a task for it.
+ */
+export function MessageDirectorDialog({ staffId, prompt }: { staffId: string; prompt?: string }) {
+  const selectors = useInjection(OfficeSelectors);
+  const { t } = useTranslation();
+  const office = useInjection(OfficeStore);
+  const snapshot = useSnapshot();
+  const person = selectors.personById(snapshot, staffId);
+  const [text, setText] = useState(prompt ?? '');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const draft = useAttachments(text, setText, box);
+  if (!person) return null;
+
+  const send = async () => {
+    void office
+      .startTask({
+        floorId: person.floorId,
+        prompt: text,
+        target: { kind: 'person', staffId: person.id },
+        ...(draft.attachments.length > 0 ? { attachments: [...draft.attachments] } : {}),
+      })
+      .then((result) => tellStartFailures(result, t));
+    return true;
+  };
+
+  return (
+    <FormDialog
+      title={t('dialogs.messageDirector.title', { name: person.name })}
+      description={t('dialogs.messageDirector.about')}
+      submitLabel={t('dialogs.messageDirector.send')}
+      canSubmit={text.trim().length > 0}
+      onSubmit={send}
     >
-      <Field label={t('dialogs.hire.agentType')} htmlFor="hire-director-type">
-        <NativeSelect
-          id="hire-director-type"
-          value={agentTypeId}
-          onChange={(event) => setAgentTypeId(event.target.value)}
-        >
-          {types.map((type) => (
-            <option key={type.id} value={type.id}>
-              {type.title}
-            </option>
-          ))}
-        </NativeSelect>
+      <Field label={t('dialogs.messageDirector.message')} htmlFor="director-message">
+        <div className="flex flex-col gap-2" onDrop={draft.onDrop} onDragOver={draft.onDragOver}>
+          <div className="flex items-start gap-2">
+            <Textarea
+              id="director-message"
+              ref={box}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onPaste={draft.onPaste}
+              className="min-h-24"
+              autoFocus
+            />
+            <AttachButton draft={draft} />
+          </div>
+          <AttachmentChips draft={draft} />
+        </div>
       </Field>
-      <TypeSummary agentTypeId={agentTypeId} />
     </FormDialog>
   );
 }
@@ -195,6 +235,7 @@ function TypeSummary({ agentTypeId }: { agentTypeId: string }) {
 export function PersonDialog({ staffId }: { staffId: string }) {
   const looks = useInjection(Looks);
   const selectors = useInjection(OfficeSelectors);
+  const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
@@ -213,6 +254,8 @@ export function PersonDialog({ staffId }: { staffId: string }) {
     selectors.agentTypeById(snapshot, agentTypeId)?.harnessId,
   );
   const departments = selectors.floorById(snapshot, person.floorId)?.departments ?? [];
+  // The floor director stays in their office, of their type, until fired: both show, and neither is offered or sent.
+  const director = floorLeads.isLead(snapshot, person);
 
   const shuffle = () => {
     setLook(looks.lookFromSeed(`${person.id}:${shuffles + 1}:${Date.now()}`));
@@ -232,8 +275,7 @@ export function PersonDialog({ staffId }: { staffId: string }) {
         const [, failure] = await run('staff.update', {
           staffId,
           name,
-          departmentId,
-          agentTypeId,
+          ...(director ? {} : { departmentId, agentTypeId }),
           notes,
           look,
           ...modelChange,
@@ -257,34 +299,53 @@ export function PersonDialog({ staffId }: { staffId: string }) {
       <Field label={t('dialogs.person.name')} htmlFor="person-name">
         <Input id="person-name" value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label={t('dialogs.person.department')} htmlFor="person-department">
-          <NativeSelect
-            id="person-department"
-            value={departmentId}
-            onChange={(event) => setDepartmentId(event.target.value)}
-          >
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
-          <NativeSelect
-            id="person-type"
-            value={agentTypeId}
-            onChange={(event) => setAgentTypeId(event.target.value)}
-          >
-            {selectors.listedTypes(snapshot, person.floorId).map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.title}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
+      {director ? (
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t('dialogs.person.department')} htmlFor="person-department">
+            <Input
+              id="person-department"
+              readOnly
+              value={departments.find((department) => department.id === departmentId)?.name ?? ''}
+            />
+          </Field>
+          <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
+            <Input
+              id="person-type"
+              readOnly
+              value={selectors.agentTypeById(snapshot, agentTypeId)?.title ?? agentTypeId}
+            />
+          </Field>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t('dialogs.person.department')} htmlFor="person-department">
+            <NativeSelect
+              id="person-department"
+              value={departmentId}
+              onChange={(event) => setDepartmentId(event.target.value)}
+            >
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
+            <NativeSelect
+              id="person-type"
+              value={agentTypeId}
+              onChange={(event) => setAgentTypeId(event.target.value)}
+            >
+              {selectors.listedTypes(snapshot, person.floorId).map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.title}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+      )}
       <Field label={t('models.label')} htmlFor="person-model" hint={t('dialogs.person.modelHint')}>
         <ModelPicker
           id="person-model"
@@ -348,7 +409,8 @@ export function CloseTaskDialog({ taskId }: { taskId: string }) {
   const snapshot = useSnapshot();
   const task = selectors.taskById(snapshot, taskId);
   const person = selectors.personById(snapshot, task?.staffId);
-  if (!task) return null;
+  // The floor director's desk never closes by hand.
+  if (!task || task.desk) return null;
   // The same rule as the close that opened this: the person leaves by their own type, as the office removes them.
   const leaves = person && selectors.hereForOneTask(snapshot, person);
   const description = [

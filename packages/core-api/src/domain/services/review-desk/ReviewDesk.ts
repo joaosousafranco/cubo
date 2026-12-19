@@ -4,6 +4,7 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
+import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -38,7 +39,7 @@ export const FOLLOW_CHECK_MS = 5 * 60 * 1000;
 /** How long a check rule may run before it counts as failed. */
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
-type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure;
+type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure | DeskTaskFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 
@@ -71,8 +72,10 @@ export class ReviewDesk {
    */
   async turnEnded(ended: Task): Promise<void> {
     const task = this.journal.get(ended.id);
+    // The floor director's desk is never a packet: the director routes the work, and never builds it.
     if (
       task?.status !== 'idle' ||
+      task.desk ||
       this.taskLifecycle.isSubTask(task) ||
       task.repeat ||
       this.playbookRules.playbookUnderWay(task)
@@ -103,7 +106,7 @@ export class ReviewDesk {
    */
   async finishOnItsOwn(ended: Task): Promise<void> {
     const task = this.journal.get(ended.id);
-    if (task?.turns !== ended.turns || !this.review.finishesOnItsOwn(task)) return;
+    if (task?.turns !== ended.turns || task.desk || !this.review.finishesOnItsOwn(task)) return;
     await this.ship(task.id, task.worktree ? 'merge' : 'accept');
   }
 
@@ -187,9 +190,12 @@ export class ReviewDesk {
   async report(
     taskId: string,
     report: Omit<DeliveryReport, 'reportedAt'> & { readonly url?: string },
-  ): Promise<Result<TaskOutcome | undefined, TaskNotFoundFailure | NoBranchFailure>> {
+  ): Promise<
+    Result<TaskOutcome | undefined, TaskNotFoundFailure | NoBranchFailure | DeskTaskFailure>
+  > {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    if (task.desk) return Fail(new DeskTaskFailure(taskId));
     if (!task.worktree) return Fail(new NoBranchFailure(taskId));
     const { url, ...state } = report;
     const now = this.clock.now();
@@ -236,9 +242,11 @@ export class ReviewDesk {
   private inReview(
     taskId: string,
     action: string,
-  ): Result<InReview, TaskNotFoundFailure | InvalidTaskTransitionFailure> {
+  ): Result<InReview, TaskNotFoundFailure | InvalidTaskTransitionFailure | DeskTaskFailure> {
     const task = this.journal.get(taskId);
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    // The floor director's desk is shipped, kept or dropped by nobody: it stays open while they are hired.
+    if (task.desk) return Fail(new DeskTaskFailure(taskId));
     const review = task.review;
     return review
       ? Ok({ ...task, review })

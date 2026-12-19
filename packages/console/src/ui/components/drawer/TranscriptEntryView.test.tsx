@@ -331,6 +331,24 @@ describe('TranscriptEntryView', () => {
       expect(screen.getByText(/Allowed/)).toHaveTextContent('Allowed · Always');
     });
 
+    it('says when the floor director answered for you', () => {
+      // Act
+      render({
+        kind: 'permission',
+        id: 'entry-1',
+        title: 'Which rounding?',
+        outcome: 'allowed',
+        optionName: 'Per invoice',
+        answeredBy: 'Marta',
+        at: NOW,
+      });
+
+      // Assert
+      expect(screen.getByText(/Allowed/)).toHaveTextContent(
+        'Allowed · Per invoice · answered by Marta, the floor director',
+      );
+    });
+
     it('shows an answer that named no option', () => {
       // Act
       render({

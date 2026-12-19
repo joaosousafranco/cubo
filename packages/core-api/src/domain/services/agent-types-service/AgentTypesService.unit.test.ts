@@ -3,6 +3,7 @@ import { answerOracle, testOffice } from '../../../../test/TestOffice';
 import { AgentTypeInUseFailure } from '../../models/AgentTypeInUseFailure';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { InvalidAgentTypeFailure } from '../../models/InvalidAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -287,6 +288,29 @@ describe('AgentTypesService', () => {
     const manifest = (title: string, harness = 'harness-1') =>
       `---\ntitle: ${title}\ndescription: ${title} work\nharness: ${harness}\nrun-mode: plan\n---\n\nWork.`;
 
+    it('leaves a hidden type as it was: a sync never takes its title, moves it to floors or forgets it', async () => {
+      // Arrange
+      const hidden = anAgentType({ id: 'floor-director', title: 'Reviewer', hidden: true });
+      const office = testOffice({ staff: [], agentTypes: [hidden] });
+      const service = office.agentTypesService;
+
+      // Act
+      const [mirrored] = await service.mirror('reg-1', [manifest('Reviewer')], ['floor-2']);
+      await service.refloor('reg-1', ['floor-3']);
+      await service.forget('reg-1');
+
+      // Assert
+      expect({
+        taken: mirrored?.taken,
+        kept: mirrored?.kept,
+        type: office.agentTypes.all(),
+      }).toEqual({
+        taken: ['Reviewer'],
+        kept: [],
+        type: [hidden],
+      });
+    });
+
     it('brings them read-only on its floors, keeps their ids from sync to sync, and leaves out what it cannot take', async () => {
       // Arrange
       const office = testOffice({ staff: [] });
@@ -379,6 +403,27 @@ describe('AgentTypesService', () => {
           ['type-1', ['floor-2']],
         ],
         everywhere: undefined,
+      });
+    });
+
+    it('refuses to update, remove, set the model of or save a manifest over a hidden type', async () => {
+      // Arrange
+      const office = testOffice({ agentTypes: [anAgentType({ id: 'hidden-1', hidden: true })] });
+      const service = office.agentTypesService;
+
+      // Act
+      const [, updating] = await service.update('hidden-1', INPUT);
+      const [, saving] = await service.saveManifest('---\nrun-mode: plan\n---\nText', 'hidden-1');
+      const [, modelling] = await service.setModel('hidden-1', 'big');
+      const [, removing] = await service.remove('hidden-1');
+
+      // Assert
+      const refused = new HiddenAgentTypeFailure('hidden-1');
+      expect({ updating, saving, modelling, removing }).toEqual({
+        updating: refused,
+        saving: refused,
+        modelling: refused,
+        removing: refused,
       });
     });
 

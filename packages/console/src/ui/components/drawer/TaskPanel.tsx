@@ -158,13 +158,16 @@ function OriginLine({
   const origin = taskTree.originOf(useSnapshot(), task);
   if (!origin) return null;
   const source = origin.task;
-  const text = !source
-    ? t(origin.kind === 'subTask' ? 'drawer.subTaskOfGone' : 'drawer.startedFromGone')
-    : origin.kind === 'startedFrom'
-      ? t('drawer.startedFrom', { title: source.title })
-      : origin.by
-        ? t('drawer.subTaskOf', { title: source.title, name: origin.by })
-        : t('drawer.subTaskOfTask', { title: source.title });
+  const text =
+    origin.kind === 'givenByDirector'
+      ? t('drawer.givenByDirector', { name: origin.by })
+      : !source
+        ? t(origin.kind === 'subTask' ? 'drawer.subTaskOfGone' : 'drawer.startedFromGone')
+        : origin.kind === 'startedFrom'
+          ? t('drawer.startedFrom', { title: source.title })
+          : origin.by
+            ? t('drawer.subTaskOf', { title: source.title, name: origin.by })
+            : t('drawer.subTaskOfTask', { title: source.title });
   return (
     <p className="flex items-center gap-2 text-xs text-muted-foreground">
       <CornerLeftUp className="size-3.5 shrink-0" />
@@ -252,7 +255,8 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
           >
             {task.title}
           </h3>
-          {ACTIVE.has(task.status) && (
+          {/* The floor director's desk does not stop: it only restarts. */}
+          {ACTIVE.has(task.status) && !task.desk && (
             <Button
               size="sm"
               variant="outline"

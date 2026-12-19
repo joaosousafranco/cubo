@@ -29,10 +29,21 @@ export type OracleQuestion = {
   readonly floorId?: string;
   /** The folder of the task the question is about (its worktree or copy): the session opens there when it is on disk. */
   readonly folder?: string;
+  /** How long the model has to answer this question, when not the office's usual time. */
+  readonly timeoutMs?: number;
+};
+
+/** A director's question: its instruction may be written when its turn in the floor's line comes. */
+export type FloorQuestion = Omit<OracleQuestion, 'instruction' | 'timeoutMs'> & {
+  readonly floorId: string;
+  readonly instruction: string | (() => Promise<string>);
 };
 
 /** How long the model has to answer: a task that waits for its triage waits at most this long. */
 export const ANSWER_TIMEOUT_MS = 90_000;
+
+/** How long a floor director has to answer a person's questions, once it is its turn. */
+export const DIRECTOR_ANSWER_MS = 120_000;
 
 export const ORACLE_INSTRUCTIONS =
   'You answer one short question for an office of coding agents. Use no tools and change nothing: reply only as the question asks.';
@@ -52,7 +63,11 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
 export class OfficeOracle {
   /** How long the model has to answer. */
   protected readonly timeoutMs: number = ANSWER_TIMEOUT_MS;
+  /** How long a floor director has to answer, from the moment its question starts. */
+  protected readonly directorMs: number = DIRECTOR_ANSWER_MS;
   private line: Promise<unknown> = Promise.resolve();
+  /** A line of director questions per floor, apart from the office line and from each other. */
+  private readonly floorLines = new Map<string, Promise<unknown>>();
   /** Questions being asked: the office cancels them and waits for them before it stops. */
   private readonly asking = new Set<Promise<unknown>>();
   /** Aborted on shutdown: no question is asked after it, and those being asked are cancelled. */
@@ -77,10 +92,43 @@ export class OfficeOracle {
     return next;
   }
 
+  /**
+   * A floor director's question: one at a time per floor, on a line of its own. The director has its time from the moment
+   * the question is asked, waiting in line included: a question whose time ran out in line is never opened.
+   */
+  askInFloorLine(question: FloorQuestion): Promise<Result<string, OracleAskFailure>> {
+    const deadline = AbortSignal.timeout(this.directorMs);
+    const signal = question.signal ? AbortSignal.any([question.signal, deadline]) : deadline;
+    const before = this.floorLines.get(question.floorId) ?? Promise.resolve();
+    const turn = async (): Promise<Result<string, OracleAskFailure>> => {
+      if (signal.aborted) return Fail(new OracleFailure('the question was cancelled'));
+      const { instruction: written, ...rest } = question;
+      const [instruction, failure] =
+        typeof written === 'string' ? Ok(written) : await this.written(written);
+      if (failure) return Fail(failure);
+      return this.run({ ...rest, instruction, signal, timeoutMs: this.directorMs });
+    };
+    // A question before that went wrong never holds the line up.
+    const next = before.then(turn, turn);
+    this.floorLines.set(question.floorId, next);
+    return next;
+  }
+
+  /** A director's instruction, written now when it is written late; one that cannot be written is the office's failure. */
+  private async written(
+    instruction: () => Promise<string>,
+  ): Promise<Result<string, OracleFailure>> {
+    try {
+      return Ok(await instruction());
+    } catch {
+      return Fail(new OracleFailure('the question could not be written'));
+    }
+  }
+
   /** Cancels the questions being asked and waits for them, and for those in line, to end; none is asked after. */
   async shutdown(): Promise<void> {
     this.closing.abort();
-    await Promise.all([...this.asking, this.line]);
+    await Promise.all([...this.asking, this.line, ...this.floorLines.values()]);
   }
 
   private run(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
@@ -141,9 +189,10 @@ export class OfficeOracle {
       },
     });
     if (failure) return Fail(this.signInOr(failure));
+    const timeoutMs = question.timeoutMs ?? this.timeoutMs;
     const turn = await this.limited(
       session.prompt([{ type: 'text', text: question.instruction }]),
-      this.timeoutMs,
+      timeoutMs,
       question.signal
         ? AbortSignal.any([question.signal, this.closing.signal])
         : this.closing.signal,
@@ -154,7 +203,7 @@ export class OfficeOracle {
       return Fail(
         new OracleFailure(
           turn.stopped === 'timeout'
-            ? `the model did not answer within ${Math.round(this.timeoutMs / 1000)} seconds`
+            ? `the model did not answer within ${Math.round(timeoutMs / 1000)} seconds`
             : 'the question was cancelled',
         ),
       );

@@ -65,7 +65,9 @@ export class OfficeBootstrap {
     if (upgradeFailure) return Fail(upgradeFailure);
     for (const builtIn of BUILT_IN_AGENT_TYPES) {
       const movedTo = [...moves.values()].includes(builtIn.id);
-      const known = done.has(builtIn.id) || movedTo || types.some((type) => type.id === builtIn.id);
+      const known =
+        !builtIn.hidden &&
+        (done.has(builtIn.id) || movedTo || types.some((type) => type.id === builtIn.id));
       if (!known) {
         const [, failure] = await this.agentTypes.save(builtIn);
         if (failure) return Fail(failure);

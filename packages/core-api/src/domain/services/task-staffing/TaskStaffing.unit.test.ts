@@ -232,6 +232,33 @@ describe('TaskStaffing', () => {
       });
     });
 
+    it('leaves a hidden type out of what a department does, when asking which department fits', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [
+          anAgentType(),
+          tester,
+          anAgentType({
+            id: 'floor-director',
+            description: 'Directs the whole floor',
+            hidden: true,
+          }),
+        ],
+        floors: [aFloor({ departments: [engineering, docs] })],
+        staff: [
+          aStaffMember({ id: 'director', agentTypeId: 'floor-director', departmentId: 'docs' }),
+        ],
+      });
+
+      // Act
+      const assigning = office.staffing.assign('floor-1', TESTERS, { hireName: 'Zeno' });
+      await answerOracle(office, '1');
+      await assigning;
+
+      // Assert
+      expect(office.oracleRuntime.sessions[0]?.prompts[0]).not.toContain('Directs the whole floor');
+    });
+
     it('opens a department for the type when none fits, or the office cannot tell', async () => {
       // Arrange
       const options = {
@@ -361,6 +388,24 @@ describe('TaskStaffing', () => {
 
       // Assert
       expect(failure).toEqual(new NoAssigneeFailure('software-engineer', 'Software Engineer'));
+    });
+
+    it('treats the hidden floor director type as unknown, for a check or an assignment', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [anAgentType(), anAgentType({ id: 'floor-director', hidden: true })],
+      });
+      const director = { kind: 'agentType' as const, agentTypeId: 'floor-director' };
+
+      // Act
+      const [, checked] = await office.staffing.check('floor-1', director);
+      const [, assigned] = await office.staffing.assign('floor-1', director);
+
+      // Assert
+      expect([checked, assigned]).toEqual([
+        new AgentTypeNotFoundFailure('floor-director'),
+        new AgentTypeNotFoundFailure('floor-director'),
+      ]);
     });
 
     it('refuses a type nobody does when hiring is off', async () => {

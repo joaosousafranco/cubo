@@ -1,8 +1,9 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import { aFloor, aPerson, aSnapshot } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { LeadSeat } from './LeadSeat';
 
 const SINCE = '2026-12-01T10:00:00.000Z';
@@ -29,26 +30,26 @@ const LOG: LeadEntry[] = [
 ];
 
 describe('LeadSeat', () => {
-  it('shows the lead since when and what the head desk did lately, and steps them down', async () => {
+  it('shows the director since when and what the head desk did lately, with no way to step down', () => {
     // Arrange
     const snapshot = aSnapshot({
       floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })],
       staff: [ADA, RUI],
       leadLog: [...LOG, entry({ kind: 'seated', floorId: 'floor-2' })],
     });
-    const { user, client } = renderWithOffice(<LeadSeat person={RUI} />, { snapshot });
 
     // Act
-    await user.click(screen.getByRole('button', { name: 'Step down' }));
+    renderWithOffice(<LeadSeat person={RUI} />, { snapshot });
 
     // Assert
     expect({
+      buttons: screen.queryAllByRole('button'),
       since: screen.getByText(/^Directs orders-api since/).isConnected,
       history: within(screen.getByRole('list', { name: 'What the head desk did lately' }))
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-      commands: client.commands,
     }).toEqual({
+      buttons: [],
       since: true,
       history: [
         'Rui proposed a rule: Round VAT per line.',
@@ -58,7 +59,6 @@ describe('LeadSeat', () => {
         'Rui queued “Queue me”',
         'Marta left the head desk',
       ],
-      commands: [{ name: 'floors.setLead', input: { floorId: 'floor-1', staffId: null } }],
     });
   });
 
@@ -83,6 +83,14 @@ describe('LeadSeat', () => {
           staffId: 'staff-1',
           text: 'failed now',
         }),
+        entry({ kind: 'started', taskId: 't8', taskTitle: 'Add a login page' }),
+        entry({
+          kind: 'conflict',
+          taskId: 't9',
+          taskTitle: 'Fix VAT',
+          text: 'Add VAT reports',
+          key: 't9|t3',
+        }),
       ],
     });
 
@@ -98,37 +106,42 @@ describe('LeadSeat', () => {
       'Rui restarted “Fix VAT”',
       'Rui wrote to Ada on “Fix VAT”',
       'Rui was told “Fix VAT” looks blocked',
+      'Rui started “Add a login page” for you',
+      'Rui was told “Fix VAT” overlaps “Add VAT reports”',
     ]);
   });
 
-  it('seats someone else in the lead’s place, or at an empty desk, with what the seat is for', async () => {
+  it('seats nobody from a person’s card, and says what the seat is for', () => {
     // Arrange
     const led = aSnapshot({
       floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })],
       staff: [ADA, RUI],
     });
-    const empty = aSnapshot({ staff: [ADA] });
-    const { user, client, unmount } = renderWithOffice(<LeadSeat person={ADA} />, {
-      snapshot: led,
-    });
-    const replaces = screen.getByText('Takes the head desk from Rui.').isConnected;
 
     // Act
-    await user.click(screen.getByRole('button', { name: 'Make floor director' }));
-    unmount();
-    renderWithOffice(<LeadSeat person={ADA} />, { snapshot: empty });
+    renderWithOffice(<LeadSeat person={ADA} />, { snapshot: led });
 
     // Assert
     expect({
-      replaces,
+      buttons: screen.queryAllByRole('button'),
       about: screen.getByText(/^A floor director sits in a department of their own/).isConnected,
       history: screen.queryByRole('list'),
-      commands: client.commands,
-    }).toEqual({
-      replaces: true,
-      about: true,
-      history: null,
-      commands: [{ name: 'floors.setLead', input: { floorId: 'floor-1', staffId: 'staff-1' } }],
+    }).toEqual({ buttons: [], about: true, history: null });
+  });
+
+  it('says in Portuguese that the director started a task for you, as a task given by them says', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      floors: [aFloor({ lead: { staffId: 'staff-2', since: SINCE } })],
+      staff: [ADA, RUI],
+      leadLog: [entry({ kind: 'started', taskId: 't5', taskTitle: 'Página de login' })],
     });
+    renderWithOffice(<LeadSeat person={RUI} />, { snapshot });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect(screen.getByText('Rui começou “Página de login” para si').isConnected).toBe(true);
   });
 });

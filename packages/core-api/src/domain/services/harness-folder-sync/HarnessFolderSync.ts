@@ -79,6 +79,7 @@ export class HarnessFolderSync {
     for (const type of types.filter(
       (one) =>
         !one.temporary &&
+        !one.hidden &&
         this.agentTypeRules.harnessIdOf(one, office) === harness.id &&
         this.floorLibrary.typeOnFloor(one, floor),
     )) {

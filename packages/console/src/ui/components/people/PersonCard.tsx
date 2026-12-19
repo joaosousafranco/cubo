@@ -93,9 +93,9 @@ function OnItFor({ task }: { task: TaskView }) {
 
 /**
  * Work for someone without a task, written to them where you would talk to them: it starts as a new task given to them,
- * so they can change things.
+ * so they can change things. For the floor's director it is a message to them, which the office takes to their desk.
  */
-function GiveWork({ person }: { person: StaffMemberView }) {
+function GiveWork({ person, director }: { person: StaffMemberView; director: boolean }) {
   const { t } = useTranslation();
   const office = useInjection(OfficeStore);
   const [text, setText] = useState('');
@@ -112,7 +112,7 @@ function GiveWork({ person }: { person: StaffMemberView }) {
       })
       .then((result) => tellStartFailures(result, t));
   };
-  const label = t('card.giveWork', { name: person.name });
+  const label = director ? t('lead.message') : t('card.giveWork', { name: person.name });
   return (
     <form onSubmit={give} className="flex flex-col gap-1.5 border-t bg-background p-4">
       <div className="flex items-end gap-2">
@@ -135,9 +135,11 @@ function GiveWork({ person }: { person: StaffMemberView }) {
           <SendHorizontal />
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {t('card.giveWorkHint', { name: person.name })}
-      </p>
+      {!director && (
+        <p className="text-xs text-muted-foreground">
+          {t('card.giveWorkHint', { name: person.name })}
+        </p>
+      )}
     </form>
   );
 }
@@ -150,7 +152,8 @@ function CurrentWork({ task }: { task: TaskView }) {
   const { close, closing } = useCloseTask();
   const navigate = useNavigate();
   const step = personCards.currentStep(task);
-  const active = ACTIVE.has(task.status);
+  // The floor director's desk does not stop: it only restarts.
+  const active = ACTIVE.has(task.status) && !task.desk;
   return (
     <section
       aria-label={t('card.current')}
@@ -257,6 +260,7 @@ function AskConversation({ chat }: { chat: FloorChatView }) {
 /** Ask the person anything: it starts no task and changes nothing; "Make it a task" carries the conversation over. */
 export function PersonAsk({ person }: { person: StaffMemberView }) {
   const personCards = useInjection(PersonCards);
+  const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
@@ -285,13 +289,15 @@ export function PersonAsk({ person }: { person: StaffMemberView }) {
     return true;
   };
   const said = current ? entries[current.id] : undefined;
-  const makeTask = (from: readonly TranscriptEntry[]) =>
-    openDialog({
-      kind: 'newTask',
-      floorId: person.floorId,
-      staffId: person.id,
-      prompt: personCards.conversationBrief(from, { you: t('card.you'), person: person.name }),
-    });
+  // The floor director takes work as a message at their desk, never as a new task.
+  const makeTask = (from: readonly TranscriptEntry[]) => {
+    const prompt = personCards.conversationBrief(from, { you: t('card.you'), person: person.name });
+    openDialog(
+      floorLeads.isLead(snapshot, person)
+        ? { kind: 'messageDirector', staffId: person.id, prompt }
+        : { kind: 'newTask', floorId: person.floorId, staffId: person.id, prompt },
+    );
+  };
 
   return (
     <section aria-label={t('card.ask', { name: person.name })} className="flex flex-col gap-2">
@@ -450,6 +456,8 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
   const task =
     tasks.find((each) => each.id === picked) ?? selectors.currentTaskOf(snapshot, person.id);
   const context = personContexts.personContext(snapshot, person);
+  // Work for the floor's director goes to their desk, as a message: the office sends it there.
+  const director = floorLeads.isLead(snapshot, person);
   return (
     <article aria-label={person.name} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -499,11 +507,15 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  openDialog({ kind: 'newTask', floorId: person.floorId, staffId: person.id })
+                  openDialog(
+                    director
+                      ? { kind: 'messageDirector', staffId: person.id }
+                      : { kind: 'newTask', floorId: person.floorId, staffId: person.id },
+                  )
                 }
               >
                 <ClipboardPlus />
-                {t('drawer.giveTask')}
+                {director ? t('lead.message') : t('drawer.giveTask')}
               </Button>
             </div>
           )}
@@ -515,7 +527,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
       {task ? (
         <Composer key={task.id} task={task} personName={person.name} />
       ) : (
-        <GiveWork person={person} />
+        <GiveWork person={person} director={director} />
       )}
     </article>
   );

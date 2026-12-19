@@ -67,10 +67,15 @@ describe('Instructions', () => {
       expect({
         section: text.includes(DIRECTOR_SECTION),
         role: DIRECTOR_SECTION.includes(LEAD_ROLE),
-        tools: ['leads_list', 'leads_message', 'leads_restart', 'rules_propose'].every((tool) =>
-          text.includes(tool),
-        ),
-      }).toEqual({ section: true, role: true, tools: true });
+        tools: [
+          'floor_tasks',
+          'floor_message',
+          'floor_task_start',
+          'leads_restart',
+          'rules_propose',
+        ].every((tool) => text.includes(tool)),
+        removed: ['leads_list', 'leads_message'].some((tool) => text.includes(tool)),
+      }).toEqual({ section: true, role: true, tools: true, removed: false });
     });
 
     it('leaves out what is empty', () => {

@@ -5,12 +5,13 @@ import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
 import { TestModels } from '../../../../test/TestModels';
 import { flush } from '../../../../test/TestOffice';
-import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
+import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
 import type { ActingLog } from '../acting-log/ActingLog';
+import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { type LimitKeeper, PermissionDesk } from './PermissionDesk';
@@ -32,6 +33,7 @@ function deskOf(
     readonly agentTypes?: InMemoryRepository<AgentType>;
     readonly goneAhead?: ActingLog['goneAhead'];
     readonly limits?: LimitKeeper;
+    readonly answerMidTurn?: FloorLead['answerMidTurn'];
   } = {},
 ): PermissionDesk {
   return new PermissionDesk(
@@ -44,6 +46,7 @@ function deskOf(
     ),
     models.permissionPolicy,
     models.taskLifecycle,
+    mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
   );
 }
 
@@ -295,6 +298,221 @@ describe('PermissionDesk', () => {
 
       // Assert
       expect(goneAhead).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('questions asked mid-turn', () => {
+    const QUESTION = {
+      id: 'q-1',
+      title: 'Which rounding?',
+      question: true as const,
+      options: [
+        { id: 'choice:0', name: 'Per line', kind: 'allow_once' as const, recommended: true },
+        { id: 'choice:1', name: 'Per invoice', kind: 'allow_once' as const },
+        { id: 'decline', name: 'Decline', kind: 'reject_once' as const },
+      ],
+    };
+
+    async function asked(
+      answerMidTurn: FloorLead['answerMidTurn'],
+      task: Task = aTask({ status: 'working' }),
+    ) {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([task]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const director = vi.fn(answerMidTurn);
+      return {
+        journal,
+        director,
+        permissions: deskOf(journal, clock, { answerMidTurn: director }),
+      };
+    }
+
+    /** A director whose answer the test gives when it wants. */
+    function later() {
+      let settle: (decision: MidTurnDecision) => void = () => undefined;
+      const decision = new Promise<MidTurnDecision>((resolve) => {
+        settle = resolve;
+      });
+      return { answerMidTurn: () => decision, settle };
+    }
+
+    describe('happy path', () => {
+      it('gives the agent the option the director picks, and the transcript says the director answered', async () => {
+        // Arrange
+        const { journal, director, permissions } = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'choice:1',
+          by: 'Marta',
+        }));
+
+        // Act
+        const decision = await permissions.ask('task-1', QUESTION);
+
+        // Assert
+        const [transcript] = await journal.transcript('task-1');
+        expect({
+          decision,
+          asked: director.mock.calls[0]?.[1],
+          status: journal.get('task-1')?.status,
+          entry: transcript?.find((entry) => entry.kind === 'permission'),
+        }).toEqual({
+          decision: { outcome: 'selected', optionId: 'choice:1' },
+          asked: { ...QUESTION, requestedAt: TEST_NOW },
+          status: 'working',
+          entry: expect.objectContaining({
+            kind: 'permission',
+            outcome: 'allowed',
+            optionName: 'Per invoice',
+            answeredBy: 'Marta',
+          }),
+        });
+      });
+
+      it('waits for the user with the option the director leaned to recommended, and only that one', async () => {
+        // Arrange
+        const { journal, permissions } = await asked(async () => ({
+          kind: 'user',
+          recommendedOptionId: 'choice:1',
+        }));
+
+        // Act
+        const asking = permissions.ask('task-1', QUESTION);
+        await flush();
+        const shown = journal.get('task-1')?.pendingPermission?.options;
+        permissions.answer('task-1', 'choice:0');
+
+        // Assert
+        expect({ shown, decision: await asking }).toEqual({
+          shown: [
+            { id: 'choice:0', name: 'Per line', kind: 'allow_once' },
+            { id: 'choice:1', name: 'Per invoice', kind: 'allow_once', recommended: true },
+            { id: 'decline', name: 'Decline', kind: 'reject_once' },
+          ],
+          decision: { outcome: 'selected', optionId: 'choice:0' },
+        });
+      });
+
+      it('leaves the question as it is when the director passes without leaning', async () => {
+        // Arrange
+        const { journal, permissions } = await asked(async () => ({ kind: 'user' }));
+
+        // Act
+        void permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Assert
+        expect(journal.get('task-1')?.pendingPermission).toEqual({
+          ...QUESTION,
+          requestedAt: TEST_NOW,
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('never asks the director about folder access, a question before the session, or a permission', async () => {
+        // Arrange
+        const access = {
+          folder: '/work/orders-api',
+          paths: ['/work/orders-api/.env'],
+          more: 0,
+          system: 'mac' as const,
+        };
+        const folder = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'choice:0',
+          by: 'Marta',
+        }));
+        const starting = await asked(
+          async () => ({ kind: 'answered', optionId: 'choice:0', by: 'Marta' }),
+          aTask({ status: 'starting' }),
+        );
+        const permission = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'ok',
+          by: 'Marta',
+        }));
+
+        // Act
+        void folder.permissions.ask('task-1', { ...QUESTION, access });
+        void starting.permissions.ask('task-1', QUESTION);
+        void permission.permissions.ask('task-1', REQUEST);
+        await flush();
+
+        // Assert
+        expect({
+          asked: [folder, starting, permission].map((each) => each.director.mock.calls.length),
+          waiting: [folder, starting, permission].map((each) => each.journal.get('task-1')?.status),
+        }).toEqual({ asked: [0, 0, 0], waiting: ['waiting', 'waiting', 'waiting'] });
+      });
+
+      it('keeps the user’s answer when the director answers late', async () => {
+        // Arrange
+        const director = later();
+        const { journal, permissions } = await asked(
+          // The late answer is to the first question; the director never answers the second.
+          vi
+            .fn<FloorLead['answerMidTurn']>(() => new Promise(() => undefined))
+            .mockImplementationOnce(director.answerMidTurn),
+        );
+
+        // Act
+        const asking = permissions.ask('task-1', QUESTION);
+        permissions.answer('task-1', 'choice:0');
+        const decision = await asking;
+        const again = permissions.ask('task-1', { ...QUESTION, id: 'q-2' });
+        director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+        const waiting = journal.get('task-1')?.pendingPermission?.id;
+        permissions.cancel('task-1');
+
+        // Assert
+        expect({ decision, waiting, again: await again }).toEqual({
+          decision: { outcome: 'selected', optionId: 'choice:0' },
+          waiting: 'q-2',
+          again: { outcome: 'cancelled' },
+        });
+      });
+
+      it('leaves the question to the user when the director fails or the task stopped waiting', async () => {
+        // Arrange
+        const failing = await asked(async () => {
+          throw new Error('gone');
+        });
+        const director = later();
+        const moved = await asked(director.answerMidTurn);
+        const cancelled = await asked(async () => ({ kind: 'user' }), aTask({ status: 'idle' }));
+
+        // Act
+        void failing.permissions.ask('task-1', QUESTION);
+        void moved.permissions.ask('task-1', QUESTION);
+        const refused = await cancelled.permissions.ask('task-1', QUESTION);
+        moved.journal.save({ ...moved.journal.get('task-1')!, status: 'working' });
+        director.settle({ kind: 'user', recommendedOptionId: 'choice:1' });
+        await flush();
+
+        // Assert
+        expect({
+          failing: failing.journal.get('task-1')?.status,
+          moved: moved.journal.get('task-1')?.pendingPermission?.options[1]?.recommended,
+          refused,
+          askedCancelled: cancelled.director.mock.calls.length,
+        }).toEqual({
+          failing: 'waiting',
+          moved: undefined,
+          refused: { outcome: 'cancelled' },
+          askedCancelled: 0,
+        });
+      });
     });
   });
 });

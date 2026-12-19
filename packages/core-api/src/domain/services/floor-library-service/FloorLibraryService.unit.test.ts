@@ -9,6 +9,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import type { Harness } from '../../models/Harness';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -167,6 +168,22 @@ describe('FloorLibraryService', () => {
         AgentTypeNotFoundFailure,
         FloorNotFoundFailure,
       ]);
+    });
+
+    it('refuses to take a hidden type off a floor', async () => {
+      // Arrange
+      const { service, floors } = await setup({
+        types: [anAgentType({ id: 'floor-director', hidden: true })],
+      });
+
+      // Act
+      const [, failure] = await service.removeType('floor-director', 'floor-1');
+
+      // Assert
+      expect({ failure, hiddenTypes: floors.find('floor-1')?.hiddenTypes }).toEqual({
+        failure: new HiddenAgentTypeFailure('floor-director'),
+        hiddenTypes: undefined,
+      });
     });
 
     it('says when it cannot read or save', async () => {
@@ -385,6 +402,21 @@ describe('FloorLibraryService', () => {
         StorageFailure,
         StorageFailure,
       ]);
+    });
+  });
+
+  describe('copying a hidden type', () => {
+    it('treats a hidden type as not found', async () => {
+      // Arrange
+      const { service } = await setup({
+        types: [anAgentType({ id: 'floor-director', hidden: true }), anAgentType()],
+      });
+
+      // Act
+      const [, failure] = await service.copyType('floor-director', 'floor-2');
+
+      // Assert
+      expect(failure).toEqual(new AgentTypeNotFoundFailure('floor-director'));
     });
   });
 

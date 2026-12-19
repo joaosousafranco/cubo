@@ -297,6 +297,57 @@ describe('PersonCard', () => {
     expect(offered).toEqual(actions);
   });
 
+  it.each([
+    ['working', []],
+    ['idle', []],
+    ['stopped', ['Restart']],
+  ] as const)(
+    'offers the floor director’s %s desk no pause or close, only a restart',
+    (status, actions) => {
+      // Act
+      renderCard(aSnapshot({ tasks: [aTask({ status, desk: true })] }));
+
+      // Assert
+      const current = within(screen.getByRole('region', { name: 'On now' }));
+      const offered = ['Pause', 'Restart', 'Close task'].filter((name) =>
+        current.queryByRole('button', { name }),
+      );
+      expect(offered).toEqual(actions);
+    },
+  );
+
+  it('writes to the floor director, without a desk open, as a message to them', async () => {
+    // Arrange
+    const snapshot = aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })] });
+    const { user, client } = renderCard(snapshot);
+    const box = screen.getByRole('textbox', { name: 'Message the floor director' });
+
+    // Act
+    await user.type(box, 'Add a VAT report{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Message the floor director' }));
+
+    // Assert
+    expect({
+      sent: client.commands
+        .filter(({ name }) => name === 'tasks.create')
+        .map(({ name, input }) => [name, input]),
+      hint: screen.queryByText('Ada starts on it as a new task, and can change things.'),
+      giving: await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }),
+    }).toEqual({
+      sent: [
+        [
+          'tasks.create',
+          expect.objectContaining({
+            prompt: 'Add a VAT report',
+            target: { kind: 'person', staffId: 'staff-1' },
+          }),
+        ],
+      ],
+      hint: null,
+      giving: expect.anything(),
+    });
+  });
+
   it('closes the task they are on without opening it', async () => {
     // Arrange
     const { user, client } = renderCard(aSnapshot({ tasks: [aTask({ status: 'idle' })] }));
@@ -514,6 +565,38 @@ describe('PersonAsk', () => {
       sent: { name: 'chats.send', input: { chatId: 'chat-1', text: 'Where?' } },
       prompt: expect.objectContaining({
         value: 'You: Why is VAT off?\n\nAda: Rounding happens twice.',
+      }),
+    });
+  });
+
+  it('writes the chat to the floor director at their desk instead of making a new task of it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.transcripts['chat-1'] = [
+      { kind: 'user', id: '1', text: 'Who takes the VAT bug?', at: NOW },
+      { kind: 'agent', id: '2', text: 'I will pass it to a lead.', at: NOW },
+    ];
+    const { user } = renderAsk(
+      aSnapshot({
+        floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })],
+        floorChats: [CHAT],
+      }),
+      client,
+    );
+    await screen.findByText('I will pass it to a lead.');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Make it a task' }));
+
+    // Assert
+    expect({
+      dialog: (await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }))
+        .isConnected,
+      message: screen.getByRole('textbox', { name: 'Message' }),
+    }).toEqual({
+      dialog: true,
+      message: expect.objectContaining({
+        value: 'You: Who takes the VAT bug?\n\nAda: I will pass it to a lead.',
       }),
     });
   });

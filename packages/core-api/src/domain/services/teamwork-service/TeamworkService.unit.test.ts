@@ -426,6 +426,27 @@ describe('TeamworkService', () => {
       });
     });
 
+    it('refuses the hidden floor director type as unknown, and leaves it out of the types it lists', async () => {
+      // Arrange
+      const office = await team({
+        agentTypes: [
+          ...TEAM,
+          anAgentType({ id: 'floor-director', title: 'Director', hidden: true }),
+        ],
+      });
+
+      // Act
+      const [, failure] = await teamwork(office).delegate('task-1', {
+        ...BRIEF,
+        agentType: 'floor-director',
+      });
+
+      // Assert
+      expect(failure instanceof DelegationRefusedFailure && failure.message).toBe(
+        'There is no agent type called "floor-director". The office has: automation-qa (Tester), reviewer (Reviewer), software-engineer (Software Engineer).',
+      );
+    });
+
     it('refuses to delegate from a sub-task', async () => {
       // Arrange
       const office = await team({

@@ -44,7 +44,7 @@ export class OfficeWorkshopLibrary {
     if (kind === 'rule') return Fail(new RuleNotFoundFailure(targetId));
     const [type, failure] = await this.agentTypes.get(targetId);
     if (failure) return Fail(failure);
-    if (!type || type.temporary) return Fail(new AgentTypeNotFoundFailure(targetId));
+    if (!type || type.temporary || type.hidden) return Fail(new AgentTypeNotFoundFailure(targetId));
     return Ok(
       this.manifestText.manifestOf({ ...type, tools: this.officeTools.officeToolsOf(type) }),
     );

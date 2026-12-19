@@ -68,19 +68,32 @@ describe('PersonDrawer', () => {
     });
   });
 
-  it('marks the floor’s lead and shows their head desk', () => {
-    // Act
-    renderWithOffice(<PersonDrawer />, {
+  it('marks the floor’s director, shows their head desk, and gives them work as a message', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<PersonDrawer />, {
       route: '/?person=staff-1',
       snapshot: aSnapshot({ floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })] }),
     });
+    const drawer = screen.getByRole('dialog', { name: 'Ada' });
+
+    // Act
+    const messages = within(drawer).getAllByRole('button', { name: 'Message the floor director' });
+    await user.click(messages[0]!);
 
     // Assert
-    const drawer = screen.getByRole('dialog', { name: 'Ada' });
     expect({
       badge: within(drawer).getAllByText('Floor director').length,
-      stepDown: within(drawer).getByRole('button', { name: 'Step down' }).isConnected,
-    }).toEqual({ badge: 2, stepDown: true });
+      stepDown: within(drawer).queryByRole('button', { name: 'Step down' }),
+      giveTask: within(drawer).queryByRole('button', { name: 'Give a task' }),
+      messages: messages.length,
+      giving: await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }),
+    }).toEqual({
+      badge: 2,
+      stepDown: null,
+      giveTask: null,
+      messages: 2,
+      giving: expect.anything(),
+    });
   });
 
   it('tags an auto-hired person and says when they leave without work', () => {
@@ -412,6 +425,17 @@ describe('PersonDrawer', () => {
 
       // Assert
       expect(client.commands).toEqual([{ name: 'tasks.close', input: { taskId: 'task-1' } }]);
+    });
+
+    it('offers no close for the floor director’s desk', () => {
+      // Act
+      renderWithOffice(<PersonDrawer />, {
+        route: '/?task=task-1',
+        snapshot: aSnapshot({ tasks: [{ ...waiting, desk: true }] }),
+      });
+
+      // Assert
+      expect(screen.queryByRole('button', { name: 'Close task' })).toBeNull();
     });
 
     it('makes the task the next to start', async () => {

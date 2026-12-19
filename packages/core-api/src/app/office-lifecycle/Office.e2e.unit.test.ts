@@ -377,14 +377,6 @@ describe('Office (end to end with a real ACP agent process)', () => {
         }),
         created,
       );
-      const directorType = valueIn(
-        await office.run('agentTypes.create', {
-          title: 'Director',
-          harnessId: harness.id,
-          defaultRunMode: 'yolo',
-        }),
-        created,
-      );
       const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
       const withDepartment = valueIn(
         await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
@@ -411,17 +403,11 @@ describe('Office (end to end with a real ACP agent process)', () => {
       await agentReply(leadTask.id, 'turn 1 ');
 
       // Act: the user hires a director, and a second one is refused.
-      const hired = await office.run('floors.hireLead', {
-        floorId: floor.id,
-        agentTypeId: directorType.id,
-      });
-      const again = await office.run('floors.hireLead', {
-        floorId: floor.id,
-        agentTypeId: directorType.id,
-      });
+      const hired = await office.run('floors.hireLead', { floorId: floor.id });
+      const again = await office.run('floors.hireLead', { floorId: floor.id });
       const snapshot = await office.snapshot();
       const directorId = snapshot?.floors[0]?.lead?.staffId ?? '';
-      // The user writes to the director, who looks at the floor and passes an instruction to the lead.
+      // The user writes to the director, at their desk, who looks at the floor and passes an instruction to the lead.
       const { task: desk } = valueIn(
         await office.run('tasks.create', {
           floorId: floor.id,
@@ -432,20 +418,24 @@ describe('Office (end to end with a real ACP agent process)', () => {
         started,
       );
       await agentReply(desk.id, 'turn 1 ');
-      await office.run('tasks.send', { taskId: desk.id, text: 'call leads_list', attachments: [] });
-      const listed = await agentReply(desk.id, 'Leads on the floor');
       await office.run('tasks.send', {
         taskId: desk.id,
-        text: `call leads_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
+        text: 'call floor_tasks',
         attachments: [],
       });
-      const sent = await agentReply(desk.id, 'Sent to the lead');
+      const listed = await agentReply(desk.id, 'Tasks on the floor');
+      await office.run('tasks.send', {
+        taskId: desk.id,
+        text: `call floor_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
+        attachments: [],
+      });
+      const sent = await agentReply(desk.id, 'Sent to');
       await agentReply(leadTask.id, 'Use the staging data');
       const leadTranscript = await office.transcript(leadTask.id);
       // The lead is no director: the tools refuse them.
       await office.run('tasks.send', {
         taskId: leadTask.id,
-        text: 'call leads_list',
+        text: 'call floor_tasks',
         attachments: [],
       });
       const refused = await agentReply(leadTask.id, 'floor director may');
@@ -462,6 +452,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
         seatedIn:
           directorPerson?.departmentId === directorsOffice?.id && directorsOffice !== undefined,
         directorType: directorPerson?.agentTypeId,
+        desk: after?.tasks.filter((task) => task.desk).map((task) => task.id),
         listed,
         sent,
         heard: leadTranscript?.some(
@@ -477,11 +468,10 @@ describe('Office (end to end with a real ACP agent process)', () => {
         hired: true,
         again: 'FloorHasLeadFailure',
         seatedIn: true,
-        directorType: directorType.id,
-        listed: expect.stringContaining(
-          `- ${leadTask.id} "Background named task": Grace (${echo.id}), `,
-        ),
-        sent: `Sent to the lead of "Background named task".`,
+        directorType: 'floor-director',
+        desk: [desk.id],
+        listed: expect.stringContaining(`- ${leadTask.id}: Background named task [`),
+        sent: `Sent to "Background named task".`,
         heard: true,
         refused: expect.stringContaining('Only the floor director may use this tool.'),
       });
@@ -712,6 +702,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
         'code-reviewer': null,
         'automation-qa': 'gemini-cli',
         mine: 'claude-code',
+        'floor-director': null,
       });
     });
 

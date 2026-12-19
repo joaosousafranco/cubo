@@ -106,7 +106,7 @@ export class AppsService {
     if (typesFailure) return Fail(typesFailure);
     const [manifest, invalid] = this.appRules.parseApp(
       text,
-      types.filter((type) => !type.temporary).map((type) => type.id),
+      types.filter((type) => !type.temporary && !type.hidden).map((type) => type.id),
     );
     if (invalid) return Fail(invalid);
     if (!manifest.page) return Ok(manifest);

@@ -23,7 +23,18 @@ export class LeadAnswerText {
 
   /** The question the lead's model is asked about a person's questions. */
   leadAnswerInstruction(question: LeadQuestion): string {
-    const { lead, floorName, person, task, reply, questions, instructions } = question;
+    const {
+      lead,
+      floorName,
+      person,
+      task,
+      reply,
+      questions,
+      instructions,
+      asking,
+      floor,
+      midTurn,
+    } = question;
     const end =
       reply.trim().length > LEAD_READS_CHARS
         ? `…${reply.trim().slice(-LEAD_READS_CHARS)}`
@@ -42,19 +53,42 @@ export class LeadAnswerText {
       '<<<',
       this.oracleText.clip(task.prompt),
       '>>>',
-      'Their last turn ended asking:',
-      questions.map((each, index) => `${index + 1}. ${each.text}`).join('\n'),
-      'The end of their reply:',
+      ...(midTurn
+        ? [
+            'In the middle of their turn they ask you to pick one option:',
+            questions
+              .map(
+                (each, index) => `${index + 1}. ${each.text}\nOptions: ${each.options.join(' / ')}`,
+              )
+              .join('\n'),
+            'What they give with the question:',
+          ]
+        : [
+            'Their last turn ended asking:',
+            questions.map((each, index) => `${index + 1}. ${each.text}`).join('\n'),
+            'The end of their reply:',
+          ]),
       '<<<',
       end,
       '>>>',
       ...rules,
+      'What the floor is doing:',
+      `The task asking:\n${asking}`,
+      ...(floor ? [`The floor’s other tasks:\n${floor}`] : []),
       'Answer a question only when the task, the reply or the floor’s instructions settle it, or when it asks how to do ' +
         'the work, which a lead decides. Leave to the user anything about what they want, the scope, money, deleting or ' +
-        'publishing, access and secrets, and anything you are not sure of.',
+        'publishing, access and secrets, the user’s own preferences or facts you do not know, and anything you are not ' +
+        'sure of: pass those.',
       'Reply one line per question: "answer: <number> | <your short answer>" or "pass: <number>". When the same kind of ' +
         'question would keep coming back, you may add one line "rule: <an instruction for every task on this floor>"; ' +
         'the user decides on it. Reply nothing else.',
+      ...(midTurn
+        ? [
+            'To answer, give one option’s name exactly as written. When you lean to an option but are not sure, answer ' +
+              'with it and your doubt in words ("answer: 1 | <option>, but ask the user"): the user then decides, with ' +
+              'that option recommended.',
+          ]
+        : []),
     ].join('\n');
   }
 

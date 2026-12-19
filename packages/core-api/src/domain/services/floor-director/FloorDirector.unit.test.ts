@@ -3,14 +3,16 @@ import { aFloor, anAgentType, aStaffMember, aTask } from '../../../../test/build
 import { TestModels } from '../../../../test/TestModels';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
+import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { QUIET_MS } from '../../models/LeadWatch';
 import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import type { Task } from '../../models/Task';
+import { DESK_TITLE, type Task } from '../../models/Task';
+import type { TaskCard } from '../../models/TaskCard';
 import { FloorLead } from '../floor-lead/FloorLead';
-import { DESK_TITLE, FloorDirector } from './FloorDirector';
+import { FloorDirector } from './FloorDirector';
 
 const models = new TestModels();
 
@@ -31,22 +33,31 @@ const DESK = aTask({
   agentTypeId: 'unit-director',
   status: 'idle',
   title: 'Desk',
+  desk: true,
 });
 
 function office(tasks: readonly Task[], director: string | null = 'staff-9') {
   const built = testOffice({
     floors: [aFloor(director ? { lead: { staffId: director, since: TEST_NOW } } : {})],
     staff: [RITA, DORA],
-    agentTypes: [anAgentType(), anAgentType({ id: 'unit-director', title: 'Unit Director' })],
+    agentTypes: [
+      anAgentType(),
+      anAgentType({ id: 'unit-director', title: 'Unit Director' }),
+      anAgentType({ id: 'floor-director', title: 'Floor Director', hidden: true }),
+    ],
   });
   for (const task of tasks) built.journal.save(task);
   const send = vi.spyOn(built.tasksService, 'send').mockResolvedValue(Ok(undefined));
-  const create = vi
-    .spyOn(built.tasksService, 'create')
-    .mockResolvedValue(Fail(new StorageFailure('unused')));
   const restart = vi.spyOn(built.tasksService, 'restart').mockResolvedValue(Ok(undefined));
-  return { ...built, send, create, restart };
+  return { ...built, send, restart };
 }
+
+/** The open desks of the floor, by person and first message. */
+const desks = (built: ReturnType<typeof office>) =>
+  built.journal
+    .all()
+    .filter((task) => task.desk && task.status !== 'closed')
+    .map(({ id, staffId, prompt }) => ({ id, staffId, prompt }));
 
 const helped = (built: ReturnType<typeof office>) =>
   built.lead
@@ -77,12 +88,12 @@ describe('FloorDirector', () => {
           [
             'desk',
             `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed (The agent stopped answering.). ` +
-              'Look with leads_list, help with leads_message or leads_restart, or ask the user.',
+              'Look with floor_tasks, help with floor_message or leads_restart, or ask the user.',
           ],
           [
             'desk',
             `[Office] Rita's task "Fix the bug" (quiet) looks blocked: it has been working without a word for 15 minutes. ` +
-              'Look with leads_list, help with leads_message or leads_restart, or ask the user.',
+              'Look with floor_tasks, help with floor_message or leads_restart, or ask the user.',
           ],
           ['desk', expect.stringContaining('(lead-1) looks blocked: the task failed')],
         ],
@@ -110,10 +121,11 @@ describe('FloorDirector', () => {
         built.clock,
         built.staffService,
         models.floorRules,
-        models.staffing,
         models.leadAnswerText,
         built.journal,
         models.taskLifecycle,
+        built.taskCardBoard,
+        models.taskCards,
       );
       await restartedLead.load();
       const restarted = new FloorDirector(
@@ -125,6 +137,9 @@ describe('FloorDirector', () => {
         built.clock,
         models.leadWatch,
         models.taskLifecycle,
+        built.taskCardBoard,
+        models.taskCards,
+        models.taskOverlaps,
       );
 
       // Act
@@ -134,42 +149,53 @@ describe('FloorDirector', () => {
       expect(built.send.mock.calls.map(([taskId]) => taskId)).toEqual(['desk']);
     });
 
-    it('starts a desk task for a director who has none open', async () => {
+    it('opens a desk for a director who has none open, and tells them there', async () => {
       // Arrange
       const built = office([
         { ...FAILED, failure: undefined },
         { ...DESK, status: 'closed' },
       ]);
-      built.create.mockResolvedValueOnce(
-        Ok({ task: DESK, outcome: 'assigned', also: [], notStarted: [] }),
-      );
 
       // Act
       await built.director.watch();
 
       // Assert
+      const [opened] = desks(built);
       expect({
-        created: built.create.mock.calls,
+        desks: desks(built),
         sent: built.send.mock.calls,
         helped: helped(built),
       }).toEqual({
-        created: [
+        desks: [{ id: opened?.id, staffId: 'staff-9', prompt: DESK_TITLE }],
+        sent: [
           [
-            {
-              floorId: 'floor-1',
-              prompt: `${DESK_TITLE}\n\n[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed. Look with leads_list, help with leads_message or leads_restart, or ask the user.`,
-              target: { kind: 'person', staffId: 'staff-9' },
-            },
+            opened?.id,
+            `[Office] Rita's task "Fix the bug" (lead-1) looks blocked: the task failed. Look with floor_tasks, help with floor_message or leads_restart, or ask the user.`,
           ],
         ],
-        sent: [],
         helped: [`lead-1 failed ${ago(1000)}`],
       });
+    });
+
+    it('tells the director at their desk even when they have newer tasks open', async () => {
+      // Arrange
+      const built = office([
+        FAILED,
+        DESK,
+        { ...DESK, id: 'newer', desk: undefined, createdAt: ago(-5000) },
+      ]);
+
+      // Act
+      await built.director.watch();
+
+      // Assert
+      expect(built.send.mock.calls.map(([taskId]) => taskId)).toEqual(['desk']);
     });
 
     it('tells again on the next round what it could not tell', async () => {
       // Arrange
       const noDesk = office([FAILED]);
+      vi.spyOn(noDesk.tasksService, 'deskOf').mockResolvedValue(Fail(new StorageFailure('disk')));
       const deskFails = office([FAILED, DESK]);
       deskFails.send.mockResolvedValueOnce(Fail(new StorageFailure('disk')));
 
@@ -220,6 +246,351 @@ describe('FloorDirector', () => {
     });
   });
 
+  describe('overlaps', () => {
+    const card = (taskId: string, files: readonly string[], parentTaskId?: string): TaskCard => ({
+      taskId,
+      title: `Task ${taskId}`,
+      status: 'working',
+      ...(parentTaskId ? { parentTaskId } : {}),
+      rootTaskId: parentTaskId ?? taskId,
+      runMode: 'manual',
+      person: 'Rita',
+      type: 'Software engineer',
+      goal: `Goal of ${taskId}`,
+      direction: [],
+      files,
+    });
+    const conflicts = (built: ReturnType<typeof office>) =>
+      built.lead
+        .list()
+        .filter((entry) => entry.kind === 'conflict')
+        .map((entry) => entry.key);
+    const withCards = (cards: TaskCard[]) => {
+      const built = office([DESK]);
+      const cardsOf = vi
+        .spyOn(built.taskCardBoard, 'cardsOf')
+        .mockImplementation(async () => cards);
+      return { built, cards, cardsOf };
+    };
+
+    describe('happy path', () => {
+      it('tells the desk once about two trees that share files, naming both tasks and the files, and not about a task and its sub-task', async () => {
+        // Arrange
+        const { built } = withCards([
+          card('a', ['src/a.ts', 'src/b.ts']),
+          card('a-1', ['src/a.ts'], 'a'),
+          card('b', ['src/a.ts', 'src/c.ts']),
+        ]);
+
+        // Act
+        await built.director.watch();
+        await built.director.watch();
+
+        // Assert
+        expect({ sent: built.send.mock.calls, conflicts: conflicts(built) }).toEqual({
+          sent: [
+            [
+              'desk',
+              [
+                '[Office] These tasks work on the same files:',
+                models.taskCards.describe(card('a', ['src/a.ts', 'src/b.ts'])),
+                models.taskCards.describe(card('b', ['src/a.ts', 'src/c.ts'])),
+                'Shared files: src/a.ts',
+                'Look with floor_tasks and tell them how to share the work with floor_message, or ask the user.',
+              ].join('\n\n'),
+            ],
+          ],
+          conflicts: ['a|b'],
+        });
+      });
+
+      it('lists at most twenty of the shared files', async () => {
+        // Arrange
+        const files = Array.from({ length: 25 }, (_, i) => `f${String(i).padStart(2, '0')}.ts`);
+        const { built } = withCards([card('a', files), card('b', files)]);
+
+        // Act
+        await built.director.watch();
+
+        // Assert
+        const shared = String(built.send.mock.calls[0]?.[1]).split('\n\n').at(-2);
+        expect(shared).toBe(`Shared files: ${files.slice(0, 20).join(', ')}`);
+      });
+
+      it('does not tell again after the office restarts, and tells again when the overlap ended and came back', async () => {
+        // Arrange
+        const { built, cards } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        await built.director.watch();
+        const restartedLead = new FloorLead(
+          built.floors,
+          built.staff,
+          built.agentTypes,
+          built.rules,
+          built.leadRecords,
+          built.oracle,
+          built.events,
+          new SequentialIds(),
+          built.clock,
+          built.staffService,
+          models.floorRules,
+          models.leadAnswerText,
+          built.journal,
+          models.taskLifecycle,
+          built.taskCardBoard,
+          models.taskCards,
+        );
+        await restartedLead.load();
+        const restarted = new FloorDirector(
+          restartedLead,
+          built.floors,
+          built.staff,
+          built.journal,
+          built.tasksService,
+          built.clock,
+          models.leadWatch,
+          models.taskLifecycle,
+          built.taskCardBoard,
+          models.taskCards,
+          models.taskOverlaps,
+        );
+        await restarted.watch();
+        const afterRestart = built.send.mock.calls.length;
+        cards.splice(0, cards.length, card('a', ['x.ts']), card('b', ['y.ts']));
+        await restarted.watch();
+        const whileApart = conflicts({ ...built, lead: restartedLead });
+        await flush();
+        const stored = (await built.leadRecords.list())[0]?.filter((e) => e.kind === 'conflict');
+        cards.splice(0, cards.length, card('a', ['x.ts']), card('b', ['x.ts']));
+        await restarted.watch();
+
+        // Assert
+        expect({
+          afterRestart,
+          whileApart,
+          stored,
+          total: built.send.mock.calls.length,
+          conflicts: restartedLead
+            .list()
+            .filter((e) => e.kind === 'conflict')
+            .map((e) => e.key),
+        }).toEqual({
+          afterRestart: 1,
+          whileApart: [],
+          stored: [],
+          total: 2,
+          conflicts: ['a|b'],
+        });
+      });
+
+      it('tells a director hired after the fired one about an overlap that is still on', async () => {
+        // Arrange
+        const { built } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        await built.director.watch();
+        await built.staffService.fire('staff-9');
+        const [hired] = await built.director.hire('floor-1');
+
+        // Act
+        await built.director.watch();
+
+        // Assert
+        const [newDesk] = desks(built);
+        expect({
+          newDesk: newDesk?.staffId,
+          sentTo: built.send.mock.calls.map(([taskId]) => taskId),
+          conflicts: built.lead
+            .list()
+            .filter((entry) => entry.kind === 'conflict')
+            .map((entry) => entry.leadId),
+        }).toEqual({
+          newDesk: hired?.id,
+          sentTo: ['desk', newDesk?.id],
+          conflicts: [hired?.id],
+        });
+      });
+
+      it('keeps the overlap in the seat log by the other task’s title, and knows an entry kept by its key alone', async () => {
+        // Arrange
+        const { built } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        const old = office([DESK]);
+        vi.spyOn(old.taskCardBoard, 'cardsOf').mockResolvedValue([
+          card('a', ['x.ts']),
+          card('b', ['x.ts']),
+        ]);
+        await old.leadRecords.save({
+          id: 'old-conflict',
+          floorId: 'floor-1',
+          at: TEST_NOW,
+          kind: 'conflict',
+          leadId: 'staff-9',
+          leadName: 'Dora',
+          taskId: 'a',
+          taskTitle: 'Task a',
+          text: 'a|b',
+        });
+        await old.lead.load();
+
+        // Act
+        await built.director.watch();
+        await old.director.watch();
+
+        // Assert
+        expect({
+          entry: built.lead
+            .list()
+            .filter((entry) => entry.kind === 'conflict')
+            .map(({ taskId, taskTitle, text, key }) => ({ taskId, taskTitle, text, key })),
+          oldSent: old.send.mock.calls.length,
+        }).toEqual({
+          entry: [{ taskId: 'a', taskTitle: 'Task a', text: 'Task b', key: 'a|b' }],
+          oldSent: 0,
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('tells again on the next round what it could not tell', async () => {
+        // Arrange
+        const { built } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        built.send.mockResolvedValueOnce(
+          Fail(new InvalidTaskTransitionFailure('desk', 'working', 'send')),
+        );
+
+        // Act
+        await built.director.watch();
+        const afterFailure = conflicts(built);
+        await built.director.watch();
+
+        // Assert
+        expect({
+          afterFailure,
+          conflicts: conflicts(built),
+          sent: built.send.mock.calls.length,
+        }).toEqual({
+          afterFailure: [],
+          conflicts: ['a|b'],
+          sent: 2,
+        });
+      });
+    });
+  });
+
+  describe('the desk', () => {
+    it('opens the desk when a director is hired', async () => {
+      // Arrange
+      const built = office([], null);
+
+      // Act
+      const [hired, failure] = await built.director.hire('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        lead: built.floors.find('floor-1')?.lead?.staffId,
+        desks: desks(built).map(({ staffId, prompt }) => ({ staffId, prompt })),
+      }).toEqual({
+        failure: undefined,
+        lead: hired?.id,
+        desks: [{ staffId: hired?.id, prompt: DESK_TITLE }],
+      });
+    });
+
+    it('opens one desk when the hire and the watch open it at once', async () => {
+      // Arrange
+      const built = office([], null);
+      const hiring = built.director.hire('floor-1');
+      await vi.waitFor(() => expect(built.floors.find('floor-1')?.lead).toBeDefined());
+
+      // Act
+      const [[hired]] = await Promise.all([
+        hiring,
+        built.director.openDesks(),
+        built.director.openDesks(),
+      ]);
+
+      // Assert
+      expect(desks(built).map(({ staffId }) => staffId)).toEqual([hired?.id]);
+    });
+
+    it('opens one desk when many ask for it at once', async () => {
+      // Arrange
+      const built = office([]);
+
+      // Act
+      const results = await Promise.all([
+        built.director.desk('floor-1'),
+        built.director.desk('floor-1'),
+        built.director.openDesks(),
+      ]);
+
+      // Assert
+      const [opened] = desks(built);
+      expect({
+        desks: desks(built).length,
+        given: results.slice(0, 2).map((result) => result?.[0]?.id),
+      }).toEqual({ desks: 1, given: [opened?.id, opened?.id] });
+    });
+
+    it('opens no desk when the director could not be hired', async () => {
+      // Arrange
+      const built = office([]);
+
+      // Act
+      const [, failure] = await built.director.hire('floor-1');
+
+      // Assert
+      expect({ failure, desks: desks(built) }).toEqual({
+        failure: new FloorHasLeadFailure('floor-1'),
+        desks: [],
+      });
+    });
+
+    it('opens a desk for a director seated before desks, once, and leaves their seat as it is', async () => {
+      // Arrange
+      const built = office([aTask({ id: 'older', staffId: 'staff-9', status: 'idle' })]);
+      const before = built.floors.find('floor-1');
+
+      // Act
+      await built.director.openDesks();
+      await built.director.openDesks();
+
+      // Assert
+      expect({
+        desks: built.journal
+          .all()
+          .filter((task) => task.desk)
+          .map(({ staffId, agentTypeId }) => `${staffId} ${agentTypeId}`),
+        floor: built.floors.find('floor-1'),
+        dora: built.staff.find('staff-9'),
+      }).toEqual({
+        desks: ['staff-9 unit-director'],
+        floor: before,
+        dora: DORA,
+      });
+    });
+
+    it('gives the open desk, none on a floor without a director, and says when it cannot open one', async () => {
+      // Arrange
+      const withDesk = office([DESK]);
+      const without = office([], null);
+      const broken = office([]);
+      vi.spyOn(broken.tasksService, 'deskOf').mockResolvedValue(Fail(new StorageFailure('disk')));
+
+      // Act
+      const results = [
+        await withDesk.director.desk('floor-1'),
+        await without.director.desk('floor-1'),
+        await broken.director.desk('floor-1'),
+      ];
+
+      // Assert
+      expect(results.map(([task, failure]) => task?.id ?? failure)).toEqual([
+        'desk',
+        undefined,
+        new StorageFailure('disk'),
+      ]);
+    });
+  });
+
   describe("the director's tools", () => {
     const PART = aTask({
       id: 'part',
@@ -229,43 +600,55 @@ describe('FloorDirector', () => {
     });
     const LEAD = aTask({ id: 'lead-2', title: 'Ship it', status: 'idle' });
 
-    it('lists the open lead tasks of the floor, with their parts and why they look blocked', async () => {
+    it('lists the open tasks of the floor as cards, with why they look blocked and the questions waiting on the user', async () => {
       // Arrange
-      const built = office([FAILED, LEAD, PART, DESK, aTask({ id: 'done', status: 'closed' })]);
+      const asking = aTask({
+        id: 'asking',
+        title: 'Which one',
+        status: 'idle',
+        needsReply: [
+          { text: 'A?', options: [] },
+          { text: 'B?', options: [] },
+        ],
+        pendingPermission: { id: 'p', title: 'Run it', options: [], requestedAt: TEST_NOW },
+      });
+      const built = office([
+        FAILED,
+        LEAD,
+        PART,
+        asking,
+        DESK,
+        aTask({ id: 'done', status: 'closed' }),
+        aTask({ id: 'elsewhere', floorId: 'floor-2' }),
+      ]);
 
       // Act
-      const [view] = await built.director.leads('desk');
+      const [view, failure] = await built.director.tasks('desk');
 
       // Assert
       expect({
+        failure,
         floorName: view?.floorName,
         director: view?.director,
-        leads: view?.leads.map((each) => ({
-          id: each.task.id,
-          person: each.person,
-          parts: each.parts.map((part) => part.id),
-          blocked: each.blocked,
-        })),
+        tasks: view?.tasks
+          .map((each) => ({
+            id: each.card.taskId,
+            parent: each.card.parentTaskId,
+            blocked: each.blocked,
+            waiting: each.waiting,
+          }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
       }).toEqual({
+        failure: undefined,
         floorName: 'orders-api',
         director: 'Dora',
-        leads: [
-          { id: 'lead-1', person: 'Rita', parts: [], blocked: 'failed' },
-          { id: 'lead-2', person: 'Rita', parts: ['part'], blocked: undefined },
+        tasks: [
+          { id: 'asking', parent: undefined, blocked: undefined, waiting: 3 },
+          { id: 'lead-1', parent: undefined, blocked: 'failed', waiting: 0 },
+          { id: 'lead-2', parent: undefined, blocked: undefined, waiting: 0 },
+          { id: 'part', parent: 'lead-2', blocked: undefined, waiting: 0 },
         ],
       });
-    });
-
-    it('names a lead by type when the office cannot read its people', async () => {
-      // Arrange
-      const built = office([FAILED, DESK]);
-      built.staff.failOn('list', new StorageFailure('disk'));
-
-      // Act
-      const [view] = await built.director.leads('desk');
-
-      // Assert
-      expect(view?.leads[0]?.person).toBe('software-engineer');
     });
 
     it('works only for the director', async () => {
@@ -275,11 +658,12 @@ describe('FloorDirector', () => {
 
       // Act
       const results = [
-        await built.director.leads('lead-1'),
-        await built.director.leads('gone'),
-        await without.director.leads('desk'),
+        await built.director.tasks('lead-1'),
+        await built.director.tasks('gone'),
+        await without.director.tasks('desk'),
         await built.director.message('lead-1', 'lead-1', 'Hi'),
         await built.director.restart('lead-1', 'lead-1'),
+        await built.director.startTask('lead-1', 'Do it'),
       ];
 
       // Assert
@@ -289,10 +673,11 @@ describe('FloorDirector', () => {
         new NotFloorDirectorFailure('desk'),
         new NotFloorDirectorFailure('lead-1'),
         new NotFloorDirectorFailure('lead-1'),
+        new NotFloorDirectorFailure('lead-1'),
       ]);
     });
 
-    it('messages a lead as the director, and keeps it in the seat log', async () => {
+    it('messages a task as the director, and keeps it in the seat log', async () => {
       // Arrange
       const built = office([LEAD, DESK]);
 
@@ -318,18 +703,26 @@ describe('FloorDirector', () => {
       });
     });
 
-    it('messages a lead task still waiting for its person', async () => {
+    it('messages a sub-task, and a task still waiting for its person', async () => {
       // Arrange
       const { staffId: _nobody, ...waiting } = aTask({ id: 'waiting', status: 'queued' });
-      const built = office([waiting, DESK]);
+      const built = office([waiting, LEAD, PART, DESK]);
 
       // Act
       await built.director.message('desk', 'waiting', 'Start with the tests.');
+      await built.director.message('desk', 'part', 'Use the fixture.');
 
       // Assert
-      expect(
-        built.lead.list().map(({ kind, taskId, staffId }) => ({ kind, taskId, staffId })),
-      ).toEqual([{ kind: 'messaged', taskId: 'waiting', staffId: undefined }]);
+      expect({
+        sent: built.send.mock.calls.map(([taskId]) => taskId),
+        log: built.lead.list().map(({ kind, taskId, staffId }) => ({ kind, taskId, staffId })),
+      }).toEqual({
+        sent: ['waiting', 'part'],
+        log: [
+          { kind: 'messaged', taskId: 'part', staffId: 'staff-1' },
+          { kind: 'messaged', taskId: 'waiting', staffId: undefined },
+        ],
+      });
     });
 
     it('restarts a lead’s task, and keeps it in the seat log', async () => {
@@ -353,13 +746,63 @@ describe('FloorDirector', () => {
       });
     });
 
-    it('acts only on the floor’s open lead tasks, and says when the office could not', async () => {
+    it('starts a task for the user through the office’s triage, given by the director, and keeps it in the seat log', async () => {
+      // Arrange
+      const built = office([DESK]);
+      const started = aTask({ id: 'new-task', title: 'Fix the login' });
+      const create = vi
+        .spyOn(built.tasksService, 'create')
+        .mockResolvedValue(Ok({ task: started, outcome: 'assigned', also: [], notStarted: [] }));
+
+      // Act
+      const [task, failure] = await built.director.startTask('desk', 'Fix the login');
+
+      // Assert
+      expect({
+        task: task?.id,
+        failure,
+        created: create.mock.calls,
+        log: built.lead.list().map(({ kind, taskId, text }) => ({ kind, taskId, text })),
+      }).toEqual({
+        task: 'new-task',
+        failure: undefined,
+        created: [
+          [
+            {
+              floorId: 'floor-1',
+              prompt: 'Fix the login',
+              target: { kind: 'auto' },
+              givenByDirector: { staffId: 'staff-9', name: 'Dora' },
+            },
+          ],
+        ],
+        log: [{ kind: 'started', taskId: 'new-task', text: 'Fix the login' }],
+      });
+    });
+
+    it('says when the office could not start the task', async () => {
+      // Arrange
+      const built = office([DESK]);
+      vi.spyOn(built.tasksService, 'create').mockResolvedValue(Fail(new StorageFailure('disk')));
+
+      // Act
+      const [, failure] = await built.director.startTask('desk', 'Fix the login');
+
+      // Assert
+      expect({ failure, log: built.lead.list() }).toEqual({
+        failure: new StorageFailure('disk'),
+        log: [],
+      });
+    });
+
+    it('acts only on the floor’s open tasks other than the director’s own, and says when the office could not', async () => {
       // Arrange
       const built = office([
         FAILED,
         LEAD,
         PART,
         DESK,
+        aTask({ id: 'theirs', staffId: 'staff-9', agentTypeId: 'unit-director', status: 'idle' }),
         aTask({ id: 'done', status: 'closed' }),
         aTask({ id: 'elsewhere', floorId: 'floor-2' }),
       ]);
@@ -369,22 +812,24 @@ describe('FloorDirector', () => {
 
       // Act
       const results = [
-        await built.director.message('desk', 'part', 'Hi'),
         await built.director.message('desk', 'desk', 'Hi'),
+        await built.director.message('desk', 'theirs', 'Hi'),
         await built.director.message('desk', 'done', 'Hi'),
         await built.director.message('desk', 'elsewhere', 'Hi'),
+        await built.director.restart('desk', 'part'),
         await built.director.restart('desk', 'gone'),
         await built.director.restart('desk', 'lead-2'),
-        await built.director.message('desk', 'lead-2', 'Hi'),
+        await built.director.message('desk', 'part', 'Hi'),
       ];
 
       // Assert
       expect({ failures: results.map(([, failure]) => failure), log: built.lead.list() }).toEqual({
         failures: [
-          new NotALeadTaskFailure('part'),
           new NotALeadTaskFailure('desk'),
+          new NotALeadTaskFailure('theirs'),
           new NotALeadTaskFailure('done'),
           new NotALeadTaskFailure('elsewhere'),
+          new NotALeadTaskFailure('part'),
           new NotALeadTaskFailure('gone'),
           refused,
           new StorageFailure('disk'),

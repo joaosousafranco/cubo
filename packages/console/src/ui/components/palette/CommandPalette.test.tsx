@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { type RefObject, useState } from 'react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, anApp, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { aFloor, anApp, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { PALETTE_KEY } from '../../../../test/kept-keys';
 import {
   locationSpy,
@@ -840,6 +840,23 @@ describe('CommandPalette', () => {
       });
     });
 
+    it('offers no stop for the floor director’s desk', async () => {
+      // Arrange
+      await openAndType('fix the', {
+        snapshot: { ...SNAPSHOT, tasks: [aTask({ desk: true })] },
+      });
+
+      // Act
+      press('Tab');
+
+      // Assert
+      expect(options().map((option) => option.textContent)).toEqual([
+        'Open the task room',
+        'Show on the floor',
+        'Pin',
+      ]);
+    });
+
     it('asks once more before stopping a task, and forgets the question on moving away', async () => {
       // Arrange
       const { client } = await openAndType('fix the');
@@ -937,6 +954,30 @@ describe('CommandPalette', () => {
 
       // Assert
       expect(locationSpy.current).toBe(at);
+    });
+
+    it('writes to the floor director from their give-work action instead of opening a new task', async () => {
+      // Arrange
+      await openAndType('ada', {
+        snapshot: {
+          ...SNAPSHOT,
+          floors: SNAPSHOT.floors.map((floor) =>
+            floor.id === 'floor-1' ? { ...floor, lead: { staffId: 'staff-1', since: NOW } } : floor,
+          ),
+        },
+      });
+      press('Tab');
+
+      // Act
+      const action = options()[1]!;
+      fireEvent.click(action);
+
+      // Assert
+      expect({
+        action: action.textContent,
+        dialog: (await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }))
+          .isConnected,
+      }).toEqual({ action: 'Message the floor director', dialog: true });
     });
 
     it.each([

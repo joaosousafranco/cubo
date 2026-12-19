@@ -701,8 +701,9 @@ export class TaskRunner {
     const own = this.taskLifecycle.folderOf(task, this.journal.parentOf(task));
     if (own) return Ok(own);
     if (task.parentTaskId) return Ok(floor.path);
-    // A session that moved in from outside goes on where it began.
-    if (task.movedIn || task.inPlace) return Ok(floor.path);
+    // A session that moved in from outside goes on where it began; the director's desk routes the work and never builds
+    // it, so it needs no worktree or copy of its own.
+    if (task.movedIn || task.inPlace || task.desk) return Ok(floor.path);
     if (floor.git)
       return this.worktreeFor(
         task,

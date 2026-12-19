@@ -17,6 +17,7 @@ import {
   FireLoungeDialog,
   HireDialog,
   HireDirectorDialog,
+  MessageDirectorDialog,
   PersonDialog,
 } from './PeopleDialogs';
 import { NewTaskDialog, SettingsDialog } from './TaskDialogs';
@@ -47,6 +48,8 @@ function dialogFor(dialog: DialogRequest | undefined) {
       return <HireDialog floorId={dialog.floorId} departmentId={dialog.departmentId} />;
     case 'hireDirector':
       return <HireDirectorDialog floorId={dialog.floorId} />;
+    case 'messageDirector':
+      return <MessageDirectorDialog staffId={dialog.staffId} prompt={dialog.prompt} />;
     case 'person':
       return <PersonDialog staffId={dialog.staffId} />;
     case 'fire':

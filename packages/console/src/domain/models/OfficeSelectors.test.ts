@@ -347,6 +347,7 @@ describe('OfficeSelectors', () => {
           anAgentType({ id: 'mine', floorId: 'floor-1' }),
           anAgentType({ id: 'theirs', floorId: 'floor-2' }),
           anAgentType({ id: 'once', temporary: true }),
+          anAgentType({ id: 'floor-director', hidden: true }),
           anAgentType({ id: 'synced', registry: 'src-1', floors: ['floor-2'] }),
         ],
         skills: [

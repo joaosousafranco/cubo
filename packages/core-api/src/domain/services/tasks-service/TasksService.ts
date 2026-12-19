@@ -14,6 +14,7 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 import type { AgentType } from '../../models/AgentType';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypeRules } from '../../models/AgentTypeRules';
+import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
@@ -27,8 +28,9 @@ import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { PlaybookRules } from '../../models/PlaybookRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Repeat } from '../../models/Repeat';
+import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { Task } from '../../models/Task';
+import { DESK_RUN_MODE, DESK_TITLE, type Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -89,6 +91,8 @@ export type NewTaskInput = {
   readonly startedFrom?: string;
   /** The app whose lead this task was handed to, when an app asked its lead. */
   readonly startedByApp?: string;
+  /** The floor director who starts it for the user, from what the user told them. */
+  readonly givenByDirector?: { readonly staffId: string; readonly name: string };
   /** The playbook it follows, or {@link AUTO_PLAYBOOK} for the office to choose one that fits, if any does. */
   readonly playbookId?: string;
   /** How many attempts race at the same work, each in its own worktree (or copy, on a floor without git); one when left out. */
@@ -98,6 +102,9 @@ export type NewTaskInput = {
   /** Whether the office accepts the work once it is done, without asking; left out, the office's setting. */
   readonly finishOnItsOwn?: boolean;
 };
+
+/** A task as the office starts it: the floor director's desk is opened only by {@link TasksService.deskOf}. */
+type StartInput = NewTaskInput & { readonly desk?: true };
 
 export type TaskOutcome = Assignment['kind'];
 
@@ -118,6 +125,7 @@ export type MessageFailure =
   TaskNotFoundFailure | InvalidTaskFailure | InvalidTaskTransitionFailure | StorageFailure;
 
 export type CreateTaskFailure =
+  | MessageFailure
   | FloorNotFoundFailure
   | StaffingFailure
   | TaskHireFailure
@@ -138,6 +146,12 @@ type Plan = {
   readonly playbook?: Playbook;
 };
 
+/** The director's desk, and how it started when it was opened just now. */
+export type Desk = { readonly task: Task; readonly opened?: TaskStart };
+
+/** What a desk opened now starts with. */
+export type DeskOpening = { readonly prompt: string; readonly attachments?: readonly Attachment[] };
+
 /** A start the user can cancel until it settles. */
 type Start = { readonly signal: AbortSignal; readonly cancelled: TaskStartCancelledFailure };
 
@@ -147,6 +161,8 @@ type Found = Result<Task, TaskNotFoundFailure>;
 @Injectable()
 export class TasksService {
   private readonly starts = new Map<string, AbortController>();
+  /** The desk opening now on each floor, so a second opener waits for it. */
+  private readonly deskOpenings = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly journal: TaskJournal,
@@ -227,20 +243,125 @@ export class TasksService {
    * the task; a request of unrelated pieces of work gets a task and a lead for each. Then staffing finds who takes it: someone
    * free, a new hire, or the queue.
    */
-  async create(input: NewTaskInput): Promise<Result<TaskStart, CreateTaskFailure>> {
-    const [, attachmentsFailure] = this.checkAttachments(input.attachments);
+  async create(asked: NewTaskInput): Promise<Result<TaskStart, CreateTaskFailure>> {
+    const [, attachmentsFailure] = this.checkAttachments(asked.attachments);
     if (attachmentsFailure) return Fail(attachmentsFailure);
-    const startId = input.startId ?? '';
+    const startId = asked.startId ?? '';
     const cancel = new AbortController();
     if (startId) this.starts.set(startId, cancel);
     try {
-      return await this.start(input, {
+      const seated =
+        asked.target.kind === 'person' ? await this.lead.director(asked.floorId) : undefined;
+      if (seated && asked.target.kind === 'person' && seated.lead.id === asked.target.staffId)
+        return await this.toDesk(seated.lead, asked);
+      return await this.start(asked, {
         signal: cancel.signal,
         cancelled: new TaskStartCancelledFailure(startId),
       });
     } finally {
       this.starts.delete(startId);
     }
+  }
+
+  /**
+   * A task for the floor's director goes to their desk, their one conversation with the user, as a message: the desk opens
+   * with it when none is open. Only the message and its attachments go: no playbook, race or run mode of a task.
+   */
+  private async toDesk(
+    director: StaffMember,
+    input: NewTaskInput,
+  ): Promise<Result<TaskStart, CreateTaskFailure>> {
+    const attachments = input.attachments ?? [];
+    const [desk, failure] = await this.deskOf(director, { prompt: input.prompt, attachments });
+    if (failure) return Fail(failure);
+    if (desk.opened) return Ok(desk.opened);
+    const [, sendFailure] = await this.send(desk.task.id, input.prompt, attachments);
+    if (sendFailure) return Fail(sendFailure);
+    return Ok({
+      task: this.journal.get(desk.task.id)!,
+      outcome: 'assigned',
+      staffName: director.name,
+      also: [],
+      notStarted: [],
+    });
+  }
+
+  /**
+   * The director's desk: the one they have open, or one opened now with `opening`. The only place a desk opens, one at a
+   * time per floor, so a floor never gets two.
+   */
+  async deskOf(
+    director: StaffMember,
+    opening: DeskOpening,
+  ): Promise<Result<Desk, CreateTaskFailure>> {
+    let pending = this.deskOpenings.get(director.floorId);
+    while (pending) {
+      await pending;
+      pending = this.deskOpenings.get(director.floorId);
+    }
+    const open = this.openDesk(director) ?? this.adoptedDesk(director);
+    if (open) return Ok({ task: open });
+    const opened = this.start(
+      {
+        floorId: director.floorId,
+        prompt: opening.prompt,
+        target: { kind: 'person', staffId: director.id },
+        desk: true,
+        ...(opening.attachments?.length ? { attachments: opening.attachments } : {}),
+      },
+      { signal: new AbortController().signal, cancelled: new TaskStartCancelledFailure('') },
+    );
+    this.deskOpenings.set(director.floorId, opened);
+    try {
+      const [started, failure] = await opened;
+      return failure ? Fail(failure) : Ok({ task: started.task, opened: started });
+    } finally {
+      this.deskOpenings.delete(director.floorId);
+    }
+  }
+
+  /** The director's open desk on their floor, the newest when there are more. */
+  private openDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
+    return this.journal
+      .all()
+      .filter(
+        (task) =>
+          task.desk &&
+          task.staffId === director.id &&
+          task.floorId === director.floorId &&
+          this.taskLifecycle.isOpen(task),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  }
+
+  /**
+   * The watch task of a director seated before desks, made their desk: their newest open top-level task that starts with
+   * the desk's title. It is no packet to review any more; their other tasks stay as they are.
+   */
+  private adoptedDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
+    const watch = this.journal
+      .all()
+      .filter(
+        (task) =>
+          task.staffId === director.id &&
+          task.floorId === director.floorId &&
+          !task.parentTaskId &&
+          task.prompt.startsWith(DESK_TITLE) &&
+          this.taskLifecycle.isOpen(task),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (!watch) return undefined;
+    const { review: _review, following: _following, ...rest } = watch;
+    const desk: Task = { ...rest, desk: true, updatedAt: this.clock.now() };
+    this.journal.save(desk);
+    return desk;
+  }
+
+  /** A desk whose person still sits at their floor's head desk. */
+  private async isGuardedDesk(task: Task): Promise<boolean> {
+    if (!task.desk) return false;
+    const seated = await this.lead.director(task.floorId);
+    return seated !== undefined && seated.lead.id === task.staffId;
   }
 
   /** Cancels a task the office is still starting; false when it has started meanwhile (or never was). */
@@ -251,7 +372,7 @@ export class TasksService {
   }
 
   private async start(
-    asked: NewTaskInput,
+    asked: StartInput,
     start: Start,
   ): Promise<Result<TaskStart, CreateTaskFailure>> {
     const [floor, floorFailure] = await this.floors.get(asked.floorId);
@@ -382,8 +503,8 @@ export class TasksService {
   ): Promise<Result<TaskTriage, TriageFailure | StorageFailure>> {
     const [listed, failure] = await this.agentTypes.list();
     if (failure) return Fail(failure);
-    // A one-task type is for its own task only.
-    const types = listed.filter((type) => !type.temporary);
+    // A one-task type is for its own task only; a hidden one belongs to the office.
+    const types = listed.filter((type) => !type.temporary && !type.hidden);
     if (types.length === 0) return Fail(new TriageFailure('the office has no agent types'));
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'triage',
@@ -398,7 +519,7 @@ export class TasksService {
 
   private async startOne(
     floorId: string,
-    input: NewTaskInput,
+    input: StartInput,
     plan: Plan,
     start: Start,
     race?: TaskRace,
@@ -422,11 +543,16 @@ export class TasksService {
         this.settings.current().officeHarnessId,
       ),
       prompt: plan.prompt,
-      ...this.autonomyFor(input.runMode, floor, agentType),
+      // The desk routes the work and never builds it: it never plans first, whatever the floor's dial.
+      ...(input.desk
+        ? { runMode: DESK_RUN_MODE }
+        : this.autonomyFor(input.runMode, floor, agentType)),
       finishOnItsOwn: input.finishOnItsOwn ?? this.settings.current().finishOnItsOwn,
       now,
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
+      ...(input.givenByDirector ? { givenByDirector: input.givenByDirector } : {}),
+      ...(input.desk ? { desk: true } : {}),
     });
     if (failure) return Fail(failure);
     const movedIn = input.resumeSessionId
@@ -556,13 +682,14 @@ export class TasksService {
 
   /**
    * Stops the whole task: its sub-tasks stop too (one still waiting for room closes), and their people go to the lounge. The
-   * sessions and the worktree stay, for a restart.
+   * sessions and the worktree stay, for a restart. The floor director's desk does not stop: it only restarts.
    */
   async stop(
     taskId: string,
-  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure>> {
+  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure | DeskTaskFailure>> {
     const [task, notFound] = this.find(taskId);
     if (notFound) return Fail(notFound);
+    if (await this.isGuardedDesk(task)) return Fail(new DeskTaskFailure(taskId));
     const subTasks = this.subTasksOf(taskId);
     for (const subTask of subTasks) {
       if (subTask.status === 'queued') await this.runner.dismiss(subTask.id);
@@ -615,12 +742,16 @@ export class TasksService {
     return Ok(undefined);
   }
 
-  /** Closes the task and its open sub-tasks, whatever they are doing; their people are free again. */
+  /**
+   * Closes the task and its open sub-tasks, whatever they are doing; their people are free again. The floor director's desk
+   * stays open until they are fired.
+   */
   async close(
     taskId: string,
-  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure>> {
-    const [, notFound] = this.find(taskId);
+  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure | DeskTaskFailure>> {
+    const [task, notFound] = this.find(taskId);
     if (notFound) return Fail(notFound);
+    if (await this.isGuardedDesk(task)) return Fail(new DeskTaskFailure(taskId));
     const [, failure] = await this.runner.close(taskId);
     if (failure) return Fail(failure);
     for (const subTask of this.subTasksOf(taskId)) await this.runner.dismiss(subTask.id);

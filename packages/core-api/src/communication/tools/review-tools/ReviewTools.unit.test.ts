@@ -16,6 +16,7 @@ async function setup() {
       aTask({ id: 'merged', status: 'idle', worktree: WORKTREE }),
       aTask({ id: 'closed', status: 'idle', worktree: WORKTREE }),
       aTask({ id: 'folder', status: 'idle' }),
+      aTask({ id: 'desk', status: 'idle', worktree: WORKTREE, desk: true }),
     ],
   });
   await office.journal.load();
@@ -52,7 +53,7 @@ describe('ReviewTools', () => {
     });
   });
 
-  it('refuses a report from a task with no branch or one that is gone, and a state it does not know', async () => {
+  it('refuses a report from a task with no branch, one that is gone, the director’s desk, and a state it does not know', async () => {
     // Arrange
     const { report } = await setup();
 
@@ -61,6 +62,7 @@ describe('ReviewTools', () => {
       await report.call({ taskId: 'folder' }, { state: 'open' }),
       await report.call({ taskId: 'gone' }, { state: 'open' }),
       await report.call({ taskId: 'open' }, { state: 'approved' }),
+      await report.call({ taskId: 'desk' }, { state: 'merged' }),
     ];
 
     // Assert
@@ -69,11 +71,13 @@ describe('ReviewTools', () => {
         reply.isError,
         reply.text.split(':')[0],
         reply.text.includes('no branch'),
+        reply.text.includes('floor director’s desk'),
       ]),
     ).toEqual([
-      [true, 'Not reported', true],
-      [true, 'Not reported', false],
-      [true, 'Invalid input', false],
+      [true, 'Not reported', true, false],
+      [true, 'Not reported', false, false],
+      [true, 'Invalid input', false, false],
+      [true, 'Not reported', false, true],
     ]);
   });
 });
