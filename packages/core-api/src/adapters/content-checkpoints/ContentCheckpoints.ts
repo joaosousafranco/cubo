@@ -30,9 +30,10 @@ const manifestSchema = z.object({
 type Kept = { readonly files: Manifest; readonly links: Readonly<Record<string, string>> };
 
 /**
- * Checkpoints kept by content under the office's data folder, per task in `snapshots` of the task's folder on its floor: each file once, by its hash,
- * in `objects`, and each turn's list of files in `turns/<label>.json`. No program is needed; the folders a copy links to
- * (installed packages, caches, build output) are left out, as git's checkpoints leave them out.
+ * Checkpoints kept by content under the office's data folder, per task in `snapshots` of the task's folder on its
+ * floor: each file once, by its hash, in `objects`, and each turn's list of files in `turns/<label>.json`. No program
+ * is needed; the folders a copy links to (installed packages, caches, build output) are left out, as git's checkpoints
+ * leave them out.
  */
 @Injectable()
 export class ContentCheckpoints implements Checkpoints {
@@ -81,8 +82,9 @@ export class ContentCheckpoints implements Checkpoints {
     folder: string,
     label: string,
   ): Promise<Result<readonly string[], WorkspaceFailure>> {
-    const [kept, failure] = await this.existing(place, label);
+    const [found, failure] = await this.existing(place, label);
     if (failure) return Fail(failure);
+    const { kept } = found;
     return this.snapshot.attempt('The checkpoint could not be compared', async () => {
       const now = await this.snapshot.stamp(folder, await this.snapshot.walk(folder), kept.files);
       return Ok(
@@ -98,10 +100,11 @@ export class ContentCheckpoints implements Checkpoints {
     folder: string,
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
-    const [kept, failure] = await this.existing(place, label);
+    const [found, failure] = await this.existing(place, label);
     if (failure) return Fail(failure);
+    const { store, kept } = found;
     return this.snapshot.attempt('The checkpoint could not be put back', async () => {
-      const objects = new ContentStore(join(this.storeOf(place)!, 'objects'));
+      const objects = new ContentStore(join(store, 'objects'));
       const now = await this.snapshot.stamp(folder, await this.snapshot.walk(folder), kept.files);
       for (const change of this.taskCopyMerge.changesOf(
         this.hashesOfKept(kept),
@@ -132,11 +135,17 @@ export class ContentCheckpoints implements Checkpoints {
       : undefined;
   }
 
-  private existing(place: TaskPlace, label: string): Promise<Result<Kept, WorkspaceFailure>> {
+  /** The task's store and the checkpoint kept there under the label. */
+  private existing(
+    place: TaskPlace,
+    label: string,
+  ): Promise<Result<{ store: string; kept: Kept }, WorkspaceFailure>> {
     return this.snapshot.attempt('The checkpoint could not be read', async () => {
       const store = this.storeOf(place);
       const kept = store && this.ids.isSafe(label) ? await this.read(store, label) : undefined;
-      return kept ? Ok(kept) : Fail(new WorkspaceFailure('That turn has no checkpoint.'));
+      return store && kept
+        ? Ok({ store, kept })
+        : Fail(new WorkspaceFailure('That turn has no checkpoint.'));
     });
   }
 
