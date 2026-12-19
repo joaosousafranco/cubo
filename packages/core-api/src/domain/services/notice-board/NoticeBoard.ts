@@ -64,8 +64,10 @@ export class NoticeBoard {
     this.change(this.notices.filter((notice) => !notice.read));
   }
 
-  /** The tasks are gone with their floor: their notices go too, and the board forgets what it saw of them. */
-  /** Drops the notices of tasks that are gone; the windows are told even when they cannot be saved. */
+  /**
+   * The tasks are gone with their floor: their notices go too, and the board forgets what it saw of them. The windows
+   * are told even when the notices cannot be saved.
+   */
   async dropTasks(taskIds: readonly string[]): Promise<Result<void, StorageFailure>> {
     for (const taskId of taskIds) this.seen.delete(taskId);
     this.notices = this.notices.filter(

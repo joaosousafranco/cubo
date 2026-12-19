@@ -260,7 +260,11 @@ export class SkillLibrary {
       void this.forgetSkill(skill.id);
   }
 
-  /** One registry skill leaves the library, as a sync that no longer finds it drops it; resolves once it is removed. */
+  /**
+   * One registry skill leaves the library, as a sync that no longer finds it drops it; resolves once its record is
+   * removed. It leaves memory before its record is gone, unlike `remove`: a registry's skill that stays on disk comes
+   * back on the next sync anyway.
+   */
   forgetSkill(skillId: string): Promise<Result<void, StorageFailure>> {
     this.skills.delete(skillId);
     const removing = this.repository.remove(skillId);

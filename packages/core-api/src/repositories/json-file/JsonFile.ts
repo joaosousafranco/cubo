@@ -51,7 +51,10 @@ export class JsonFile {
     return this.queue({ remove: true });
   }
 
-  /** Writes and removes run one at a time, in order; the ones that come while one runs coalesce into the latest. */
+  /**
+   * Writes and removes run one at a time, in order; the ones that come while one runs coalesce into the latest, and
+   * every caller whose request was coalesced receives the result of that last step.
+   */
   private queue(next: JsonFile['latest']): Promise<Result<void, StorageFailure>> {
     this.latest = next;
     this.pending = true;
