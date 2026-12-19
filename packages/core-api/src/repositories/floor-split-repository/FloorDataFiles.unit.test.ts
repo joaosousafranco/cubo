@@ -1,0 +1,121 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
+import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import { FloorDataFiles, type FloorRecords } from './FloorDataFiles';
+
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'cubo-floor-data-'));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function filesOver(): FloorDataFiles {
+  const config = { get: () => ({ CUBO_DATA_DIR: root }) };
+  return new FloorDataFiles(
+    new OfficeDataFolder(mock<ConstructorParameters<typeof OfficeDataFolder>[0]>(config)),
+  );
+}
+
+async function floor(id: string): Promise<void> {
+  await mkdir(join(root, 'floors', id), { recursive: true });
+  await writeFile(join(root, 'floors', id, 'floor.json'), '{}');
+}
+
+describe('FloorDataFiles', () => {
+  describe('happy path', () => {
+    it('lists the floor folders', async () => {
+      // Arrange
+      await floor('a');
+      await floor('b');
+      const files = filesOver();
+
+      // Act
+      const ids = await files.floorIds();
+
+      // Assert
+      expect([...ids].sort()).toEqual(['a', 'b']);
+    });
+
+    it('lists none when there is no floors folder', async () => {
+      // Arrange
+      const files = filesOver();
+
+      // Act
+      const ids = await files.floorIds();
+
+      // Assert
+      expect(ids).toEqual([]);
+    });
+
+    it('ignores a folder without a floor.json', async () => {
+      // Arrange
+      await floor('a');
+      await mkdir(join(root, 'floors', 'empty'), { recursive: true });
+      await writeFile(join(root, 'floors', 'stray.txt'), 'x');
+      const files = filesOver();
+
+      // Act
+      const ids = await files.floorIds();
+
+      // Assert
+      expect(ids).toEqual(['a']);
+    });
+
+    it('removes the folder after every registered store forgot the floor', async () => {
+      // Arrange
+      await floor('a');
+      const files = filesOver();
+      const seen: string[] = [];
+      const store: FloorRecords = {
+        forgetFloor: async () => {
+          seen.push(`forgot, folders: ${(await readdir(join(root, 'floors'))).join()}`);
+        },
+      };
+      files.register(store);
+      files.register(store);
+
+      // Act
+      const [, failure] = await files.remove('a');
+
+      // Assert
+      expect({ failure, seen, left: await readdir(join(root, 'floors')) }).toEqual({
+        failure: undefined,
+        seen: ['forgot, folders: a', 'forgot, folders: a'],
+        left: [],
+      });
+    });
+
+    it('removing a missing folder succeeds', async () => {
+      // Arrange
+      const files = filesOver();
+
+      // Act
+      const [, failure] = await files.remove('nope');
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('error handling', () => {
+    it('answers a StorageFailure when the folder cannot be removed', async () => {
+      // Arrange
+      await writeFile(join(root, 'floors'), 'not a folder');
+      const files = filesOver();
+
+      // Act
+      const [, failure] = await files.remove('a');
+
+      // Assert
+      expect(failure?.constructor.name).toBe('StorageFailure');
+    });
+  });
+});
