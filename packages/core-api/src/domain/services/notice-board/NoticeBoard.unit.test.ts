@@ -251,6 +251,53 @@ describe('NoticeBoard', () => {
         saved: [aNotice('a', true), aNotice('c', true)],
       });
     });
+
+    it('drops the notices of tasks that are gone, saves and tells the windows', async () => {
+      // Arrange
+      const about = (id: string, taskId: string): Notice => ({
+        kind: 'taskFailed',
+        taskId,
+        title: 'Fix it',
+        message: 'Broke.',
+        id,
+        at: TEST_NOW,
+        read: false,
+      });
+      const { board, store, outlet } = aBoard([
+        about('a', 'task-1'),
+        aNotice('b'),
+        about('c', 'task-2'),
+        about('d', 'task-3'),
+      ]);
+      await board.load();
+
+      // Act
+      await board.dropTasks(['task-1', 'task-3']);
+
+      // Assert
+      expect({ list: board.list(), saved: store.saved, events: outlet.events }).toEqual({
+        list: [aNotice('b'), about('c', 'task-2')],
+        saved: [aNotice('b'), about('c', 'task-2')],
+        events: [{ type: 'office.changed' }],
+      });
+    });
+
+    it('tells again of a task seen before its notices were dropped', async () => {
+      // Arrange
+      const { board, hub } = aBoard();
+      const failed = aTask({
+        status: 'failed',
+        failure: { reason: 'turn', message: 'Broke.' },
+      });
+      hub.publish({ type: 'task.changed', task: failed });
+
+      // Act
+      await board.dropTasks([failed.id]);
+      hub.publish({ type: 'task.changed', task: failed });
+
+      // Assert
+      expect(board.list().map((notice) => notice.kind)).toEqual(['taskFailed']);
+    });
   });
 
   describe('error handling', () => {

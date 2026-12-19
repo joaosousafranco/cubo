@@ -102,6 +102,7 @@ import { FakeCheckpoints } from './FakeCheckpoints';
 import { FakeConnectorClients } from './FakeConnectorClients';
 import { FakeDeckRenderer } from './FakeDeckRenderer';
 import { FakeFileStamps } from './FakeFileStamps';
+import { FakeFloorDataFolders } from './FakeFloorDataFolders';
 import { FakeKeptScriptFiles } from './FakeKeptScriptFiles';
 import { FakeMachine } from './FakeMachine';
 import { FakePseudoTerminals } from './FakePseudoTerminals';
@@ -219,15 +220,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.skillFiles,
     models.fingerprint,
-  );
-  const floorLibrary = new FloorLibraryService(
-    floors,
-    agentTypes,
-    staff,
-    skills,
-    events,
-    ids,
-    models.floorLibrary,
   );
   const sourceReader = new FakeSkillSourceReader();
   const sourceRecords = new InMemoryRepository<SkillSource>();
@@ -551,47 +543,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     options.folders ?? ['/work/orders-api', '/work/billing'],
     options.repositories,
   );
-  const floorsService = new FloorsService(
-    floors,
-    staff,
-    journal,
-    runner,
-    folderInspector,
-    worktrees,
-    notices,
-    ids,
-    clock,
-    folderRemover,
-    mock<OfficeDataFolder>({ root: '/home/you/.cubo' }),
-    models.floorRules,
-    models.staffingPolicies,
-    models.floorDial,
-    models.folderDeletion,
-    models.folderAccess,
-    scripts,
-  );
-  const interview = new FloorInterview(
-    floors,
-    new NodeWorkspaceFiles(models.files),
-    agentTypes,
-    oracle,
-    folderInspector,
-    floorsService,
-    staffService,
-    tasksService,
-    repeats,
-    notebook,
-    playbookLibrary,
-    settingsProvider,
-    notices,
-    clock,
-    models.interview,
-    models.playbookRules,
-    models.folderAccess,
-    models.autonomy,
-  );
-  const settingsStore = new InMemorySettingsStore();
-  const settingsService = new SettingsService(settingsStore, notices, models.settingsRules);
   const agentTypesService = new AgentTypesService(
     agentTypes,
     harnesses,
@@ -616,6 +567,62 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.registryPage,
     models.repositorySkills,
   );
+  const floorLibrary = new FloorLibraryService(
+    floors,
+    agentTypes,
+    staff,
+    skills,
+    skillSources,
+    events,
+    ids,
+    models.floorLibrary,
+  );
+  const floorData = new FakeFloorDataFolders();
+  const floorsService = new FloorsService(
+    floors,
+    staff,
+    journal,
+    runner,
+    folderInspector,
+    worktrees,
+    notices,
+    ids,
+    clock,
+    folderRemover,
+    mock<OfficeDataFolder>({ root: '/home/you/.cubo' }),
+    models.floorRules,
+    models.staffingPolicies,
+    models.floorDial,
+    models.folderDeletion,
+    models.folderAccess,
+    scripts,
+    floorData,
+    notices,
+    floorLibrary,
+    usage,
+  );
+  const interview = new FloorInterview(
+    floors,
+    new NodeWorkspaceFiles(models.files),
+    agentTypes,
+    oracle,
+    folderInspector,
+    floorsService,
+    staffService,
+    tasksService,
+    repeats,
+    notebook,
+    playbookLibrary,
+    settingsProvider,
+    notices,
+    clock,
+    models.interview,
+    models.playbookRules,
+    models.folderAccess,
+    models.autonomy,
+  );
+  const settingsStore = new InMemorySettingsStore();
+  const settingsService = new SettingsService(settingsStore, notices, models.settingsRules);
   const harnessesService = new HarnessesService(
     harnesses,
     agentTypes,
@@ -844,6 +851,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     copies,
     rewind,
     floorsService,
+    floorData,
     folderInspector,
     folderRemover,
     settingsStore,

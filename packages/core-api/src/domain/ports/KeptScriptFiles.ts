@@ -27,6 +27,4 @@ export abstract class KeptScriptFiles {
   /** Removes a script's file; one already gone is fine. */
   abstract remove(place: ScriptPlace, file: string): Promise<Result<void, StorageFailure>>;
   abstract exists(place: ScriptPlace, file: string): Promise<boolean>;
-  /** Removes everything a floor keeps in its folder. */
-  abstract removeFloor(floorId: string): Promise<Result<void, StorageFailure>>;
 }

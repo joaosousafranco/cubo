@@ -59,6 +59,35 @@ describe('Office (end to end with a real ACP agent process)', () => {
     expect(top.filter((name) => !['floors', 'global'].includes(name))).toEqual([]);
   });
 
+  it('closing leaves no path of the floor in the data folder even with a save in flight', async () => {
+    // Arrange
+    await office.start();
+    const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+    valueIn(
+      await office.run('notebook.add', { floorId: floor.id, kind: 'decision', text: 'Cents.' }),
+      z.unknown(),
+    );
+    const there = async () => (await readdir(join(office.dataDir, 'floors'))).includes(floor.id);
+    const before = await there();
+
+    // Act: saves that touch the floor are on their way while it closes.
+    const saving = Promise.all([
+      office.run('notebook.add', { floorId: floor.id, kind: 'fact', text: 'Late.' }),
+      office.run('floors.rename', { floorId: floor.id, name: 'Late' }),
+    ]);
+    await office.run('floors.close', { floorId: floor.id });
+    const afterClose = await there();
+    await saving;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    // Assert
+    expect({ before, afterClose, settled: await there() }).toEqual({
+      before: true,
+      afterClose: false,
+      settled: false,
+    });
+  });
+
   it('runs a task against an ACP agent and streams its reply', async () => {
     // Arrange
     await office.start();

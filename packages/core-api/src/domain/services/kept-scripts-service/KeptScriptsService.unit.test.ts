@@ -444,7 +444,7 @@ describe('KeptScriptsService', () => {
       });
     });
 
-    it('drops a floor’s scripts and proposals and keeps the global ones', async () => {
+    it('forgets a floor’s scripts and proposals, keeps the global ones and leaves the files to the floor’s folder', async () => {
       // Arrange
       const built = await office({
         scripts: [
@@ -470,7 +470,10 @@ describe('KeptScriptsService', () => {
       }).toEqual({
         ids: ['global-1', 'other-1'],
         records: ['global-1', 'other-1'],
-        files: ['/data/global/scripts/everywhere.mjs'],
+        files: [
+          '/data/floors/floor-1/scripts/db-report.mjs',
+          '/data/global/scripts/everywhere.mjs',
+        ],
       });
     });
 

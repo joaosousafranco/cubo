@@ -31,17 +31,25 @@ import { StaffingPolicies } from '../../models/StaffingPolicies';
 import type { StaffingChanges } from '../../models/StaffingPolicy';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorDataFolders } from '../../ports/FloorDataFolders';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Worktrees } from '../../ports/Worktrees';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorLibraryService } from '../floor-library-service/FloorLibraryService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { NoticeBoard } from '../notice-board/NoticeBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 import { TaskRunner } from '../task-runner/TaskRunner';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { UsageLedger } from '../usage-ledger/UsageLedger';
 
 export type DepartmentInput = {
   readonly name: string;
@@ -81,6 +89,11 @@ export class FloorsService {
     private readonly folderDeletion: FolderDeletion,
     private readonly folderAccess: FolderAccess,
     private readonly scripts: KeptScriptsService,
+    /** Removes the floor's own folder in the office's data folder, once nothing writes there any more. */
+    private readonly floorData: FloorDataFolders,
+    private readonly notices: NoticeBoard,
+    private readonly library: FloorLibraryService,
+    private readonly usage: UsageLedger,
   ) {}
 
   /** The floors as the lift shows them, ground floor first. */
@@ -204,9 +217,11 @@ export class FloorsService {
   }
 
   /**
-   * Closes a floor: its tasks close (a turn running is cancelled), its people leave and its worktrees are tidied. With
-   * `deleteFolder`, the folder and its worktrees go from disk too, once the office has checked it may delete them; when it
-   * may not, nothing is closed. `release` lets go of what else works in the folder (shells, browsers, chats) before it goes.
+   * Closes a floor: its tasks close (a turn running is cancelled), `release` lets go of what else works in the folder
+   * (shells, browsers, chats), its tasks' notices, its people and what only it had in the library go, its worktrees are
+   * tidied and, last, its folder in the office's data folder goes. With `deleteFolder`, the folder and its worktrees go
+   * from disk too, once the office has checked it may delete them; when it may not, nothing is closed. A data folder that
+   * cannot be removed is answered once the floor is gone.
    */
   async close(
     floorId: string,
@@ -227,15 +242,22 @@ export class FloorsService {
       await this.runner.dismiss(task.id);
       this.journal.remove(task.id);
     }
+    await release();
+    await this.notices.dropTasks(tasks.map((task) => task.id));
+    // The people go before the library: a source only this floor had is removed only once nobody works as its types.
     for (const member of everyone.filter((m) => m.floorId === floorId)) {
       await this.staff.remove(member.id);
     }
+    const [, libraryFailure] = await this.library.leaveFloor(floorId);
+    if (libraryFailure) return Fail(libraryFailure);
     const [, removeFailure] = await this.floors.remove(floorId);
     if (removeFailure) return Fail(removeFailure);
     await this.scripts.removeFloor(floorId);
+    this.usage.dropFloor(floorId);
     if (floor.git) await this.worktrees.tidy(floor.path);
+    const [, folderFailure] = await this.floorData.remove(floorId);
     this.events.publish({ type: 'office.changed' });
-    await release();
+    if (folderFailure) return Fail(folderFailure);
     if (!deleteFolder) return Ok(undefined);
     const [, worktreesFailure] = await this.remover.remove(
       this.folderDeletion.worktreesBeside(floor.path),
