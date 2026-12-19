@@ -34,6 +34,8 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { OfficeOracle } from '../office-oracle/OfficeOracle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
 import { type HireFailure, StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCardBoard } from '../task-card-board/TaskCardBoard';
@@ -101,6 +103,7 @@ export class FloorLead {
     private readonly taskLifecycle: TaskLifecycle,
     private readonly cardBoard: TaskCardBoard,
     private readonly taskCards: TaskCards,
+    private readonly spec: SpecService,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -197,10 +200,10 @@ export class FloorLead {
   }
 
   /**
-   * What the floor does, for the director's answer: the asking task's card and its parent's, and the other cards. A task
-   * the board has no card for is described by its own title and first line.
+   * What the floor does, for the director's answer: the asking task's card and its parent's, the other cards, and the
+   * index of the floor's spec. A task the board has no card for is described by its own title and first line.
    */
-  private async briefing(task: Task): Promise<{ asking: string; floor: string }> {
+  private async briefing(task: Task): Promise<{ asking: string; floor: string; spec: string }> {
     const [cards, own, parent] = await Promise.all([
       this.cardBoard.cardsOf(task.floorId),
       this.cardBoard.cardOf(task.id),
@@ -214,6 +217,7 @@ export class FloorLead {
           ? asking.map((card) => this.taskCards.describe(card)).join('\n')
           : `${task.title}\nGoal: ${task.prompt.trim().split('\n', 1)[0]}`,
       floor: others.map((card) => this.taskCards.describe(card)).join('\n\n'),
+      spec: this.spec.open(task),
     };
   }
 

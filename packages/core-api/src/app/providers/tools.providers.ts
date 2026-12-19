@@ -13,6 +13,7 @@ import { ScheduleTools } from '../../communication/tools/schedule-tools/Schedule
 import { ScriptTools } from '../../communication/tools/script-tools/ScriptTools';
 import { SkillPrompts } from '../../communication/tools/skill-prompts/SkillPrompts';
 import { SkillTools } from '../../communication/tools/skill-tools/SkillTools';
+import { SpecTools } from '../../communication/tools/spec-tools/SpecTools';
 import { TaskSkills } from '../../communication/tools/task-skills/TaskSkills';
 import { TaskToolbox } from '../../communication/tools/task-toolbox/TaskToolbox';
 import { TerminalTools } from '../../communication/tools/terminal-tools/TerminalTools';
@@ -37,6 +38,7 @@ export const toolsProviders: Provider[] = [
   LeadTools,
   RuleTools,
   NotebookTools,
+  SpecTools,
   ScriptTools,
   ScheduleTools,
   SkillTools,

@@ -46,6 +46,7 @@ import type { ReviewDesk } from '../review-desk/ReviewDesk';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SidePaneTestBrowsers } from '../side-pane-test-browsers/SidePaneTestBrowsers';
 import type { SkillLibrary } from '../skill-library/SkillLibrary';
+import type { SpecService } from '../spec-service/SpecService';
 import { TaskContextResolver } from '../task-context-resolver/TaskContextResolver';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { CONTINUE_PROMPT, TaskPrompts } from '../task-prompts/TaskPrompts';
@@ -134,8 +135,8 @@ function setup(
     harnessFolders?: HarnessFolders;
     checkpoints?: FakeCheckpoints;
     toolsOffline?: boolean;
-    /** The blocks a first prompt starts with: the floor's notebook and its kept scripts. */
-    opening?: { notebook: string; scripts: string };
+    /** The blocks a first prompt starts with: the floor's notebook, its kept scripts and its spec's index. */
+    opening?: { notebook: string; scripts: string; spec: string };
   } = {},
 ) {
   const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
@@ -227,6 +228,7 @@ function setup(
     models.attachments,
     new TurnWatch(clock),
     mock<KeptScriptsService>({ open: async () => options.opening?.scripts ?? '' }),
+    mock<SpecService>({ open: () => options.opening?.spec ?? '' }),
   );
   return {
     clock,
@@ -1563,10 +1565,14 @@ describe('TaskRunner', () => {
       expect(runtime.lastSession.modes).toEqual([]);
     });
 
-    it('starts the first prompt with the notebook, then the kept scripts, and later prompts with neither', async () => {
+    it("starts the first prompt with the notebook, the kept scripts, then the spec's index, and later prompts with none", async () => {
       // Arrange
       const { runtime, runner } = await started({
-        opening: { notebook: '[Notebook]\n\n', scripts: '[Kept scripts]\n\n' },
+        opening: {
+          notebook: '[Notebook]\n\n',
+          scripts: '[Kept scripts]\n\n',
+          spec: '[Floor spec]\n\n',
+        },
       });
       runtime.lastSession.finishTurn();
       await flush();
@@ -1577,7 +1583,7 @@ describe('TaskRunner', () => {
 
       // Assert
       expect(runtime.lastSession.prompts).toEqual([
-        '[Notebook]\n\n[Kept scripts]\n\nFix the bug',
+        '[Notebook]\n\n[Kept scripts]\n\n[Floor spec]\n\nFix the bug',
         'Also update the docs',
       ]);
     });

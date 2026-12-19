@@ -33,6 +33,7 @@ export class LeadAnswerText {
       instructions,
       asking,
       floor,
+      spec,
       midTurn,
     } = question;
     const end =
@@ -72,6 +73,7 @@ export class LeadAnswerText {
       end,
       '>>>',
       ...rules,
+      ...(spec.trim() ? [`What the floor's product does:\n${spec.trim()}`] : []),
       'What the floor is doing:',
       `The task asking:\n${asking}`,
       ...(floor ? [`The floor’s other tasks:\n${floor}`] : []),

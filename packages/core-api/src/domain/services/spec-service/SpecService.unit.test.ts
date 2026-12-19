@@ -638,6 +638,109 @@ describe('SpecService', () => {
     });
   });
 
+  describe('#open', () => {
+    describe('happy path', () => {
+      it("starts a task with the index of its floor's kept capabilities, never a proposal or another floor's", async () => {
+        // Arrange
+        const built = await office([
+          KEPT,
+          { ...KEPT, id: 'cap-proposed', name: 'Wishlist', kept: false },
+          { ...KEPT, id: 'cap-other', floorId: 'floor-2', name: 'Search' },
+        ]);
+
+        // Act
+        const block = built.spec.open({ floorId: 'floor-1' });
+
+        // Assert
+        expect(block).toBe(
+          "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Checkout: Paying for an order. (2 requirements)\n\n',
+        );
+      });
+
+      it('starts a task with nothing when the floor keeps no capability', async () => {
+        // Arrange
+        const built = await office([{ ...KEPT, kept: false }]);
+
+        // Act
+        const block = built.spec.open({ floorId: 'floor-1' });
+
+        // Assert
+        expect(block).toBe('');
+      });
+    });
+  });
+
+  describe('#read', () => {
+    describe('happy path', () => {
+      it('answers the index without a capability, and that the floor has no spec when it keeps none', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const reads = [built.spec.read('floor-1'), built.spec.read('floor-2', ' ')];
+
+        // Assert
+        expect(reads).toEqual([
+          [
+            "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+              '- Checkout: Paying for an order. (2 requirements)',
+            undefined,
+          ],
+          ['The floor has no spec yet.', undefined],
+        ]);
+      });
+
+      it('answers a kept capability in full, by its id or its name in any case', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const reads = [
+          built.spec.read('floor-1', 'cap-old'),
+          built.spec.read('floor-1', ' CHECKOUT '),
+        ];
+
+        // Assert
+        const text =
+          'Checkout\n' +
+          'Paying for an order.\n' +
+          'req-old Pay by card: A buyer pays with a card.\n' +
+          '  scn-old When the card is valid, then the order is paid\n' +
+          'req-other Refund: A buyer is refunded.\n' +
+          '  scn-other When asked, then refunded';
+        expect(reads).toEqual([
+          [text, undefined],
+          [text, undefined],
+        ]);
+      });
+    });
+
+    describe('error handling', () => {
+      it("answers that a proposal, another floor's or an unknown capability is not there", async () => {
+        // Arrange
+        const built = await office([
+          KEPT,
+          { ...KEPT, id: 'cap-proposed', name: 'Wishlist', kept: false },
+        ]);
+
+        // Act
+        const failures = [
+          built.spec.read('floor-1', 'Wishlist')[1],
+          built.spec.read('floor-2', 'Checkout')[1],
+          built.spec.read('floor-1', 'Search')[1],
+        ];
+
+        // Assert
+        expect(failures).toEqual([
+          new SpecNotFoundFailure('Wishlist'),
+          new SpecNotFoundFailure('Checkout'),
+          new SpecNotFoundFailure('Search'),
+        ]);
+      });
+    });
+  });
+
   describe('#list and #kept', () => {
     describe('happy path', () => {
       it('lists the newest first, and the kept ones of a floor', async () => {

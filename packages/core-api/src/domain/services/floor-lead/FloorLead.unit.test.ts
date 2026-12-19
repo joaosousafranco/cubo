@@ -8,6 +8,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { DIRECTOR_DEPARTMENT } from '../../models/Floor';
 import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import type { SpecCapability } from '../../models/SpecCapability';
 import { StorageFailure } from '../../models/StorageFailure';
 import { MAX_LEAD_ENTRIES } from './FloorLead';
 
@@ -33,8 +34,8 @@ const QUESTIONS = [
   { text: 'Update the docs?', options: [] },
 ];
 
-function office(lead: string | null = 'staff-2') {
-  return testOffice({
+function officeOptions(lead: string | null = 'staff-2') {
+  return {
     folders: ['/work/orders-api', '/work/finance', '/work/trees/fix', '/work/trees/parent'],
     floors: [
       aFloor(lead ? { lead: { staffId: lead, since: TEST_NOW } } : {}),
@@ -43,7 +44,13 @@ function office(lead: string | null = 'staff-2') {
     staff: [RITA, MARTA, RUI],
     agentTypes: [anAgentType(), REVIEWER, DIRECTOR_TYPE],
     harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
-  });
+  };
+}
+
+const OFFICE_OPTIONS = officeOptions();
+
+function office(lead: string | null = 'staff-2') {
+  return testOffice(officeOptions(lead));
 }
 
 const entry = (index: number, overrides: Partial<LeadEntry> = {}): LeadEntry => ({
@@ -529,6 +536,46 @@ describe('FloorLead', () => {
       // Assert
       const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
       expect(prompt.includes('The task asking:\nLost one')).toBe(true);
+    });
+
+    describe('happy path', () => {
+      it("briefs the lead with the index of the floor's kept spec, never a proposal or another floor's", async () => {
+        // Arrange
+        const capability: SpecCapability = {
+          id: 'cap-1',
+          floorId: 'floor-1',
+          name: 'Invoicing',
+          description: 'Billing customers.',
+          requirements: [],
+          kept: true,
+          source: { kind: 'you' },
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        };
+        const built = testOffice({
+          ...OFFICE_OPTIONS,
+          spec: [
+            capability,
+            { ...capability, id: 'cap-2', name: 'Refunds', kept: false },
+            { ...capability, id: 'cap-3', name: 'Taxes', floorId: 'floor-2' },
+          ],
+        });
+        await built.spec.load();
+
+        // Act
+        const deciding = built.lead.answer(aTask(), 'reply', QUESTIONS);
+        await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+        await deciding;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect(prompt).toContain(
+          "What the floor's product does:\n" +
+            "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Invoicing: Billing customers. (0 requirements)\n' +
+            'What the floor is doing:',
+        );
+      });
     });
 
     it('asks one floor’s questions one at a time, and another floor’s at once', async () => {

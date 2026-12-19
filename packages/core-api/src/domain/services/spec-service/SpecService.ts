@@ -15,7 +15,10 @@ import type {
   SpecCapability,
 } from '../../models/SpecCapability';
 import { SpecNotFoundFailure } from '../../models/SpecNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { NO_SPEC, SpecText } from '../../models/SpecText';
 import type { StorageFailure } from '../../models/StorageFailure';
+import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -39,6 +42,7 @@ export class SpecService {
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
     private readonly floorSpec: FloorSpec,
+    private readonly specText: SpecText,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -60,6 +64,25 @@ export class SpecService {
   /** What the floor's spec says: its kept capabilities, never the proposals. */
   kept(floorId: string): SpecCapability[] {
     return this.list(floorId).filter((capability) => capability.kept);
+  }
+
+  /** The block a task's first prompt carries: the index of its floor's kept capabilities; empty without any. */
+  open(task: Pick<Task, 'floorId'>): string {
+    return this.specText.indexBlock(this.kept(task.floorId));
+  }
+
+  /**
+   * What a person reads of their floor's spec: the index, or one kept capability in full, found by its id or its name in
+   * any case; the index when none is asked for. A proposal is not read: it is not the spec yet.
+   */
+  read(floorId: string, capability?: string): Result<string, SpecNotFoundFailure> {
+    const kept = this.kept(floorId);
+    const asked = capability?.trim() ?? '';
+    if (!asked) return Ok(this.specText.indexBlock(kept).trimEnd() || NO_SPEC);
+    const found = kept.find(
+      (each) => each.id === asked || each.name.toLowerCase() === asked.toLowerCase(),
+    );
+    return found ? Ok(this.specText.capabilityText(found)) : Fail(new SpecNotFoundFailure(asked));
   }
 
   /** You write a capability: it is kept at once. */

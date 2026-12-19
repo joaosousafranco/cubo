@@ -17,6 +17,7 @@ import type { RuleTools } from '../rule-tools/RuleTools';
 import type { ScheduleTools } from '../schedule-tools/ScheduleTools';
 import type { ScriptTools } from '../script-tools/ScriptTools';
 import type { SkillTools } from '../skill-tools/SkillTools';
+import type { SpecTools } from '../spec-tools/SpecTools';
 import type { TerminalTools } from '../terminal-tools/TerminalTools';
 import type { TestRunTools } from '../test-run-tools/TestRunTools';
 import { ToolFamily } from '../tool-family/ToolFamily';
@@ -65,6 +66,7 @@ function toolbox(types: AgentType[]) {
     family<DesignTools>(),
     family<ReviewTools>('delivery_report'),
     family<ScriptTools>('scripts_propose'),
+    family<SpecTools>('spec_read'),
     models.officeTools,
   );
 }
@@ -74,7 +76,7 @@ const names = async (box: TaskToolbox, taskId = 'task-1') =>
 
 describe('TaskToolbox', () => {
   describe('happy path', () => {
-    it('gives a type the floor tools it uses by default, and the tools everyone has', async () => {
+    it('gives a type the floor tools it uses by default, and the tools everyone has, the spec among them', async () => {
       // Act
       const tools = await names(toolbox([anAgentType({ id: 'own', builtIn: false })]));
 
@@ -85,6 +87,7 @@ describe('TaskToolbox', () => {
         'web_click',
         'delivery_report',
         'scripts_propose',
+        'spec_read',
       ]);
     });
 
@@ -97,8 +100,8 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'web_click', 'delivery_report', 'scripts_propose'],
-        ['delegate', 'browser_run_tests', 'delivery_report', 'scripts_propose'],
+        ['delegate', 'web_click', 'delivery_report', 'scripts_propose', 'spec_read'],
+        ['delegate', 'browser_run_tests', 'delivery_report', 'scripts_propose', 'spec_read'],
       ]);
     });
 
@@ -109,7 +112,13 @@ describe('TaskToolbox', () => {
       );
 
       // Assert
-      expect(tools).toEqual(['delegate', 'terminal_run', 'web_click', 'delivery_report']);
+      expect(tools).toEqual([
+        'delegate',
+        'terminal_run',
+        'web_click',
+        'delivery_report',
+        'spec_read',
+      ]);
     });
   });
 
@@ -123,8 +132,8 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'delivery_report', 'scripts_propose'],
-        ['delegate', 'delivery_report', 'scripts_propose'],
+        ['delegate', 'delivery_report', 'scripts_propose', 'spec_read'],
+        ['delegate', 'delivery_report', 'scripts_propose', 'spec_read'],
       ]);
     });
   });
