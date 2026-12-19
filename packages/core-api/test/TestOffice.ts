@@ -21,7 +21,7 @@ import type { Rule } from '../src/domain/models/Rule';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
 import type { StaffMember } from '../src/domain/models/StaffMember';
-import type { Task } from '../src/domain/models/Task';
+import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
 import type { AppCommands } from '../src/domain/ports/AppCommands';
 import type { Identified } from '../src/domain/ports/Repository';
@@ -210,6 +210,10 @@ export function testOffice(options: TestOfficeOptions = {}) {
     rules,
     models.permissionPolicy,
     models.taskLifecycle,
+    // The desk and the lead each need the other: the desk reaches the lead once it is built below.
+    mock<FloorLead>({
+      answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
+    }),
   );
   const usageStore = new InMemoryUsageStore();
   const usage = new UsageLedger(usageStore, clock, events, models.usageEntries, models.usageReport);

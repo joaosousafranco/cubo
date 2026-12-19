@@ -23,8 +23,18 @@ export class LeadAnswerText {
 
   /** The question the lead's model is asked about a person's questions. */
   leadAnswerInstruction(question: LeadQuestion): string {
-    const { lead, floorName, person, task, reply, questions, instructions, asking, floor } =
-      question;
+    const {
+      lead,
+      floorName,
+      person,
+      task,
+      reply,
+      questions,
+      instructions,
+      asking,
+      floor,
+      midTurn,
+    } = question;
     const end =
       reply.trim().length > LEAD_READS_CHARS
         ? `…${reply.trim().slice(-LEAD_READS_CHARS)}`
@@ -43,9 +53,21 @@ export class LeadAnswerText {
       '<<<',
       this.oracleText.clip(task.prompt),
       '>>>',
-      'Their last turn ended asking:',
-      questions.map((each, index) => `${index + 1}. ${each.text}`).join('\n'),
-      'The end of their reply:',
+      ...(midTurn
+        ? [
+            'In the middle of their turn they ask you to pick one option:',
+            questions
+              .map(
+                (each, index) => `${index + 1}. ${each.text}\nOptions: ${each.options.join(' / ')}`,
+              )
+              .join('\n'),
+            'What they give with the question:',
+          ]
+        : [
+            'Their last turn ended asking:',
+            questions.map((each, index) => `${index + 1}. ${each.text}`).join('\n'),
+            'The end of their reply:',
+          ]),
       '<<<',
       end,
       '>>>',
@@ -60,6 +82,13 @@ export class LeadAnswerText {
       'Reply one line per question: "answer: <number> | <your short answer>" or "pass: <number>". When the same kind of ' +
         'question would keep coming back, you may add one line "rule: <an instruction for every task on this floor>"; ' +
         'the user decides on it. Reply nothing else.',
+      ...(midTurn
+        ? [
+            'To answer, give one option’s name exactly as written. When you lean to an option but are not sure, answer ' +
+              'with it and your doubt in words ("answer: 1 | <option>, but ask the user"): the user then decides, with ' +
+              'that option recommended.',
+          ]
+        : []),
     ].join('\n');
   }
 

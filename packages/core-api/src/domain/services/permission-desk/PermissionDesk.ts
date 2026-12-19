@@ -1,6 +1,6 @@
 import type { ActionKind, AutonomyLevel } from '@cubo/contract/kernel/Autonomy';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
@@ -10,7 +10,7 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
-import type { PermissionRequest, Task } from '../../models/Task';
+import type { PermissionOption, PermissionRequest, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
@@ -18,6 +18,7 @@ import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOp
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ActingLog } from '../acting-log/ActingLog';
+import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -67,6 +68,7 @@ export class PermissionDesk {
     private readonly limits: RulesService,
     private readonly permissionPolicy: PermissionPolicy,
     private readonly taskLifecycle: TaskLifecycle,
+    @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
   async ask(
@@ -78,8 +80,13 @@ export class PermissionDesk {
       return CANCELLED;
     }
     const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
-    // A question is the user's to answer: no limit, ability or dial applies to it.
-    if (full.question) return this.wait(task, full, 'shape');
+    // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
+    // the floor's director as well, without keeping it waiting any longer.
+    if (full.question) {
+      const waiting = this.wait(task, full, 'shape');
+      if (!full.access && task.status !== 'starting') void this.askDirector(task, full);
+      return waiting;
+    }
     const limit = await this.limits.broken(task, full);
     if (limit) {
       this.journal.addEntry(taskId, {
@@ -136,6 +143,54 @@ export class PermissionDesk {
     }
     this.journal.save(waiting);
     return new Promise((resolve) => this.waiting.set(task.id, { request, kind, resolve }));
+  }
+
+  /**
+   * The floor's director picks an option for a question that still waits, or recommends the one it leaned to. A question
+   * the user answered first keeps the user's answer, and anything that goes wrong leaves the question to the user.
+   */
+  private async askDirector(task: Task, request: PermissionRequest): Promise<void> {
+    try {
+      if (!this.waitsFor(task.id, request)) return;
+      const decision = await this.lead.answerMidTurn(task, request);
+      if (!this.waitsFor(task.id, request)) return;
+      if (decision.kind === 'answered') {
+        this.answer(task.id, decision.optionId);
+        return;
+      }
+      if (decision.recommendedOptionId)
+        this.recommend(task.id, request, decision.recommendedOptionId);
+    } catch {
+      // The question just waits for the user.
+    }
+  }
+
+  /** Whether this very request is the one the task waits on. */
+  private waitsFor(taskId: string, request: PermissionRequest): boolean {
+    const pending = this.waiting.get(taskId)?.request;
+    return pending?.id === request.id && pending.requestedAt === request.requestedAt;
+  }
+
+  /** The waiting request shows the option the director leaned to as the recommended one, and no other. */
+  private recommend(taskId: string, request: PermissionRequest, optionId: string): void {
+    const pending = this.waiting.get(taskId)!;
+    const recommended: PermissionRequest = {
+      ...request,
+      options: request.options.map((option) => this.recommendedIf(option, option.id === optionId)),
+    };
+    const [saved] = this.taskLifecycle.permissionRecommended(
+      this.journal.get(taskId)!,
+      recommended,
+      this.clock.now(),
+    );
+    if (!saved) return;
+    this.journal.save(saved);
+    this.waiting.set(taskId, { ...pending, request: recommended });
+  }
+
+  private recommendedIf(option: PermissionOption, recommended: boolean): PermissionOption {
+    const { recommended: _recommended, ...plain } = option;
+    return recommended ? { ...plain, recommended: true } : plain;
   }
 
   answer(
