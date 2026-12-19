@@ -72,7 +72,6 @@ describe('refused paths, whoever runs the office', () => {
     await writeFile(join(floor, 'private', 'deep', 'key.pem'), 'secret\n');
     copies = new NodeTaskCopies(
       mock<OfficeDataFolder>({
-        path: (...segments: string[]) => join(data, ...segments),
         floorPath: (floorId: string, ...segments: string[]) =>
           join(data, 'floors', floorId, ...segments),
       }),

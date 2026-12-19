@@ -45,7 +45,6 @@ class CopiesIn extends NodeTaskCopies {
     const errors = new FileSystemErrors();
     super(
       mock<OfficeDataFolder>({
-        path: (...segments: string[]) => join(data, ...segments),
         floorPath: (floorId: string, ...segments: string[]) =>
           join(data, 'floors', floorId, ...segments),
       }),

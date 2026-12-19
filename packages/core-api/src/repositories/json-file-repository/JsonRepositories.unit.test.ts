@@ -258,7 +258,6 @@ describe('floor split JSON repositories', () => {
 
     // Act
     await repository.save(mock<App>({ id: 'a', floorId: 'floor-1', global: true }));
-    await repository.list();
 
     // Assert
     const fresh = new JsonAppsRepository(folder, new FloorDataFiles(folder));
@@ -267,10 +266,11 @@ describe('floor split JSON repositories', () => {
       await readFile(join(root, 'floors', 'floor-1', 'apps.json'), 'utf8'),
     );
     const inGlobal = JSON.parse(await readFile(join(root, 'global', 'apps.json'), 'utf8'));
-    expect({ onFloor, inGlobal, listed }).toEqual({
+    expect({ onFloor, inGlobal, listed, count: listed?.length }).toEqual({
       onFloor: [],
       inGlobal: [{ id: 'a', floorId: 'floor-1', global: true }],
       listed: [{ id: 'a', floorId: 'floor-1', global: true }],
+      count: 1,
     });
   });
 
@@ -291,10 +291,11 @@ describe('floor split JSON repositories', () => {
       await readFile(join(root, 'floors', 'floor-1', 'scripts.json'), 'utf8'),
     );
     const inGlobal = JSON.parse(await readFile(join(root, 'global', 'scripts.json'), 'utf8'));
-    expect({ onFloor, inGlobal, listed }).toEqual({
+    expect({ onFloor, inGlobal, listed, count: listed?.length }).toEqual({
       onFloor: [],
       inGlobal: [{ id: 'a', floorId: 'floor-1', scope: 'global' }],
       listed: [{ id: 'a', floorId: 'floor-1', scope: 'global' }],
+      count: 1,
     });
   });
 });

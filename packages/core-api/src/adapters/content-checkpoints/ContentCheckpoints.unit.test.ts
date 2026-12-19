@@ -34,7 +34,6 @@ describe('ContentCheckpoints', () => {
     await symlink('README.md', join(folder, 'readme-link'));
     checkpoints = new ContentCheckpoints(
       mock<OfficeDataFolder>({
-        path: (...segments: string[]) => join(parent, ...segments),
         floorPath: (floorId: string, ...segments: string[]) =>
           join(parent, 'floors', floorId, ...segments),
       }),
