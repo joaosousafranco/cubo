@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { CustomLogger } from '@jsfsi-core/ts-nestjs';
 import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -20,6 +21,8 @@ import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProcess';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -68,6 +71,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
   private readonly screens = new Map<string, PageScreen>();
   private readonly viewers = new Map<string, Viewer>();
   private readonly runs = new Map<string, Run>();
+  private readonly logger = new CustomLogger(ChromeTestBrowsers.name);
 
   constructor(
     private readonly folder: OfficeDataFolder,
@@ -79,6 +83,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
     private readonly playwright: PlaywrightRun,
     private readonly fields: CdpFields,
     private readonly ids: StoredIds,
+    private readonly errors: FileSystemErrors,
   ) {}
 
   /** Where Playwright's MCP server is: installed with the office, pinned. */
@@ -244,12 +249,17 @@ export class ChromeTestBrowsers implements TestBrowsers {
         await this.remover.remove(this.folder.floorPath(floor, 'tasks', task, TEST_BROWSER_FOLDER));
   }
 
-  /** The names of the folders in a folder, none when it is not there. */
+  /** The names of the folders in a folder: none when it is not there, or cannot be read (which is told). */
   private async folders(path: string): Promise<string[]> {
     try {
       const entries = await readdir(path, { withFileTypes: true });
       return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-    } catch {
+    } catch (error) {
+      if (this.errors.codeOf(error) !== 'ENOENT') {
+        this.logger.warn(
+          `Could not look for test browsers in ${path}: ${this.errors.messageOf(error)}`,
+        );
+      }
       return [];
     }
   }
