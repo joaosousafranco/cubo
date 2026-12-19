@@ -104,8 +104,17 @@ export class FloorLead {
   async load(): Promise<Result<void, StorageFailure>> {
     const [entries, failure] = await this.store.list();
     if (failure) return Fail(failure);
-    this.entries = [...entries].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_LEAD_ENTRIES);
+    const [kept] = this.trimmed([...entries].sort((a, b) => b.at.localeCompare(a.at)));
+    this.entries = kept;
     return Ok(undefined);
+  }
+
+  /** Removes an entry from the log and the store, as when a conflict it told about is over. */
+  forget(entryId: string): void {
+    if (!this.entries.some((entry) => entry.id === entryId)) return;
+    this.entries = this.entries.filter((entry) => entry.id !== entryId);
+    void this.store.remove(entryId);
+    this.events.publish({ type: 'office.changed' });
   }
 
   list(): readonly LeadEntry[] {
@@ -383,6 +392,12 @@ export class FloorLead {
     return count;
   }
 
+  /** The entries the seats keep and the ones that go: the oldest past the limit, but never a conflict that is still told. */
+  private trimmed(all: readonly LeadEntry[]): [readonly LeadEntry[], readonly LeadEntry[]] {
+    const gone = new Set(all.slice(MAX_LEAD_ENTRIES).filter((entry) => entry.kind !== 'conflict'));
+    return [all.filter((entry) => !gone.has(entry)), [...gone]];
+  }
+
   private record(floorId: string, lead: StaffMember, entry: Entry & { kind: LeadEntryKind }): void {
     const kept: LeadEntry = {
       id: this.ids.newId('lead'),
@@ -392,9 +407,9 @@ export class FloorLead {
       leadName: lead.name,
       ...entry,
     };
-    const all = [kept, ...this.entries];
-    for (const gone of all.slice(MAX_LEAD_ENTRIES)) void this.store.remove(gone.id);
-    this.entries = all.slice(0, MAX_LEAD_ENTRIES);
+    const [entries, gone] = this.trimmed([kept, ...this.entries]);
+    for (const each of gone) void this.store.remove(each.id);
+    this.entries = entries;
     void this.store.save(kept);
     this.events.publish({ type: 'office.changed' });
   }

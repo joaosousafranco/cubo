@@ -66,6 +66,7 @@ import { StillScreens } from '../src/domain/models/StillScreens';
 import { TaskCards } from '../src/domain/models/TaskCard';
 import { TaskCopyMerge } from '../src/domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../src/domain/models/TaskLifecycle';
+import { TaskOverlaps } from '../src/domain/models/TaskOverlaps';
 import { TaskRepeatRounds } from '../src/domain/models/TaskRepeatRounds';
 import { Teamwork } from '../src/domain/models/Teamwork';
 import { TemporaryAgentType } from '../src/domain/models/TemporaryAgentType';
@@ -139,6 +140,7 @@ export class TestModels {
   readonly registryPage = new RegistryPage();
   readonly taskRepeatRounds = new TaskRepeatRounds();
   readonly taskCards = new TaskCards();
+  readonly taskOverlaps = new TaskOverlaps();
   readonly taskLifecycle = new TaskLifecycle(this.naming, this.taskRepeatRounds, this.compaction);
   readonly repeat = new Repeat(this.taskLifecycle, this.taskRepeatRounds, this.officeClock);
   readonly repositorySkills = new RepositorySkills(this.agentManifest, this.skillFiles);

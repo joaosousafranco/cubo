@@ -670,6 +670,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.leadWatch,
     models.taskLifecycle,
     taskCardBoard,
+    models.taskCards,
+    models.taskOverlaps,
   );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(

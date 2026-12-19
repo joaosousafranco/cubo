@@ -16,10 +16,13 @@ import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
 import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
-import type { TaskCard } from '../../models/TaskCard';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { CARD_FILES_MAX, type TaskCard, TaskCards } from '../../models/TaskCard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import type { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type Overlap, TaskOverlaps } from '../../models/TaskOverlaps';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -75,6 +78,8 @@ export class FloorDirector {
     private readonly leadWatch: LeadWatch,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly board: TaskCardBoard,
+    private readonly taskCards: TaskCards,
+    private readonly taskOverlaps: TaskOverlaps,
   ) {}
 
   /** The user hires the floor's director, who gets their desk at once. */
@@ -239,6 +244,42 @@ export class FloorDirector {
           text: this.keyOf(each),
         });
     }
+    await this.watchOverlaps(seated);
+  }
+
+  /** Tells the desk about each pair of trees that work on the same files, once, until the overlap is over. */
+  private async watchOverlaps(seated: Seated): Promise<void> {
+    const { floor, lead } = seated;
+    const overlaps = this.taskOverlaps.between(await this.board.cardsOf(floor.id));
+    const live = new Set<string | undefined>(overlaps.map((overlap) => overlap.key));
+    const told = new Set<string | undefined>();
+    for (const entry of this.lead.list())
+      if (entry.kind === 'conflict' && entry.floorId === floor.id) {
+        if (live.has(entry.text)) told.add(entry.text);
+        else this.lead.forget(entry.id);
+      }
+    for (const overlap of overlaps) {
+      if (told.has(overlap.key)) continue;
+      const sent = await this.tell(seated, this.overlapMessage(overlap));
+      if (sent)
+        this.lead.note(floor.id, lead, {
+          kind: 'conflict',
+          taskId: overlap.a.taskId,
+          taskTitle: overlap.a.title,
+          text: overlap.key,
+        });
+    }
+  }
+
+  /** What the office tells the director about two tasks that work on the same files. */
+  private overlapMessage(overlap: Overlap): string {
+    return [
+      '[Office] These tasks work on the same files:',
+      this.taskCards.describe(overlap.a),
+      this.taskCards.describe(overlap.b),
+      `Shared files: ${overlap.files.slice(0, CARD_FILES_MAX).join(', ')}`,
+      'Look with floor_tasks and tell them how to share the work with floor_message, or ask the user.',
+    ].join('\n\n');
   }
 
   /** Tells the director at their desk. */
