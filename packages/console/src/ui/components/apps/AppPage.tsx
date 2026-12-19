@@ -1,8 +1,10 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
+import { MAX_APP_INPUT } from '@cubo/contract/kernel/Apps';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { Apps, STATE_MESSAGE } from '../../../domain/models/Apps';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
@@ -22,7 +24,7 @@ import { HeightHandle } from './HeightHandle';
 /**
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
  * network. It gets the app's state, read on its own when it opens and when it changes, with a "cubo:state" message, and asks for a command with "cubo:run"; only the
- * commands the user switched on run. The person drags it to the height they want, kept for the app in that place.
+ * commands the user switched on run, and an input that may not reach a command is refused where the reader sees it. The person drags it to the height they want, kept for the app in that place.
  */
 export function AppPage({
   app,
@@ -96,13 +98,21 @@ export function AppPage({
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
       const request = floorApps.readRunRequest(event.data);
-      if (request && app.grants.commands.includes(request.command)) {
-        void run('apps.run', { appId: app.id, ...request, floorId });
+      const command = app.commands.find(
+        (each) => each.name === request?.command && app.grants.commands.includes(each.name),
+      );
+      if (!request || !command) return;
+      if ('refused' in request) {
+        toast.error(
+          t(`apps.inputRefused.${request.refused}`, { title: command.title, max: MAX_APP_INPUT }),
+        );
+        return;
       }
+      void run('apps.run', { appId: app.id, ...request, floorId });
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [run, app.id, app.grants.commands, floorId]);
+  }, [run, app.id, app.grants.commands, app.commands, floorId, t]);
 
   if (html === undefined) {
     return <p className="text-sm text-muted-foreground">{t('apps.loadingPage')}</p>;

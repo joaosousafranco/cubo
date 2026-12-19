@@ -1440,6 +1440,8 @@ export const en = {
       leadHint: 'Work that needs judgment becomes a task for a {{type}}.',
       leadsHint:
         'Work that needs judgment becomes a task for a {{type}}. A command that starts its lead may also hand work to: {{types}}.',
+      leadStartsHint:
+        'Commands marked to start the lead start a task with what they print, without asking.',
       tools: 'Let people use it',
       toolsHint: 'People on the floor can run the commands switched on through their tools.',
       automations: 'Let automations run it',
@@ -1475,6 +1477,10 @@ export const en = {
     resize: 'Resize the app',
     resizeHint: 'Drag, or use the arrow keys, to resize the app; double-click for its usual height',
     loadingPage: 'Opening the page…',
+    inputRefused: {
+      tooLong: '“{{title}}” did not run: the page gave it more than {{max}} characters.',
+      control: '“{{title}}” did not run: the page gave it control characters.',
+    },
     inDock: 'Open in the side pane',
     manage: 'Manage in Library',
     screens: 'Screens',

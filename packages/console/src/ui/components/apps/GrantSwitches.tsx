@@ -58,6 +58,7 @@ export function GrantSwitches({
   const lead = selectors.agentTypeById(snapshot, app.lead);
   const set = (change: Partial<AppGrants>) => onChange({ ...grants, ...change });
   const commands = app.commands.length > 0;
+  const startsLead = app.commands.some((command) => command.lead);
   const leads = (app.leads ?? []).map((id) => selectors.agentTypeById(snapshot, id)?.title ?? id);
   return (
     <ul aria-label={t('apps.grantsTitle', { title: app.title })} className="flex flex-col gap-3">
@@ -94,10 +95,13 @@ export function GrantSwitches({
       {app.lead && (
         <Grant
           label={t('apps.grant.lead')}
-          hint={t(leads.length > 0 ? 'apps.grant.leadsHint' : 'apps.grant.leadHint', {
-            type: lead?.title ?? app.lead,
-            types: leads.join(', '),
-          })}
+          hint={[
+            t(leads.length > 0 ? 'apps.grant.leadsHint' : 'apps.grant.leadHint', {
+              type: lead?.title ?? app.lead,
+              types: leads.join(', '),
+            }),
+            ...(startsLead ? [t('apps.grant.leadStartsHint')] : []),
+          ].join(' ')}
           checked={grants.lead}
           disabled={disabled}
           onChange={(on) => set({ lead: on })}
