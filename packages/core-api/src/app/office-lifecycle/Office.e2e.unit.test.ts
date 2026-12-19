@@ -93,8 +93,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
           expect.objectContaining({
             status: 'idle',
             title: 'Background named task',
-            turns: 2,
-            sharingAsked: true,
+            turns: 1,
           }),
         ),
       { timeout: 15_000 },
@@ -102,14 +101,12 @@ describe('Office (end to end with a real ACP agent process)', () => {
     await office.flushEvents();
     const transcript = await office.transcript(task.id);
 
-    // Assert: the lead did the turn alone, so the office asked once to share the task out.
+    // Assert: the lead did the turn alone, and the office leaves it at that.
     expect(
       transcript?.map((entry) => ('text' in entry ? `${entry.kind}: ${entry.text}` : entry.kind)),
     ).toEqual([
       'user: hello there',
       expect.stringMatching(/^agent: turn 1 \| mode .* \| prompt .*hello there/s),
-      expect.stringMatching(/^user: You did this turn alone and gave nothing out/),
-      expect.stringMatching(/^agent: turn 2 /),
     ]);
     expect(events.some((event) => event.type === 'transcript' && event.taskId === task.id)).toBe(
       true,

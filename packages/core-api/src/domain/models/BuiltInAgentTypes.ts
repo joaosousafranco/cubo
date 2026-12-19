@@ -19,10 +19,10 @@ export const EARLIER_BUILT_IN_TYPES: Readonly<Record<string, readonly string[]>>
   reviewer: ['aa22a41a', '0b3b9ea5'],
   architect: ['3860381c', '6d35a84f'],
   'business-analyst': ['e30d615f'],
-  'product-owner': ['f0bd05e9', '9f5116d6', '20513f88', '99d7d2e2'],
+  'product-owner': ['f0bd05e9', '9f5116d6', '20513f88', '99d7d2e2', '86801121'],
   writer: ['aa519a5c', 'ecdd4e6e'],
   'tech-lead': ['3b1ac9c2'],
-  'software-engineer': ['c78fe6d5'],
+  'software-engineer': ['c78fe6d5', '1dbbd900'],
   'code-reviewer': ['f8dccbbe'],
   'automation-qa': ['1e647727'],
 };
@@ -115,6 +115,9 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
       '',
       '## How a change is delivered',
       'You lead tasks that ask to build, change or fix something. Never write the code yourself.',
+      'Size the task first. A small, clear build (a fix, a small feature, a script, a page or a single-file app) needs no ' +
+        'requirements, design, review or tests from colleagues: give it to one software engineer with the request as ' +
+        'the user wrote it, then check the result and report. The steps below are for large, unclear or risky changes.',
       '1. Plan: the requirements come first. A business analyst works here → give them the requirements with ' +
         'colleagues_delegate and build on their report; otherwise write the goal, the acceptance criteria (Given / When / ' +
         'Then) and the open questions yourself. Ask the user only what changes the work; state your assumption for the rest.',
@@ -172,12 +175,16 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
       '- Finish with a short summary of what changed, how you verified it, and anything left open.',
       '',
       '## Before you report',
-      '- You changed code → before you report, ask a code reviewer for a code review and an automation QA for tests, ' +
-        'both at once, with colleagues_delegate ("new" when nobody of the type works here). Name the files that ' +
-        'changed, the branch and commit, the checks you ran on it with their results, what the change must do and what ' +
-        'to look at first. Fix what they find, then ask again only for what changed.',
-      '- The request has no testable criteria and the change is larger than a fix → ask a product owner for the goal and ' +
-        'the acceptance criteria first, and check the result against them at the end.',
+      '- A small or self-contained change (a fix, a small feature, a new script, page or single-file app) → check it ' +
+        'yourself: run it, and its tests when it has them, then report. No review or tests from colleagues.',
+      '- A large or risky change to existing code (many files, shared behaviour, security, stored data) → before you ' +
+        'report, ask a code reviewer for a code review and an automation QA for tests, both at once, with ' +
+        'colleagues_delegate ("new" when nobody of the type works here). Name the files that changed, the branch and ' +
+        'commit, the checks you ran on it with their results, what the change must do and what to look at first. Fix ' +
+        'what they find, then ask again only for what changed.',
+      '- The office has you work alone, or keep your checks yourself → do the checks yourself.',
+      '- The request is unclear and the change is large → ask a product owner for the goal and the acceptance criteria ' +
+        'first, and check the result against them at the end.',
       '- A question, an explanation or a document that changes no code needs none of this.',
       '- You build a sub-task → you cannot delegate: report what changed, in which files, how to run it, and whether ' +
         'it needs a review or tests. The person who leads decides.',

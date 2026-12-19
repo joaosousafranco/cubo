@@ -31,6 +31,7 @@ import { DEFAULT_SETTINGS, type OfficeSettings } from '../../models/OfficeSettin
 import type { Rule, RulePlace } from '../../models/Rule';
 import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
+import { STALLED_TURN } from '../../models/Teamwork';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import type { AgentTerminals } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
@@ -52,6 +53,7 @@ import { TaskTurns } from '../task-turns/TaskTurns';
 import type { TeamworkService } from '../teamwork-service/TeamworkService';
 import type { TemporaryStaff } from '../temporary-staff/TemporaryStaff';
 import type { TurnReader } from '../turn-reader/TurnReader';
+import { STALL_MS, TurnWatch } from '../turn-watch/TurnWatch';
 import type { TokenRecorder, UsageLedger } from '../usage-ledger/UsageLedger';
 import { STEER_PREFIX, type TaskRunner } from './TaskRunner';
 
@@ -122,7 +124,10 @@ function setup(
     testBrowsers?: FakeTestBrowsers;
     rules?: RuleSource;
     usage?: TokenRecorder;
-    terminals?: { forTask(owner: TerminalOwner): AgentTerminals };
+    terminals?: {
+      forTask?(owner: TerminalOwner): AgentTerminals;
+      busy?(taskId: string): boolean;
+    };
     copies?: FakeTaskCopies;
     harnessFolders?: HarnessFolders;
     checkpoints?: FakeCheckpoints;
@@ -197,7 +202,7 @@ function setup(
     }),
     mock<NotebookService>({ open: () => '' }),
     options.checkpoints ?? NO_CHECKPOINTS,
-    mock<TaskTerminals>(options.terminals ?? { forTask: () => NO_TERMINALS }),
+    mock<TaskTerminals>({ forTask: () => NO_TERMINALS, busy: () => false, ...options.terminals }),
     options.copies ?? new FakeTaskCopies(),
     mock<HarnessFolderSync>(options.harnessFolders ?? { sync: async () => undefined }),
     new TaskPrompts(models.playbookRules),
@@ -215,8 +220,10 @@ function setup(
     models.folderAccess,
     models.tokens,
     models.attachments,
+    new TurnWatch(clock),
   );
   return {
+    clock,
     journal,
     runtime,
     runner,
@@ -1809,6 +1816,128 @@ describe('TaskRunner', () => {
 
         // Assert
         expect(failure).toBeInstanceOf(InvalidTaskTransitionFailure);
+      });
+    });
+
+    describe('stalled turns', () => {
+      const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+
+      it('carries on a turn whose agent went silent, with nothing running, in a new turn that says why', async () => {
+        // Arrange
+        const { clock, runtime, runner, journal } = await started();
+        clock.set(later(STALL_MS));
+
+        // Act
+        await runner.carryOnStalled();
+        await flush();
+
+        // Assert
+        const transcript = await transcriptOf(journal);
+        expect({
+          prompts: runtime.lastSession.prompts,
+          status: journal.get('task-1')!.status,
+          notices: transcript.flatMap((entry) => (entry.kind === 'notice' ? [entry.text] : [])),
+          origin: transcript.filter((entry) => entry.kind === 'user').at(-1),
+        }).toEqual({
+          prompts: ['Fix the bug', `${STEER_PREFIX} ${STALLED_TURN}`],
+          status: 'working',
+          notices: ['office:turn-stalled', 'office:turn-interrupted'],
+          origin: expect.objectContaining({ text: STALLED_TURN, from: { kind: 'office' } }),
+        });
+      });
+
+      it.each([
+        [
+          'a turn heard from lately',
+          (session: FakeAgentSession) =>
+            session.emit({ type: 'message', role: 'agent', text: 'Still on it' }),
+          false,
+        ],
+        [
+          'a tool call in progress',
+          (session: FakeAgentSession) =>
+            session.emit({
+              type: 'tool',
+              toolCallId: 'call-1',
+              title: 'npm test',
+              status: 'in_progress',
+            }),
+          false,
+        ],
+        ['a command running in a terminal', () => undefined, true],
+      ])('leaves alone %s', async (_case, act, busy) => {
+        // Arrange
+        const { clock, runtime, runner } = await started({ terminals: { busy: () => busy } });
+        clock.set(later(STALL_MS - 1));
+        act(runtime.lastSession);
+        clock.set(later(STALL_MS * 2 - 2));
+
+        // Act
+        await runner.carryOnStalled();
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts).toEqual(['Fix the bug']);
+      });
+
+      it('watches again once a tool call in progress ends', async () => {
+        // Arrange
+        const { clock, runtime, runner } = await started();
+        const tool = { type: 'tool', toolCallId: 'call-1', title: 'npm test' } as const;
+        runtime.lastSession.emit({ ...tool, status: 'in_progress' });
+        runtime.lastSession.emit({ ...tool, status: 'completed' });
+        clock.set(later(STALL_MS));
+
+        // Act
+        await runner.carryOnStalled();
+        await flush();
+
+        // Assert
+        expect(runtime.lastSession.prompts).toHaveLength(2);
+      });
+
+      it('stops a task that keeps stalling, for the user, and carries on again after a turn ends on its own', async () => {
+        // Arrange
+        const { clock, runtime, runner, journal } = await started();
+        let elapsed = 0;
+        const stall = async (times: number) => {
+          for (let time = 1; time <= times; time += 1) {
+            elapsed += STALL_MS;
+            clock.set(later(elapsed));
+            await runner.carryOnStalled();
+            await flush();
+          }
+        };
+        await stall(2);
+
+        // Act
+        await stall(1);
+        const stopped = journal.get('task-1')!.status;
+        void runner.start('task-1', { kind: 'message', text: 'Go on' });
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+        void runner.send('task-1', 'Once more');
+        await flush();
+        clock.set(later(STALL_MS * 10));
+        await runner.carryOnStalled();
+        await flush();
+
+        // Assert
+        const notices = (await transcriptOf(journal)).flatMap((entry) =>
+          entry.kind === 'notice' && entry.text.startsWith('office:turn-stalled')
+            ? [entry.text]
+            : [],
+        );
+        expect({ stopped, notices }).toEqual({
+          stopped: 'stopped',
+          notices: [
+            'office:turn-stalled',
+            'office:turn-stalled',
+            'office:turn-stalled-stopped',
+            'office:turn-stalled',
+          ],
+        });
       });
     });
 

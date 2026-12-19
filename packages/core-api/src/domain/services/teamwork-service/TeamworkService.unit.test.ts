@@ -6,7 +6,6 @@ import { flush, testOffice } from '../../../../test/TestOffice';
 import { DelegationRefusedFailure } from '../../models/DelegationRefusedFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { HireNamer } from '../hire-namer/HireNamer';
 import type { TasksService } from '../tasks-service/TasksService';
@@ -773,114 +772,19 @@ describe('TeamworkService', () => {
     });
   });
 
-  describe('asking a lead to share the task out', () => {
-    const PLAYBOOK = {
-      playbookId: 'p',
-      title: 'P',
-      steps: [],
-      step: 0,
-      sentBack: 0,
-      maxSendBacks: 1,
-      state: 'running' as const,
-      done: [],
-      touches: 0,
-    };
-    const REPEAT = {
-      instruction: 'Check',
-      everySeconds: 600,
-      paused: false,
-      runs: 0,
-      quietRuns: 0,
-    };
-
-    async function alone(
-      lead: Partial<Parameters<typeof aTask>[0]> = {},
-      options: Parameters<typeof team>[0] = {},
-    ) {
-      const office = await team({
-        tasks: [
-          aTask({ id: 'task-1', staffId: 'staff-1', status: 'idle', title: 'Fix VAT', ...lead }),
-        ],
-        ...options,
-      });
-      await teamwork(office).turnEnded(office.journal.get('task-1')!);
-      await flush();
-      return office;
-    }
-
-    it('asks a lead who did a turn alone, once, to share it out from its requirements or say it was small', async () => {
-      // Arrange
-      const office = await alone();
-
-      // Act
-      await teamwork(office).turnEnded({ ...office.journal.get('task-1')!, status: 'idle' });
-
-      // Assert
-      expect({
-        asked: office.journal.get('task-1')?.sharingAsked,
-        prompts: office.runtime.sessions.flatMap((session) => session.prompts),
-      }).toEqual({
-        asked: true,
-        prompts: [
-          expect.stringMatching(
-            /You did this turn alone and gave nothing out.*small enough to do alone.*\n- Start with the requirements: write them yourself first/s,
-          ),
-        ],
-      });
-    });
-
-    const NOT_ASKED: readonly (readonly [string, Partial<Task>, Parameters<typeof team>[0]])[] = [
-      ['when the office keeps hand-offs few', {}, { settings: { teamwork: 'lean' as const } }],
-      ['a task not idle', { status: 'working' as const }, {}],
-      ['a lead asked already', { sharingAsked: true as const }, {}],
-      ['a task a playbook moves on', { playbook: PLAYBOOK }, {}],
-      ['a repeating task', { repeat: REPEAT }, {}],
-      [
-        'a task waiting on the user’s answer',
-        { needsReply: [{ text: 'Which?', options: [] }] },
-        {},
-      ],
-      ['a task whose type is gone', { agentTypeId: 'gone' }, {}],
-      ['a task on a removed floor', {}, { floors: [] }],
-      ['a lead with no colleague type', {}, { agentTypes: [anAgentType()] }],
-      [
-        'a lead of a temporary type',
-        { agentTypeId: 'tmp' },
-        { agentTypes: [...TEAM, anAgentType({ id: 'tmp', temporary: true })] },
-      ],
-    ];
-
-    it.each(NOT_ASKED)('does not ask %s', async (_case, lead, options) => {
-      // Act
-      const office = await alone(lead, options);
-
-      // Assert
-      expect({
-        asked: office.journal.get('task-1')?.sharingAsked,
-        sessions: office.runtime.sessions.length,
-      }).toEqual({
-        asked: lead.sharingAsked,
-        sessions: 0,
-      });
-    });
-
-    it.each([
-      ['gave part of it out', { parentTaskId: 'task-1' }],
-      ['started tasks of the user’s', { startedFrom: 'task-1' }],
-    ])('does not ask a lead who %s', async (_case, other) => {
+  describe('a lead who did a turn alone', () => {
+    it('is not asked to share the task out: the office leaves sizing it to them', async () => {
       // Arrange
       const office = await team({
-        tasks: [
-          aTask({ id: 'task-1', staffId: 'staff-1', status: 'idle' }),
-          aTask({ id: 'task-2', staffId: 'staff-2', status: 'closed', ...other }),
-        ],
+        tasks: [aTask({ id: 'task-1', staffId: 'staff-1', status: 'idle', title: 'Fix VAT' })],
       });
 
       // Act
       await teamwork(office).turnEnded(office.journal.get('task-1')!);
+      await flush();
 
       // Assert
-      expect(office.journal.get('task-1')?.sharingAsked).toBeUndefined();
+      expect(office.runtime.sessions).toEqual([]);
     });
   });
 

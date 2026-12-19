@@ -261,6 +261,14 @@ describe('TranscriptEntryView', () => {
       ['office:interrupted', 'Cubo stopped while this task was running. Restart it to continue.'],
       ['office:turn-interrupted', 'Interrupted. The task waits for your next message.'],
       [
+        'office:turn-stalled',
+        'Nothing came from the agent for 10 minutes, with nothing running. Cubo ended the turn and asked it to carry on.',
+      ],
+      [
+        'office:turn-stalled-stopped',
+        'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
+      ],
+      [
         'office:session-not-resumed',
         'The agent could not resume its previous session, so it starts fresh with the task again.',
       ],

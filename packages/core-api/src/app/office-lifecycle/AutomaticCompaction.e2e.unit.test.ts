@@ -64,13 +64,18 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
       }),
       started,
     );
-    await vi.waitFor(
-      () =>
-        expect(office.tasks().find((each) => each.id === task.id)).toEqual(
-          expect.objectContaining({ status: 'idle', turns: 2 }),
-        ),
-      { timeout: 15_000 },
-    );
+    const idleAfter = (turns: number) =>
+      vi.waitFor(
+        () =>
+          expect(office.tasks().find((each) => each.id === task.id)).toEqual(
+            expect.objectContaining({ status: 'idle', turns }),
+          ),
+        { timeout: 15_000 },
+      );
+    await idleAfter(1);
+    // The user's next message: a session over the between-turns limit compacts before it.
+    await office.run('tasks.send', { taskId: task.id, text: 'carry on', attachments: [] });
+    await idleAfter(2);
     await office.flushEvents();
     return office.transcript(task.id);
   }

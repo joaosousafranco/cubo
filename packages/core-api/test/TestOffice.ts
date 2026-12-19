@@ -82,6 +82,7 @@ import { TasksService } from '../src/domain/services/tasks-service/TasksService'
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
 import { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
+import { TurnWatch } from '../src/domain/services/turn-watch/TurnWatch';
 import { UsageLedger } from '../src/domain/services/usage-ledger/UsageLedger';
 import { OfficeSessions } from '../src/domain/services/visitors-service/OfficeSessions';
 import { VisitorsService } from '../src/domain/services/visitors-service/VisitorsService';
@@ -306,6 +307,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.folderAccess,
     models.tokens,
     models.attachments,
+    new TurnWatch(clock),
   );
   const rewind = new TaskRewind(
     journal,

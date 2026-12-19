@@ -1,7 +1,7 @@
 import { TestModels } from '../../../test/TestModels';
 import type { AgentType } from './AgentType';
 import type { Floor } from './Floor';
-import { RECURRENT_SECTION } from './Instructions';
+import { RECURRENT_SECTION, SCRIPTS_SECTION } from './Instructions';
 import { DIRECTOR_SECTION, LEAD_ROLE } from './LeadAnswer';
 import type { StaffMember } from './StaffMember';
 
@@ -50,6 +50,7 @@ describe('Instructions', () => {
           'You are Rita, a Software Engineer working in the Engineering department at Cubo, on the floor "orders-api" (/w/orders-api).',
           'Write tests first.',
           '## Notes for Rita\nAnswer in Portuguese.',
+          SCRIPTS_SECTION,
         ].join('\n\n'),
       );
     });
@@ -80,8 +81,21 @@ describe('Instructions', () => {
       });
 
       expect(text).toBe(
-        'You are Rita, a Software Engineer working at Cubo, on the floor "orders-api" (/w/orders-api).',
+        [
+          'You are Rita, a Software Engineer working at Cubo, on the floor "orders-api" (/w/orders-api).',
+          SCRIPTS_SECTION,
+        ].join('\n\n'),
       );
+    });
+
+    it('has people script deterministic work, unless their type may not run commands', () => {
+      // Act
+      const texts = [agentType, { ...agentType, mayRun: false }].map((type) =>
+        models.instructions.composeInstructions({ floor, agentType: type, member }),
+      );
+
+      // Assert
+      expect(texts.map((text) => text.includes(SCRIPTS_SECTION))).toEqual([true, false]);
     });
 
     it('tells a lead who their colleagues are, and a sub-task that it cannot give work out', () => {
@@ -115,7 +129,7 @@ describe('Instructions', () => {
       }).toEqual({
         lead: [
           '## Your colleagues',
-          'You lead this task: specialists do its parts and you coordinate them. Colleagues of other agent types work next to you:',
+          'You lead this task. Colleagues of other agent types work next to you:',
           '- tester (Tester): Runs the tests.',
         ],
         sub: '## A sub-task',

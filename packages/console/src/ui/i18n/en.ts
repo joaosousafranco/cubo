@@ -361,6 +361,10 @@ export const en = {
     notice: {
       interrupted: 'Cubo stopped while this task was running. Restart it to continue.',
       turnInterrupted: 'Interrupted. The task waits for your next message.',
+      turnStalled:
+        'Nothing came from the agent for 10 minutes, with nothing running. Cubo ended the turn and asked it to carry on.',
+      turnStalledStopped:
+        'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
       rewound:
         'Rewound: the files are back as that turn left them. The next message starts a new session from a recap.',
       notResumed:
@@ -646,7 +650,7 @@ export const en = {
     },
     teamworkHint: {
       share:
-        'Parts, checks and parallel work go to colleagues; each report comes back as soon as it is ready.',
+        'Small, clear tasks are done alone; the parts, checks and parallel work of large or unclear ones go to colleagues, and each report comes back as soon as it is ready.',
       lean: 'Only work outside a person’s agent type goes to colleagues, and the reports come back together, so they pick the task up once.',
       alone: 'Each person does the whole task, checks included. Nothing goes to colleagues.',
     },

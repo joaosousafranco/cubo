@@ -26,6 +26,7 @@ import { TaskTerminals } from '../../domain/services/task-terminals/TaskTerminal
 import { TaskTurns } from '../../domain/services/task-turns/TaskTurns';
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
 import { TurnReader } from '../../domain/services/turn-reader/TurnReader';
+import { TurnWatch } from '../../domain/services/turn-watch/TurnWatch';
 import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
 import { UsageQueries } from '../../domain/services/usage-queries/UsageQueries';
 import { WorkshopTranscriptBook } from '../../domain/services/workshop-transcript-book/WorkshopTranscriptBook';
@@ -63,6 +64,7 @@ export const tasksProviders: Provider[] = [
   TaskTurns,
   TasksService,
   TurnReader,
+  TurnWatch,
   UsageLedger,
   UsageQueries,
   WorkshopTranscriptBook,

@@ -111,8 +111,6 @@ export type Task = {
   readonly dismissedAt?: string;
   /** When the user made the queued task the next to start, whatever its floor; gone once it starts. */
   readonly prioritisedAt?: string;
-  /** The office asked its lead, once, to share the task out, after a turn they did alone, giving nothing out. */
-  readonly sharingAsked?: true;
   /** A task of the user's own that another task's person started, when the office split the user's request. */
   readonly startedFrom?: string;
   /** The app whose lead this task was handed to: its tokens count against the app on the Usage page. */

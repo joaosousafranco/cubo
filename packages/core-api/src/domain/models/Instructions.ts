@@ -30,6 +30,20 @@ instruction. A run that has read nothing has not found "nothing new". Every run 
 the earlier runs and what you found in them. To carry something from run to run (the last message seen, a count), write
 it in plain words in a new instruction with \`schedule_repeat\`.`;
 
+/**
+ * For every type whose people may run commands: work a program does exactly goes to a script, not through the model, which
+ * is slower, costs more and can misread. The script runs with the tools the person already has; the office runs none.
+ */
+export const SCRIPTS_SECTION = `## Deterministic work goes to a script
+
+Work a program can do exactly, such as reading, filtering, counting, joining, converting or checking many rows, files or
+records, you do with a short script that you write and run with your own tools. Then read only its result. Never pull the
+raw data into the conversation to work through it yourself: a script is faster, cheaper and does not misread.
+- Example: a database with hundreds of rows → query it or script it for only what the task needs, then reason on that.
+- Keep the judgment for yourself: what to ask of the data, and what its answer means.
+- A script worth running again (the same question will come back, or the check repeats) → say so in your reply and suggest
+  keeping it in the repository, where its conventions put scripts. Keep it there only when the user agrees.`;
+
 /** Composes the instructions a person of an agent type works by. */
 @Injectable()
 export class Instructions {
@@ -71,6 +85,7 @@ export class Instructions {
       `You are ${member.name}, a ${agentType.title} working${where} at Cubo, on the floor "${floor.name}" (${floor.path}).`,
       agentType.instructions,
       member.notes ? `## Notes for ${member.name}\n${member.notes}` : '',
+      agentType.mayRun === false ? '' : SCRIPTS_SECTION,
       floor.lead?.staffId === member.id ? DIRECTOR_SECTION : '',
       teamwork ?? '',
       this.skillFiles.skillsSection(input.skills ?? []) ?? '',

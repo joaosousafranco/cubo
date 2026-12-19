@@ -34,7 +34,8 @@ function setup() {
     new FixedClock(),
     models.terminal,
   );
-  return { ptys, terminals, agent: new TaskTerminals(terminals).forTask(OWNER) };
+  const tasks = new TaskTerminals(terminals);
+  return { ptys, terminals, tasks, agent: tasks.forTask(OWNER) };
 }
 
 describe('TaskTerminals', () => {
@@ -175,5 +176,23 @@ describe('TaskTerminals', () => {
       new FloorNotFoundFailure('gone'),
       new TerminalNotFoundFailure(id!),
     ]);
+  });
+
+  it('is busy while a command its agent started runs, and not for the user’s tabs or other tasks', async () => {
+    // Arrange
+    const { ptys, terminals, tasks, agent } = setup();
+    await terminals.start('floor-1', { kind: 'you' });
+    await agent.create({ command: 'npm', args: ['test'], env: {} });
+    const before = [tasks.busy('task-1'), tasks.busy('task-2')];
+
+    // Act
+    ptys.last.exit(0);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+
+    // Assert
+    expect({ before, after: tasks.busy('task-1') }).toEqual({
+      before: [true, false],
+      after: false,
+    });
   });
 });
