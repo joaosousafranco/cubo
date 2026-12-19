@@ -2288,6 +2288,46 @@ describe('TaskRunner', () => {
       expect(context.journal.all().map((t) => t.status)).toEqual(['closed', 'closed']);
     });
 
+    it.each([
+      ['dismissed', (runner: TaskRunner) => runner.dismiss('task-1')],
+      ['closed', (runner: TaskRunner) => runner.close('task-1').then(() => undefined)],
+    ])(
+      'drops the checkpoints of a task %s while its checkpoint was taken only once the take finished',
+      async (_, closeIt) => {
+        // Arrange
+        const checkpoints = new FakeCheckpoints();
+        checkpoints.holding = true;
+        const takenAtDrop: number[] = [];
+        const drop = checkpoints.drop.bind(checkpoints);
+        checkpoints.drop = async (place) => {
+          takenAtDrop.push(checkpoints.taken.length);
+          await drop(place);
+        };
+        const { journal, runner, runtime } = setup({ checkpoints });
+        await journal.load();
+        const turn = runner.start('task-1', { kind: 'first' });
+        await flush();
+        runtime.lastSession.finishTurn();
+        await flush();
+
+        // Act
+        let finished = false;
+        const closing = closeIt(runner).then(() => {
+          finished = true;
+        });
+        await flush();
+        const finishedWhileTaking = finished;
+        checkpoints.release();
+        await closing;
+        await turn;
+
+        // Assert
+        expect({ finishedWhileTaking, takenAtDrop, status: journal.get('task-1')!.status }).toEqual(
+          { finishedWhileTaking: false, takenAtDrop: [1], status: 'closed' },
+        );
+      },
+    );
+
     it('changes the run mode and model of a live session', async () => {
       const { runtime, runner, journal } = await started();
 
