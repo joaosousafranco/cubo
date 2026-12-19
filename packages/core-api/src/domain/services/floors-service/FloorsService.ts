@@ -39,6 +39,7 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Worktrees } from '../../ports/Worktrees';
+import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLibraryService } from '../floor-library-service/FloorLibraryService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -95,6 +96,7 @@ export class FloorsService {
     private readonly notices: NoticeBoard,
     private readonly library: FloorLibraryService,
     private readonly usage: UsageLedger,
+    @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
   /** The floors as the lift shows them, ground floor first. */
@@ -238,6 +240,9 @@ export class FloorsService {
     }
     const [everyone, listFailure] = await this.staff.list();
     if (listFailure) return Fail(listFailure);
+    // The head desk empties first, as when its director is fired: the watch opens no desk on a floor that is closing.
+    const [, leadFailure] = await this.lead.floorClosing(floor);
+    if (leadFailure) return Fail(leadFailure);
     const tasks = this.journal.all().filter((task) => task.floorId === floorId);
     for (const task of tasks) {
       await this.runner.dismiss(task.id);

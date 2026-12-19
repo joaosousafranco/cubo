@@ -30,7 +30,7 @@ import { PlaybookRules } from '../../models/PlaybookRules';
 import { Repeat } from '../../models/Repeat';
 import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { Task } from '../../models/Task';
+import { DESK_RUN_MODE, DESK_TITLE, type Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -299,7 +299,7 @@ export class TasksService {
       await pending;
       pending = this.deskOpenings.get(director.floorId);
     }
-    const open = this.openDesk(director);
+    const open = this.openDesk(director) ?? this.adoptedDesk(director);
     if (open) return Ok({ task: open });
     const opened = this.start(
       {
@@ -332,6 +332,29 @@ export class TasksService {
           this.taskLifecycle.isOpen(task),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  }
+
+  /**
+   * The watch task of a director seated before desks, made their desk: their newest open top-level task that starts with
+   * the desk's title. It is no packet to review any more; their other tasks stay as they are.
+   */
+  private adoptedDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
+    const watch = this.journal
+      .all()
+      .filter(
+        (task) =>
+          task.staffId === director.id &&
+          task.floorId === director.floorId &&
+          !task.parentTaskId &&
+          task.prompt.startsWith(DESK_TITLE) &&
+          this.taskLifecycle.isOpen(task),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (!watch) return undefined;
+    const { review: _review, following: _following, ...rest } = watch;
+    const desk: Task = { ...rest, desk: true, updatedAt: this.clock.now() };
+    this.journal.save(desk);
+    return desk;
   }
 
   /** A desk whose person still sits at their floor's head desk. */
@@ -520,7 +543,10 @@ export class TasksService {
         this.settings.current().officeHarnessId,
       ),
       prompt: plan.prompt,
-      ...this.autonomyFor(input.runMode, floor, agentType),
+      // The desk routes the work and never builds it: it never plans first, whatever the floor's dial.
+      ...(input.desk
+        ? { runMode: DESK_RUN_MODE }
+        : this.autonomyFor(input.runMode, floor, agentType)),
       finishOnItsOwn: input.finishOnItsOwn ?? this.settings.current().finishOnItsOwn,
       now,
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),

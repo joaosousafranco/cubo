@@ -22,7 +22,7 @@ export type TaskCard = {
   readonly goal: string;
   /** The plan item in progress, then the next pending one. */
   readonly direction: readonly string[];
-  /** The paths the task touched. */
+  /** Every path the task touched: overlaps compare them all, and a description shows the first {@link CARD_FILES_MAX}. */
   readonly files: readonly string[];
 };
 
@@ -48,7 +48,7 @@ export class TaskCards {
       type: extras.type,
       goal: this.cut(task.prompt.trim().split('\n', 1)[0]!.trim(), GOAL_MAX),
       direction: this.direction(task.plan),
-      files: extras.files.slice(0, CARD_FILES_MAX),
+      files: extras.files,
     };
   }
 
@@ -56,7 +56,8 @@ export class TaskCards {
     const who = card.person ? `${card.person}, ${card.type}` : card.type;
     const lines = [`${card.title} [${card.status}] (${who})`, `Goal: ${card.goal}`];
     if (card.direction.length > 0) lines.push(`Direction: ${card.direction.join('; ')}`);
-    if (card.files.length > 0) lines.push(`Files: ${card.files.join(', ')}`);
+    if (card.files.length > 0)
+      lines.push(`Files: ${card.files.slice(0, CARD_FILES_MAX).join(', ')}`);
     return lines.join('\n');
   }
 

@@ -50,7 +50,7 @@ export type LeadDecision =
 
 /** What the lead made of a question asked mid-turn: the option it picked, or the user's, with the option it leaned to. */
 export type MidTurnDecision =
-  | { readonly kind: 'answered'; readonly optionId: string }
+  | { readonly kind: 'answered'; readonly optionId: string; readonly by: string }
   | { readonly kind: 'user'; readonly recommendedOptionId?: string };
 
 /** The lead asked about a task's questions, and what it said. */
@@ -81,6 +81,8 @@ export type Entry = Omit<LeadEntry, 'id' | 'at' | 'floorId' | 'leadId' | 'leadNa
 @Injectable()
 export class FloorLead {
   private entries: readonly LeadEntry[] = [];
+  /** The hire under way on each floor, so a second one waits for it and finds the desk taken. */
+  private readonly hirings = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly floors: FloorsRepository,
@@ -126,6 +128,17 @@ export class FloorLead {
    * seated at the head desk. They stay until they are fired; a floor whose desk is taken keeps its director.
    */
   async hire(floorId: string): Promise<Result<StaffMember, HireLeadFailure>> {
+    const before = this.hirings.get(floorId) ?? Promise.resolve();
+    const hiring = before.catch(() => undefined).then(() => this.hireNow(floorId));
+    this.hirings.set(floorId, hiring);
+    try {
+      return await hiring;
+    } finally {
+      if (this.hirings.get(floorId) === hiring) this.hirings.delete(floorId);
+    }
+  }
+
+  private async hireNow(floorId: string): Promise<Result<StaffMember, HireLeadFailure>> {
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
@@ -147,7 +160,10 @@ export class FloorLead {
     return Ok(member);
   }
 
-  /** The director leaves the office: the head desk is left empty, and the log keeps that they left. */
+  /**
+   * The director leaves the office: the head desk is left empty, and the log keeps that they left. The overlaps they were
+   * told about are forgotten, so the next director hears of the ones still on.
+   */
   async leave(member: StaffMember): Promise<Result<void, StorageFailure>> {
     const [floor, floorFailure] = await this.floors.get(member.floorId);
     if (floorFailure) return Fail(floorFailure);
@@ -155,8 +171,29 @@ export class FloorLead {
     const { lead: _lead, ...empty } = floor;
     const [, saveFailure] = await this.floors.save(empty);
     if (saveFailure) return Fail(saveFailure);
+    for (const entry of this.conflictsOf(floor.id)) this.forget(entry.id);
     this.record(floor.id, member, { kind: 'left' });
     return Ok(undefined);
+  }
+
+  /**
+   * The floor closes: its head desk is left empty first, so nothing opens a desk on it while its tasks go, and the overlaps
+   * told on it are forgotten. Its records go with the floor's data folder, so the store is not written.
+   */
+  async floorClosing(floor: Floor): Promise<Result<void, StorageFailure>> {
+    if (floor.lead) {
+      const { lead: _lead, ...empty } = floor;
+      const [, saveFailure] = await this.floors.save(empty);
+      if (saveFailure) return Fail(saveFailure);
+    }
+    const told = new Set(this.conflictsOf(floor.id));
+    this.entries = this.entries.filter((entry) => !told.has(entry));
+    return Ok(undefined);
+  }
+
+  /** The overlaps the floor's director was told about. */
+  private conflictsOf(floorId: string): readonly LeadEntry[] {
+    return this.entries.filter((entry) => entry.kind === 'conflict' && entry.floorId === floorId);
   }
 
   /**
@@ -261,6 +298,8 @@ export class FloorLead {
    */
   async answerMidTurn(task: Task, request: PermissionRequest): Promise<MidTurnDecision> {
     const options = request.options.filter((option) => !option.kind.startsWith('reject'));
+    // Only refusals on offer: nothing is the director's to pick.
+    if (options.length === 0) return { kind: 'user' };
     const question: ReplyQuestion = {
       text: request.title,
       options: options.map((option) => option.name),
@@ -276,7 +315,7 @@ export class FloorLead {
         [picked.name],
       );
       this.answered(consulted, message, 1);
-      return { kind: 'answered', optionId: picked.id };
+      return { kind: 'answered', optionId: picked.id, by: consulted.seated.lead.name };
     }
     this.passed(consulted, '0/1');
     const named = said

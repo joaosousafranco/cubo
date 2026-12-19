@@ -347,25 +347,34 @@ describe('PermissionDesk', () => {
     }
 
     describe('happy path', () => {
-      it('gives the agent the option the director picks', async () => {
+      it('gives the agent the option the director picks, and the transcript says the director answered', async () => {
         // Arrange
         const { journal, director, permissions } = await asked(async () => ({
           kind: 'answered',
           optionId: 'choice:1',
+          by: 'Marta',
         }));
 
         // Act
         const decision = await permissions.ask('task-1', QUESTION);
 
         // Assert
+        const [transcript] = await journal.transcript('task-1');
         expect({
           decision,
           asked: director.mock.calls[0]?.[1],
           status: journal.get('task-1')?.status,
+          entry: transcript?.find((entry) => entry.kind === 'permission'),
         }).toEqual({
           decision: { outcome: 'selected', optionId: 'choice:1' },
           asked: { ...QUESTION, requestedAt: TEST_NOW },
           status: 'working',
+          entry: expect.objectContaining({
+            kind: 'permission',
+            outcome: 'allowed',
+            optionName: 'Per invoice',
+            answeredBy: 'Marta',
+          }),
         });
       });
 
@@ -418,12 +427,20 @@ describe('PermissionDesk', () => {
           more: 0,
           system: 'mac' as const,
         };
-        const folder = await asked(async () => ({ kind: 'answered', optionId: 'choice:0' }));
+        const folder = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'choice:0',
+          by: 'Marta',
+        }));
         const starting = await asked(
-          async () => ({ kind: 'answered', optionId: 'choice:0' }),
+          async () => ({ kind: 'answered', optionId: 'choice:0', by: 'Marta' }),
           aTask({ status: 'starting' }),
         );
-        const permission = await asked(async () => ({ kind: 'answered', optionId: 'ok' }));
+        const permission = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'ok',
+          by: 'Marta',
+        }));
 
         // Act
         void folder.permissions.ask('task-1', { ...QUESTION, access });
@@ -453,7 +470,7 @@ describe('PermissionDesk', () => {
         permissions.answer('task-1', 'choice:0');
         const decision = await asking;
         const again = permissions.ask('task-1', { ...QUESTION, id: 'q-2' });
-        director.settle({ kind: 'answered', optionId: 'choice:1' });
+        director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
         await flush();
         const waiting = journal.get('task-1')?.pendingPermission?.id;
         permissions.cancel('task-1');

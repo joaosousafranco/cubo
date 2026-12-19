@@ -155,7 +155,7 @@ export class PermissionDesk {
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
       if (decision.kind === 'answered') {
-        this.answer(task.id, decision.optionId);
+        this.settle(task.id, decision.optionId, decision.by);
         return;
       }
       if (decision.recommendedOptionId)
@@ -197,6 +197,15 @@ export class PermissionDesk {
     taskId: string,
     optionId: string,
   ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
+    return this.settle(taskId, optionId);
+  }
+
+  /** Gives the waiting request its answer: the user's, or the floor director's when `answeredBy` names them. */
+  private settle(
+    taskId: string,
+    optionId: string,
+    answeredBy?: string,
+  ): Result<void, NoPendingPermissionFailure | UnknownPermissionOptionFailure> {
     const pending = this.waiting.get(taskId);
     if (!pending) {
       return Fail(new NoPendingPermissionFailure(taskId));
@@ -212,6 +221,7 @@ export class PermissionDesk {
       title: pending.request.title,
       outcome,
       optionName: option.name,
+      ...(answeredBy ? { answeredBy } : {}),
     });
     const [settled] = this.taskLifecycle.permissionSettled(
       this.journal.get(taskId)!,

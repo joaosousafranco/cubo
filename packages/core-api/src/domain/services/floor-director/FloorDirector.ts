@@ -15,7 +15,7 @@ import {
 import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
 import type { StaffMember } from '../../models/StaffMember';
-import type { Task } from '../../models/Task';
+import { DESK_TITLE, type Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CARD_FILES_MAX, type TaskCard, TaskCards } from '../../models/TaskCard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -39,9 +39,6 @@ import {
 
 /** How often the office looks for blocked leads on the floors with a director. */
 export const WATCH_TICK_MS = 60 * 1000;
-
-/** The title of the director's desk: the task they watch over the floor from and talk to the user in. */
-export const DESK_TITLE = 'Watch over the floor';
 
 /** One open task of the floor, as the director sees it: its card, why it looks blocked, the questions waiting on the user. */
 export type FloorTaskView = {
@@ -255,7 +252,9 @@ export class FloorDirector {
     const told = new Set<string | undefined>();
     for (const entry of this.lead.list())
       if (entry.kind === 'conflict' && entry.floorId === floor.id) {
-        if (live.has(entry.text)) told.add(entry.text);
+        // An entry kept before conflicts had a key of their own kept the key as its text.
+        const key = entry.key ?? entry.text;
+        if (live.has(key)) told.add(key);
         else this.lead.forget(entry.id);
       }
     for (const overlap of overlaps) {
@@ -266,7 +265,8 @@ export class FloorDirector {
           kind: 'conflict',
           taskId: overlap.a.taskId,
           taskTitle: overlap.a.title,
-          text: overlap.key,
+          text: overlap.b.title,
+          key: overlap.key,
         });
     }
   }
@@ -312,9 +312,14 @@ export class FloorDirector {
     return Ok({ seated: director.seated, task });
   }
 
-  /** An open task of the floor, a sub-task or not, that is not the director's desk. */
+  /** An open task of the floor, a sub-task or not, that is not the director's own: their desk or any older task of theirs. */
   private isOpenTask(task: Task, seated: Seated): boolean {
-    return task.floorId === seated.floor.id && !task.desk && this.taskLifecycle.isOpen(task);
+    return (
+      task.floorId === seated.floor.id &&
+      !task.desk &&
+      task.staffId !== seated.lead.id &&
+      this.taskLifecycle.isOpen(task)
+    );
   }
 
   /** What the user has to answer on a task: its questions, and the permission or question the agent waits on. */

@@ -32,6 +32,21 @@ describe('TaskOverlaps', () => {
         expect(found).toEqual([{ key: 'a|b', a: cards[1], b: cards[0], files: ['src/a.ts'] }]);
       });
 
+      it('reports two trees that share only their 25th file', () => {
+        // Arrange
+        const many = (prefix: string) =>
+          Array.from({ length: 24 }, (_, i) => `${prefix}/${i}.ts`).concat('shared.ts');
+        const cards = [card('a', many('a')), card('b', many('b'))];
+
+        // Act
+        const found = overlaps.between(cards);
+
+        // Assert
+        expect(found.map(({ key, files }) => ({ key, files }))).toEqual([
+          { key: 'a|b', files: ['shared.ts'] },
+        ]);
+      });
+
       it('reports one overlap per pair of trees, on the root cards, with the union of shared files', () => {
         // Arrange
         const cards = [

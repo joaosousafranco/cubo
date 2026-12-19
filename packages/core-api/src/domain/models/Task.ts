@@ -20,6 +20,12 @@ import type { Worktree } from './Worktree';
 
 export const MAX_TITLE_LENGTH = 80;
 
+/** The title of the director's desk: the task they watch over the floor from and talk to the user in. */
+export const DESK_TITLE = 'Watch over the floor';
+
+/** The run mode of the director's desk: it routes the work and never builds it, so it never plans first. */
+export const DESK_RUN_MODE: RunMode = 'manual';
+
 export type TaskStatus =
   'queued' | 'starting' | 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'closed';
 

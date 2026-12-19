@@ -58,7 +58,7 @@ describe('TaskCards', () => {
         expect(card.direction).toEqual([]);
       });
 
-      it('caps the files at 20', () => {
+      it('keeps every file on the card, and describes at most 20', () => {
         // Arrange
         const files = Array.from({ length: 30 }, (_, i) => `f${i}.ts`);
 
@@ -66,7 +66,10 @@ describe('TaskCards', () => {
         const card = models.taskCards.of(aTask(), { ...extras, files });
 
         // Assert
-        expect(card.files).toEqual(files.slice(0, 20));
+        expect({
+          files: card.files,
+          described: models.taskCards.describe(card).split('\n').at(-1),
+        }).toEqual({ files, described: `Files: ${files.slice(0, 20).join(', ')}` });
       });
 
       it('roots a top-level task at itself and a sub-task at its parent', () => {

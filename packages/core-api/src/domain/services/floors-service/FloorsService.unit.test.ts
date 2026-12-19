@@ -132,6 +132,42 @@ describe('FloorsService', () => {
       expect(office.floors.find('floor-1')!.departments).toEqual(aFloor().departments);
     });
 
+    it('empties the head desk before it lets go of the tasks, and forgets the overlaps told on the floor', async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [aFloor({ lead: { staffId: 'staff-1', since: TEST_NOW } })],
+        staff: [aStaffMember()],
+        tasks: [aTask({ status: 'idle' })],
+      });
+      await office.journal.load();
+      await office.leadRecords.save({
+        id: 'told',
+        floorId: 'floor-1',
+        at: TEST_NOW,
+        kind: 'conflict',
+        leadId: 'staff-1',
+        leadName: 'Rita',
+        key: 'a|b',
+      });
+      await office.lead.load();
+      const leadWhenDismissed: unknown[] = [];
+      const dismiss = office.runner.dismiss.bind(office.runner);
+      vi.spyOn(office.runner, 'dismiss').mockImplementation(async (taskId) => {
+        leadWhenDismissed.push(office.floors.find('floor-1')?.lead);
+        return dismiss(taskId);
+      });
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        leadWhenDismissed,
+        conflicts: office.lead.list().filter((entry) => entry.kind === 'conflict'),
+      }).toEqual({ failure: undefined, leadWhenDismissed: [undefined], conflicts: [] });
+    });
+
     it('closes a floor with its people, tasks and kept scripts', async () => {
       // Arrange
       const office = testOffice({
@@ -431,6 +467,27 @@ describe('FloorsService', () => {
   });
 
   describe('error handling', () => {
+    it('closes nothing when it cannot empty the head desk', async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [aFloor({ lead: { staffId: 'staff-1', since: TEST_NOW } })],
+        staff: [aStaffMember()],
+        tasks: [aTask({ status: 'idle' })],
+      });
+      await office.journal.load();
+      office.floors.failOn('save', STORAGE);
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        floors: office.floors.all().length,
+        tasks: office.journal.all().length,
+      }).toEqual({ failure: STORAGE, floors: 1, tasks: 1 });
+    });
+
     it('refuses a relative path, a missing folder and a folder already open', async () => {
       const office = testOffice({ folders: ['/work/orders-api/'] });
 
