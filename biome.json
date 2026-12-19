@@ -29,8 +29,7 @@
       "preset": "recommended",
       "suspicious": {
         "noExplicitAny": "error",
-        "noConsole": "error",
-        "noThenProperty": "off"
+        "noConsole": "error"
       },
       "correctness": {
         "noUnusedImports": {
@@ -67,6 +66,16 @@
     "includes": ["**", "!**/dist", "!**/node_modules", "!**/coverage", "!**/release", "!**/out"]
   },
   "overrides": [
+    {
+      "includes": [
+        "packages/contract/src/kernel/Spec*.ts",
+        "packages/contract/src/contract/Commands.ts",
+        "packages/core-api/src/domain/models/FloorSpec*.ts",
+        "packages/core-api/src/domain/services/spec-service/**",
+        "packages/core-api/src/communication/controllers/spec/**"
+      ],
+      "linter": { "rules": { "suspicious": { "noThenProperty": "off" } } }
+    },
     {
       "includes": ["packages/core-api/src/domain/**", "!**/*.test.ts"],
       "linter": {
