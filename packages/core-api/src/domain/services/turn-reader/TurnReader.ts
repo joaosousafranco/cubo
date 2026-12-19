@@ -40,6 +40,8 @@ export class TurnReader {
     const [answer, failure] = await this.oracle.askInLine({
       kind: 'reply',
       floorId: task.floorId,
+      // Sub-tasks are never read, so the task's own folder is the only one.
+      folder: this.taskLifecycle.ownFolder(task),
       instruction: this.turnReading.turnReadingInstruction(reply),
     });
     if (failure) return;

@@ -27,6 +27,8 @@ export type OracleQuestion = {
   readonly harnessId?: string;
   /** The floor the question is about: the session opens in its folder; without it, or when it is gone, in a scratch folder. */
   readonly floorId?: string;
+  /** The folder of the task the question is about (its worktree or copy): the session opens there when it is on disk. */
+  readonly folder?: string;
 };
 
 /** How long the model has to answer: a task that waits for its triage waits at most this long. */
@@ -42,7 +44,7 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
 
 /**
  * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
- * folder of the floor it is about or else in a scratch folder of its own, with every tool refused, one prompt and one
+ * folder of the task or floor it is about or else in a scratch folder of its own, with every tool refused, one prompt and one
  * turn. Questions the user waits for run at once, apart from each other; background ones (task names) run one at a time.
  */
 @Injectable()
@@ -94,6 +96,8 @@ export class OfficeOracle {
     const [harness, failure] = await this.harnesses.get(harnessId);
     if (failure) return Fail(new OracleFailure('the office could not read its harnesses'));
     if (!harness) return Fail(new OracleFailure(`the harness "${harnessId}" is not registered`));
+    const given = await this.folderOnDisk(question.folder);
+    if (given !== undefined) return this.answer(harness, given, question);
     const floorFolder = await this.floorFolder(question.floorId);
     if (floorFolder !== undefined) return this.answer(harness, floorFolder, question);
     const folder = await this.scratch.create(question.kind);
@@ -110,7 +114,12 @@ export class OfficeOracle {
     if (floorId === undefined) return undefined;
     const [floor] = await this.floors.get(floorId);
     if (!floor) return undefined;
-    return (await this.folders.access(floor.path)) === 'missing' ? undefined : floor.path;
+    return this.folderOnDisk(floor.path);
+  }
+
+  private async folderOnDisk(path: string | undefined): Promise<string | undefined> {
+    if (path === undefined) return undefined;
+    return (await this.folders.access(path)) === 'missing' ? undefined : path;
   }
 
   private async answer(

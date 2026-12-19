@@ -741,6 +741,34 @@ describe('TaskLifecycle', () => {
     });
   });
 
+  describe('folderOf', () => {
+    const own = { worktree: { repository: '/r', path: '/r.worktrees/a', branch: 'b' } };
+    it.each([
+      ['its own folder', { id: 't' }, own, undefined, '/r.worktrees/a'] as const,
+      [
+        'its parent’s folder for a sub-task',
+        { id: 't', parentTaskId: 'p' },
+        {},
+        own,
+        '/r.worktrees/a',
+      ] as const,
+      [
+        'nothing for a sub-task whose parent has none',
+        { id: 't', parentTaskId: 'p' },
+        {},
+        {},
+        undefined,
+      ] as const,
+      ['nothing for a task with none', { id: 't' }, {}, undefined, undefined] as const,
+    ])('is %s', (_, ids, task, parent, expected) => {
+      // Act
+      const folder = models.taskLifecycle.folderOf({ ...ids, ...task }, parent);
+
+      // Assert
+      expect(folder).toBe(expected);
+    });
+  });
+
   describe('placeOf', () => {
     it('is the floor the task belongs to and its id', () => {
       // Act

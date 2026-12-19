@@ -46,6 +46,33 @@ describe('TurnReader', () => {
     });
   });
 
+  it.each([
+    [
+      'a task with a worktree',
+      aTask({
+        status: 'idle',
+        turns: 1,
+        worktree: { repository: '/work/orders-api', path: '/work/trees/fix', branch: 'fix' },
+      }),
+      '/work/trees/fix',
+    ],
+    ['a task without its own folder', aTask({ status: 'idle', turns: 1 }), '/work/orders-api'],
+  ])('reads the reply of %s in the right folder', async (_name, task, folder) => {
+    // Arrange
+    const built = testOffice({ tasks: [task], folders: ['/work/orders-api', '/work/trees/fix'] });
+    await built.journal.load();
+    built.journal.addEntry('task-1', { kind: 'user', text: 'Fix the bug' });
+    built.journal.addEntry('task-1', { kind: 'agent', text: ASKS });
+
+    // Act
+    const reading = built.reader.read(built.journal.get('task-1')!);
+    await answerOracle(built, 'ask: Update the docs too?');
+    await reading;
+
+    // Assert
+    expect(built.oracleRuntime.requests[0]?.cwd).toBe(folder);
+  });
+
   it('lets the floor’s lead answer first, and sends its answer to the person instead of asking the user', async () => {
     // Arrange
     const built = testOffice({

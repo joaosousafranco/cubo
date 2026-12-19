@@ -22,6 +22,7 @@ const REVIEWER = anAgentType({
   instructions: 'Keep changes small.',
   harnessId: 'harness-2',
 });
+const WORKTREE = { repository: '/work/orders-api', path: '/work/trees/fix', branch: 'fix' };
 const QUESTIONS = [
   { text: 'Round per line or per invoice?', options: ['Per line', 'Per invoice'] },
   { text: 'Update the docs?', options: [] },
@@ -29,6 +30,7 @@ const QUESTIONS = [
 
 function office(lead: string | null = 'staff-2') {
   return testOffice({
+    folders: ['/work/orders-api', '/work/finance', '/work/trees/fix', '/work/trees/parent'],
     floors: [
       aFloor(lead ? { lead: { staffId: lead, since: TEST_NOW } } : {}),
       aFloor({ id: 'floor-2', name: 'finance', path: '/work/finance' }),
@@ -495,6 +497,39 @@ describe('FloorLead', () => {
           ['proposed', 'Round VAT per line.'],
         ],
       });
+    });
+
+    it.each([
+      ['a task with a worktree', [aTask({ worktree: WORKTREE })], 'task-1', '/work/trees/fix'],
+      [
+        'a sub-task, in its parent’s folder',
+        [
+          aTask({ id: 'parent', worktree: { ...WORKTREE, path: '/work/trees/parent' } }),
+          aTask({ parentTaskId: 'parent' }),
+        ],
+        'task-1',
+        '/work/trees/parent',
+      ],
+      ['a task without its own folder, in the floor’s', [aTask()], 'task-1', '/work/orders-api'],
+    ])('asks about %s in the right folder', async (_name, tasks, id, folder) => {
+      // Arrange
+      const built = testOffice({
+        tasks,
+        folders: ['/work/orders-api', '/work/trees/fix', '/work/trees/parent'],
+        floors: [aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } })],
+        staff: [RITA, MARTA],
+        agentTypes: [anAgentType(), REVIEWER],
+        harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
+      });
+      await built.journal.load();
+
+      // Act
+      const deciding = built.lead.answer(built.journal.get(id)!, 'reply', QUESTIONS);
+      await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+      await deciding;
+
+      // Assert
+      expect(built.oracleRuntime.requests[0]?.cwd).toBe(folder);
     });
 
     it('passes the questions it cannot settle to the user, with its suggestion first', async () => {
