@@ -154,7 +154,7 @@ export class FloorChats {
     this.chats.set(chat.id, chat);
     void this.repository.save(chat);
     this.keep(chat, session);
-    void this.turn(chat.id, session, text);
+    void this.turn(chat.floorId, chat.id, session, text);
     return Ok(this.chats.get(chat.id)!);
   }
 
@@ -175,7 +175,7 @@ export class FloorChats {
     }
     const [session, failure] = await this.engineFor(chat);
     if (failure) return Fail(failure);
-    void this.turn(chatId, session, text);
+    void this.turn(chat.floorId, chatId, session, text);
     return Ok(undefined);
   }
 
@@ -207,7 +207,9 @@ export class FloorChats {
     for (const { session } of engines) await session.close();
   }
 
-  private async engineFor(chat: FloorChat): Promise<Result<AgentSession, OpenFailure>> {
+  private async engineFor(
+    chat: FloorChat,
+  ): Promise<Result<AgentSession, OpenFailure | FloorChatNotFoundFailure>> {
     const open = this.engines.get(chat.id);
     if (open) {
       this.keep(chat, open.session);
@@ -215,6 +217,11 @@ export class FloorChats {
     }
     const [session, failure] = await this.open(chat);
     if (failure) return Fail(failure);
+    // A chat deleted while its agent opened has nothing to keep: the agent closes, and nothing is written.
+    if (!this.chats.has(chat.id)) {
+      await session.close();
+      return Fail(new FloorChatNotFoundFailure(chat.id));
+    }
     if (chat.sessionId && !session.resumed) {
       this.book.record(chat.floorId, chat.id, {
         type: 'notice',
@@ -303,14 +310,12 @@ export class FloorChats {
   }
 
   private async turn(
+    floorId: string,
     chatId: string,
     session: AgentSession,
     text: string,
     prompt = text,
   ): Promise<void> {
-    // A chat deleted while its agent was opening has nothing to say or to write.
-    const floorId = this.chats.get(chatId)?.floorId;
-    if (!floorId) return;
     this.working.add(chatId);
     this.book.add(floorId, chatId, { kind: 'user', text });
     this.changed(chatId, { updatedAt: this.clock.now() });
@@ -321,7 +326,7 @@ export class FloorChats {
     this.steers.delete(chatId);
     if (!this.chats.has(chatId)) return;
     if (steer !== undefined && !failure) {
-      await this.turn(chatId, session, steer, `${STEER_PREFIX} ${steer}`);
+      await this.turn(floorId, chatId, session, steer, `${STEER_PREFIX} ${steer}`);
       return;
     }
     if (failure) {

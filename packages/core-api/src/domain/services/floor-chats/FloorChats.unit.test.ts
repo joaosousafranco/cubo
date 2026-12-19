@@ -866,9 +866,46 @@ describe('FloorChats', () => {
 
       // Assert
       expect({ failure, rejections, written: store.transcripts.size }).toEqual({
-        failure: undefined,
+        failure: new FloorChatNotFoundFailure('old'),
         rejections: [],
         written: 0,
+      });
+    });
+
+    it('closes the agent of a chat deleted while it opened, and writes and keeps nothing', async () => {
+      // Arrange
+      const { chats, runtime, store } = setup([aChat()]);
+      await chats.load();
+      runtime.supportsResume = false;
+      let opened!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        opened = resolve;
+      });
+      const open = runtime.openSession.bind(runtime);
+      vi.spyOn(runtime, 'openSession').mockImplementation(async (request) => {
+        await gate;
+        return open(request);
+      });
+
+      // Act
+      const sending = chats.send('old', 'Hello');
+      await settle();
+      await chats.delete('old');
+      opened();
+      const [, failure] = await sending;
+      await settle();
+
+      // Assert
+      expect({
+        failure,
+        written: store.transcripts.size,
+        closed: runtime.sessions[0]!.closed,
+        listed: chats.list().length,
+      }).toEqual({
+        failure: new FloorChatNotFoundFailure('old'),
+        written: 0,
+        closed: true,
+        listed: 0,
       });
     });
 
