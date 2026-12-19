@@ -614,4 +614,213 @@ describe('FloorLead', () => {
       });
     });
   });
+
+  describe('questions asked mid-turn', () => {
+    const QUESTION = {
+      id: 'q-1',
+      title: 'Which rounding?',
+      detail: 'Totals differ by a cent.',
+      question: true as const,
+      requestedAt: TEST_NOW,
+      options: [
+        { id: 'choice:0', name: 'Per line', kind: 'allow_once' as const, recommended: true },
+        { id: 'choice:1', name: 'Per invoice', kind: 'allow_once' as const },
+        { id: 'decline', name: 'Decline', kind: 'reject_once' as const },
+      ],
+    };
+
+    describe('happy path', () => {
+      it('picks the option it names, keeps it in the log, tells the user and proposes its rule', async () => {
+        // Arrange
+        const built = office();
+
+        // Act
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 |  per INVOICE \nrule: Round per invoice.');
+        const decision = await deciding;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect({
+          decision,
+          asks: prompt.includes(
+            'In the middle of their turn they ask you to pick one option:\n1. Which rounding?\nOptions: Per line / Per invoice\nWhat they give with the question:\n<<<\nTotals differ by a cent.',
+          ),
+          exactly: prompt.includes('give one option’s name exactly as written'),
+          log: built.lead
+            .list()
+            .map(({ kind, text, taskId, staffId }) => [kind, text, taskId, staffId]),
+          notice: built.events.events.find((event) => event.type === 'notice'),
+        }).toEqual({
+          decision: { kind: 'answered', optionId: 'choice:1' },
+          asks: true,
+          exactly: true,
+          log: [
+            [
+              'answered',
+              '[Marta, the floor lead, answers your questions]\n1. Which rounding?\n   → Per invoice',
+              'task-1',
+              'staff-1',
+            ],
+            ['proposed', 'Round per invoice.', 'task-1', 'staff-1'],
+          ],
+          notice: {
+            type: 'notice',
+            notice: {
+              kind: 'leadAnswered',
+              taskId: 'task-1',
+              title: 'Fix the bug',
+              staffId: 'staff-1',
+              leadName: 'Marta',
+              count: 1,
+            },
+          },
+        });
+      });
+
+      it('passes to the user, recommending the one option it leaned to', async () => {
+        // Arrange
+        const built = office();
+
+        // Act
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 | Per invoice, but ask the user');
+        const decision = await deciding;
+
+        // Assert
+        expect({ decision, log: built.lead.list().map(({ kind, text }) => [kind, text]) }).toEqual({
+          decision: { kind: 'user', recommendedOptionId: 'choice:1' },
+          log: [['passed', '0/1']],
+        });
+      });
+
+      it('answers a sub-task’s question too, one asked without a detail', async () => {
+        // Arrange
+        const built = office();
+        const { detail: _detail, ...bare } = QUESTION;
+
+        // Act
+        const deciding = built.lead.answerMidTurn(
+          aTask({ id: 'sub', parentTaskId: 'task-1' }),
+          bare,
+        );
+        await answerOracle(built, 'answer: 1 | Per line');
+        const decision = await deciding;
+
+        // Assert
+        expect(decision).toEqual({ kind: 'answered', optionId: 'choice:0' });
+      });
+
+      it('gives the agent the option the director picks while the question waits', async () => {
+        // Arrange
+        const built = office();
+        await built.tasks.save(aTask({ status: 'working' }));
+        await built.journal.load();
+
+        // Act
+        const asking = built.permissions.ask('task-1', QUESTION);
+        await answerOracle(built, 'answer: 1 | Per line');
+        const decision = await asking;
+
+        // Assert
+        expect({ decision, status: built.journal.get('task-1')?.status }).toEqual({
+          decision: { outcome: 'selected', optionId: 'choice:0' },
+          status: 'working',
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('passes without a recommendation when it passes, names no option, or names more than one', async () => {
+        // Arrange
+        const built = office();
+        const decisions = [];
+
+        // Act
+        for (const answer of [
+          'pass: 1',
+          'answer: 1 | Ask the user',
+          'answer: 1 | Per line or per invoice',
+        ]) {
+          const deciding = built.lead.answerMidTurn(
+            aTask({ id: `t-${decisions.length}` }),
+            QUESTION,
+          );
+          await answerOracle(built, answer);
+          decisions.push(await deciding);
+        }
+
+        // Assert
+        expect(decisions).toEqual([{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }]);
+      });
+
+      it('leaves the question to the user without a director, for the director’s own task, and when its model fails', async () => {
+        // Arrange
+        const built = office();
+        const noModel = office();
+        await noModel.agentTypes.save({ ...REVIEWER, harnessId: 'gone' });
+
+        // Act
+        const decisions = [
+          await built.lead.answerMidTurn(
+            aTask({ floorId: 'floor-2', staffId: 'staff-3' }),
+            QUESTION,
+          ),
+          await built.lead.answerMidTurn(aTask({ staffId: 'staff-2' }), QUESTION),
+          await noModel.lead.answerMidTurn(aTask(), QUESTION),
+        ];
+
+        // Assert
+        expect({ decisions, asked: built.oracleRuntime.sessions.length }).toEqual({
+          decisions: [{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }],
+          asked: 0,
+        });
+      });
+
+      it('leaves the fourth answer in a row to the user, counting turn-end and mid-turn answers together', async () => {
+        // Arrange
+        const built = office();
+        const answers = [];
+
+        // Act
+        for (const [index, midTurn] of [true, false, true].entries()) {
+          const deciding = midTurn
+            ? built.lead.answerMidTurn(aTask(), QUESTION)
+            : built.lead.answer(aTask(), 'reply', QUESTIONS);
+          await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+          answers.push([index, (await deciding).kind]);
+        }
+        const fourth = await built.lead.answerMidTurn(aTask(), QUESTION);
+
+        // Assert
+        expect({ answers, fourth, last: built.lead.list()[0]?.kind }).toEqual({
+          answers: [
+            [0, 'answered'],
+            [1, 'answered'],
+            [2, 'answered'],
+          ],
+          fourth: { kind: 'user' },
+          last: 'passed',
+        });
+      });
+
+      it('leaves a waiting question as it is on a floor without a director', async () => {
+        // Arrange
+        const built = office(null);
+        await built.tasks.save(aTask({ status: 'working' }));
+        await built.journal.load();
+
+        // Act
+        void built.permissions.ask('task-1', QUESTION);
+        await flush();
+        await flush();
+
+        // Assert
+        expect({
+          waiting: built.journal.get('task-1')?.pendingPermission?.options,
+          asked: built.oracleRuntime.sessions.length,
+        }).toEqual({ waiting: QUESTION.options, asked: 0 });
+      });
+    });
+  });
 });

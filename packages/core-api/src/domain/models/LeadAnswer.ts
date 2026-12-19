@@ -44,6 +44,8 @@ export type LeadQuestion = {
   readonly asking: string;
   /** The floor's other cards, described; empty when there are none. */
   readonly floor: string;
+  /** Asked in the middle of the person's turn: one question, answered by picking one of its options. */
+  readonly midTurn?: boolean;
 };
 
 /** What the lead read from its model's answer: an answer per question it settles, and a rule it proposes, if any. */

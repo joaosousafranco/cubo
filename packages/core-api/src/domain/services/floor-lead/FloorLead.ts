@@ -15,12 +15,12 @@ import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
-import { MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
+import { type LeadAnswer, MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LeadAnswerText } from '../../models/LeadAnswerText';
 import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
-import type { Task } from '../../models/Task';
+import type { PermissionRequest, Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCards } from '../../models/TaskCard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -47,6 +47,18 @@ export const MAX_LEAD_ENTRIES = 300;
 export type LeadDecision =
   | { readonly kind: 'answered'; readonly message: string }
   | { readonly kind: 'user'; readonly questions: readonly ReplyQuestion[] };
+
+/** What the lead made of a question asked mid-turn: the option it picked, or the user's, with the option it leaned to. */
+export type MidTurnDecision =
+  | { readonly kind: 'answered'; readonly optionId: string }
+  | { readonly kind: 'user'; readonly recommendedOptionId?: string };
+
+/** The lead asked about a task's questions, and what it said. */
+type Consulted = {
+  readonly seated: Seated;
+  readonly about: { readonly taskId: string; readonly taskTitle: string; readonly staffId: string };
+  readonly read: LeadAnswer;
+};
 
 export type HireLeadFailure = FloorHasLeadFailure | HireFailure;
 
@@ -213,13 +225,77 @@ export class FloorLead {
     questions: readonly ReplyQuestion[],
   ): Promise<LeadDecision> {
     const toUser: LeadDecision = { kind: 'user', questions };
+    const consulted = await this.consult(task, reply, questions, false);
+    if (!consulted) return toUser;
+    const { read } = consulted;
+    const answers = read.answers.flatMap((each) => (each ? [each] : []));
+    if (answers.length === questions.length) {
+      const message = this.leadAnswerText.leadAnswerMessage(
+        consulted.seated.lead.name,
+        questions,
+        answers,
+      );
+      this.answered(consulted, message, questions.length);
+      return { kind: 'answered', message };
+    }
+    this.passed(consulted, `${answers.length}/${questions.length}`);
+    return {
+      kind: 'user',
+      questions: this.leadAnswerText.withSuggestions(questions, read.answers, MAX_OPTIONS),
+    };
+  }
+
+  /**
+   * A person asks the user to pick an option in the middle of their turn: the lead picks one when it can settle it, and
+   * otherwise the question stays the user's, with the option the lead leaned to recommended. Only an answer that names
+   * one option exactly counts; the refusals are not the lead's to pick.
+   */
+  async answerMidTurn(task: Task, request: PermissionRequest): Promise<MidTurnDecision> {
+    const options = request.options.filter((option) => !option.kind.startsWith('reject'));
+    const question: ReplyQuestion = {
+      text: request.title,
+      options: options.map((option) => option.name),
+    };
+    const consulted = await this.consult(task, request.detail ?? '', [question], true);
+    if (!consulted) return { kind: 'user' };
+    const said = consulted.read.answers[0]?.trim().toLowerCase() ?? '';
+    const picked = options.find((option) => option.name.trim().toLowerCase() === said);
+    if (picked) {
+      const message = this.leadAnswerText.leadAnswerMessage(
+        consulted.seated.lead.name,
+        [question],
+        [picked.name],
+      );
+      this.answered(consulted, message, 1);
+      return { kind: 'answered', optionId: picked.id };
+    }
+    this.passed(consulted, '0/1');
+    const named = said
+      ? options.filter((option) => said.includes(option.name.trim().toLowerCase()))
+      : [];
+    return named.length === 1
+      ? { kind: 'user', recommendedOptionId: named[0]!.id }
+      : { kind: 'user' };
+  }
+
+  /**
+   * Asks the lead about a person's questions in its floor's line, and proposes the rule it gives for the user's OK.
+   * Nothing when the floor has no lead, the questions are the lead's own or a task without a person's, the lead
+   * answered the task too often in a row, or its model could not answer.
+   */
+  private async consult(
+    task: Task,
+    reply: string,
+    questions: readonly ReplyQuestion[],
+    midTurn: boolean,
+  ): Promise<Consulted | undefined> {
     const seated = await this.seatedOn(task.floorId);
-    if (!seated || !task.staffId || task.staffId === seated.lead.id) return toUser;
+    if (!seated || !task.staffId || task.staffId === seated.lead.id) return undefined;
     const { floor } = seated;
     const about = { taskId: task.id, taskTitle: task.title, staffId: task.staffId };
     if (this.answeredInARow(task.id) >= MAX_ANSWERS_IN_A_ROW) {
       this.record(floor.id, seated.lead, { kind: 'passed', ...about });
-      return toUser;
+      return undefined;
     }
     const [person] = await this.staff.get(task.staffId);
     const [personType] = await this.agentTypes.get(task.agentTypeId);
@@ -244,10 +320,11 @@ export class FloorLead {
           reply,
           questions,
           instructions,
+          ...(midTurn ? { midTurn } : {}),
         }),
       ...(seated.type ? { harnessId: seated.type.harnessId } : {}),
     });
-    if (failure) return toUser;
+    if (failure) return undefined;
     const read = this.leadAnswerText.parseLeadAnswer(answer, questions.length);
     if (read.rule) {
       const [rule] = await this.rules.add({
@@ -261,32 +338,28 @@ export class FloorLead {
       if (rule)
         this.record(floor.id, seated.lead, { kind: 'proposed', ...about, text: rule.title });
     }
-    const answers = read.answers.flatMap((each) => (each ? [each] : []));
-    if (answers.length === questions.length) {
-      const message = this.leadAnswerText.leadAnswerMessage(seated.lead.name, questions, answers);
-      this.record(floor.id, seated.lead, { kind: 'answered', ...about, text: message });
-      this.events.publish({
-        type: 'notice',
-        notice: {
-          kind: 'leadAnswered',
-          taskId: task.id,
-          title: task.title,
-          staffId: task.staffId,
-          leadName: seated.lead.name,
-          count: questions.length,
-        },
-      });
-      return { kind: 'answered', message };
-    }
-    this.record(floor.id, seated.lead, {
-      kind: 'passed',
-      ...about,
-      text: `${answers.length}/${questions.length}`,
+    return { seated, about, read };
+  }
+
+  /** The lead answered a person's questions: the log keeps its answer, and the user is told. */
+  private answered({ seated, about }: Consulted, message: string, count: number): void {
+    this.record(seated.floor.id, seated.lead, { kind: 'answered', ...about, text: message });
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'leadAnswered',
+        taskId: about.taskId,
+        title: about.taskTitle,
+        staffId: about.staffId,
+        leadName: seated.lead.name,
+        count,
+      },
     });
-    return {
-      kind: 'user',
-      questions: this.leadAnswerText.withSuggestions(questions, read.answers, MAX_OPTIONS),
-    };
+  }
+
+  /** The lead left a person's questions to the user: the log keeps how many it answered. */
+  private passed({ seated, about }: Consulted, text: string): void {
+    this.record(seated.floor.id, seated.lead, { kind: 'passed', ...about, text });
   }
 
   /** The person at the floor's head desk, while they still work on the floor. */

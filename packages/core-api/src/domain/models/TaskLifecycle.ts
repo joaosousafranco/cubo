@@ -208,6 +208,15 @@ export class TaskLifecycle {
     }));
   }
 
+  /** The waiting request again, as it should now show: with another option recommended. */
+  permissionRecommended(task: Task, request: PermissionRequest, now: string): Transition {
+    return this.transition(task, 'recommend an option', ['waiting'], (t) => ({
+      ...t,
+      pendingPermission: request,
+      updatedAt: now,
+    }));
+  }
+
   permissionSettled(task: Task, now: string): Transition {
     return this.transition(task, 'settle permission', ['waiting'], (t) => ({
       ...this.withoutTransientState(t),
