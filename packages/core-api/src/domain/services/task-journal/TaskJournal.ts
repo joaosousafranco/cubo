@@ -61,6 +61,11 @@ export class TaskJournal {
     return this.tasks.get(taskId);
   }
 
+  /** The task a sub-task belongs to; none for a task that is not a sub-task, or whose parent is gone. */
+  parentOf(task: Pick<Task, 'parentTaskId'>): Task | undefined {
+    return task.parentTaskId ? this.tasks.get(task.parentTaskId) : undefined;
+  }
+
   save(task: Task): Task {
     const previous = this.tasks.get(task.id);
     this.tasks.set(task.id, task);
