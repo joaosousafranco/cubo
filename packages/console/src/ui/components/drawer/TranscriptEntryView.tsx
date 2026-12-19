@@ -44,6 +44,8 @@ const NOTICE_KEYS = {
   'office:interrupted': 'drawer.notice.interrupted',
   'office:session-not-resumed': 'drawer.notice.notResumed',
   'office:turn-interrupted': 'drawer.notice.turnInterrupted',
+  'office:turn-stalled': 'drawer.notice.turnStalled',
+  'office:turn-stalled-stopped': 'drawer.notice.turnStalledStopped',
   'office:rewound': 'drawer.notice.rewound',
   'office:chat-stopped': 'drawer.notice.chatStopped',
   'office:chat-not-resumed': 'drawer.notice.chatNotResumed',

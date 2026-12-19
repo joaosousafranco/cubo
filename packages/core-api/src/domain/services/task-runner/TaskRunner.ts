@@ -36,7 +36,7 @@ import { CopyTooLargeFailure } from '../../models/TaskCopy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Teamwork } from '../../models/Teamwork';
+import { STALLED_TURN, Teamwork } from '../../models/Teamwork';
 import type { UsageSubject } from '../../models/UsageEntry';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -81,6 +81,8 @@ import { TaskPrompts } from '../task-prompts/TaskPrompts';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskTerminals } from '../task-terminals/TaskTerminals';
 import { TaskTurns } from '../task-turns/TaskTurns';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TurnWatch } from '../turn-watch/TurnWatch';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 
@@ -162,6 +164,8 @@ export class TaskRunner {
     private readonly folderAccess: FolderAccess,
     private readonly tokenCounts: Tokens,
     private readonly attachmentRules: Attachments,
+    /** Watches running turns for an agent that went silent mid-way. */
+    private readonly turnWatch: TurnWatch,
   ) {}
 
   hasSession(taskId: string): boolean {
@@ -335,6 +339,33 @@ export class TaskRunner {
     this.permissions.cancel(taskId);
     await session.cancel();
     return Ok(undefined);
+  }
+
+  /**
+   * Carries on the turns that stalled: their agent went silent mid-way, with nothing running, and nothing would end the turn
+   * on its own. Each is told so in a new turn; one that stalls again and again is stopped for the user instead.
+   */
+  async carryOnStalled(): Promise<void> {
+    const stalled = this.turnWatch.stalled(this.journal.all(), (taskId) =>
+      this.terminals.busy(taskId),
+    );
+    for (const taskId of stalled) {
+      if (this.turnWatch.stallSeen(taskId) === 'carry-on') {
+        this.journal.record(taskId, {
+          type: 'notice',
+          severity: 'warning',
+          text: 'office:turn-stalled',
+        });
+        await this.interrupt(taskId, STALLED_TURN);
+      } else {
+        this.journal.record(taskId, {
+          type: 'notice',
+          severity: 'error',
+          text: 'office:turn-stalled-stopped',
+        });
+        await this.stop(taskId);
+      }
+    }
   }
 
   async stop(taskId: string): Promise<Result<void, InvalidTaskTransitionFailure>> {
@@ -603,6 +634,7 @@ export class TaskRunner {
       instructions: browser ? `${instructions}\n\n${browser.guide}` : instructions,
       listener: {
         onActivity: (activity) => {
+          this.turnWatch.heard(task.id, activity);
           this.journal.record(task.id, activity);
           if (activity.type === 'compaction') this.compacted(task.id, activity.record);
         },
@@ -877,7 +909,9 @@ export class TaskRunner {
       `${notebook}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
       attachments,
     );
+    this.turnWatch.started(taskId);
     const [end, failure] = await session.prompt(content);
+    this.turnWatch.ended(taskId);
     if (!failure && end.tokens) this.counted(taskId, session, end.tokens);
     const task = this.journal.get(taskId)!;
     const stopRequested = this.stopRequests.delete(taskId);
@@ -907,6 +941,7 @@ export class TaskRunner {
       if (stopped) this.journal.save(stopped);
       await this.recycleIfAsked(taskId, session);
     } else {
+      this.turnWatch.settled(taskId);
       this.journal.save(this.taskLifecycle.turnEnded(task, this.clock.now())[0]!);
       const notice = this.prompts.noticeForStopReason(end.stopReason);
       if (notice) {

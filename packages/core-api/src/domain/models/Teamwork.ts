@@ -12,10 +12,17 @@ export const TO_NEW_HIRE = 'new';
 const BRIEF_FROM = '\n\nA sub-task from ';
 const REPORTS = /^(.+?) (?:finished|ended) the sub-task "/;
 
-/** How the office's own messages open (its nudge to share a task out, its word to carry on after a restart), so the
- * conversation shows them as the office's, not the user's. */
-const SHARE_OPENING = 'You did this turn alone and gave nothing out';
-const OFFICE_OPENINGS = [SHARE_OPENING, 'You were interrupted. Carry on'];
+/** How the office's own messages open (its word to carry on after a restart, and the nudge to share a task out that
+ * earlier offices sent, still in their transcripts), so the conversation shows them as the office's, not the user's. */
+/** Told to a task whose turn stalled: its agent went silent mid-way, so the office ended the turn and started another. */
+export const STALLED_TURN =
+  'Nothing came from you for 10 minutes, so the office ended your turn. Carry on with the task from where you left ' +
+  'off: look at what is already done before you redo any of it.';
+const OFFICE_OPENINGS = [
+  'You did this turn alone and gave nothing out',
+  'You were interrupted. Carry on',
+  'Nothing came from you for 10 minutes',
+];
 /** Told to a task restarted while its sub-tasks carry on. */
 export const CARRY_ON_LEAD =
   'You were interrupted. Carry on with the task from where you left off. Your colleagues carry on with their sub-tasks too: ' +
@@ -31,6 +38,13 @@ const CANNOT_RULE =
 
 const DELEGATED_RULE =
   '- Only colleagues_delegate gives work out. Never say work was delegated unless it answered "Delegated".';
+
+/** Hand-offs cost time: what a lead weighs before sharing a task out. */
+const SIZE_RULE =
+  '- Size the task first. One person can build it in one sitting and the request is clear → do it yourself, start to ' +
+  'finish: a question, a look, a fix, a small feature, or a new self-contained piece such as a script, a page or a ' +
+  'single-file app. Every hand-off costs time: a sub-task starts from nothing, and its report has you read the whole ' +
+  'task again.';
 
 const DISMISS_RULE =
   '- A colleague whose part reported stays on your task, at their desk, until it closes. No longer need them → ' +
@@ -169,14 +183,16 @@ export class Teamwork {
     }
     return [
       '## Your colleagues',
-      'You lead this task: specialists do its parts and you coordinate them. Colleagues of other agent types work next to you:',
+      'You lead this task. Colleagues of other agent types work next to you:',
       others.join('\n'),
-      '- Share it out. Do the whole task yourself only when it is really small: a question, a look, a change of a few lines. ' +
-        'Then say in your reply that it was small enough to do alone.',
+      SIZE_RULE,
+      '- Share it out when it is large, unclear or risky: parts that can go in parallel, a change across much of the ' +
+        'existing code, or work your agent type does not do.',
       this.requirementsRule(own, types),
-      '- Then give each part to the agent type most specialised for it, as a sub-task: building, tests, review, ' +
-        'documentation. Keep for yourself only what your own agent type is the specialist for.',
-      '- A change to code gets a review and tests from those colleague types before you report.',
+      '- Give each part to the agent type most specialised for it, as a sub-task. Keep for yourself what your own agent ' +
+        'type is the specialist for.',
+      '- A large or risky change to existing code gets a review and tests from those colleague types before you report. ' +
+        'A small or self-contained one you check yourself: run it, and its tests when it has them.',
       TO_RULE,
       '- A sub-task works in your folder. Its report comes back to you as a message: check it, carry on, and tell the user the ' +
         'outcome. Give independent parts to several colleagues at once.',
@@ -200,30 +216,19 @@ export class Teamwork {
     )[0];
   }
 
-  /** What the office tells a lead who did a whole turn alone, giving nothing out: share it, unless it really is small. */
-  shareMessage(own: AgentType, types: readonly AgentType[]): string {
-    return (
-      `${SHARE_OPENING}, and the office has specialists do the parts of a task. Task really ` +
-      'small and done (a question, a look, a change of a few lines) → reply in one line that it was small enough to do ' +
-      'alone, and nothing else. Otherwise share it out now, with colleagues_delegate:\n' +
-      `${this.requirementsRule(own, types)}\n` +
-      '- Then give each part to the agent type most specialised for it, and check their reports before you tell the user ' +
-      'the outcome.'
-    );
-  }
-
-  /** The first step of a shared task: its requirements, from the type most specialised in them. */
+  /** The first step of a large or unclear shared task: its requirements, from the type most specialised in them. */
   private requirementsRule(own: AgentType, types: readonly AgentType[]): string {
     const what =
       'the goal, who it is for, acceptance criteria that can be tested, what is out of scope and the open questions';
     const type = this.requirementsType(types);
     if (type && type.id !== own.id) {
       return (
-        `- Start with the requirements: before any other part, give ${type.id} (${type.title}) a sub-task to write them ` +
+        `- A large or unclear request → start with the requirements: before any other part, give ${type.id} ` +
+        `(${type.title}) a sub-task to write them ` +
         `(${what}), and build every other part on their report.`
       );
     }
-    return `- Start with the requirements: write them yourself first (${what}), then give the parts out.`;
+    return `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`;
   }
 
   /** How a delegation went, in words; `together` when the reports come back in one message once every sub-task ended. */

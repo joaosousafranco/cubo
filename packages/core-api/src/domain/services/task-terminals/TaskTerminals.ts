@@ -26,6 +26,18 @@ export type TerminalOwner = {
 export class TaskTerminals {
   constructor(private readonly terminals: FloorTerminals) {}
 
+  /** Whether a command the task's agent started still runs in one of its terminals. */
+  busy(taskId: string): boolean {
+    return this.terminals
+      .list()
+      .some(
+        (tab) =>
+          tab.status === 'running' &&
+          tab.openedBy.kind === 'agent' &&
+          tab.openedBy.taskId === taskId,
+      );
+  }
+
   forTask(owner: TerminalOwner): AgentTerminals {
     const limits = new Map<string, number | undefined>();
     const mine = (terminalId: string): Result<string, TerminalNotFoundFailure> =>

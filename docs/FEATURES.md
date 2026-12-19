@@ -113,6 +113,7 @@ Skills-only tasks (temporary types) are in L16, guard rails in New task in M2, t
 | E12 | **Tasks page.** Groups (Starting, Needs you, Working, Waiting for your reply, In the queue, Stopped, Closed); filter All, Open or Closed; search by task, person or type; the 50 most recent tasks plus every open one; sub-tasks inside their task; the chosen task's conversation beside the list, with "Who worked on this task" (the lead first and always strong, then colleagues still on a sub-task as pills, then those done as grey faces named on hover). | Done | `web/ui/pages/work/TasksPage.tsx`: groups (Starting, Needs you, Working, Waiting for your reply, In the queue, Stopped, Closed), All/Open/Closed, search by task, person or type (a sub-task's match finds its task), every open task plus the 50 most recent closed, sub-tasks under their task, and the chosen task's conversation beside the list with "Who worked on this task" (`taskTeam` in `web/domain/models/TaskTree.ts` splits the lead, the working and the done). |
 | E13 | **Open in Tasks** from the drawer, and a sub-task's origin ("Sub-task of …, given out by …, Open the task"). | Done | The task panel has Open in Tasks (`?selected=`) and an origin line ("Sub-task of …, given out by …", "Started from …") with Open the task. |
 | E14 | **Sessions resume after a restart.** The saved plan shows at once. | Done | `session/resume` or `load` (`ACPAgentRuntime.resumeOrCreate`); the plan is kept on the task. |
+| E15 | **Stalled turns carry on.** A working turn whose agent sends nothing for 10 minutes, with no tool call in progress, no command running in its terminals and no permission waiting, has stalled: the office ends it and starts a new turn telling the agent to carry on from where it left off. A task that stalls a third time in a row is stopped for you, with a notice. | Done | `SRV` `TurnWatch` (heard, tool calls in progress, `stalled`, `stallSeen`), `TaskRunner.carryOnStalled` every minute from `OfficeRoutines`; `TaskTerminals.busy`. Notices `office:turn-stalled` and `office:turn-stalled-stopped`. |
 
 ## F. Teamwork: sub-tasks, reports and flow
 
@@ -128,7 +129,7 @@ Skills-only tasks (temporary types) are in L16, guard rails in New task in M2, t
 | F8 | **Flow tab.** The task as an assembly line: Given by you → the lead's plan steps → With colleagues (N) → Your review. Each part gets its own line (Given by João → its plan → Report to João). Stations are done, under way, waiting for you, stopped or still to come. A progress bar counts stations; each line shows the current operation; clicking a line opens that conversation. Built from the snapshot alone. | Done | Flow tab in the task panel (`TaskFlowView`, `taskFlow`): Given by you, the plan, With colleagues (N), Your review; a line per sub-task (Given by …, its plan, Report to …); a progress bar; each line opens its conversation. |
 | F9 | **Export the flow as a PDF.** The office's styles are inlined, headless Chrome prints it, and the user picks where to save. | Done (different) | Print or save as PDF through `window.print()` and a print stylesheet that prints the flow alone. |
 | F10 | **Dismiss a helper.** The lead lets a colleague go from its task: they no longer belong to it and go to the lounge; the lead can delegate to them by name to bring them back. Until then a helper whose part reported keeps their desk, idle, while the task is open. | Done | MCP tool `colleagues_dismiss` (`TeamworkService.dismiss`) stops and closes the colleague's open parts without a report and marks their sub-tasks `dismissedAt`. A helper not dismissed stays out of the lounge (`helpingOn`, `loungeOf`), keeps a name card with their lead's name, is not fired with the lounge and does not count as without work (`helpsOnOpenTask`, `withoutWorkSince`) until the task closes. |
-| F11 | **Specialists do the parts.** A lead shares its task out and does it all alone only when it is really small; the first part is the requirements, from the agent type most specialised in them (a business analyst when there is one). | Done | In the *share* teamwork setting (the default) the lead's "Your colleagues" section says so and names the requirements type (`requirementsType`: business analyst, then requirements, then product owner or acceptance criteria). A lead who ends a turn alone, giving nothing out, is asked once to share the task out or to say it was small enough (`sharingAsked`). Built-in Business analyst type. |
+| F11 | **Specialists do the parts.** A lead sizes its task first: one person can build it in one sitting and the request is clear (a fix, a small feature, a script, a page, a single-file app) → the lead does it alone and checks it; a large, unclear or risky task is shared out, starting with the requirements from the agent type most specialised in them (a business analyst when there is one). | Done | In the *share* teamwork setting (the default) the lead's "Your colleagues" section says so and names the requirements type (`requirementsType`: business analyst, then requirements, then product owner or acceptance criteria). Review and tests from colleagues are for large or risky changes to existing code; the built-in Software engineer and Product owner size the task the same way. Built-in Business analyst type. |
 
 ## G. Raised hands, questions and the Inbox
 
@@ -294,6 +295,7 @@ where each lives and how it maps to ACP.
 | R18 | **Connectors (3.4).** MCP servers, REST (OpenAPI) and GraphQL APIs, the sign-in kept by the office. | Done | `MCP` through the office. |
 | R19 | **Track record (3.5).** Each agent type’s last 30 days against the 30 before, with suggestions you decide. | Done | `SRV`. |
 | R20 | **Visitors (3.6).** Sessions started outside the office in a floor’s folder wait at its door; *Move in* makes one a task. | Done | `ACP` `session/list` and `session/resume` or `session/load`. |
+| R21 | **Deterministic work goes to a script.** People whose type may run commands are told to write and run a short script for work a program does exactly (reading, filtering, counting, converting or checking many rows, files or records) and read only its result, instead of pulling the raw data into the conversation; a script worth running again they suggest keeping in the repository, only with your agreement. | Done | `SCRIPTS_SECTION` in every person's instructions (`Instructions.composeInstructions`); the scripts run with the harness's own tools, the office runs none. |
 
 The top bar follows the roadmap too: Floor, Tasks, Review, Files, Library and Skills, then the setup pages (under *More*
 on narrow screens) and *New task*. The Library holds the Playbooks, Connections and Apps sections together with Agent
@@ -328,7 +330,7 @@ types and the floor's Rules.
 | B. Floor view (10) | 10 | 0 | 0 |
 | C. Departments and staff (9) | 9 | 0 | 0 |
 | D. Task creation and staffing (10) | 10 | 0 | 0 |
-| E. Task lifecycle (14) | 14 | 0 | 0 |
+| E. Task lifecycle (15) | 15 | 0 | 0 |
 | F. Teamwork (11) | 11 | 0 | 0 |
 | G. Raised hands and Inbox (6) | 6 | 0 | 0 |
 | H. Run modes and models (6) | 6 | 0 | 0 |
@@ -340,10 +342,10 @@ types and the floor's Rules.
 | N. Repeating tasks (4) | 4 | 0 | 0 |
 | O. Notifications (2) | 2 | 0 | 0 |
 | P. Account and settings (4) | 4 | 0 | 0 |
-| R. A team that delivers (20) | 20 | 0 | 0 |
+| R. A team that delivers (21) | 21 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
 | T. Automatic compaction (5) | 5 | 0 | 0 |
-| **All 167** | **167** | **0** | **0** |
+| **All 169** | **169** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 

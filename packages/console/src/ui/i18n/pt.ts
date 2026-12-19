@@ -362,6 +362,10 @@ export const pt: Dictionary = {
     notice: {
       interrupted: 'O Cubo parou enquanto esta tarefa corria. Recomece-a para continuar.',
       turnInterrupted: 'Interrompido. A tarefa espera pela sua próxima mensagem.',
+      turnStalled:
+        'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
+      turnStalledStopped:
+        'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
       rewound:
         'Rebobinada: os ficheiros voltaram ao estado em que esse turno os deixou. A próxima mensagem começa uma nova sessão a partir de um resumo.',
       notResumed:
@@ -659,7 +663,7 @@ export const pt: Dictionary = {
     },
     teamworkHint: {
       share:
-        'Partes, verificações e trabalho em paralelo vão para colegas; cada relatório volta assim que fica pronto.',
+        'Tarefas pequenas e claras são feitas sem ajuda; as partes, verificações e trabalho em paralelo das grandes ou pouco claras vão para colegas, e cada relatório volta assim que fica pronto.',
       lean: 'Só o trabalho fora do tipo de agente de cada pessoa vai para colegas, e os relatórios voltam juntos, para que retome a tarefa uma só vez.',
       alone: 'Cada pessoa faz a tarefa toda, verificações incluídas. Nada vai para colegas.',
     },

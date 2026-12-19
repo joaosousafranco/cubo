@@ -49,10 +49,10 @@ describe('Teamwork', () => {
       });
     });
 
-    it('reads the office’s nudge to share a task out as the office’s, not the user’s', () => {
+    it('reads the nudge to share a task out that earlier offices sent as the office’s, not the user’s', () => {
       // Act
       const origin = models.teamwork.originOf(
-        models.teamwork.shareMessage(developer, [developer, tester]),
+        'You did this turn alone and gave nothing out, and the office has specialists do the parts of a task.',
       );
 
       // Assert
@@ -155,13 +155,13 @@ describe('Teamwork', () => {
       // Assert
       expect(section!.split('\n').slice(0, 4)).toEqual([
         '## Your colleagues',
-        'You lead this task: specialists do its parts and you coordinate them. Colleagues of other agent types work next to you:',
+        'You lead this task. Colleagues of other agent types work next to you:',
         '- reviewer (Reviewer): Reviews pull requests.',
         '- tester (Tester): writes and runs the tests.',
       ]);
     });
 
-    it('has the lead share the task out, starting with the requirements from the type most specialised in them', () => {
+    it('has the lead size the task first, and start a large or unclear one with the requirements from the type most specialised in them', () => {
       // Arrange
       const owner = anAgentType({
         id: 'owner',
@@ -182,7 +182,7 @@ describe('Teamwork', () => {
         models.teamwork
           .colleaguesSection(own, types)!
           .split('\n')
-          .find((line) => line.startsWith('- Start with the requirements'));
+          .find((line) => line.startsWith('- A large or unclear request'));
 
       // Act
       const rules = [
@@ -199,13 +199,13 @@ describe('Teamwork', () => {
         rules,
         small: models.teamwork
           .colleaguesSection(developer, [developer, tester])!
-          .includes('Do the whole task yourself only when it is really small'),
+          .includes('Size the task first. One person can build it in one sitting'),
       }).toEqual({
         rules: [
-          `- Start with the requirements: before any other part, give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
-          `- Start with the requirements: before any other part, give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
-          `- Start with the requirements: write them yourself first (${what}), then give the parts out.`,
-          `- Start with the requirements: write them yourself first (${what}), then give the parts out.`,
+          `- A large or unclear request → start with the requirements: before any other part, give analyst (Business analyst) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: before any other part, give writer (Writer) a sub-task to write them (${what}), and build every other part on their report.`,
+          `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
+          `- A large or unclear request → start with the requirements: write them yourself first (${what}), then give the parts out.`,
         ],
         small: true,
       });

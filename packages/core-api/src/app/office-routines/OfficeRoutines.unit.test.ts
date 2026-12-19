@@ -8,6 +8,8 @@ import { SAMPLE_MS } from '../../domain/services/slot-watch/SlotWatch';
 import type { StaffService } from '../../domain/services/staff-service/StaffService';
 import type { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { REPEAT_TICK_MS } from '../../domain/services/task-repeats/TaskRepeats';
+import type { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
+import { STALL_CHECK_MS } from '../../domain/services/turn-watch/TurnWatch';
 import { OfficeRoutines, RELEASE_CHECK_MS } from './OfficeRoutines';
 
 function routines() {
@@ -16,8 +18,10 @@ function routines() {
   const staff = mock<StaffService>({ releaseIdle: vi.fn(async () => Ok([])) });
   const director = mock<FloorDirector>({ watch: vi.fn(async () => undefined) });
   const slots = mock<SlotWatch>({ sample: vi.fn() });
+  const runner = mock<TaskRunner>({ carryOnStalled: vi.fn(async () => undefined) });
   return {
-    office: new OfficeRoutines(repeats, review, staff, director, slots),
+    office: new OfficeRoutines(repeats, review, staff, director, slots, runner),
+    runner,
     repeats,
     review,
     staff,
@@ -51,7 +55,7 @@ describe('OfficeRoutines', () => {
 
     it('runs each routine at its own pace', async () => {
       // Arrange
-      const { office, repeats, review, staff, director, slots } = routines();
+      const { office, repeats, review, staff, director, slots, runner } = routines();
       await office.start();
 
       // Act
@@ -63,6 +67,7 @@ describe('OfficeRoutines', () => {
       expect(staff.releaseIdle).toHaveBeenCalledTimes(2);
       expect(director.watch).toHaveBeenCalledTimes(RELEASE_CHECK_MS / WATCH_TICK_MS);
       expect(slots.sample).toHaveBeenCalledTimes(RELEASE_CHECK_MS / SAMPLE_MS);
+      expect(runner.carryOnStalled).toHaveBeenCalledTimes(RELEASE_CHECK_MS / STALL_CHECK_MS);
     });
 
     it('runs nothing more once stopped', async () => {

@@ -9,10 +9,13 @@ import { SAMPLE_MS, SlotWatch } from '../../domain/services/slot-watch/SlotWatch
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { REPEAT_TICK_MS, TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
+import { STALL_CHECK_MS } from '../../domain/services/turn-watch/TurnWatch';
 
 export const RELEASE_CHECK_MS = 60 * 60 * 1000;
 
-/** What the office does on its own while it runs: repeats, pull requests it follows, idle people, blocked leads. */
+/** What the office does on its own while it runs: repeats, pull requests it follows, idle people, blocked leads, stalled turns. */
 @Injectable()
 export class OfficeRoutines {
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -23,6 +26,7 @@ export class OfficeRoutines {
     private readonly staff: StaffService,
     private readonly director: FloorDirector,
     private readonly slots: SlotWatch,
+    private readonly runner: TaskRunner,
   ) {}
 
   async start(): Promise<void> {
@@ -39,6 +43,8 @@ export class OfficeRoutines {
     this.every(WATCH_TICK_MS, () => void this.director.watch());
     // How busy the slots are, a sample a minute, for the count the office suggests.
     this.every(SAMPLE_MS, () => this.slots.sample());
+    // Turns whose agent went silent mid-way, with nothing running: carried on, every minute.
+    this.every(STALL_CHECK_MS, () => void this.runner.carryOnStalled());
   }
 
   stop(): void {

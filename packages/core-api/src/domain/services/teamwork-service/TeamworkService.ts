@@ -288,7 +288,6 @@ export class TeamworkService {
    * for it. When the office keeps hand-offs few, the reports wait for every sub-task of the task and go together.
    */
   async turnEnded(task: Task): Promise<void> {
-    if (await this.askToShare(task)) return;
     const parentId = task.parentTaskId ?? task.id;
     const ended = this.journal
       .all()
@@ -329,34 +328,6 @@ export class TeamworkService {
       await this.tasks.send(parent.id, reports.join('\n\n---\n\n'));
     }
     for (const subTask of subTasks) await this.tasks.close(subTask.id);
-  }
-
-  /**
-   * A lead who did a whole turn alone, giving nothing out, when the office shares work out: asked once to share the task
-   * out, starting with its requirements, or to say it was small enough to do alone. Not a sub-task, a task waiting on the
-   * user's answer, one a playbook or a repeat moves on, or one with no colleague type to give parts to.
-   */
-  private async askToShare(task: Task): Promise<boolean> {
-    if (this.settings.current().teamwork !== 'share') return false;
-    const lead = this.journal.get(task.id);
-    if (
-      lead?.status !== 'idle' ||
-      this.taskLifecycle.isSubTask(lead) ||
-      lead.sharingAsked ||
-      lead.playbook ||
-      lead.repeat
-    )
-      return false;
-    if ((lead.needsReply?.length ?? 0) > 0) return false;
-    if (this.journal.all().some((t) => t.parentTaskId === lead.id || t.startedFrom === lead.id))
-      return false;
-    const [plan] = await this.floorplan(lead.floorId);
-    const own = plan?.types.find((type) => type.id === lead.agentTypeId);
-    if (!plan || !own || own.temporary || !this.teamwork.colleaguesSection(own, plan.types))
-      return false;
-    this.journal.save({ ...lead, sharingAsked: true });
-    await this.tasks.send(lead.id, this.teamwork.shareMessage(own, plan.types));
-    return true;
   }
 
   /** Who gives the work out: "Rui (Developer)", for the brief, and their name, for the notice. */
