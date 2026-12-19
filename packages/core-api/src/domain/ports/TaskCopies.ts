@@ -3,6 +3,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { FileContent, TaskArtifact } from '../models/Files';
 import type { FolderAccessFailure } from '../models/FolderAccessFailure';
 import type { AcceptReport, ConflictPick, CopyTooLargeFailure, TaskCopy } from '../models/TaskCopy';
+import type { TaskPlace } from '../models/TaskPlace';
 import type { WorkspaceFailure } from '../models/WorkspaceFailure';
 
 /** How a copy is made: `leaveOut` copies what the office may read and leaves the rest out, for good. */
@@ -19,7 +20,7 @@ export abstract class TaskCopies {
    * paths (all of them listed) unless they are to be left out.
    */
   abstract create(
-    taskId: string,
+    place: TaskPlace,
     source: string,
     options?: CopyOptions,
   ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>>;

@@ -1092,6 +1092,33 @@ Who: software-engineer
         });
       });
 
+      it('keeps a new task’s attachments under its floor before the task is saved, and its first turn takes them', async () => {
+        // Arrange
+        const office = await loaded();
+        const place = { floorId: 'floor-1', taskId: 'task-1' };
+        const keep = office.attachments.keep.bind(office.attachments);
+        const seen: { place: unknown; saved: boolean; kept: number }[] = [];
+        vi.spyOn(office.attachments, 'keep').mockImplementation(async (at, attachments) => {
+          const result = await keep(at, attachments);
+          seen.push({
+            place: at,
+            saved: office.journal.get(at.taskId) !== undefined,
+            kept: office.attachments.keptFor(at).length,
+          });
+          return result;
+        });
+
+        // Act
+        await office.tasksService.create({ ...FOR_RITA, attachments: [shot] });
+        await flush();
+
+        // Assert
+        expect({ seen, left: office.attachments.keptFor(place) }).toEqual({
+          seen: [{ place, saved: false, kept: 1 }],
+          left: [],
+        });
+      });
+
       it('sends a message’s attachments with it, and a steer’s with it', async () => {
         // Arrange
         const office = await loaded();

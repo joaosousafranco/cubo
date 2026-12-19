@@ -44,6 +44,7 @@ import {
 } from '../../domain/models/TaskCopy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
+import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { CopyOptions, TaskCopies } from '../../domain/ports/TaskCopies';
 import { ContentStore } from '../content-store/ContentStore';
@@ -79,7 +80,7 @@ type Base = {
 type Write = { readonly path: string; readonly text?: string };
 
 /**
- * Task copies under the office's data folder, in `<root>/<taskId>`: the copy in `files`, the base's stamps in `base.json`
+ * Task copies under the office's data folder, in `copy` of the task's folder on its floor: the copy in `files`, the base's stamps in `base.json`
  * and the base's text files, by hash, in `base`. Files are cloned where the file system can (copy-on-write), and the
  * folders a copy links to are symbolic links, or directory junctions on Windows, which need no rights.
  */
@@ -87,29 +88,26 @@ type Write = { readonly path: string; readonly text?: string };
 export class NodeTaskCopies implements TaskCopies {
   protected readonly limits: CopyLimits = COPY_LIMITS;
   protected readonly platform: NodeJS.Platform = process.platform;
-  private readonly root: string;
-
   constructor(
-    folder: OfficeDataFolder,
+    private readonly folder: OfficeDataFolder,
     private readonly snapshot: FolderSnapshot,
     private readonly errors: FileSystemErrors,
     private readonly taskCopyMerge: TaskCopyMerge,
     private readonly files: Files,
     private readonly accessRefusalCheck: AccessRefusalCheck,
     private readonly folderAccess: FolderAccess,
-  ) {
-    this.root = folder.path('copies');
-  }
+  ) {}
 
   async create(
-    taskId: string,
+    place: TaskPlace,
     source: string,
     options: CopyOptions = {},
   ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>> {
-    if (!NAME.test(taskId)) return Fail(new WorkspaceFailure('That task cannot have a copy.'));
-    const folder = join(this.root, taskId);
+    if (!NAME.test(place.floorId) || !NAME.test(place.taskId))
+      return Fail(new WorkspaceFailure('That task cannot have a copy.'));
+    const folder = this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'copy');
     const [copy, failure] = await this.snapshot.attempt('The task’s copy could not be made', () =>
-      this.copy(taskId, resolve(source), folder, options),
+      this.copy(place.taskId, resolve(source), folder, options),
     );
     if (!failure) return Ok(copy);
     await this.snapshot.attempt('', async () =>

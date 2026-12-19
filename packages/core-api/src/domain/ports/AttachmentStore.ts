@@ -2,6 +2,7 @@ import type { Attachment } from '@cubo/contract/kernel/Attachments';
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { StorageFailure } from '../models/StorageFailure';
+import type { TaskPlace } from '../models/TaskPlace';
 import type { WorkspaceFailure } from '../models/WorkspaceFailure';
 
 /**
@@ -10,12 +11,12 @@ import type { WorkspaceFailure } from '../models/WorkspaceFailure';
  */
 export abstract class AttachmentStore {
   abstract keep(
-    taskId: string,
+    place: TaskPlace,
     attachments: readonly Attachment[],
   ): Promise<Result<void, StorageFailure>>;
   /** The task's kept attachments, in the order they came; they are no longer kept. */
-  abstract take(taskId: string): Promise<readonly Attachment[]>;
-  abstract discard(taskId: string): Promise<void>;
+  abstract take(place: TaskPlace): Promise<readonly Attachment[]>;
+  abstract discard(place: TaskPlace): Promise<void>;
   /** Writes the files in the folder, kept out of git, and gives where each went, relative to the folder. */
   abstract stage(
     folder: string,

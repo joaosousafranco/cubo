@@ -44,8 +44,8 @@ describe('TaskRewind', () => {
       checkpoints: office.journal.get(taskId)?.checkpoints,
     }).toEqual({
       taken: [
-        { taskId, folder: '/work/orders-api', label: first },
-        { taskId, folder: '/work/orders-api', label: second },
+        { floorId: 'floor-1', taskId, folder: '/work/orders-api', label: first },
+        { floorId: 'floor-1', taskId, folder: '/work/orders-api', label: second },
       ],
       checkpoints: [
         { entryId: first, at: TEST_NOW },
@@ -83,7 +83,11 @@ describe('TaskRewind', () => {
       task: office.journal.get('task-1')?.checkpoints,
       sub: office.journal.get('sub')?.checkpoints,
       dropped: office.checkpoints.dropped,
-    }).toEqual({ task: undefined, sub: undefined, dropped: ['task-1'] });
+    }).toEqual({
+      task: undefined,
+      sub: undefined,
+      dropped: [{ floorId: 'floor-1', taskId: 'task-1' }],
+    });
   });
 
   it('says which files a rewind puts back', async () => {
@@ -125,7 +129,7 @@ describe('TaskRewind', () => {
       newSession: office.runtime.lastSession !== session,
     }).toEqual({
       failure: undefined,
-      restored: [{ taskId, folder: '/work/orders-api', label: first }],
+      restored: [{ floorId: 'floor-1', taskId, folder: '/work/orders-api', label: first }],
       closed: true,
       entries: ['user', 'agent', 'office:rewound'],
       checkpoints: [first],
@@ -189,7 +193,11 @@ describe('TaskRewind', () => {
       ],
     });
     await office.tasksService.recover();
-    await office.checkpoints.take('task-1', '/work/.wt/task-1', 'turn-1');
+    await office.checkpoints.take(
+      { floorId: 'floor-1', taskId: 'task-1' },
+      '/work/.wt/task-1',
+      'turn-1',
+    );
     office.checkpoints.differing = ['src/vat.ts'];
     await office.journal.transcript('other');
     office.journal.rewrite('other', [toolEntry('o', LATER, '/work/.wt/task-1/src/vat.ts')]);
@@ -200,7 +208,9 @@ describe('TaskRewind', () => {
     // Assert
     expect({ failure, restored: office.checkpoints.restored }).toEqual({
       failure: undefined,
-      restored: [{ taskId: 'task-1', folder: '/work/.wt/task-1', label: 'turn-1' }],
+      restored: [
+        { floorId: 'floor-1', taskId: 'task-1', folder: '/work/.wt/task-1', label: 'turn-1' },
+      ],
     });
   });
 

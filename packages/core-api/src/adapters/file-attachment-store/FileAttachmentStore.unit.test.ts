@@ -20,8 +20,14 @@ const notes = {
   data: Buffer.from('hello').toString('base64'),
 };
 
+const place = { floorId: 'floor-1', taskId: 'task-1' };
+
 function dataFolderAt(directory: string): OfficeDataFolder {
-  return mock<OfficeDataFolder>({ path: () => directory });
+  return mock<OfficeDataFolder>({
+    path: () => directory,
+    floorPath: (floorId: string, ...segments: string[]) =>
+      join(directory, 'floors', floorId, ...segments),
+  });
 }
 
 describe('FileAttachmentStore', () => {
@@ -38,54 +44,76 @@ describe('FileAttachmentStore', () => {
   it('keeps a task’s attachments, in order, until its next turn takes them', async () => {
     // Arrange
     const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
-    await store.keep('task-1', [shot]);
-    await store.keep('task-1', [notes]);
-    await store.keep('task-1', []);
+    await store.keep(place, [shot]);
+    await store.keep(place, [notes]);
+    await store.keep(place, []);
 
     // Act
-    const taken = await store.take('task-1');
+    const taken = await store.take(place);
 
     // Assert
-    expect({ taken, again: await store.take('task-1') }).toEqual({
+    expect({ taken, again: await store.take(place) }).toEqual({
       taken: [shot, notes],
       again: [],
     });
   });
 
+  it('keeps them in the task’s folder on its floor', async () => {
+    // Arrange
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+
+    // Act
+    await store.keep(place, [shot]);
+
+    // Assert
+    const path = join(folder, 'data', 'floors', 'floor-1', 'tasks', 'task-1', 'attachments.json');
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual([shot]);
+  });
+
   it('forgets what a closed task kept', async () => {
     // Arrange
     const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
-    await store.keep('task-1', [shot]);
+    await store.keep(place, [shot]);
 
     // Act
-    await store.discard('task-1');
+    await store.discard(place);
 
     // Assert
-    expect(await store.take('task-1')).toEqual([]);
+    expect(await store.take(place)).toEqual([]);
   });
 
-  it('refuses a task id that is not safe as a file name, and has nothing kept for it', async () => {
+  it('refuses a task or floor id that is not safe as a file name, and has nothing kept for it', async () => {
     // Arrange
     const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
 
     // Act
-    const [, failure] = await store.keep('../escape', [shot]);
-    await store.discard('../escape');
+    const places = [
+      { ...place, taskId: '../escape' },
+      { ...place, floorId: '../escape' },
+    ];
+    const failures = await Promise.all(
+      places.map(async (each) => (await store.keep(each, [shot]))[1]),
+    );
+    for (const each of places) await store.discard(each);
 
     // Assert
-    expect({ failure, taken: await store.take('../escape') }).toEqual({
-      failure: expect.any(StorageFailure),
-      taken: [],
+    expect({
+      failures,
+      taken: await Promise.all(places.map((each) => store.take(each))),
+    }).toEqual({
+      failures: [expect.any(StorageFailure), expect.any(StorageFailure)],
+      taken: [[], []],
     });
   });
 
   it('ignores a kept file it cannot read', async () => {
     // Arrange
-    await mkdir(join(folder, 'data'));
-    await writeFile(join(folder, 'data', 'task-1.json'), '{"not": "attachments"}');
+    const kept = join(folder, 'data', 'floors', 'floor-1', 'tasks', 'task-1');
+    await mkdir(kept, { recursive: true });
+    await writeFile(join(kept, 'attachments.json'), '{"not": "attachments"}');
 
     // Act
-    const taken = await new FileAttachmentStore(dataFolderAt(join(folder, 'data'))).take('task-1');
+    const taken = await new FileAttachmentStore(dataFolderAt(join(folder, 'data'))).take(place);
 
     // Assert
     expect(taken).toEqual([]);

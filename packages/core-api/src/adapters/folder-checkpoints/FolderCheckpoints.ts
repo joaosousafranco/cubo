@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
-
+import type { TaskPlace } from '../../domain/models/TaskPlace';
 import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Checkpoints } from '../../domain/ports/Checkpoints';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -22,25 +22,29 @@ export class FolderCheckpoints implements Checkpoints {
     private readonly content: ContentCheckpoints,
   ) {}
 
-  take(taskId: string, folder: string, label: string): Promise<Result<void, WorkspaceFailure>> {
-    return this.for(folder).take(taskId, folder, label);
+  take(place: TaskPlace, folder: string, label: string): Promise<Result<void, WorkspaceFailure>> {
+    return this.for(folder).take(place, folder, label);
   }
 
   changed(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<readonly string[], WorkspaceFailure>> {
-    return this.for(folder).changed(taskId, folder, label);
+    return this.for(folder).changed(place, folder, label);
   }
 
-  restore(taskId: string, folder: string, label: string): Promise<Result<void, WorkspaceFailure>> {
-    return this.for(folder).restore(taskId, folder, label);
+  restore(
+    place: TaskPlace,
+    folder: string,
+    label: string,
+  ): Promise<Result<void, WorkspaceFailure>> {
+    return this.for(folder).restore(place, folder, label);
   }
 
-  async drop(taskId: string): Promise<void> {
-    await this.git.drop(taskId);
-    await this.content.drop(taskId);
+  async drop(place: TaskPlace): Promise<void> {
+    await this.git.drop(place);
+    await this.content.drop(place);
   }
 
   /** A repository has a `.git` folder at its top, and a worktree a `.git` file. */

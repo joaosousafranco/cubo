@@ -40,7 +40,11 @@ export class TaskRewind {
   async preview(taskId: string, entryId: string): Promise<Result<RewindPreview, Failure>> {
     const [turn, failure] = await this.turn(taskId, entryId);
     if (failure) return Fail(failure);
-    const [files, changedFailure] = await this.checkpoints.changed(taskId, turn.folder, entryId);
+    const [files, changedFailure] = await this.checkpoints.changed(
+      { floorId: turn.task.floorId, taskId },
+      turn.folder,
+      entryId,
+    );
     if (changedFailure) return Fail(changedFailure);
     const blockedBy = this.taskLifecycle.ownFolder(turn.task)
       ? undefined
@@ -60,7 +64,11 @@ export class TaskRewind {
       );
     }
     const [turn] = await this.turn(taskId, entryId);
-    const [, restoreFailure] = await this.checkpoints.restore(taskId, turn!.folder, entryId);
+    const [, restoreFailure] = await this.checkpoints.restore(
+      { floorId: turn!.task.floorId, taskId },
+      turn!.folder,
+      entryId,
+    );
     if (restoreFailure) return Fail(restoreFailure);
     const [entries, readFailure] = await this.journal.transcript(taskId);
     if (readFailure) return Fail(readFailure);

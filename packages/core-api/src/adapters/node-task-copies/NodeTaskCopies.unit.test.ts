@@ -31,6 +31,7 @@ import { FolderSnapshot } from '../folder-snapshot/FolderSnapshot';
 import { NodeTaskCopies } from './NodeTaskCopies';
 
 const models = new TestModels();
+const place = { floorId: 'floor-1', taskId: 'task-1' };
 
 type Setup = { readonly limits?: CopyLimits; readonly platform?: NodeJS.Platform };
 
@@ -42,7 +43,11 @@ class CopiesIn extends NodeTaskCopies {
   constructor(data: string, setup: Setup = {}) {
     const errors = new FileSystemErrors();
     super(
-      mock<OfficeDataFolder>({ path: (...segments: string[]) => join(data, ...segments) }),
+      mock<OfficeDataFolder>({
+        path: (...segments: string[]) => join(data, ...segments),
+        floorPath: (floorId: string, ...segments: string[]) =>
+          join(data, 'floors', floorId, ...segments),
+      }),
       new FolderSnapshot(errors, models.accessRefusalCheck),
       errors,
       models.taskCopyMerge,
@@ -111,7 +116,7 @@ describe('NodeTaskCopies', () => {
   });
 
   async function made(taskId = 'task-1'): Promise<TaskCopy> {
-    const [copy, failure] = await copies.create(taskId, floor);
+    const [copy, failure] = await copies.create({ ...place, taskId }, floor);
     if (failure) throw failure;
     return copy;
   }
@@ -119,10 +124,10 @@ describe('NodeTaskCopies', () => {
   describe('create', () => {
     it('copies the folder into the data folder, links what tools make and keeps the base', async () => {
       // Act
-      const [copy] = await copies.create('task-1', floor);
+      const [copy] = await copies.create(place, floor);
 
       // Assert
-      const path = join(data, 'copies', 'task-1', 'files');
+      const path = join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy', 'files');
       expect(copy).toEqual({ taskId: 'task-1', source: floor, path });
       expect(await readFile(join(path, 'README.md'), 'utf8')).toBe('one\ntwo\nthree\nfour\nfive\n');
       expect(await readFile(join(path, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
@@ -130,7 +135,9 @@ describe('NodeTaskCopies', () => {
       expect(await readlink(join(path, 'readme-link'))).toBe('README.md');
       expect((await lstat(join(path, 'node_modules'))).isSymbolicLink()).toBe(true);
       expect(await readlink(join(path, 'node_modules'))).toBe(join(floor, 'node_modules'));
-      expect(existsSync(join(data, 'copies', 'task-1', 'base.json'))).toBe(true);
+      expect(
+        existsSync(join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy', 'base.json')),
+      ).toBe(true);
     });
 
     it('links folders as directory junctions on Windows', async () => {
@@ -138,7 +145,7 @@ describe('NodeTaskCopies', () => {
       const windows = new CopiesIn(data, { platform: 'win32' });
 
       // Act
-      const [copy] = await windows.create('task-1', floor);
+      const [copy] = await windows.create(place, floor);
 
       // Assert
       expect((await lstat(join(copy?.path ?? '', 'node_modules'))).isSymbolicLink()).toBe(true);
@@ -149,16 +156,19 @@ describe('NodeTaskCopies', () => {
       const small = new CopiesIn(data, { limits: { files: 1, bytes: 1000 } });
 
       // Act
-      const [, failure] = await small.create('task-1', floor);
+      const [, failure] = await small.create(place, floor);
 
       // Assert
       expect(failure).toBeInstanceOf(CopyTooLargeFailure);
-      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+      expect(existsSync(join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy'))).toBe(false);
     });
 
-    it('refuses a task id that cannot name a folder', async () => {
+    it.each([
+      ['a task id', { ...place, taskId: '../escape' }],
+      ['a floor id', { ...place, floorId: '../escape' }],
+    ])('refuses %s that cannot name a folder', async (_, unsafe) => {
       // Act
-      const [, failure] = await copies.create('../escape', floor);
+      const [, failure] = await copies.create(unsafe, floor);
 
       // Assert
       expect(failure).toEqual(new WorkspaceFailure('That task cannot have a copy.'));
@@ -166,14 +176,14 @@ describe('NodeTaskCopies', () => {
 
     it('fails, leaving nothing behind, when the folder cannot be read', async () => {
       // Act
-      const [, failure] = await copies.create('task-1', join(parent, 'missing'));
+      const [, failure] = await copies.create(place, join(parent, 'missing'));
 
       // Assert
       expect(failure).toBeInstanceOf(WorkspaceFailure);
       expect(failure).toMatchObject({
         message: expect.stringMatching(/^The task’s copy could not be made: /),
       });
-      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+      expect(existsSync(join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy'))).toBe(false);
     });
 
     it.skipIf(asRoot || process.platform === 'win32')(
@@ -184,7 +194,7 @@ describe('NodeTaskCopies', () => {
         await chmod(join(floor, 'docs'), 0o000);
 
         // Act
-        const [, failure] = await copies.create('task-1', floor);
+        const [, failure] = await copies.create(place, floor);
 
         // Assert
         expect(failure).toEqual(
@@ -206,7 +216,7 @@ describe('NodeTaskCopies', () => {
           'message',
           `Cubo may not use 2 path(s) in ${floor}: ${join(floor, 'docs')}, ${join(floor, 'src', 'app.ts')}`,
         );
-        expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+        expect(existsSync(join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy'))).toBe(false);
       },
     );
 
@@ -217,7 +227,7 @@ describe('NodeTaskCopies', () => {
         await chmod(join(floor, 'src', 'app.ts'), 0o000);
 
         // Act
-        const [copy] = await copies.create('task-1', floor, { leaveOut: true });
+        const [copy] = await copies.create(place, floor, { leaveOut: true });
         await writeFile(join(copy!.path, 'src', 'app.ts'), 'the task’s\n');
         await writeFile(join(copy!.path, 'README.md'), 'changed\n');
         const [changes] = await copies.changes(copy!);
@@ -238,11 +248,20 @@ describe('NodeTaskCopies', () => {
       'fails as before when a file cannot be copied for another reason than its own access (%s)',
       async (code) => {
         // Arrange
-        failingCopy.to = join(data, 'copies', 'task-1', 'files', 'README.md');
+        failingCopy.to = join(
+          data,
+          'floors',
+          'floor-1',
+          'tasks',
+          'task-1',
+          'copy',
+          'files',
+          'README.md',
+        );
         failingCopy.code = code;
 
         // Act
-        const [, failure] = await copies.create('task-1', floor);
+        const [, failure] = await copies.create(place, floor);
 
         // Assert
         expect(failure).toEqual(new WorkspaceFailure(`The task’s copy could not be made: ${code}`));
@@ -455,7 +474,7 @@ describe('NodeTaskCopies', () => {
     ] as const)('takes %s on %s for a file that is %s', async (code, platform, block) => {
       // Arrange
       const on = new CopiesIn(data, { platform });
-      const [copy] = await on.create('task-1', floor);
+      const [copy] = await on.create(place, floor);
       await writeFile(join(copy!.path, 'README.md'), 'changed\n');
       failingOpen.path = join(floor, 'README.md');
       failingOpen.code = code;
@@ -654,7 +673,7 @@ describe('NodeTaskCopies', () => {
 
       // Assert
       expect(failure).toBeUndefined();
-      expect(existsSync(join(data, 'copies', 'task-1'))).toBe(false);
+      expect(existsSync(join(data, 'floors', 'floor-1', 'tasks', 'task-1', 'copy'))).toBe(false);
       expect(existsSync(join(floor, 'node_modules', 'left-pad', 'index.js'))).toBe(true);
     });
 
