@@ -117,8 +117,8 @@ export class TaskRunner {
   private readonly interrupts = new Map<string, { readonly steer?: string }>();
   /** The folder each live session works in: where files sent to its agent go. */
   private readonly workspaces = new Map<string, string>();
-  /** Checkpoints being taken: the office waits for them before it stops. */
-  private readonly taking = new Set<Promise<unknown>>();
+  /** Checkpoints being taken, with their task: the office waits for them before it stops or drops a task's checkpoints. */
+  private readonly taking = new Map<Promise<unknown>, string>();
   /** Sessions being opened: the office waits for them before it stops, so none opens or writes once it has. */
   private readonly opening = new Set<Promise<unknown>>();
   /** Set on shutdown: no task starts after it. */
@@ -462,6 +462,10 @@ export class TaskRunner {
     await this.testBrowsers.close(taskId);
     const place = { floorId: closed.floorId, taskId };
     await this.attachments.discard(place);
+    // A checkpoint still being taken would write its folder back after the drop.
+    await Promise.all(
+      [...this.taking].filter(([, owner]) => owner === taskId).map(([taking]) => taking),
+    );
     await this.checkpoints.drop(place);
     // The branch stays; git keeps a worktree with changes nobody committed, and so does the office.
     if (closed.worktree) await this.worktrees.remove(closed.worktree);
@@ -541,7 +545,7 @@ export class TaskRunner {
       [...this.sessions.entries()].map(([taskId, session]) => this.closeSession(taskId, session)),
     );
     await this.testBrowsers.closeAll();
-    await Promise.all([...this.taking]);
+    await Promise.all([...this.taking.keys()]);
   }
 
   /** The efforts a session offers now, as a new model brings its own levels or none. */
@@ -989,7 +993,7 @@ export class TaskRunner {
     if (this.journal.get(taskId)!.parentTaskId) return;
     const place = { floorId: this.journal.get(taskId)!.floorId, taskId };
     const taking = this.checkpoints.take(place, this.workspaces.get(taskId)!, entryId);
-    this.taking.add(taking);
+    this.taking.set(taking, taskId);
     const [, failure] = await taking;
     this.taking.delete(taking);
     if (failure) return;
