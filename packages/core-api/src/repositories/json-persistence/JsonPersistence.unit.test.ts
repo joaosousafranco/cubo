@@ -226,6 +226,25 @@ describe('JSON persistence', () => {
       });
     });
 
+    it.each(stores)(
+      'removes the transcript of %s only after its pending write',
+      async (_, make, pathOf) => {
+        // Arrange
+        const store = make(folder);
+        const saving = store.save('floor-1', 'task-1', [entry]);
+
+        // Act
+        const [, failure] = await store.remove('floor-1', 'task-1');
+        await saving;
+
+        // Assert
+        expect({ failure, left: await stat(pathOf(folder)).catch(() => null) }).toEqual({
+          failure: undefined,
+          left: null,
+        });
+      },
+    );
+
     it.each(stores)('refuses an unsafe floor id or id for %s', async (_, make) => {
       // Arrange
       const store = make(folder);
