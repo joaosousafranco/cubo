@@ -220,10 +220,13 @@ export class AppRules {
 
   /**
    * The grants an app keeps when it is installed again from its folder: a command whose shell command changed, one that
-   * starts its lead now or no longer does, and a new one, start switched off; so does handing work to its lead when the
-   * other types it may hand work to changed.
+   * starts its lead now or no longer does, and a new one, start switched off; so does handing work to its lead when its
+   * own lead or the other types it may hand work to changed.
    */
-  regrant(before: Pick<App, 'commands' | 'grants' | 'leads'>, after: AppManifest): AppGrants {
+  regrant(
+    before: Pick<App, 'commands' | 'grants' | 'lead' | 'leads'>,
+    after: AppManifest,
+  ): AppGrants {
     const kept = after.commands.filter((command) =>
       before.commands.some(
         (old) =>
@@ -235,7 +238,10 @@ export class AppRules {
     );
     return this.grantsFor(after, {
       ...before.grants,
-      lead: before.grants.lead && this.sameLeads(before.leads, after.leads),
+      lead:
+        before.grants.lead &&
+        before.lead === after.lead &&
+        this.sameLeads(before.leads, after.leads),
       commands: kept.map((command) => command.name),
     });
   }
