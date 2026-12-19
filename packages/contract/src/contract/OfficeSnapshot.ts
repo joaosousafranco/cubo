@@ -31,6 +31,7 @@ import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
 import type { FolderAccessQuestion } from '../kernel/FolderAccess';
 import type { FloorInterview } from '../kernel/Interview';
+import type { ScriptScope, ScriptSource } from '../kernel/KeptScripts';
 import type { LeadEntry, LeadSeat } from '../kernel/Lead';
 import type { Look } from '../kernel/Look';
 import type { TierMap } from '../kernel/Models';
@@ -572,6 +573,8 @@ export type OfficeSnapshot = {
   readonly playbooks: readonly PlaybookView[];
   /** Every floor's notebook, oldest first: kept entries and proposals waiting for you. */
   readonly notebook: readonly NotebookEntryView[];
+  /** Every floor's kept scripts and the proposals waiting for you, oldest first; never their text, which a read gives. */
+  readonly scripts: readonly KeptScriptView[];
   /** Oldest first. */
   readonly skillSources: readonly SkillSourceView[];
   /** The apps installed on the floors, by title; never their page, which `apps.page` gives. */
@@ -683,6 +686,29 @@ export type NotebookEntryView = {
   readonly unused: boolean;
   readonly broken: boolean;
 };
+
+/** A script kept for later tasks, or a proposal of one; a kept one says where its file is and whether it is gone. */
+export type KeptScriptView = {
+  readonly id: string;
+  readonly floorId: string;
+  readonly scope: ScriptScope;
+  readonly name: string;
+  readonly file: string;
+  readonly description: string;
+  readonly usage: string;
+  readonly source: ScriptSource;
+  readonly kept: boolean;
+  /** The kept script a proposal is a new version of. */
+  readonly replaces?: string;
+  /** A kept script's full path. */
+  readonly path?: string;
+  readonly missing: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+
+/** A script's text, as the read of one gives it. */
+export type ScriptText = { readonly text: string };
 
 /** A connection to an MCP server or an API, as the office shows it: whether it holds a sign-in, never the sign-in. */
 export type ConnectorView = {
