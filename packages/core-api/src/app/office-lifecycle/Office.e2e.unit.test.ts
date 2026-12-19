@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentTypeView } from '@cubo/contract/contract/OfficeSnapshot';
 import { z } from 'zod';
@@ -86,6 +87,79 @@ describe('Office (end to end with a real ACP agent process)', () => {
       afterClose: false,
       settled: false,
     });
+  });
+
+  it('a floor folder copied out and back brings the floor back', async () => {
+    // Arrange
+    await office.start();
+    const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
+    const agentType = valueIn(
+      await office.run('agentTypes.create', {
+        title: 'Echo',
+        harnessId: harness.id,
+        defaultRunMode: 'yolo',
+      }),
+      created,
+    );
+    await office.run('settings.update', { officeHarnessId: harness.id });
+    const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+    const withDepartment = valueIn(
+      await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
+      floorWithDepartment,
+    );
+    const person = valueIn(
+      await office.run('staff.hire', {
+        floorId: floor.id,
+        departmentId: withDepartment.departments[0].id,
+        agentTypeId: agentType.id,
+        name: 'Ada',
+      }),
+      created,
+    );
+    const { task } = valueIn(
+      await office.run('tasks.create', {
+        floorId: floor.id,
+        prompt: 'hello there',
+        target: { kind: 'person', staffId: person.id },
+        finishOnItsOwn: false,
+      }),
+      started,
+    );
+    await vi.waitFor(
+      () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
+      { timeout: 15_000 },
+    );
+    const transcriptBefore = await office.transcript(task.id);
+    await office.stop();
+    const backup = await mkdtemp(join(tmpdir(), 'cubo-backup-'));
+    const floorFolder = join(office.dataDir, 'floors', floor.id);
+    await cp(floorFolder, join(backup, floor.id), { recursive: true });
+
+    // Act: close the floor (nothing of it stays), then put the copied folder back.
+    await office.start();
+    await office.run('floors.close', { floorId: floor.id });
+    const left = (await readdir(office.dataDir, { recursive: true })).filter((path) =>
+      path.includes(floor.id),
+    );
+    await office.stop();
+    await cp(join(backup, floor.id), floorFolder, { recursive: true });
+    await office.start();
+    const snapshot = await office.snapshot();
+
+    // Assert
+    expect({
+      left,
+      floors: snapshot.floors.map((f) => f.id),
+      tasks: office.tasks().map((t) => t.id),
+      transcript: await office.transcript(task.id),
+    }).toEqual({
+      left: [],
+      floors: [floor.id],
+      tasks: [task.id],
+      transcript: transcriptBefore,
+    });
+    expect(transcriptBefore.length).toBeGreaterThan(0);
+    await rm(backup, { recursive: true, force: true });
   });
 
   it('runs a task against an ACP agent and streams its reply', async () => {
