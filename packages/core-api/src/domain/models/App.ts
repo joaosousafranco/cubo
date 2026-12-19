@@ -63,7 +63,8 @@ export const APP_MANIFEST_STEP =
   'state, and `Lead: yes` when what it prints is a request for its lead: when the command succeeds and prints ' +
   'something, and the user lets the app hand work to its lead, a task for its lead starts with what it printed. ' +
   'When its first printed line is `Lead: <agent type id>`, a person of that type leads instead (e.g. the type a ' +
-  'card names); the type must be one of the office, and the rest is the request.';
+  "card names) and the rest is the request; the type must be one of the office's, the app still needs its own " +
+  '`lead`, and that line never holds what the page gave as input.';
 export const APP_PAGE_STEP =
   '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
   'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +

@@ -1433,10 +1433,13 @@ export const en = {
       commandHint: 'Runs {{run}} in the floor’s folder, with no model.',
       commandStateHint:
         'Runs {{run}} in the floor’s folder, with no model; what it prints becomes the app’s state.',
+      commandLeadHint: 'What it prints starts its lead.',
       page: 'Show its page',
       pageHint: 'In the app’s screen. The page cannot reach the network.',
       lead: 'Ask its lead',
       leadHint: 'Work that needs judgment becomes a task for a {{type}}.',
+      leadNamedHint:
+        'Work that needs judgment becomes a task for a {{type}}, or for any agent type of the office that a command which starts its lead names.',
       tools: 'Let people use it',
       toolsHint: 'People on the floor can run the commands switched on through their tools.',
       automations: 'Let automations run it',
