@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -7,6 +8,7 @@ import { Injectable } from '@nestjs/common';
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+import type { TaskPlace } from '../../domain/models/TaskPlace';
 import type { TestBrowser, TestBrowsers, TestRunReport } from '../../domain/ports/TestBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CdpFields } from '../cdp-fields/CdpFields';
@@ -23,6 +25,10 @@ import { QuietRemover } from '../quiet-remover/QuietRemover';
 import { PageScreen } from './PageScreen';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaywrightRun } from './PlaywrightRun';
+
+const SAFE_ID = /^[A-Za-z0-9_-]+$/;
+/** Where a task's test browser keeps its profile and output, in its task folder. */
+const TEST_BROWSER_FOLDER = 'test-browser';
 
 /** How often a watcher looks for a test run's browser until it opens. */
 export const RUN_POLL_MS = 250;
@@ -56,14 +62,14 @@ export const TEST_BROWSER_GUIDE = [
 @Injectable()
 export class ChromeTestBrowsers implements TestBrowsers {
   protected readonly pollMs: number = RUN_POLL_MS;
-  private readonly root: string;
+  private readonly profiles = new Map<string, string>();
   private readonly running = new Map<string, ChromeLaunch>();
   private readonly screens = new Map<string, PageScreen>();
   private readonly viewers = new Map<string, Viewer>();
   private readonly runs = new Map<string, Run>();
 
   constructor(
-    folder: OfficeDataFolder,
+    private readonly folder: OfficeDataFolder,
     private readonly locations: ChromeLocations,
     private readonly chrome: ChromeProcess,
     private readonly remover: QuietRemover,
@@ -71,26 +77,28 @@ export class ChromeTestBrowsers implements TestBrowsers {
     private readonly sockets: CdpSockets,
     private readonly playwright: PlaywrightRun,
     private readonly fields: CdpFields,
-  ) {
-    this.root = folder.path('test-browsers');
-  }
+  ) {}
 
   /** Where Playwright's MCP server is: installed with the office, pinned. */
   cli(): string {
     return join(dirname(this.resolvePackage('@playwright/mcp/package.json')), 'cli.js');
   }
 
-  async open(taskId: string): Promise<Result<TestBrowser, BrowserFailure>> {
+  async open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>> {
+    const { taskId } = place;
+    if (!SAFE_ID.test(place.floorId) || !SAFE_ID.test(taskId))
+      return Fail(new BrowserFailure(`Invalid task place: ${place.floorId}/${taskId}`));
     await this.close(taskId);
     const chrome = this.locations.find();
     if (!chrome)
       return Fail(
         new BrowserFailure('Chrome, Chromium or Edge is not installed on this computer.'),
       );
-    const profile = join(this.root, taskId);
+    const profile = this.folder.floorPath(place.floorId, 'tasks', taskId, TEST_BROWSER_FOLDER);
     const [launched, failure] = await this.chrome.launch(chrome, join(profile, 'profile'));
     if (failure) return Fail(failure);
     this.running.set(taskId, launched);
+    this.profiles.set(taskId, profile);
     void launched.exited.then(() => {
       if (this.running.get(taskId) === launched) this.running.delete(taskId);
     });
@@ -221,13 +229,27 @@ export class ChromeTestBrowsers implements TestBrowsers {
       launched.stop();
       await launched.exited;
     }
-    await this.remover.remove(join(this.root, taskId));
+    const profile = this.profiles.get(taskId);
+    this.profiles.delete(taskId);
+    if (profile) await this.remover.remove(profile);
   }
 
   async closeAll(): Promise<void> {
     const tasks = [...this.running.keys()];
     for (const taskId of tasks) await this.close(taskId);
-    await this.remover.remove(this.root);
+    for (const floor of await this.folders(this.folder.path('floors')))
+      for (const task of await this.folders(this.folder.floorPath(floor, 'tasks')))
+        await this.remover.remove(this.folder.floorPath(floor, 'tasks', task, TEST_BROWSER_FOLDER));
+  }
+
+  /** The names of the folders in a folder, none when it is not there. */
+  private async folders(path: string): Promise<string[]> {
+    try {
+      const entries = await readdir(path, { withFileTypes: true });
+      return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    } catch {
+      return [];
+    }
   }
 
   protected resolvePackage(request: string): string {

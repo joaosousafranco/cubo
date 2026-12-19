@@ -309,7 +309,7 @@ describe('TaskRunner', () => {
         servers: runtime.requests[0]?.servers,
         told: runtime.requests[0]?.instructions.endsWith('\n\n## Your test browser'),
       }).toEqual({
-        opened: ['task-1'],
+        opened: [{ floorId: 'floor-1', taskId: 'task-1' }],
         servers: [
           { name: 'browser', command: 'node', args: ['cli.js', '--cdp-endpoint', 'ws://task-1'] },
         ],

@@ -553,7 +553,10 @@ export class TaskRunner {
   /** The task's own test browser, when its agent type uses one; a task whose browser cannot start runs without. */
   private async testBrowserFor(task: Task, context: TaskContext): Promise<TestBrowser | undefined> {
     if (!this.officeTools.officeToolsOf(context.agentType).includes('browser')) return undefined;
-    const [browser, failure] = await this.testBrowsers.open(task.id);
+    const [browser, failure] = await this.testBrowsers.open({
+      floorId: task.floorId,
+      taskId: task.id,
+    });
     if (failure) {
       this.journal.addEntry(task.id, {
         kind: 'notice',

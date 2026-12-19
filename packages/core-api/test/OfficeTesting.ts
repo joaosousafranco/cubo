@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -55,18 +55,21 @@ export class OfficeTesting {
   private token = '';
   private started = false;
 
-  private constructor(readonly dataDir: string) {}
+  private constructor(
+    readonly dataDir: string,
+    private readonly projectDir: string,
+  ) {}
 
-  /** A fresh, empty data folder (with a `project` folder in it for floors); the office is not booted yet. */
+  /** A fresh, empty data folder, and a `project` folder beside it for floors; the office is not booted yet. */
   static async create(): Promise<OfficeTesting> {
     const dataDir = await mkdtemp(join(tmpdir(), 'cubo-office-'));
-    await mkdir(join(dataDir, 'project'));
-    return new OfficeTesting(dataDir);
+    const projectDir = await mkdtemp(join(tmpdir(), 'cubo-project-'));
+    return new OfficeTesting(dataDir, projectDir);
   }
 
   /** A folder a floor can open. */
   get project(): string {
-    return join(this.dataDir, 'project');
+    return this.projectDir;
   }
 
   /** Boots the office on its data folder and starts it; `listen` also serves it on a free loopback port. */
@@ -105,6 +108,7 @@ export class OfficeTesting {
   async dispose(): Promise<void> {
     await this.stop();
     await rm(this.dataDir, { recursive: true, force: true });
+    await rm(this.projectDir, { recursive: true, force: true });
   }
 
   /** A provider of the running office, to read it or spy on it. */

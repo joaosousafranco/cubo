@@ -2,6 +2,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { BrowserFrame } from '../models/Browser';
 import type { BrowserFailure } from '../models/BrowserFailure';
+import type { TaskPlace } from '../models/TaskPlace';
 import type { StdioToolServer } from './ToolAccess';
 
 /** A task's own test browser: the MCP server its agent drives it with, and what the agent is told about it. */
@@ -17,7 +18,7 @@ export type TestRunReport = { readonly exitCode: number; readonly output: string
 
 /** Headless browsers of each task's own, for its agent to test in; each goes when its task is done. */
 export abstract class TestBrowsers {
-  abstract open(taskId: string): Promise<Result<TestBrowser, BrowserFailure>>;
+  abstract open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>>;
   abstract close(taskId: string): Promise<void>;
   /** Sends pictures of the task's browser's newest page, about the size given, until unwatched. */
   abstract watch(

@@ -2,6 +2,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import type { BrowserFrame, BrowserSource } from '../../models/Browser';
 import type { BrowserFailure } from '../../models/BrowserFailure';
+import type { TaskPlace } from '../../models/TaskPlace';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type TestBrowser, TestBrowsers, type TestRunReport } from '../../ports/TestBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -21,8 +22,9 @@ export class SidePaneTestBrowsers implements TestBrowsers {
     private readonly seats: TaskTerminalAccess,
   ) {}
 
-  async open(taskId: string): Promise<Result<TestBrowser, BrowserFailure>> {
-    const [browser, failure] = await this.browsers.open(taskId);
+  async open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>> {
+    const { taskId } = place;
+    const [browser, failure] = await this.browsers.open(place);
     if (failure) return Fail(failure);
     await this.show(taskId, this.testBrowserKey(taskId), browser.endpoint, 'testBrowser');
     return Ok(browser);
