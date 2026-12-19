@@ -339,8 +339,7 @@ describe('AppRules', () => {
           TYPES,
         )[0]!;
       const installed = (leads: string) => ({
-        commands: read(leads).commands,
-        leads: read(leads).leads,
+        ...read(leads),
         grants: { ...anApp().grants, commands: ['go'] },
       });
 
@@ -358,6 +357,25 @@ describe('AppRules', () => {
 
       // Assert
       expect(grants).toEqual([true, true, false, false, false]);
+    });
+
+    it('switches off handing work to its lead when its own lead changed', () => {
+      // Arrange
+      const read = (lead: string) =>
+        models.appRules.parseApp(withFields(`name: x\ndescription: d\nlead: ${lead}`), TYPES)[0]!;
+      const installed = (lead: string) => ({
+        ...read(lead),
+        grants: { ...anApp().grants, commands: ['go'] },
+      });
+
+      // Act
+      const grants = [
+        models.appRules.regrant(installed('writer'), read('writer')),
+        models.appRules.regrant(installed('writer'), read('tester')),
+      ].map((each) => each.lead);
+
+      // Assert
+      expect(grants).toEqual([true, false]);
     });
 
     it('lets a command hand work to its own lead and the types it lists, and no other', () => {
