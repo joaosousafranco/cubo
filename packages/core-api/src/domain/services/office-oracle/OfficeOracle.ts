@@ -100,14 +100,29 @@ export class OfficeOracle {
     const deadline = AbortSignal.timeout(this.directorMs);
     const signal = question.signal ? AbortSignal.any([question.signal, deadline]) : deadline;
     const before = this.floorLines.get(question.floorId) ?? Promise.resolve();
-    const next = before.then(async (): Promise<Result<string, OracleAskFailure>> => {
+    const turn = async (): Promise<Result<string, OracleAskFailure>> => {
       if (signal.aborted) return Fail(new OracleFailure('the question was cancelled'));
       const { instruction: written, ...rest } = question;
-      const instruction = typeof written === 'string' ? written : await written();
+      const [instruction, failure] =
+        typeof written === 'string' ? Ok(written) : await this.written(written);
+      if (failure) return Fail(failure);
       return this.run({ ...rest, instruction, signal, timeoutMs: this.directorMs });
-    });
+    };
+    // A question before that went wrong never holds the line up.
+    const next = before.then(turn, turn);
     this.floorLines.set(question.floorId, next);
     return next;
+  }
+
+  /** A director's instruction, written now when it is written late; one that cannot be written is the office's failure. */
+  private async written(
+    instruction: () => Promise<string>,
+  ): Promise<Result<string, OracleFailure>> {
+    try {
+      return Ok(await instruction());
+    } catch {
+      return Fail(new OracleFailure('the question could not be written'));
+    }
   }
 
   /** Cancels the questions being asked and waits for them, and for those in line, to end; none is asked after. */
