@@ -11,6 +11,8 @@ const QUESTION: LeadQuestion = {
   reply: 'Done the rounding.\n\nShall I round per line or per invoice?',
   questions: [{ text: 'Round per line or per invoice?', options: ['Per line', 'Per invoice'] }],
   instructions: [],
+  asking: 'Fix the VAT rounding [working] (Ada, Software Engineer)\nGoal: Round VAT half up.',
+  floor: 'Add the export [working] (Rui, Reviewer)\nGoal: CSV of invoices.',
 };
 
 describe('LeadAnswerText', () => {
@@ -69,6 +71,31 @@ describe('LeadAnswerText', () => {
         ),
         end: instruction.includes(`…${'a'.repeat(LEAD_READS_CHARS - 'THE END'.length)}THE END`),
       }).toEqual({ brief: true, rules: true, end: true });
+    });
+
+    it('tells what the floor is doing, the asking task first, and to pass what only the user knows', () => {
+      // Act
+      const instruction = models.leadAnswerText.leadAnswerInstruction(QUESTION);
+
+      // Assert
+      expect({
+        heading: instruction.includes('What the floor is doing:'),
+        asking: instruction.includes(
+          'The task asking:\nFix the VAT rounding [working] (Ada, Software Engineer)',
+        ),
+        others: instruction.includes(
+          'The floor’s other tasks:\nAdd the export [working] (Rui, Reviewer)',
+        ),
+        preferences: instruction.includes('the user’s own preferences or facts'),
+      }).toEqual({ heading: true, asking: true, others: true, preferences: true });
+    });
+
+    it('leaves out the other tasks when the floor has none', () => {
+      // Act
+      const instruction = models.leadAnswerText.leadAnswerInstruction({ ...QUESTION, floor: '' });
+
+      // Assert
+      expect(instruction.includes('The floor’s other tasks')).toBe(false);
     });
 
     it('leaves out a way of working that is only spaces', () => {

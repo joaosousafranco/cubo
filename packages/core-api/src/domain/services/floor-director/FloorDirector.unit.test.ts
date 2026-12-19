@@ -123,6 +123,8 @@ describe('FloorDirector', () => {
         models.leadAnswerText,
         built.journal,
         models.taskLifecycle,
+        built.taskCardBoard,
+        models.taskCards,
       );
       await restartedLead.load();
       const restarted = new FloorDirector(

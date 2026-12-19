@@ -23,7 +23,8 @@ export class LeadAnswerText {
 
   /** The question the lead's model is asked about a person's questions. */
   leadAnswerInstruction(question: LeadQuestion): string {
-    const { lead, floorName, person, task, reply, questions, instructions } = question;
+    const { lead, floorName, person, task, reply, questions, instructions, asking, floor } =
+      question;
     const end =
       reply.trim().length > LEAD_READS_CHARS
         ? `…${reply.trim().slice(-LEAD_READS_CHARS)}`
@@ -49,9 +50,13 @@ export class LeadAnswerText {
       end,
       '>>>',
       ...rules,
+      'What the floor is doing:',
+      `The task asking:\n${asking}`,
+      ...(floor ? [`The floor’s other tasks:\n${floor}`] : []),
       'Answer a question only when the task, the reply or the floor’s instructions settle it, or when it asks how to do ' +
         'the work, which a lead decides. Leave to the user anything about what they want, the scope, money, deleting or ' +
-        'publishing, access and secrets, and anything you are not sure of.',
+        'publishing, access and secrets, the user’s own preferences or facts you do not know, and anything you are not ' +
+        'sure of: pass those.',
       'Reply one line per question: "answer: <number> | <your short answer>" or "pass: <number>". When the same kind of ' +
         'question would keep coming back, you may add one line "rule: <an instruction for every task on this floor>"; ' +
         'the user decides on it. Reply nothing else.',

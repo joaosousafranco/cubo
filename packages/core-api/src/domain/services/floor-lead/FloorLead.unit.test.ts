@@ -13,6 +13,12 @@ import { MAX_LEAD_ENTRIES } from './FloorLead';
 
 const RITA = aStaffMember();
 const MARTA = aStaffMember({ id: 'staff-2', name: 'Marta', agentTypeId: 'reviewer' });
+const ZOE = aStaffMember({
+  id: 'staff-4',
+  name: 'Zoe',
+  agentTypeId: 'reviewer',
+  floorId: 'floor-2',
+});
 const RUI = aStaffMember({ id: 'staff-3', name: 'Rui', floorId: 'floor-2' });
 const REVIEWER = anAgentType({
   id: 'reviewer',
@@ -370,6 +376,123 @@ describe('FloorLead', () => {
 
       // Assert
       expect(built.oracleRuntime.requests[0]?.cwd).toBe(folder);
+    });
+
+    it('briefs the lead with the asking task’s card and its parent’s, and the floor’s other cards', async () => {
+      // Arrange
+      const built = testOffice({
+        tasks: [
+          aTask({
+            id: 'parent',
+            title: 'Ship invoices',
+            prompt: 'Ship the invoices feature',
+            status: 'working',
+          }),
+          aTask({ parentTaskId: 'parent', title: 'Fix the VAT rounding', status: 'working' }),
+          aTask({
+            id: 'other',
+            title: 'Add the export',
+            prompt: 'CSV of invoices',
+            status: 'working',
+          }),
+          aTask({ id: 'abroad', floorId: 'floor-2', title: 'Pay the taxes', status: 'working' }),
+        ],
+        folders: ['/work/orders-api', '/work/finance'],
+        floors: [
+          aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } }),
+          aFloor({ id: 'floor-2', name: 'finance', path: '/work/finance' }),
+        ],
+        staff: [RITA, MARTA],
+        agentTypes: [anAgentType(), REVIEWER],
+        harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
+      });
+      await built.journal.load();
+
+      // Act
+      const deciding = built.lead.answer(built.journal.get('task-1')!, 'reply', QUESTIONS);
+      await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+      await deciding;
+
+      // Assert
+      const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+      const [asking = '', floor = ''] = prompt
+        .split('What the floor is doing:')[1]!
+        .split('The floor’s other tasks:');
+      expect({
+        askingOwn: asking.includes('Fix the VAT rounding'),
+        askingParent: asking.includes('Ship invoices'),
+        floorOther: floor.includes('Add the export'),
+        floorNotAsking: floor.includes('Fix the VAT rounding') || floor.includes('Ship invoices'),
+        floorNotAbroad: floor.includes('Pay the taxes'),
+      }).toEqual({
+        askingOwn: true,
+        askingParent: true,
+        floorOther: true,
+        floorNotAsking: false,
+        floorNotAbroad: false,
+      });
+    });
+
+    it('briefs the lead with the task’s title and prompt when the board has no card for it', async () => {
+      // Arrange
+      const built = office();
+
+      // Act
+      const deciding = built.lead.answer(aTask({ title: 'Lost one' }), 'reply', QUESTIONS);
+      await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+      await deciding;
+
+      // Assert
+      const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+      expect(prompt.includes('The task asking:\nLost one')).toBe(true);
+    });
+
+    it('asks one floor’s questions one at a time, and another floor’s at once', async () => {
+      // Arrange
+      const built = testOffice({
+        tasks: [
+          aTask({ id: 'a' }),
+          aTask({ id: 'b' }),
+          aTask({ id: 'c', floorId: 'floor-2', staffId: 'staff-3' }),
+        ],
+        folders: ['/work/orders-api', '/work/finance'],
+        floors: [
+          aFloor({ lead: { staffId: 'staff-2', since: TEST_NOW } }),
+          aFloor({
+            id: 'floor-2',
+            name: 'finance',
+            path: '/work/finance',
+            lead: { staffId: 'staff-4', since: TEST_NOW },
+          }),
+        ],
+        staff: [RITA, MARTA, RUI, ZOE],
+        agentTypes: [anAgentType(), REVIEWER],
+        harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
+      });
+      await built.journal.load();
+
+      // Act
+      const first = built.lead.answer(built.journal.get('a')!, 'reply', QUESTIONS);
+      const second = built.lead.answer(built.journal.get('b')!, 'reply', QUESTIONS);
+      const other = built.lead.answer(built.journal.get('c')!, 'reply', QUESTIONS);
+      await vi.waitFor(() => expect(built.oracleRuntime.sessions.length).toBeGreaterThan(1));
+      await flush();
+      const whileFirstRuns = built.oracleRuntime.sessions.length;
+      for (const session of [...built.oracleRuntime.sessions]) {
+        session.emit({ type: 'message', role: 'agent', text: 'answer: 1 | A\nanswer: 2 | B' });
+        session.finishTurn();
+      }
+      await vi.waitFor(() => expect(built.oracleRuntime.sessions.length).toBe(3));
+      const last = built.oracleRuntime.lastSession;
+      last.emit({ type: 'message', role: 'agent', text: 'answer: 1 | A\nanswer: 2 | B' });
+      last.finishTurn();
+
+      // Assert
+      expect({
+        whileFirstRuns,
+        kinds: [(await first).kind, (await second).kind, (await other).kind],
+        sessions: built.oracleRuntime.sessions.length,
+      }).toEqual({ whileFirstRuns: 2, kinds: ['answered', 'answered', 'answered'], sessions: 3 });
     });
 
     it('passes the questions it cannot settle to the user, with its suggestion first', async () => {

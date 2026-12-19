@@ -40,6 +40,10 @@ export type LeadQuestion = {
   readonly questions: readonly ReplyQuestion[];
   /** The floor's instructions for the task, as rules give them. */
   readonly instructions: readonly string[];
+  /** The asking task's card, and its parent's, described. */
+  readonly asking: string;
+  /** The floor's other cards, described; empty when there are none. */
+  readonly floor: string;
 };
 
 /** What the lead read from its model's answer: an answer per question it settles, and a rule it proposes, if any. */
