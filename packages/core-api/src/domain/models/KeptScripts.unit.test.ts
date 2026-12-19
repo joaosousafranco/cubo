@@ -1,0 +1,224 @@
+import { MAX_LISTED_SCRIPTS, MAX_SCRIPT_BYTES } from '@cubo/contract/kernel/KeptScripts';
+import { TestModels } from '../../../test/TestModels';
+import { InvalidKeptScriptFailure } from './InvalidKeptScriptFailure';
+import type { KeptScript } from './KeptScript';
+
+const models = new TestModels();
+const rules = models.keptScripts;
+
+const PROPOSAL = {
+  path: '.cubo/scripts/db-report.mjs',
+  name: 'db-report',
+  description: '  Counts orders by status.  ',
+  usage: ' node {path} <database file> ',
+};
+
+const aScript = (fields: Partial<KeptScript> = {}): KeptScript => ({
+  id: 'script-1',
+  floorId: 'floor-1',
+  scope: 'floor',
+  name: 'db-report',
+  file: 'db-report.mjs',
+  description: 'Counts orders.',
+  usage: 'node {path}',
+  source: { kind: 'you' },
+  kept: true,
+  createdAt: '2026-12-19T10:00:00.000Z',
+  updatedAt: '2026-12-19T10:00:00.000Z',
+  ...fields,
+});
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe('KeptScripts', () => {
+  describe('happy path', () => {
+    it('reads a proposal, trimmed, with its staged path and extension', () => {
+      // Act
+      const [read] = rules.readProposal(PROPOSAL);
+
+      // Assert
+      expect(read).toEqual({
+        stagedPath: '.cubo/scripts/db-report.mjs',
+        name: 'db-report',
+        extension: 'mjs',
+        description: 'Counts orders by status.',
+        usage: 'node {path} <database file>',
+      });
+    });
+
+    it('reads a script’s text', () => {
+      // Act
+      const [text] = rules.readText(bytes("print('é')\n"));
+
+      // Assert
+      expect(text).toBe("print('é')\n");
+    });
+
+    it('names a script’s file and place', () => {
+      // Act
+      const named = [
+        rules.fileOf('db-report', 'mjs'),
+        rules.placeOf(aScript()),
+        rules.placeOf(aScript({ scope: 'global' })),
+      ];
+
+      // Assert
+      expect(named).toEqual([
+        'db-report.mjs',
+        { scope: 'floor', floorId: 'floor-1' },
+        { scope: 'global' },
+      ]);
+    });
+
+    it('sees on a floor its own kept scripts and the global ones, oldest first', () => {
+      // Arrange
+      const scripts = [
+        aScript({ id: 'newer', createdAt: '2026-12-19T12:00:00.000Z' }),
+        aScript({
+          id: 'global',
+          scope: 'global',
+          floorId: 'floor-2',
+          createdAt: '2026-12-19T11:00:00.000Z',
+        }),
+        aScript({ id: 'elsewhere', floorId: 'floor-2' }),
+        aScript({ id: 'proposal', kept: false }),
+        aScript({ id: 'older', createdAt: '2026-12-19T09:00:00.000Z' }),
+      ];
+
+      // Act
+      const visible = rules.visibleOn(scripts, 'floor-1').map((script) => script.id);
+
+      // Assert
+      expect(visible).toEqual(['older', 'global', 'newer']);
+    });
+
+    it('finds the kept script a name means on a floor', () => {
+      // Arrange
+      const scripts = [
+        aScript({ id: 'mine' }),
+        aScript({ id: 'theirs', floorId: 'floor-2', name: 'other' }),
+      ];
+
+      // Act
+      const found = [
+        rules.matching(scripts, 'floor-1', 'db-report')?.id,
+        rules.matching(scripts, 'floor-1', 'other'),
+      ];
+
+      // Assert
+      expect(found).toEqual(['mine', undefined]);
+    });
+
+    it('says which floor blocks moving a script to every floor, or back to its own', () => {
+      // Arrange
+      const moving = aScript({ id: 'moving' });
+      const global = aScript({ id: 'global-one', scope: 'global' });
+      const toGlobal = [moving, aScript({ id: 'theirs', floorId: 'floor-2' })];
+      const toFloor = [global, aScript({ id: 'mine' })];
+
+      // Act
+      const clashes = [
+        rules.scopeClash(toGlobal, moving, 'global'),
+        rules.scopeClash([moving], moving, 'global'),
+        rules.scopeClash(toFloor, global, 'floor'),
+        rules.scopeClash([global], global, 'floor'),
+        rules.scopeClash(
+          [moving, aScript({ id: 'proposal', floorId: 'floor-2', kept: false })],
+          moving,
+          'global',
+        ),
+      ];
+
+      // Assert
+      expect(clashes).toEqual(['floor-2', undefined, 'floor-1', undefined, undefined]);
+    });
+
+    it('lists kept scripts for a first prompt, quoting a path with spaces', () => {
+      // Act
+      const block = rules.scriptsBlock([
+        {
+          name: 'db-report',
+          description: 'Counts orders.',
+          usage: 'node {path} <db>',
+          path: '/home/ana/.cubo/global/scripts/db-report.mjs',
+        },
+        {
+          name: 'tidy',
+          description: 'Tidies logs.',
+          usage: 'pwsh {path}',
+          path: 'C:\\Users\\Ana Lima\\.cubo\\global\\scripts\\tidy.ps1',
+        },
+      ]);
+
+      // Assert
+      expect(block).toBe(
+        '[Kept scripts: run one of these instead of redoing its work]\n' +
+          '- db-report: Counts orders. Run: node /home/ana/.cubo/global/scripts/db-report.mjs <db>\n' +
+          '- tidy: Tidies logs. Run: pwsh "C:\\Users\\Ana Lima\\.cubo\\global\\scripts\\tidy.ps1"\n\n',
+      );
+    });
+
+    it('lists the newest scripts when there are too many, still oldest first, and nothing for none', () => {
+      // Arrange
+      const many = Array.from({ length: MAX_LISTED_SCRIPTS + 1 }, (_, index) => ({
+        name: `s${index}`,
+        description: 'D.',
+        usage: 'sh {path}',
+        path: `/p/s${index}.sh`,
+      }));
+
+      // Act
+      const lines = rules.scriptsBlock(many).trim().split('\n').slice(1);
+
+      // Assert
+      expect({
+        count: lines.length,
+        first: lines[0],
+        last: lines.at(-1),
+        none: rules.scriptsBlock([]),
+      }).toEqual({
+        count: MAX_LISTED_SCRIPTS,
+        first: '- s1: D. Run: sh /p/s1.sh',
+        last: `- s${MAX_LISTED_SCRIPTS}: D. Run: sh /p/s${MAX_LISTED_SCRIPTS}.sh`,
+        none: '',
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['a path outside the staging folder', { path: 'scripts/db-report.mjs' }],
+      ['a path that climbs out', { path: '.cubo/scripts/../../.env' }],
+      ['a path with a dot segment', { path: '.cubo/scripts/./db-report.mjs' }],
+      ['an absolute path', { path: '/tmp/.cubo/scripts/db-report.mjs' }],
+      ['a backslash', { path: '.cubo\\scripts\\db-report.mjs' }],
+      ['the staging folder itself', { path: '.cubo/scripts' }],
+      ['no extension', { path: '.cubo/scripts/db-report' }],
+      ['an odd extension', { path: '.cubo/scripts/db-report.m js' }],
+      ['a name that is not kebab-case', { name: 'DB Report' }],
+      ['an empty description', { description: '   ' }],
+      ['a long description', { description: 'a'.repeat(301) }],
+      ['an empty usage', { usage: ' ' }],
+      ['a long usage', { usage: `node {path} ${'a'.repeat(300)}` }],
+      ['a usage without the path', { usage: 'node db-report.mjs' }],
+    ])('refuses %s', (_case, change) => {
+      // Act
+      const [, failure] = rules.readProposal({ ...PROPOSAL, ...change });
+
+      // Assert
+      expect(failure).toBeInstanceOf(InvalidKeptScriptFailure);
+    });
+
+    it.each([
+      ['too large', new Uint8Array(MAX_SCRIPT_BYTES + 1).fill(97)],
+      ['binary, with a NUL', bytes('a\0b')],
+      ['not UTF-8', new Uint8Array([0xff, 0xfe])],
+    ])('refuses a script that is %s', (_case, content) => {
+      // Act
+      const [, failure] = rules.readText(content);
+
+      // Assert
+      expect(failure).toBeInstanceOf(InvalidKeptScriptFailure);
+    });
+  });
+});
