@@ -15,6 +15,7 @@ import { ChatContexts } from '../../domain/services/session-contexts/ChatContext
 import { WorkshopContexts } from '../../domain/services/session-contexts/WorkshopContexts';
 import { SettingsService } from '../../domain/services/settings-service/SettingsService';
 import { SlotWatch } from '../../domain/services/slot-watch/SlotWatch';
+import { TaskCardBoard } from '../../domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../../domain/services/task-context-resolver/TaskContextResolver';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../../domain/services/task-notices/TaskNotices';
@@ -54,6 +55,7 @@ export const tasksProviders: Provider[] = [
   SettingsService,
   SlotWatch,
   TaskContextResolver,
+  TaskCardBoard,
   TaskJournal,
   TaskNotices,
   TaskPrompts,

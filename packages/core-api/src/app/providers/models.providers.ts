@@ -66,6 +66,7 @@ import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
 import { StillScreens } from '../../domain/models/StillScreens';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { TaskCards } from '../../domain/models/TaskCard';
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../../domain/models/TaskLifecycle';
 import { TaskRepeatRounds } from '../../domain/models/TaskRepeatRounds';
@@ -155,6 +156,7 @@ export const modelsProviders: Provider[] = [
   StillScreens,
   StoredIds,
   TaskCopyMerge,
+  TaskCards,
   TaskLifecycle,
   TaskRepeatRounds,
   Teamwork,
