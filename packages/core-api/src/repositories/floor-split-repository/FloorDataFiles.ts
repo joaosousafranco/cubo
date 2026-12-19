@@ -49,9 +49,15 @@ export class FloorDataFiles extends FloorDataFolders {
 
   async remove(floorId: string): Promise<Result<void, StorageFailure>> {
     this.removed.add(floorId);
-    await Promise.all(this.stores.map((store) => store.forgetFloor(floorId)));
     try {
-      await rm(this.folder.floorPath(floorId), { recursive: true, force: true });
+      await Promise.all(this.stores.map((store) => store.forgetFloor(floorId)));
+      // A file held a moment (on Windows, by a virus scanner or an indexer) is tried again before the delete fails.
+      await rm(this.folder.floorPath(floorId), {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 100,
+      });
       return Ok(undefined);
     } catch (error) {
       return Fail(new StorageFailure(error));
