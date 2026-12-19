@@ -248,6 +248,26 @@ describe('JSON persistence', () => {
       },
     );
 
+    it.each(stores)(
+      'keeps a transcript of %s saved while its remove waited',
+      async (_, make, pathOf) => {
+        // Arrange
+        const store = make(folder);
+        const saving = store.save('floor-1', 'task-1', [entry]);
+        const removing = store.remove('floor-1', 'task-1');
+
+        // Act
+        const [, failure] = await store.save('floor-1', 'task-1', [{ ...entry, id: 'n2' }]);
+        await Promise.all([saving, removing]);
+
+        // Assert
+        expect({ failure, content: await fileContent(pathOf(folder)) }).toEqual({
+          failure: undefined,
+          content: [{ ...entry, id: 'n2' }],
+        });
+      },
+    );
+
     it.each(stores)('refuses an unsafe floor id or id for %s', async (_, make) => {
       // Arrange
       const store = make(folder);
