@@ -211,6 +211,26 @@ describe('Teamwork', () => {
       });
     });
 
+    it('leaves a hidden type out of the colleagues and out of the requirements', () => {
+      // Arrange
+      const director = anAgentType({
+        id: 'floor-director',
+        title: 'Business analyst director',
+        description: 'Writes the requirements.',
+        hidden: true,
+      });
+
+      // Act
+      const section = models.teamwork.colleaguesSection(developer, [developer, tester, director]);
+      const picked = models.teamwork.requirementsType([director]);
+
+      // Assert
+      expect({ listed: section!.includes('floor-director'), picked }).toEqual({
+        listed: false,
+        picked: undefined,
+      });
+    });
+
     it('picks the requirements type by name first, ties by id', () => {
       // Act
       const picked = models.teamwork.requirementsType([

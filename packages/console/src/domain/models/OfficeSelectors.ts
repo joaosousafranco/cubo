@@ -85,7 +85,9 @@ export class OfficeSelectors {
     floorId?: string,
   ): readonly AgentTypeView[] {
     const floor = snapshot.floors.find((one) => one.id === floorId);
-    return snapshot.agentTypes.filter((type) => !type.temporary && this.typeOnFloor(type, floor));
+    return snapshot.agentTypes.filter(
+      (type) => !type.temporary && !type.hidden && this.typeOnFloor(type, floor),
+    );
   }
 
   /** The skills of a floor's library; with no floor, the office-wide ones. */

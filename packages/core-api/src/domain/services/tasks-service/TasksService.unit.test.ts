@@ -638,6 +638,19 @@ describe('TasksService', () => {
       expect(failure).toEqual(new TriageFailure('the office has no agent types'));
     });
 
+    it('fails when the office has no agent types but the hidden floor director', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [anAgentType({ id: 'floor-director', hidden: true })],
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.create(AUTO);
+
+      // Assert
+      expect(failure).toEqual(new TriageFailure('the office has no agent types'));
+    });
+
     it('reports a storage failure when reading the agent types', async () => {
       // Arrange
       const office = await loaded();

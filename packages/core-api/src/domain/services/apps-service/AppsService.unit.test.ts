@@ -44,6 +44,7 @@ function office() {
       anAgentType(),
       anAgentType({ id: 'writer', title: 'Writer' }),
       anAgentType({ id: 'tmp', temporary: true }),
+      anAgentType({ id: 'floor-director', hidden: true }),
     ],
     staff: [
       aStaffMember(),
@@ -151,15 +152,22 @@ describe('AppsService', () => {
     const broken = new StorageFailure('disk');
 
     // Act
+    appFolders.write(
+      '/apps/hidden',
+      'APP.md',
+      APP_MD.replace('lead: writer', 'lead: floor-director'),
+    );
     const temporary = (await apps.inspect('/apps/tmp'))[1];
+    const hidden = (await apps.inspect('/apps/hidden'))[1];
     vi.spyOn(floors, 'get').mockResolvedValueOnce(Fail(broken));
     const floor = (await apps.install('floor-1', FOLDER, ALL))[1];
     vi.spyOn(agentTypes, 'list').mockResolvedValueOnce(Fail(broken));
     const types = (await apps.inspect(FOLDER))[1];
 
     // Assert
-    expect([temporary, floor, types]).toEqual([
+    expect([temporary, hidden, floor, types]).toEqual([
       new InvalidAppFailure('Its lead "tmp" is not an agent type of the office.'),
+      new InvalidAppFailure('Its lead "floor-director" is not an agent type of the office.'),
       broken,
       broken,
     ]);

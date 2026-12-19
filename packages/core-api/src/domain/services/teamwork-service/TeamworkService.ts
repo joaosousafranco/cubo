@@ -464,11 +464,12 @@ export class TeamworkService {
     name: string,
   ): Result<AgentType, DelegationRefusedFailure> {
     const wanted = name.trim().toLowerCase();
-    const found = types.find(
+    const choices = types.filter((type) => !type.hidden);
+    const found = choices.find(
       (type) => type.id.toLowerCase() === wanted || type.title.toLowerCase() === wanted,
     );
     if (found) return Ok(found);
-    const known = [...types]
+    const known = [...choices]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((type) => `${type.id} (${type.title})`)
       .join(', ');

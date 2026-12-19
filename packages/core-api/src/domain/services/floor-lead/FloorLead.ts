@@ -15,6 +15,7 @@ import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
+import type { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import type { InvalidStaffFailure } from '../../models/InvalidStaffFailure';
 import { MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -53,6 +54,7 @@ export type SeatFailure =
   | FloorNotFoundFailure
   | StaffNotFoundFailure
   | StaffNotOnFloorFailure
+  | HiddenAgentTypeFailure
   | InvalidStaffFailure
   | StorageFailure;
 

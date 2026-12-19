@@ -288,6 +288,29 @@ describe('AgentTypesService', () => {
     const manifest = (title: string, harness = 'harness-1') =>
       `---\ntitle: ${title}\ndescription: ${title} work\nharness: ${harness}\nrun-mode: plan\n---\n\nWork.`;
 
+    it('leaves a hidden type as it was: a sync never takes its title, moves it to floors or forgets it', async () => {
+      // Arrange
+      const hidden = anAgentType({ id: 'floor-director', title: 'Reviewer', hidden: true });
+      const office = testOffice({ staff: [], agentTypes: [hidden] });
+      const service = office.agentTypesService;
+
+      // Act
+      const [mirrored] = await service.mirror('reg-1', [manifest('Reviewer')], ['floor-2']);
+      await service.refloor('reg-1', ['floor-3']);
+      await service.forget('reg-1');
+
+      // Assert
+      expect({
+        taken: mirrored?.taken,
+        kept: mirrored?.kept,
+        type: office.agentTypes.all(),
+      }).toEqual({
+        taken: ['Reviewer'],
+        kept: [],
+        type: [hidden],
+      });
+    });
+
     it('brings them read-only on its floors, keeps their ids from sync to sync, and leaves out what it cannot take', async () => {
       // Arrange
       const office = testOffice({ staff: [] });

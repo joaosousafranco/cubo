@@ -8,11 +8,13 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffRepository } from '../../../repositories/staff-repository/StaffRepository';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
+import { FLOOR_DIRECTOR_TYPE_ID } from '../../models/BuiltInAgentTypes';
 import type { DepartmentNameTakenFailure } from '../../models/DepartmentNameTakenFailure';
 import { DepartmentNotFoundFailure } from '../../models/DepartmentNotFoundFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HireNames } from '../../models/HireNames';
 import type { InvalidDepartmentNameFailure } from '../../models/InvalidDepartmentNameFailure';
@@ -51,6 +53,7 @@ export type HireFailure =
   | FloorNotFoundFailure
   | DepartmentNotFoundFailure
   | AgentTypeNotFoundFailure
+  | HiddenAgentTypeFailure
   | InvalidStaffFailure
   | StorageFailure;
 
@@ -94,6 +97,21 @@ export class StaffService {
   }
 
   async hire(input: HireInput, autoHired = false): Promise<Result<StaffMember, HireFailure>> {
+    return this.hired(input, autoHired, false);
+  }
+
+  /** Hires the floor's director: the only way to hire a person of the hidden director type. */
+  async hireDirector(
+    input: Omit<HireInput, 'agentTypeId'>,
+  ): Promise<Result<StaffMember, HireFailure>> {
+    return this.hired({ ...input, agentTypeId: FLOOR_DIRECTOR_TYPE_ID }, false, true);
+  }
+
+  private async hired(
+    input: HireInput,
+    autoHired: boolean,
+    mayBeHidden: boolean,
+  ): Promise<Result<StaffMember, HireFailure>> {
     const [floor, floorFailure] = await this.floors.get(input.floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(input.floorId));
@@ -102,6 +120,7 @@ export class StaffService {
     const [agentType, typeFailure] = await this.agentTypes.get(input.agentTypeId);
     if (typeFailure) return Fail(typeFailure);
     if (!agentType) return Fail(new AgentTypeNotFoundFailure(input.agentTypeId));
+    if (agentType.hidden && !mayBeHidden) return Fail(new HiddenAgentTypeFailure(agentType.id));
     const [everyone, listFailure] = await this.staff.list();
     if (listFailure) return Fail(listFailure);
 
@@ -166,10 +185,20 @@ export class StaffService {
   async update(
     staffId: string,
     changes: StaffChanges,
-  ): Promise<Result<StaffMember, StaffNotFoundFailure | InvalidStaffFailure | StorageFailure>> {
+  ): Promise<
+    Result<
+      StaffMember,
+      StaffNotFoundFailure | HiddenAgentTypeFailure | InvalidStaffFailure | StorageFailure
+    >
+  > {
     const [member, getFailure] = await this.staff.get(staffId);
     if (getFailure) return Fail(getFailure);
     if (!member) return Fail(new StaffNotFoundFailure(staffId));
+    if (changes.agentTypeId) {
+      const [next, typeFailure] = await this.agentTypes.get(changes.agentTypeId);
+      if (typeFailure) return Fail(typeFailure);
+      if (next?.hidden) return Fail(new HiddenAgentTypeFailure(next.id));
+    }
     const [updated, failure] = this.staffMemberRules.updateStaffMember(member, changes);
     if (failure) return Fail(failure);
     const [stored, storeFailure] = await this.store(updated);
