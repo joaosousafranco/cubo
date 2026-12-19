@@ -41,8 +41,12 @@ records, you do with a short script that you write and run with your own tools. 
 raw data into the conversation to work through it yourself: a script is faster, cheaper and does not misread.
 - Example: a database with hundreds of rows → query it or script it for only what the task needs, then reason on that.
 - Keep the judgment for yourself: what to ask of the data, and what its answer means.
-- A script worth running again (the same question will come back, or the check repeats) → say so in your reply and suggest
-  keeping it in the repository, where its conventions put scripts. Keep it there only when the user agrees.`;
+- A script worth running again → say so in your reply. One that belongs to the project (its own tooling, which the team
+  would use) → suggest it for the repository, as a change the user reviews. One that is this floor's own helper → write it in
+  .cubo/scripts/ in your folder and propose keeping it with scripts_propose. A kept script takes its inputs as arguments: no
+  paths of your own folder, no secrets written in.
+- Your task starts with the kept scripts, when the floor has any. One that fits → run it instead of writing it again. One
+  that almost fits → run it, or propose a new version under the same name.`;
 
 /** Composes the instructions a person of an agent type works by. */
 @Injectable()

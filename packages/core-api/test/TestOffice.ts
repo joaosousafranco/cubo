@@ -327,6 +327,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.tokens,
     models.attachments,
     new TurnWatch(clock),
+    scripts,
   );
   const rewind = new TaskRewind(
     journal,
@@ -567,6 +568,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.floorDial,
     models.folderDeletion,
     models.folderAccess,
+    scripts,
   );
   const interview = new FloorInterview(
     floors,

@@ -130,12 +130,28 @@ describe('FloorsService', () => {
       expect(office.floors.find('floor-1')!.departments).toEqual(aFloor().departments);
     });
 
-    it('closes a floor with its people and tasks', async () => {
+    it('closes a floor with its people, tasks and kept scripts', async () => {
       // Arrange
       const office = testOffice({
         tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', floorId: 'floor-2' })],
+        scripts: [
+          {
+            id: 'script-1',
+            floorId: 'floor-1',
+            scope: 'floor',
+            name: 'db-report',
+            file: 'db-report.mjs',
+            description: 'Counts.',
+            usage: 'node {path}',
+            source: { kind: 'you' },
+            kept: true,
+            createdAt: '2026-12-01T10:00:00.000Z',
+            updatedAt: '2026-12-01T10:00:00.000Z',
+          },
+        ],
       });
       await office.journal.load();
+      await office.scripts.load();
 
       // Act
       const [, failure] = await office.floorsService.close('floor-1');
@@ -147,7 +163,15 @@ describe('FloorsService', () => {
         staff: office.staff.all(),
         tasks: office.journal.all().map((t) => t.id),
         tidied: office.worktrees.tidied,
-      }).toEqual({ failure: undefined, floors: [], staff: [], tasks: ['task-2'], tidied: [] });
+        scripts: office.scriptRecords.all(),
+      }).toEqual({
+        failure: undefined,
+        floors: [],
+        staff: [],
+        tasks: ['task-2'],
+        tidied: [],
+        scripts: [],
+      });
     });
 
     it('tidies the worktrees of a git floor it closes', async () => {

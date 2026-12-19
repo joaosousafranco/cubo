@@ -37,6 +37,7 @@ import type { AgentTerminals } from '../../ports/AgentRuntime';
 import type { Checkpoints } from '../../ports/Checkpoints';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { HarnessFolderSync } from '../harness-folder-sync/HarnessFolderSync';
+import type { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
 import type { NotebookService } from '../notebook-service/NotebookService';
 import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import type { PlaybookRunner } from '../playbook-runner/PlaybookRunner';
@@ -132,6 +133,8 @@ function setup(
     harnessFolders?: HarnessFolders;
     checkpoints?: FakeCheckpoints;
     toolsOffline?: boolean;
+    /** The blocks a first prompt starts with: the floor's notebook and its kept scripts. */
+    opening?: { notebook: string; scripts: string };
   } = {},
 ) {
   const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
@@ -200,7 +203,7 @@ function setup(
       recordCompaction: () => undefined,
       ...options.usage,
     }),
-    mock<NotebookService>({ open: () => '' }),
+    mock<NotebookService>({ open: () => options.opening?.notebook ?? '' }),
     options.checkpoints ?? NO_CHECKPOINTS,
     mock<TaskTerminals>({ forTask: () => NO_TERMINALS, busy: () => false, ...options.terminals }),
     options.copies ?? new FakeTaskCopies(),
@@ -221,6 +224,7 @@ function setup(
     models.tokens,
     models.attachments,
     new TurnWatch(clock),
+    mock<KeptScriptsService>({ open: () => options.opening?.scripts ?? '' }),
   );
   return {
     clock,
@@ -1540,6 +1544,25 @@ describe('TaskRunner', () => {
       const { runtime } = await started();
 
       expect(runtime.lastSession.modes).toEqual([]);
+    });
+
+    it('starts the first prompt with the notebook, then the kept scripts, and later prompts with neither', async () => {
+      // Arrange
+      const { runtime, runner } = await started({
+        opening: { notebook: '[Notebook]\n\n', scripts: '[Kept scripts]\n\n' },
+      });
+      runtime.lastSession.finishTurn();
+      await flush();
+
+      // Act
+      void runner.send('task-1', 'Also update the docs');
+      await flush();
+
+      // Assert
+      expect(runtime.lastSession.prompts).toEqual([
+        '[Notebook]\n\n[Kept scripts]\n\nFix the bug',
+        'Also update the docs',
+      ]);
     });
 
     it('sends follow-up messages in a new turn', async () => {
