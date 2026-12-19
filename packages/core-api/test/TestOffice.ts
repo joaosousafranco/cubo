@@ -234,7 +234,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const oracleRuntime = new FakeAgentRuntime();
   const scratch = new FakeScratchSpace();
-  const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch);
+  const oracle = new OfficeOracle(oracleRuntime, harnesses, settingsProvider, scratch, floors);
   const leadRecords = new InMemoryRepository<LeadEntry>();
   const grants = new CountingToolGrants();
   grants.listen('http://127.0.0.1:4517/mcp');

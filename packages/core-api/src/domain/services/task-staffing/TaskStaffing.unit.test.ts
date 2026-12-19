@@ -223,9 +223,11 @@ describe('TaskStaffing', () => {
       // Assert
       expect({
         question: office.oracleRuntime.sessions[0]?.prompts[0],
+        folder: office.oracleRuntime.requests[0]?.cwd,
         departmentId: staffed?.assignment.staff?.departmentId,
       }).toEqual({
         question: expect.stringContaining('1. Engineering — Builds things\n2. Docs\n\n'),
+        folder: '/work/orders-api',
         departmentId: 'dep-1',
       });
     });

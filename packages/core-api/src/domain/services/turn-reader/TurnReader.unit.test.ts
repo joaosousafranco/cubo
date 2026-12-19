@@ -42,7 +42,7 @@ describe('TurnReader', () => {
     }).toEqual({
       asked: true,
       needsReply: [{ text: 'Update the docs too?', options: ['Yes, all', 'Only the README'] }],
-      folder: '/scratch/reply-1',
+      folder: '/work/orders-api',
     });
   });
 

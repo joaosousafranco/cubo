@@ -1,9 +1,10 @@
-import { aHarness } from '../../../../test/builders';
+import { aFloor, aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
 import { FakeScratchSpace } from '../../../../test/FakeScratchSpace';
 import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { flush } from '../../../../test/TestOffice';
+import type { Floor } from '../../models/Floor';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
@@ -17,9 +18,10 @@ class TimedOracle extends OfficeOracle {
     runtime: FakeAgentRuntime,
     harnesses: InMemoryRepository<Harness>,
     scratch: FakeScratchSpace,
+    floors: InMemoryRepository<Floor>,
     protected override readonly timeoutMs: number,
   ) {
-    super(runtime, harnesses, new FixedSettings(), scratch);
+    super(runtime, harnesses, new FixedSettings(), scratch, floors);
   }
 }
 
@@ -27,14 +29,63 @@ function setup(timeoutMs?: number) {
   const runtime = new FakeAgentRuntime();
   const harnesses = new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]);
   const scratch = new FakeScratchSpace();
+  const floors = new InMemoryRepository<Floor>([
+    aFloor({ id: 'floor-1', path: '/work/orders-api' }),
+  ]);
   const oracle =
     timeoutMs === undefined
-      ? new OfficeOracle(runtime, harnesses, new FixedSettings(), scratch)
-      : new TimedOracle(runtime, harnesses, scratch, timeoutMs);
-  return { runtime, harnesses, scratch, oracle };
+      ? new OfficeOracle(runtime, harnesses, new FixedSettings(), scratch, floors)
+      : new TimedOracle(runtime, harnesses, scratch, floors, timeoutMs);
+  return { runtime, harnesses, scratch, floors, oracle };
 }
 
 describe('OfficeOracle', () => {
+  describe('happy path', () => {
+    it("opens a question about a floor in the floor's folder and makes no scratch folder", async () => {
+      // Arrange
+      const { runtime, scratch, oracle } = setup();
+
+      // Act
+      const answering = oracle.ask({ kind: 'triage', instruction: 'Which?', floorId: 'floor-1' });
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+      const [answer] = await answering;
+
+      // Assert
+      expect({
+        answer,
+        cwd: runtime.requests[0]?.cwd,
+        created: scratch.created,
+        removed: scratch.removed,
+      }).toEqual({ answer: 'ok', cwd: '/work/orders-api', created: [], removed: [] });
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['the floor is gone', 'floor-9', false],
+      ['the floors cannot be read', 'floor-1', true],
+    ])('falls back to a scratch folder when %s', async (_name, floorId, unreadable) => {
+      // Arrange
+      const { runtime, scratch, floors, oracle } = setup();
+      if (unreadable) floors.failOn('get', new StorageFailure(new Error('disk')));
+
+      // Act
+      const answering = oracle.ask({ kind: 'triage', instruction: 'Which?', floorId });
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+      await answering;
+
+      // Assert
+      expect({ cwd: runtime.requests[0]?.cwd, removed: scratch.removed }).toEqual({
+        cwd: '/scratch/triage-1',
+        removed: ['/scratch/triage-1'],
+      });
+    });
+  });
+
   it('asks the office harness in a scratch folder and returns the agent reply', async () => {
     // Arrange
     const { runtime, scratch, oracle } = setup();

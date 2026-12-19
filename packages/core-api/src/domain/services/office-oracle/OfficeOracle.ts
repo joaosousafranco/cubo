@@ -1,6 +1,8 @@
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HarnessesRepository } from '../../../repositories/harnesses-repository/HarnessesRepository';
 import type { Harness } from '../../models/Harness';
 import { HarnessAuthenticationFailure } from '../../models/HarnessAuthenticationFailure';
@@ -21,6 +23,8 @@ export type OracleQuestion = {
   readonly signal?: AbortSignal;
   /** The harness that answers, when not the office's own: a floor lead answers on its agent type's. */
   readonly harnessId?: string;
+  /** The floor the question is about: the session opens in its folder; without it, or when it is gone, in a scratch folder. */
+  readonly floorId?: string;
 };
 
 /** How long the model has to answer: a task that waits for its triage waits at most this long. */
@@ -35,9 +39,9 @@ export type OracleAskFailure = OracleFailure | HarnessAuthenticationFailure;
 type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancelled' };
 
 /**
- * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in a scratch
- * folder of its own, with every tool refused, one prompt and one turn. Questions the user waits for run at once, apart from
- * each other; background ones (task names) run one at a time.
+ * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
+ * folder of the floor it is about or else in a scratch folder of its own, with every tool refused, one prompt and one
+ * turn. Questions the user waits for run at once, apart from each other; background ones (task names) run one at a time.
  */
 @Injectable()
 export class OfficeOracle {
@@ -54,6 +58,7 @@ export class OfficeOracle {
     private readonly harnesses: HarnessesRepository,
     private readonly settings: SettingsService,
     private readonly scratch: ScratchSpace,
+    private readonly floors: FloorsRepository,
   ) {}
 
   ask(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
@@ -86,10 +91,19 @@ export class OfficeOracle {
     const [harness, failure] = await this.harnesses.get(harnessId);
     if (failure) return Fail(new OracleFailure('the office could not read its harnesses'));
     if (!harness) return Fail(new OracleFailure(`the harness "${harnessId}" is not registered`));
+    const floorFolder = await this.floorFolder(question.floorId);
+    if (floorFolder !== undefined) return this.answer(harness, floorFolder, question);
     const folder = await this.scratch.create(question.kind);
     const answer = await this.answer(harness, folder, question);
     await this.scratch.remove(folder);
     return answer;
+  }
+
+  /** The folder of the floor a question is about; none when it has no floor, or the floor is gone or cannot be read. */
+  private async floorFolder(floorId: string | undefined): Promise<string | undefined> {
+    if (floorId === undefined) return undefined;
+    const [floor] = await this.floors.get(floorId);
+    return floor?.path;
   }
 
   private async answer(

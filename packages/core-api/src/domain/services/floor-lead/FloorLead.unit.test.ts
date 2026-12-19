@@ -463,6 +463,7 @@ describe('FloorLead', () => {
       expect({
         decision,
         harness: built.oracleRuntime.requests[0]?.harness.id,
+        folder: built.oracleRuntime.requests[0]?.cwd,
         brief: prompt.includes('Your own way of working:\nKeep changes small.'),
         rules: prompt.includes('- Write tests first.'),
         person: prompt.includes('Rita, a Software Engineer on your floor'),
@@ -478,6 +479,7 @@ describe('FloorLead', () => {
             '[Marta, the floor lead, answers your questions]\n1. Round per line or per invoice?\n   → Per line\n2. Update the docs?\n   → Yes',
         },
         harness: 'harness-2',
+        folder: '/work/orders-api',
         brief: true,
         rules: true,
         person: true,

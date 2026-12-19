@@ -266,6 +266,7 @@ export class TaskStaffing {
     });
     const [answer] = await this.oracle.ask({
       kind: 'department',
+      floorId: floor.id,
       instruction: this.departmentFit.departmentFitInstruction(
         agentType,
         this.oracleText.typeName(agentType),
