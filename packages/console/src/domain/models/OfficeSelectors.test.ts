@@ -183,6 +183,125 @@ describe('OfficeSelectors', () => {
     expect(chip).toBe(expected);
   });
 
+  const QUESTION = [{ text: 'Which one?', options: [] }];
+
+  it.each([
+    ['waiting for permission', { status: 'waiting' }, 'needsYou'],
+    ['idle with a question', { status: 'idle', needsReply: QUESTION }, 'needsYou'],
+    ['idle with an empty question list', { status: 'idle', needsReply: [] }, 'toReview'],
+    ['failed', { status: 'failed' }, 'failed'],
+    ['starting', { status: 'starting' }, 'starting'],
+    ['working', { status: 'working' }, 'working'],
+    ['queued', { status: 'queued' }, 'queued'],
+    ['idle', { status: 'idle' }, 'toReview'],
+    ['stopped', { status: 'stopped' }, 'stopped'],
+    ['cancelled', { status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }, 'cancelled'],
+    ['closed', { status: 'closed' }, 'closed'],
+  ] as const)('a task %s reads %s', (_, fields, expected) => {
+    // Arrange
+    const task = aTask(fields);
+    const snapshot = aSnapshot({ tasks: [task] });
+
+    // Act
+    const state = selectors.taskState(snapshot, task);
+
+    // Assert
+    expect(state).toBe(expected);
+  });
+
+  it.each([
+    ['open sub-tasks and no question', {}, 'open', 'withColleagues'],
+    ['open sub-tasks and a question', { needsReply: QUESTION }, 'open', 'needsYou'],
+    ['only closed sub-tasks', {}, 'closed', 'toReview'],
+  ] as const)('an idle task with %s reads %s', (_, fields, subStatus, expected) => {
+    // Arrange
+    const task = aTask({ id: 'main', status: 'idle', ...fields });
+    const sub = aTask({ id: 'sub', staffId: 'staff-2', parentTaskId: 'main' });
+    const snapshot = aSnapshot({
+      tasks: [task, { ...sub, status: subStatus === 'open' ? 'working' : 'closed' }],
+    });
+
+    // Act
+    const state = selectors.taskState(snapshot, task);
+
+    // Assert
+    expect(state).toBe(expected);
+  });
+
+  it.each([
+    [
+      'working and a question',
+      [{ status: 'working' }, { status: 'idle', needsReply: QUESTION }],
+      'needsYou',
+      't1',
+    ],
+    ['working and failed', [{ status: 'working' }, { status: 'failed' }], 'failed', 't1'],
+    [
+      'failed and waiting for permission',
+      [{ status: 'failed' }, { status: 'waiting' }],
+      'needsYou',
+      't1',
+    ],
+    ['queued and to review', [{ status: 'idle' }, { status: 'queued' }], 'queued', 't1'],
+    ['to review and stopped', [{ status: 'stopped' }, { status: 'idle' }], 'toReview', 't1'],
+    ['starting', [{ status: 'starting' }], 'working', 't0'],
+    [
+      'cancelled',
+      [{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }],
+      'cancelled',
+      't0',
+    ],
+    ['only closed tasks', [{ status: 'closed' }], 'free', undefined],
+    ['no task', [], 'free', undefined],
+  ] as const)('a person with %s reads %s, from task %s', (_, tasks, expected, current) => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: tasks.map((fields, index) => aTask({ id: `t${index}`, ...fields })),
+    });
+
+    // Act
+    const read = {
+      state: selectors.personState(snapshot, 'staff-1'),
+      current: selectors.currentTaskOf(snapshot, 'staff-1')?.id,
+    };
+
+    // Assert
+    expect(read).toEqual({ state: expected, current });
+  });
+
+  it('picks the latest of the tasks that share the person’s state', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'older', status: 'working', updatedAt: '2026-12-11T09:00:00.000Z' }),
+        aTask({ id: 'review', status: 'idle', updatedAt: '2026-12-11T13:00:00.000Z' }),
+        aTask({ id: 'latest', status: 'starting', updatedAt: '2026-12-11T12:00:00.000Z' }),
+      ],
+    });
+
+    // Act
+    const task = selectors.currentTaskOf(snapshot, 'staff-1');
+
+    // Assert
+    expect(task?.id).toBe('latest');
+  });
+
+  it('reads a helper whose part closed while the main task is open as free', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'idle' }),
+        aTask({ id: 'part', parentTaskId: 'main', status: 'closed' }),
+      ],
+    });
+
+    // Act
+    const state = selectors.personState(snapshot, 'staff-1');
+
+    // Assert
+    expect(state).toBe('free');
+  });
+
   it('picks the task that needs the person most', () => {
     // Arrange
     const snapshot = aSnapshot({
