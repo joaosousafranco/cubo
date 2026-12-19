@@ -163,12 +163,14 @@ describe('FloorInterview', () => {
       expect({
         reading,
         kind: questions[0]?.kind,
+        floorId: questions[0]?.floorId,
         signal: questions[0]?.signal === signal,
         files: questions[0]?.instruction.includes('=== README.md ===\n# Shop\nSells things.'),
         survey: questions[0]?.instruction.includes('The folder holds 3 files.'),
       }).toEqual({
         reading: { found: 'A shop.', read: ['README.md'], questions: ['Who uses it?'] },
         kind: 'interview',
+        floorId: 'floor-9',
         signal: true,
         files: true,
         survey: true,
@@ -303,6 +305,7 @@ describe('FloorInterview', () => {
       // Assert
       expect({
         team,
+        floorId: questions[0]?.floorId,
         answers: questions[0]?.instruction.includes('- Who? → Clients'),
         temporary: questions[0]?.instruction.includes('only-once'),
         signal: questions[0]?.signal === signal,
@@ -312,6 +315,7 @@ describe('FloorInterview', () => {
           autonomy: { preset: 'careful', reason: 'Live' },
           firstTask: { title: 'Start', prompt: 'Write tests', reason: 'First' },
         },
+        floorId: 'floor-9',
         answers: true,
         temporary: false,
         signal: true,

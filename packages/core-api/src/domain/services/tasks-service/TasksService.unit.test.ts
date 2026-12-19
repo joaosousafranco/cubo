@@ -348,7 +348,7 @@ describe('TasksService', () => {
         outcome: start?.outcome,
         questions: office.oracleRuntime.sessions.length,
       }).toEqual({
-        asked: '/scratch/triage-1',
+        asked: '/work/orders-api',
         instruction: true,
         task: expect.objectContaining({
           staffId: 'staff-1',
@@ -738,7 +738,7 @@ Who: software-engineer
         instruction: office.oracleRuntime.sessions[0]?.prompts[0],
         task: start?.task,
       }).toEqual({
-        asked: '/scratch/playbook-1',
+        asked: '/work/orders-api',
         instruction: expect.stringContaining(
           '- check-and-fix: Check and fix. A tester checks, a developer fixes.',
         ),
@@ -778,11 +778,13 @@ Who: software-engineer
       // Act
       const [start] = await office.tasksService.create({ ...FOR_DEVELOPERS, playbookId: 'auto' });
 
+      await flush();
+
       // Assert
       expect({
         task: start?.task.playbook,
         asked: office.oracleRuntime.requests.map((request) => request.cwd),
-      }).toEqual({ task: undefined, asked: ['/scratch/name-1'] });
+      }).toEqual({ task: undefined, asked: ['/work/orders-api'] });
     });
   });
 

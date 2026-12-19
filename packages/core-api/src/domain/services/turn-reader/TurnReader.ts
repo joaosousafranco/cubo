@@ -39,6 +39,7 @@ export class TurnReader {
     if (!reply) return;
     const [answer, failure] = await this.oracle.askInLine({
       kind: 'reply',
+      floorId: task.floorId,
       instruction: this.turnReading.turnReadingInstruction(reply),
     });
     if (failure) return;

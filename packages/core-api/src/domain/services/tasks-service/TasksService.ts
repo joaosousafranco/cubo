@@ -364,6 +364,7 @@ export class TasksService {
     if (fitting.length === 0) return Ok(undefined);
     const [answer] = await this.oracle.ask({
       kind: 'playbook',
+      floorId: floor.id,
       instruction: this.playbookRules.playbookChoiceInstruction(input.prompt, fitting),
       signal,
     });
@@ -386,6 +387,7 @@ export class TasksService {
     if (types.length === 0) return Fail(new TriageFailure('the office has no agent types'));
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'triage',
+      floorId,
       instruction: `${await this.lead.triagePreface(floorId)}${this.triageText.triageInstruction(prompt, types, { shared: this.settings.current().teamwork !== 'alone' })}`,
       signal,
     });
@@ -444,7 +446,7 @@ export class TasksService {
     if (keepFailure) return Fail(keepFailure);
     this.journal.save(named ?? following);
     this.runner.pump();
-    if (!named) this.nameInBackground(task.id, plan.nameFrom);
+    if (!named) this.nameInBackground(task.id, task.floorId, plan.nameFrom);
     const started = this.journal.get(task.id)!;
     this.events.publish({
       type: 'notice',
@@ -458,9 +460,9 @@ export class TasksService {
   }
 
   /** The short name, inferred from the prompt in the background, replaces the title taken from its first line. */
-  private nameInBackground(taskId: string, text: string): void {
+  private nameInBackground(taskId: string, floorId: string, text: string): void {
     void this.oracle
-      .askInLine({ kind: 'name', instruction: this.naming.namingInstruction(text) })
+      .askInLine({ kind: 'name', floorId, instruction: this.naming.namingInstruction(text) })
       .then(([answer]) => {
         const task = this.journal.get(taskId);
         const [renamed] =

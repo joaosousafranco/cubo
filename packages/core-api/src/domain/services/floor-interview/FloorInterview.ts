@@ -100,6 +100,7 @@ export class FloorInterview {
     });
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'interview',
+      floorId: floor.id,
       instruction,
       ...(signal ? { signal } : {}),
     });
@@ -151,6 +152,7 @@ export class FloorInterview {
     });
     const [answer, oracleFailure] = await this.oracle.ask({
       kind: 'interview',
+      floorId: floor.id,
       instruction,
       ...(signal ? { signal } : {}),
     });

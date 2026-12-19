@@ -260,6 +260,7 @@ export class FloorLead {
       .map((rule) => rule.text);
     const [answer, failure] = await this.oracle.askInLine({
       kind: 'lead',
+      floorId: floor.id,
       instruction: this.leadAnswerText.leadAnswerInstruction({
         lead: { name: seated.lead.name, instructions: seated.type?.instructions },
         floorName: floor.name,
