@@ -268,6 +268,40 @@ describe('JSON persistence', () => {
       },
     );
 
+    it.each(stores)('lets go of the file of %s once its remove has run', async (_, make) => {
+      // Arrange
+      const store = make(folder);
+      await store.save('floor-1', 'task-1', [entry]);
+
+      // Act
+      await store.remove('floor-1', 'task-1');
+
+      // Assert
+      expect(store['files'].get('floor-1')?.size).toBe(0);
+    });
+
+    it.each(stores)(
+      'keeps the file of %s known while a save that followed its remove still runs',
+      async (_, make, pathOf) => {
+        // Arrange
+        const store = make(folder);
+        const saving = store
+          .save('floor-1', 'task-1', [entry])
+          .then(() => store.save('floor-1', 'task-1', [{ ...entry, id: 'n2' }]));
+
+        // Act
+        await store.remove('floor-1', 'task-1');
+        const known = store['files'].get('floor-1')?.size;
+        await saving;
+
+        // Assert
+        expect({ known, content: await fileContent(pathOf(folder)) }).toEqual({
+          known: 1,
+          content: [{ ...entry, id: 'n2' }],
+        });
+      },
+    );
+
     it.each(stores)('refuses an unsafe floor id or id for %s', async (_, make) => {
       // Arrange
       const store = make(folder);

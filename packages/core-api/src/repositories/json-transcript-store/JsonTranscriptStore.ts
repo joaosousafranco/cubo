@@ -47,13 +47,17 @@ export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecor
 
   /**
    * Removes the transcript in order with its writes: after the one in flight, so it cannot bring the file back, and
-   * before one that comes later. The file stays known, so a later save keeps that order.
+   * before one that comes later. The file stays known while that order matters, and is let go once nothing more runs on
+   * it.
    */
-  remove(floorId: string, id: string): Promise<Result<void, StorageFailure>> {
+  async remove(floorId: string, id: string): Promise<Result<void, StorageFailure>> {
     const [file, invalid] = this.fileOf(floorId, id);
-    if (invalid) return Promise.resolve(Fail(invalid));
-    this.cached(floorId).set(file.path, file);
-    return file.remove();
+    if (invalid) return Fail(invalid);
+    const files = this.cached(floorId);
+    files.set(file.path, file);
+    const removed = await file.remove();
+    if (!file.busy && files.get(file.path) === file) files.delete(file.path);
+    return removed;
   }
 
   /** Lets go of a floor's files once their writes have finished. */
