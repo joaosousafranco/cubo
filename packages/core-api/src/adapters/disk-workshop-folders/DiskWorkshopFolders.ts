@@ -12,7 +12,7 @@ import type { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
 /** The most of a draft the office reads back. */
 const MAX_DRAFT_BYTES = 200_000;
 
-/** Workshop folders under one root (`<data>/workshops/<id>`); only files right inside a folder are read or written. */
+/** Workshop folders under one root (`<data>/global/workshops/<id>`); only files right inside a folder are read or written. */
 @Injectable()
 export class DiskWorkshopFolders implements WorkshopFolders {
   private readonly root: string;

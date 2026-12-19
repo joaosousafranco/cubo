@@ -76,7 +76,7 @@ Options:
 | `--no-open` | Do not open the browser |
 | `--help` | Show the help |
 
-Data (floors, staff, agent types, harnesses, tasks, transcripts and the access token) lives in `~/.cubo`. Set `CUBO_HOME` to keep it elsewhere. An office kept under the old `~/.xp-office` is still used when `~/.cubo` is absent.
+Data (floors, staff, agent types, harnesses, tasks, transcripts and the access token) lives in `~/.cubo`: `global/` holds what belongs to the whole office, and `floors/<floor>/` holds everything of one floor (its record, people, tasks, transcripts, usage and browser profile). Closing a floor deletes its folder; to back a floor up, copy its folder while the office is stopped, and copy it back into `floors/` to restore it. Set `CUBO_HOME` to keep it elsewhere. An office kept under the old `~/.xp-office` is still used when `~/.cubo` is absent.
 
 Once published, the same thing runs as `npx cubo`. The package is still marked `private` until we decide to publish it.
 
@@ -125,7 +125,7 @@ The card lists the variable names, never their values. New sessions use the vari
 
 Instead, you can export the variables before starting Cubo (`ANTHROPIC_BASE_URL=… ANTHROPIC_API_KEY=… npx cubo`): every agent inherits Cubo's environment.
 
-The values are stored in `~/.cubo/harnesses.json`. Like all of Cubo's data files, it is readable by your user only.
+The values are stored in `~/.cubo/global/harnesses.json`. Like all of Cubo's data files, it is readable by your user only.
 
 **Run modes** say how much an agent may do without asking:
 

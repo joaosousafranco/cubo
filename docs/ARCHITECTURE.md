@@ -42,6 +42,27 @@ closes agents, terminals and browsers and flushes every write.
 
 **Domain.** Each aggregate is plain data whose behaviour lives in model classes that return `Result`. For example, adding a department returns `Result<Floor, InvalidDepartmentNameFailure | DepartmentNameTakenFailure>`. Services (`FloorsService`, `StaffService`, `TasksService`, `HarnessesService`…) load data through repository ports, apply that behaviour, save the result and publish `OfficeEvents`.
 
+**Where the office keeps its data.** Everything of a floor lives in one folder, `floors/<floorId>/`; what belongs to no floor lives in `global/`. Nothing else sits at the top of the data folder.
+
+```
+<data folder>/
+  global/       settings.json, token, harnesses.json, connectors, skill-sources, agent-types, skills, playbooks,
+                their seeds, hire-names, guard-rails, office-wide rules, apps and scripts, notices,
+                models/, deck-export/, scratch/, workshops/
+  floors/
+    <floorId>/
+      floor.json                  the floor record itself
+      tasks.json  staff.json  chats.json  chat-transcripts/
+      notebook.json  rules.json  acting.json  lead.json  designs.json  apps.json
+      scripts.json  scripts/  usage.json  materialized.json
+      browser/                    the floor's browser profile
+      tasks/<taskId>/
+        transcript.json  attachments.json
+        checkpoints/  snapshots/  copy/  test-browser/
+```
+
+The office finds its floors by listing the folders of `floors/` that hold a `floor.json`. Any record that carries a floor id goes in that floor's folder; any that does not goes in `global/`. Closing a floor stops its work, removes its records, the notices of its tasks, its usage and the agent types, skills and skill sources only it had, then deletes its folder. To back a floor up, copy its folder while the office is stopped; copied back into `floors/`, the floor, its tasks and their transcripts return at the next start.
+
 **Task lifecycle.** The task lifecycle lives in `TaskRunner`:
 
 - **Statuses:** `queued → starting → working ⇄ waiting → idle/stopped/failed → closed`.
@@ -52,14 +73,14 @@ closes agents, terminals and browsers and flushes every write.
 **Workspaces behind ports.** `TaskRunner.workspaceFor` gives a task its folder the first time it connects:
 
 - **Git floor:** a worktree from `GitWorktrees` (the `Worktrees` port).
-- **Any other floor:** an own copy from `NodeTaskCopies` (the `TaskCopies` port), made with Node's own file APIs and no `git` program. The copy lives in `<office>/copies/<task>/files` (copy-on-write through `COPYFILE_FICLONE` where the disk offers it), with tool folders such as `node_modules` and `.venv` linked (a junction on Windows) and `.git` left out. Beside it, `base.json` records a manifest of content hashes (`FolderSnapshot`), and `base/`, a `ContentStore`, keeps the base text of each file up to 512 KB.
+- **Any other floor:** an own copy from `NodeTaskCopies` (the `TaskCopies` port), made with Node's own file APIs and no `git` program. The copy lives in `<data>/floors/<floor>/tasks/<task>/copy/files` (copy-on-write through `COPYFILE_FICLONE` where the disk offers it), with tool folders such as `node_modules` and `.venv` linked (a junction on Windows) and `.git` left out. Beside it, `base.json` records a manifest of content hashes (`FolderSnapshot`), and `base/`, a `ContentStore`, keeps the base text of each file up to 512 KB.
 - **Changes:** `FilesService` reads them for the Files tab and Review by hashing the copy against that manifest; a file whose size and time are unchanged is not hashed again.
 - **Accept:** `ReviewDesk.ship` calls `TaskCopies.accept`. The pure `planAccept` and `mergeFile` (`domain/models/workspace/TaskCopy.ts`, with the diff3 line merge in `LineMerge.ts`) decide each file: take the task's, keep the floor's, write a merge, or report a conflict. Nothing is written while a conflict is left or a file is locked (one that cannot be opened for writing, as a Windows lock does); the packet keeps them for Review, where the user's picks come back with `tasks.ship`.
 - **Too large:** a folder over `MAX_COPY_FILES` or `MAX_COPY_BYTES` fails with `CopyTooLargeFailure`. The task then works in place (`Task.inPlace`) with a notice, and a race on it is refused.
 - **Release:** closing a task removes the copy.
 - **Sub-tasks** work in their lead's worktree or copy (`ownFolder`).
 
-**Checkpoints.** `FolderCheckpoints` chooses per folder: `GitCheckpoints` (a hidden git store) where the folder holds `.git`, else `ContentCheckpoints`, a content-addressed store in `<office>/snapshots/<task>` that keeps each turn's manifest and file objects. The content store leaves out and links the same folders as copies do.
+**Checkpoints.** `FolderCheckpoints` chooses per folder: `GitCheckpoints` (a hidden git store) where the folder holds `.git`, else `ContentCheckpoints`, a content-addressed store in `<data>/floors/<floor>/tasks/<task>/snapshots` that keeps each turn's manifest and file objects. The content store leaves out and links the same folders as copies do.
 
 **Agents behind a port.** The domain only knows the `AgentRuntime` / `AgentSession` ports: open a session, prompt, cancel, set mode or model, and receive activities and permission requests. `ACPAgentRuntime` implements them with the official `@agentclientprotocol/sdk`:
 
