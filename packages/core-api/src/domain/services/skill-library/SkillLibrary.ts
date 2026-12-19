@@ -237,7 +237,8 @@ export class SkillLibrary {
     for (const gone of this.list().filter(
       (one) => one.registry === registry && !kept.includes(one.id),
     )) {
-      this.forgetSkill(gone.id);
+      // A sync is not failed by a file it cannot update: the skill is gone from the library either way.
+      void this.forgetSkill(gone.id);
     }
     return { kept, taken, unreadable };
   }
@@ -254,14 +255,15 @@ export class SkillLibrary {
   /** A registry's skills leave the library with it. */
   forget(registry: string): void {
     for (const skill of this.list().filter((one) => one.registry === registry))
-      this.forgetSkill(skill.id);
+      void this.forgetSkill(skill.id);
   }
 
-  /** One registry skill leaves the library, as a sync that no longer finds it drops it. */
-  forgetSkill(skillId: string): void {
+  /** One registry skill leaves the library, as a sync that no longer finds it drops it; resolves once it is removed. */
+  forgetSkill(skillId: string): Promise<Result<void, StorageFailure>> {
     this.skills.delete(skillId);
-    void this.repository.remove(skillId);
+    const removing = this.repository.remove(skillId);
     this.events.publish({ type: 'office.changed' });
+    return removing;
   }
 
   /** Gives a built-in to the types that use it, keeping `types` current as each is saved. */

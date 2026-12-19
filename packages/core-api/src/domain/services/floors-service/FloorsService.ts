@@ -243,15 +243,17 @@ export class FloorsService {
       this.journal.remove(task.id);
     }
     await release();
-    await this.notices.dropTasks(tasks.map((task) => task.id));
+    // From here on, a step that fails tells the windows first: the ones before it already removed what they did.
+    const [, noticesFailure] = await this.notices.dropTasks(tasks.map((task) => task.id));
+    if (noticesFailure) return this.changedWith(noticesFailure);
     // The people go before the library: a source only this floor had is removed only once nobody works as its types.
     for (const member of everyone.filter((m) => m.floorId === floorId)) {
       await this.staff.remove(member.id);
     }
     const [, libraryFailure] = await this.library.leaveFloor(floorId);
-    if (libraryFailure) return Fail(libraryFailure);
+    if (libraryFailure) return this.changedWith(libraryFailure);
     const [, removeFailure] = await this.floors.remove(floorId);
-    if (removeFailure) return Fail(removeFailure);
+    if (removeFailure) return this.changedWith(removeFailure);
     await this.scripts.removeFloor(floorId);
     this.usage.dropFloor(floorId);
     if (floor.git) await this.worktrees.tidy(floor.path);
@@ -264,6 +266,12 @@ export class FloorsService {
     );
     if (worktreesFailure) return Fail(worktreesFailure);
     return this.remover.remove(floor.path);
+  }
+
+  /** Tells the windows that the office changed, then answers the failure that stopped the change part way. */
+  private changedWith(failure: StorageFailure): Result<void, StorageFailure> {
+    this.events.publish({ type: 'office.changed' });
+    return Fail(failure);
   }
 
   /** Whether the floor's folder, and the worktrees beside it, may go from disk. */

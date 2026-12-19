@@ -1,5 +1,7 @@
 import { homedir } from 'node:os';
 
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+
 import { aFloor, aStaffMember, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
@@ -308,6 +310,50 @@ describe('FloorsService', () => {
         failure: STORAGE,
         floors: 1,
       });
+    });
+
+    it('closing tells the windows when the library cannot be left after the tasks and people went', async () => {
+      // Arrange
+      const office = testOffice({ tasks: [aTask()] });
+      await office.journal.load();
+      let changedBefore = 0;
+      vi.spyOn(office.floorLibrary, 'leaveFloor').mockImplementation(async () => {
+        changedBefore = office.events.ofType('office.changed').length;
+        return Fail(STORAGE);
+      });
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        changedAfter: office.events.ofType('office.changed').length - changedBefore,
+        floors: office.floors.all().length,
+      }).toEqual({ failure: STORAGE, changedAfter: 1, floors: 1 });
+    });
+
+    it('closing reports notices it cannot save, after telling the windows, and stops there', async () => {
+      // Arrange
+      const office = testOffice({ tasks: [aTask()] });
+      await office.journal.load();
+      const leave = vi.spyOn(office.floorLibrary, 'leaveFloor');
+      let changedBefore = 0;
+      vi.spyOn(office.notices, 'dropTasks').mockImplementation(async () => {
+        changedBefore = office.events.ofType('office.changed').length;
+        return Fail(STORAGE);
+      });
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        changedAfter: office.events.ofType('office.changed').length - changedBefore,
+        left: leave.mock.calls.length,
+        floors: office.floors.all().length,
+      }).toEqual({ failure: STORAGE, changedAfter: 1, left: 0, floors: 1 });
     });
 
     it('tidies the worktrees of a git floor it closes', async () => {

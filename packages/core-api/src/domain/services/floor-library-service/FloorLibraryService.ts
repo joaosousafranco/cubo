@@ -201,6 +201,13 @@ export class FloorLibraryService {
    * every floor has, and playbooks, stay.
    */
   async leaveFloor(floorId: string): Promise<Result<void, StorageFailure>> {
+    const left = await this.leave(floorId);
+    // The windows are told even when a step failed: the ones before it already removed what they did.
+    this.events.publish({ type: 'office.changed' });
+    return left;
+  }
+
+  private async leave(floorId: string): Promise<Result<void, StorageFailure>> {
     for (const source of this.onFloor(this.sources.list(), floorId)) {
       const [, failure] = await this.leaveSource(source, floorId);
       if (failure) return Fail(failure);
@@ -215,7 +222,6 @@ export class FloorLibraryService {
       const [, failure] = await this.leaveSkill(skill, floorId);
       if (failure) return Fail(failure);
     }
-    this.events.publish({ type: 'office.changed' });
     return Ok(undefined);
   }
 
@@ -260,10 +266,7 @@ export class FloorLibraryService {
       this.skills.setFloors(skill.id, floors);
       return Ok(undefined);
     }
-    if (skill.registry) {
-      this.skills.forgetSkill(skill.id);
-      return Ok(undefined);
-    }
+    if (skill.registry) return this.skills.forgetSkill(skill.id);
     const [, failure] = await this.skills.remove(skill.id);
     return failure ? Fail(this.stored(failure)) : Ok(undefined);
   }

@@ -65,13 +65,15 @@ export class NoticeBoard {
   }
 
   /** The tasks are gone with their floor: their notices go too, and the board forgets what it saw of them. */
-  async dropTasks(taskIds: readonly string[]): Promise<void> {
+  /** Drops the notices of tasks that are gone; the windows are told even when they cannot be saved. */
+  async dropTasks(taskIds: readonly string[]): Promise<Result<void, StorageFailure>> {
     for (const taskId of taskIds) this.seen.delete(taskId);
     this.notices = this.notices.filter(
       (notice) => !('taskId' in notice && taskIds.includes(notice.taskId)),
     );
-    await this.store.save(this.notices);
+    const saved = await this.store.save(this.notices);
     this.events.publish({ type: 'office.changed' });
+    return saved;
   }
 
   private post(body: NoticeBody): Notice {
