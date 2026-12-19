@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { CustomLogger } from '@jsfsi-core/ts-nestjs';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
@@ -14,6 +15,7 @@ import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
 import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProcess';
 import { ProfileHolders } from '../chrome-process/ProfileHolders';
+import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
@@ -73,6 +75,7 @@ function browsersWith(root: string, options: Collaborators = {}): ChromeTestBrow
     new ScriptedRun(runtime),
     new CdpFields(),
     new StoredIds(),
+    new FileSystemErrors(),
   );
 }
 
@@ -268,11 +271,32 @@ describe('ChromeTestBrowsers', () => {
     const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
     const browsers = browsersWith(data);
 
+    const warn = vi.spyOn(CustomLogger.prototype, 'warn');
+
     // Act
     const closing = browsers.closeAll();
 
     // Assert
     await expect(closing).resolves.toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    rmSync(data, { recursive: true, force: true });
+  });
+
+  it('closeAll warns of a floors folder it cannot read, and goes on', async () => {
+    // Arrange
+    const data = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
+    writeFileSync(join(data, 'floors'), 'not a folder');
+    const warn = vi.spyOn(CustomLogger.prototype, 'warn').mockImplementation(() => undefined);
+    const browsers = browsersWith(data);
+
+    // Act
+    const closing = browsers.closeAll();
+
+    // Assert
+    await expect(closing).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(join(data, 'floors')));
+    warn.mockRestore();
     rmSync(data, { recursive: true, force: true });
   });
 
@@ -650,6 +674,7 @@ describe('ChromeTestBrowsers finding Playwright’s MCP server', () => {
       new PlaywrightRun(runtime),
       new CdpFields(),
       new StoredIds(),
+      new FileSystemErrors(),
     );
 
     // Act

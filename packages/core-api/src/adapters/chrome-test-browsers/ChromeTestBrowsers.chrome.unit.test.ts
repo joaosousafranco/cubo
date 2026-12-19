@@ -13,6 +13,7 @@ import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
 import { ChromeProcess } from '../chrome-process/ChromeProcess';
 import { ProfileHolders } from '../chrome-process/ProfileHolders';
+import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 import { NodeProcesses } from '../node-processes/NodeProcesses';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
 import { QuietRemover } from '../quiet-remover/QuietRemover';
@@ -38,6 +39,7 @@ function realBrowsers(root: string): ChromeTestBrowsers {
     new PlaywrightRun(runtime),
     new CdpFields(),
     new StoredIds(),
+    new FileSystemErrors(),
   );
 }
 
