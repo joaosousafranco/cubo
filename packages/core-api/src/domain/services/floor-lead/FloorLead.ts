@@ -22,6 +22,8 @@ import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskCards } from '../../models/TaskCard';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { MAX_OPTIONS, type ReplyQuestion } from '../../models/TurnReading';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -33,6 +35,8 @@ import { OfficeOracle } from '../office-oracle/OfficeOracle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 import { type HireFailure, StaffService } from '../staff-service/StaffService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { TaskCardBoard } from '../task-card-board/TaskCardBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
@@ -81,6 +85,8 @@ export class FloorLead {
     private readonly leadAnswerText: LeadAnswerText,
     private readonly journal: TaskJournal,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly cardBoard: TaskCardBoard,
+    private readonly taskCards: TaskCards,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -130,6 +136,27 @@ export class FloorLead {
     if (saveFailure) return Fail(saveFailure);
     this.record(floor.id, member, { kind: 'left' });
     return Ok(undefined);
+  }
+
+  /**
+   * What the floor does, for the director's answer: the asking task's card and its parent's, and the other cards. A task
+   * the board has no card for is described by its own title and first line.
+   */
+  private async briefing(task: Task): Promise<{ asking: string; floor: string }> {
+    const [cards, own, parent] = await Promise.all([
+      this.cardBoard.cardsOf(task.floorId),
+      this.cardBoard.cardOf(task.id),
+      task.parentTaskId ? this.cardBoard.cardOf(task.parentTaskId) : undefined,
+    ]);
+    const asking = [own, parent].flatMap((card) => (card ? [card] : []));
+    const others = cards.filter((card) => !asking.some((each) => each.taskId === card.taskId));
+    return {
+      asking:
+        asking.length > 0
+          ? asking.map((card) => this.taskCards.describe(card)).join('\n')
+          : `${task.title}\nGoal: ${task.prompt.trim().split('\n', 1)[0]}`,
+      floor: others.map((card) => this.taskCards.describe(card)).join('\n\n'),
+    };
   }
 
   /** The person at the floor's head desk, while they still work on the floor. */
@@ -200,7 +227,8 @@ export class FloorLead {
       .forPlace({ floorId: floor.id, agentTypeId: task.agentTypeId })
       .filter((rule) => rule.kind === 'instruction')
       .map((rule) => rule.text);
-    const [answer, failure] = await this.oracle.askInLine({
+    const briefing = await this.briefing(task);
+    const [answer, failure] = await this.oracle.askInFloorLine({
       kind: 'lead',
       floorId: floor.id,
       folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
@@ -215,6 +243,7 @@ export class FloorLead {
         reply,
         questions,
         instructions,
+        ...briefing,
       }),
       ...(seated.type ? { harnessId: seated.type.harnessId } : {}),
     });

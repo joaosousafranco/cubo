@@ -362,6 +362,25 @@ export function testOffice(options: TestOfficeOptions = {}) {
     // The lead and the staff each need the other: the staff reach the lead once it is built below.
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
   );
+  const opened: { root: string; path: string }[] = [];
+  const filesService = new FilesService(
+    floors,
+    journal,
+    new NodeWorkspaceFiles(models.files),
+    new GitChangesReader(new GitCommand(), models.files),
+    { open: (root, path) => void opened.push({ root, path }) },
+    copies,
+    models.taskLifecycle,
+    models.files,
+  );
+  const taskCardBoard = new TaskCardBoard(
+    journal,
+    filesService,
+    staff,
+    agentTypes,
+    models.taskLifecycle,
+    models.taskCards,
+  );
   const lead = new FloorLead(
     floors,
     staff,
@@ -377,6 +396,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.leadAnswerText,
     journal,
     models.taskLifecycle,
+    taskCardBoard,
+    models.taskCards,
   );
   const staffing = new TaskStaffing(
     floors,
@@ -634,25 +655,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     settingsProvider,
     models.harnessRules,
     models.agentTypeRules,
-  );
-  const opened: { root: string; path: string }[] = [];
-  const filesService = new FilesService(
-    floors,
-    journal,
-    new NodeWorkspaceFiles(models.files),
-    new GitChangesReader(new GitCommand(), models.files),
-    { open: (root, path) => void opened.push({ root, path }) },
-    copies,
-    models.taskLifecycle,
-    models.files,
-  );
-  const taskCardBoard = new TaskCardBoard(
-    journal,
-    filesService,
-    staff,
-    agentTypes,
-    models.taskLifecycle,
-    models.taskCards,
   );
   const director = new FloorDirector(
     lead,
@@ -912,6 +914,10 @@ export async function answerOracle(
   answer: string,
 ): Promise<void> {
   await flush();
+  // The director's briefing reads the floor's files first, so its question may open a moment later.
+  await vi.waitFor(() => {
+    if (office.oracleRuntime.sessions.length === 0) throw new Error('the oracle asked nothing yet');
+  });
   const session = office.oracleRuntime.lastSession;
   session.emit({ type: 'message', role: 'agent', text: answer });
   session.finishTurn();

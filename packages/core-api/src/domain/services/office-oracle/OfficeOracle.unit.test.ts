@@ -26,10 +26,15 @@ class TimedOracle extends OfficeOracle {
   }
 }
 
+/** An oracle whose director has `directorMs` to answer. */
+class QuickDirectorOracle extends OfficeOracle {
+  protected override readonly directorMs = 20;
+}
+
 /** The folders on disk: the second floor's folder is gone. */
 const FOLDERS = ['/work/orders-api', '/work/orders-api.worktrees/fix'];
 
-function setup(timeoutMs?: number) {
+function setup(timeoutMs?: number, quickDirector = false) {
   const runtime = new FakeAgentRuntime();
   const harnesses = new InMemoryRepository<Harness>([aHarness({ id: 'claude-code' })]);
   const scratch = new FakeScratchSpace();
@@ -37,8 +42,16 @@ function setup(timeoutMs?: number) {
     aFloor({ id: 'floor-1', path: '/work/orders-api' }),
     aFloor({ id: 'floor-2', path: '/work/gone' }),
   ]);
-  const oracle =
-    timeoutMs === undefined
+  const oracle = quickDirector
+    ? new QuickDirectorOracle(
+        runtime,
+        harnesses,
+        new FixedSettings(),
+        scratch,
+        floors,
+        new FakeFolders(FOLDERS),
+      )
+    : timeoutMs === undefined
       ? new OfficeOracle(
           runtime,
           harnesses,
@@ -410,6 +423,95 @@ describe('OfficeOracle', () => {
       sessionsWhileFirstRuns: 1,
       first: 'One',
       second: 'Two',
+    });
+  });
+
+  it('asks a floor’s questions one at a time, while another floor and the office line go on', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    const first = oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' });
+    const second = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
+    const other = oracle.askInFloorLine({ kind: 'lead', instruction: 'B1', floorId: 'floor-2' });
+    const background = oracle.askInLine({ kind: 'name', instruction: 'N1' });
+    await flush();
+    const prompts = () => runtime.sessions.map((session) => session.prompts[0]).sort();
+    const whileFirstRuns = prompts();
+
+    // Act
+    const firstSession = runtime.sessions.find((session) => session.prompts[0] === 'A1');
+    firstSession?.emit({ type: 'message', role: 'agent', text: 'one' });
+    firstSession?.finishTurn();
+    await first;
+    await flush();
+    const afterFirst = prompts();
+    const secondSession = runtime.sessions.find((session) => session.prompts[0] === 'A2');
+    secondSession?.emit({ type: 'message', role: 'agent', text: 'two' });
+    secondSession?.finishTurn();
+
+    // Assert
+    expect({
+      whileFirstRuns,
+      afterFirst,
+      first: (await first)[0],
+      second: (await second)[0],
+    }).toEqual({
+      whileFirstRuns: ['A1', 'B1', 'N1'],
+      afterFirst: ['A1', 'A2', 'B1', 'N1'],
+      first: 'one',
+      second: 'two',
+    });
+    await oracle.shutdown();
+    await Promise.all([other, background]);
+  });
+
+  it('gives up on a director’s answer that takes too long, however long it waited in line', async () => {
+    // Arrange
+    const { runtime, oracle } = setup(undefined, true);
+    const [first, second] = [
+      oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' }),
+      oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' }),
+    ];
+
+    // Act
+    const [, firstFailure] = await first;
+    await flush();
+    const [, secondFailure] = await second;
+
+    // Assert
+    expect({ firstFailure, secondFailure, sessions: runtime.sessions.length }).toEqual({
+      firstFailure: new OracleFailure('the question was cancelled'),
+      secondFailure: new OracleFailure('the question was cancelled'),
+      sessions: 2,
+    });
+  });
+
+  it('stops a director’s question when the one asking cancels it, and waits for the floor’s line on shutdown', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    const cancel = new AbortController();
+    const asking = oracle.askInFloorLine({
+      kind: 'lead',
+      instruction: 'A1',
+      floorId: 'floor-1',
+      signal: cancel.signal,
+    });
+    const queued = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
+    await flush();
+
+    // Act
+    cancel.abort();
+    const [, cancelled] = await asking;
+    await oracle.shutdown();
+
+    // Assert
+    expect({
+      cancelled,
+      queued: (await queued)[1],
+      sessions: runtime.sessions.map((session) => session.closed),
+    }).toEqual({
+      cancelled: new OracleFailure('the question was cancelled'),
+      queued: new OracleFailure('the question was cancelled'),
+      sessions: [true, true],
     });
   });
 

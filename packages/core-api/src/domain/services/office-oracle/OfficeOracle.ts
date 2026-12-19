@@ -34,6 +34,9 @@ export type OracleQuestion = {
 /** How long the model has to answer: a task that waits for its triage waits at most this long. */
 export const ANSWER_TIMEOUT_MS = 90_000;
 
+/** How long a floor director has to answer a person's questions, once it is its turn. */
+export const DIRECTOR_ANSWER_MS = 120_000;
+
 export const ORACLE_INSTRUCTIONS =
   'You answer one short question for an office of coding agents. Use no tools and change nothing: reply only as the question asks.';
 
@@ -52,7 +55,11 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
 export class OfficeOracle {
   /** How long the model has to answer. */
   protected readonly timeoutMs: number = ANSWER_TIMEOUT_MS;
+  /** How long a floor director has to answer, from the moment its question starts. */
+  protected readonly directorMs: number = DIRECTOR_ANSWER_MS;
   private line: Promise<unknown> = Promise.resolve();
+  /** A line of director questions per floor, apart from the office line and from each other. */
+  private readonly floorLines = new Map<string, Promise<unknown>>();
   /** Questions being asked: the office cancels them and waits for them before it stops. */
   private readonly asking = new Set<Promise<unknown>>();
   /** Aborted on shutdown: no question is asked after it, and those being asked are cancelled. */
@@ -77,10 +84,26 @@ export class OfficeOracle {
     return next;
   }
 
+  /** A floor director's question: one at a time per floor, on a line of its own, and given up after the director's time. */
+  askInFloorLine(
+    question: OracleQuestion & { readonly floorId: string },
+  ): Promise<Result<string, OracleAskFailure>> {
+    const before = this.floorLines.get(question.floorId) ?? Promise.resolve();
+    const next = before.then(() => {
+      const limit = AbortSignal.timeout(this.directorMs);
+      return this.run({
+        ...question,
+        signal: question.signal ? AbortSignal.any([question.signal, limit]) : limit,
+      });
+    });
+    this.floorLines.set(question.floorId, next);
+    return next;
+  }
+
   /** Cancels the questions being asked and waits for them, and for those in line, to end; none is asked after. */
   async shutdown(): Promise<void> {
     this.closing.abort();
-    await Promise.all([...this.asking, this.line]);
+    await Promise.all([...this.asking, this.line, ...this.floorLines.values()]);
   }
 
   private run(question: OracleQuestion): Promise<Result<string, OracleAskFailure>> {
