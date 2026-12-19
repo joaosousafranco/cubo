@@ -62,6 +62,7 @@ import { SkillAdvice } from '../../domain/models/SkillAdvice';
 import { SkillFiles } from '../../domain/models/SkillFiles';
 import { SkillSourceRefs } from '../../domain/models/SkillSourceRefs';
 import { Slots } from '../../domain/models/Slots';
+import { SpecText } from '../../domain/models/SpecText';
 import { Staffing } from '../../domain/models/Staffing';
 import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
@@ -138,6 +139,7 @@ export const modelsProviders: Provider[] = [
   Naming,
   NotebookEntries,
   FloorSpec,
+  SpecText,
   KeptScripts,
   OracleText,
   PermissionPolicy,

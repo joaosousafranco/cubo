@@ -60,6 +60,7 @@ import { SkillAdvice } from '../src/domain/models/SkillAdvice';
 import { SkillFiles } from '../src/domain/models/SkillFiles';
 import { SkillSourceRefs } from '../src/domain/models/SkillSourceRefs';
 import { Slots } from '../src/domain/models/Slots';
+import { SpecText } from '../src/domain/models/SpecText';
 import { Staffing } from '../src/domain/models/Staffing';
 import { StaffingPolicies } from '../src/domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../src/domain/models/StaffMemberRules';
@@ -136,6 +137,7 @@ export class TestModels {
   readonly naming = new Naming(this.oracleText);
   readonly notebookEntries = new NotebookEntries();
   readonly floorSpec = new FloorSpec();
+  readonly specText = new SpecText();
   readonly keptScripts = new KeptScripts(new KeptScriptNames());
   readonly permissionPolicy = new PermissionPolicy(this.autonomy);
   readonly playbookRules = new PlaybookRules(this.skillFiles);

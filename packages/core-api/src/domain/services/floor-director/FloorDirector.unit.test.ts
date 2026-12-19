@@ -126,6 +126,7 @@ describe('FloorDirector', () => {
         models.taskLifecycle,
         built.taskCardBoard,
         models.taskCards,
+        built.spec,
       );
       await restartedLead.load();
       const restarted = new FloorDirector(
@@ -338,6 +339,7 @@ describe('FloorDirector', () => {
           models.taskLifecycle,
           built.taskCardBoard,
           models.taskCards,
+          built.spec,
         );
         await restartedLead.load();
         const restarted = new FloorDirector(

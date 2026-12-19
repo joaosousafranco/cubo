@@ -30,6 +30,8 @@ import { ScriptTools } from '../script-tools/ScriptTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillTools } from '../skill-tools/SkillTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecTools } from '../spec-tools/SpecTools';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TerminalTools } from '../terminal-tools/TerminalTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TestRunTools } from '../test-run-tools/TestRunTools';
@@ -62,6 +64,7 @@ export class TaskToolbox {
     designs: DesignTools,
     review: ReviewTools,
     scripts: ScriptTools,
+    spec: SpecTools,
     private readonly officeTools: OfficeTools,
   ) {
     this.families = [
@@ -79,6 +82,7 @@ export class TaskToolbox {
       designs,
       review,
       scripts,
+      spec,
     ];
   }
 

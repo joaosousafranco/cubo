@@ -274,7 +274,15 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.notebookEntries,
   );
   const specRecords = new InMemoryRepository<SpecCapability>(options.spec ?? []);
-  const spec = new SpecService(specRecords, floors, ids, events, clock, models.floorSpec);
+  const spec = new SpecService(
+    specRecords,
+    floors,
+    ids,
+    events,
+    clock,
+    models.floorSpec,
+    models.specText,
+  );
   const scriptRecords = new InMemoryRepository<KeptScript>(options.scripts ?? []);
   const scriptFiles = new FakeKeptScriptFiles();
   const scripts = new KeptScriptsService(
@@ -341,6 +349,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     new TurnWatch(clock),
     scripts,
+    spec,
   );
   const rewind = new TaskRewind(
     journal,
@@ -408,6 +417,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     taskCardBoard,
     models.taskCards,
+    spec,
   );
   const staffing = new TaskStaffing(
     floors,
