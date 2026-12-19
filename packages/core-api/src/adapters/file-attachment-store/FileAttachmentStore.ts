@@ -19,8 +19,8 @@ const STAGING = ['.cubo', 'attachments'];
 const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z.string() }));
 
 /**
- * Kept attachments in a private JSON file in each task's folder on its floor, so a queued task keeps them across restarts. Files for an agent go in
- * `.cubo/attachments` in its folder, which ignores itself in git.
+ * Kept attachments in a private JSON file in each task's folder on its floor, so a queued task keeps them across
+ * restarts. Files for an agent go in `.cubo/attachments` in its folder, which ignores itself in git.
  */
 @Injectable()
 export class FileAttachmentStore implements AttachmentStore {
