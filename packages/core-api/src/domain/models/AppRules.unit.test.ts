@@ -609,6 +609,7 @@ describe('AppRules', () => {
         running: brief.includes('`running` is an array of the names of the commands running now'),
         input: brief.includes('may add `input`') && brief.includes('the env var `CUBO_INPUT`'),
         lead: brief.includes('`Lead: yes` when what it prints is a request for its lead'),
+        namedLead: brief.includes('first printed line is `Lead: <agent type id>`'),
       }).toEqual({
         start: true,
         folder: true,
@@ -618,6 +619,7 @@ describe('AppRules', () => {
         running: true,
         input: true,
         lead: true,
+        namedLead: true,
       });
     });
   });
@@ -638,6 +640,51 @@ describe('AppRules', () => {
         install: brief.includes('`apps_install` with the folder and `global: true`'),
         commands: brief.includes('keep them to what every project has'),
       }).toEqual({ start: true, folder: true, project: false, install: true, commands: true });
+    });
+  });
+
+  describe('leadRequest', () => {
+    describe('happy path', () => {
+      it('reads the agent type a first `Lead:` line names, and the request after it', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('Lead: tech-lead\r\nLead card abc\nThen run done abc'),
+          models.appRules.leadRequest('  lead:writer  \n\nBuild it'),
+        ];
+
+        // Assert
+        expect(requests).toEqual([
+          { agentTypeId: 'tech-lead', request: 'Lead card abc\nThen run done abc' },
+          { agentTypeId: 'writer', request: 'Build it' },
+        ]);
+      });
+
+      it('names no agent type when the first line is not a `Lead:` line', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('  Lead card abc\nLead: writer  '),
+          models.appRules.leadRequest('   '),
+        ];
+
+        // Assert
+        expect(requests).toEqual([{ request: 'Lead card abc\nLead: writer' }, { request: '' }]);
+      });
+    });
+
+    describe('error handling', () => {
+      it('keeps what a `Lead:` line names as it is, even when it is empty or not one word', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('Lead:\nGo'),
+          models.appRules.leadRequest('Lead: product owner'),
+        ];
+
+        // Assert
+        expect(requests).toEqual([
+          { agentTypeId: '', request: 'Go' },
+          { agentTypeId: 'product owner', request: '' },
+        ]);
+      });
     });
   });
 

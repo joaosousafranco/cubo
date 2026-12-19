@@ -19,7 +19,7 @@ describe('Apps (end to end with a real ACP agent process)', () => {
     await office.dispose();
   });
 
-  it('runs a page’s command with its input as CUBO_INPUT, and starts one lead task with what it printed', async () => {
+  it('runs a page’s command with its input as CUBO_INPUT, and starts one task for the agent type it names with what it printed', async () => {
     // Arrange
     await office.start();
     const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
@@ -43,11 +43,28 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       agentTypeId: lead.id,
       name: 'Margaret',
     });
+    const engineer = valueIn(
+      await office.run('agentTypes.create', {
+        title: 'Builder',
+        harnessId: harness.id,
+        defaultRunMode: 'yolo',
+      }),
+      created,
+    );
+    await office.run('staff.hire', {
+      floorId: floor.id,
+      departmentId: withDepartment.departments[0].id,
+      agentTypeId: engineer.id,
+      name: 'Barbara',
+    });
     const folder = join(office.project, '.cubo', 'apps', 'cards');
     await mkdir(folder, { recursive: true });
     await writeFile(
       join(folder, 'start.mjs'),
-      "process.stdout.write(`Lead card ${process.env.CUBO_INPUT}\\nWhen it is done run: done ${process.env.CUBO_INPUT}`);\n",
+      [
+        'const card = process.env.CUBO_INPUT;',
+        `process.stdout.write('Lead: ${engineer.id}\\n' + 'Lead card ' + card + '\\nWhen it is done run: done ' + card);`,
+      ].join('\n'),
     );
     await writeFile(
       join(folder, 'APP.md'),
@@ -98,11 +115,11 @@ describe('Apps (end to end with a real ACP agent process)', () => {
     }).toEqual({
       run: {
         ok: true,
-        output: `Lead card ${input}\nWhen it is done run: done ${input}`,
+        output: `Lead: ${engineer.id}\nLead card ${input}\nWhen it is done run: done ${input}`,
         note: `Started its lead: task ${tasks[0]?.id}.`,
       },
       tasks: 1,
-      agentTypeId: lead.id,
+      agentTypeId: engineer.id,
       prompt: expect.stringContaining(
         `The user asks:\nLead card ${input}\nWhen it is done run: done ${input}`,
       ),

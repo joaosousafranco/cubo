@@ -1181,5 +1181,90 @@ describe('AppsService', () => {
         ]);
       });
     });
+
+    describe('the lead a command names', () => {
+      describe('happy path', () => {
+        it('starts a task for the agent type its first `Lead:` line names, without that line', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead: software-engineer\nBuild card abc123');
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you', undefined, 'abc123');
+          await flush();
+          const tasks = journal.all().filter((task) => task.startedByApp === appId);
+
+          // Assert
+          expect({
+            note: run?.note,
+            types: tasks.map((task) => task.agentTypeId),
+            prompt: tasks[0]?.prompt,
+          }).toEqual({
+            note: `Started its lead: task ${tasks[0]?.id}.`,
+            types: ['software-engineer'],
+            prompt: expect.stringMatching(/The user asks:\nBuild card abc123$/),
+          });
+        });
+      });
+
+      describe('error handling', () => {
+        it.each([
+          ['an unknown type', 'Lead: ghost\nGo', '"ghost" is not an agent type of the office.'],
+          ['a temporary type', 'Lead: tmp\nGo', '"tmp" is not an agent type of the office.'],
+          ['an empty type', 'Lead:\nGo', '"" is not an agent type of the office.'],
+        ])('refuses %s with a clear note and starts no task', async (_, printed, why) => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints(printed);
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            ok: run?.ok,
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({ ok: true, note: `Its lead did not start: ${why}`, tasks: 0 });
+        });
+
+        it('notes why when it names a type but nothing to do, no lead is allowed, or the types cannot be read', async () => {
+          // Arrange
+          const bare = await board();
+          bare.appCommands.prints('Lead: writer');
+          const ungranted = await board({ ...ALL, lead: false, commands: ['state', 'start'] });
+          ungranted.appCommands.prints('Lead: writer\nGo');
+          const unread = await board();
+          unread.appCommands.prints('Lead: writer\nGo');
+          vi.spyOn(unread.agentTypes, 'list').mockResolvedValueOnce(
+            Fail(new StorageFailure('disk')),
+          );
+
+          // Act
+          const notes = [
+            (await bare.apps.run(bare.appId, 'start', 'you'))[0]?.note,
+            (await ungranted.apps.run(ungranted.appId, 'start', 'you'))[0]?.note,
+            (await unread.apps.run(unread.appId, 'start', 'you'))[0]?.note,
+          ];
+          await flush();
+
+          // Assert
+          expect({
+            notes,
+            tasks: [bare, ungranted, unread].map(
+              ({ journal }) => journal.all().filter((task) => task.startedByApp).length,
+            ),
+          }).toEqual({
+            notes: [
+              'It printed nothing, so its lead did not start.',
+              'Board may not hand work to its lead, so its lead did not start.',
+              'Its lead did not start: the office could not read its agent types.',
+            ],
+            tasks: [0, 0, 0],
+          });
+        });
+      });
+    });
   });
 });
