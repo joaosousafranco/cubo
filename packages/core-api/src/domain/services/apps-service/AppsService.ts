@@ -442,7 +442,8 @@ export class AppsService {
 
   /**
    * Hands what a command that starts its lead printed to a lead, as the app is now: what came of it, for its run. The
-   * lead is the agent type a first `Lead: <type>` line names, which must be one of the office's, or else the app's own.
+   * lead is the agent type a first `Lead: <type>` line names, which must be the app's own lead or one of its leads and
+   * still one of the office's, or else the app's own.
    * Either way the user must have let the app hand work to its lead, which an app without its own lead cannot be.
    */
   private async handOff(appId: string, printed: string, floorId: string): Promise<string> {
@@ -453,6 +454,8 @@ export class AppsService {
     if (!app.lead) return `${app.title} has no lead, so no lead started.`;
     if (!app.grants.lead)
       return `${app.title} may not hand work to its lead, so its lead did not start.`;
+    if (agentTypeId !== undefined && !this.appRules.mayLead(app, agentTypeId))
+      return `Its lead did not start: "${agentTypeId}" is not one of the agent types ${app.title} may hand work to.`;
     if (agentTypeId !== undefined) {
       const [types, unread] = await this.agentTypes.list();
       if (unread) return 'Its lead did not start: the office could not read its agent types.';

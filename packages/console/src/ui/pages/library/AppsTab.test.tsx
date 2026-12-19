@@ -123,11 +123,12 @@ describe('AppsTab', () => {
     expect(screen.queryByRole('form', { name: 'Install an app from a folder' })).toBeNull();
   });
 
-  it('says which commands start its lead with what they print', async () => {
+  it('says which commands start its lead with what they print, and the other types it may hand work to', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['apps.inspect'] = Ok({
       ...PREVIEW,
+      leads: ['software-engineer', 'tester'],
       commands: [
         { name: 'start', title: 'Start', run: 'node board.mjs start', state: false, lead: true },
         { name: 'show', title: 'Show', run: 'node board.mjs', state: true, lead: true },
@@ -148,7 +149,7 @@ describe('AppsTab', () => {
     ).toEqual([
       'Run “Start”Runs node board.mjs start in the floor’s folder, with no model. What it prints starts its lead.',
       'Run “Show”Runs node board.mjs in the floor’s folder, with no model; what it prints becomes the app’s state. What it prints starts its lead.',
-      'Ask its leadWork that needs judgment becomes a task for a Software Engineer, or for any agent type of the office that a command which starts its lead names.',
+      'Ask its leadWork that needs judgment becomes a task for a Software Engineer. A command that starts its lead may also hand work to: Software Engineer, tester.',
     ]);
   });
 
