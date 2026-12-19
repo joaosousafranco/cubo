@@ -227,24 +227,24 @@ export class FloorLead {
       .forPlace({ floorId: floor.id, agentTypeId: task.agentTypeId })
       .filter((rule) => rule.kind === 'instruction')
       .map((rule) => rule.text);
-    const briefing = await this.briefing(task);
     const [answer, failure] = await this.oracle.askInFloorLine({
       kind: 'lead',
       floorId: floor.id,
       folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
-      instruction: this.leadAnswerText.leadAnswerInstruction({
-        lead: { name: seated.lead.name, instructions: seated.type?.instructions },
-        floorName: floor.name,
-        person: {
-          name: person?.name ?? task.agentTypeId,
-          type: personType?.title ?? task.agentTypeId,
-        },
-        task: { title: task.title, prompt: task.prompt },
-        reply,
-        questions,
-        instructions,
-        ...briefing,
-      }),
+      instruction: async () =>
+        this.leadAnswerText.leadAnswerInstruction({
+          ...(await this.briefing(task)),
+          lead: { name: seated.lead.name, instructions: seated.type?.instructions },
+          floorName: floor.name,
+          person: {
+            name: person?.name ?? task.agentTypeId,
+            type: personType?.title ?? task.agentTypeId,
+          },
+          task: { title: task.title, prompt: task.prompt },
+          reply,
+          questions,
+          instructions,
+        }),
       ...(seated.type ? { harnessId: seated.type.harnessId } : {}),
     });
     if (failure) return toUser;

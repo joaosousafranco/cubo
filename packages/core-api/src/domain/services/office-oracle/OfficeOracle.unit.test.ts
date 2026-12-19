@@ -11,7 +11,12 @@ import { HarnessAuthenticationFailure } from '../../models/HarnessAuthentication
 import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailure';
 import { OracleFailure } from '../../models/OracleFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import { OfficeOracle, ORACLE_INSTRUCTIONS } from './OfficeOracle';
+import {
+  ANSWER_TIMEOUT_MS,
+  DIRECTOR_ANSWER_MS,
+  OfficeOracle,
+  ORACLE_INSTRUCTIONS,
+} from './OfficeOracle';
 
 /** An oracle whose model has `timeoutMs` to answer. */
 class TimedOracle extends OfficeOracle {
@@ -28,7 +33,7 @@ class TimedOracle extends OfficeOracle {
 
 /** An oracle whose director has `directorMs` to answer. */
 class QuickDirectorOracle extends OfficeOracle {
-  protected override readonly directorMs = 20;
+  protected override readonly directorMs = 30;
 }
 
 /** The folders on disk: the second floor's folder is gone. */
@@ -464,25 +469,84 @@ describe('OfficeOracle', () => {
     await Promise.all([other, background]);
   });
 
-  it('gives up on a director’s answer that takes too long, however long it waited in line', async () => {
+  it('gives a director its own time to answer, not the office’s', async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const { runtime, oracle } = setup();
+    const answering = oracle.askInFloorLine({
+      kind: 'lead',
+      instruction: 'A1',
+      floorId: 'floor-1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Act
+    await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS + 1000);
+    const stillAsking = runtime.lastSession.cancelled === 0;
+    await vi.advanceTimersByTimeAsync(DIRECTOR_ANSWER_MS - ANSWER_TIMEOUT_MS);
+    const [, failure] = await answering;
+    vi.useRealTimers();
+
+    // Assert
+    expect({ stillAsking, failure }).toEqual({
+      stillAsking: true,
+      failure: new OracleFailure('the model did not answer within 120 seconds'),
+    });
+  });
+
+  it('never opens a director’s question whose time ran out waiting in line', async () => {
     // Arrange
     const { runtime, oracle } = setup(undefined, true);
-    const [first, second] = [
-      oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' }),
-      oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' }),
-    ];
+    const original = runtime.openSession.bind(runtime);
+    vi.spyOn(runtime, 'openSession').mockImplementationOnce(async (request) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return original(request);
+    });
+    const first = oracle.askInFloorLine({ kind: 'lead', instruction: 'A1', floorId: 'floor-1' });
+    const second = oracle.askInFloorLine({ kind: 'lead', instruction: 'A2', floorId: 'floor-1' });
 
     // Act
     const [, firstFailure] = await first;
-    await flush();
     const [, secondFailure] = await second;
 
     // Assert
-    expect({ firstFailure, secondFailure, sessions: runtime.sessions.length }).toEqual({
+    expect({
+      firstFailure,
+      secondFailure,
+      prompts: runtime.sessions.map((session) => session.prompts[0]),
+    }).toEqual({
       firstFailure: new OracleFailure('the question was cancelled'),
       secondFailure: new OracleFailure('the question was cancelled'),
-      sessions: 2,
+      prompts: ['A1'],
     });
+  });
+
+  it('writes a director’s instruction when its turn in the line comes', async () => {
+    // Arrange
+    const { runtime, oracle } = setup();
+    let written = 0;
+    const answering = oracle.askInFloorLine({
+      kind: 'lead',
+      floorId: 'floor-1',
+      instruction: async () => {
+        written += 1;
+        return 'Written late';
+      },
+    });
+    const writtenAtOnce = written;
+
+    // Act
+    await flush();
+    runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+    runtime.lastSession.finishTurn();
+
+    // Assert
+    expect({
+      writtenAtOnce,
+      written,
+      prompt: runtime.lastSession.prompts[0],
+      answer: (await answering)[0],
+    }).toEqual({ writtenAtOnce: 0, written: 1, prompt: 'Written late', answer: 'ok' });
   });
 
   it('stops a director’s question when the one asking cancels it, and waits for the floor’s line on shutdown', async () => {
