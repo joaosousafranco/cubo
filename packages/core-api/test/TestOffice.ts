@@ -656,6 +656,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     tasksService,
     repeats,
     notebook,
+    spec,
     playbookLibrary,
     settingsProvider,
     notices,

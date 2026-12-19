@@ -11,6 +11,9 @@ export const MAX_STARTER_HIRES = 6;
 /** The most notebook entries a starter team proposes. */
 export const MAX_STARTER_NOTES = 5;
 
+/** The most requirements a starter team proposes for the floor's first spec. */
+export const MAX_STARTER_REQUIREMENTS = 8;
+
 /**
  * Where a floor's onboarding interview stands. A new floor waits for it; once the user sets the floor up from it or
  * skips it, it is done, with what the office found in the folder when it read it.
@@ -62,8 +65,21 @@ export type StarterTask = {
 export type StarterNote = { readonly kind: NotebookKind; readonly text: string };
 
 /**
- * What the office proposes for a new floor: who to hire, how freely they work, a loop, a first task and the notebook's first
- * entries.
+ * A requirement of the floor's first spec, as the interview read it in the folder: the capability it belongs to, what it
+ * must do and one scenario that shows it. Switched off (`on: false`), the floor is set up without it.
+ */
+export type StarterRequirement = {
+  readonly capability: string;
+  readonly title: string;
+  readonly statement: string;
+  readonly when: string;
+  readonly then: string;
+  readonly on?: boolean;
+};
+
+/**
+ * What the office proposes for a new floor: who to hire, how freely they work, a loop, a first task, the notebook's first
+ * entries and a first draft of the floor's spec.
  */
 export type StarterTeam = {
   readonly hires: readonly StarterHire[];
@@ -71,4 +87,5 @@ export type StarterTeam = {
   readonly loop?: StarterLoop;
   readonly firstTask?: StarterTask;
   readonly notes?: readonly StarterNote[];
+  readonly spec?: readonly StarterRequirement[];
 };

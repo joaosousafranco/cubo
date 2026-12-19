@@ -10,6 +10,7 @@ import {
   type StarterHire,
   type StarterLoop,
   type StarterNote,
+  type StarterRequirement,
   type StarterTask,
   type StarterTeam,
 } from '@cubo/contract/kernel/Interview';
@@ -72,6 +73,7 @@ type Draft = {
   readonly task: StarterTask;
   readonly taskOn: boolean;
   readonly notes: readonly (StarterNote & { readonly on: boolean })[];
+  readonly spec: readonly (StarterRequirement & { readonly on: boolean })[];
 };
 
 const draftOf = (team: StarterTeam): Draft => ({
@@ -82,6 +84,7 @@ const draftOf = (team: StarterTeam): Draft => ({
   task: team.firstTask ?? { title: '', prompt: '', reason: '' },
   taskOn: team.firstTask !== undefined,
   notes: (team.notes ?? []).map((note) => ({ ...note, on: true })),
+  spec: (team.spec ?? []).map((requirement) => ({ ...requirement, on: true })),
 });
 
 const loopReady = (loop: StarterLoop) =>
@@ -101,6 +104,7 @@ const teamOf = (draft: Draft) => ({
   ...(draft.loopOn ? { loop: draft.loop } : {}),
   ...(draft.taskOn ? { firstTask: draft.task } : {}),
   notes: draft.notes.filter((note) => note.on).map(({ kind, text }) => ({ kind, text })),
+  ...(draft.spec.length > 0 ? { spec: [...draft.spec] } : {}),
 });
 
 function Why({ reason }: { reason: string }) {
@@ -522,6 +526,48 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
                           {t(`notebook.kinds.${note.kind}`)}
                         </span>
                         {note.text}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            )}
+
+            {draft.spec.length > 0 && (
+              <fieldset className="flex flex-col gap-2">
+                <legend className="text-sm font-medium">{t('interview.spec')}</legend>
+                <p className="text-xs text-muted-foreground">{t('interview.specHint')}</p>
+                <ul className="flex flex-col gap-2">
+                  {draft.spec.map((requirement, index) => (
+                    <li
+                      key={`${requirement.capability}:${requirement.title}:${requirement.statement}`}
+                      className="flex items-start gap-2 text-sm"
+                    >
+                      <Switch
+                        id={`interview-spec-${index}`}
+                        checked={requirement.on}
+                        onCheckedChange={(on) =>
+                          change({
+                            spec: draft.spec.map((each, at) =>
+                              at === index ? { ...each, on } : each,
+                            ),
+                          })
+                        }
+                      />
+                      <label htmlFor={`interview-spec-${index}`} className="flex flex-col gap-0.5">
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-xs text-muted-foreground">
+                            {requirement.capability}
+                          </span>
+                          <span className="font-medium">{requirement.title}</span>
+                        </span>
+                        <span>{requirement.statement}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t('interview.specScenario', {
+                            when: requirement.when,
+                            then: requirement.then,
+                          })}
+                        </span>
                       </label>
                     </li>
                   ))}
