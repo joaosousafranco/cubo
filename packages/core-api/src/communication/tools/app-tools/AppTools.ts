@@ -1,4 +1,5 @@
 import { isAbsolute, join } from 'node:path';
+import { APP_INPUT_VARIABLE, MAX_APP_INPUT } from '@cubo/contract/kernel/Apps';
 import { Fail, isFailure, Ok } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -72,13 +73,20 @@ export class AppTools extends ToolFamily {
         input: z.object({
           app: z.string().describe('The app’s name, as apps_list gives it.'),
           command: z.string().describe('The command’s name, as apps_list gives it.'),
+          input: z
+            .string()
+            .max(MAX_APP_INPUT)
+            .optional()
+            .describe(
+              `What its page would give it, e.g. a card's id: the command reads it from the env var ${APP_INPUT_VARIABLE}; at most ${MAX_APP_INPUT} characters.`,
+            ),
         }),
-        run: async ({ taskId }, { app: name, command }) => {
+        run: async ({ taskId }, { app: name, command, input }) => {
           const floorId = this.floorOf(taskId);
           const app = this.usable(floorId).find((each) => each.name === name);
           if (!app)
             return Fail(new ToolRefusal(`There is no app ${name} on your floor you may use.`));
-          const [run, failure] = await this.apps.run(app.id, command, 'tool', floorId);
+          const [run, failure] = await this.apps.run(app.id, command, 'tool', floorId, input);
           if (failure) {
             return Fail(
               new ToolRefusal(

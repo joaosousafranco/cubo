@@ -1,4 +1,5 @@
 import { AgentActivities } from '@cubo/contract/kernel/AgentActivities';
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { Attachments } from '@cubo/contract/kernel/Attachments';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
@@ -99,7 +100,8 @@ export class TestModels {
   readonly oracleText = new OracleText();
   readonly typeIdentityReading = new TypeIdentityReading(this.oracleText);
   readonly agentTypeRules = new AgentTypeRules(this.typeIdentityReading, this.officeTools);
-  readonly appRules = new AppRules(this.skillFiles);
+  readonly appInput = new AppInput();
+  readonly appRules = new AppRules(this.skillFiles, this.appInput);
   readonly browser = new Browser();
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);

@@ -981,6 +981,32 @@ describe('AppsService', () => {
     expect(failure).toEqual(broken);
   });
 
+  it('gives an automation’s step its input, and keeps the run’s note in what it looks at', async () => {
+    // Arrange
+    const made = office();
+    made.appFolders.write(
+      '/apps/ask',
+      'APP.md',
+      '---\nname: ask\ndescription: d\nlead: writer\n---\n## Ask\nRun: node ask.mjs\nLead: yes',
+    );
+    const [app] = await made.apps.install('floor-1', '/apps/ask', {
+      ...ALL,
+      commands: ['ask'],
+    });
+    made.appCommands.prints('Write the notes');
+
+    // Act
+    const [looked] = await made.apps.step(app!.id, 'ask', undefined, 'card-7');
+    await flush();
+    const task = made.journal.all().find((each) => each.startedByApp === app!.id);
+
+    // Assert
+    expect({ looked, inputs: made.appCommands.inputs }).toEqual({
+      looked: `Write the notes\n\nStarted its lead: task ${task?.id}.`,
+      inputs: ['card-7'],
+    });
+  });
+
   describe('a page’s input and a command that starts its lead', () => {
     const BOARD = '/apps/board';
     const BOARD_MD = [
@@ -1109,6 +1135,52 @@ describe('AppsService', () => {
         expect({ failure, calls: appCommands.calls }).toEqual({
           failure: new InvalidAppFailure('A command’s input has at most 200 characters.'),
           calls: [],
+        });
+      });
+
+      it('refuses an input with a NUL or another control character and does not run the command', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+
+        // Act
+        const failures = [
+          (await apps.run(appId, 'refresh', 'you', undefined, 'card\u00007'))[1],
+          (await apps.run(appId, 'refresh', 'you', undefined, 'card\u001b[2J'))[1],
+        ];
+
+        // Assert
+        expect({ failures, calls: appCommands.calls, running: apps.runningOf(appId) }).toEqual({
+          failures: [
+            new InvalidAppFailure('A command’s input has no control characters.'),
+            new InvalidAppFailure('A command’s input has no control characters.'),
+          ],
+          calls: [],
+          running: [],
+        });
+      });
+
+      it('keeps a run whose command could not start as failed, and does not leave it running', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+        appCommands.throws();
+        appCommands.prints('again');
+
+        // Act
+        const [failed] = await apps.run(appId, 'refresh', 'you');
+        const running = apps.runningOf(appId);
+        const [again] = await apps.run(appId, 'refresh', 'you');
+
+        // Assert
+        expect({ failed, running, again: again?.output }).toEqual({
+          failed: {
+            command: 'refresh',
+            at: TEST_NOW,
+            by: 'you',
+            ok: false,
+            output: 'The command could not start.',
+          },
+          running: [],
+          again: 'again',
         });
       });
 
@@ -1241,6 +1313,31 @@ describe('AppsService', () => {
               .map((task) => task.agentTypeId),
           ).toEqual(['writer']);
         });
+
+        it('hands all it printed to its own lead when a first `Lead:` line names no one agent type', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead:\nGo', 'Lead: Product Owner');
+
+          // Act
+          await apps.run(appId, 'start', 'you');
+          await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect(
+            journal
+              .all()
+              .filter((task) => task.startedByApp === appId)
+              .map((task) => ({
+                type: task.agentTypeId,
+                asks: task.prompt.split('The user asks:\n')[1],
+              })),
+          ).toEqual([
+            { type: 'writer', asks: 'Lead:\nGo' },
+            { type: 'writer', asks: 'Lead: Product Owner' },
+          ]);
+        });
       });
 
       describe('error handling', () => {
@@ -1256,12 +1353,6 @@ describe('AppsService', () => {
             'Lead: tmp\nGo',
             BOARD_MD,
             '"tmp" is not one of the agent types Board may hand work to.',
-          ],
-          [
-            'an empty type',
-            'Lead:\nGo',
-            BOARD_MD,
-            '"" is not one of the agent types Board may hand work to.',
           ],
           [
             'a type of the office its leads do not list',

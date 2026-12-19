@@ -81,7 +81,8 @@ export const APP_PAGE_STEP =
   '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`, and may add `input`, a string of ' +
   'at most 200 characters (e.g. the id of the item clicked): the command reads it from the env var `CUBO_INPUT`, ' +
   'never from its own text, so its `Run:` line stays the same on every OS (e.g. the script reads ' +
-  "`process.env.CUBO_INPUT`). A command's name is its title in lower case with hyphens.";
+  '`process.env.CUBO_INPUT`). Never put `CUBO_INPUT` on the `Run:` line (not as `$CUBO_INPUT` nor `%CUBO_INPUT%`): ' +
+  "the install refuses it; read it inside the script. A command's name is its title in lower case with hyphens.";
 export const APP_INSTALL_STEP =
   "4. Try each command in the floor's folder first, then call the office tool `apps_install` with the folder";
 export const APP_INSTALL_CHECK =

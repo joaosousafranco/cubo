@@ -2,7 +2,6 @@ import {
   type AppGrants,
   type AppRun,
   type AppRunner,
-  MAX_APP_INPUT,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
 import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -20,6 +19,7 @@ import type { AppFolderFailure } from '../../models/AppFolderFailure';
 import { AppNotFoundFailure } from '../../models/AppNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AppRules } from '../../models/AppRules';
+import { CheckFailure } from '../../models/CheckFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidAppFailure } from '../../models/InvalidAppFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
@@ -328,11 +328,8 @@ export class AppsService {
       return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
     const command = app.commands.find((each) => each.name === commandName);
     if (!command) return Fail(new InvalidAppFailure(`${app.title} has no command ${commandName}.`));
-    if (input !== undefined && input.length > MAX_APP_INPUT) {
-      return Fail(
-        new InvalidAppFailure(`A command’s input has at most ${MAX_APP_INPUT} characters.`),
-      );
-    }
+    const badInput = this.appRules.inputProblem(input);
+    if (badInput !== undefined) return Fail(new InvalidAppFailure(badInput));
     if (!app.grants.commands.includes(command.name)) {
       return Fail(new InvalidAppFailure(`${command.title} of ${app.title} is switched off.`));
     }
@@ -350,13 +347,7 @@ export class AppsService {
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
     this.running.add(key);
     this.events.publish({ type: 'office.changed' });
-    const [printed, failed] = await this.commands.run(
-      command.run,
-      floor.path,
-      APP_COMMAND_TIMEOUT_MS,
-      input,
-    );
-    this.running.delete(key);
+    const [printed, failed] = await this.runCommand(key, command.run, floor.path, input);
     const note = command.lead && !failed ? await this.handOff(app.id, printed, floorId) : undefined;
     const run: AppRun = {
       command: command.name,
@@ -379,15 +370,39 @@ export class AppsService {
     return Ok(run);
   }
 
-  /** What an automation's round on a floor looks at: what the app's command printed, or why it did not succeed. */
+  /**
+   * Runs the command in the folder; however it ends, even when its process cannot start (a NUL in its environment), it
+   * is no longer running, and a run that could not start is one that failed.
+   */
+  private async runCommand(
+    key: string,
+    run: string,
+    cwd: string,
+    input: string | undefined,
+  ): Promise<Result<string, CheckFailure>> {
+    try {
+      return await this.commands.run(run, cwd, APP_COMMAND_TIMEOUT_MS, input);
+    } catch {
+      return Fail(new CheckFailure('The command could not start.'));
+    } finally {
+      this.running.delete(key);
+    }
+  }
+
+  /**
+   * What an automation's round on a floor looks at: what the app's command printed, or why it did not succeed, and what
+   * came of handing it to its lead.
+   */
   async step(
     appId: string,
     commandName: string,
     floorId?: string,
+    input?: string,
   ): Promise<Result<string, Failure>> {
-    const [run, failure] = await this.run(appId, commandName, 'automation', floorId);
+    const [run, failure] = await this.run(appId, commandName, 'automation', floorId, input);
     if (failure) return Fail(failure);
-    return Ok(run.ok ? run.output : `The command did not succeed:\n${run.output}`);
+    const looked = run.ok ? run.output : `The command did not succeed:\n${run.output}`;
+    return Ok(run.note ? `${looked}\n\n${run.note}` : looked);
   }
 
   /** Whether an automation on a floor may run the command: the app is there, has it, and lets automations run it. */

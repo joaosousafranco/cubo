@@ -99,6 +99,30 @@ describe('AppTools', () => {
     ]);
   });
 
+  it('gives the command the input a person passes, and refuses one with a control character', async () => {
+    // Arrange
+    const { built, run } = await setup();
+    built.appCommands.prints('moved');
+
+    // Act
+    const replies = [
+      await run.call({ taskId: 'task-1' }, { app: 'notes', command: 'refresh', input: 'card-7' }),
+      await run.call(
+        { taskId: 'task-1' },
+        { app: 'notes', command: 'refresh', input: 'card\u00007' },
+      ),
+    ];
+
+    // Assert
+    expect({ replies, inputs: built.appCommands.inputs }).toEqual({
+      replies: [
+        { text: 'moved', isError: false },
+        { text: 'A command’s input has no control characters.', isError: true },
+      ],
+      inputs: ['card-7'],
+    });
+  });
+
   it('gives back what a command that starts its lead noted, after what it printed', async () => {
     // Arrange
     const { built, run } = await setup();

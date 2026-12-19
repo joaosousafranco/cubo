@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AppInput } from '../kernel/AppInput';
 import { MAX_APP_COMMANDS, MAX_APP_INPUT } from '../kernel/Apps';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '../kernel/Attachments';
 import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Autonomy';
@@ -17,6 +18,7 @@ import { RUN_MODES } from '../kernel/RunMode';
 import { TEAMWORK_MODES } from '../kernel/Teamwork';
 import { WORKSHOP_KINDS } from '../kernel/Workshops';
 
+const appInput = new AppInput();
 const id = z.string().min(1).max(200);
 const runMode = z.enum(RUN_MODES);
 const color = z.enum(DEPARTMENT_COLORS);
@@ -298,7 +300,14 @@ export const COMMANDS = {
     command: z.string().max(80),
     floorId: id.optional(),
     /** What the page gives the command, as the env var CUBO_INPUT; never part of the command text. */
-    input: z.string().max(MAX_APP_INPUT).optional(),
+    input: z
+      .string()
+      .max(MAX_APP_INPUT, `A command’s input has at most ${MAX_APP_INPUT} characters.`)
+      .refine(
+        (input) => appInput.problem(input) === undefined,
+        'A command’s input has no control characters.',
+      )
+      .optional(),
   }),
   'apps.ask': z.object({ appId: id, request: z.string().max(4000), floorId: id.optional() }),
   'apps.page': z.object({ appId: id }),
