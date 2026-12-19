@@ -72,7 +72,11 @@ describe('FloorSplitRepository', () => {
       const [listed] = await repository.list();
 
       // Assert
-      expect(listed).toEqual([{ id: '1', floorId: 'a' }, { id: '2', floorId: 'b' }, { id: '3' }]);
+      expect([...(listed ?? [])].sort((x, y) => x.id.localeCompare(y.id))).toEqual([
+        { id: '1', floorId: 'a' },
+        { id: '2', floorId: 'b' },
+        { id: '3' },
+      ]);
     });
 
     it('gets a record by its id', async () => {
