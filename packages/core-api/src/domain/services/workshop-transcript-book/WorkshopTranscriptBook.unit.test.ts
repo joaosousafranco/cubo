@@ -19,10 +19,10 @@ describe('WorkshopTranscriptBook', () => {
       );
 
       // Act
-      const id = book.add('workshop-1', { kind: 'user', text: 'Hello' });
+      const id = book.add('', 'workshop-1', { kind: 'user', text: 'Hello' });
 
       // Assert
-      const [entries] = await book.read('workshop-1');
+      const [entries] = await book.read('', 'workshop-1');
       expect({ id, entries }).toEqual({
         id: 'workshop-entry-1',
         entries: [{ kind: 'user', text: 'Hello', id: 'workshop-entry-1', at: TEST_NOW }],

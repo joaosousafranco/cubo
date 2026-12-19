@@ -15,7 +15,6 @@ import { JsonNameTurnStore } from '../json-name-turn-store/JsonNameTurnStore';
 import { JsonNoticeStore } from '../json-notice-store/JsonNoticeStore';
 import { JsonSettingsStore } from '../json-settings-store/JsonSettingsStore';
 import { JsonTaskTranscriptStore } from '../json-task-transcript-store/JsonTaskTranscriptStore';
-import { JsonTranscriptStore } from '../json-transcript-store/JsonTranscriptStore';
 import { JsonUsageStore } from '../json-usage-store/JsonUsageStore';
 
 type Item = { readonly id: string; readonly value: number };
@@ -121,7 +120,7 @@ describe('JSON persistence', () => {
     });
   });
 
-  describe('JsonTranscriptStore', () => {
+  describe('JsonTaskTranscriptStore and JsonChatTranscriptStore', () => {
     const entry = {
       kind: 'notice',
       id: 'n1',
@@ -130,69 +129,166 @@ describe('JSON persistence', () => {
       at: '2026-12-11T10:00:00.000Z',
     } as const;
 
-    it('saves, loads and removes a transcript per task', async () => {
-      const store = new JsonTranscriptStore(join(folder, 'transcripts'));
+    const stores = [
+      [
+        'a task',
+        (root: string, files = new FloorDataFiles(dataFolder(root))) =>
+          new JsonTaskTranscriptStore(dataFolder(root), files),
+        (root: string) => join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json'),
+        'in its task folder',
+      ],
+      [
+        'a chat',
+        (root: string, files = new FloorDataFiles(dataFolder(root))) =>
+          new JsonChatTranscriptStore(dataFolder(root), files),
+        (root: string) => join(root, 'floors', 'floor-1', 'chat-transcripts', 'task-1.json'),
+        'in its floor folder',
+      ],
+    ] as const;
 
-      const [empty] = await store.load('task-1');
-      await store.save('task-1', [entry]);
-      await store.save('task-1', [entry, { ...entry, id: 'n2' }]);
-      const [saved] = await store.load('task-1');
-      await store.remove('task-1');
-      const [removed] = await store.load('task-1');
+    it("keeps a task's transcript in its task folder", async () => {
+      // Arrange
+      const store = new JsonTaskTranscriptStore(
+        dataFolder(folder),
+        new FloorDataFiles(dataFolder(folder)),
+      );
 
-      expect(empty).toEqual([]);
-      expect(saved).toEqual([entry, { ...entry, id: 'n2' }]);
-      expect(removed).toEqual([]);
+      // Act
+      await store.save('floor-1', 'task-1', [entry]);
+
+      // Assert
+      expect(
+        await fileContent(join(folder, 'floors', 'floor-1', 'tasks', 'task-1', 'transcript.json')),
+      ).toEqual([entry]);
     });
 
-    it('refuses task ids that are not safe file names', async () => {
-      const store = new JsonTranscriptStore(folder);
+    it("keeps a chat's transcript in its floor folder", async () => {
+      // Arrange
+      const store = new JsonChatTranscriptStore(
+        dataFolder(folder),
+        new FloorDataFiles(dataFolder(folder)),
+      );
 
+      // Act
+      await store.save('floor-1', 'chat-1', [entry]);
+
+      // Assert
+      expect(
+        await fileContent(join(folder, 'floors', 'floor-1', 'chat-transcripts', 'chat-1.json')),
+      ).toEqual([entry]);
+    });
+
+    it.each(stores)('saves, loads and removes the transcript of %s', async (_, make, pathOf) => {
+      // Arrange
+      const store = make(folder);
+
+      // Act
+      const [empty] = await store.load('floor-1', 'task-1');
+      await store.save('floor-1', 'task-1', [entry]);
+      await store.save('floor-1', 'task-1', [entry, { ...entry, id: 'n2' }]);
+      const [saved] = await store.load('floor-1', 'task-1');
+      const [otherFloor] = await store.load('floor-2', 'task-1');
+      await store.remove('floor-1', 'task-1');
+      const [removed] = await store.load('floor-1', 'task-1');
+
+      // Assert
+      expect({
+        empty,
+        saved,
+        otherFloor,
+        removed,
+        left: await stat(pathOf(folder)).catch(() => null),
+      }).toEqual({
+        empty: [],
+        saved: [entry, { ...entry, id: 'n2' }],
+        otherFloor: [],
+        removed: [],
+        left: null,
+      });
+    });
+
+    it.each(stores)('refuses an unsafe floor id or id for %s', async (_, make) => {
+      // Arrange
+      const store = make(folder);
+
+      // Act
       const results = await Promise.all([
-        store.load('../x'),
-        store.save('../x', []),
-        store.remove('a/b'),
+        store.load('../x', 'task-1'),
+        store.save('floor-1', '../x', []),
+        store.remove('floor-1', 'a/b'),
+        store.save('a/b', 'task-1', []),
+        store.remove('..', 'task-1'),
       ]);
 
+      // Assert
       for (const [, failure] of results) expect(failure).toEqual(expect.any(StorageFailure));
     });
 
-    it('reports transcripts it cannot read or remove', async () => {
-      await writeFile(join(folder, 'task-1.json'), '{nope');
-      await writeFile(join(folder, 'blocker'), 'x');
-      const store = new JsonTranscriptStore(folder);
-      const blocked = new JsonTranscriptStore(join(folder, 'blocker'));
+    it.each(stores)(
+      'reports transcripts of %s it cannot read or remove',
+      async (_, make, pathOf) => {
+        // Arrange
+        const path = pathOf(folder);
+        await mkdir(join(path, '..'), { recursive: true });
+        await writeFile(path, '{nope');
+        await mkdir(join(folder, 'floors', 'floor-2'), { recursive: true });
+        await writeFile(join(folder, 'floors', 'floor-2', 'tasks'), 'x');
+        await writeFile(join(folder, 'floors', 'floor-2', 'chat-transcripts'), 'x');
+        const store = make(folder);
 
-      const [, readFailure] = await store.load('task-1');
-      const [notAList] = await new JsonTranscriptStore(folder).load('task-2');
-      const [, removeFailure] = await blocked.remove('task-1');
+        // Act
+        const [, readFailure] = await store.load('floor-1', 'task-1');
+        const [, removeFailure] = await store.remove('floor-2', 'task-1');
 
-      expect(readFailure).toBeInstanceOf(StorageFailure);
-      expect(notAList).toEqual([]);
-      expect(removeFailure).toBeInstanceOf(StorageFailure);
-    });
-  });
+        // Assert
+        expect(readFailure).toBeInstanceOf(StorageFailure);
+        expect(removeFailure).toBeInstanceOf(StorageFailure);
+      },
+    );
 
-  describe('JsonTaskTranscriptStore and JsonChatTranscriptStore', () => {
-    it.each([
-      ['transcripts', (root: string) => new JsonTaskTranscriptStore(dataFolder(root))],
-      ['chat-transcripts', (root: string) => new JsonChatTranscriptStore(dataFolder(root))],
-    ])('keeps each transcript in %s of the data folder', async (subfolder, make) => {
+    it.each(stores)('loads nothing when the file of %s is not a list', async (_, make, pathOf) => {
       // Arrange
-      const store = make(folder);
-      const entry = {
-        kind: 'user',
-        id: 'e-1',
-        text: 'Hi',
-        at: '2026-12-11T10:00:00.000Z',
-      } as const;
+      const path = pathOf(folder);
+      await mkdir(join(path, '..'), { recursive: true });
+      await writeFile(path, '{"a":1}');
 
       // Act
-      await store.save('task-1', [entry]);
+      const [entries] = await make(folder).load('floor-1', 'task-1');
 
       // Assert
-      expect(await fileContent(join(folder, subfolder, 'task-1.json'))).toEqual([entry]);
+      expect(entries).toEqual([]);
     });
+
+    it.each(stores)('forgets a floor after its writes for %s', async (_, make, pathOf) => {
+      // Arrange
+      const store = make(folder);
+      const writing = store.save('floor-1', 'task-1', [entry]);
+      await store.save('floor-2', 'task-1', [entry]);
+
+      // Act
+      await store.forgetFloor('floor-1');
+      await store.forgetFloor('never-written');
+
+      // Assert
+      expect(await fileContent(pathOf(folder))).toEqual([entry]);
+      await writing;
+    });
+
+    it.each(stores)(
+      'is forgotten of a floor when that floor is removed, for %s',
+      async (_, make) => {
+        // Arrange
+        const files = new FloorDataFiles(dataFolder(folder));
+        const store = make(folder, files);
+        const forget = vi.spyOn(store, 'forgetFloor');
+
+        // Act
+        await files.remove('floor-1');
+
+        // Assert
+        expect(forget).toHaveBeenCalledWith('floor-1');
+      },
+    );
   });
 
   describe('JsonSettingsStore', () => {

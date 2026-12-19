@@ -10,11 +10,15 @@ import type { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscr
 export class InMemoryTranscripts implements WorkshopTranscriptStore {
   private readonly transcripts = new Map<string, readonly TranscriptEntry[]>();
 
-  async load(taskId: string): Promise<Result<readonly TranscriptEntry[], StorageFailure>> {
+  async load(
+    _floorId: string,
+    taskId: string,
+  ): Promise<Result<readonly TranscriptEntry[], StorageFailure>> {
     return Ok(this.transcripts.get(taskId) ?? []);
   }
 
   async save(
+    _floorId: string,
     taskId: string,
     entries: readonly TranscriptEntry[],
   ): Promise<Result<void, StorageFailure>> {
@@ -22,7 +26,7 @@ export class InMemoryTranscripts implements WorkshopTranscriptStore {
     return Ok(undefined);
   }
 
-  async remove(taskId: string): Promise<Result<void, StorageFailure>> {
+  async remove(_floorId: string, taskId: string): Promise<Result<void, StorageFailure>> {
     this.transcripts.delete(taskId);
     return Ok(undefined);
   }

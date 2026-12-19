@@ -84,19 +84,22 @@ export class TaskJournal {
   }
 
   remove(taskId: string): void {
+    const floorId = this.tasks.get(taskId)?.floorId;
     this.tasks.delete(taskId);
-    this.book.remove(taskId);
+    if (floorId) this.book.remove(floorId, taskId);
     this.track(this.repository.remove(taskId));
   }
 
   transcript(taskId: string): Promise<Result<readonly TranscriptEntry[], StorageFailure>> {
-    return this.book.read(taskId);
+    const floorId = this.floorOf(taskId);
+    return floorId ? this.book.read(floorId, taskId) : Promise.resolve(Ok([]));
   }
 
   record(taskId: string, activity: AgentActivity): void {
+    const floorId = this.floorOf(taskId);
     switch (activity.type) {
       case 'tool': {
-        this.book.record(taskId, activity);
+        if (floorId) this.book.record(floorId, taskId, activity);
         const task = this.tasks.get(taskId);
         const doing =
           task &&
@@ -109,14 +112,14 @@ export class TaskJournal {
       }
       case 'message':
       case 'notice':
-        this.book.record(taskId, activity);
+        if (floorId) this.book.record(floorId, taskId, activity);
         break;
       case 'compaction':
       case 'compacting': {
         // A compaction that ends after its task closed belongs to a session that is gone.
         const task = this.tasks.get(taskId);
         if (!task || task.status === 'closed') break;
-        if (activity.type === 'compaction') this.book.record(taskId, activity);
+        if (activity.type === 'compaction') this.book.record(task.floorId, taskId, activity);
         this.save(this.taskLifecycle.applyTaskActivity(task, activity, this.clock.now()));
         break;
       }
@@ -129,18 +132,25 @@ export class TaskJournal {
     }
   }
 
-  /** Adds an entry to the task's conversation and gives back its id. */
+  /** Adds an entry to the task's conversation and gives back its id; a task that is gone has no conversation to add to. */
   addEntry(taskId: string, entry: NewEntry): string {
-    return this.book.add(taskId, entry);
+    const floorId = this.floorOf(taskId);
+    return floorId ? this.book.add(floorId, taskId, entry) : '';
   }
 
   /** Writes the task's conversation anew, as a rewind left it. */
   rewrite(taskId: string, entries: readonly TranscriptEntry[]): void {
-    this.book.replace(taskId, entries);
+    const floorId = this.floorOf(taskId);
+    if (floorId) this.book.replace(floorId, taskId, entries);
   }
 
   async flush(): Promise<void> {
     await Promise.all([...this.writes, this.book.flush()]);
+  }
+
+  /** The floor the task is on, which is where its conversation is kept. */
+  private floorOf(taskId: string): string | undefined {
+    return this.tasks.get(taskId)?.floorId;
   }
 
   private track(write: Promise<unknown>): void {

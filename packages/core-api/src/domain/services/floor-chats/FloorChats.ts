@@ -128,7 +128,7 @@ export class FloorChats {
     chatId: string,
   ): Promise<Result<readonly TranscriptEntry[], FloorChatNotFoundFailure | StorageFailure>> {
     if (!this.chats.has(chatId)) return Promise.resolve(Fail(new FloorChatNotFoundFailure(chatId)));
-    return this.book.read(chatId);
+    return this.book.read(this.floorOf(chatId), chatId);
   }
 
   /** A new chat about the floor, which starts with its first message; one whose agent cannot open leaves nothing behind. */
@@ -214,7 +214,7 @@ export class FloorChats {
     const [session, failure] = await this.open(chat);
     if (failure) return Fail(failure);
     if (chat.sessionId && !session.resumed) {
-      this.book.record(chat.id, {
+      this.book.record(chat.floorId, chat.id, {
         type: 'notice',
         severity: 'warning',
         text: 'office:chat-not-resumed',
@@ -260,12 +260,12 @@ export class FloorChats {
             activity.type === 'tool' ||
             activity.type === 'notice'
           ) {
-            this.book.record(chat.id, activity);
+            this.book.record(chat.floorId, chat.id, activity);
           }
           // Before the chat is kept its agent says nothing of its context; a deleted chat's agent may still report.
           if (!this.chats.has(chat.id)) return;
           if (activity.type === 'compaction') {
-            this.book.record(chat.id, activity);
+            this.book.record(chat.floorId, chat.id, activity);
             this.compacted(chat.id, activity.record);
           }
           if (this.contexts.apply(chat.id, activity))
@@ -307,7 +307,7 @@ export class FloorChats {
     prompt = text,
   ): Promise<void> {
     this.working.add(chatId);
-    this.book.add(chatId, { kind: 'user', text });
+    this.book.add(this.floorOf(chatId), chatId, { kind: 'user', text });
     this.changed(chatId, { updatedAt: this.clock.now() });
     const [end, failure] = await session.prompt([{ type: 'text', text: prompt }]);
     this.working.delete(chatId);
@@ -320,13 +320,26 @@ export class FloorChats {
       return;
     }
     if (failure) {
-      this.book.record(chatId, { type: 'notice', severity: 'error', text: failure.message });
+      this.book.record(this.floorOf(chatId), chatId, {
+        type: 'notice',
+        severity: 'error',
+        text: failure.message,
+      });
       await this.release(chatId);
     } else if (end.stopReason === 'cancelled') {
-      this.book.record(chatId, { type: 'notice', severity: 'info', text: 'office:chat-stopped' });
+      this.book.record(this.floorOf(chatId), chatId, {
+        type: 'notice',
+        severity: 'info',
+        text: 'office:chat-stopped',
+      });
     } else {
       const notice = this.prompts.noticeForStopReason(end.stopReason);
-      if (notice) this.book.record(chatId, { type: 'notice', severity: 'warning', text: notice });
+      if (notice)
+        this.book.record(this.floorOf(chatId), chatId, {
+          type: 'notice',
+          severity: 'warning',
+          text: notice,
+        });
     }
     this.changed(chatId, { updatedAt: this.clock.now() });
   }
@@ -383,13 +396,19 @@ export class FloorChats {
     await engine?.session.close();
   }
 
+  /** The floor a chat is on; only asked of chats that are there. */
+  private floorOf(chatId: string): string {
+    return this.chats.get(chatId)!.floorId;
+  }
+
   private async removed(chatId: string): Promise<void> {
+    const floorId = this.floorOf(chatId);
     this.chats.delete(chatId);
     this.working.delete(chatId);
     this.steers.delete(chatId);
     await this.release(chatId);
     this.contexts.remove(chatId);
-    this.book.remove(chatId);
+    this.book.remove(floorId, chatId);
     void this.repository.remove(chatId);
   }
 }
