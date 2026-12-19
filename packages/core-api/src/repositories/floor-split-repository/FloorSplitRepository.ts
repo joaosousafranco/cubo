@@ -52,12 +52,27 @@ export abstract class FloorSplitRepository<T extends Identified>
     if (path === undefined) {
       return Fail(new StorageFailure(new Error(`${this.fileName} has no global file.`)));
     }
-    const previous = loaded.index.get(item.id)?.path;
+    const before = loaded.index.get(item.id);
     if (loaded.damaged.has(path)) return Fail(this.damagedFailure(path));
     loaded.index.set(item.id, { path, item });
     const written = await this.fileAt(loaded, path).write(this.itemsIn(loaded, path));
-    if (written[1] || previous === undefined || previous === path) return written;
-    return this.fileAt(loaded, previous).write(this.itemsIn(loaded, previous));
+    if (written[1]) {
+      this.rollBack(loaded, item, before);
+      return written;
+    }
+    if (before === undefined || before.path === path) return written;
+    return this.fileAt(loaded, before.path).write(this.itemsIn(loaded, before.path));
+  }
+
+  /** A save whose write failed leaves the record as it was, unless another save replaced it meanwhile. */
+  private rollBack(
+    loaded: Loaded<T>,
+    item: T,
+    before: { path: string; item: T } | undefined,
+  ): void {
+    if (loaded.index.get(item.id)?.item !== item) return;
+    if (before) loaded.index.set(item.id, before);
+    else loaded.index.delete(item.id);
   }
 
   async remove(id: string): Promise<Result<void, StorageFailure>> {
@@ -113,17 +128,32 @@ export abstract class FloorSplitRepository<T extends Identified>
       this.folder.floorPath(id, this.fileName),
     );
     if (this.withGlobal) paths.push(this.folder.globalPath(this.fileName));
-    await Promise.all(paths.map((path) => this.loadFile(loaded, path)));
+    paths.sort();
+    const contents = await Promise.all(paths.map((path) => this.loadFile(loaded, path)));
+    paths.forEach((path, index) => {
+      for (const item of contents[index] ?? []) this.index(loaded, path, item);
+    });
     return loaded;
   }
 
-  private async loadFile(loaded: Loaded<T>, path: string): Promise<void> {
+  /**
+   * Indexes a record read from a file. A record in two files (a move cut short between its two writes) keeps the copy in
+   * the file of its place, else the first by path; the next write to the other file leaves its copy out.
+   */
+  private index(loaded: Loaded<T>, path: string, item: T): void {
+    const current = loaded.index.get(item.id);
+    const inPlace = (entry: { path: string; item: T }) => this.pathOf(entry.item) === entry.path;
+    if (current && (inPlace(current) || !inPlace({ path, item }))) return;
+    loaded.index.set(item.id, { path, item });
+  }
+
+  private async loadFile(loaded: Loaded<T>, path: string): Promise<T[] | undefined> {
     const file = this.fileAt(loaded, path);
     const [content, failure] = await file.read();
     if (failure || (content !== undefined && !Array.isArray(content))) {
       loaded.damaged.add(path);
-      return;
+      return undefined;
     }
-    for (const item of content ?? []) loaded.index.set(item.id, { path, item });
+    return content;
   }
 }

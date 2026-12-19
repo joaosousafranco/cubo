@@ -285,9 +285,107 @@ describe('FloorSplitRepository', () => {
       // Assert
       expect(order).toEqual(['written', 'forgot']);
     });
+
+    it('keeps the copy in the file of its place when a record is in two files', async () => {
+      // Arrange
+      const stray = await floorFile(
+        'a',
+        JSON.stringify([{ id: '1', floorId: 'b', copy: 'stray' }]),
+      );
+      await floorFile('b', JSON.stringify([{ id: '1', floorId: 'b', copy: 'right' }]));
+      const repository = repositoryOver();
+
+      // Act
+      const [found] = await repository.get('1');
+      await repository.save({ id: '2', floorId: 'a' });
+
+      // Assert
+      expect({ found, a: JSON.parse(await readFile(stray, 'utf8')) }).toEqual({
+        found: { id: '1', floorId: 'b', copy: 'right' },
+        a: [{ id: '2', floorId: 'a' }],
+      });
+    });
+
+    it('keeps the copy of the first file by path when both copies are in their place', async () => {
+      // Arrange
+      await floorFile('a', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      await globalFile(JSON.stringify([{ id: '1' }]));
+
+      // Act
+      const found = await Promise.all(
+        [1, 2, 3, 4, 5].map(async () => (await repositoryOver().get('1'))[0]),
+      );
+
+      // Assert
+      expect(found).toEqual(Array(5).fill({ id: '1', floorId: 'a' }));
+    });
   });
 
   describe('error handling', () => {
+    it('keeps a save that came while a failing write ran', async () => {
+      // Arrange
+      await floorFile('a');
+      const repository = repositoryOver();
+      await repository.list();
+      await mkdir(join(root, 'global', 'things.json', 'blocked'), { recursive: true });
+
+      // Act
+      const failing = repository.save({ id: '1' });
+      const saving = repository.save({ id: '1', floorId: 'a' });
+      const [[, failure]] = await Promise.all([failing, saving]);
+
+      // Assert
+      const [found] = await repository.get('1');
+      expect({ failure: failure?.constructor.name, found }).toEqual({
+        failure: 'StorageFailure',
+        found: { id: '1', floorId: 'a' },
+      });
+    });
+
+    it('forgets a new record whose write failed', async () => {
+      // Arrange
+      await floorFile('a');
+      const repository = repositoryOver();
+      await repository.list();
+      await mkdir(join(root, 'floors', 'a', 'things.json', 'blocked'), { recursive: true });
+
+      // Act
+      const [, failure] = await repository.save({ id: '1', floorId: 'a' });
+
+      // Assert
+      const [found] = await repository.get('1');
+      expect({ failure: failure?.constructor.name, found }).toEqual({
+        failure: 'StorageFailure',
+        found: undefined,
+      });
+    });
+
+    it('keeps a record where it was when the write that moves it fails', async () => {
+      // Arrange
+      await floorFile('a');
+      const repository = repositoryOver();
+      await repository.save({ id: '1', floorId: 'a' });
+      await mkdir(join(root, 'global', 'things.json', 'blocked'), { recursive: true });
+
+      // Act
+      const [, failure] = await repository.save({ id: '1' });
+
+      // Assert
+      const [found] = await repository.get('1');
+      await repository.save({ id: '2', floorId: 'a' });
+      expect({
+        failure: failure?.constructor.name,
+        found,
+        a: JSON.parse(await readFile(join(root, 'floors', 'a', 'things.json'), 'utf8')),
+      }).toEqual({
+        failure: 'StorageFailure',
+        found: { id: '1', floorId: 'a' },
+        a: [
+          { id: '1', floorId: 'a' },
+          { id: '2', floorId: 'a' },
+        ],
+      });
+    });
     it('skips a damaged floor file and keeps loading the others', async () => {
       // Arrange
       await floorFile('a', '{oops');
