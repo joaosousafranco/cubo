@@ -740,5 +740,60 @@ describe('JSON persistence', () => {
       // Assert
       expect(failure).toBeInstanceOf(StorageFailure);
     });
+
+    it('names every floor’s file it fails to write', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      const damaged = join(folder, 'floors', 'floor-1', 'usage.json');
+      const blocked = join(folder, 'floors', 'floor-2', 'usage.json');
+      await writeFile(damaged, '{nope');
+      await mkdir(join(blocked, 'inside'), { recursive: true });
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      await store.load();
+
+      // Act
+      const [, failure] = await store.save([entry, { ...entry, floorId: 'floor-2' }]);
+
+      // Assert
+      const message = failure instanceof StorageFailure ? String(failure.error) : '';
+      expect({ damaged: message.includes(damaged), blocked: message.includes(blocked) }).toEqual({
+        damaged: true,
+        blocked: true,
+      });
+    });
+
+    it('reports the usage when no floor’s file can be read', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      await mkdir(join(folder, 'floors', 'floor-1', 'usage.json'));
+      await mkdir(join(folder, 'floors', 'floor-2', 'usage.json'));
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      const [, failure] = await store.load();
+
+      // Assert
+      expect(failure).toBeInstanceOf(StorageFailure);
+    });
+
+    it('loads the floors it can read when another floor’s file cannot be read', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      await aFloor(files, 'floor-2');
+      await writeFile(join(folder, 'floors', 'floor-1', 'usage.json'), JSON.stringify([entry]));
+      await mkdir(join(folder, 'floors', 'floor-2', 'usage.json'));
+      const store = new JsonUsageStore(dataFolder(folder), files);
+
+      // Act
+      const [loaded, failure] = await store.load();
+
+      // Assert
+      expect({ loaded, failure }).toEqual({ loaded: [entry], failure: undefined });
+    });
   });
 });
