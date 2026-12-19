@@ -345,6 +345,7 @@ export const en = {
     permission: '{{name}} asks',
     question: '{{name}} asks you to choose',
     recommends: '{{name}} recommends this one.',
+    answeredBy: 'answered by {{name}}, the floor director',
     permissionOutcome: {
       allowed: 'Allowed',
       denied: 'Denied',
@@ -808,7 +809,7 @@ export const en = {
       messaged: '{{lead}} wrote to {{name}} on “{{task}}”',
       restarted: '{{lead}} restarted “{{task}}”',
       started: '{{lead}} started “{{task}}” for you',
-      conflict: '{{lead}} was told “{{task}}” overlaps another task: {{text}}',
+      conflict: '{{lead}} was told “{{task}}” overlaps “{{text}}”',
     },
   },
   card: {
@@ -2567,6 +2568,8 @@ export const en = {
     DirectorStaysFailure:
       'The floor director stays in their office, of their type, until you fire them.',
     DeskTaskFailure: 'The floor director’s desk stays open for as long as they are hired.',
+    HiddenAgentTypeFailure:
+      'That agent type belongs to the office: nobody is hired as it or changed to it, no work is given to it, and it is not edited.',
     InvalidStaffFailure: '{{reason}}',
     AgentTypeNotFoundFailure: 'That agent type is gone.',
     AgentTypeInUseFailure:

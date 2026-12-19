@@ -569,6 +569,38 @@ describe('PersonAsk', () => {
     });
   });
 
+  it('writes the chat to the floor director at their desk instead of making a new task of it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.transcripts['chat-1'] = [
+      { kind: 'user', id: '1', text: 'Who takes the VAT bug?', at: NOW },
+      { kind: 'agent', id: '2', text: 'I will pass it to a lead.', at: NOW },
+    ];
+    const { user } = renderAsk(
+      aSnapshot({
+        floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW } })],
+        floorChats: [CHAT],
+      }),
+      client,
+    );
+    await screen.findByText('I will pass it to a lead.');
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Make it a task' }));
+
+    // Assert
+    expect({
+      dialog: (await screen.findByRole('dialog', { name: 'Message Ada, the floor director' }))
+        .isConnected,
+      message: screen.getByRole('textbox', { name: 'Message' }),
+    }).toEqual({
+      dialog: true,
+      message: expect.objectContaining({
+        value: 'You: Who takes the VAT bug?\n\nAda: I will pass it to a lead.',
+      }),
+    });
+  });
+
   it('keeps a message the chat refused, and makes a task of a chat it could not read', async () => {
     // Arrange
     const client = new FakeOfficeClient();

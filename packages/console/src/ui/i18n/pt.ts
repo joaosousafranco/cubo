@@ -346,6 +346,7 @@ export const pt: Dictionary = {
     permission: '{{name}} pergunta',
     question: '{{name}} pede-lhe que escolha',
     recommends: '{{name}} recomenda esta opção.',
+    answeredBy: 'respondido por {{name}}, diretor do piso',
     permissionOutcome: {
       allowed: 'Permitido',
       denied: 'Recusado',
@@ -821,8 +822,8 @@ export const pt: Dictionary = {
       helped: '{{lead}} foi avisado de que “{{task}}” parece bloqueada',
       messaged: '{{lead}} escreveu a {{name}} em “{{task}}”',
       restarted: '{{lead}} reiniciou “{{task}}”',
-      started: '{{lead}} começou “{{task}}” por si',
-      conflict: '{{lead}} foi avisado de que “{{task}}” se sobrepõe a outra tarefa: {{text}}',
+      started: '{{lead}} começou “{{task}}” para si',
+      conflict: '{{lead}} foi avisado de que “{{task}}” se sobrepõe a “{{text}}”',
     },
   },
   card: {
@@ -2616,6 +2617,8 @@ export const pt: Dictionary = {
     FloorHasLeadFailure: 'Este piso já tem um diretor, que fica até o despedir.',
     DirectorStaysFailure: 'O diretor do piso fica no seu gabinete, com o seu tipo, até o despedir.',
     DeskTaskFailure: 'A secretária do diretor do piso fica aberta enquanto ele estiver contratado.',
+    HiddenAgentTypeFailure:
+      'Esse tipo de agente pertence ao escritório: ninguém é contratado nem mudado para ele, nenhum trabalho lhe é dado e não se edita.',
     InvalidStaffFailure: '{{reason}}',
     AgentTypeNotFoundFailure: 'Esse tipo de agente já não existe.',
     AgentTypeInUseFailure:

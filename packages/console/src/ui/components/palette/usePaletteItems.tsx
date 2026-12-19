@@ -41,6 +41,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Apps } from '../../../domain/models/Apps';
 import type { CatchUpRange } from '../../../domain/models/CatchUp';
+import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { PaletteEntry, PaletteMemory } from '../../../domain/models/Palette';
 import { Repeats } from '../../../domain/models/Repeats';
@@ -287,6 +288,7 @@ function useCommands(
 export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
   const autonomy = useInjection(Autonomy);
   const selectors = useInjection(OfficeSelectors);
+  const floorLeads = useInjection(FloorLeads);
   const repeats = useInjection(Repeats);
   const { t } = useTranslation();
   const snapshot = useSnapshot();
@@ -464,6 +466,8 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
         ];
       case 'person': {
         const { person } = item;
+        // The floor director takes work as a message at their desk, never as a new task.
+        const director = floorLeads.isLead(snapshot, person);
         return [
           {
             id: 'open',
@@ -474,9 +478,14 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
           },
           {
             id: 'give',
-            label: t('palette.action.giveTask'),
+            label: director ? t('lead.message') : t('palette.action.giveTask'),
             icon: ClipboardPlus,
-            run: () => openDialog({ kind: 'newTask', floorId: person.floorId, staffId: person.id }),
+            run: () =>
+              openDialog(
+                director
+                  ? { kind: 'messageDirector', staffId: person.id }
+                  : { kind: 'newTask', floorId: person.floorId, staffId: person.id },
+              ),
           },
           {
             id: 'edit',

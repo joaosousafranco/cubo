@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -148,13 +149,13 @@ export function HireDirectorDialog({ floorId }: { floorId: string }) {
  * A message for the floor's director: the text and its attachments, nothing of a new task. The office takes it to their
  * desk, where they pass it on to a lead or start a task for it.
  */
-export function MessageDirectorDialog({ staffId }: { staffId: string }) {
+export function MessageDirectorDialog({ staffId, prompt }: { staffId: string; prompt?: string }) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const office = useInjection(OfficeStore);
   const snapshot = useSnapshot();
   const person = selectors.personById(snapshot, staffId);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(prompt ?? '');
   const box = useRef<HTMLTextAreaElement>(null);
   const draft = useAttachments(text, setText, box);
   if (!person) return null;
@@ -234,6 +235,7 @@ function TypeSummary({ agentTypeId }: { agentTypeId: string }) {
 export function PersonDialog({ staffId }: { staffId: string }) {
   const looks = useInjection(Looks);
   const selectors = useInjection(OfficeSelectors);
+  const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const snapshot = useSnapshot();
@@ -252,6 +254,8 @@ export function PersonDialog({ staffId }: { staffId: string }) {
     selectors.agentTypeById(snapshot, agentTypeId)?.harnessId,
   );
   const departments = selectors.floorById(snapshot, person.floorId)?.departments ?? [];
+  // The floor director stays in their office, of their type, until fired: both show, and neither is offered or sent.
+  const director = floorLeads.isLead(snapshot, person);
 
   const shuffle = () => {
     setLook(looks.lookFromSeed(`${person.id}:${shuffles + 1}:${Date.now()}`));
@@ -271,8 +275,7 @@ export function PersonDialog({ staffId }: { staffId: string }) {
         const [, failure] = await run('staff.update', {
           staffId,
           name,
-          departmentId,
-          agentTypeId,
+          ...(director ? {} : { departmentId, agentTypeId }),
           notes,
           look,
           ...modelChange,
@@ -296,34 +299,53 @@ export function PersonDialog({ staffId }: { staffId: string }) {
       <Field label={t('dialogs.person.name')} htmlFor="person-name">
         <Input id="person-name" value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label={t('dialogs.person.department')} htmlFor="person-department">
-          <NativeSelect
-            id="person-department"
-            value={departmentId}
-            onChange={(event) => setDepartmentId(event.target.value)}
-          >
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
-          <NativeSelect
-            id="person-type"
-            value={agentTypeId}
-            onChange={(event) => setAgentTypeId(event.target.value)}
-          >
-            {selectors.listedTypes(snapshot, person.floorId).map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.title}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
+      {director ? (
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t('dialogs.person.department')} htmlFor="person-department">
+            <Input
+              id="person-department"
+              readOnly
+              value={departments.find((department) => department.id === departmentId)?.name ?? ''}
+            />
+          </Field>
+          <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
+            <Input
+              id="person-type"
+              readOnly
+              value={selectors.agentTypeById(snapshot, agentTypeId)?.title ?? agentTypeId}
+            />
+          </Field>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t('dialogs.person.department')} htmlFor="person-department">
+            <NativeSelect
+              id="person-department"
+              value={departmentId}
+              onChange={(event) => setDepartmentId(event.target.value)}
+            >
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={t('dialogs.person.agentType')} htmlFor="person-type">
+            <NativeSelect
+              id="person-type"
+              value={agentTypeId}
+              onChange={(event) => setAgentTypeId(event.target.value)}
+            >
+              {selectors.listedTypes(snapshot, person.floorId).map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.title}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+      )}
       <Field label={t('models.label')} htmlFor="person-model" hint={t('dialogs.person.modelHint')}>
         <ModelPicker
           id="person-model"

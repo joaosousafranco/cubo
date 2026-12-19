@@ -278,6 +278,7 @@ export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
           <span className="ml-auto shrink-0 font-medium">
             {t(`drawer.permissionOutcome.${entry.outcome}`)}
             {entry.optionName ? ` · ${entry.optionName}` : ''}
+            {entry.answeredBy ? ` · ${t('drawer.answeredBy', { name: entry.answeredBy })}` : ''}
           </span>
         </p>
       );

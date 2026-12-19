@@ -399,6 +399,72 @@ describe('PersonDialog', () => {
     ]);
   });
 
+  it('shows the floor director’s department and type without a choice, and saves neither', async () => {
+    // Arrange
+    const director = aSnapshot({
+      floors: [
+        aFloor({
+          lead: { staffId: 'staff-1', since: NOW },
+          departments: [
+            { id: 'dep-1', name: 'Engineering', color: 'violet' },
+            { id: 'office', name: 'Director’s office', color: 'amber' },
+          ],
+        }),
+      ],
+      staff: [aPerson({ departmentId: 'office', agentTypeId: 'floor-director' })],
+      agentTypes: [
+        anAgentType(),
+        anAgentType({ id: 'floor-director', title: 'Floor Director', hidden: true }),
+      ],
+    });
+    const { user, client } = renderWithOffice(<Open request={edit} />, { snapshot: director });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+    const department = screen.getByLabelText('Department');
+    const type = screen.getByLabelText('Agent type');
+    const tags = [department.tagName, type.tagName];
+
+    // Act
+    await user.type(screen.getByLabelText('Notes'), 'Calm.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({
+      tags,
+      department: [department.getAttribute('value'), department.hasAttribute('readonly')],
+      type: [type.getAttribute('value'), type.hasAttribute('readonly')],
+      commands: client.commands,
+    }).toEqual({
+      tags: ['INPUT', 'INPUT'],
+      department: ['Director’s office', true],
+      type: ['Floor Director', true],
+      commands: [
+        {
+          name: 'staff.update',
+          input: { staffId: 'staff-1', name: 'Ada', notes: 'Calm.', look: aPerson().look },
+        },
+      ],
+    });
+  });
+
+  it('shows the floor director’s type by its id, and no department, when both are gone', async () => {
+    // Arrange
+    const director = aSnapshot({
+      floors: [aFloor({ lead: { staffId: 'staff-1', since: NOW }, departments: [] })],
+      staff: [aPerson({ departmentId: 'office', agentTypeId: 'floor-director' })],
+      agentTypes: [anAgentType()],
+    });
+
+    // Act
+    renderWithOffice(<Open request={edit} />, { snapshot: director });
+    await screen.findByRole('dialog', { name: 'Edit Ada' });
+
+    // Assert
+    expect([
+      screen.getByLabelText('Department').getAttribute('value'),
+      screen.getByLabelText('Agent type').getAttribute('value'),
+    ]).toEqual(['', 'floor-director']);
+  });
+
   it('gives the person a new look', async () => {
     // Arrange
     vi.spyOn(Date, 'now').mockReturnValue(42);

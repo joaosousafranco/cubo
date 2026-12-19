@@ -41,6 +41,10 @@ describe('failureMessage', () => {
       'Server words.',
     ],
     [{ name: 'KeptScriptNotFoundFailure', scriptId: 's-1' }, 'That script was removed.'],
+    [
+      { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },
+      'That agent type belongs to the office: nobody is hired as it or changed to it, no work is given to it, and it is not edited.',
+    ],
     [{ name: 'MysteryFailure', message: 'It broke' }, 'It broke'],
     [{ name: 'MysteryFailure', reason: 'For a reason' }, 'For a reason'],
     [{ name: 'MysteryFailure', message: '' }, 'Something went wrong.'],
@@ -67,6 +71,23 @@ describe('failureMessage', () => {
     // Assert
     expect(message).toBe(
       'Já há um script guardado chamado db-report para este piso. Mude o nome deste ou descarte-o.',
+    );
+  });
+
+  it('explains a hidden agent type refusal in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const message = failureMessage(
+      { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },
+      i18n.t,
+    );
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect(message).toBe(
+      'Esse tipo de agente pertence ao escritório: ninguém é contratado nem mudado para ele, nenhum trabalho lhe é dado e não se edita.',
     );
   });
 });
