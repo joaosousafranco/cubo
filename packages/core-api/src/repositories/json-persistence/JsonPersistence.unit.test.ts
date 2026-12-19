@@ -786,7 +786,7 @@ describe('JSON persistence', () => {
       });
     });
 
-    it('reports the usage when no floor’s file can be read', async () => {
+    it('starts with no usage when no floor’s file can be read', async () => {
       // Arrange
       const files = new FloorDataFiles(dataFolder(folder));
       await aFloor(files, 'floor-1');
@@ -796,10 +796,15 @@ describe('JSON persistence', () => {
       const store = new JsonUsageStore(dataFolder(folder), files);
 
       // Act
-      const [, failure] = await store.load();
+      const [loaded, failure] = await store.load();
+      const [, saveFailure] = await store.save([entry]);
 
       // Assert
-      expect(failure).toBeInstanceOf(StorageFailure);
+      expect({ loaded, failure, writeRefused: saveFailure instanceof StorageFailure }).toEqual({
+        loaded: [],
+        failure: undefined,
+        writeRefused: true,
+      });
     });
 
     it('loads the floors it can read when another floor’s file cannot be read', async () => {
