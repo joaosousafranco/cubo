@@ -121,6 +121,19 @@ describe('FloorDataFiles', () => {
       });
     });
 
+    it('remembers the floors it removed this run', async () => {
+      // Arrange
+      await floor('a');
+      await floor('b');
+      const files = filesOver();
+
+      // Act
+      await files.remove('a');
+
+      // Assert
+      expect({ a: files.wasRemoved('a'), b: files.wasRemoved('b') }).toEqual({ a: true, b: false });
+    });
+
     it('removing a missing folder succeeds', async () => {
       // Arrange
       const files = filesOver();

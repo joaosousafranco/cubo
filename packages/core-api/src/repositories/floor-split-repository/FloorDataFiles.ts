@@ -18,6 +18,8 @@ export interface FloorRecords {
 @Injectable()
 export class FloorDataFiles extends FloorDataFolders {
   private readonly stores: FloorRecords[] = [];
+  /** The floors removed in this run: a late write into one is dropped, so it cannot bring the folder back. */
+  private readonly removed = new Set<string>();
 
   constructor(private readonly folder: OfficeDataFolder) {
     super();
@@ -40,7 +42,13 @@ export class FloorDataFiles extends FloorDataFolders {
     return folders.filter((_, index) => found[index]);
   }
 
+  /** Whether the floor was removed in this run; a floor id is never reused, so it stays removed until the office stops. */
+  wasRemoved(floorId: string): boolean {
+    return this.removed.has(floorId);
+  }
+
   async remove(floorId: string): Promise<Result<void, StorageFailure>> {
+    this.removed.add(floorId);
     await Promise.all(this.stores.map((store) => store.forgetFloor(floorId)));
     try {
       await rm(this.folder.floorPath(floorId), { recursive: true, force: true });

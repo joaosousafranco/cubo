@@ -73,6 +73,8 @@ export class JsonUsageStore implements UsageStore, FloorRecords {
     floorId: string,
     entries: readonly UsageEntry[],
   ): Promise<StorageFailure | undefined> {
+    // The floors were read before a close that ended meanwhile: that floor's usage is gone with it.
+    if (this.floorFiles.wasRemoved(floorId)) return undefined;
     const path = this.folder.floorPath(floorId, 'usage.json');
     if (this.damaged.has(path)) {
       return new StorageFailure(new Error(`${path} is damaged: fix or remove it.`));

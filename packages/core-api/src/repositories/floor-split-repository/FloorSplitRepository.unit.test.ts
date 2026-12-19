@@ -35,9 +35,8 @@ function folderOver(): OfficeDataFolder {
   return new OfficeDataFolder(mock<ConstructorParameters<typeof OfficeDataFolder>[0]>(config));
 }
 
-function repositoryOver(withGlobal = true): Things {
-  const folder = folderOver();
-  return new Things(folder, new FloorDataFiles(folder), withGlobal);
+function repositoryOver(withGlobal = true, files = new FloorDataFiles(folderOver())): Things {
+  return new Things(folderOver(), files, withGlobal);
 }
 
 async function floorFile(id: string, content?: string, floorJsonId = id): Promise<string> {
@@ -229,6 +228,46 @@ describe('FloorSplitRepository', () => {
       // Assert
       const [listed] = await repository.list();
       expect(listed).toEqual([]);
+    });
+
+    it('writes nothing into a floor removed this run', async () => {
+      // Arrange
+      await floorFile('a');
+      const files = new FloorDataFiles(folderOver());
+      const repository = repositoryOver(true, files);
+      await repository.list();
+      await files.remove('a');
+
+      // Act
+      const [, failure] = await repository.save({ id: '1', floorId: 'a' });
+
+      // Assert
+      const [listed] = await repository.list();
+      expect({ failure, listed, folder: await exists(join(root, 'floors', 'a')) }).toEqual({
+        failure: undefined,
+        listed: [],
+        folder: false,
+      });
+    });
+
+    it('does not bring back a floor whose removal began while a save waited to load', async () => {
+      // Arrange
+      await floorFile('a');
+      const files = new FloorDataFiles(folderOver());
+      const repository = repositoryOver(true, files);
+
+      // Act
+      const saving = repository.save({ id: '1', floorId: 'a' });
+      const [, failure] = await files.remove('a');
+      const [, saveFailure] = await saving;
+      await repository.list();
+
+      // Assert
+      expect({ failure, saveFailure, folder: await exists(join(root, 'floors', 'a')) }).toEqual({
+        failure: undefined,
+        saveFailure: undefined,
+        folder: false,
+      });
     });
 
     it('waits for a pending write before forgetting', async () => {

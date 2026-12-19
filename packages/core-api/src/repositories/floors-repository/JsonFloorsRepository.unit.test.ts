@@ -53,6 +53,24 @@ describe('JsonFloorsRepository', () => {
     });
   });
 
+  it('writes no floor.json into a floor removed this run', async () => {
+    // Arrange
+    await floorFile('floor-1', JSON.stringify({ id: 'floor-1', name: 'One' }));
+    const { repository, files } = repositoryOver();
+    await repository.list();
+    await files.remove('floor-1');
+
+    // Act
+    const [, failure] = await repository.save(floor('floor-1'));
+
+    // Assert
+    const exists = await access(join(root, 'floors', 'floor-1')).then(
+      () => true,
+      () => false,
+    );
+    expect({ failure, exists }).toEqual({ failure: undefined, exists: false });
+  });
+
   it('saves a floor to its floor.json', async () => {
     // Arrange
     const { repository } = repositoryOver();
@@ -65,10 +83,11 @@ describe('JsonFloorsRepository', () => {
     expect(kept).toEqual({ id: 'floor-1', name: 'floor-1' });
   });
 
-  it("skips a floor.json whose id is not its folder's name", async () => {
+  it("skips a floor.json whose id is no longer its folder's name once listed", async () => {
     // Arrange
     await floorFile('floor-1', JSON.stringify({ id: 'other' }));
-    const { repository } = repositoryOver();
+    const { repository, files } = repositoryOver();
+    vi.spyOn(files, 'floorIds').mockResolvedValue(['floor-1']);
 
     // Act
     const [listed] = await repository.list();
@@ -77,11 +96,12 @@ describe('JsonFloorsRepository', () => {
     expect(listed).toEqual([]);
   });
 
-  it('skips a floor.json it cannot read', async () => {
+  it('skips a floor.json it can no longer read once listed', async () => {
     // Arrange
     await floorFile('floor-1', '{ not json');
     await floorFile('floor-2', 'null');
-    const { repository } = repositoryOver();
+    const { repository, files } = repositoryOver();
+    vi.spyOn(files, 'floorIds').mockResolvedValue(['floor-1', 'floor-2']);
 
     // Act
     const [listed] = await repository.list();

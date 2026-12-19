@@ -12,7 +12,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecords {
   private readonly files = new Map<string, Map<string, JsonFile>>();
 
-  constructor(floorFiles: FloorDataFiles) {
+  constructor(private readonly floorFiles: FloorDataFiles) {
     floorFiles.register(this);
   }
 
@@ -37,6 +37,8 @@ export abstract class JsonTranscriptStore implements TranscriptStore, FloorRecor
   ): Promise<Result<void, StorageFailure>> {
     const [file, invalid] = this.fileOf(floorId, id);
     if (invalid) return Promise.resolve(Fail(invalid));
+    // A late save into a floor closed meanwhile is dropped: the floor and its transcripts are gone.
+    if (this.floorFiles.wasRemoved(floorId)) return Promise.resolve(Ok(undefined));
     this.cached(floorId).set(file.path, file);
     return file.write(entries);
   }

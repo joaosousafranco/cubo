@@ -45,6 +45,9 @@ export abstract class FloorSplitRepository<T extends Identified>
 
   async save(item: T): Promise<Result<void, StorageFailure>> {
     const loaded = await this.loaded();
+    const place = this.placeOf(item);
+    // A late save into a floor closed meanwhile is dropped: the floor and its records are gone.
+    if (place !== undefined && this.floorFiles.wasRemoved(place)) return Ok(undefined);
     const path = this.pathOf(item);
     if (path === undefined) {
       return Fail(new StorageFailure(new Error(`${this.fileName} has no global file.`)));
