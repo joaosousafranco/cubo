@@ -60,6 +60,7 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     models.appRules,
     models.designRules,
     office.scripts,
+    office.spec,
   );
 }
 
@@ -106,6 +107,7 @@ describe('OfficeQueries', () => {
       acting: [],
       leadLog: [],
       notebook: [],
+      spec: [],
       scripts: [],
       apps: [],
       visitors: [],
@@ -560,6 +562,31 @@ describe('OfficeQueries', () => {
         broken: true,
       },
     ]);
+  });
+
+  it('shows every floor’s spec, the newest capability first', async () => {
+    // Arrange
+    const capability = (id: string, createdAt: string) => ({
+      id,
+      floorId: 'floor-1',
+      name: id,
+      description: '',
+      requirements: [],
+      kept: id === 'older',
+      source: { kind: 'you' } as const,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const older = capability('older', '2026-01-01T10:00:00.000Z');
+    const newer = capability('newer', '2026-02-01T10:00:00.000Z');
+    const office = testOffice({ spec: [older, newer] });
+    await office.spec.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.spec).toEqual([newer, older]);
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {

@@ -1,0 +1,218 @@
+import type { SpecSource } from '@cubo/contract/kernel/Spec';
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecRepository } from '../../../repositories/spec-repository/SpecRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorSpec } from '../../models/FloorSpec';
+import { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
+import type {
+  CapabilityDraft,
+  CapabilityInput,
+  RequirementInput,
+  SpecCapability,
+} from '../../models/SpecCapability';
+import { SpecNotFoundFailure } from '../../models/SpecNotFoundFailure';
+import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Clock, IdGenerator } from '../../ports/System';
+
+type Saved = Result<SpecCapability, InvalidSpecFailure | SpecNotFoundFailure | StorageFailure>;
+
+/**
+ * Each floor's spec: a living description of what its product does, as capabilities with requirements and scenarios.
+ * You write it, the floor's interview finds it and people propose changes from their tasks; a proposal waits for you
+ * to keep it.
+ */
+@Injectable()
+export class SpecService {
+  private readonly capabilities = new Map<string, SpecCapability>();
+
+  constructor(
+    private readonly repository: SpecRepository,
+    private readonly floors: FloorsRepository,
+    private readonly ids: IdGenerator,
+    private readonly events: OfficeEvents,
+    private readonly clock: Clock,
+    private readonly floorSpec: FloorSpec,
+  ) {}
+
+  async load(): Promise<Result<void, StorageFailure>> {
+    const [capabilities, failure] = await this.repository.list();
+    if (failure) return Fail(failure);
+    for (const capability of capabilities) this.capabilities.set(capability.id, capability);
+    return Ok(undefined);
+  }
+
+  /** The capabilities of a floor, or of every floor, the newest first. */
+  list(floorId?: string): SpecCapability[] {
+    // Reversed first, so capabilities made at the same moment come newest first too.
+    return [...this.capabilities.values()]
+      .reverse()
+      .filter((capability) => floorId === undefined || capability.floorId === floorId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** What the floor's spec says: its kept capabilities, never the proposals. */
+  kept(floorId: string): SpecCapability[] {
+    return this.list(floorId).filter((capability) => capability.kept);
+  }
+
+  /** You write a capability: it is kept at once. */
+  async addCapability(floorId: string, input: CapabilityInput): Promise<Saved> {
+    const [floor, floorFailure] = await this.floors.get(floorId);
+    if (floorFailure) return Fail(floorFailure);
+    if (!floor) return Fail(new InvalidSpecFailure('floorId', 'That floor is gone.'));
+    return this.create(floorId, { ...input, requirements: [] }, { kind: 'you' }, true);
+  }
+
+  /** The interview or a person's task proposes a capability; it waits for you. */
+  async propose(floorId: string, draft: CapabilityDraft, source: SpecSource): Promise<Saved> {
+    return this.create(floorId, draft, source, false);
+  }
+
+  /** You changed a capability's name or description; a proposal you edit stays one until you keep it. */
+  async updateCapability(capabilityId: string, changes: Partial<CapabilityInput>): Promise<Saved> {
+    const capability = this.capabilities.get(capabilityId);
+    if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
+    const [read, invalid] = this.floorSpec.readCapability(
+      {
+        name: changes.name ?? capability.name,
+        description: changes.description ?? capability.description,
+      },
+      this.othersOf(capability),
+    );
+    if (invalid) return Fail(invalid);
+    return this.save({ ...capability, ...read, updatedAt: this.clock.now() });
+  }
+
+  async removeCapability(
+    capabilityId: string,
+  ): Promise<Result<void, SpecNotFoundFailure | StorageFailure>> {
+    if (!this.capabilities.has(capabilityId)) return Fail(new SpecNotFoundFailure(capabilityId));
+    const [, failure] = await this.repository.remove(capabilityId);
+    if (failure) return Fail(failure);
+    this.capabilities.delete(capabilityId);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
+  }
+
+  async keep(capabilityId: string): Promise<Saved> {
+    const capability = this.capabilities.get(capabilityId);
+    if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
+    return this.save({ ...capability, kept: true, updatedAt: this.clock.now() });
+  }
+
+  async addRequirement(capabilityId: string, input: RequirementInput): Promise<Saved> {
+    const capability = this.capabilities.get(capabilityId);
+    if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
+    const [, full] = this.floorSpec.checkRoomForRequirement(capability);
+    if (full) return Fail(full);
+    const [read, invalid] = this.floorSpec.readRequirement(input, [], () => this.newScenarioId());
+    if (invalid) return Fail(invalid);
+    return this.save({
+      ...capability,
+      requirements: [...capability.requirements, { id: this.ids.newId('req'), ...read }],
+      updatedAt: this.clock.now(),
+    });
+  }
+
+  /** What it is given changes; a scenario given with its id stays that scenario, one without gets a new id. */
+  async updateRequirement(
+    capabilityId: string,
+    requirementId: string,
+    changes: Partial<RequirementInput>,
+  ): Promise<Saved> {
+    const capability = this.capabilities.get(capabilityId);
+    const requirement = capability?.requirements.find((r) => r.id === requirementId);
+    if (!capability || !requirement) {
+      return Fail(new SpecNotFoundFailure(capabilityId, requirementId));
+    }
+    const [read, invalid] = this.floorSpec.readRequirement(
+      {
+        title: changes.title ?? requirement.title,
+        statement: changes.statement ?? requirement.statement,
+        scenarios: changes.scenarios ?? requirement.scenarios,
+      },
+      requirement.scenarios,
+      () => this.newScenarioId(),
+    );
+    if (invalid) return Fail(invalid);
+    return this.save({
+      ...capability,
+      requirements: capability.requirements.map((r) =>
+        r.id === requirementId ? { id: requirementId, ...read } : r,
+      ),
+      updatedAt: this.clock.now(),
+    });
+  }
+
+  async removeRequirement(capabilityId: string, requirementId: string): Promise<Saved> {
+    const capability = this.capabilities.get(capabilityId);
+    if (!capability?.requirements.some((r) => r.id === requirementId)) {
+      return Fail(new SpecNotFoundFailure(capabilityId, requirementId));
+    }
+    return this.save({
+      ...capability,
+      requirements: capability.requirements.filter((r) => r.id !== requirementId),
+      updatedAt: this.clock.now(),
+    });
+  }
+
+  /** A floor that closed: its spec leaves memory (its file goes with the floor's data folder). */
+  removeFloor(floorId: string): void {
+    for (const capability of this.list(floorId)) this.capabilities.delete(capability.id);
+  }
+
+  private async create(
+    floorId: string,
+    draft: CapabilityDraft,
+    source: SpecSource,
+    kept: boolean,
+  ): Promise<Saved> {
+    const siblings = this.list(floorId);
+    const [, full] = this.floorSpec.checkRoomForCapability(siblings);
+    if (full) return Fail(full);
+    const [read, invalid] = this.floorSpec.readCapability(draft, siblings);
+    if (invalid) return Fail(invalid);
+    const [requirements, requirementsInvalid] = this.floorSpec.readRequirements(
+      draft.requirements,
+      () => this.newScenarioId(),
+    );
+    if (requirementsInvalid) return Fail(requirementsInvalid);
+    const now = this.clock.now();
+    return this.save({
+      id: this.ids.newId('cap'),
+      floorId,
+      ...read,
+      requirements: requirements.map((requirement) => ({
+        id: this.ids.newId('req'),
+        ...requirement,
+      })),
+      kept,
+      source,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  private othersOf(capability: SpecCapability): SpecCapability[] {
+    return this.list(capability.floorId).filter((other) => other.id !== capability.id);
+  }
+
+  private newScenarioId(): string {
+    return this.ids.newId('scn');
+  }
+
+  private async save(capability: SpecCapability): Promise<Saved> {
+    const [, failure] = await this.repository.save(capability);
+    if (failure) return Fail(failure);
+    this.capabilities.set(capability.id, capability);
+    this.events.publish({ type: 'office.changed' });
+    return Ok(capability);
+  }
+}

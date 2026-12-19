@@ -1,0 +1,35 @@
+import {
+  CAPABILITY_DESCRIPTION_MAX,
+  CAPABILITY_NAME_MAX,
+  MAX_CAPABILITIES,
+  MAX_REQUIREMENTS,
+  MAX_SCENARIOS,
+  REQUIREMENT_STATEMENT_MAX,
+  REQUIREMENT_TITLE_MAX,
+  SCENARIO_PART_MAX,
+} from './Spec';
+
+describe('the spec limits', () => {
+  it('keep a capability short enough to read at a glance', () => {
+    // Assert
+    expect({
+      CAPABILITY_NAME_MAX,
+      CAPABILITY_DESCRIPTION_MAX,
+      REQUIREMENT_TITLE_MAX,
+      REQUIREMENT_STATEMENT_MAX,
+      SCENARIO_PART_MAX,
+      MAX_SCENARIOS,
+      MAX_REQUIREMENTS,
+      MAX_CAPABILITIES,
+    }).toEqual({
+      CAPABILITY_NAME_MAX: 80,
+      CAPABILITY_DESCRIPTION_MAX: 200,
+      REQUIREMENT_TITLE_MAX: 120,
+      REQUIREMENT_STATEMENT_MAX: 600,
+      SCENARIO_PART_MAX: 300,
+      MAX_SCENARIOS: 10,
+      MAX_REQUIREMENTS: 50,
+      MAX_CAPABILITIES: 100,
+    });
+  });
+});

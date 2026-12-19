@@ -47,6 +47,8 @@ import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NoticeBoard } from '../notice-board/NoticeBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -91,6 +93,7 @@ export class FloorsService {
     private readonly folderDeletion: FolderDeletion,
     private readonly folderAccess: FolderAccess,
     private readonly scripts: KeptScriptsService,
+    private readonly spec: SpecService,
     /** Removes the floor's own folder in the office's data folder, once nothing writes there any more. */
     private readonly floorData: FloorDataFolders,
     private readonly notices: NoticeBoard,
@@ -274,6 +277,7 @@ export class FloorsService {
     const [, removeFailure] = await this.floors.remove(floor.id);
     if (removeFailure) return this.changedWith(removeFailure);
     await this.scripts.removeFloor(floor.id);
+    this.spec.removeFloor(floor.id);
     this.usage.dropFloor(floor.id);
     if (floor.git) await this.worktrees.tidy(floor.path);
     const [, folderFailure] = await this.floorData.remove(floor.id);

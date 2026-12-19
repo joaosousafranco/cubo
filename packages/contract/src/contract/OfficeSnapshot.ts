@@ -49,6 +49,7 @@ import type { TaskRace, TurnCheckpoint } from '../kernel/Rewind';
 import type { LimitTarget, RuleKind } from '../kernel/Rules';
 import type { RunMode } from '../kernel/RunMode';
 import type { SourceSync } from '../kernel/SourceSync';
+import type { SpecCapabilityView } from '../kernel/Spec';
 import type { TeamworkMode } from '../kernel/Teamwork';
 import type { PromptCache } from '../kernel/Tokens';
 import type { WorkshopKind } from '../kernel/Workshops';
@@ -579,6 +580,8 @@ export type OfficeSnapshot = {
   readonly playbooks: readonly PlaybookView[];
   /** Every floor's notebook, oldest first: kept entries and proposals waiting for you. */
   readonly notebook: readonly NotebookEntryView[];
+  /** Every floor's spec, newest first: kept capabilities and proposals waiting for you. */
+  readonly spec: readonly SpecCapabilityView[];
   /** Every floor's kept scripts and the proposals waiting for you, oldest first; never their text, which a read gives. */
   readonly scripts: readonly KeptScriptView[];
   /** Oldest first. */

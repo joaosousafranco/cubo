@@ -32,7 +32,7 @@ describe('communication.providers', () => {
           fallback: commands.at(-1),
           commands: commands.length,
           last: communicationControllers.at(-1),
-        }).toEqual({ fallback: UnknownCommandController, commands: 28, last: ConsoleController });
+        }).toEqual({ fallback: UnknownCommandController, commands: 29, last: ConsoleController });
       });
     });
   });

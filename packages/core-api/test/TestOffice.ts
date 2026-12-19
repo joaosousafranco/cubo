@@ -20,6 +20,7 @@ import type { Playbook } from '../src/domain/models/Playbook';
 import type { Rule } from '../src/domain/models/Rule';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
+import type { SpecCapability } from '../src/domain/models/SpecCapability';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
@@ -69,6 +70,7 @@ import { SkillAdvisor } from '../src/domain/services/skill-advisor/SkillAdvisor'
 import { SkillLibrary } from '../src/domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../src/domain/services/skill-sources/SkillSources';
 import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
+import { SpecService } from '../src/domain/services/spec-service/SpecService';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
@@ -146,6 +148,7 @@ export type TestOfficeOptions = {
   /** The built-in agent types the office already seeded. */
   readonly typeSeeds?: Identified[];
   readonly notebook?: NotebookEntry[];
+  readonly spec?: SpecCapability[];
   readonly scripts?: KeptScript[];
   readonly apps?: App[];
   readonly designs?: Design[];
@@ -270,6 +273,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.notebookEntries,
   );
+  const specRecords = new InMemoryRepository<SpecCapability>(options.spec ?? []);
+  const spec = new SpecService(specRecords, floors, ids, events, clock, models.floorSpec);
   const scriptRecords = new InMemoryRepository<KeptScript>(options.scripts ?? []);
   const scriptFiles = new FakeKeptScriptFiles();
   const scripts = new KeptScriptsService(
@@ -623,6 +628,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.folderDeletion,
     models.folderAccess,
     scripts,
+    spec,
     floorData,
     notices,
     floorLibrary,
@@ -813,6 +819,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     stamps,
     notebook,
     notebookRecords,
+    spec,
+    specRecords,
     scripts,
     scriptRecords,
     scriptFiles,

@@ -20,6 +20,14 @@ import { CONFLICT_PICKS, SHIP_WAYS } from '../kernel/Review';
 import { MAX_ATTEMPTS } from '../kernel/Rewind';
 import { LIMIT_TARGETS, RULE_KINDS } from '../kernel/Rules';
 import { RUN_MODES } from '../kernel/RunMode';
+import {
+  CAPABILITY_DESCRIPTION_MAX,
+  CAPABILITY_NAME_MAX,
+  MAX_SCENARIOS,
+  REQUIREMENT_STATEMENT_MAX,
+  REQUIREMENT_TITLE_MAX,
+  SCENARIO_PART_MAX,
+} from '../kernel/Spec';
 import { TEAMWORK_MODES } from '../kernel/Teamwork';
 import { WORKSHOP_KINDS } from '../kernel/Workshops';
 
@@ -160,6 +168,15 @@ const notebookEntry = {
   paths: z.array(z.string().max(1000)).max(10).optional(),
 };
 
+/** A scenario of a requirement; one with an id keeps it, one without gets a new id. */
+const specScenario = z.object({
+  id: id.optional(),
+  when: z.string().max(SCENARIO_PART_MAX),
+  then: z.string().max(SCENARIO_PART_MAX),
+});
+
+const specScenarios = z.array(specScenario).max(MAX_SCENARIOS);
+
 /** What an automation does, how often, what starts its round and when it may run; the office checks the rest. */
 const appGrants = z.object({
   page: z.boolean(),
@@ -273,6 +290,32 @@ export const COMMANDS = {
   'notebook.keep': z.object({ entryId: id }),
   'notebook.drop': z.object({ entryId: id }),
   'notebook.export': z.object({ floorId: id }),
+  'spec.addCapability': z.object({
+    floorId: id,
+    name: z.string().max(CAPABILITY_NAME_MAX),
+    description: z.string().max(CAPABILITY_DESCRIPTION_MAX),
+  }),
+  'spec.updateCapability': z.object({
+    capabilityId: id,
+    name: z.string().max(CAPABILITY_NAME_MAX).optional(),
+    description: z.string().max(CAPABILITY_DESCRIPTION_MAX).optional(),
+  }),
+  'spec.removeCapability': z.object({ capabilityId: id }),
+  'spec.keep': z.object({ capabilityId: id }),
+  'spec.addRequirement': z.object({
+    capabilityId: id,
+    title: z.string().max(REQUIREMENT_TITLE_MAX),
+    statement: z.string().max(REQUIREMENT_STATEMENT_MAX),
+    scenarios: specScenarios,
+  }),
+  'spec.updateRequirement': z.object({
+    capabilityId: id,
+    requirementId: id,
+    title: z.string().max(REQUIREMENT_TITLE_MAX).optional(),
+    statement: z.string().max(REQUIREMENT_STATEMENT_MAX).optional(),
+    scenarios: specScenarios.optional(),
+  }),
+  'spec.removeRequirement': z.object({ capabilityId: id, requirementId: id }),
   'scripts.keep': z.object({ scriptId: id }),
   'scripts.update': z.object({
     scriptId: id,

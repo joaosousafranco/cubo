@@ -30,6 +30,7 @@ import { FloorChatText } from '../src/domain/models/FloorChatText';
 import { FloorDial } from '../src/domain/models/FloorDial';
 import { FloorLibrary } from '../src/domain/models/FloorLibrary';
 import { FloorRules } from '../src/domain/models/FloorRules';
+import { FloorSpec } from '../src/domain/models/FloorSpec';
 import { FolderAgentTypeFormat } from '../src/domain/models/FolderAgentTypeFormat';
 import { FolderDeletion } from '../src/domain/models/FolderDeletion';
 import { HarnessRules } from '../src/domain/models/HarnessRules';
@@ -134,6 +135,7 @@ export class TestModels {
   readonly modelChoice = new ModelChoice(this.modelTiers);
   readonly naming = new Naming(this.oracleText);
   readonly notebookEntries = new NotebookEntries();
+  readonly floorSpec = new FloorSpec();
   readonly keptScripts = new KeptScripts(new KeptScriptNames());
   readonly permissionPolicy = new PermissionPolicy(this.autonomy);
   readonly playbookRules = new PlaybookRules(this.skillFiles);
