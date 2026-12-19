@@ -7,6 +7,7 @@ import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Checkpoints } from '../../domain/ports/Checkpoints';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -18,26 +19,22 @@ const NAME = /^[\w-]+$/;
 const LEFT_OUT = ['node_modules/', '.venv/', '__pycache__/'];
 
 /**
- * Checkpoints kept in a repository of their own per task, under the office's data folder, with the task's folder as its
+ * Checkpoints kept in a repository of their own per task, in the task's folder on its floor, with the task's folder as its
  * work tree: the project's own repository (or the lack of one) is never touched, and what the project ignores is left out.
  */
 @Injectable()
 export class GitCheckpoints implements Checkpoints {
-  private readonly root: string;
-
   constructor(
-    folder: OfficeDataFolder,
+    private readonly folder: OfficeDataFolder,
     private readonly git: GitCommand,
-  ) {
-    this.root = folder.path('checkpoints');
-  }
+  ) {}
 
   async take(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
-    const [store, failure] = await this.store(taskId, folder, label);
+    const [store, failure] = await this.store(place, folder, label);
     if (failure) return Fail(failure);
     const [, chainFailure] = await this.chain(
       store,
@@ -60,11 +57,11 @@ export class GitCheckpoints implements Checkpoints {
   }
 
   async changed(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<readonly string[], WorkspaceFailure>> {
-    const [store, failure] = await this.existing(taskId, label);
+    const [store, failure] = await this.existing(place, label);
     if (failure) return Fail(failure);
     const [listed, chainFailure] = await this.chain(
       store,
@@ -76,11 +73,11 @@ export class GitCheckpoints implements Checkpoints {
   }
 
   async restore(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
-    const [store, failure] = await this.existing(taskId, label);
+    const [store, failure] = await this.existing(place, label);
     if (failure) return Fail(failure);
     // What is new since joins the checkpoints' index first, so putting the checkpoint back removes it.
     const [, chainFailure] = await this.chain(
@@ -92,19 +89,20 @@ export class GitCheckpoints implements Checkpoints {
     return chainFailure ? Fail(chainFailure) : Ok(undefined);
   }
 
-  async drop(taskId: string): Promise<void> {
-    if (NAME.test(taskId)) await rm(join(this.root, taskId), { recursive: true, force: true });
+  async drop(place: TaskPlace): Promise<void> {
+    const store = this.storeOf(place);
+    if (store) await rm(store, { recursive: true, force: true });
   }
 
   /** The task's repository, made the first time. */
   private async store(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<string, WorkspaceFailure>> {
-    if (!NAME.test(taskId) || !NAME.test(label))
+    const store = this.storeOf(place);
+    if (!store || !NAME.test(label))
       return Fail(new WorkspaceFailure('That checkpoint name is not valid.'));
-    const store = join(this.root, taskId);
     if (existsSync(join(store, 'HEAD'))) return Ok(store);
     await mkdir(store, { recursive: true });
     const [, failure] = await this.git.run(folder, ['init', '-q', '--bare', store]);
@@ -113,11 +111,20 @@ export class GitCheckpoints implements Checkpoints {
     return Ok(store);
   }
 
-  private async existing(taskId: string, label: string): Promise<Result<string, WorkspaceFailure>> {
-    const store = join(this.root, taskId);
-    return NAME.test(taskId) && NAME.test(label) && existsSync(join(store, 'HEAD'))
+  private async existing(
+    place: TaskPlace,
+    label: string,
+  ): Promise<Result<string, WorkspaceFailure>> {
+    const store = this.storeOf(place);
+    return store && NAME.test(label) && existsSync(join(store, 'HEAD'))
       ? Ok(store)
       : Fail(new WorkspaceFailure('That turn has no checkpoint.'));
+  }
+
+  private storeOf(place: TaskPlace): string | undefined {
+    return NAME.test(place.floorId) && NAME.test(place.taskId)
+      ? this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'checkpoints')
+      : undefined;
   }
 
   /** Runs git steps one after the other, each given what the one before printed; the first that fails stops them. */

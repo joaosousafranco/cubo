@@ -950,7 +950,7 @@ describe('TaskRunner', () => {
       const copy = {
         taskId: 'task-1',
         source: '/work/orders-api',
-        path: '/office/copies/task-1/files',
+        path: '/office/floors/floor-1/tasks/task-1/copy/files',
       };
 
       it('works in a copy of its own, made the first time the task starts', async () => {
@@ -1144,7 +1144,7 @@ describe('TaskRunner', () => {
           }).toEqual({
             ids: ['folder-access-task-1-1', 'folder-access-task-1-2'],
             asked: 3,
-            cwd: '/office/copies/task-1/files',
+            cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
             status: 'working',
             pending: undefined,
           });
@@ -1165,7 +1165,7 @@ describe('TaskRunner', () => {
           // Assert
           expect({ asked: copies.asked, cwd: runtime.requests[0]?.cwd }).toEqual({
             asked: [{}, {}, { leaveOut: true }],
-            cwd: '/office/copies/task-1/files',
+            cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
           });
         });
 
@@ -1230,7 +1230,7 @@ describe('TaskRunner', () => {
           }).toEqual({
             title: 'Cubo may not read 1 path in /work/orders-api',
             asked: [{}, {}],
-            cwd: '/office/copies/task-1/files',
+            cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
             status: 'working',
           });
         });
@@ -1253,7 +1253,7 @@ describe('TaskRunner', () => {
             notice: (await transcriptOf(journal)).find((entry) => entry.kind === 'notice'),
           }).toEqual({
             asked: [{}, { leaveOut: true }],
-            cwd: '/office/copies/task-1/files',
+            cwd: '/office/floors/floor-1/tasks/task-1/copy/files',
             leftOut: ['private.txt', 'keys'],
             notice: expect.objectContaining({
               severity: 'warning',
@@ -1684,7 +1684,7 @@ describe('TaskRunner', () => {
         const context = setup();
         context.runtime.acceptsImages = acceptsImages;
         if (stageFails) context.attachments.failOn('stage');
-        await context.attachments.keep('task-1', [shot, notes]);
+        await context.attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [shot, notes]);
         await context.journal.load();
         void context.runner.start('task-1', { kind: 'first' });
         await flush();
@@ -1752,14 +1752,14 @@ describe('TaskRunner', () => {
       it('forgets the attachments of a task that closes', async () => {
         // Arrange
         const { runner, journal, attachments } = setup({ tasks: [aTask({ status: 'idle' })] });
-        await attachments.keep('task-1', [shot]);
+        await attachments.keep({ floorId: 'floor-1', taskId: 'task-1' }, [shot]);
         await journal.load();
 
         // Act
         await runner.close('task-1');
 
         // Assert
-        expect(attachments.keptFor('task-1')).toEqual([]);
+        expect(attachments.keptFor({ floorId: 'floor-1', taskId: 'task-1' })).toEqual([]);
       });
     });
 

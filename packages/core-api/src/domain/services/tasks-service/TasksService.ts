@@ -437,7 +437,10 @@ export class TasksService {
     const [named] = plan.name
       ? this.taskLifecycle.giveName(following, plan.name, now)
       : [undefined];
-    const [, keepFailure] = await this.attachments.keep(task.id, input.attachments ?? []);
+    const [, keepFailure] = await this.attachments.keep(
+      { floorId: task.floorId, taskId: task.id },
+      input.attachments ?? [],
+    );
     if (keepFailure) return Fail(keepFailure);
     this.journal.save(named ?? following);
     this.runner.pump();
@@ -483,7 +486,7 @@ export class TasksService {
     if (!message) return Fail(new InvalidTaskFailure('A message needs some text.'));
     if (task.status === 'closed')
       return Fail(new InvalidTaskTransitionFailure(taskId, task.status, 'send'));
-    const [, kept] = await this.keep(taskId, attachments);
+    const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);
     const free =
       (task.status === 'idle' || this.taskLifecycle.canRestart(task)) &&
@@ -534,19 +537,19 @@ export class TasksService {
     const working =
       (task.status === 'working' || task.status === 'waiting') && this.runner.hasSession(taskId);
     if (!working) return this.send(taskId, message, attachments);
-    const [, kept] = await this.keep(taskId, attachments);
+    const [, kept] = await this.keep(task, attachments);
     if (kept) return Fail(kept);
     return this.runner.interrupt(taskId, message);
   }
 
   /** Keeps a message's attachments for the task's next turn, once they are within the limits. */
   private async keep(
-    taskId: string,
+    task: Task,
     attachments: readonly Attachment[],
   ): Promise<Result<void, InvalidTaskFailure | StorageFailure>> {
     const [, invalid] = this.checkAttachments(attachments);
     if (invalid) return Fail(invalid);
-    return this.attachments.keep(taskId, attachments);
+    return this.attachments.keep({ floorId: task.floorId, taskId: task.id }, attachments);
   }
 
   /**

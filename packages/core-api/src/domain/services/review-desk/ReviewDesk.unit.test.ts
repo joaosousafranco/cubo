@@ -401,7 +401,7 @@ describe('ReviewDesk', () => {
     const COPY = {
       taskId: 'task-1',
       source: '/work/orders-api',
-      path: '/office/copies/task-1/files',
+      path: '/office/floors/floor-1/tasks/task-1/copy/files',
     };
 
     it('runs the checks in the task’s copy', async () => {

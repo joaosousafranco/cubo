@@ -1,18 +1,23 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-
+import type { TaskPlace } from '../src/domain/models/TaskPlace';
 import { WorkspaceFailure } from '../src/domain/models/WorkspaceFailure';
 import type { Checkpoints } from '../src/domain/ports/Checkpoints';
 
 /** Checkpoints a test reads and steers: what was kept, put back and dropped, and what changed since. */
 export class FakeCheckpoints implements Checkpoints {
-  readonly taken: { readonly taskId: string; readonly folder: string; readonly label: string }[] =
-    [];
-  readonly restored: {
+  readonly taken: {
+    readonly floorId: string;
     readonly taskId: string;
     readonly folder: string;
     readonly label: string;
   }[] = [];
-  readonly dropped: string[] = [];
+  readonly restored: {
+    readonly floorId: string;
+    readonly taskId: string;
+    readonly folder: string;
+    readonly label: string;
+  }[] = [];
+  readonly dropped: TaskPlace[] = [];
   /** The files that differ from any checkpoint. */
   differing: readonly string[] = [];
   /** Makes the next calls fail. */
@@ -27,42 +32,45 @@ export class FakeCheckpoints implements Checkpoints {
   }
 
   async take(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
     if (this.holding) await new Promise<void>((resume) => this.waiting.push(resume));
     if (this.failing) return Fail(new WorkspaceFailure('git is not available'));
-    this.taken.push({ taskId, folder, label });
+    this.taken.push({ ...place, folder, label });
     return Ok(undefined);
   }
 
   async changed(
-    taskId: string,
+    place: TaskPlace,
     _folder: string,
     label: string,
   ): Promise<Result<readonly string[], WorkspaceFailure>> {
-    if (this.failing || !this.kept(taskId, label))
+    if (this.failing || !this.kept(place, label))
       return Fail(new WorkspaceFailure('That turn has no checkpoint.'));
     return Ok(this.differing);
   }
 
   async restore(
-    taskId: string,
+    place: TaskPlace,
     folder: string,
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
-    if (this.failing || !this.kept(taskId, label))
+    if (this.failing || !this.kept(place, label))
       return Fail(new WorkspaceFailure('That turn has no checkpoint.'));
-    this.restored.push({ taskId, folder, label });
+    this.restored.push({ ...place, folder, label });
     return Ok(undefined);
   }
 
-  async drop(taskId: string): Promise<void> {
-    this.dropped.push(taskId);
+  async drop(place: TaskPlace): Promise<void> {
+    this.dropped.push(place);
   }
 
-  private kept(taskId: string, label: string): boolean {
-    return this.taken.some((each) => each.taskId === taskId && each.label === label);
+  private kept(place: TaskPlace, label: string): boolean {
+    return this.taken.some(
+      (each) =>
+        each.floorId === place.floorId && each.taskId === place.taskId && each.label === label,
+    );
   }
 }

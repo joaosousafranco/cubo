@@ -8,12 +8,13 @@ import {
   CopyTooLargeFailure,
   type TaskCopy,
 } from '../src/domain/models/TaskCopy';
+import type { TaskPlace } from '../src/domain/models/TaskPlace';
 import { WorkspaceFailure } from '../src/domain/models/WorkspaceFailure';
 import type { CopyOptions, TaskCopies } from '../src/domain/ports/TaskCopies';
 
 type Step = 'create' | 'changes' | 'atBase' | 'accept' | 'remove';
 
-/** Task copies that are only remembered, made in `/office/copies/<taskId>/files`; a test steers what they report. */
+/** Task copies that are only remembered, made in `/office/floors/<floorId>/tasks/<taskId>/copy/files`; a test steers what they report. */
 export class FakeTaskCopies implements TaskCopies {
   readonly made: TaskCopy[] = [];
   readonly removed: TaskCopy[] = [];
@@ -40,7 +41,7 @@ export class FakeTaskCopies implements TaskCopies {
   }
 
   async create(
-    taskId: string,
+    place: TaskPlace,
     source: string,
     options: CopyOptions = {},
   ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>> {
@@ -57,7 +58,12 @@ export class FakeTaskCopies implements TaskCopies {
     if (refusals.length > 0 && !options.leaveOut)
       return Fail(new FolderAccessFailure(source, refusals, 'linux'));
     const leftOut = refusals.length > 0 ? { leftOut: this.refused } : {};
-    const copy = { taskId, source, path: `/office/copies/${taskId}/files`, ...leftOut };
+    const copy = {
+      taskId: place.taskId,
+      source,
+      path: `/office/floors/${place.floorId}/tasks/${place.taskId}/copy/files`,
+      ...leftOut,
+    };
     this.made.push(copy);
     return Ok(copy);
   }

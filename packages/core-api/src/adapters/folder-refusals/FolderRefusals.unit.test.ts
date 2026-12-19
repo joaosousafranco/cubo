@@ -13,6 +13,7 @@ import { FolderSnapshot } from '../folder-snapshot/FolderSnapshot';
 import { NodeTaskCopies } from '../node-task-copies/NodeTaskCopies';
 
 const models = new TestModels();
+const place = { floorId: 'floor-1', taskId: 'task-1' };
 
 /**
  * The file system's refusals, made by the file system calls themselves: these tests do not depend on file modes, so they
@@ -69,7 +70,11 @@ describe('refused paths, whoever runs the office', () => {
     await writeFile(join(floor, 'src', 'app.ts'), 'export {};\n');
     await writeFile(join(floor, 'private', 'deep', 'key.pem'), 'secret\n');
     copies = new NodeTaskCopies(
-      mock<OfficeDataFolder>({ path: (...segments: string[]) => join(data, ...segments) }),
+      mock<OfficeDataFolder>({
+        path: (...segments: string[]) => join(data, ...segments),
+        floorPath: (floorId: string, ...segments: string[]) =>
+          join(data, 'floors', floorId, ...segments),
+      }),
       snapshot,
       new FileSystemErrors(),
       models.taskCopyMerge,
@@ -203,7 +208,7 @@ describe('refused paths, whoever runs the office', () => {
       }
 
       // Act
-      const [, failure] = await copies.create('task-1', floor);
+      const [, failure] = await copies.create(place, floor);
 
       // Assert
       expect(failure).toBeInstanceOf(FolderAccessFailure);
@@ -229,7 +234,7 @@ describe('refused paths, whoever runs the office', () => {
       }
 
       // Act
-      const [copy, failure] = await copies.create('task-1', floor, { leaveOut: true });
+      const [copy, failure] = await copies.create(place, floor, { leaveOut: true });
 
       // Assert
       expect(failure).toBeUndefined();
@@ -242,10 +247,10 @@ describe('refused paths, whoever runs the office', () => {
       refuse('lstat', file);
 
       // Act
-      const first = await copies.create('task-1', floor);
-      const second = await copies.create('task-1', floor);
+      const first = await copies.create(place, floor);
+      const second = await copies.create(place, floor);
       faults.clear();
-      const third = await copies.create('task-1', floor);
+      const third = await copies.create(place, floor);
 
       // Assert
       expect([first[1], second[1]]).toEqual([
@@ -267,7 +272,7 @@ describe('refused paths, whoever runs the office', () => {
         refuse('access', from);
 
         // Act
-        const [, failure] = await copies.create('task-1', floor);
+        const [, failure] = await copies.create(place, floor);
 
         // Assert
         expect(failure).toEqual(
@@ -285,7 +290,7 @@ describe('refused paths, whoever runs the office', () => {
       refuse('copyFile', join(floor, 'src', 'app.ts'), 'EPERM');
 
       // Act
-      const [, failure] = await copies.create('task-1', floor);
+      const [, failure] = await copies.create(place, floor);
 
       // Assert
       expect(failure).toEqual(

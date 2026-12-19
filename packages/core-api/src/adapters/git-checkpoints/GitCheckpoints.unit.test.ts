@@ -15,7 +15,13 @@ class MissingGit extends GitCommand {
 }
 
 const dataIn = (data: string) =>
-  mock<OfficeDataFolder>({ path: (...segments: string[]) => join(data, ...segments) });
+  mock<OfficeDataFolder>({
+    path: (...segments: string[]) => join(data, ...segments),
+    floorPath: (floorId: string, ...segments: string[]) =>
+      join(data, 'floors', floorId, ...segments),
+  });
+
+const place = { floorId: 'floor-1', taskId: 'task-1' };
 
 describe('GitCheckpoints', () => {
   let parent: string;
@@ -25,7 +31,7 @@ describe('GitCheckpoints', () => {
   beforeEach(async () => {
     parent = await mkdtemp(join(tmpdir(), 'xp-checkpoints-'));
     folder = join(parent, 'shop');
-    root = join(parent, 'checkpoints');
+    root = join(parent, 'floors', 'floor-1', 'tasks', 'task-1', 'checkpoints');
     await mkdir(join(folder, 'node_modules'), { recursive: true });
     await writeFile(join(folder, 'cart.ts'), 'one');
     await writeFile(join(folder, 'old.ts'), 'old');
@@ -40,9 +46,9 @@ describe('GitCheckpoints', () => {
   it('keeps the files as a turn left them, says what changed since and puts them back', async () => {
     // Arrange
     const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
-    await checkpoints.take('task-1', folder, 'turn-1');
+    await checkpoints.take(place, folder, 'turn-1');
     await writeFile(join(folder, 'cart.ts'), 'two');
-    await checkpoints.take('task-1', folder, 'turn-2');
+    await checkpoints.take(place, folder, 'turn-2');
     await writeFile(join(folder, 'cart.ts'), 'three');
     await writeFile(join(folder, 'new.ts'), 'new');
     await rm(join(folder, 'old.ts'));
@@ -51,8 +57,8 @@ describe('GitCheckpoints', () => {
     await writeFile(join(folder, 'node_modules', 'lib.js'), 'updated');
 
     // Act
-    const [changed] = await checkpoints.changed('task-1', folder, 'turn-1');
-    const [, failure] = await checkpoints.restore('task-1', folder, 'turn-1');
+    const [changed] = await checkpoints.changed(place, folder, 'turn-1');
+    const [, failure] = await checkpoints.restore(place, folder, 'turn-1');
 
     // Assert
     expect({
@@ -74,27 +80,35 @@ describe('GitCheckpoints', () => {
     });
   });
 
+  it('keeps the checkpoints in the task’s folder on its floor', async () => {
+    // Arrange
+    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
+
+    // Act
+    await checkpoints.take(place, folder, 'turn-1');
+
+    // Assert
+    expect(existsSync(join(root, 'HEAD'))).toBe(true);
+  });
+
   it('refuses names that are not plain, turns it never kept, and says when git is not there', async () => {
     // Arrange
     const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
-    await checkpoints.take('task-1', folder, 'turn-1');
+    await checkpoints.take(place, folder, 'turn-1');
 
     // Act
     const failures = [
-      (await checkpoints.take('../up', folder, 'turn-1'))[1],
-      (await checkpoints.take('task-1', folder, 'a/b'))[1],
-      (await checkpoints.changed('task-2', folder, 'turn-1'))[1],
-      (await checkpoints.restore('task-1', folder, '../x'))[1],
-      (await checkpoints.restore('task-1', folder, 'turn-9'))[1]?.message.startsWith(
-        'git --git-dir',
-      ),
-      (await checkpoints.changed('task-1', folder, 'turn-9'))[1]?.message.startsWith(
-        'git --git-dir',
-      ),
-      (await checkpoints.take('task-1', join(parent, 'gone'), 'turn-2'))[1]?.name,
+      (await checkpoints.take({ ...place, taskId: '../up' }, folder, 'turn-1'))[1],
+      (await checkpoints.take({ ...place, floorId: '../up' }, folder, 'turn-1'))[1],
+      (await checkpoints.take(place, folder, 'a/b'))[1],
+      (await checkpoints.changed({ ...place, taskId: 'task-2' }, folder, 'turn-1'))[1],
+      (await checkpoints.restore(place, folder, '../x'))[1],
+      (await checkpoints.restore(place, folder, 'turn-9'))[1]?.message.startsWith('git --git-dir'),
+      (await checkpoints.changed(place, folder, 'turn-9'))[1]?.message.startsWith('git --git-dir'),
+      (await checkpoints.take(place, join(parent, 'gone'), 'turn-2'))[1]?.name,
       (
         await new GitCheckpoints(dataIn(join(parent, 'other')), new MissingGit()).take(
-          'task-1',
+          place,
           folder,
           'turn-1',
         )
@@ -103,6 +117,7 @@ describe('GitCheckpoints', () => {
 
     // Assert
     expect(failures).toEqual([
+      new WorkspaceFailure('That checkpoint name is not valid.'),
       new WorkspaceFailure('That checkpoint name is not valid.'),
       new WorkspaceFailure('That checkpoint name is not valid.'),
       new WorkspaceFailure('That turn has no checkpoint.'),
@@ -117,16 +132,17 @@ describe('GitCheckpoints', () => {
   it('forgets a task’s checkpoints, and leaves alone a name that is not plain', async () => {
     // Arrange
     const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
-    await checkpoints.take('task-1', folder, 'turn-1');
+    await checkpoints.take(place, folder, 'turn-1');
 
     // Act
-    await checkpoints.drop('task-1');
-    await checkpoints.drop('..');
+    await checkpoints.drop(place);
+    await checkpoints.drop({ floorId: 'floor-1', taskId: '..' });
+    await checkpoints.drop({ floorId: '..', taskId: 'task-1' });
 
     // Assert
-    expect({ kept: existsSync(join(root, 'task-1')), root: existsSync(root) }).toEqual({
+    expect({ kept: existsSync(root), floors: existsSync(join(parent, 'floors')) }).toEqual({
       kept: false,
-      root: true,
+      floors: true,
     });
   });
 });

@@ -8,6 +8,7 @@ import { z } from 'zod';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { StorageFailure } from '../../domain/models/StorageFailure';
+import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { AttachmentStore } from '../../domain/ports/AttachmentStore';
 import { JsonFile } from '../../repositories/json-file/JsonFile';
@@ -17,37 +18,36 @@ const STAGING = ['.cubo', 'attachments'];
 const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z.string() }));
 
 /**
- * Kept attachments in a private JSON file per task, so a queued task keeps them across restarts. Files for an agent go in
+ * Kept attachments in a private JSON file in each task's folder on its floor, so a queued task keeps them across restarts. Files for an agent go in
  * `.cubo/attachments` in its folder, which ignores itself in git.
  */
 @Injectable()
 export class FileAttachmentStore implements AttachmentStore {
-  private readonly directory: string;
-
-  constructor(folder: OfficeDataFolder) {
-    this.directory = folder.path('attachments');
-  }
+  constructor(private readonly folder: OfficeDataFolder) {}
 
   async keep(
-    taskId: string,
+    place: TaskPlace,
     attachments: readonly Attachment[],
   ): Promise<Result<void, StorageFailure>> {
     if (attachments.length === 0) return Ok(undefined);
-    const path = this.pathOf(taskId);
-    if (!path) return Fail(new StorageFailure(new Error(`Invalid task id: ${taskId}`)));
+    const path = this.pathOf(place);
+    if (!path)
+      return Fail(
+        new StorageFailure(new Error(`Invalid task place: ${place.floorId}/${place.taskId}`)),
+      );
     return new JsonFile(path).write([...(await this.read(path)), ...attachments]);
   }
 
-  async take(taskId: string): Promise<readonly Attachment[]> {
-    const path = this.pathOf(taskId);
+  async take(place: TaskPlace): Promise<readonly Attachment[]> {
+    const path = this.pathOf(place);
     if (!path) return [];
     const kept = await this.read(path);
     if (kept.length > 0) await new JsonFile(path).remove();
     return kept;
   }
 
-  async discard(taskId: string): Promise<void> {
-    const path = this.pathOf(taskId);
+  async discard(place: TaskPlace): Promise<void> {
+    const path = this.pathOf(place);
     if (path) await new JsonFile(path).remove();
   }
 
@@ -72,8 +72,10 @@ export class FileAttachmentStore implements AttachmentStore {
     }
   }
 
-  private pathOf(taskId: string): string | undefined {
-    return SAFE_ID.test(taskId) ? join(this.directory, `${taskId}.json`) : undefined;
+  private pathOf(place: TaskPlace): string | undefined {
+    return SAFE_ID.test(place.floorId) && SAFE_ID.test(place.taskId)
+      ? this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'attachments.json')
+      : undefined;
   }
 
   private async read(path: string): Promise<readonly Attachment[]> {

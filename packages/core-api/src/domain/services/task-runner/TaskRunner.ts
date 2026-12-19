@@ -460,8 +460,9 @@ export class TaskRunner {
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.tools.revoke(taskId);
     await this.testBrowsers.close(taskId);
-    await this.attachments.discard(taskId);
-    await this.checkpoints.drop(taskId);
+    const place = { floorId: closed.floorId, taskId };
+    await this.attachments.discard(place);
+    await this.checkpoints.drop(place);
     // The branch stays; git keeps a worktree with changes nobody committed, and so does the office.
     if (closed.worktree) await this.worktrees.remove(closed.worktree);
     const [, copyFailure] = closed.copy ? await this.copies.remove(closed.copy) : [];
@@ -743,7 +744,11 @@ export class TaskRunner {
     folder: string,
     options: CopyOptions = {},
   ): Promise<Result<string, FolderFailure>> {
-    const [copy, failure] = await copies.create(task.id, folder, options);
+    const [copy, failure] = await copies.create(
+      { floorId: task.floorId, taskId: task.id },
+      folder,
+      options,
+    );
     if (failure instanceof CopyTooLargeFailure) return this.workInPlace(task, folder, failure);
     if (failure instanceof FolderAccessFailure) {
       return this.askForAccess(task, failure, folder, {
@@ -894,7 +899,10 @@ export class TaskRunner {
     this.journal.save(
       this.taskLifecycle.turnStarted(this.journal.get(taskId)!, this.clock.now())[0]!,
     );
-    const attachments = await this.attachments.take(taskId);
+    const attachments = await this.attachments.take({
+      floorId: this.journal.get(taskId)!.floorId,
+      taskId,
+    });
     const from = this.teamwork.originOf(text);
     const entryId = this.journal.addEntry(taskId, {
       kind: 'user',
@@ -976,7 +984,8 @@ export class TaskRunner {
   /** Keeps the files as the turn left them, to rewind to; a sub-task works in its task's folder, so it keeps none. */
   private async checkpoint(taskId: string, entryId: string): Promise<void> {
     if (this.journal.get(taskId)!.parentTaskId) return;
-    const taking = this.checkpoints.take(taskId, this.workspaces.get(taskId)!, entryId);
+    const place = { floorId: this.journal.get(taskId)!.floorId, taskId };
+    const taking = this.checkpoints.take(place, this.workspaces.get(taskId)!, entryId);
     this.taking.add(taking);
     const [, failure] = await taking;
     this.taking.delete(taking);
