@@ -146,6 +146,25 @@ describe('JSON persistence', () => {
       ],
     ] as const;
 
+    it.each(stores)(
+      'writes no transcript of %s into a floor removed this run',
+      async (_, storeOver, pathOf) => {
+        // Arrange
+        const files = new FloorDataFiles(dataFolder(folder));
+        const store = storeOver(folder, files);
+        await files.remove('floor-1');
+
+        // Act
+        const [, failure] = await store.save('floor-1', 'task-1', [entry]);
+
+        // Assert
+        expect({ failure, file: await stat(pathOf(folder)).catch(() => 'missing') }).toEqual({
+          failure: undefined,
+          file: 'missing',
+        });
+      },
+    );
+
     it("keeps a task's transcript in its task folder", async () => {
       // Arrange
       const store = new JsonTaskTranscriptStore(
@@ -478,6 +497,34 @@ describe('JSON persistence', () => {
         loaded: [entry],
         copy: copied,
       });
+    });
+
+    it('writes nothing into a floor removed after the save read the floors', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      const ids = await files.floorIds();
+      let open = () => {};
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      vi.spyOn(files, 'floorIds').mockImplementationOnce(async () => {
+        await gate;
+        return ids;
+      });
+
+      // Act
+      const saving = store.save([entry]);
+      await files.remove('floor-1');
+      open();
+      const [, failure] = await saving;
+
+      // Assert
+      expect({
+        failure,
+        folder: await stat(join(folder, 'floors', 'floor-1')).catch(() => 'missing'),
+      }).toEqual({ failure: undefined, folder: 'missing' });
     });
 
     it('has no entries until they are saved, then reads them back', async () => {

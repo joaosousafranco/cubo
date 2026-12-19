@@ -33,6 +33,8 @@ export class JsonFloorsRepository implements FloorsRepository, FloorRecords {
 
   async save(floor: Floor): Promise<Result<void, StorageFailure>> {
     const floors = await this.loaded();
+    // A late save of a floor closed meanwhile is dropped, so the floor does not come back on the next start.
+    if (this.floorFiles.wasRemoved(floor.id)) return Ok(undefined);
     floors.set(floor.id, floor);
     return this.fileOf(floor.id).write(floor);
   }
