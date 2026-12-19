@@ -159,6 +159,48 @@ describe('FloorSplitRepository', () => {
       ]);
     });
 
+    it('removes a record from every file that holds a copy of it', async () => {
+      // Arrange
+      await floorFile('a', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      const stray = await floorFile(
+        'b',
+        JSON.stringify([
+          { id: '1', floorId: 'a' },
+          { id: '2', floorId: 'b' },
+        ]),
+      );
+      const another = await floorFile('c', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      const repository = repositoryOver();
+
+      // Act
+      const [, failure] = await repository.remove('1');
+
+      // Assert
+      const [fresh] = await repositoryOver().get('1');
+      expect({
+        failure,
+        fresh,
+        b: JSON.parse(await readFile(stray, 'utf8')),
+        c: JSON.parse(await readFile(another, 'utf8')),
+      }).toEqual({ failure: undefined, fresh: undefined, b: [{ id: '2', floorId: 'b' }], c: [] });
+    });
+
+    it('writes no copy of a removed record back into a floor it forgot', async () => {
+      // Arrange
+      await floorFile('a', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      await floorFile('b', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      const repository = repositoryOver();
+      await repository.list();
+      await repository.forgetFloor('b');
+      await rm(join(root, 'floors', 'b'), { recursive: true, force: true });
+
+      // Act
+      await repository.remove('1');
+
+      // Assert
+      expect(await exists(join(root, 'floors', 'b'))).toBe(false);
+    });
+
     it('removing an unknown record succeeds', async () => {
       // Arrange
       const repository = repositoryOver();
@@ -322,6 +364,21 @@ describe('FloorSplitRepository', () => {
   });
 
   describe('error handling', () => {
+    it('reports a file it cannot write when removing a record', async () => {
+      // Arrange
+      await floorFile('a', JSON.stringify([{ id: '1', floorId: 'a' }]));
+      const repository = repositoryOver();
+      await repository.list();
+      await rm(join(root, 'floors', 'a', 'things.json'));
+      await mkdir(join(root, 'floors', 'a', 'things.json', 'blocked'), { recursive: true });
+
+      // Act
+      const [, failure] = await repository.remove('1');
+
+      // Assert
+      expect(failure?.constructor.name).toBe('StorageFailure');
+    });
+
     it('keeps a save that came while a failing write ran', async () => {
       // Arrange
       await floorFile('a');

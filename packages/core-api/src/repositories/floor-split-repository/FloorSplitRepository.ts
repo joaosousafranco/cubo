@@ -10,6 +10,8 @@ type Loaded<T> = {
   readonly files: Map<string, JsonFile>;
   readonly index: Map<string, { path: string; item: T }>;
   readonly damaged: Set<string>;
+  /** The files that held more than one copy of a record when loaded (a move cut short), by the record's id. */
+  readonly copies: Map<string, Set<string>>;
 };
 
 /**
@@ -80,7 +82,14 @@ export abstract class FloorSplitRepository<T extends Identified>
     const path = loaded.index.get(id)?.path;
     if (path === undefined) return Ok(undefined);
     loaded.index.delete(id);
-    return this.fileAt(loaded, path).write(this.itemsIn(loaded, path));
+    // A copy left in another file by a move cut short goes too, so the record does not come back on the next start.
+    const paths = new Set([path, ...(loaded.copies.get(id) ?? [])]);
+    loaded.copies.delete(id);
+    for (const each of paths) {
+      const [, failure] = await this.fileAt(loaded, each).write(this.itemsIn(loaded, each));
+      if (failure) return Fail(failure);
+    }
+    return Ok(undefined);
   }
 
   async forgetFloor(floorId: string): Promise<void> {
@@ -92,6 +101,7 @@ export abstract class FloorSplitRepository<T extends Identified>
     }
     loaded.files.delete(path);
     loaded.damaged.delete(path);
+    for (const paths of loaded.copies.values()) paths.delete(path);
   }
 
   private pathOf(item: T): string | undefined {
@@ -123,7 +133,12 @@ export abstract class FloorSplitRepository<T extends Identified>
   }
 
   private async load(): Promise<Loaded<T>> {
-    const loaded: Loaded<T> = { files: new Map(), index: new Map(), damaged: new Set() };
+    const loaded: Loaded<T> = {
+      files: new Map(),
+      index: new Map(),
+      damaged: new Set(),
+      copies: new Map(),
+    };
     const paths = (await this.floorFiles.floorIds()).map((id) =>
       this.folder.floorPath(id, this.fileName),
     );
@@ -142,6 +157,10 @@ export abstract class FloorSplitRepository<T extends Identified>
    */
   private index(loaded: Loaded<T>, path: string, item: T): void {
     const current = loaded.index.get(item.id);
+    if (current) {
+      const copies = loaded.copies.get(item.id) ?? new Set([current.path]);
+      loaded.copies.set(item.id, copies.add(path));
+    }
     const inPlace = (entry: { path: string; item: T }) => this.pathOf(entry.item) === entry.path;
     if (current && (inPlace(current) || !inPlace({ path, item }))) return;
     loaded.index.set(item.id, { path, item });
