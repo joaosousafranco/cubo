@@ -295,7 +295,8 @@ where each lives and how it maps to ACP.
 | R18 | **Connectors (3.4).** MCP servers, REST (OpenAPI) and GraphQL APIs, the sign-in kept by the office. | Done | `MCP` through the office. |
 | R19 | **Track record (3.5).** Each agent type’s last 30 days against the 30 before, with suggestions you decide. | Done | `SRV`. |
 | R20 | **Visitors (3.6).** Sessions started outside the office in a floor’s folder wait at its door; *Move in* makes one a task. | Done | `ACP` `session/list` and `session/resume` or `session/load`. |
-| R21 | **Deterministic work goes to a script.** People whose type may run commands are told to write and run a short script for work a program does exactly (reading, filtering, counting, converting or checking many rows, files or records) and read only its result, instead of pulling the raw data into the conversation; a script worth running again they suggest keeping in the repository, only with your agreement. | Done | `SCRIPTS_SECTION` in every person's instructions (`Instructions.composeInstructions`); the scripts run with the harness's own tools, the office runs none. |
+| R21 | **Deterministic work goes to a script.** People whose type may run commands are told to write and run a short script for work a program does exactly (reading, filtering, counting, converting or checking many rows, files or records) and read only its result, instead of pulling the raw data into the conversation; a script worth running again they suggest for the repository when it belongs to the project, or propose to keep for the floor (R22). | Done | `SCRIPTS_SECTION` in every person's instructions (`Instructions.composeInstructions`); the scripts run with the harness's own tools, the office runs none. |
+| R22 | **Kept scripts.** A person writes a script worth running again in `.cubo/scripts/` in their folder and proposes keeping it (at most 3 per task); the proposal rides in the review packet with its code, and a name the floor already sees makes it a new version. Kept, its file lives in `~/.cubo/floors/<floor>/scripts`, or in `~/.cubo/global/scripts` once shared with every floor; every new task on the floor starts with the list of kept scripts and how to run each, after the notebook. The Rules page's *Scripts* tab lists proposals and kept scripts, shows their code, and keeps, edits, shares, moves back or removes them; a script whose file is gone shows as missing and is left out of prompts. Closing a floor removes its scripts. | Done | `KeptScriptsService` (records in `scripts.json`, files through the `KeptScriptFiles` port), the `scripts_propose` office tool (not given to a type that may not run commands), the `scripts.*` commands, `GET /api/scripts/:scriptId/text`, the snapshot's `scripts`; the office never runs a script. |
 
 The top bar follows the roadmap too: Floor, Tasks, Review, Files, Library and Skills, then the setup pages (under *More*
 on narrow screens) and *New task*. The Library holds the Playbooks, Connections and Apps sections together with Agent
@@ -342,10 +343,10 @@ types and the floor's Rules.
 | N. Repeating tasks (4) | 4 | 0 | 0 |
 | O. Notifications (2) | 2 | 0 | 0 |
 | P. Account and settings (4) | 4 | 0 | 0 |
-| R. A team that delivers (21) | 21 | 0 | 0 |
+| R. A team that delivers (22) | 22 | 0 | 0 |
 | S. Finishing on their own, and designs (6) | 6 | 0 | 0 |
 | T. Automatic compaction (5) | 5 | 0 | 0 |
-| **All 169** | **169** | **0** | **0** |
+| **All 170** | **170** | **0** | **0** |
 
 "Done (different)" rows count as Done.
 
