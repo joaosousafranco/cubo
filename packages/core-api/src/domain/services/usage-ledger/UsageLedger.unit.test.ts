@@ -184,4 +184,19 @@ describe('UsageLedger', () => {
     // Assert
     expect(failure?.name).toBe('StorageFailure');
   });
+
+  it('forgets a dropped floor’s entries', async () => {
+    // Arrange
+    const { ledger, store } = aLedger();
+    ledger.record(turn());
+    ledger.record(turn({ floorId: 'floor-2', subject: { ...turn().subject, id: 'task-2' } }));
+
+    // Act
+    ledger.dropFloor('floor-1');
+    ledger.record(turn({ floorId: 'floor-2', subject: { ...turn().subject, id: 'task-2' } }));
+
+    // Assert
+    expect(store.saved).toEqual([expect.objectContaining({ floorId: 'floor-2', turns: 2 })]);
+    expect(ledger.today().floors.has('floor-1')).toBe(false);
+  });
 });

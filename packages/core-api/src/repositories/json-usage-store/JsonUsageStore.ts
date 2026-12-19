@@ -8,6 +8,8 @@ import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder'
 import type { StorageFailure } from '../../domain/models/StorageFailure';
 import type { UsageEntry } from '../../domain/models/UsageEntry';
 import type { UsageStore } from '../../domain/ports/UsageStore';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorDataFiles, type FloorRecords } from '../floor-split-repository/FloorDataFiles';
 import { JsonFile } from '../json-file/JsonFile';
 
 const count = z.number().nonnegative();
@@ -33,29 +35,59 @@ const entrySchema = z.object({
   freed: count.optional(),
 });
 
-/** The token ledger in a private JSON file; entries it cannot read are left out. */
+/** The token ledger, one private JSON file per floor; entries and files it cannot read are left out. */
 @Injectable()
-export class JsonUsageStore implements UsageStore {
-  private readonly file: JsonFile;
+export class JsonUsageStore implements UsageStore, FloorRecords {
+  private readonly files = new Map<string, JsonFile>();
 
-  constructor(folder: OfficeDataFolder) {
-    this.file = new JsonFile(folder.path('usage.json'));
+  constructor(
+    private readonly folder: OfficeDataFolder,
+    private readonly floorFiles: FloorDataFiles,
+  ) {
+    floorFiles.register(this);
   }
 
   async load(): Promise<Result<readonly UsageEntry[], StorageFailure>> {
-    const [content, failure] = await this.file.read();
-    if (failure) return Fail(failure);
-    const list = z.array(z.unknown()).safeParse(content);
-    if (!list.success) return Ok([]);
-    return Ok(
-      list.data.flatMap((item) => {
-        const entry = entrySchema.safeParse(item);
-        return entry.success ? [entry.data] : [];
-      }),
-    );
+    const floorIds = await this.floorFiles.floorIds();
+    const perFloor = await Promise.all(floorIds.map((floorId) => this.read(floorId)));
+    return Ok(perFloor.flat());
   }
 
-  save(entries: readonly UsageEntry[]): Promise<Result<void, StorageFailure>> {
-    return this.file.write(entries);
+  async save(entries: readonly UsageEntry[]): Promise<Result<void, StorageFailure>> {
+    const floorIds = await this.floorFiles.floorIds();
+    const results = await Promise.all(
+      floorIds.map((floorId) =>
+        this.fileOf(floorId).write(entries.filter((entry) => entry.floorId === floorId)),
+      ),
+    );
+    const failure = results.map(([, failed]) => failed).find((failed) => failed !== undefined);
+    return failure ? Fail(failure) : Ok(undefined);
+  }
+
+  async forgetFloor(floorId: string): Promise<void> {
+    const path = this.folder.floorPath(floorId, 'usage.json');
+    await this.files.get(path)?.settled();
+    this.files.delete(path);
+  }
+
+  private async read(floorId: string): Promise<readonly UsageEntry[]> {
+    const [content, failure] = await this.fileOf(floorId).read();
+    if (failure) return [];
+    const list = z.array(z.unknown()).safeParse(content);
+    if (!list.success) return [];
+    return list.data.flatMap((item) => {
+      const entry = entrySchema.safeParse(item);
+      return entry.success ? [entry.data] : [];
+    });
+  }
+
+  private fileOf(floorId: string): JsonFile {
+    const path = this.folder.floorPath(floorId, 'usage.json');
+    let file = this.files.get(path);
+    if (!file) {
+      file = new JsonFile(path);
+      this.files.set(path, file);
+    }
+    return file;
   }
 }
