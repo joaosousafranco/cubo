@@ -43,6 +43,22 @@ describe('TaskJournal', () => {
       expect(journal.get('t1')).toEqual(aTask({ id: 't1' }));
     });
 
+    it('finds the parent of a sub-task, and none for a task that is not one', async () => {
+      // Arrange
+      const { journal } = setup([aTask({ id: 'p' }), aTask({ id: 's', parentTaskId: 'p' })]);
+      await journal.load();
+
+      // Act
+      const parents = [
+        journal.parentOf(journal.get('s')!)?.id,
+        journal.parentOf(journal.get('p')!),
+        journal.parentOf({ parentTaskId: 'gone' }),
+      ];
+
+      // Assert
+      expect(parents).toEqual(['p', undefined, undefined]);
+    });
+
     it('changes a task as it is now, and leaves alone one that is not there', async () => {
       // Arrange
       const { journal } = setup([aTask({ id: 't1', title: 'Old' })]);

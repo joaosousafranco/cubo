@@ -44,8 +44,9 @@ type Limited<T> = { readonly done: T } | { readonly stopped: 'timeout' | 'cancel
 
 /**
  * One-shot model calls the office makes for itself (naming, triage, advice): a session on the office's harness, in the
- * folder of the task or floor it is about or else in a scratch folder of its own, with every tool refused, one prompt and one
- * turn. Questions the user waits for run at once, apart from each other; background ones (task names) run one at a time.
+ * folder of the task or floor it is about or else in a scratch folder of its own, with every tool refused, one prompt
+ * and one turn. Questions the user waits for run at once, apart from each other; background ones (task names) run one at
+ * a time.
  */
 @Injectable()
 export class OfficeOracle {

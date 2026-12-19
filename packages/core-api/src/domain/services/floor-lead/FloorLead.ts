@@ -267,10 +267,7 @@ export class FloorLead {
     const [answer, failure] = await this.oracle.askInLine({
       kind: 'lead',
       floorId: floor.id,
-      folder: this.taskLifecycle.folderOf(
-        task,
-        task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined,
-      ),
+      folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
       instruction: this.leadAnswerText.leadAnswerInstruction({
         lead: { name: seated.lead.name, instructions: seated.type?.instructions },
         floorName: floor.name,

@@ -698,7 +698,7 @@ export class TaskRunner {
     { floor, member }: TaskContext,
   ): Promise<Result<string, FolderFailure>> {
     // A sub-task works in its task's folder: the task's worktree or copy, or the floor's folder.
-    const own = this.taskLifecycle.folderOf(task, this.parentOf(task));
+    const own = this.taskLifecycle.folderOf(task, this.journal.parentOf(task));
     if (own) return Ok(own);
     if (task.parentTaskId) return Ok(floor.path);
     // A session that moved in from outside goes on where it began.
@@ -712,10 +712,6 @@ export class TaskRunner {
       );
     if (!this.worksInCopies() || task.turns > 0) return Ok(floor.path);
     return this.copyFor(task, this.copies, floor.path);
-  }
-
-  private parentOf(task: Task): Task | undefined {
-    return task.parentTaskId ? this.journal.get(task.parentTaskId) : undefined;
   }
 
   /** Whether a task on a floor without git works in a copy of its own: in the office it does, the first time it starts. */

@@ -107,6 +107,29 @@ describe('OfficeOracle', () => {
   });
 
   describe('error handling', () => {
+    it('falls back to a scratch folder, removed after, when the task’s folder and the floor’s are both gone', async () => {
+      // Arrange
+      const { runtime, scratch, oracle } = setup();
+
+      // Act
+      const answering = oracle.ask({
+        kind: 'lead',
+        instruction: 'Which?',
+        floorId: 'floor-2',
+        folder: '/work/gone-task',
+      });
+      await flush();
+      runtime.lastSession.emit({ type: 'message', role: 'agent', text: 'ok' });
+      runtime.lastSession.finishTurn();
+      await answering;
+
+      // Assert
+      expect({ cwd: runtime.requests[0]?.cwd, removed: scratch.removed }).toEqual({
+        cwd: '/scratch/lead-1',
+        removed: ['/scratch/lead-1'],
+      });
+    });
+
     it.each([
       ['the floor is gone', 'floor-9', false],
       ['the floors cannot be read', 'floor-1', true],
