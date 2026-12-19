@@ -17,7 +17,6 @@ class MissingGit extends GitCommand {
 
 const dataIn = (data: string) =>
   mock<OfficeDataFolder>({
-    path: (...segments: string[]) => join(data, ...segments),
     floorPath: (floorId: string, ...segments: string[]) =>
       join(data, 'floors', floorId, ...segments),
   });
