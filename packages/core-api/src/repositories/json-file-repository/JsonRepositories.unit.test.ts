@@ -69,12 +69,13 @@ describe('JSON repositories', () => {
     ['skill-seeds.json', (folder: OfficeDataFolder) => new JsonSkillSeedsRepository(folder)],
     ['skill-sources.json', (folder: OfficeDataFolder) => new JsonSkillSourcesRepository(folder)],
     ['skills.json', (folder: OfficeDataFolder) => new JsonSkillsRepository(folder)],
-  ])('keeps its items in %s of the data folder', async (file, make) => {
+  ])('keeps its items in %s of the global folder', async (file, make) => {
     // Arrange
     const folder = mock<OfficeDataFolder>({
-      path: (...segments: string[]) => join(root, ...segments),
+      globalPath: (...segments: string[]) => join(root, 'global', ...segments),
     });
-    await writeFile(join(root, file), JSON.stringify([{ id: 'a' }, { id: 'b' }]));
+    await mkdir(join(root, 'global'));
+    await writeFile(join(root, 'global', file), JSON.stringify([{ id: 'a' }, { id: 'b' }]));
     const repository = make(folder);
 
     // Act
@@ -82,7 +83,10 @@ describe('JSON repositories', () => {
     await repository.remove('a');
 
     // Assert
-    expect({ listed, kept: JSON.parse(await readFile(join(root, file), 'utf8')) }).toEqual({
+    expect({
+      listed,
+      kept: JSON.parse(await readFile(join(root, 'global', file), 'utf8')),
+    }).toEqual({
       listed: [{ id: 'a' }, { id: 'b' }],
       kept: [{ id: 'b' }],
     });

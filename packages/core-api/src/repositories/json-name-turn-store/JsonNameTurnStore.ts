@@ -15,7 +15,7 @@ export class JsonNameTurnStore implements NameTurnStore {
   private readonly file: JsonFile;
 
   constructor(folder: OfficeDataFolder) {
-    this.file = new JsonFile(folder.path('hire-names.json'));
+    this.file = new JsonFile(folder.globalPath('hire-names.json'));
   }
 
   async load(): Promise<Result<number | undefined, StorageFailure>> {

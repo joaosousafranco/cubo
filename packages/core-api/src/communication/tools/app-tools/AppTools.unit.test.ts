@@ -203,12 +203,12 @@ describe('AppTools', () => {
   it('puts an app a person made on every floor when they ask', async () => {
     // Arrange
     const { built, install } = await setup();
-    built.appFolders.write('/data/apps/board', 'APP.md', APP_MD.replace('notes', 'board'));
+    built.appFolders.write('/data/global/apps/board', 'APP.md', APP_MD.replace('notes', 'board'));
 
     // Act
     const reply = await install.call(
       { taskId: 'task-2' },
-      { folder: '/data/apps/board', global: true },
+      { folder: '/data/global/apps/board', global: true },
     );
 
     // Assert

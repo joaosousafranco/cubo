@@ -13,6 +13,6 @@ export class JsonHarnessesRepository
   implements HarnessesRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('harnesses.json'));
+    super(folder.globalPath('harnesses.json'));
   }
 }

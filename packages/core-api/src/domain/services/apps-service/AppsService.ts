@@ -76,7 +76,7 @@ export class AppsService {
     dataFolder: OfficeDataFolder,
     private readonly appRules: AppRules,
   ) {
-    this.appsHome = dataFolder.path('apps');
+    this.appsHome = dataFolder.globalPath('apps');
   }
 
   async load(): Promise<Result<void, StorageFailure>> {

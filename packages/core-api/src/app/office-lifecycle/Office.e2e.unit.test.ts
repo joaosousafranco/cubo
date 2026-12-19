@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentTypeView } from '@cubo/contract/contract/OfficeSnapshot';
 import { z } from 'zod';
@@ -45,6 +45,19 @@ describe('Office (end to end with a real ACP agent process)', () => {
       hasAgentTypes: true,
       floors: [],
     });
+  });
+
+  it('keeps no data file at the top of the data folder', async () => {
+    // Arrange
+    await office.start();
+    valueIn(await office.run('floors.open', { path: office.project }), created);
+
+    // Act
+    const top = await readdir(office.dataDir);
+
+    // Assert
+    // usage.json is exempt until Task 4 moves the usage store by floor.
+    expect(top.filter((name) => name.endsWith('.json') && name !== 'usage.json')).toEqual([]);
   });
 
   it('runs a task against an ACP agent and streams its reply', async () => {
@@ -526,10 +539,14 @@ describe('Office (end to end with a real ACP agent process)', () => {
 
     /** The data folder of an office that ran before the built-ins ran on any harness. */
     async function writeEarlierOffice(types: readonly AgentType[]): Promise<void> {
-      await writeFile(join(office.dataDir, 'agent-types.json'), JSON.stringify(types));
-      await writeFile(join(office.dataDir, 'agent-type-seeds.json'), JSON.stringify(seeds));
+      await mkdir(join(office.dataDir, 'global'), { recursive: true });
+      await writeFile(join(office.dataDir, 'global', 'agent-types.json'), JSON.stringify(types));
       await writeFile(
-        join(office.dataDir, 'settings.json'),
+        join(office.dataDir, 'global', 'agent-type-seeds.json'),
+        JSON.stringify(seeds),
+      );
+      await writeFile(
+        join(office.dataDir, 'global', 'settings.json'),
         JSON.stringify({ officeHarnessId: 'codex' }),
       );
     }
@@ -580,7 +597,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       // Act
       await office.start();
       const types: AgentType[] = JSON.parse(
-        await readFile(join(office.dataDir, 'agent-types.json'), 'utf8'),
+        await readFile(join(office.dataDir, 'global', 'agent-types.json'), 'utf8'),
       );
 
       // Assert
@@ -596,12 +613,12 @@ describe('Office (end to end with a real ACP agent process)', () => {
       // Arrange
       await writeEarlierOffice(stored);
       await office.start();
-      const onceFile = await readFile(join(office.dataDir, 'agent-types.json'), 'utf8');
+      const onceFile = await readFile(join(office.dataDir, 'global', 'agent-types.json'), 'utf8');
       const once = await office.snapshot();
 
       // Act
       await restart();
-      const twiceFile = await readFile(join(office.dataDir, 'agent-types.json'), 'utf8');
+      const twiceFile = await readFile(join(office.dataDir, 'global', 'agent-types.json'), 'utf8');
       const twice = await office.snapshot();
 
       // Assert
@@ -820,11 +837,11 @@ describe('Office (end to end with a real ACP agent process)', () => {
         { ...earlier('tester'), harnessId: 'gemini-cli' },
       ]);
       await office.start();
-      const once = await readFile(join(office.dataDir, 'agent-types.json'), 'utf8');
+      const once = await readFile(join(office.dataDir, 'global', 'agent-types.json'), 'utf8');
 
       // Act
       await restart();
-      const twice = await readFile(join(office.dataDir, 'agent-types.json'), 'utf8');
+      const twice = await readFile(join(office.dataDir, 'global', 'agent-types.json'), 'utf8');
 
       // Assert
       expect(twice).toBe(once);

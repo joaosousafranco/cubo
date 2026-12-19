@@ -38,7 +38,7 @@ export class JsonSettingsStore implements SettingsStore {
   private readonly file: JsonFile;
 
   constructor(folder: OfficeDataFolder) {
-    this.file = new JsonFile(folder.path('settings.json'));
+    this.file = new JsonFile(folder.globalPath('settings.json'));
   }
 
   async load(): Promise<Result<Partial<OfficeSettings> | undefined, StorageFailure>> {

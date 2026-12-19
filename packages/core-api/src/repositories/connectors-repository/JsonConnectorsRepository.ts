@@ -13,6 +13,6 @@ export class JsonConnectorsRepository
   implements ConnectorsRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('connectors.json'));
+    super(folder.globalPath('connectors.json'));
   }
 }

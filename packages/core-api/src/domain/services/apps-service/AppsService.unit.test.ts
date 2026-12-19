@@ -787,7 +787,7 @@ describe('AppsService', () => {
 
     // Assert
     expect(made.journal.get(started?.taskId ?? '')?.prompt).toMatch(
-      /^\[New app\] Make an app for every floor[\s\S]*`\/data\/apps`/,
+      /^\[New app\] Make an app for every floor[\s\S]*`\/data\/global\/apps`/,
     );
   });
 
@@ -813,12 +813,12 @@ describe('AppsService', () => {
   it('puts an app an agent made on every floor, and makes an app it updates global when asked', async () => {
     // Arrange
     const { apps, appFolders } = office();
-    appFolders.write('/data/apps/board', 'APP.md', APP_MD.replace('release-notes', 'board'));
-    appFolders.write('/data/apps/board', 'page.html', '<h1>Board</h1>');
+    appFolders.write('/data/global/apps/board', 'APP.md', APP_MD.replace('release-notes', 'board'));
+    appFolders.write('/data/global/apps/board', 'page.html', '<h1>Board</h1>');
 
     // Act
-    const [board] = await apps.put('floor-2', '/data/apps/board', true);
-    const [again] = await apps.put('floor-1', '/data/apps/board', true);
+    const [board] = await apps.put('floor-2', '/data/global/apps/board', true);
+    const [again] = await apps.put('floor-1', '/data/global/apps/board', true);
     const [local] = await apps.put('floor-1', FOLDER);
     const [made] = await apps.put('floor-1', FOLDER, true);
 

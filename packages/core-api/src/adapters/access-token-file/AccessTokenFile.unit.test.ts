@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,7 +12,9 @@ describe('AccessTokenFile', () => {
 
   const tokenFileIn = (...root: string[]) =>
     new AccessTokenFile(
-      mock<OfficeDataFolder>({ path: (...segments: string[]) => join(...root, ...segments) }),
+      mock<OfficeDataFolder>({
+        globalPath: (...segments: string[]) => join(...root, 'global', ...segments),
+      }),
     );
 
   beforeEach(async () => {
@@ -32,7 +34,7 @@ describe('AccessTokenFile', () => {
       // Assert
       expect({
         token: /^[A-Za-z0-9_-]{32}$/.test(token),
-        stored: await readFile(join(folder, 'nested', 'token'), 'utf8'),
+        stored: await readFile(join(folder, 'nested', 'global', 'token'), 'utf8'),
       }).toEqual({
         token: true,
         stored: token,
@@ -54,7 +56,7 @@ describe('AccessTokenFile', () => {
       // Arrange
       const file = tokenFileIn(folder);
       const first = await file.token();
-      await writeFile(join(folder, 'token'), 'x'.repeat(40));
+      await writeFile(join(folder, 'global', 'token'), 'x'.repeat(40));
 
       // Act
       const second = await file.token();
@@ -65,7 +67,8 @@ describe('AccessTokenFile', () => {
 
     it('replaces a stored token that is too weak', async () => {
       // Arrange
-      await writeFile(join(folder, 'token'), 'abc');
+      await mkdir(join(folder, 'global'));
+      await writeFile(join(folder, 'global', 'token'), 'abc');
 
       // Act
       const token = await tokenFileIn(folder).token();

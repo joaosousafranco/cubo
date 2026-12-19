@@ -438,7 +438,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const appFolders = new FakeAppFolders();
   const appCommands = new FakeCheckCommands();
   const dataFolder = mock<OfficeDataFolder>({
-    path: (...segments: string[]) => ['/data', ...segments].join('/'),
+    globalPath: (...segments: string[]) => ['/data/global', ...segments].join('/'),
   });
   const apps = new AppsService(
     appRecords,

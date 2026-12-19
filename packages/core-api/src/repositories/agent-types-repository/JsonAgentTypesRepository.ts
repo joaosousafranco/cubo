@@ -13,6 +13,6 @@ export class JsonAgentTypesRepository
   implements AgentTypesRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('agent-types.json'));
+    super(folder.globalPath('agent-types.json'));
   }
 }

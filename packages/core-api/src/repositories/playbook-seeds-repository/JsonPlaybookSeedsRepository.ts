@@ -13,6 +13,6 @@ export class JsonPlaybookSeedsRepository
   implements PlaybookSeedsRepository
 {
   constructor(folder: OfficeDataFolder) {
-    super(folder.path('playbook-seeds.json'));
+    super(folder.globalPath('playbook-seeds.json'));
   }
 }

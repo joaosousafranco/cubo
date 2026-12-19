@@ -9,14 +9,14 @@ import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder'
 
 const TOKEN = /^[A-Za-z0-9_-]{32,}$/;
 
-/** The office's access token in `<data>/token`: the stored one when it is strong enough, else a new one, stored. */
+/** The office's access token in `<data>/global/token`: the stored one when it is strong enough, else a new one, stored. */
 @Injectable()
 export class AccessTokenFile {
   private readonly path: string;
   private loading: Promise<string> | undefined;
 
   constructor(folder: OfficeDataFolder) {
-    this.path = folder.path('token');
+    this.path = folder.globalPath('token');
   }
 
   /** The token, read or made once. */

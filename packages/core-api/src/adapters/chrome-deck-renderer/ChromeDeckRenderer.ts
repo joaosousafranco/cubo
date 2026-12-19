@@ -54,7 +54,7 @@ export class ChromeDeckRenderer implements DeckRenderer {
     private readonly sockets: CdpSockets,
     private readonly scratch: DeckScratch,
   ) {
-    this.profileDir = folder.path('deck-export');
+    this.profileDir = folder.globalPath('deck-export');
   }
 
   pdf(document: string, size: PageSize): Promise<Result<Uint8Array, ExportFailure>> {
