@@ -7,6 +7,7 @@ import { TestModels } from '../../../test/TestModels';
 
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { FolderAccessFailure } from '../../domain/models/FolderAccessFailure';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 import { FolderSnapshot } from '../folder-snapshot/FolderSnapshot';
@@ -81,6 +82,7 @@ describe('refused paths, whoever runs the office', () => {
       models.files,
       models.accessRefusalCheck,
       models.folderAccess,
+      new StoredIds(),
     );
   });
 

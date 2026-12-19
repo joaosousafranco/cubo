@@ -7,13 +7,13 @@ import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredIds } from '../../domain/models/StoredIds';
 import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Checkpoints } from '../../domain/ports/Checkpoints';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
-
-const NAME = /^[\w-]+$/;
 
 /** Folders nobody wants kept, ignored by the checkpoints even when the project does not ignore them. */
 const LEFT_OUT = ['node_modules/', '.venv/', '__pycache__/'];
@@ -27,6 +27,7 @@ export class GitCheckpoints implements Checkpoints {
   constructor(
     private readonly folder: OfficeDataFolder,
     private readonly git: GitCommand,
+    private readonly ids: StoredIds,
   ) {}
 
   async take(
@@ -101,7 +102,7 @@ export class GitCheckpoints implements Checkpoints {
     label: string,
   ): Promise<Result<string, WorkspaceFailure>> {
     const store = this.storeOf(place);
-    if (!store || !NAME.test(label))
+    if (!store || !this.ids.isSafe(label))
       return Fail(new WorkspaceFailure('That checkpoint name is not valid.'));
     if (existsSync(join(store, 'HEAD'))) return Ok(store);
     await mkdir(store, { recursive: true });
@@ -116,13 +117,13 @@ export class GitCheckpoints implements Checkpoints {
     label: string,
   ): Promise<Result<string, WorkspaceFailure>> {
     const store = this.storeOf(place);
-    return store && NAME.test(label) && existsSync(join(store, 'HEAD'))
+    return store && this.ids.isSafe(label) && existsSync(join(store, 'HEAD'))
       ? Ok(store)
       : Fail(new WorkspaceFailure('That turn has no checkpoint.'));
   }
 
   private storeOf(place: TaskPlace): string | undefined {
-    return NAME.test(place.floorId) && NAME.test(place.taskId)
+    return this.ids.isSafePlace(place)
       ? this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'checkpoints')
       : undefined;
   }

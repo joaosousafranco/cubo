@@ -7,6 +7,7 @@ import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 
 import { StorageFailure } from '../../domain/models/StorageFailure';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { FileAttachmentStore } from './FileAttachmentStore';
 
 const shot = {
@@ -43,7 +44,7 @@ describe('FileAttachmentStore', () => {
 
   it('keeps a task’s attachments, in order, until its next turn takes them', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
     await store.keep(place, [shot]);
     await store.keep(place, [notes]);
     await store.keep(place, []);
@@ -60,7 +61,7 @@ describe('FileAttachmentStore', () => {
 
   it('keeps them in the task’s folder on its floor', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
 
     // Act
     await store.keep(place, [shot]);
@@ -72,7 +73,7 @@ describe('FileAttachmentStore', () => {
 
   it('forgets what a closed task kept', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
     await store.keep(place, [shot]);
 
     // Act
@@ -84,7 +85,7 @@ describe('FileAttachmentStore', () => {
 
   it('refuses a task or floor id that is not safe as a file name, and has nothing kept for it', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
 
     // Act
     const places = [
@@ -113,7 +114,10 @@ describe('FileAttachmentStore', () => {
     await writeFile(join(kept, 'attachments.json'), '{"not": "attachments"}');
 
     // Act
-    const taken = await new FileAttachmentStore(dataFolderAt(join(folder, 'data'))).take(place);
+    const taken = await new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+    ).take(place);
 
     // Assert
     expect(taken).toEqual([]);
@@ -121,7 +125,7 @@ describe('FileAttachmentStore', () => {
 
   it('puts files in the folder, ignored by git, with names that do not clash or escape', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
     const work = join(folder, 'work');
     await mkdir(work);
 
@@ -156,7 +160,7 @@ describe('FileAttachmentStore', () => {
 
   it('says so when it cannot put files in the folder', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')));
+    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
     await writeFile(join(folder, 'file'), 'not a folder');
 
     // Act

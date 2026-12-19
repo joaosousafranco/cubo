@@ -7,6 +7,8 @@ import { z } from 'zod';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredIds } from '../../domain/models/StoredIds';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
 import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
@@ -14,8 +16,6 @@ import type { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ContentStore } from '../content-store/ContentStore';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FolderSnapshot, type Manifest } from '../folder-snapshot/FolderSnapshot';
-
-const NAME = /^[\w-]+$/;
 
 const LATEST = 'latest';
 
@@ -40,6 +40,7 @@ export class ContentCheckpoints implements Checkpoints {
     private readonly folder: OfficeDataFolder,
     private readonly snapshot: FolderSnapshot,
     private readonly taskCopyMerge: TaskCopyMerge,
+    private readonly ids: StoredIds,
   ) {}
 
   async take(
@@ -48,7 +49,7 @@ export class ContentCheckpoints implements Checkpoints {
     label: string,
   ): Promise<Result<void, WorkspaceFailure>> {
     const store = this.storeOf(place);
-    if (!store || !NAME.test(label))
+    if (!store || !this.ids.isSafe(label))
       return Fail(new WorkspaceFailure('That checkpoint name is not valid.'));
     return this.snapshot.attempt('The checkpoint could not be taken', async () => {
       const latest = await this.read(store, LATEST);
@@ -126,7 +127,7 @@ export class ContentCheckpoints implements Checkpoints {
   }
 
   private storeOf(place: TaskPlace): string | undefined {
-    return NAME.test(place.floorId) && NAME.test(place.taskId)
+    return this.ids.isSafePlace(place)
       ? this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'snapshots')
       : undefined;
   }
@@ -134,7 +135,7 @@ export class ContentCheckpoints implements Checkpoints {
   private existing(place: TaskPlace, label: string): Promise<Result<Kept, WorkspaceFailure>> {
     return this.snapshot.attempt('The checkpoint could not be read', async () => {
       const store = this.storeOf(place);
-      const kept = store && NAME.test(label) ? await this.read(store, label) : undefined;
+      const kept = store && this.ids.isSafe(label) ? await this.read(store, label) : undefined;
       return kept ? Ok(kept) : Fail(new WorkspaceFailure('That turn has no checkpoint.'));
     });
   }

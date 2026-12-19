@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
 import { ChromeLocations } from '../chrome-locations/ChromeLocations';
@@ -36,6 +37,7 @@ function realBrowsers(root: string): ChromeTestBrowsers {
     new CdpSockets(),
     new PlaywrightRun(runtime),
     new CdpFields(),
+    new StoredIds(),
   );
 }
 

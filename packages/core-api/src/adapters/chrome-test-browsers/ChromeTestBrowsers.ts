@@ -8,6 +8,8 @@ import { Injectable } from '@nestjs/common';
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredIds } from '../../domain/models/StoredIds';
 import type { TaskPlace } from '../../domain/models/TaskPlace';
 import type { TestBrowser, TestBrowsers, TestRunReport } from '../../domain/ports/TestBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -26,7 +28,6 @@ import { PageScreen } from './PageScreen';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaywrightRun } from './PlaywrightRun';
 
-const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 /** Where a task's test browser keeps its profile and output, in its task folder. */
 const TEST_BROWSER_FOLDER = 'test-browser';
 
@@ -77,6 +78,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
     private readonly sockets: CdpSockets,
     private readonly playwright: PlaywrightRun,
     private readonly fields: CdpFields,
+    private readonly ids: StoredIds,
   ) {}
 
   /** Where Playwright's MCP server is: installed with the office, pinned. */
@@ -86,7 +88,7 @@ export class ChromeTestBrowsers implements TestBrowsers {
 
   async open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>> {
     const { taskId } = place;
-    if (!SAFE_ID.test(place.floorId) || !SAFE_ID.test(taskId))
+    if (!this.ids.isSafePlace(place))
       return Fail(new BrowserFailure(`Invalid task place: ${place.floorId}/${taskId}`));
     await this.close(taskId);
     const chrome = this.locations.find();

@@ -18,6 +18,7 @@ import { TestModels } from '../../../test/TestModels';
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { MAX_READ_BYTES } from '../../domain/models/Files';
 import { FolderAccessFailure } from '../../domain/models/FolderAccessFailure';
+import { StoredIds } from '../../domain/models/StoredIds';
 import {
   type CopyLimits,
   CopyTooLargeFailure,
@@ -54,6 +55,7 @@ class CopiesIn extends NodeTaskCopies {
       models.files,
       models.accessRefusalCheck,
       models.folderAccess,
+      new StoredIds(),
     );
     this.limits = setup.limits ?? { files: MAX_COPY_FILES, bytes: MAX_COPY_BYTES };
     this.platform = setup.platform ?? process.platform;

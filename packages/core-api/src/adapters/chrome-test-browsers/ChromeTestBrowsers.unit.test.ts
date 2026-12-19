@@ -6,6 +6,7 @@ import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+import { StoredIds } from '../../domain/models/StoredIds';
 import type { TestRunReport } from '../../domain/ports/TestBrowsers';
 import { CdpConnection } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
@@ -71,6 +72,7 @@ function browsersWith(root: string, options: Collaborators = {}): ChromeTestBrow
     connect ? mock<CdpSockets>({ connect }) : new CdpSockets(),
     new ScriptedRun(runtime),
     new CdpFields(),
+    new StoredIds(),
   );
 }
 
@@ -647,6 +649,7 @@ describe('ChromeTestBrowsers finding Playwright’s MCP server', () => {
       new CdpSockets(),
       new PlaywrightRun(runtime),
       new CdpFields(),
+      new StoredIds(),
     );
 
     // Act

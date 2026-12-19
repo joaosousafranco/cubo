@@ -8,12 +8,13 @@ import { z } from 'zod';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { StorageFailure } from '../../domain/models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredIds } from '../../domain/models/StoredIds';
 import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { AttachmentStore } from '../../domain/ports/AttachmentStore';
 import { JsonFile } from '../../repositories/json-file/JsonFile';
 
-const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 const STAGING = ['.cubo', 'attachments'];
 const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z.string() }));
 
@@ -23,7 +24,10 @@ const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z
  */
 @Injectable()
 export class FileAttachmentStore implements AttachmentStore {
-  constructor(private readonly folder: OfficeDataFolder) {}
+  constructor(
+    private readonly folder: OfficeDataFolder,
+    private readonly ids: StoredIds,
+  ) {}
 
   async keep(
     place: TaskPlace,
@@ -73,7 +77,7 @@ export class FileAttachmentStore implements AttachmentStore {
   }
 
   private pathOf(place: TaskPlace): string | undefined {
-    return SAFE_ID.test(place.floorId) && SAFE_ID.test(place.taskId)
+    return this.ids.isSafePlace(place)
       ? this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'attachments.json')
       : undefined;
   }

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
+import { StoredIds } from '../../domain/models/StoredIds';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
 import { GitCheckpoints } from './GitCheckpoints';
@@ -45,7 +46,7 @@ describe('GitCheckpoints', () => {
 
   it('keeps the files as a turn left them, says what changed since and puts them back', async () => {
     // Arrange
-    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
+    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand(), new StoredIds());
     await checkpoints.take(place, folder, 'turn-1');
     await writeFile(join(folder, 'cart.ts'), 'two');
     await checkpoints.take(place, folder, 'turn-2');
@@ -82,7 +83,7 @@ describe('GitCheckpoints', () => {
 
   it('keeps the checkpoints in the task’s folder on its floor', async () => {
     // Arrange
-    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
+    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand(), new StoredIds());
 
     // Act
     await checkpoints.take(place, folder, 'turn-1');
@@ -93,7 +94,7 @@ describe('GitCheckpoints', () => {
 
   it('refuses names that are not plain, turns it never kept, and says when git is not there', async () => {
     // Arrange
-    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
+    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand(), new StoredIds());
     await checkpoints.take(place, folder, 'turn-1');
 
     // Act
@@ -107,11 +108,11 @@ describe('GitCheckpoints', () => {
       (await checkpoints.changed(place, folder, 'turn-9'))[1]?.message.startsWith('git --git-dir'),
       (await checkpoints.take(place, join(parent, 'gone'), 'turn-2'))[1]?.name,
       (
-        await new GitCheckpoints(dataIn(join(parent, 'other')), new MissingGit()).take(
-          place,
-          folder,
-          'turn-1',
-        )
+        await new GitCheckpoints(
+          dataIn(join(parent, 'other')),
+          new MissingGit(),
+          new StoredIds(),
+        ).take(place, folder, 'turn-1')
       )[1]?.message.startsWith('git is not available'),
     ];
 
@@ -131,7 +132,7 @@ describe('GitCheckpoints', () => {
 
   it('forgets a task’s checkpoints, and leaves alone a name that is not plain', async () => {
     // Arrange
-    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand());
+    const checkpoints = new GitCheckpoints(dataIn(parent), new GitCommand(), new StoredIds());
     await checkpoints.take(place, folder, 'turn-1');
 
     // Act

@@ -30,6 +30,8 @@ import {
   type TaskArtifact,
 } from '../../domain/models/Files';
 import { type AccessRefusal, FolderAccessFailure } from '../../domain/models/FolderAccessFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StoredIds } from '../../domain/models/StoredIds';
 import {
   type AcceptReport,
   type ConflictPick,
@@ -52,8 +54,6 @@ import { ContentStore } from '../content-store/ContentStore';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FolderSnapshot, type Manifest } from '../folder-snapshot/FolderSnapshot';
-
-const NAME = /^[\w-]+$/;
 
 /** The most a task's copy takes. */
 const COPY_LIMITS: CopyLimits = { files: MAX_COPY_FILES, bytes: MAX_COPY_BYTES };
@@ -96,6 +96,7 @@ export class NodeTaskCopies implements TaskCopies {
     private readonly files: Files,
     private readonly accessRefusalCheck: AccessRefusalCheck,
     private readonly folderAccess: FolderAccess,
+    private readonly ids: StoredIds,
   ) {}
 
   async create(
@@ -103,7 +104,7 @@ export class NodeTaskCopies implements TaskCopies {
     source: string,
     options: CopyOptions = {},
   ): Promise<Result<TaskCopy, WorkspaceFailure | CopyTooLargeFailure | FolderAccessFailure>> {
-    if (!NAME.test(place.floorId) || !NAME.test(place.taskId))
+    if (!this.ids.isSafePlace(place))
       return Fail(new WorkspaceFailure('That task cannot have a copy.'));
     const folder = this.folder.floorPath(place.floorId, 'tasks', place.taskId, 'copy');
     const [copy, failure] = await this.snapshot.attempt('The task’s copy could not be made', () =>
