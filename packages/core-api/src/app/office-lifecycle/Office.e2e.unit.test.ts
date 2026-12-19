@@ -79,7 +79,8 @@ describe('Office (end to end with a real ACP agent process)', () => {
     await office.run('floors.close', { floorId: floor.id });
     const afterClose = await there();
     await saving;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Stopping the office waits for every write still on its way.
+    await office.stop();
 
     // Assert
     expect({ before, afterClose, settled: await there() }).toEqual({
@@ -132,34 +133,37 @@ describe('Office (end to end with a real ACP agent process)', () => {
     const transcriptBefore = await office.transcript(task.id);
     await office.stop();
     const backup = await mkdtemp(join(tmpdir(), 'cubo-backup-'));
-    const floorFolder = join(office.dataDir, 'floors', floor.id);
-    await cp(floorFolder, join(backup, floor.id), { recursive: true });
+    try {
+      const floorFolder = join(office.dataDir, 'floors', floor.id);
+      await cp(floorFolder, join(backup, floor.id), { recursive: true });
 
-    // Act: close the floor (nothing of it stays), then put the copied folder back.
-    await office.start();
-    await office.run('floors.close', { floorId: floor.id });
-    const left = (await readdir(office.dataDir, { recursive: true })).filter((path) =>
-      path.includes(floor.id),
-    );
-    await office.stop();
-    await cp(join(backup, floor.id), floorFolder, { recursive: true });
-    await office.start();
-    const snapshot = await office.snapshot();
+      // Act: close the floor (nothing of it stays), then put the copied folder back.
+      await office.start();
+      await office.run('floors.close', { floorId: floor.id });
+      const left = (await readdir(office.dataDir, { recursive: true })).filter((path) =>
+        path.includes(floor.id),
+      );
+      await office.stop();
+      await cp(join(backup, floor.id), floorFolder, { recursive: true });
+      await office.start();
+      const snapshot = await office.snapshot();
 
-    // Assert
-    expect({
-      left,
-      floors: snapshot.floors.map((f) => f.id),
-      tasks: office.tasks().map((t) => t.id),
-      transcript: await office.transcript(task.id),
-    }).toEqual({
-      left: [],
-      floors: [floor.id],
-      tasks: [task.id],
-      transcript: transcriptBefore,
-    });
-    expect(transcriptBefore.length).toBeGreaterThan(0);
-    await rm(backup, { recursive: true, force: true });
+      // Assert
+      expect({
+        left,
+        floors: snapshot.floors.map((f) => f.id),
+        tasks: office.tasks().map((t) => t.id),
+        transcript: await office.transcript(task.id),
+      }).toEqual({
+        left: [],
+        floors: [floor.id],
+        tasks: [task.id],
+        transcript: transcriptBefore,
+      });
+      expect(transcriptBefore.length).toBeGreaterThan(0);
+    } finally {
+      await rm(backup, { recursive: true, force: true });
+    }
   });
 
   it('runs a task against an ACP agent and streams its reply', async () => {
