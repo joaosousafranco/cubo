@@ -338,7 +338,10 @@ export class KeptScriptsService {
     );
   }
 
-  /** A floor is gone: its own scripts and proposals go with it; the scripts every floor sees stay. */
+  /**
+   * A floor is gone: its own scripts and proposals are forgotten; the scripts every floor sees stay. Their files go with the
+   * floor's data folder, which the office removes as a whole.
+   */
   removeFloor(floorId: string): Promise<void> {
     return this.serial(() => this.removeFloorNow(floorId));
   }
@@ -349,7 +352,6 @@ export class KeptScriptsService {
         await this.forget(script);
       }
     }
-    await this.files.removeFloor(floorId);
     this.events.publish({ type: 'office.changed' });
   }
 

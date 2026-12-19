@@ -60,11 +60,4 @@ export class FakeKeptScriptFiles implements KeptScriptFiles {
   async exists(place: ScriptPlace, file: string): Promise<boolean> {
     return this.files.has(this.pathOf(place, file));
   }
-
-  async removeFloor(floorId: string): Promise<Result<void, StorageFailure>> {
-    for (const path of [...this.files.keys()]) {
-      if (path.startsWith(`/data/floors/${floorId}/`)) this.files.delete(path);
-    }
-    return Ok(undefined);
-  }
 }

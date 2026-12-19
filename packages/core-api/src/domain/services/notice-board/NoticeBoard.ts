@@ -64,6 +64,16 @@ export class NoticeBoard {
     this.change(this.notices.filter((notice) => !notice.read));
   }
 
+  /** The tasks are gone with their floor: their notices go too, and the board forgets what it saw of them. */
+  async dropTasks(taskIds: readonly string[]): Promise<void> {
+    for (const taskId of taskIds) this.seen.delete(taskId);
+    this.notices = this.notices.filter(
+      (notice) => !('taskId' in notice && taskIds.includes(notice.taskId)),
+    );
+    await this.store.save(this.notices);
+    this.events.publish({ type: 'office.changed' });
+  }
+
   private post(body: NoticeBody): Notice {
     const notice: Notice = {
       ...body,

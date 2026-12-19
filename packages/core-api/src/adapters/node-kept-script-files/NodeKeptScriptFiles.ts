@@ -82,17 +82,6 @@ export class NodeKeptScriptFiles implements KeptScriptFiles {
     }
   }
 
-  async removeFloor(floorId: string): Promise<Result<void, StorageFailure>> {
-    const path = this.folder.floorPath(floorId);
-    return this.attempt(async () => {
-      try {
-        await rm(path, { recursive: true });
-      } catch (error) {
-        if (!this.isMissing(error)) throw error;
-      }
-    });
-  }
-
   private async attempt(work: () => Promise<void>): Promise<Result<void, StorageFailure>> {
     try {
       await work();

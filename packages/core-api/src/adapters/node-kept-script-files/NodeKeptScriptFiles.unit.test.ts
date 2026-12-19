@@ -76,30 +76,6 @@ describe('NodeKeptScriptFiles', () => {
         there: await files.exists(FLOOR, 'a.mjs'),
       }).toEqual({ failures: [undefined, undefined], there: false });
     });
-
-    it('removes a floor’s whole folder and leaves the global scripts', async () => {
-      // Arrange
-      await files.write(FLOOR, 'a.mjs', 'x');
-      await files.write(GLOBAL, 'b.mjs', 'y');
-
-      // Act
-      const [, failure] = await files.removeFloor('floor-1');
-
-      // Assert
-      expect({
-        failure,
-        floor: await files.exists(FLOOR, 'a.mjs'),
-        global: await files.exists(GLOBAL, 'b.mjs'),
-      }).toEqual({ failure: undefined, floor: false, global: true });
-    });
-
-    it('removes nothing, without failing, for a floor that kept nothing', async () => {
-      // Act
-      const [, failure] = await files.removeFloor('floor-9');
-
-      // Assert
-      expect(failure).toBeUndefined();
-    });
   });
 
   describe('error handling', () => {
@@ -121,12 +97,10 @@ describe('NodeKeptScriptFiles', () => {
         (await files.read(FLOOR, 'a.mjs'))[1],
         (await files.move(FLOOR, 'a.mjs', GLOBAL, 'a.mjs'))[1],
         (await files.remove(FLOOR, 'a.mjs'))[1],
-        (await files.removeFloor('floor-1'))[1],
       ];
 
       // Assert
       expect(failures.map((failure) => failure?.constructor)).toEqual([
-        StorageFailure,
         StorageFailure,
         StorageFailure,
         StorageFailure,

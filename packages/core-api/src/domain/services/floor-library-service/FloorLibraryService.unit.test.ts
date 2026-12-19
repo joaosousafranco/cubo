@@ -1,3 +1,4 @@
+import { Fail, mock } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
@@ -7,12 +8,19 @@ import { AgentTypeInUseFailure } from '../../models/AgentTypeInUseFailure';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import type { Harness } from '../../models/Harness';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
+import type { SkillSource } from '../../models/SkillSource';
+import { SkillSourceNotFoundFailure } from '../../models/SkillSourceNotFoundFailure';
 import type { StaffMember } from '../../models/StaffMember';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { SkillSourceReader } from '../../ports/SkillSourceReader';
+import type { AgentTypeNamer } from '../agent-type-namer/AgentTypeNamer';
+import { AgentTypesService } from '../agent-types-service/AgentTypesService';
 import { SkillLibrary } from '../skill-library/SkillLibrary';
+import { SkillSources } from '../skill-sources/SkillSources';
 import { FloorLibraryService } from './FloorLibraryService';
 
 const models = new TestModels();
@@ -28,10 +36,19 @@ const aSkill = (id: string, floors?: string[]): Skill => ({
   ...(floors ? { floors } : {}),
 });
 
+const aSource = (id: string, floors?: string[]): SkillSource => ({
+  id,
+  kind: 'git',
+  url: `https://example.com/${id}.git`,
+  addedAt: TEST_NOW,
+  ...(floors ? { floors } : {}),
+});
+
 async function setup({
   types = [anAgentType()],
   staff = [] as StaffMember[],
   skills = [] as Skill[],
+  sources = [] as SkillSource[],
   floors = [aFloor(), aFloor({ id: 'floor-2', name: 'billing', path: '/work/billing' })],
 } = {}) {
   const floorRepository = new InMemoryRepository<Floor>(floors);
@@ -47,16 +64,52 @@ async function setup({
     models.fingerprint,
   );
   await library.load();
+  const ids = new SequentialIds();
+  const sourceRecords = new InMemoryRepository<SkillSource>(sources);
+  const skillSources = new SkillSources(
+    sourceRecords,
+    mock<SkillSourceReader>(),
+    library,
+    events,
+    ids,
+    new FixedClock(),
+    agentTypes,
+    new AgentTypesService(
+      agentTypes,
+      new InMemoryRepository<Harness>(),
+      staffRepository,
+      events,
+      ids,
+      mock<AgentTypeNamer>(),
+      models.agentTypeRules,
+      models.agentManifest,
+      models.typeIdentityReading,
+    ),
+    models.skillSourceRefs,
+    models.registryPage,
+    models.repositorySkills,
+  );
+  await skillSources.load();
   const service = new FloorLibraryService(
     floorRepository,
     agentTypes,
     staffRepository,
     library,
+    skillSources,
     events,
-    new SequentialIds(),
+    ids,
     models.floorLibrary,
   );
-  return { service, floors: floorRepository, agentTypes, staff: staffRepository, library, events };
+  return {
+    service,
+    floors: floorRepository,
+    agentTypes,
+    staff: staffRepository,
+    library,
+    skillSources,
+    sourceRecords,
+    events,
+  };
 }
 
 const storageFailure = new StorageFailure('disk full');
@@ -386,6 +439,234 @@ describe('FloorLibraryService', () => {
         new FloorNotFoundFailure('floor-9'),
         storageFailure,
       ]);
+    });
+  });
+
+  describe('leaving a floor', () => {
+    it('removes its own agent types, even while its people still work as them', async () => {
+      // Arrange
+      const { service, agentTypes, events } = await setup({
+        types: [
+          anAgentType({ id: 'builder' }),
+          anAgentType({ id: 'mine', floorId: 'floor-1' }),
+          anAgentType({ id: 'theirs', floorId: 'floor-2' }),
+        ],
+        staff: [aStaffMember({ agentTypeId: 'mine', floorId: 'floor-1' })],
+      });
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        types: agentTypes.all().map((type) => type.id),
+        changed: events.ofType('office.changed').length > 0,
+      }).toEqual({ failure: undefined, types: ['builder', 'theirs'], changed: true });
+    });
+
+    it('takes the floor out of shared skills', async () => {
+      // Arrange
+      const { service, library } = await setup({
+        skills: [aSkill('shared', ['floor-1', 'floor-2'])],
+      });
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({ failure, floors: library.get('shared')?.floors }).toEqual({
+        failure: undefined,
+        floors: ['floor-2'],
+      });
+    });
+
+    it('removes a skill only that floor had, and the types that used it lose it', async () => {
+      // Arrange
+      const { service, library, agentTypes } = await setup({
+        types: [anAgentType({ id: 'builder', skills: ['alone', 'other'] })],
+        skills: [aSkill('alone', ['floor-1']), aSkill('other')],
+      });
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        skills: library.list().map((skill) => skill.id),
+        builder: agentTypes.find('builder')?.skills,
+      }).toEqual({ failure: undefined, skills: ['other'], builder: ['other'] });
+    });
+
+    it('removes a skill source only that floor had with its skills and types, and takes it out of shared ones', async () => {
+      // Arrange
+      const { service, library, agentTypes, skillSources } = await setup({
+        types: [
+          anAgentType({ id: 'alone-type', registry: 'src-1', floors: ['floor-1'] }),
+          anAgentType({ id: 'shared-type', registry: 'src-2', floors: ['floor-1', 'floor-2'] }),
+        ],
+        sources: [aSource('src-1', ['floor-1']), aSource('src-2', ['floor-1', 'floor-2'])],
+      });
+      library.mirror('src-1', [{ text: aSkill('alone').text, files: [] }], ['floor-1']);
+      library.mirror('src-2', [{ text: aSkill('shared').text, files: [] }], ['floor-1', 'floor-2']);
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        sources: skillSources.list().map((source) => [source.id, source.floors]),
+        skills: library.list().map((skill) => [skill.id, skill.floors]),
+        types: agentTypes.all().map((type) => [type.id, type.floors]),
+      }).toEqual({
+        failure: undefined,
+        sources: [['src-2', ['floor-2']]],
+        skills: [['shared', ['floor-2']]],
+        types: [['shared-type', ['floor-2']]],
+      });
+    });
+
+    it('keeps a source on no floor while people of another floor work as its types', async () => {
+      // Arrange
+      const { service, agentTypes, skillSources } = await setup({
+        types: [anAgentType({ id: 'reviewer', registry: 'src-1', floors: ['floor-1'] })],
+        staff: [aStaffMember({ agentTypeId: 'reviewer', floorId: 'floor-2' })],
+        sources: [aSource('src-1', ['floor-1'])],
+      });
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        sources: skillSources.list().map((source) => [source.id, source.floors]),
+        types: agentTypes.all().map((type) => [type.id, type.floors]),
+      }).toEqual({
+        failure: undefined,
+        sources: [['src-1', []]],
+        types: [['reviewer', []]],
+      });
+    });
+
+    it('takes the floor out of a registry’s entries whose source is gone, removing a type none is left on', async () => {
+      // Arrange
+      const { service, agentTypes, library } = await setup({
+        types: [
+          anAgentType({ id: 'alone', registry: 'gone', floors: ['floor-1'] }),
+          anAgentType({ id: 'shared', registry: 'gone', floors: ['floor-1', 'floor-2'] }),
+        ],
+      });
+      library.mirror('gone', [{ text: aSkill('lint').text, files: [] }], ['floor-1']);
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        types: agentTypes.all().map((type) => [type.id, type.floors]),
+        lint: library.get('lint')?.floors,
+      }).toEqual({ failure: undefined, types: [['shared', ['floor-2']]], lint: [] });
+    });
+
+    it('leaves every-floor items and other floors’ items alone', async () => {
+      // Arrange
+      const types = [
+        anAgentType({ id: 'builder' }),
+        anAgentType({ id: 'theirs', registry: 'src-2', floors: ['floor-2'] }),
+      ];
+      const skills = [aSkill('everywhere'), aSkill('elsewhere', ['floor-2'])];
+      const { service, agentTypes, library, skillSources } = await setup({
+        types,
+        skills,
+        sources: [aSource('src-1'), aSource('src-2', ['floor-2'])],
+      });
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect({
+        failure,
+        types: agentTypes.all(),
+        skills: library.list().map((skill) => [skill.id, skill.floors]),
+        sources: skillSources.list(),
+      }).toEqual({
+        failure: undefined,
+        types,
+        skills: [
+          ['elsewhere', ['floor-2']],
+          ['everywhere', undefined],
+        ],
+        sources: [aSource('src-1'), aSource('src-2', ['floor-2'])],
+      });
+    });
+  });
+
+  describe('leaving a floor, when it cannot', () => {
+    it('says when it cannot read or save the types', async () => {
+      // Arrange
+      const reading = await setup();
+      reading.agentTypes.failOn('list', storageFailure);
+      const removing = await setup({ types: [anAgentType({ id: 'mine', floorId: 'floor-1' })] });
+      removing.agentTypes.failOn('remove', storageFailure);
+
+      // Act
+      const failures = [
+        (await reading.service.leaveFloor('floor-1'))[1],
+        (await removing.service.leaveFloor('floor-1'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual([storageFailure, storageFailure]);
+    });
+
+    it('says when a type losing a skill cannot be saved', async () => {
+      // Arrange
+      const { service, agentTypes } = await setup({
+        types: [anAgentType({ id: 'builder', skills: ['alone'] })],
+        skills: [aSkill('alone', ['floor-1'])],
+      });
+      agentTypes.failOn('save', storageFailure);
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect(failure).toBe(storageFailure);
+    });
+
+    it('says when a source cannot be removed or kept', async () => {
+      // Arrange
+      const removing = await setup({ sources: [aSource('src-1', ['floor-1'])] });
+      removing.sourceRecords.failOn('remove', storageFailure);
+      const keeping = await setup({ sources: [aSource('src-1', ['floor-1', 'floor-2'])] });
+      keeping.sourceRecords.failOn('save', storageFailure);
+
+      // Act
+      const failures = [
+        (await removing.service.leaveFloor('floor-1'))[1],
+        (await keeping.service.leaveFloor('floor-1'))[1],
+      ];
+
+      // Assert
+      expect(failures).toEqual([storageFailure, storageFailure]);
+    });
+
+    it('answers any other failure of a source as a storage failure', async () => {
+      // Arrange
+      const { service } = await setup({ sources: [aSource('src-1', ['floor-1', 'floor-2'])] });
+      const gone = new SkillSourceNotFoundFailure('src-1');
+      vi.spyOn(SkillSources.prototype, 'update').mockResolvedValueOnce(Fail(gone));
+
+      // Act
+      const [, failure] = await service.leaveFloor('floor-1');
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure(gone));
     });
   });
 

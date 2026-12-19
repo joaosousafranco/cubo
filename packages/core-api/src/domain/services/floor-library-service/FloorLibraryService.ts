@@ -1,4 +1,4 @@
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
@@ -14,14 +14,18 @@ import type { Floor } from '../../models/Floor';
 import { FloorLibrary } from '../../models/FloorLibrary';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
+import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
-import type { StorageFailure } from '../../models/StorageFailure';
+import type { SkillSource } from '../../models/SkillSource';
+import { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillLibrary } from '../skill-library/SkillLibrary';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SkillSources } from '../skill-sources/SkillSources';
 
 /**
  * Each floor's library: the office-wide agent types and skills (the built-ins among them) it did not remove, and its
@@ -34,6 +38,7 @@ export class FloorLibraryService {
     private readonly agentTypes: AgentTypesRepository,
     private readonly staff: StaffRepository,
     private readonly skills: SkillLibrary,
+    private readonly sources: SkillSources,
     private readonly events: OfficeEvents,
     private readonly ids: IdGenerator,
     private readonly floorLibrary: FloorLibrary,
@@ -184,6 +189,69 @@ export class FloorLibraryService {
     if (failure) return Fail(failure);
     this.events.publish({ type: 'office.changed' });
     return Ok(copy);
+  }
+
+  /**
+   * A floor is closing: its own types go, even while its people work as them (they leave with it), and the types, skills
+   * and skill sources only it had go too; the ones it shared stay on the other floors. A source that goes takes its skills
+   * and types with it, as removing it does, but stays on no floor while people of another floor work as its types. Items
+   * every floor has, and playbooks, stay.
+   */
+  async leaveFloor(floorId: string): Promise<Result<void, StorageFailure>> {
+    for (const source of this.sources.list().filter((one) => one.floors?.includes(floorId))) {
+      const [, failure] = await this.leaveSource(source, floorId);
+      if (failure) return Fail(failure);
+    }
+    const [types, listFailure] = await this.agentTypes.list();
+    if (listFailure) return Fail(listFailure);
+    for (const type of types) {
+      const [, failure] = await this.leaveType(type, floorId);
+      if (failure) return Fail(failure);
+    }
+    for (const skill of this.skills.list().filter((one) => one.floors?.includes(floorId))) {
+      const [, failure] = await this.leaveSkill(skill, floorId);
+      if (failure) return Fail(failure);
+    }
+    this.events.publish({ type: 'office.changed' });
+    return Ok(undefined);
+  }
+
+  private async leaveSource(
+    source: SkillSource,
+    floorId: string,
+  ): Promise<Result<void, StorageFailure>> {
+    const floors = source.floors!.filter((id) => id !== floorId);
+    if (floors.length === 0) {
+      const [, failure] = await this.sources.remove(source.id);
+      if (!failure) return Ok(undefined);
+      if (!isFailure(AgentTypeInUseFailure)(failure)) return Fail(this.stored(failure));
+    }
+    const [, failure] = await this.sources.update(source.id, { floors });
+    return failure ? Fail(this.stored(failure)) : Ok(undefined);
+  }
+
+  private async leaveType(type: AgentType, floorId: string): Promise<Result<void, StorageFailure>> {
+    if (type.floorId === floorId) return this.agentTypes.remove(type.id);
+    if (!type.floors?.includes(floorId)) return Ok(undefined);
+    const floors = type.floors.filter((id) => id !== floorId);
+    return floors.length === 0
+      ? this.agentTypes.remove(type.id)
+      : this.agentTypes.save({ ...type, floors });
+  }
+
+  /** A registry's skill whose source is gone is never removed by hand: it stays on the floors left, if none. */
+  private async leaveSkill(skill: Skill, floorId: string): Promise<Result<void, StorageFailure>> {
+    const floors = skill.floors!.filter((id) => id !== floorId);
+    if (floors.length > 0 || skill.registry) {
+      this.skills.setFloors(skill.id, floors);
+      return Ok(undefined);
+    }
+    const [, failure] = await this.skills.remove(skill.id);
+    return failure ? Fail(this.stored(failure)) : Ok(undefined);
+  }
+
+  private stored(failure: Failure): StorageFailure {
+    return isFailure(StorageFailure)(failure) ? failure : new StorageFailure(failure);
   }
 
   private async floor(

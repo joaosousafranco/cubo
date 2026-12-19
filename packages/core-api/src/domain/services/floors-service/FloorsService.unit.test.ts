@@ -174,6 +174,142 @@ describe('FloorsService', () => {
       });
     });
 
+    it("closing deletes the floor's data folder last", async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [aFloor({ git: { baseBranch: 'main' } })],
+        tasks: [aTask({ status: 'idle' })],
+      });
+      await office.journal.load();
+      const steps = {
+        dismiss: vi.spyOn(office.runner, 'dismiss'),
+        forgetTask: vi.spyOn(office.journal, 'remove'),
+        dropNotices: vi.spyOn(office.notices, 'dropTasks'),
+        removeStaff: vi.spyOn(office.staff, 'remove'),
+        leaveLibrary: vi.spyOn(office.floorLibrary, 'leaveFloor'),
+        removeFloor: vi.spyOn(office.floors, 'remove'),
+        removeScripts: vi.spyOn(office.scripts, 'removeFloor'),
+        dropUsage: vi.spyOn(office.usage, 'dropFloor'),
+        tidy: vi.spyOn(office.worktrees, 'tidy'),
+        removeFolder: vi.spyOn(office.floorData, 'remove'),
+      };
+      const release = vi.fn(async () => undefined);
+      let changedBefore = 0;
+      office.floorData.onRemove = () => {
+        changedBefore = office.events.ofType('office.changed').length;
+      };
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1', false, release);
+
+      // Assert
+      const order = Object.entries({ ...steps, release })
+        .map(([name, spy]) => [name, spy.mock.invocationCallOrder[0]] as const)
+        .sort(([, a], [, b]) => a! - b!)
+        .map(([name]) => name);
+      expect({
+        failure,
+        order,
+        removed: office.floorData.removed,
+        changedAfter: office.events.ofType('office.changed').length - changedBefore,
+      }).toEqual({
+        failure: undefined,
+        order: [
+          'dismiss',
+          'forgetTask',
+          'release',
+          'dropNotices',
+          'removeStaff',
+          'leaveLibrary',
+          'removeFloor',
+          'removeScripts',
+          'dropUsage',
+          'tidy',
+          'removeFolder',
+        ],
+        removed: ['floor-1'],
+        changedAfter: 1,
+      });
+    });
+
+    it("closing stops the floor's work before removing its records", async () => {
+      // Arrange
+      const office = testOffice({ tasks: [aTask({ status: 'idle' })] });
+      await office.journal.load();
+      const seen: unknown[] = [];
+
+      // Act
+      await office.floorsService.close('floor-1', false, async () => {
+        seen.push({
+          tasks: office.journal.all().length,
+          staff: office.staff.all().length,
+          floors: office.floors.all().length,
+        });
+      });
+
+      // Assert
+      expect(seen).toEqual([{ tasks: 0, staff: 1, floors: 1 }]);
+    });
+
+    it("closing drops the notices of the floor's tasks", async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [aFloor(), aFloor({ id: 'floor-2', path: '/work/billing' })],
+        tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', floorId: 'floor-2' })],
+      });
+      await office.journal.load();
+      for (const taskId of ['task-1', 'task-2']) {
+        office.notices.publish({
+          type: 'notice',
+          notice: { kind: 'taskFailed', taskId, title: 'Fix it', message: 'Broke.' },
+        });
+      }
+
+      // Act
+      await office.floorsService.close('floor-1');
+
+      // Assert
+      expect(office.notices.list().map((notice) => 'taskId' in notice && notice.taskId)).toEqual([
+        'task-2',
+      ]);
+    });
+
+    it('closing answers the folder failure after the floor is gone', async () => {
+      // Arrange
+      const office = testOffice();
+      office.floorData.failing = STORAGE;
+      let changedBefore = 0;
+      office.floorData.onRemove = () => {
+        changedBefore = office.events.ofType('office.changed').length;
+      };
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1', true);
+
+      // Assert
+      expect({
+        failure,
+        floors: office.floors.all(),
+        changedAfter: office.events.ofType('office.changed').length - changedBefore,
+        deleted: office.folderRemover.removed,
+      }).toEqual({ failure: STORAGE, floors: [], changedAfter: 1, deleted: [] });
+    });
+
+    it('reports a library it cannot leave when closing, before removing the floor', async () => {
+      // Arrange
+      const office = testOffice();
+      office.agentTypes.failOn('list', STORAGE);
+
+      // Act
+      const [, failure] = await office.floorsService.close('floor-1');
+
+      // Assert
+      expect({ failure, floors: office.floors.all().length }).toEqual({
+        failure: STORAGE,
+        floors: 1,
+      });
+    });
+
     it('tidies the worktrees of a git floor it closes', async () => {
       // Arrange
       const office = testOffice({ floors: [aFloor({ git: { baseBranch: 'main' } })] });

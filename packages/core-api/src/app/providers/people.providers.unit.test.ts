@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { FileStamps } from '../../domain/ports/FileStamps';
+import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -12,6 +13,8 @@ import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
+import { FloorLibraryService } from '../../domain/services/floor-library-service/FloorLibraryService';
+import { NoticeBoard } from '../../domain/services/notice-board/NoticeBoard';
 import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
 import { ChatContexts } from '../../domain/services/session-contexts/ChatContexts';
@@ -22,6 +25,7 @@ import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
 import { TaskTerminalAccess } from '../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
+import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
 import { AgentTypesRepository } from '../../repositories/agent-types-repository/AgentTypesRepository';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
 import { HarnessesRepository } from '../../repositories/harnesses-repository/HarnessesRepository';
@@ -46,6 +50,8 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   Clock,
   FileStamps,
   FloorChats,
+  FloorDataFolders,
+  FloorLibraryService,
   FloorsRepository,
   FolderInspector,
   FolderRemover,
@@ -56,6 +62,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   LeadEntriesRepository,
   NameTurnStore,
   NotebookRepository,
+  NoticeBoard,
   OfficeDataFolder,
   OfficeEvents,
   OfficeOracle,
@@ -69,6 +76,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TaskRunner,
   TasksService,
   TaskTerminalAccess,
+  UsageLedger,
   WorkspaceFiles,
   Worktrees,
 ];
