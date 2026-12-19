@@ -460,7 +460,7 @@ export class TaskRunner {
     await this.closeSession(taskId, this.sessions.get(taskId));
     this.tools.revoke(taskId);
     await this.testBrowsers.close(taskId);
-    const place = { floorId: closed.floorId, taskId };
+    const place = this.taskLifecycle.placeOf(closed);
     await this.attachments.discard(place);
     // A checkpoint still being taken would write its folder back after the drop.
     await Promise.all(
@@ -557,10 +557,7 @@ export class TaskRunner {
   /** The task's own test browser, when its agent type uses one; a task whose browser cannot start runs without. */
   private async testBrowserFor(task: Task, context: TaskContext): Promise<TestBrowser | undefined> {
     if (!this.officeTools.officeToolsOf(context.agentType).includes('browser')) return undefined;
-    const [browser, failure] = await this.testBrowsers.open({
-      floorId: task.floorId,
-      taskId: task.id,
-    });
+    const [browser, failure] = await this.testBrowsers.open(this.taskLifecycle.placeOf(task));
     if (failure) {
       this.journal.addEntry(task.id, {
         kind: 'notice',
@@ -658,8 +655,7 @@ export class TaskRunner {
       ...(context.agentType.mayRun !== false
         ? {
             terminals: this.terminals.forTask({
-              floorId: task.floorId,
-              taskId: task.id,
+              ...this.taskLifecycle.placeOf(task),
               name: context.member.name,
               cwd,
             }),
@@ -751,11 +747,7 @@ export class TaskRunner {
     folder: string,
     options: CopyOptions = {},
   ): Promise<Result<string, FolderFailure>> {
-    const [copy, failure] = await copies.create(
-      { floorId: task.floorId, taskId: task.id },
-      folder,
-      options,
-    );
+    const [copy, failure] = await copies.create(this.taskLifecycle.placeOf(task), folder, options);
     if (failure instanceof CopyTooLargeFailure) return this.workInPlace(task, folder, failure);
     if (failure instanceof FolderAccessFailure) {
       return this.askForAccess(task, failure, folder, {
@@ -906,10 +898,9 @@ export class TaskRunner {
     this.journal.save(
       this.taskLifecycle.turnStarted(this.journal.get(taskId)!, this.clock.now())[0]!,
     );
-    const attachments = await this.attachments.take({
-      floorId: this.journal.get(taskId)!.floorId,
-      taskId,
-    });
+    const attachments = await this.attachments.take(
+      this.taskLifecycle.placeOf(this.journal.get(taskId)!),
+    );
     const from = this.teamwork.originOf(text);
     const entryId = this.journal.addEntry(taskId, {
       kind: 'user',
@@ -994,7 +985,7 @@ export class TaskRunner {
    */
   private async checkpoint(taskId: string, entryId: string | undefined): Promise<void> {
     if (entryId === undefined || this.journal.get(taskId)!.parentTaskId) return;
-    const place = { floorId: this.journal.get(taskId)!.floorId, taskId };
+    const place = this.taskLifecycle.placeOf(this.journal.get(taskId)!);
     const taking = this.checkpoints.take(place, this.workspaces.get(taskId)!, entryId);
     this.taking.set(taking, taskId);
     const [, failure] = await taking;

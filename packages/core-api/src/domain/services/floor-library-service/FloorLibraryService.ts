@@ -27,6 +27,9 @@ import { SkillLibrary } from '../skill-library/SkillLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillSources } from '../skill-sources/SkillSources';
 
+/** An item on a list of floors, rather than on every floor. */
+type OnFloors<T> = T & { readonly floors: readonly string[] };
+
 /**
  * Each floor's library: the office-wide agent types and skills (the built-ins among them) it did not remove, and its
  * own. Removing an office-wide one removes it from that floor only; removing a floor's own deletes it.
@@ -198,7 +201,7 @@ export class FloorLibraryService {
    * every floor has, and playbooks, stay.
    */
   async leaveFloor(floorId: string): Promise<Result<void, StorageFailure>> {
-    for (const source of this.sources.list().filter((one) => one.floors?.includes(floorId))) {
+    for (const source of this.onFloor(this.sources.list(), floorId)) {
       const [, failure] = await this.leaveSource(source, floorId);
       if (failure) return Fail(failure);
     }
@@ -208,7 +211,7 @@ export class FloorLibraryService {
       const [, failure] = await this.leaveType(type, floorId);
       if (failure) return Fail(failure);
     }
-    for (const skill of this.skills.list().filter((one) => one.floors?.includes(floorId))) {
+    for (const skill of this.onFloor(this.skills.list(), floorId)) {
       const [, failure] = await this.leaveSkill(skill, floorId);
       if (failure) return Fail(failure);
     }
@@ -216,11 +219,19 @@ export class FloorLibraryService {
     return Ok(undefined);
   }
 
+  /** The items the floor's library has from a list of floors; one every floor has is not among them. */
+  private onFloor<T extends { readonly floors?: readonly string[] }>(
+    items: readonly T[],
+    floorId: string,
+  ): OnFloors<T>[] {
+    return items.filter((item): item is OnFloors<T> => item.floors?.includes(floorId) === true);
+  }
+
   private async leaveSource(
-    source: SkillSource,
+    source: OnFloors<SkillSource>,
     floorId: string,
   ): Promise<Result<void, StorageFailure>> {
-    const floors = source.floors!.filter((id) => id !== floorId);
+    const floors = source.floors.filter((id) => id !== floorId);
     if (floors.length === 0) {
       const [, failure] = await this.sources.remove(source.id);
       if (!failure) return Ok(undefined);
@@ -240,8 +251,11 @@ export class FloorLibraryService {
   }
 
   /** A registry's skill left on no floor (its source is gone) leaves the library as a sync would drop it. */
-  private async leaveSkill(skill: Skill, floorId: string): Promise<Result<void, StorageFailure>> {
-    const floors = skill.floors!.filter((id) => id !== floorId);
+  private async leaveSkill(
+    skill: OnFloors<Skill>,
+    floorId: string,
+  ): Promise<Result<void, StorageFailure>> {
+    const floors = skill.floors.filter((id) => id !== floorId);
     if (floors.length > 0) {
       this.skills.setFloors(skill.id, floors);
       return Ok(undefined);
