@@ -1,0 +1,128 @@
+import type { KeptScriptView } from '@cubo/contract/contract/OfficeSnapshot';
+import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { screen, within } from '@testing-library/react';
+import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
+import { aKeptScript, aSnapshot } from '../../../../test/fixtures';
+import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import { KeptScriptCard } from './KeptScriptCard';
+
+function renderCard(script: KeptScriptView = aKeptScript(), client = new FakeOfficeClient()) {
+  return {
+    ...renderWithOffice(
+      <ul>
+        <KeptScriptCard script={script} />
+      </ul>,
+      { client, snapshot: aSnapshot({ scripts: [script] }) },
+    ),
+    client,
+  };
+}
+
+const sent = (client: FakeOfficeClient) =>
+  client.commands.map((command) => [command.name, command.input]);
+
+describe('KeptScriptCard', () => {
+  describe('Behavior', () => {
+    it('names the floor script a proposal is a new version of', () => {
+      // Arrange
+      const proposal = aKeptScript({ id: 'version', kept: false, replaces: 'script-1' });
+
+      // Act
+      renderWithOffice(
+        <ul>
+          <KeptScriptCard script={proposal} />
+        </ul>,
+        { snapshot: aSnapshot({ scripts: [aKeptScript(), proposal] }) },
+      );
+
+      // Assert
+      expect(screen.getByText('New version of db-report').textContent).toBe(
+        'New version of db-report',
+      );
+    });
+
+    it('shows its code once asked, and hides it again', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.scriptTexts = { 'script-1': 'console.log(1);' };
+      const { user } = renderCard(aKeptScript(), client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Show code' }));
+      const code = (await screen.findByText('console.log(1);')).tagName;
+      await user.click(screen.getByRole('button', { name: 'Hide code' }));
+
+      // Assert
+      expect({ code, hidden: screen.queryByText('console.log(1);') }).toEqual({
+        code: 'CODE',
+        hidden: null,
+      });
+    });
+
+    it('edits its name, what it does and how it runs in place, and leaves it as it was on cancel', async () => {
+      // Arrange
+      const { user, client } = renderCard();
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      const form = screen.getByRole('form', { name: 'Edit the script' });
+
+      // Act
+      const name = within(form).getByRole('textbox', { name: 'Name' });
+      await user.clear(name);
+      await user.type(name, 'orders-report');
+      await user.type(within(form).getByRole('textbox', { name: 'What it does' }), ' Fast.');
+      await user.clear(within(form).getByRole('textbox', { name: /How to run it/ }));
+      await user.type(within(form).getByRole('textbox', { name: /How to run it/ }), 'node {{path}');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+      // Assert
+      expect({ sent: sent(client), form: screen.queryByRole('form') }).toEqual({
+        sent: [
+          [
+            'scripts.update',
+            {
+              scriptId: 'script-1',
+              name: 'orders-report',
+              description: 'Counts the orders per day. Fast.',
+              usage: 'node {path}',
+            },
+          ],
+        ],
+        form: null,
+      });
+    });
+  });
+
+  describe('Error handling', () => {
+    it('says when its code cannot be read', async () => {
+      // Arrange
+      const { user } = renderCard();
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Show code' }));
+
+      // Assert
+      expect((await screen.findByText('The code could not be read.')).textContent).toBe(
+        'The code could not be read.',
+      );
+    });
+
+    it('keeps the form open when the change is refused', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['scripts.update'] = Fail(
+        new OfficeFailure({ name: 'InvalidKeptScriptFailure', message: 'Bad name.' }),
+      );
+      const { user } = renderCard(aKeptScript(), client);
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      // Assert
+      expect(screen.getByRole('form', { name: 'Edit the script' })).toBeDefined();
+    });
+  });
+});

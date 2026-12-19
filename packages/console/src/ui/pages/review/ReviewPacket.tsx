@@ -25,6 +25,7 @@ import { Markdown } from '../../components/Markdown';
 import { Avatar } from '../../components/people/Avatar';
 import { Button } from '../../components/primitives/button';
 import { Textarea } from '../../components/primitives/textarea';
+import { KeptScriptCard } from '../rules/KeptScriptCard';
 import { NotebookEntryCard } from '../rules/NotebookTab';
 import { allPicked, CopyConflicts, type Picks } from './CopyConflicts';
 import { PacketChanges } from './PacketChanges';
@@ -81,6 +82,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   const count = Object.keys(comments).length;
   const proposals = snapshot.notebook.filter(
     (entry) => !entry.kept && entry.source.kind === 'task' && entry.source.taskId === task.id,
+  );
+  const scripts = snapshot.scripts.filter(
+    (script) => !script.kept && script.source.kind === 'task' && script.source.taskId === task.id,
   );
 
   const act = async (action: () => Promise<unknown>) => {
@@ -173,6 +177,19 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           <ul className="flex flex-col gap-2">
             {proposals.map((entry) => (
               <NotebookEntryCard key={entry.id} entry={entry} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {scripts.length > 0 && (
+        <section aria-labelledby="packet-scripts" className="flex flex-col gap-2">
+          <h3 id="packet-scripts" className="text-sm font-semibold">
+            {t('review.scripts', { name })}
+          </h3>
+          <ul className="flex flex-col gap-2">
+            {scripts.map((script) => (
+              <KeptScriptCard key={script.id} script={script} />
             ))}
           </ul>
         </section>

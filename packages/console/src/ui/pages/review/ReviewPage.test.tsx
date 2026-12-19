@@ -1,8 +1,16 @@
-import type { NotebookEntryView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { KeptScriptView, NotebookEntryView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, anEntry, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import {
+  aFloor,
+  aKeptScript,
+  anEntry,
+  aPerson,
+  aSnapshot,
+  aTask,
+  NOW,
+} from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
@@ -30,10 +38,12 @@ function renderReview(
     client?: FakeOfficeClient;
     git?: boolean;
     notebook?: NotebookEntryView[];
+    scripts?: KeptScriptView[];
   } = {},
 ) {
   const snapshot = aSnapshot({
     notebook: options.notebook ?? [],
+    scripts: options.scripts ?? [],
     floors: [aFloor(options.git === false ? {} : { git: { baseBranch: 'main' } })],
     staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
     tasks,
@@ -408,6 +418,45 @@ describe('ReviewPacket notebook', () => {
     }).toEqual({
       entries: ['VAT is rounded per line.'],
       sent: [['notebook.keep', { entryId: 'mine' }]],
+    });
+  });
+});
+
+describe('ReviewPacket scripts', () => {
+  it('shows the scripts the task proposes to keep, to keep with the work', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const scripts = [
+      aKeptScript({
+        id: 'mine',
+        kept: false,
+        name: 'vat-check',
+        source: { kind: 'task', taskId: 'task-1', title: 'Fix the VAT rounding', name: 'Rita' },
+      }),
+      aKeptScript({ id: 'kept', source: { kind: 'task', taskId: 'task-1', title: 'x' } }),
+      aKeptScript({
+        id: 'other',
+        kept: false,
+        name: 'other',
+        source: { kind: 'task', taskId: 'task-9', title: 'y' },
+      }),
+      aKeptScript({ id: 'yours', kept: false, name: 'yours' }),
+    ];
+    const { user } = renderReview([aPacket()], { client, scripts });
+    const section = screen.getByRole('region', { name: 'Scripts Ada proposes to keep' });
+
+    // Act
+    await user.click(within(section).getByRole('button', { name: 'Keep' }));
+
+    // Assert
+    expect({
+      scripts: within(section)
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('aria-label')),
+      sent: client.commands.map((command) => [command.name, command.input]),
+    }).toEqual({
+      scripts: ['vat-check'],
+      sent: [['scripts.keep', { scriptId: 'mine' }]],
     });
   });
 });

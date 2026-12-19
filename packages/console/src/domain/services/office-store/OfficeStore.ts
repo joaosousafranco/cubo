@@ -2,6 +2,7 @@ import type { CommandInput, CommandName } from '@cubo/contract/contract/Commands
 import type { FolderListing } from '@cubo/contract/contract/Folders';
 import type { Notice } from '@cubo/contract/contract/Notices';
 import type {
+  ScriptText,
   StaffingCheckView,
   TaskStartView,
   TerminalHistoryView,
@@ -113,6 +114,10 @@ export class OfficeStore {
 
   terminalHistory(tabId: string): Promise<Result<TerminalHistoryView, OfficeFailure>> {
     return this.client.terminalHistory(tabId);
+  }
+
+  scriptText(scriptId: string): Promise<Result<ScriptText, OfficeFailure>> {
+    return this.client.scriptText(scriptId);
   }
 
   connect(): () => void {

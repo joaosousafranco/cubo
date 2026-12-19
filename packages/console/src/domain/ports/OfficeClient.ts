@@ -10,6 +10,7 @@ import type {
 } from '@cubo/contract/contract/Files';
 import type { FolderListing } from '@cubo/contract/contract/Folders';
 import type {
+  ScriptText,
   StaffingCheckView,
   TaskStartView,
   TerminalHistoryView,
@@ -62,6 +63,8 @@ export type OfficeClient = {
   taskDiff(taskId: string, path: string): Promise<Result<FileDiffView, OfficeFailure>>;
   /** What a terminal tab printed before its pane opened. */
   terminalHistory(tabId: string): Promise<Result<TerminalHistoryView, OfficeFailure>>;
+  /** A kept script's file, or a proposal's text as it was proposed. */
+  scriptText(scriptId: string): Promise<Result<ScriptText, OfficeFailure>>;
   /** Where a period's tokens went. */
   usage(query: UsageQuery): Promise<Result<UsageReportView, OfficeFailure>>;
   /** How many people may work at once, how busy they are, and what the office suggests. */

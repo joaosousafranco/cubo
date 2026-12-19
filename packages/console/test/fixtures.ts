@@ -5,6 +5,7 @@ import type {
   DesignView,
   FloorView,
   HarnessView,
+  KeptScriptView,
   NotebookEntryView,
   OfficeSnapshot,
   RuleView,
@@ -140,6 +141,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     visitors: [],
     designs: [],
     notebook: [],
+    scripts: [],
     ...overrides,
   };
 }
@@ -157,6 +159,25 @@ export function anEntry(overrides: Partial<NotebookEntryView> = {}): NotebookEnt
     createdAt: '2026-12-01T10:00:00.000Z',
     unused: false,
     broken: false,
+    ...overrides,
+  };
+}
+
+export function aKeptScript(overrides: Partial<KeptScriptView> = {}): KeptScriptView {
+  return {
+    id: 'script-1',
+    floorId: 'floor-1',
+    scope: 'floor',
+    name: 'db-report',
+    file: 'db-report.mjs',
+    description: 'Counts the orders per day.',
+    usage: 'node {path} data.db',
+    source: { kind: 'you' },
+    kept: true,
+    path: '/home/you/.cubo/floors/floor-1/scripts/db-report.mjs',
+    missing: false,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
     ...overrides,
   };
 }

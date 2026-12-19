@@ -10,6 +10,7 @@ import type {
 } from '@cubo/contract/contract/Files';
 import type { FolderListing } from '@cubo/contract/contract/Folders';
 import type {
+  ScriptText,
   StaffingCheckView,
   TaskStartView,
   TerminalHistoryView,
@@ -71,6 +72,8 @@ export class FakeOfficeClient implements OfficeClient {
   /** What each terminal tab printed before its pane opened; `holdHistory` keeps the answers waiting. */
   histories: Record<string, TerminalHistoryView> = {};
   readonly historyRequests: string[] = [];
+  /** The text of each script, by id. */
+  scriptTexts: Record<string, string> = {};
   private heldHistories: (() => void)[] | undefined;
   private handlers: EventHandlers | undefined;
   /** Whether the page holds a key to the office. */
@@ -200,6 +203,13 @@ export class FakeOfficeClient implements OfficeClient {
     if (this.heldHistories) await new Promise<void>((resolve) => this.heldHistories?.push(resolve));
     const history = this.histories[tabId];
     return history ? Ok(history) : Fail(new OfficeFailure({ name: 'TerminalNotFoundFailure' }));
+  }
+
+  async scriptText(scriptId: string): Promise<Result<ScriptText, OfficeFailure>> {
+    const text = this.scriptTexts[scriptId];
+    return text === undefined
+      ? Fail(new OfficeFailure({ name: 'KeptScriptNotFoundFailure' }))
+      : Ok({ text });
   }
 
   holdHistory(): void {

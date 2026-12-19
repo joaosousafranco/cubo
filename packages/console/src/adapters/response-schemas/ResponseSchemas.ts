@@ -102,6 +102,8 @@ export class ResponseSchemas {
 
   readonly terminalHistory = z.object({ text: z.string(), seq: z.number() });
 
+  readonly scriptText = z.object({ text: z.string() });
+
   readonly folderListing = z.object({
     path: z.string(),
     parent: z.string().optional(),
