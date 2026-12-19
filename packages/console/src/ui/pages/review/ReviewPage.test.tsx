@@ -316,6 +316,17 @@ describe('ReviewPage', () => {
     expect(screen.getByRole('button', { name: 'Merge' })).toBeInTheDocument();
   });
 
+  it('offers no drop for the floor director’s desk', () => {
+    // Act
+    renderReview([aPacket({ desk: true })]);
+
+    // Assert
+    expect({
+      drop: screen.queryByRole('button', { name: 'Drop' }),
+      merge: screen.getByRole('button', { name: 'Merge into main' }).isConnected,
+    }).toEqual({ drop: null, merge: true });
+  });
+
   it('accepts the work on a folder floor', async () => {
     // Arrange
     const { user, client } = renderReview([aPacket({ worktree: undefined })], { git: false });

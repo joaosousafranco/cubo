@@ -803,11 +803,9 @@ export const pt: Dictionary = {
   lead: {
     badge: 'Diretor do piso',
     title: 'Diretor do piso',
-    make: 'Tornar diretor do piso',
-    stepDown: 'Deixar a direção',
+    message: 'Escrever ao diretor do piso',
     since:
       'Dirige {{floor}} desde {{date}}: acompanha os responsáveis e ajuda os que estão bloqueados, responde às perguntas antes de chegarem a si, passa as suas instruções e propõe regras para a sua aprovação.',
-    replaces: 'Fica com a secretária da direção no lugar de {{name}}.',
     about:
       'Um diretor do piso tem um departamento só seu. Acompanha quem é responsável pelas tarefas e ajuda os que estão bloqueados, responde às perguntas antes de chegarem a si, passa as suas instruções e propõe regras para a sua aprovação. Não muda regras nem a autonomia.',
     history: 'O que a direção fez ultimamente',
@@ -822,6 +820,8 @@ export const pt: Dictionary = {
       helped: '{{lead}} foi avisado de que “{{task}}” parece bloqueada',
       messaged: '{{lead}} escreveu a {{name}} em “{{task}}”',
       restarted: '{{lead}} reiniciou “{{task}}”',
+      started: '{{lead}} começou “{{task}}” por si',
+      conflict: '{{lead}} foi avisado de que “{{task}}” se sobrepõe a outra tarefa: {{text}}',
     },
   },
   card: {
@@ -1297,7 +1297,7 @@ export const pt: Dictionary = {
     hireDirector: {
       title: 'Contratar um diretor para {{floor}}',
       about:
-        'Fica num departamento só seu, acompanha quem é responsável pelas tarefas, ajuda os que parecem bloqueados e responde às perguntas deles antes de chegarem a si. Escreva-lhe para passar instruções aos responsáveis.',
+        'Fica num departamento só seu até o despedir: acompanha as tarefas do piso, evita que se atrapalhem umas às outras e leva o que lhe escrever ao responsável certo ou começa uma nova tarefa para isso.',
       confirm: 'Contratar diretor',
     },
     hire: {
@@ -2605,8 +2605,9 @@ export const pt: Dictionary = {
     InvalidDepartmentNameFailure: 'O nome de um departamento tem 1 a 40 caracteres.',
     DepartmentHasStaffFailure: 'Mude ou despeça primeiro as pessoas deste departamento.',
     StaffNotFoundFailure: 'Essa pessoa já não está cá.',
-    StaffNotOnFloorFailure: 'Só quem trabalha no piso o pode dirigir.',
-    FloorHasLeadFailure: 'Este piso já tem um diretor. Peça-lhe primeiro que deixe a direção.',
+    FloorHasLeadFailure: 'Este piso já tem um diretor, que fica até o despedir.',
+    DirectorStaysFailure: 'O diretor do piso fica no seu gabinete, com o seu tipo, até o despedir.',
+    DeskTaskFailure: 'A secretária do diretor do piso fica aberta enquanto ele estiver contratado.',
     InvalidStaffFailure: '{{reason}}',
     AgentTypeNotFoundFailure: 'Esse tipo de agente já não existe.',
     AgentTypeInUseFailure:

@@ -11,18 +11,19 @@ import {
 import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../../../domain/services/floor-chats/FloorChats';
+import { FloorDirector } from '../../../domain/services/floor-director/FloorDirector';
 import { FloorInterview } from '../../../domain/services/floor-interview/FloorInterview';
-import { FloorLead } from '../../../domain/services/floor-lead/FloorLead';
 import { FloorTerminals } from '../../../domain/services/floor-terminals/FloorTerminals';
 import { FloorsService } from '../../../domain/services/floors-service/FloorsService';
 import { RulesService } from '../../../domain/services/rules-service/RulesService';
 import { TaskRunner } from '../../../domain/services/task-runner/TaskRunner';
+import { UnknownCommandController } from '../unknown-command/unknown-command.controller';
 import { FloorsController } from './floors.controller';
 
 describe('FloorsController', () => {
   let app: INestApplication;
   let floors: FloorsService;
-  let lead: FloorLead;
+  let director: FloorDirector;
   let interview: FloorInterview;
   let runner: TaskRunner;
   let terminals: FloorTerminals;
@@ -40,7 +41,7 @@ describe('FloorsController', () => {
       setAutonomy: answering(),
       setTypeDial: answering(),
     });
-    lead = mock<FloorLead>({ seat: answering(), hire: answering() });
+    director = mock<FloorDirector>({ hire: answering() });
     interview = mock<FloorInterview>({
       read: answering(),
       propose: answering(),
@@ -53,10 +54,10 @@ describe('FloorsController', () => {
     chats = mock<FloorChats>({ closeFloor: vi.fn().mockResolvedValue(undefined) });
     rules = mock<RulesService>({ closeFloor: vi.fn() });
     app = await communicationTestingApp({
-      controllers: [FloorsController],
+      controllers: [FloorsController, UnknownCommandController],
       providers: [
         { provide: FloorsService, useValue: floors },
-        { provide: FloorLead, useValue: lead },
+        { provide: FloorDirector, useValue: director },
         { provide: FloorInterview, useValue: interview },
         { provide: TaskRunner, useValue: runner },
         { provide: FloorTerminals, useValue: terminals },
@@ -107,18 +108,7 @@ describe('FloorsController', () => {
         () => floors.setTypeDial,
         ['floor-1', 'tester', 'careful'],
       ],
-      [
-        'floors.setLead',
-        { floorId: 'floor-1', staffId: 'staff-1' },
-        () => lead.seat,
-        ['floor-1', 'staff-1'],
-      ],
-      [
-        'floors.hireLead',
-        { floorId: 'floor-1', agentTypeId: 'lead' },
-        () => lead.hire,
-        ['floor-1', 'lead'],
-      ],
+      ['floors.hireLead', { floorId: 'floor-1' }, () => director.hire, ['floor-1']],
       ['floors.interview', { floorId: 'floor-1' }, () => interview.read, ['floor-1']],
       [
         'floors.proposeTeam',
@@ -134,6 +124,27 @@ describe('FloorsController', () => {
       ],
     ],
   );
+
+  describe('#floors.setLead', () => {
+    describe('error handling', () => {
+      it('is no command: a director is hired and stays until fired', async () => {
+        // Act
+        const result = await runCommand(app, 'floors.setLead', {
+          floorId: 'floor-1',
+          staffId: 'staff-1',
+        });
+
+        // Assert
+        expect(result).toEqual({
+          ok: false,
+          failure: {
+            name: 'UnknownCommandFailure',
+            message: 'There is no command called floors.setLead.',
+          },
+        });
+      });
+    });
+  });
 
   describe('#floors.close', () => {
     describe('happy path', () => {

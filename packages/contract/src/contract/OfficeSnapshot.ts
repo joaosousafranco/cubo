@@ -405,6 +405,8 @@ export type TaskView = {
   readonly reviewRounds?: number;
   /** A session started outside the office that moved in as this task. */
   readonly movedIn?: true;
+  /** The floor director's desk: their one conversation with the user, which stays open for as long as they are hired. */
+  readonly desk?: true;
 };
 
 /** A review packet: the lead's summary and the checks the office ran on the work. */

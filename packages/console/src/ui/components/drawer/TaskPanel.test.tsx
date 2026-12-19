@@ -55,6 +55,24 @@ describe('TaskPanel', () => {
     });
 
     it.each([
+      ['working', []],
+      ['idle', []],
+      ['failed', ['Restart']],
+    ] as const)(
+      'offers the floor director’s %s desk no stop or close, only a restart',
+      (status, actions) => {
+        // Act
+        renderPanel(aTask({ status, desk: true }));
+
+        // Assert
+        const offered = ['Stop', 'Restart', 'Make next', 'Close task'].filter((name) =>
+          screen.queryByRole('button', { name }),
+        );
+        expect(offered).toEqual(actions);
+      },
+    );
+
+    it.each([
       ['working', 'Stop', 'tasks.stop'],
       ['failed', 'Restart', 'tasks.restart'],
       ['queued', 'Make next', 'tasks.prioritise'],

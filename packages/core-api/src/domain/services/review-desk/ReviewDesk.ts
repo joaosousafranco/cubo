@@ -4,6 +4,7 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
+import type { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -38,7 +39,7 @@ export const FOLLOW_CHECK_MS = 5 * 60 * 1000;
 /** How long a check rule may run before it counts as failed. */
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
-type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure;
+type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure | DeskTaskFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 

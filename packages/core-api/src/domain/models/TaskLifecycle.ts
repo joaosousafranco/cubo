@@ -73,6 +73,7 @@ export class TaskLifecycle {
     parentTaskId?: string;
     startedFrom?: string;
     startedByApp?: string;
+    desk?: boolean;
     levels?: AutonomyLevels;
     planFirst?: boolean;
     finishOnItsOwn?: boolean;
@@ -99,6 +100,7 @@ export class TaskLifecycle {
       ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
+      ...(input.desk ? { desk: true } : {}),
       ...(input.levels ? { levels: input.levels } : {}),
       ...(input.planFirst ? { planFirst: true } : {}),
       ...(input.finishOnItsOwn ? { finishOnItsOwn: true } : {}),

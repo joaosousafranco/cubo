@@ -14,6 +14,7 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 import type { AgentType } from '../../models/AgentType';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypeRules } from '../../models/AgentTypeRules';
+import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
@@ -27,6 +28,7 @@ import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { PlaybookRules } from '../../models/PlaybookRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Repeat } from '../../models/Repeat';
+import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -97,6 +99,8 @@ export type NewTaskInput = {
   readonly resumeSessionId?: string;
   /** Whether the office accepts the work once it is done, without asking; left out, the office's setting. */
   readonly finishOnItsOwn?: boolean;
+  /** Opens the floor director's desk: without it, a task for the director goes to the desk they have open. */
+  readonly desk?: true;
 };
 
 export type TaskOutcome = Assignment['kind'];
@@ -118,6 +122,7 @@ export type MessageFailure =
   TaskNotFoundFailure | InvalidTaskFailure | InvalidTaskTransitionFailure | StorageFailure;
 
 export type CreateTaskFailure =
+  | MessageFailure
   | FloorNotFoundFailure
   | StaffingFailure
   | TaskHireFailure
@@ -137,6 +142,12 @@ type Plan = {
   /** The playbook it follows: its first step's type takes it, and it is never split. */
   readonly playbook?: Playbook;
 };
+
+/** The director's open desk, and their name. */
+type OpenDesk = { readonly task: Task; readonly director: string };
+
+/** Where a task goes: as asked, or, for the floor director, to their open desk. */
+type DeskRoute = { readonly input: NewTaskInput; readonly desk?: OpenDesk };
 
 /** A start the user can cancel until it settles. */
 type Start = { readonly signal: AbortSignal; readonly cancelled: TaskStartCancelledFailure };
@@ -227,13 +238,15 @@ export class TasksService {
    * the task; a request of unrelated pieces of work gets a task and a lead for each. Then staffing finds who takes it: someone
    * free, a new hire, or the queue.
    */
-  async create(input: NewTaskInput): Promise<Result<TaskStart, CreateTaskFailure>> {
-    const [, attachmentsFailure] = this.checkAttachments(input.attachments);
+  async create(asked: NewTaskInput): Promise<Result<TaskStart, CreateTaskFailure>> {
+    const [, attachmentsFailure] = this.checkAttachments(asked.attachments);
     if (attachmentsFailure) return Fail(attachmentsFailure);
-    const startId = input.startId ?? '';
+    const startId = asked.startId ?? '';
     const cancel = new AbortController();
     if (startId) this.starts.set(startId, cancel);
     try {
+      const { input, desk } = await this.forDesk(asked);
+      if (desk) return await this.toDesk(desk, input);
       return await this.start(input, {
         signal: cancel.signal,
         cancelled: new TaskStartCancelledFailure(startId),
@@ -241,6 +254,69 @@ export class TasksService {
     } finally {
       this.starts.delete(startId);
     }
+  }
+
+  /**
+   * A task for the floor's director goes to their desk, their one conversation with the user: the desk they have open, or a
+   * desk opened with it when they have none.
+   */
+  private async forDesk(input: NewTaskInput): Promise<DeskRoute> {
+    if (input.desk || input.target.kind !== 'person') return { input };
+    const seated = await this.lead.director(input.floorId);
+    if (seated?.lead.id !== input.target.staffId) return { input };
+    const desk = this.openDesk(seated.lead);
+    return desk
+      ? { input, desk: { task: desk, director: seated.lead.name } }
+      : { input: { ...input, desk: true } };
+  }
+
+  private async toDesk(
+    { task, director }: OpenDesk,
+    input: NewTaskInput,
+  ): Promise<Result<TaskStart, CreateTaskFailure>> {
+    const [, failure] = await this.send(task.id, input.prompt, input.attachments ?? []);
+    if (failure) return Fail(failure);
+    return Ok({
+      task: this.journal.get(task.id)!,
+      outcome: 'assigned',
+      staffName: director,
+      also: [],
+      notStarted: [],
+    });
+  }
+
+  /** The director's open desk on their floor, the newest when there are more. */
+  openDesk(director: Pick<StaffMember, 'id' | 'floorId'>): Task | undefined {
+    return this.journal
+      .all()
+      .filter(
+        (task) =>
+          task.desk &&
+          task.staffId === director.id &&
+          task.floorId === director.floorId &&
+          this.taskLifecycle.isOpen(task),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  }
+
+  /**
+   * Does what the user asked to a task unless it is the floor director's desk, which stays open for as long as they direct
+   * the floor.
+   */
+  async unlessDesk<T, F extends Failure>(
+    taskId: string,
+    act: () => Promise<Result<T, F>>,
+  ): Promise<Result<T, F | DeskTaskFailure>> {
+    const task = this.journal.get(taskId);
+    if (task && (await this.isGuardedDesk(task))) return Fail(new DeskTaskFailure(taskId));
+    return act();
+  }
+
+  /** A desk whose person still sits at their floor's head desk. */
+  private async isGuardedDesk(task: Task): Promise<boolean> {
+    if (!task.desk) return false;
+    const seated = await this.lead.director(task.floorId);
+    return seated !== undefined && seated.lead.id === task.staffId;
   }
 
   /** Cancels a task the office is still starting; false when it has started meanwhile (or never was). */
@@ -427,6 +503,7 @@ export class TasksService {
       now,
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
+      ...(input.desk ? { desk: true } : {}),
     });
     if (failure) return Fail(failure);
     const movedIn = input.resumeSessionId
@@ -556,13 +633,14 @@ export class TasksService {
 
   /**
    * Stops the whole task: its sub-tasks stop too (one still waiting for room closes), and their people go to the lounge. The
-   * sessions and the worktree stay, for a restart.
+   * sessions and the worktree stay, for a restart. The floor director's desk does not stop: it only restarts.
    */
   async stop(
     taskId: string,
-  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure>> {
+  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure | DeskTaskFailure>> {
     const [task, notFound] = this.find(taskId);
     if (notFound) return Fail(notFound);
+    if (await this.isGuardedDesk(task)) return Fail(new DeskTaskFailure(taskId));
     const subTasks = this.subTasksOf(taskId);
     for (const subTask of subTasks) {
       if (subTask.status === 'queued') await this.runner.dismiss(subTask.id);
@@ -615,12 +693,16 @@ export class TasksService {
     return Ok(undefined);
   }
 
-  /** Closes the task and its open sub-tasks, whatever they are doing; their people are free again. */
+  /**
+   * Closes the task and its open sub-tasks, whatever they are doing; their people are free again. The floor director's desk
+   * stays open until they are fired.
+   */
   async close(
     taskId: string,
-  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure>> {
-    const [, notFound] = this.find(taskId);
+  ): Promise<Result<void, TaskNotFoundFailure | InvalidTaskTransitionFailure | DeskTaskFailure>> {
+    const [task, notFound] = this.find(taskId);
     if (notFound) return Fail(notFound);
+    if (await this.isGuardedDesk(task)) return Fail(new DeskTaskFailure(taskId));
     const [, failure] = await this.runner.close(taskId);
     if (failure) return Fail(failure);
     for (const subTask of this.subTasksOf(taskId)) await this.runner.dismiss(subTask.id);

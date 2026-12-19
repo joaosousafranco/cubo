@@ -5,6 +5,7 @@ import type { ActingLog } from '../../domain/services/acting-log/ActingLog';
 import type { AppsService } from '../../domain/services/apps-service/AppsService';
 import type { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
 import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
+import type { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import type { FloorLead } from '../../domain/services/floor-lead/FloorLead';
 import type { FloorsService } from '../../domain/services/floors-service/FloorsService';
 import type { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
@@ -49,6 +50,7 @@ type Step =
   | 'testBrowsers'
   | 'floors'
   | 'tasks'
+  | 'desks'
   | 'temporaryStaff';
 
 function loadingThat(failing?: Step) {
@@ -89,6 +91,7 @@ function loadingThat(failing?: Step) {
     mock<TasksService>({ recover: step('tasks') }),
     mock<TemporaryStaff>({ sweep: step('temporaryStaff') }),
     mock<KeptScriptsService>({ load: step('scripts') }),
+    mock<FloorDirector>({ openDesks: async () => void steps.push('desks') }),
   );
   return { loading, steps, rules };
 }
@@ -128,6 +131,7 @@ describe('OfficeLoading', () => {
         'testBrowsers',
         'floors',
         'tasks',
+        'desks',
         'temporaryStaff',
       ]);
     });

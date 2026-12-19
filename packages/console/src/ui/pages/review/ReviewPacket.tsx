@@ -283,15 +283,18 @@ export function ReviewPacket({ task }: { task: TaskView }) {
               {t('review.accept')}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void act(() => run('tasks.drop', { taskId: task.id }))}
-          >
-            <Trash2 />
-            {t('review.drop')}
-          </Button>
+          {/* The floor director's desk stays open: dropping would close it. */}
+          {!task.desk && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void act(() => run('tasks.drop', { taskId: task.id }))}
+            >
+              <Trash2 />
+              {t('review.drop')}
+            </Button>
+          )}
         </div>
       </section>
     </article>

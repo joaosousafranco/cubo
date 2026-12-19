@@ -11,6 +11,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { FLOOR_DIRECTOR_TYPE_ID } from '../../models/BuiltInAgentTypes';
 import type { DepartmentNameTakenFailure } from '../../models/DepartmentNameTakenFailure';
 import { DepartmentNotFoundFailure } from '../../models/DepartmentNotFoundFailure';
+import { DirectorStaysFailure } from '../../models/DirectorStaysFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
@@ -34,6 +35,7 @@ import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
+import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HireNamer } from '../hire-namer/HireNamer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -90,6 +92,7 @@ export class StaffService {
     private readonly staffing: Staffing,
     private readonly staffingPolicies: StaffingPolicies,
     private readonly taskLifecycle: TaskLifecycle,
+    @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
   list(): Promise<Result<readonly StaffMember[], StorageFailure>> {
@@ -188,12 +191,25 @@ export class StaffService {
   ): Promise<
     Result<
       StaffMember,
-      StaffNotFoundFailure | HiddenAgentTypeFailure | InvalidStaffFailure | StorageFailure
+      | StaffNotFoundFailure
+      | HiddenAgentTypeFailure
+      | DirectorStaysFailure
+      | InvalidStaffFailure
+      | StorageFailure
     >
   > {
     const [member, getFailure] = await this.staff.get(staffId);
     if (getFailure) return Fail(getFailure);
     if (!member) return Fail(new StaffNotFoundFailure(staffId));
+    const moves =
+      (changes.departmentId !== undefined && changes.departmentId !== member.departmentId) ||
+      (changes.agentTypeId !== undefined && changes.agentTypeId !== member.agentTypeId);
+    if (moves) {
+      // The floor director stays in their office, of their type, until they are fired.
+      const [directs, floorFailure] = await this.directs(member.floorId, member.id);
+      if (floorFailure) return Fail(floorFailure);
+      if (directs) return Fail(new DirectorStaysFailure(member.id));
+    }
     if (changes.agentTypeId && changes.agentTypeId !== member.agentTypeId) {
       const [next, typeFailure] = await this.agentTypes.get(changes.agentTypeId);
       if (typeFailure) return Fail(typeFailure);
@@ -232,7 +248,7 @@ export class StaffService {
 
   /**
    * Fires the people of a floor's lounge the user chose, as the lounge showed them. Anyone who got work since, who helps on
-   * a task still open, or who is no longer on the floor, stays.
+   * a task still open, who is no longer on the floor, or who directs it, stays.
    */
   async fireLounge(
     floorId: string,
@@ -240,12 +256,15 @@ export class StaffService {
   ): Promise<Result<LoungeFiring, StorageFailure>> {
     const [everyone, listFailure] = await this.staff.list();
     if (listFailure) return Fail(listFailure);
+    const [floor, floorFailure] = await this.floors.get(floorId);
+    if (floorFailure) return Fail(floorFailure);
     const fired: string[] = [];
     const kept: string[] = [];
     for (const staffId of new Set(staffIds)) {
       const member = everyone.find((m) => m.id === staffId && m.floorId === floorId);
       if (
         !member ||
+        floor?.lead?.staffId === staffId ||
         this.staffing.hasWork(staffId, this.journal.all()) ||
         this.staffing.helpsOnOpenTask(staffId, this.journal.all())
       ) {
@@ -323,21 +342,21 @@ export class StaffService {
     if (removeFailure) return Fail(removeFailure);
     const [, departmentFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
     if (departmentFailure) return Fail(departmentFailure);
-    const [, seatFailure] = await this.leaveSeat(member);
+    const [, seatFailure] = await this.lead.leave(member);
     if (seatFailure) return Fail(seatFailure);
     this.events.publish({ type: 'office.changed' });
     this.events.publish({ type: 'notice', notice });
     return Ok(undefined);
   }
 
-  /** The head desk is left empty when its lead leaves the office. */
-  private async leaveSeat(member: StaffMember): Promise<Result<void, StorageFailure>> {
-    const [floor, floorFailure] = await this.floors.get(member.floorId);
-    if (floorFailure) return Fail(floorFailure);
-    if (floor?.lead?.staffId !== member.id) return Ok(undefined);
-    const { lead: _lead, ...empty } = floor;
-    const [, saveFailure] = await this.floors.save(empty);
-    return saveFailure ? Fail(saveFailure) : Ok(undefined);
+  /** Whether the person sits at their floor's head desk. */
+  private async directs(
+    floorId: string,
+    staffId: string,
+  ): Promise<Result<boolean, StorageFailure>> {
+    const [floor, failure] = await this.floors.get(floorId);
+    if (failure) return Fail(failure);
+    return Ok(floor?.lead?.staffId === staffId);
   }
 
   /** A department goes away when its last person leaves it. */
