@@ -2,6 +2,7 @@
 export type IdKind =
   | 'act'
   | 'app'
+  | 'cap'
   | 'chat'
   | 'chat-entry'
   | 'conn'
@@ -16,7 +17,9 @@ export type IdKind =
   | 'notice'
   | 'opened-floor'
   | 'permission'
+  | 'req'
   | 'rule'
+  | 'scn'
   | 'script'
   | 'src'
   | 'sub'

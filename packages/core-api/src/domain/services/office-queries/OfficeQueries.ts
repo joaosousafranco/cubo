@@ -51,6 +51,8 @@ import { SkillLibrary } from '../skill-library/SkillLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillSources } from '../skill-sources/SkillSources';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TasksService } from '../tasks-service/TasksService';
@@ -94,6 +96,7 @@ export class OfficeQueries {
     private readonly appRules: AppRules,
     private readonly designRules: DesignRules,
     private readonly scripts: KeptScriptsService,
+    private readonly spec: SpecService,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -171,6 +174,7 @@ export class OfficeQueries {
         const { updatedAt: _updated, ...view } = entry;
         return { ...view, ...this.notebook.flags(entry) };
       }),
+      spec: this.spec.list(),
       scripts: this.scripts.list().map((script) => {
         const { text: _text, stagedPath: _staged, taskId: _task, ...view } = script;
         const path = this.scripts.pathOf(script);

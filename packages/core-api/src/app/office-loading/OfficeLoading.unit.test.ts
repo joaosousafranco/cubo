@@ -17,6 +17,7 @@ import type { RulesService } from '../../domain/services/rules-service/RulesServ
 import type { SettingsService } from '../../domain/services/settings-service/SettingsService';
 import type { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 import type { SkillSources } from '../../domain/services/skill-sources/SkillSources';
+import type { SpecService } from '../../domain/services/spec-service/SpecService';
 import type { TasksService } from '../../domain/services/tasks-service/TasksService';
 import type { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
 import type { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
@@ -41,6 +42,7 @@ type Step =
   | 'sources'
   | 'sync'
   | 'notebook'
+  | 'spec'
   | 'scripts'
   | 'apps'
   | 'designs'
@@ -92,6 +94,7 @@ function loadingThat(failing?: Step) {
     mock<TemporaryStaff>({ sweep: step('temporaryStaff') }),
     mock<KeptScriptsService>({ load: step('scripts') }),
     mock<FloorDirector>({ openDesks: async () => void steps.push('desks') }),
+    mock<SpecService>({ load: step('spec') }),
   );
   return { loading, steps, rules };
 }
@@ -122,6 +125,7 @@ describe('OfficeLoading', () => {
         'sources',
         'sync',
         'notebook',
+        'spec',
         'scripts',
         'apps',
         'designs',

@@ -29,7 +29,8 @@
       "preset": "recommended",
       "suspicious": {
         "noExplicitAny": "error",
-        "noConsole": "error"
+        "noConsole": "error",
+        "noThenProperty": "off"
       },
       "correctness": {
         "noUnusedImports": {

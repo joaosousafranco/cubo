@@ -32,6 +32,7 @@ import { FloorChatText } from '../../domain/models/FloorChatText';
 import { FloorDial } from '../../domain/models/FloorDial';
 import { FloorLibrary } from '../../domain/models/FloorLibrary';
 import { FloorRules } from '../../domain/models/FloorRules';
+import { FloorSpec } from '../../domain/models/FloorSpec';
 import { FolderAgentTypeFormat } from '../../domain/models/FolderAgentTypeFormat';
 import { FolderDeletion } from '../../domain/models/FolderDeletion';
 import { HarnessRules } from '../../domain/models/HarnessRules';
@@ -136,6 +137,7 @@ export const modelsProviders: Provider[] = [
   ModelChoice,
   Naming,
   NotebookEntries,
+  FloorSpec,
   KeptScripts,
   OracleText,
   PermissionPolicy,

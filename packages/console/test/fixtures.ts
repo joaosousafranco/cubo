@@ -141,6 +141,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     visitors: [],
     designs: [],
     notebook: [],
+    spec: [],
     scripts: [],
     ...overrides,
   };
