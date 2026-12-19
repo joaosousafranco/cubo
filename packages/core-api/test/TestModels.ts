@@ -63,6 +63,7 @@ import { Staffing } from '../src/domain/models/Staffing';
 import { StaffingPolicies } from '../src/domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../src/domain/models/StaffMemberRules';
 import { StillScreens } from '../src/domain/models/StillScreens';
+import { TaskCards } from '../src/domain/models/TaskCard';
 import { TaskCopyMerge } from '../src/domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../src/domain/models/TaskLifecycle';
 import { TaskRepeatRounds } from '../src/domain/models/TaskRepeatRounds';
@@ -137,6 +138,7 @@ export class TestModels {
   readonly playbookRules = new PlaybookRules(this.skillFiles);
   readonly registryPage = new RegistryPage();
   readonly taskRepeatRounds = new TaskRepeatRounds();
+  readonly taskCards = new TaskCards();
   readonly taskLifecycle = new TaskLifecycle(this.naming, this.taskRepeatRounds, this.compaction);
   readonly repeat = new Repeat(this.taskLifecycle, this.taskRepeatRounds, this.officeClock);
   readonly repositorySkills = new RepositorySkills(this.agentManifest, this.skillFiles);

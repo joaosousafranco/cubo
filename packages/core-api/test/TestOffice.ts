@@ -72,6 +72,7 @@ import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
+import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../src/domain/services/task-context-resolver/TaskContextResolver';
 import { TaskJournal } from '../src/domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
@@ -655,6 +656,14 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.files,
   );
+  const taskCardBoard = new TaskCardBoard(
+    journal,
+    filesService,
+    staff,
+    agentTypes,
+    models.taskLifecycle,
+    models.taskCards,
+  );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(
     floors,
@@ -853,6 +862,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ptys,
     terminals,
     filesService,
+    taskCardBoard,
     opened,
     attachments,
     grants,
