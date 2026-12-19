@@ -125,6 +125,8 @@ export type AgentTypeView = {
   readonly anyHarness?: boolean;
   readonly defaultRunMode: RunMode;
   readonly builtIn: boolean;
+  /** The office's own, kept out of the library and the hire lists; nobody changes or removes it. */
+  readonly hidden?: boolean;
   readonly model?: string;
   /** The effort its new hires get; left out, the harness's own. */
   readonly effort?: string;

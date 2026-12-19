@@ -3,6 +3,7 @@ import { answerOracle, testOffice } from '../../../../test/TestOffice';
 import { AgentTypeInUseFailure } from '../../models/AgentTypeInUseFailure';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { InvalidAgentTypeFailure } from '../../models/InvalidAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -379,6 +380,27 @@ describe('AgentTypesService', () => {
           ['type-1', ['floor-2']],
         ],
         everywhere: undefined,
+      });
+    });
+
+    it('refuses to update, remove, set the model of or save a manifest over a hidden type', async () => {
+      // Arrange
+      const office = testOffice({ agentTypes: [anAgentType({ id: 'hidden-1', hidden: true })] });
+      const service = office.agentTypesService;
+
+      // Act
+      const [, updating] = await service.update('hidden-1', INPUT);
+      const [, saving] = await service.saveManifest('---\nrun-mode: plan\n---\nText', 'hidden-1');
+      const [, modelling] = await service.setModel('hidden-1', 'big');
+      const [, removing] = await service.remove('hidden-1');
+
+      // Assert
+      const refused = new HiddenAgentTypeFailure('hidden-1');
+      expect({ updating, saving, modelling, removing }).toEqual({
+        updating: refused,
+        saving: refused,
+        modelling: refused,
+        removing: refused,
       });
     });
 

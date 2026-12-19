@@ -3,11 +3,16 @@ import { EARLIER_BUILT_IN_TYPES_AS_SHIPPED as EARLIER } from '../../../../test/f
 import { testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
-import { BUILT_IN_AGENT_TYPES } from '../../models/BuiltInAgentTypes';
+import { BUILT_IN_AGENT_TYPES, FLOOR_DIRECTOR_TYPE_ID } from '../../models/BuiltInAgentTypes';
 import { BUILT_IN_HARNESSES, CLAUDE_CODE_HARNESS_ID } from '../../models/BuiltInHarnesses';
 import { StorageFailure } from '../../models/StorageFailure';
 
 const STORAGE = new StorageFailure('disk full');
+const director = (): AgentType => {
+  const shipped = BUILT_IN_AGENT_TYPES.find((type) => type.id === FLOOR_DIRECTOR_TYPE_ID);
+  if (!shipped) throw new Error('the floor director is not shipped');
+  return shipped;
+};
 
 describe('OfficeBootstrap', () => {
   describe('happy path', () => {
@@ -54,9 +59,37 @@ describe('OfficeBootstrap', () => {
 
       // Assert
       expect({ types: office.agentTypes.all(), seeds: office.typeSeeds.all() }).toEqual({
-        types: [anAgentType()],
+        types: [anAgentType(), director()],
         seeds,
       });
+    });
+
+    it('re-creates the floor director type when it was removed', async () => {
+      // Arrange
+      const office = testOffice({
+        agentTypes: [anAgentType()],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+
+      // Act
+      await office.bootstrap.seed();
+
+      // Assert
+      expect(office.agentTypes.find(FLOOR_DIRECTOR_TYPE_ID)).toEqual(director());
+    });
+
+    it('always overwrites the floor director type with the shipped one', async () => {
+      // Arrange
+      const office = testOffice({
+        agentTypes: [{ ...director(), instructions: 'Something else.', model: 'big' }],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+
+      // Act
+      await office.bootstrap.seed();
+
+      // Assert
+      expect(office.agentTypes.find(FLOOR_DIRECTOR_TYPE_ID)).toEqual(director());
     });
 
     it('writes down the built-ins it seeds on the first run', async () => {
@@ -146,6 +179,7 @@ describe('OfficeBootstrap', () => {
         types: [
           { ...current('product-owner'), skills: ['mine'], harnessId: 'h2' },
           { ...edited, harnessId: undefined },
+          director(),
         ],
       });
     });
@@ -256,6 +290,7 @@ describe('OfficeBootstrap', () => {
       ).toEqual([
         'business-analyst',
         'documentation-producer',
+        'floor-director',
         'functional-qa',
         'software-engineer',
         'unit-director',
@@ -334,7 +369,7 @@ describe('OfficeBootstrap', () => {
       // Assert
       expect({ failure, types: office.agentTypes.all() }).toEqual({
         failure: undefined,
-        types: [{ ...current('software-engineer'), model: 'tier:pro' }, reviewer, mine],
+        types: [{ ...current('software-engineer'), model: 'tier:pro' }, reviewer, mine, director()],
       });
     });
 
@@ -387,7 +422,10 @@ describe('OfficeBootstrap', () => {
       await office.bootstrap.seed();
 
       // Assert
-      expect(office.agentTypes.all()).toEqual([{ ...current('product-owner'), skills: undefined }]);
+      expect(office.agentTypes.all()).toEqual([
+        { ...current('product-owner'), skills: undefined },
+        director(),
+      ]);
     });
 
     it('reports a storage failure while moving a built-in to any harness', async () => {

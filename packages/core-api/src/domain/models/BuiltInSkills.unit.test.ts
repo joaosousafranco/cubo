@@ -25,12 +25,16 @@ describe('BUILT_IN_SKILLS', () => {
     );
   });
 
-  it('cover every built-in type', () => {
+  it('cover every built-in type that is not hidden', () => {
     // Act
     const given = new Set(BUILT_IN_SKILLS.flatMap((skill) => skill.types));
 
     // Assert
-    expect([...given].sort()).toEqual(BUILT_IN_AGENT_TYPES.map((type) => type.id).sort());
+    expect([...given].sort()).toEqual(
+      BUILT_IN_AGENT_TYPES.filter((type) => !type.hidden)
+        .map((type) => type.id)
+        .sort(),
+    );
   });
 
   it('give each built-in type the skills that name it', () => {
