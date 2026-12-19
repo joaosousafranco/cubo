@@ -37,6 +37,8 @@ import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../ports/
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Worktrees } from '../../ports/Worktrees';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -78,6 +80,7 @@ export class FloorsService {
     private readonly floorDial: FloorDial,
     private readonly folderDeletion: FolderDeletion,
     private readonly folderAccess: FolderAccess,
+    private readonly scripts: KeptScriptsService,
   ) {}
 
   /** The floors as the lift shows them, ground floor first. */
@@ -229,6 +232,7 @@ export class FloorsService {
     }
     const [, removeFailure] = await this.floors.remove(floorId);
     if (removeFailure) return Fail(removeFailure);
+    await this.scripts.removeFloor(floorId);
     if (floor.git) await this.worktrees.tidy(floor.path);
     this.events.publish({ type: 'office.changed' });
     await release();

@@ -61,6 +61,8 @@ import { Worktrees } from '../../ports/Worktrees';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HarnessFolderSync } from '../harness-folder-sync/HarnessFolderSync';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NotebookService } from '../notebook-service/NotebookService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PermissionDesk } from '../permission-desk/PermissionDesk';
@@ -166,6 +168,7 @@ export class TaskRunner {
     private readonly attachmentRules: Attachments,
     /** Watches running turns for an agent that went silent mid-way. */
     private readonly turnWatch: TurnWatch,
+    private readonly scripts: KeptScriptsService,
   ) {}
 
   hasSession(taskId: string): boolean {
@@ -863,7 +866,7 @@ export class TaskRunner {
     return Ok(folder);
   }
 
-  /** A turn; the session's first one (`opening`) also starts with the floor's notebook. */
+  /** A turn; the session's first one (`opening`) also starts with the floor's notebook and its kept scripts. */
   private async runTurn(
     taskId: string,
     text: string,
@@ -903,10 +906,11 @@ export class TaskRunner {
     });
     const rules = this.rules.forPlace(this.journal.get(taskId)!);
     const notebook = opening ? this.notebook.open(this.journal.get(taskId)!) : '';
+    const scripts = opening ? this.scripts.open(this.journal.get(taskId)!) : '';
     const content = await this.promptContent(
       taskId,
       session,
-      `${notebook}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
+      `${notebook}${scripts}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
       attachments,
     );
     this.turnWatch.started(taskId);

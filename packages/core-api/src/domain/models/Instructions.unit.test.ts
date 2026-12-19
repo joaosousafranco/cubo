@@ -98,6 +98,19 @@ describe('Instructions', () => {
       expect(texts.map((text) => text.includes(SCRIPTS_SECTION))).toEqual([true, false]);
     });
 
+    it('has people keep a floor’s own helper scripts through the office and run the kept ones', () => {
+      // Act
+      const text = SCRIPTS_SECTION.replace(/\s+/g, ' ');
+
+      // Assert
+      expect({
+        propose: text.includes(
+          'write it in .cubo/scripts/ in your folder and propose keeping it with scripts_propose',
+        ),
+        run: text.includes('Your task starts with the kept scripts, when the floor has any.'),
+      }).toEqual({ propose: true, run: true });
+    });
+
     it('tells a lead who their colleagues are, and a sub-task that it cannot give work out', () => {
       // Arrange
       const tester = {
