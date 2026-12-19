@@ -1,5 +1,6 @@
 import {
   MAX_SCRIPT_PROPOSALS,
+  SCRIPT_STAGING,
   type ScriptScope,
   type ScriptSource,
 } from '@cubo/contract/kernel/KeptScripts';
@@ -112,6 +113,13 @@ export class KeptScriptsService {
     if (invalid) return Fail(invalid);
     const seat = await this.access.seat(taskId);
     if (!seat) return Fail(new TaskNotFoundFailure(taskId));
+    const [resolved, gone] = await this.workspace.resolve(seat.cwd, read.stagedPath);
+    if (gone) return this.refuse(`The office cannot read ${read.stagedPath} in your folder.`);
+    if (resolved !== read.stagedPath) {
+      return this.refuse(
+        `The script must be a file in ${SCRIPT_STAGING}/ in your folder, not a link to one elsewhere.`,
+      );
+    }
     const [content, unreadable] = await this.workspace.read(seat.cwd, read.stagedPath);
     if (unreadable) {
       return this.refuse(`The office cannot read ${read.stagedPath} in your folder.`);
@@ -153,10 +161,9 @@ export class KeptScriptsService {
     const script = this.scripts.get(scriptId);
     if (!script) return Fail(new KeptScriptNotFoundFailure(scriptId));
     if (script.kept) return Ok(script);
-    const old = script.replaces ? this.scripts.get(script.replaces) : undefined;
-    const [kept, failure] = old?.kept
-      ? await this.keepVersion(script, old)
-      : await this.keepNew(script);
+    // Matched again now: the script it replaced may have been renamed, and another kept since under its name.
+    const old = this.keptScripts.matching(this.list(), script.floorId, script.name);
+    const [kept, failure] = await (old ? this.keepVersion(script, old) : this.keepNew(script));
     if (failure) return Fail(failure);
     await this.tidy(script);
     this.events.publish({ type: 'office.changed' });
@@ -198,7 +205,9 @@ export class KeptScriptsService {
     const place = this.place(script);
     const [, failure] = await this.files.move(place, script.file, place, file);
     if (failure) return Fail(failure);
-    return this.save(changed);
+    const saved = await this.save(changed);
+    if (saved[1]) await this.files.move(place, file, place, script.file);
+    return saved;
   }
 
   /** Moves a script to every floor, or back to its own; refused while a floor keeps its own script of that name. */
@@ -208,6 +217,14 @@ export class KeptScriptsService {
     if (script.scope === scope) return Ok(script);
     const changed: KeptScript = { ...script, scope, updatedAt: this.clock.now() };
     if (!script.kept) return this.save(changed);
+    if (scope === 'floor') {
+      const [home] = await this.floors.get(script.floorId);
+      if (!home) {
+        return this.refuse(
+          'The floor this script came from is gone, so it stays shared with every floor.',
+        );
+      }
+    }
     const floorId = this.keptScripts.scopeClash(this.list(), script, scope);
     if (floorId) {
       const [floor] = await this.floors.get(floorId);
@@ -222,7 +239,10 @@ export class KeptScriptsService {
       script.file,
     );
     if (failure) return Fail(failure);
-    return this.save(changed);
+    const saved = await this.save(changed);
+    if (saved[1])
+      await this.files.move(this.place(changed), script.file, this.place(script), script.file);
+    return saved;
   }
 
   /** Removes a kept script's file, then its record; a proposal is dropped. */
@@ -304,7 +324,6 @@ export class KeptScriptsService {
     const place = this.place(old);
     const [, unwritten] = await this.files.write(place, script.file, script.text ?? '');
     if (unwritten) return Fail(unwritten);
-    if (old.file !== script.file) await this.files.remove(place, old.file);
     const kept: KeptScript = {
       ...old,
       file: script.file,
@@ -314,9 +333,11 @@ export class KeptScriptsService {
     };
     const [, failure] = await this.repository.save(kept);
     if (failure) return Fail(failure);
+    if (old.file !== script.file) await this.files.remove(place, old.file);
     this.scripts.set(kept.id, kept);
     this.missing.delete(kept.id);
-    await this.forget(script);
+    const [, unforgotten] = await this.forget(script);
+    if (unforgotten) return Fail(unforgotten);
     return Ok(kept);
   }
 
@@ -349,7 +370,10 @@ export class KeptScriptsService {
   private async tidy(script: KeptScript): Promise<void> {
     if (!script.taskId || !script.stagedPath) return;
     const seat = await this.access.seat(script.taskId);
-    if (seat) await this.workspace.remove(seat.cwd, script.stagedPath);
+    if (!seat) return;
+    // A staged file that became a link is left alone: removing it would remove what it points to.
+    const [resolved] = await this.workspace.resolve(seat.cwd, script.stagedPath);
+    if (resolved === script.stagedPath) await this.workspace.remove(seat.cwd, script.stagedPath);
   }
 
   private async save(script: KeptScript): Promise<Changed> {

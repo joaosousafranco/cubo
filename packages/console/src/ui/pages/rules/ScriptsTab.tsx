@@ -1,4 +1,5 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
+import { MAX_LISTED_SCRIPTS } from '@cubo/contract/kernel/KeptScripts';
 import { FileCode } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -18,9 +19,16 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
     (script) => script.kept && (script.scope === 'global' || script.floorId === floor.id),
   );
 
+  const listed = kept.filter((script) => !script.missing).length;
+
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">{t('scripts.hint')}</p>
+      {listed > MAX_LISTED_SCRIPTS && (
+        <p className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+          {t('scripts.leftOut', { max: MAX_LISTED_SCRIPTS, count: listed - MAX_LISTED_SCRIPTS })}
+        </p>
+      )}
       {proposals.length > 0 && (
         <section aria-label={t('scripts.proposals')} className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">{t('scripts.proposals')}</h2>
@@ -41,7 +49,7 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
           <h2 className="text-sm font-medium">{t('scripts.kept')}</h2>
           <ul className="flex flex-col gap-2">
             {kept.map((script) => (
-              <KeptScriptCard key={script.id} script={script} />
+              <KeptScriptCard key={script.id} script={script} floorId={floor.id} />
             ))}
           </ul>
         </section>

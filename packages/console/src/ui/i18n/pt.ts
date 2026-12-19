@@ -1077,6 +1077,10 @@ export const pt: Dictionary = {
     toThisFloor: 'Guardar só para este piso',
     remove: 'Remover',
     confirmRemove: 'Remover este script? O ficheiro é apagado e as novas tarefas deixam de o ver.',
+    leftOut_one:
+      'Uma tarefa começa com os {{max}} scripts guardados mais recentes; o mais antigo fica de fora.',
+    leftOut_other:
+      'Uma tarefa começa com os {{max}} scripts guardados mais recentes; os {{count}} mais antigos ficam de fora.',
   },
   turns: {
     tab: 'Turnos',
