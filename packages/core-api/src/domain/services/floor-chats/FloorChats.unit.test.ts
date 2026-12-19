@@ -838,6 +838,40 @@ describe('FloorChats', () => {
       });
     });
 
+    it('writes nothing for a chat deleted while its agent was opening', async () => {
+      // Arrange
+      const { chats, runtime, store } = setup([aChat()]);
+      await chats.load();
+      let opened!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        opened = resolve;
+      });
+      const open = runtime.openSession.bind(runtime);
+      vi.spyOn(runtime, 'openSession').mockImplementation(async (request) => {
+        await gate;
+        return open(request);
+      });
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => rejections.push(reason);
+      process.on('unhandledRejection', onRejection);
+
+      // Act
+      const sending = chats.send('old', 'Hello');
+      await settle();
+      await chats.delete('old');
+      opened();
+      const [, failure] = await sending;
+      await settle();
+      process.off('unhandledRejection', onRejection);
+
+      // Assert
+      expect({ failure, rejections, written: store.transcripts.size }).toEqual({
+        failure: undefined,
+        rejections: [],
+        written: 0,
+      });
+    });
+
     it('deletes a chat whose agent is already closed', async () => {
       // Arrange
       const { chats } = setup([aChat()]);
