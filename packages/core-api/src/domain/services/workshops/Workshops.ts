@@ -53,8 +53,11 @@ export type WorkshopStartOptions = { readonly floorId?: string; readonly targetI
 type StartFailure =
   InvalidChatMessageFailure | HarnessNotFoundFailure | StorageFailure | ConnectionFailure | Failure;
 
-/** Workshops are office-wide and their conversations live in memory, which keeps them whatever the floor. */
-const NO_FLOOR = '';
+/**
+ * The floor id workshops' conversations are kept under. Workshops are office-wide and their conversations live in memory,
+ * whatever the floor; the id is still a safe one, as a store that kept them in files would need.
+ */
+const WORKSHOPS_FLOOR = 'workshops';
 
 /**
  * The workshops: conversations in which the office's harness writes an agent type, a skill or a guard rail with the user,
@@ -109,7 +112,7 @@ export class Workshops {
   ): Promise<Result<readonly TranscriptEntry[], WorkshopNotFoundFailure | StorageFailure>> {
     if (!this.workshops.has(workshopId))
       return Promise.resolve(Fail(new WorkshopNotFoundFailure(workshopId)));
-    return this.book.read(NO_FLOOR, workshopId);
+    return this.book.read(WORKSHOPS_FLOOR, workshopId);
   }
 
   /** A new workshop, which starts with the user's first message; one whose agent cannot start leaves nothing behind. */
@@ -148,11 +151,11 @@ export class Workshops {
             activity.type === 'tool' ||
             activity.type === 'notice'
           ) {
-            this.book.record(NO_FLOOR, id, activity);
+            this.book.record(WORKSHOPS_FLOOR, id, activity);
           }
           // Before the workshop is kept its agent says nothing of its context; after it closed, what it says is moot.
           if (!this.workshops.has(id)) return;
-          if (activity.type === 'compaction') this.book.record(NO_FLOOR, id, activity);
+          if (activity.type === 'compaction') this.book.record(WORKSHOPS_FLOOR, id, activity);
           if (this.contexts.apply(id, activity)) this.events.publish({ type: 'office.changed' });
         },
         onPermission: async (request) =>
@@ -248,13 +251,13 @@ export class Workshops {
 
   private async turn(workshop: Workshop, session: AgentSession, text: string): Promise<void> {
     this.working.add(workshop.id);
-    this.book.add(NO_FLOOR, workshop.id, { kind: 'user', text });
+    this.book.add(WORKSHOPS_FLOOR, workshop.id, { kind: 'user', text });
     this.events.publish({ type: 'office.changed' });
     const [end, failure] = await session.prompt([{ type: 'text', text }]);
     this.working.delete(workshop.id);
     if (!this.workshops.has(workshop.id)) return;
     if (failure) {
-      this.book.record(NO_FLOOR, workshop.id, {
+      this.book.record(WORKSHOPS_FLOOR, workshop.id, {
         type: 'notice',
         severity: 'error',
         text: failure.message,
@@ -262,7 +265,7 @@ export class Workshops {
     } else {
       const notice = this.prompts.noticeForStopReason(end.stopReason);
       if (notice)
-        this.book.record(NO_FLOOR, workshop.id, {
+        this.book.record(WORKSHOPS_FLOOR, workshop.id, {
           type: 'notice',
           severity: 'warning',
           text: notice,
@@ -320,7 +323,7 @@ export class Workshops {
     this.answered(workshopId, { outcome: 'cancelled' });
     await session.close();
     await this.folders.remove(workshop.folder);
-    this.book.remove(NO_FLOOR, workshopId);
+    this.book.remove(WORKSHOPS_FLOOR, workshopId);
     this.events.publish({ type: 'office.changed' });
   }
 }
