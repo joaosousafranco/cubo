@@ -3,6 +3,7 @@ import { Attachments } from '@cubo/contract/kernel/Attachments';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
 import { FolderAccess } from '@cubo/contract/kernel/FolderAccess';
+import { KeptScriptNames } from '@cubo/contract/kernel/KeptScripts';
 import { Looks } from '@cubo/contract/kernel/Looks';
 import { ManifestText } from '@cubo/contract/kernel/ManifestText';
 import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
@@ -38,6 +39,7 @@ import { HireNames } from '../../domain/models/HireNames';
 import { HttpApi } from '../../domain/models/HttpApi';
 import { Instructions } from '../../domain/models/Instructions';
 import { Interview } from '../../domain/models/Interview';
+import { KeptScripts } from '../../domain/models/KeptScripts';
 import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
 import { LeadWatch } from '../../domain/models/LeadWatch';
 import { LineMerge } from '../../domain/models/LineMerge';
@@ -97,6 +99,7 @@ export const modelsProviders: Provider[] = [
   OfficeTools,
   PageDocument,
   Tokens,
+  KeptScriptNames,
   Transcript,
   AccessRefusalCheck,
   AgentManifest,
@@ -130,6 +133,7 @@ export const modelsProviders: Provider[] = [
   ModelChoice,
   Naming,
   NotebookEntries,
+  KeptScripts,
   OracleText,
   PermissionPolicy,
   PlaybookRules,
