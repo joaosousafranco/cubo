@@ -71,6 +71,8 @@ export type TranscriptEntry =
       readonly optionName?: string;
       /** The limit the office refused it under. */
       readonly rule?: string;
+      /** Who answered the question for the user: the floor director's name. */
+      readonly answeredBy?: string;
       readonly at: string;
     };
 

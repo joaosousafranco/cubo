@@ -1937,6 +1937,85 @@ Find what is broken.
         });
       });
 
+      it('takes the director’s newest open watch task from before desks as the desk, its packet cleared, and opens no second one', async () => {
+        // Arrange
+        const watch = (id: string, createdAt: string) =>
+          aTask({
+            id,
+            staffId: 'staff-9',
+            agentTypeId: 'floor-director',
+            status: 'idle',
+            prompt: 'Watch over the floor\nTell me what you see.',
+            createdAt,
+          });
+        const office = await directed([
+          watch('older-watch', '2026-12-01T00:00:00.000Z'),
+          {
+            ...watch('old-watch', '2026-12-02T00:00:00.000Z'),
+            review: { since: TEST_NOW, summary: 'Watched.', checks: [] },
+            following: { since: TEST_NOW },
+          },
+          { ...watch('sub-watch', '2026-12-03T00:00:00.000Z'), parentTaskId: 'older-watch' },
+          aTask({ id: 'their-other', staffId: 'staff-9', status: 'idle', prompt: 'Fix the bug' }),
+        ]);
+
+        // Act
+        const [desk, failure] = await office.tasksService.deskOf(DORA, {
+          prompt: 'Watch over the floor',
+        });
+        const [again] = await office.tasksService.deskOf(DORA, { prompt: 'Watch over the floor' });
+
+        // Assert
+        const adopted = office.journal.get('old-watch');
+        expect({
+          failure,
+          desk: desk?.task.id,
+          opened: desk?.opened,
+          again: again?.task.id,
+          adopted: { desk: adopted?.desk, review: adopted?.review, following: adopted?.following },
+          desks: office.journal
+            .all()
+            .filter((task) => task.desk)
+            .map((task) => task.id),
+        }).toEqual({
+          failure: undefined,
+          desk: 'old-watch',
+          opened: undefined,
+          again: 'old-watch',
+          adopted: { desk: true, review: undefined, following: undefined },
+          desks: ['old-watch'],
+        });
+      });
+
+      it('opens the desk in a run mode that never plans first, whatever the floor’s dial', async () => {
+        // Arrange
+        const office = await loaded({
+          floors: [
+            aFloor({
+              lead: { staffId: 'staff-9', since: TEST_NOW },
+              autonomy: { preset: 'autopilot', levels: PRESET_LEVELS.autopilot, planFirst: true },
+            }),
+          ],
+          staff: [aStaffMember(), DORA],
+          agentTypes: [
+            anAgentType(),
+            anAgentType({ id: 'floor-director', hidden: true, defaultRunMode: 'plan' }),
+          ],
+          tasks: [],
+        });
+
+        // Act
+        const [desk] = await office.tasksService.deskOf(DORA, { prompt: 'Watch over the floor' });
+
+        // Assert
+        const { runMode, planFirst, levels } = desk!.task;
+        expect({ runMode, planFirst, levels }).toEqual({
+          runMode: 'manual',
+          planFirst: undefined,
+          levels: undefined,
+        });
+      });
+
       it('opens no desk for a director being fired, even when the watch looks meanwhile', async () => {
         // Arrange
         const office = await directed([{ ...DESK, status: 'idle' }]);

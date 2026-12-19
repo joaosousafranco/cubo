@@ -36,4 +36,6 @@ export type LeadEntry = {
   readonly staffId?: string;
   /** What was said or decided, in a line. */
   readonly text?: string;
+  /** What the entry is remembered by, apart from what it says: the pair of task trees of a `conflict`. */
+  readonly key?: string;
 };

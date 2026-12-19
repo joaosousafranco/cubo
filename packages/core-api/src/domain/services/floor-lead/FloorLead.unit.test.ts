@@ -83,6 +83,32 @@ describe('FloorLead', () => {
       });
     });
 
+    it('hires one director when two hires for the floor come at once', async () => {
+      // Arrange
+      const built = office(null);
+
+      // Act
+      const results = await Promise.all([built.lead.hire('floor-1'), built.lead.hire('floor-1')]);
+
+      // Assert
+      const directors = built.staff
+        .all()
+        .filter((member) => member.agentTypeId === 'floor-director');
+      expect({
+        failures: results.map(([, failure]) => failure),
+        directors: directors.map((member) => member.id),
+        lead: built.floors.find('floor-1')?.lead?.staffId,
+        offices: built.floors
+          .find('floor-1')
+          ?.departments.filter((d) => d.name === DIRECTOR_DEPARTMENT).length,
+      }).toEqual({
+        failures: [undefined, new FloorHasLeadFailure('floor-1')],
+        directors: [results[0]?.[0]?.id],
+        lead: results[0]?.[0]?.id,
+        offices: 1,
+      });
+    });
+
     it('hires no second director, and leaves the floor as it was when nobody could be hired', async () => {
       // Arrange
       const taken = office('staff-2');
@@ -106,6 +132,24 @@ describe('FloorLead', () => {
         missing: new FloorNotFoundFailure('floor-9'),
         departments: ['Engineering'],
       });
+    });
+
+    it('still hires after a hire for the floor that threw', async () => {
+      // Arrange
+      const built = office(null);
+      vi.spyOn(built.floors, 'get').mockRejectedValueOnce(new Error('disk'));
+
+      // Act
+      const [thrown, hired] = await Promise.allSettled([
+        built.lead.hire('floor-1'),
+        built.lead.hire('floor-1'),
+      ]);
+
+      // Assert
+      expect({
+        thrown: thrown.status,
+        hired: hired.status === 'fulfilled' ? hired.value[0]?.agentTypeId : undefined,
+      }).toEqual({ thrown: 'rejected', hired: 'floor-director' });
     });
 
     it('says when it cannot read the floor, keep the office or seat the hire', async () => {
@@ -692,7 +736,7 @@ describe('FloorLead', () => {
             .map(({ kind, text, taskId, staffId }) => [kind, text, taskId, staffId]),
           notice: built.events.events.find((event) => event.type === 'notice'),
         }).toEqual({
-          decision: { kind: 'answered', optionId: 'choice:1' },
+          decision: { kind: 'answered', optionId: 'choice:1', by: 'Marta' },
           asks: true,
           exactly: true,
           log: [
@@ -748,7 +792,7 @@ describe('FloorLead', () => {
         const decision = await deciding;
 
         // Assert
-        expect(decision).toEqual({ kind: 'answered', optionId: 'choice:0' });
+        expect(decision).toEqual({ kind: 'answered', optionId: 'choice:0', by: 'Marta' });
       });
 
       it('gives the agent the option the director picks while the question waits', async () => {
@@ -815,6 +859,43 @@ describe('FloorLead', () => {
           decisions: [{ kind: 'user' }, { kind: 'user' }, { kind: 'user' }],
           asked: 0,
         });
+      });
+
+      it('leaves the question to the user when its briefing cannot be written, and answers the next one', async () => {
+        // Arrange
+        const built = office();
+        vi.spyOn(built.taskCardBoard, 'cardsOf').mockRejectedValueOnce(new Error('disk'));
+
+        // Act
+        const first = await built.lead.answerMidTurn(aTask(), QUESTION);
+        const deciding = built.lead.answerMidTurn(aTask(), QUESTION);
+        await answerOracle(built, 'answer: 1 | Per line');
+        const second = await deciding;
+
+        // Assert
+        expect({ first, second }).toEqual({
+          first: { kind: 'user' },
+          second: { kind: 'answered', optionId: 'choice:0', by: 'Marta' },
+        });
+      });
+
+      it('leaves a question with only refusals to pick to the user, without asking the director', async () => {
+        // Arrange
+        const built = office();
+        const refusals = {
+          ...QUESTION,
+          options: QUESTION.options.filter((o) => o.id === 'decline'),
+        };
+
+        // Act
+        const decision = await built.lead.answerMidTurn(aTask(), refusals);
+
+        // Assert
+        expect({
+          decision,
+          asked: built.oracleRuntime.sessions.length,
+          log: built.lead.list(),
+        }).toEqual({ decision: { kind: 'user' }, asked: 0, log: [] });
       });
 
       it('leaves the fourth answer in a row to the user, counting turn-end and mid-turn answers together', async () => {

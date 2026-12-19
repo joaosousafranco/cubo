@@ -1,22 +1,28 @@
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
-import { anAgentType, aStaffMember, aTask } from '../../../../test/builders';
+import { aFloor, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import type { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
+import type { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { StaffRepository } from '../../../repositories/staff-repository/StaffRepository';
 import type { AgentType } from '../../models/AgentType';
 import type { TaskArtifacts } from '../../models/Files';
+import type { Floor } from '../../models/Floor';
 import type { StaffMember } from '../../models/StaffMember';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
+import { CARD_FILES_MAX } from '../../models/TaskCard';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import type { FilesService } from '../files-service/FilesService';
 import type { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskCardBoard } from './TaskCardBoard';
 
 const models = new TestModels();
+const WORKTREE = { repository: '/work/orders-api', path: '/work/trees/fix', branch: 'fix' };
+/** A task working in a folder of its own, whose touched files the board reads. */
+const own = (overrides: Partial<Task> = {}): Task => aTask({ worktree: WORKTREE, ...overrides });
 
-function setup(tasks: Task[], paths: string[] = ['a.ts']) {
+function setup(tasks: Task[], paths: string[] = ['a.ts'], floors: Floor[] = [aFloor()]) {
   const journal = mock<TaskJournal>({
     all: () => tasks,
     get: (id: string) => tasks.find((task) => task.id === id),
@@ -36,6 +42,7 @@ function setup(tasks: Task[], paths: string[] = ['a.ts']) {
     ]),
     models.taskLifecycle,
     models.taskCards,
+    new InMemoryRepository<Floor>(floors),
   );
   return { board, taskFiles };
 }
@@ -65,7 +72,7 @@ describe('TaskCardBoard', () => {
 
       it('names the person and the type, and lists the touched files', async () => {
         // Arrange
-        const { board } = setup([aTask({ id: 't1' })], ['a.ts', 'b.ts']);
+        const { board } = setup([own({ id: 't1' })], ['a.ts', 'b.ts']);
 
         // Act
         const [card] = await board.cardsOf('floor-1');
@@ -113,7 +120,7 @@ describe('TaskCardBoard', () => {
 
       it('asks for a task files once while its updatedAt is unchanged, and again after it changes', async () => {
         // Arrange
-        const task = aTask({ id: 't1' });
+        const task = own({ id: 't1' });
         const tasks = [task];
         const { board, taskFiles } = setup(tasks);
 
@@ -126,6 +133,67 @@ describe('TaskCardBoard', () => {
 
         // Assert
         expect({ calls, after: taskFiles.mock.calls.length }).toEqual({ calls: 1, after: 2 });
+      });
+
+      it('keeps every touched file on the card, past the cap its description shows', async () => {
+        // Arrange
+        const paths = Array.from({ length: CARD_FILES_MAX + 5 }, (_, i) => `f${i}.ts`);
+        const { board } = setup([own({ id: 't1' })], paths);
+
+        // Act
+        const card = await board.cardOf('t1');
+
+        // Assert
+        expect(card?.files).toEqual(paths);
+      });
+
+      it('gives no files to a task without a folder of its own, without reading the floor’s', async () => {
+        // Arrange
+        const { board, taskFiles } = setup([
+          aTask({ id: 'in-place', inPlace: true }),
+          aTask({ id: 'moved-in', movedIn: true }),
+          aTask({ id: 'not-started', status: 'queued' }),
+          aTask({
+            id: 'copy',
+            copy: { taskId: 'copy', source: '/work/orders-api', path: '/copies/copy' },
+          }),
+        ]);
+
+        // Act
+        const cards = await board.cardsOf('floor-1');
+
+        // Assert
+        expect({
+          files: Object.fromEntries(cards.map((card) => [card.taskId, card.files])),
+          reads: taskFiles.mock.calls.map(([taskId]) => taskId),
+        }).toEqual({
+          files: { 'in-place': [], 'moved-in': [], 'not-started': [], copy: ['a.ts'] },
+          reads: ['copy'],
+        });
+      });
+
+      it('leaves out every task of the floor’s director', async () => {
+        // Arrange
+        const { board } = setup(
+          [
+            own({ id: 'theirs', staffId: 'staff-9', title: 'Watch over the floor (old)' }),
+            own({ id: 'lead-task' }),
+          ],
+          ['a.ts'],
+          [aFloor({ lead: { staffId: 'staff-9', since: '2026-01-01T00:00:00.000Z' } })],
+        );
+
+        // Act
+        const [cards, theirs] = await Promise.all([
+          board.cardsOf('floor-1'),
+          board.cardOf('theirs'),
+        ]);
+
+        // Assert
+        expect({ cards: cards.map((card) => card.taskId), theirs }).toEqual({
+          cards: ['lead-task'],
+          theirs: undefined,
+        });
       });
 
       it('has no card for a task that does not exist, is the desk or is closed', async () => {
@@ -150,7 +218,7 @@ describe('TaskCardBoard', () => {
     describe('error handling', () => {
       it('gives an empty file list when the files cannot be read', async () => {
         // Arrange
-        const { board, taskFiles } = setup([aTask({ id: 't1' })]);
+        const { board, taskFiles } = setup([own({ id: 't1' })]);
         taskFiles.mockResolvedValueOnce(Fail(new TaskNotFoundFailure('t1')));
 
         // Act
@@ -158,6 +226,43 @@ describe('TaskCardBoard', () => {
 
         // Assert
         expect(card?.files).toEqual([]);
+      });
+
+      it('reads the files again next time after a read that failed', async () => {
+        // Arrange
+        const { board, taskFiles } = setup([own({ id: 't1' })], ['a.ts']);
+        taskFiles.mockResolvedValueOnce(Fail(new TaskNotFoundFailure('t1')));
+
+        // Act
+        const first = await board.cardOf('t1');
+        const second = await board.cardOf('t1');
+
+        // Assert
+        expect({
+          first: first?.files,
+          second: second?.files,
+          reads: taskFiles.mock.calls.length,
+        }).toEqual({ first: [], second: ['a.ts'], reads: 2 });
+      });
+
+      it('keeps every task on the board when the floor cannot be read', async () => {
+        // Arrange
+        const { board } = setup([own({ id: 't1' })]);
+        const failing = new TaskCardBoard(
+          mock<TaskJournal>({ all: () => [own({ id: 't1' })], get: () => own({ id: 't1' }) }),
+          mock<FilesService>({ taskFiles: async () => Ok({ files: [], truncated: false }) }),
+          new InMemoryRepository<StaffMember>([]),
+          new InMemoryRepository<AgentType>([]),
+          models.taskLifecycle,
+          models.taskCards,
+          mock<FloorsRepository>({ get: async () => Fail(new StorageFailure('x')) }),
+        );
+
+        // Act
+        const cards = [await board.cardsOf('floor-1'), await failing.cardsOf('floor-1')];
+
+        // Assert
+        expect(cards.map((each) => each.map((card) => card.taskId))).toEqual([['t1'], ['t1']]);
       });
 
       it('has no people or types when the repositories fail', async () => {
@@ -173,6 +278,7 @@ describe('TaskCardBoard', () => {
           mock<AgentTypesRepository>(failing),
           models.taskLifecycle,
           models.taskCards,
+          new InMemoryRepository<Floor>([]),
         );
 
         // Act

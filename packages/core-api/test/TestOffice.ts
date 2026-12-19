@@ -384,6 +384,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     agentTypes,
     models.taskLifecycle,
     models.taskCards,
+    floors,
   );
   const lead = new FloorLead(
     floors,
@@ -626,6 +627,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     notices,
     floorLibrary,
     usage,
+    lead,
   );
   const interview = new FloorInterview(
     floors,
