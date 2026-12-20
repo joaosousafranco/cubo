@@ -140,6 +140,29 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     (await office.snapshot()).tasks.find((task) => task.id === taskId)?.review;
   const filesRead = async (taskId: string) =>
     taskFiles.parse(await office.read(`/api/tasks/${taskId}/files`));
+  const workKept = async () =>
+    (await office.snapshot()).notices
+      .filter((notice) => notice.kind === 'workKept')
+      .map((notice) => ('taskId' in notice ? notice.taskId : undefined));
+
+  describe('dropping work whose changes could be read', () => {
+    it('lets it go without telling the user it was kept', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const branch = branchOf(taskId);
+
+      // Act
+      const dropped = await office.run('tasks.drop', { taskId });
+
+      // Assert
+      expect({
+        ok: dropped.ok,
+        branch: (await git(office.project, 'branch', '--list', branch)).trim(),
+        told: await workKept(),
+      }).toEqual({ ok: true, branch: '', told: [] });
+    }, 40_000);
+  });
 
   /** Untracked scratch in both of the office's scratch folders of the task's worktree. */
   async function scratchIn(taskId: string) {
@@ -310,6 +333,44 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       });
     }, 40_000);
 
+    it('is replaced when Review reads the files of an old worktree that never had an attachment, and Commit and merge puts its app on main', async () => {
+      // Arrange: an earlier version made the worktree with an untracked `*`, and the app built there was hidden by it.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'hello there');
+      const worktree = worktreeOf(taskId);
+      await writeFile(join(worktree, '.cubo', '.gitignore'), '*\n');
+      await mkdir(join(worktree, '.cubo', 'apps', 'demo'), { recursive: true });
+      await writeFile(join(worktree, '.cubo', 'apps', 'demo', 'APP.md'), '# Demo\n');
+      const hidden = await git(worktree, 'status', '--porcelain', '--untracked-files=all');
+
+      // Act
+      const files = await filesRead(taskId);
+      const ignore = await readFile(join(worktree, '.cubo', '.gitignore'), 'utf8');
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
+
+      // Assert
+      const onMain = await onBranch('main');
+      expect({
+        hidden,
+        paths: files.files.map((file) => file.path),
+        ignore,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        app: await atMain('.cubo/apps/demo/APP.md'),
+        scratch: onMain.filter((path) => path === '.cubo/.gitignore'),
+      }).toEqual({
+        hidden: '',
+        paths: ['.cubo/apps/demo/APP.md'],
+        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        ok: true,
+        failure: undefined,
+        outcome: 'delivered',
+        app: '# Demo\n',
+        scratch: [],
+      });
+    }, 40_000);
+
     it('is left as it is in a new worktree of a repository that tracks it: the repository chose it', async () => {
       // The repository tracks the old file, so it is the repository's choice: the office neither rewrites nor lists it.
       // Arrange
@@ -465,6 +526,100 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         known: after.known,
         paths: after.files.map((file) => file.path),
       }).toEqual({ before: false, known: undefined, paths: ['notes.txt'] });
+    }, 40_000);
+
+    it('lists the uncommitted file on the packet when Review reads the files once the folder can be read', async () => {
+      // Arrange
+      const taskId = await unreadable();
+      const before = office.task(taskId)?.review?.uncommitted;
+      await chmod(worktreeOf(taskId), 0o755);
+
+      // Act
+      await filesRead(taskId);
+
+      // Assert
+      expect({
+        before,
+        record: office.task(taskId)?.review?.uncommitted,
+        shown: (await snapshotReview(taskId))?.uncommitted,
+      }).toEqual({
+        before: undefined,
+        record: { paths: ['notes.txt'], count: 1 },
+        shown: { paths: ['notes.txt'], count: 1 },
+      });
+    }, 40_000);
+
+    it('ships with Commit and merge once Review has read the files again', async () => {
+      // Arrange
+      const taskId = await unreadable();
+      await chmod(worktreeOf(taskId), 0o755);
+      await filesRead(taskId);
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        onMain: await atMain('notes.txt'),
+      }).toEqual({
+        ok: true,
+        failure: undefined,
+        outcome: 'delivered',
+        onMain: 'Written by the fake agent on turn 1.\n',
+      });
+    }, 40_000);
+
+    it('refuses a plain Merge before Review read the files again with an UncommittedWorkFailure, and lists the file', async () => {
+      // Arrange
+      const taskId = await unreadable();
+      await chmod(worktreeOf(taskId), 0o755);
+      const main = await git(office.project, 'rev-parse', 'main');
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        main: await git(office.project, 'rev-parse', 'main'),
+        record: office.task(taskId)?.review?.uncommitted,
+      }).toEqual({
+        ok: false,
+        failure: expect.objectContaining({ name: 'UncommittedWorkFailure', count: 1 }),
+        outcome: undefined,
+        main,
+        record: { paths: ['notes.txt'], count: 1 },
+      });
+    }, 40_000);
+
+    it('tells the user the work was kept when they drop it, and keeps it on disk', async () => {
+      // Arrange
+      const taskId = await unreadable();
+      const worktree = worktreeOf(taskId);
+
+      // Act
+      const dropped = await office.run('tasks.drop', { taskId });
+      await chmod(worktree, 0o755);
+
+      // Assert
+      expect({
+        ok: dropped.ok,
+        outcome: office.task(taskId)?.outcome,
+        work: await readFile(join(worktree, 'notes.txt'), 'utf8').catch(() => 'gone'),
+        branch: (await git(office.project, 'branch', '--list', branchOf(taskId))).trim() !== '',
+        told: await workKept(),
+      }).toEqual({
+        ok: true,
+        outcome: 'dropped',
+        work: 'Written by the fake agent on turn 1.\n',
+        branch: true,
+        told: [taskId],
+      });
     }, 40_000);
 
     it.each(['tasks.close', 'tasks.drop'])(
