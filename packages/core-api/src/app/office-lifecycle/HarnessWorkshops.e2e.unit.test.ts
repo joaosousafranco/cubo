@@ -136,6 +136,36 @@ describe('Harness workshops (end to end with a real ACP agent process)', () => {
   });
 
   describe('error handling', () => {
+    it('refuses to change a built-in harness with an agent, starting no workshop', async () => {
+      // Arrange
+      const builtIn = (await office.snapshot()).harnesses.find((one) => one.builtIn);
+
+      // Act
+      const started = await office.run('workshops.start', {
+        kind: 'harness',
+        text: 'Give it my gateway key',
+        targetId: builtIn?.id,
+      });
+      const snapshot = await office.snapshot();
+
+      // Assert
+      expect({
+        started,
+        workshops: snapshot.workshops ?? [],
+        folders: await office.filesHolding('Give it my gateway key'),
+      }).toEqual({
+        started: {
+          ok: false,
+          failure: expect.objectContaining({
+            name: 'BuiltInHarnessFailure',
+            harnessId: builtIn?.id,
+          }),
+        },
+        workshops: [],
+        folders: [],
+      });
+    });
+
     it('refuses a draft that writes a value in its environment, keeping the workshop open and the value nowhere', async () => {
       // Arrange
       const started = valueIn(
