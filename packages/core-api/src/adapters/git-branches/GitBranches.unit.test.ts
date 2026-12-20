@@ -300,6 +300,94 @@ describe('GitBranches', () => {
       });
     });
 
+    it('lists and commits the files the repository tracks in .cubo/scripts and .cubo/attachments, not the scratch beside them', async () => {
+      // Arrange: a script and a picture the repository keeps there, then one changed and one deleted, beside new scratch.
+      for (const where of ['scripts', 'attachments']) {
+        await mkdir(join(folder, '.cubo', where), { recursive: true });
+      }
+      await writeFile(join(folder, '.cubo', 'scripts', 'release.sh'), 'v1\n');
+      await writeFile(join(folder, '.cubo', 'attachments', 'logo.svg'), '<svg/>\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Kept under .cubo');
+      await writeFile(join(folder, '.cubo', 'scripts', 'release.sh'), 'v2\n');
+      await rm(join(folder, '.cubo', 'attachments', 'logo.svg'));
+      await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'scratch\n');
+      await writeFile(join(folder, '.cubo', 'attachments', 'notes.txt'), 'scratch\n');
+
+      // Act
+      const [listed] = await branches.uncommitted(folder);
+      const [, committed] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+      const [after] = await branches.uncommitted(folder);
+
+      // Assert
+      expect({
+        listed: [...(listed ?? [])].sort(),
+        committed,
+        inCommit: (await git(folder, 'show', '--name-status', '--format=', 'HEAD')).trim(),
+        after,
+        left: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({
+        listed: ['.cubo/attachments/logo.svg', '.cubo/scripts/release.sh'],
+        committed: undefined,
+        inCommit: 'D\t.cubo/attachments/logo.svg\nM\t.cubo/scripts/release.sh',
+        after: [],
+        left: '?? .cubo/attachments/notes.txt\n?? .cubo/scripts/count.sh',
+      });
+    });
+
+    it('commits in a worktree whose .cubo ignore file hides scratch in both .cubo/scripts and .cubo/attachments', async () => {
+      // Arrange: the ignore file a worktree gets, and scratch it hides; git refuses to add an ignored path named to it.
+      for (const where of ['scripts', 'attachments']) {
+        await mkdir(join(folder, '.cubo', where), { recursive: true });
+      }
+      await writeFile(join(folder, '.cubo', '.gitignore'), 'attachments/\nscripts/\n.gitignore\n');
+      await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'scratch\n');
+      await writeFile(join(folder, '.cubo', 'attachments', 'notes.txt'), 'scratch\n');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+      // Act
+      const [listed] = await branches.uncommitted(folder);
+      const [, committed] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        listed,
+        committed,
+        inCommit: await git(folder, 'show', '--name-only', '--format=', 'HEAD'),
+        left: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({
+        listed: ['notes.md'],
+        committed: undefined,
+        inCommit: 'notes.md',
+        left: '',
+      });
+    });
+
+    it('leaves the index as it was when the commit fails', async () => {
+      // Arrange: a file the agent staged itself, one it did not, and a hook that refuses every commit.
+      await writeFile(join(folder, 'staged.md'), 'staged\n');
+      await git(folder, 'add', 'staged.md');
+      await writeFile(join(folder, 'loose.md'), 'loose\n');
+      await writeFile(join(folder, 'README.md'), '# Changed\n');
+      await writeFile(join(folder, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
+      });
+
+      // Act
+      const [, failure] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        failed: failure instanceof WorkspaceFailure,
+        staged: await git(folder, 'diff', '--cached', '--name-only'),
+        status: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({
+        failed: true,
+        staged: 'staged.md',
+        status: 'M README.md\nA  staged.md\n?? loose.md',
+      });
+    });
+
     it('commits as the office when nobody set who commits, and as the user when they did', async () => {
       // Arrange: no identity anywhere, and git may not make one up from the machine.
       vi.stubEnv('GIT_CONFIG_GLOBAL', join(parent, 'no-global-config'));
@@ -366,6 +454,25 @@ describe('GitBranches', () => {
       expect(
         [outside, commitOutside, nothing].map((failure) => failure instanceof WorkspaceFailure),
       ).toEqual([true, true, true]);
+    });
+
+    it('refuses to commit over a merge left half done, touching nothing', async () => {
+      // Arrange
+      await branchWith(folder, 'office/ada', 'README.md', '# Ada\n');
+      await writeFile(join(folder, 'README.md'), '# Mine\n');
+      await git(folder, 'commit', '-q', '-am', 'Mine');
+      await new GitCommand().run(folder, ['merge', '--no-edit', 'office/ada']);
+      const before = await git(folder, 'status', '--porcelain');
+
+      // Act
+      const [, failure] = await branches.commitAll(folder, 'Over a conflict');
+
+      // Assert
+      expect({
+        failed: failure instanceof WorkspaceFailure,
+        status: await git(folder, 'status', '--porcelain'),
+        log: await git(folder, 'log', '--format=%s', '-1'),
+      }).toEqual({ failed: true, status: before, log: 'Mine' });
     });
   });
 
