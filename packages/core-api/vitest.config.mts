@@ -8,7 +8,12 @@ export default defineConfig({
   oxc: false,
   plugins: [swc.vite()],
   resolve: {
-    alias: [{ find: /^@cubo\/contract\/(.*)$/, replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)) }],
+    alias: [
+      {
+        find: /^@cubo\/contract\/(.*)$/,
+        replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)),
+      },
+    ],
   },
   test: {
     globals: true,
@@ -20,7 +25,12 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/main.ts', 'src/mcp-shim.ts', 'src/**/models/**/*.model.ts'],
+      exclude: [
+        'src/**/*.test.ts',
+        'src/main.ts',
+        'src/mcp-shim.ts',
+        'src/**/models/**/*.model.ts',
+      ],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
   },

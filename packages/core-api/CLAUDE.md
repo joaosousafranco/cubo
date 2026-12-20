@@ -62,7 +62,8 @@ export class SnapshotController {
   @Get()
   async snapshot(): Promise<OfficeSnapshot> {
     const [snapshot, failure] = await this.queries.snapshot();
-    if (isFailure(StorageFailure)(failure)) throw new InternalServerErrorException(failureView(failure));
+    if (isFailure(StorageFailure)(failure))
+      throw new InternalServerErrorException(failureView(failure));
     return snapshot;
   }
 }

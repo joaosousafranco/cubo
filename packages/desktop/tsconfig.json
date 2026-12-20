@@ -1,21 +1,11 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "lib": [
-      "ES2023"
-    ],
-    "types": [
-      "node",
-      "vitest/globals"
-    ],
+    "lib": ["ES2023"],
+    "types": ["node", "vitest/globals"],
     "paths": {
-      "@cubo/contract/*": [
-        "../contract/src/*"
-      ]
+      "@cubo/contract/*": ["../contract/src/*"]
     }
   },
-  "include": [
-    "src/**/*",
-    "test/**/*"
-  ]
+  "include": ["src/**/*", "test/**/*"]
 }

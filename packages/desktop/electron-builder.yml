@@ -12,8 +12,8 @@ files:
   - package.json
   # Source maps and type declarations are never read at run time, and they are more than a third of the files: copying
   # fewer files keeps the packaging under the macOS runner's limit on open files.
-  - '!**/*.map'
-  - '!**/*.d.{ts,mts,cts}'
+  - "!**/*.map"
+  - "!**/*.d.{ts,mts,cts}"
 # No archive: the office starts programs from its node_modules (the agent adapter and its CLI, node-pty's spawn-helper,
 # Playwright), and a program cannot be started from inside one.
 asar: false
@@ -29,12 +29,12 @@ mac:
   category: public.app-category.developer-tools
   # Each package carries the speech runtime's binaries for its own OS only.
   files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**'
+    - "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
   icon: build/icon.png
   # Signed ad hoc, which is free: Apple silicon Macs then ask about an unidentified developer instead of calling the
   # app damaged. No hardened runtime: it is there for notarisation, which needs a paid certificate, and it would stop
   # the app from loading the native modules and programs it ships.
-  identity: '-'
+  identity: "-"
   hardenedRuntime: false
   # A tray-only app: no Dock icon, no menu bar of its own.
   extendInfo:
@@ -47,7 +47,7 @@ win:
     - target: nsis
       arch: [x64]
   files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**'
+    - "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**"
   icon: build/icon.png
 nsis:
   artifactName: Cubo-windows-x64-setup.${ext}
@@ -64,7 +64,7 @@ linux:
       arch: [x64]
   category: Development
   files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**'
+    - "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**"
   icon: build/icon.png
   # The package is @cubo/desktop, and Linux would name the program after it: a name with @ and / is not a valid file name.
   executableName: cubo
