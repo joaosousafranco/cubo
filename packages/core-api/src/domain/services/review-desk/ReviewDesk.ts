@@ -25,7 +25,7 @@ import { TurnReading } from '../../models/TurnReading';
 import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import type { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Branches } from '../../ports/Branches';
+import { Branches, type MergeFailure } from '../../ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CheckCommands } from '../../ports/CheckCommands';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -58,7 +58,7 @@ type ReviewFailure =
   | SpecPicksNeededFailure
   | UncommittedWorkFailure
   | CommitFailure
-  | MergeConflictFailure;
+  | MergeFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 

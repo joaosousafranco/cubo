@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { Fail, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { TestModels } from '../../../test/TestModels';
+import { BaseUncommittedFailure } from '../../domain/models/BaseUncommittedFailure';
 import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
+import { NothingToMergeFailure } from '../../domain/models/NothingToMergeFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
 import { GitBranches } from './GitBranches';
@@ -110,13 +112,15 @@ describe('GitBranches', () => {
 
       // Assert: the conflicting files are named, and nothing is left half merged.
       expect({
-        dirty: dirty?.message,
+        dirty,
+        named: dirty instanceof BaseUncommittedFailure,
         conflict,
         apart,
         clean,
         status: await git(folder, 'status', '--porcelain'),
       }).toEqual({
-        dirty: 'main has changes nobody committed; commit them first.',
+        dirty: new BaseUncommittedFailure('main'),
+        named: true,
         conflict: new MergeConflictFailure('main', ['README.md']),
         apart: new MergeConflictFailure('main', ['README.md']),
         clean: undefined,
@@ -156,12 +160,16 @@ describe('GitBranches', () => {
 
       // Assert
       expect({
-        apart: apart?.message,
-        here: here?.message,
+        apart,
+        here,
+        named: [apart, here].map((failure) => failure instanceof NothingToMergeFailure),
+        message: here?.message,
         moved: (await git(folder, 'rev-parse', 'main')) !== before,
       }).toEqual({
-        apart: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
-        here: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
+        apart: new NothingToMergeFailure('office/idle', 'main'),
+        here: new NothingToMergeFailure('office/idle', 'main'),
+        named: [true, true],
+        message: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
         moved: false,
       });
     });

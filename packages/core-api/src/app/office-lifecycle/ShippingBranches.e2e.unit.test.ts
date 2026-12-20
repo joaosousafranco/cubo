@@ -286,7 +286,11 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         told: await alreadyMerged(),
       }).toEqual({
         ok: false,
-        failure: expect.objectContaining({ message: expect.stringContaining('nothing to merge') }),
+        failure: expect.objectContaining({
+          name: 'NothingToMergeFailure',
+          into: 'main',
+          message: expect.stringContaining('nothing to merge'),
+        }),
         outcome: undefined,
         main: before,
         told: [],
@@ -328,6 +332,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
           moved: before,
           ok: false,
           failure: expect.objectContaining({
+            name: 'NothingToMergeFailure',
+            into: 'main',
             message: expect.stringContaining('nothing to merge'),
           }),
           outcome: undefined,
