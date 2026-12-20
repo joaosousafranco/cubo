@@ -64,6 +64,8 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     /** What went ahead, as the agent named it. */
     action: z.string(),
     actionKind: z.enum(ACTION_KINDS),
+    /** How many times the person went ahead on the task while this notice was unread, the latest named; 1 when left out. */
+    count: z.number().optional(),
   }),
   z.object({
     kind: z.literal('leadAnswered'),

@@ -168,7 +168,7 @@ describe('TeamworkService', () => {
       expect(text).toContain('come back to you together, in one message');
     });
 
-    it('gives the work to the only person of the type, in the task’s run mode, and tells the office', async () => {
+    it('gives the work to the only person of the type, in the task’s run mode, with no notice', async () => {
       // Arrange
       const office = await team({
         tasks: [
@@ -190,7 +190,7 @@ describe('TeamworkService', () => {
       expect({
         text: text?.split('. It works')[0],
         subTask: { ...subTask, id: undefined },
-        notice: office.events.notices.at(-1),
+        notices: office.events.notices,
       }).toEqual({
         text: 'Delegated: Bruno (Tester) has started on the sub-task',
         subTask: expect.objectContaining({
@@ -204,16 +204,7 @@ describe('TeamworkService', () => {
           runMode: 'yolo',
           parentTaskId: 'task-1',
         }),
-        notice: expect.objectContaining({
-          kind: 'delegated',
-          taskId: subTask!.id,
-          parentTaskId: 'task-1',
-          title: 'Test the rounding',
-          byName: 'Rita',
-          staffId: 'staff-2',
-          toName: 'Bruno',
-          agentTypeId: 'automation-qa',
-        }),
+        notices: [],
       });
     });
 
@@ -366,16 +357,9 @@ describe('TeamworkService', () => {
       await teamwork(office).delegate('task-1', BRIEF);
 
       // Assert
-      const notice = office.events.notices.at(-1);
-      expect({
-        prompt: subTasksOf(office)[0]?.prompt,
-        byName: notice !== undefined && 'byName' in notice,
-      }).toEqual({
-        prompt: expect.stringContaining(
-          'A sub-task from a Software Engineer, part of the task "Fix VAT".',
-        ),
-        byName: false,
-      });
+      expect(subTasksOf(office)[0]?.prompt).toEqual(
+        expect.stringContaining('A sub-task from a Software Engineer, part of the task "Fix VAT".'),
+      );
     });
 
     it.each([
