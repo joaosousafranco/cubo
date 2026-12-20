@@ -275,7 +275,8 @@ export class ReviewDesk {
   /**
    * What a task's work changed, read each time Review opens. An open packet's note of files nobody committed is read
    * again with it: a worktree that could not be read when the packet was built shows its "Commit and …" buttons once it
-   * can. While the worktree still cannot be read, the note stays as it was.
+   * can. While the worktree still cannot be read, the note stays as it was. A ship that wrote the packet or ended the
+   * task while git was read found out later than this read did: what it wrote stays.
    */
   async taskFiles(
     taskId: string,
@@ -284,17 +285,23 @@ export class ReviewDesk {
     const [task] = this.inReview(taskId, 'read');
     if (task?.worktree && !task.outcome) {
       const [dirty] = await this.branches.uncommitted(task.worktree.path);
-      if (dirty) this.listUncommitted(task, dirty);
+      const now = this.journal.get(taskId);
+      if (dirty && !now?.outcome && now?.review === task.review) this.listUncommitted(task, dirty);
     }
     return files;
   }
 
-  /** Lists on the packet the files nobody committed in the task's worktree, or none. */
+  /**
+   * Lists on the packet the files nobody committed in the task's worktree, or none, over the packet as it is now: what
+   * a ship noted meanwhile stays. A list that did not change is not saved again.
+   */
   private listUncommitted(task: InReview, paths: readonly string[]): void {
-    const { uncommitted: _listed, ...review } = task.review;
+    const current = this.journal.get(task.id)!;
+    const { uncommitted: listed, ...review } = current.review!;
     const uncommitted = this.review.uncommittedOf(paths);
+    if (this.review.sameUncommitted(listed, uncommitted)) return;
     this.journal.save({
-      ...this.journal.get(task.id)!,
+      ...current,
       review: { ...review, ...(uncommitted ? { uncommitted } : {}) },
     });
   }

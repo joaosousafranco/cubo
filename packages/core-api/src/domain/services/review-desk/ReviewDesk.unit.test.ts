@@ -398,6 +398,76 @@ describe('ReviewDesk', () => {
         });
       });
 
+      it('keeps what a ship found while Review was reading the packet’s files', async () => {
+        // Arrange: each read of the files waits while a ship runs; one ship conflicts, one commits then fails to merge,
+        // one delivers.
+        const conflicted = await office([
+          aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+        ]);
+        conflicted.branches.conflicts = ['a.ts'];
+        const emptied = await dirtyOffice();
+        emptied.journal.save({
+          ...emptied.journal.get('task-1')!,
+          review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+        });
+        emptied.branches.mergeFails = 'It conflicts.';
+        const delivered = await dirtyOffice();
+        const reads = [conflicted, emptied, delivered].map((one) => {
+          let shipped = (): void => undefined;
+          one.branches.pause = new Promise((resume) => {
+            shipped = resume;
+          });
+          return { read: one.review.taskFiles('task-1'), shipped };
+        });
+        // Each read has reached git before its ship starts.
+        await vi.waitFor(() =>
+          expect([conflicted, emptied, delivered].map((one) => one.branches.pause)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+          ]),
+        );
+
+        // Act
+        await conflicted.review.ship('task-1', 'merge');
+        await emptied.review.ship('task-1', 'merge', {}, {}, true);
+        await delivered.review.ship('task-1', 'merge', {}, {}, true);
+        for (const { read, shipped } of reads) {
+          shipped();
+          await read;
+        }
+
+        // Assert: the stale read wrote nothing over the ship's result.
+        expect(delivered.journal.get('task-1')?.outcome).toBe('delivered');
+        expect([conflicted, emptied, delivered].map((one) => one.journal.get('task-1'))).toEqual([
+          expect.objectContaining({
+            review: { ...PACKET, mergeConflict: { into: 'main', files: ['a.ts'] } },
+          }),
+          expect.objectContaining({ review: PACKET }),
+          // A delivered task has no packet any more: nothing is written onto it.
+          expect.not.objectContaining({ review: expect.anything() }),
+        ]);
+      });
+
+      it('saves the packet only when the files nobody committed changed', async () => {
+        // Arrange
+        const listed = await dirtyOffice();
+        listed.journal.save({
+          ...listed.journal.get('task-1')!,
+          review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+        });
+        const clean = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+        const before = [listed, clean].map((one) => one.events.ofType('task.changed').length);
+
+        // Act
+        for (const one of [listed, clean]) await one.review.taskFiles('task-1');
+
+        // Assert
+        expect(
+          [listed, clean].map((one, i) => one.events.ofType('task.changed').length - before[i]!),
+        ).toEqual([0, 0]);
+      });
+
       it('reads the files of a task that is not an open packet without touching its note', async () => {
         // Arrange
         const working = await office([aTask({ status: 'working', worktree: WORKTREE })]);
