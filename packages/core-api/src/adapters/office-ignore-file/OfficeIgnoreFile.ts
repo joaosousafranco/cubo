@@ -1,4 +1,5 @@
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -27,7 +28,7 @@ export class OfficeIgnoreFile {
     const office = join(folder, '.cubo');
     await mkdir(office, { recursive: true }).catch(() => undefined);
     const current = await this.read(office);
-    if (current === undefined) await this.write(office, 'wx');
+    if (current === undefined) await this.write(join(office, '.gitignore'));
     else await this.replaceIfOld(folder, office, current);
   }
 
@@ -46,7 +47,7 @@ export class OfficeIgnoreFile {
       '--',
       IGNORE_FILE,
     ]);
-    if (untracked) await this.write(office, 'w');
+    if (untracked) await this.replace(office);
   }
 
   /**
@@ -67,8 +68,23 @@ export class OfficeIgnoreFile {
     return readFile(file, 'utf8').catch(() => '');
   }
 
-  /** Writes the scratch rules: `wx` makes a new file and never follows a link that appeared in the meantime. */
-  private async write(office: string, flag: 'w' | 'wx'): Promise<void> {
-    await writeFile(join(office, '.gitignore'), OFFICE_SCRATCH, { flag }).catch(() => undefined);
+  /**
+   * Puts a new file of the scratch rules in place of the old one: written beside it, then renamed over it, so the old
+   * file is never written into, nor left half written. A file that cannot be written leaves the old one as it is.
+   */
+  private async replace(office: string): Promise<void> {
+    const temporary = join(office, `.gitignore.${randomUUID()}.tmp`);
+    if (!(await this.write(temporary))) return;
+    // A rename git or the user beat to it fails: the temporary file goes either way.
+    await Promise.allSettled([rename(temporary, join(office, '.gitignore'))]);
+    await rm(temporary, { force: true });
+  }
+
+  /** Writes the scratch rules to a new file: `wx` never follows a link that appeared in the meantime. */
+  private async write(file: string): Promise<boolean> {
+    return writeFile(file, OFFICE_SCRATCH, { flag: 'wx' }).then(
+      () => true,
+      () => false,
+    );
   }
 }
