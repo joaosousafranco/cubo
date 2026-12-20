@@ -17,6 +17,13 @@ export class AppsController {
     return commandResult(await this.apps.create(floorId, request, global));
   }
 
+  @Command('apps.change')
+  async change(
+    @CommandInput('apps.change') { appId, request }: ParsedCommand<'apps.change'>,
+  ): Promise<CommandResult> {
+    return commandResult(await this.apps.change(appId, request));
+  }
+
   /** What installing the folder would add, without its page: the preview shows the app's name and commands. */
   @Command('apps.inspect')
   async inspect(

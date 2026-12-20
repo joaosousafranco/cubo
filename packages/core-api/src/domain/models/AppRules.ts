@@ -345,6 +345,25 @@ export class AppRules {
    * What the person who makes an app reads: the user's description, how an app is written, where, and how it comes onto
    * the floor, or onto every floor.
    */
+  /**
+   * What the person who changes an app reads: which app, the user's request, the folder it lives in, how an app is
+   * written, and how the change comes onto the floor.
+   */
+  buildChangeBrief(app: Pick<App, 'title' | 'name' | 'folder'>, request: string): string {
+    return [
+      `[Change app] Change the app “${app.title}” (${app.name}) as the user asks:\n\n${request}`,
+      [
+        `Its folder is \`${app.folder}\`: change its files there, with your own tools. How an app is written:`,
+        APP_MANIFEST_STEP,
+        APP_PAGE_STEP,
+        "Try each changed command in the floor's folder first. Keep its `name`; call the office tool `apps_install` " +
+          'with the same folder: it updates the app, and a changed command starts switched off until the user ' +
+          'switches it on.',
+        'Say in a few sentences what you changed.',
+      ].join('\n'),
+    ].join('\n\n');
+  }
+
   buildBrief(request: string, place: AppPlace = { global: false }): string {
     return [
       `[New app] Make an app for ${place.global ? 'every floor' : 'this floor'}, as the user describes it:\n\n${request}`,

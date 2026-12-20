@@ -546,6 +546,46 @@ describe('AppsService', () => {
     });
   });
 
+  it('starts the work of changing an app as the user asks, as a task on the app’s own floor', async () => {
+    // Arrange
+    const made = await installed();
+    const { apps, journal, appId } = made;
+
+    // Act
+    const changing = apps.change(appId, '  Add a button that publishes  ');
+    await answerOracle(made, 'type: software-engineer\nname: Notes change\nsplit: no');
+    const [started] = await changing;
+    const task = journal.get(started?.taskId ?? '');
+
+    // Assert
+    expect({ floorId: task?.floorId, prompt: task?.prompt }).toEqual({
+      floorId: 'floor-1',
+      prompt: expect.stringMatching(
+        /^\[Change app\][\s\S]*Add a button that publishes\n\n[\s\S]*`\/apps\/notes`/,
+      ),
+    });
+  });
+
+  it('refuses to change an app that is gone, for an empty request, or when the task does not start', async () => {
+    // Arrange
+    const { apps, appId, tasksService } = await installed();
+    vi.spyOn(tasksService, 'create').mockResolvedValueOnce(Fail(new FloorNotFoundFailure('x')));
+
+    // Act
+    const failures = [
+      (await apps.change('gone', 'Go'))[1],
+      (await apps.change(appId, '  '))[1],
+      (await apps.change(appId, 'Go'))[1],
+    ];
+
+    // Assert
+    expect(failures).toEqual([
+      new AppNotFoundFailure('gone'),
+      new InvalidAppFailure('Say what should change.'),
+      new FloorNotFoundFailure('x'),
+    ]);
+  });
+
   it('refuses to make an app on a floor that is gone or cannot be read, for an empty request, or when the task does not start', async () => {
     // Arrange
     const { apps, floors, tasksService } = office();
