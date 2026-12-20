@@ -3,6 +3,7 @@ import type { DeliveryReport, TaskOutcome } from '@cubo/contract/kernel/Review';
 import { Injectable } from '@nestjs/common';
 
 import { CopyBlockedFailure } from './CopyBlockedFailure';
+import type { TaskArtifacts } from './Files';
 import type { Task } from './Task';
 import type { AcceptReport, CopyConflict } from './TaskCopy';
 
@@ -27,6 +28,8 @@ export type TaskReview = {
   readonly locked?: readonly string[];
   /** Accepting a task's copy found files the person's account may not write, with the fix for them. */
   readonly refused?: FolderAccessQuestion;
+  /** The work changed no file and no spec, so there is nothing to ship: the user reads it and closes it. */
+  readonly answer?: true;
 };
 
 /**
@@ -73,6 +76,25 @@ export class Review {
       !task.pendingPermission &&
       !task.following &&
       !task.race
+    );
+  }
+
+  /**
+   * Whether a packet is an answer: the list of what its work changed was read (`changed`, undefined when it failed) and
+   * is empty, its intended spec change has no deltas, and it is not one attempt of a race. An answer is closed, never
+   * shipped: there is nothing to merge, accept or keep.
+   */
+  isAnswer(
+    task: Pick<Task, 'race'>,
+    changed: Pick<TaskArtifacts, 'files' | 'known'> | undefined,
+    deltas: number,
+  ): boolean {
+    return (
+      !task.race &&
+      changed !== undefined &&
+      changed.known !== false &&
+      changed.files.length === 0 &&
+      deltas === 0
     );
   }
 

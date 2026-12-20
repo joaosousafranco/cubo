@@ -2474,6 +2474,7 @@ export const en = {
     changes: 'Changes',
     changesOf: 'Changes to {{path}}',
     noChanges: 'No changes to show.',
+    changesUnknown: 'The changes could not be read.',
     commentOn: 'Comment on line {{line}}',
     addComment: 'Add comment',
     removeComment: 'Remove the comment on line {{line}}',

@@ -163,14 +163,10 @@ type Listing =
   | { readonly kind: 'ready'; readonly artifacts: TaskArtifactsView };
 
 /**
- * What the work changed, file by file; a file opens to its changes since the work began, where lines take comments.
- * `onListed` hears how many files changed once the list is in (nothing when it could not be read).
+ * What the work changed, file by file; a file opens to its changes since the work began, where lines take comments. A
+ * list that could not be read says so, rather than that nothing changed.
  */
-export function PacketChanges({
-  task,
-  onListed,
-  ...props
-}: CommentsProps & { task: TaskView; onListed?: (changed: number) => void }) {
+export function PacketChanges({ task, ...props }: CommentsProps & { task: TaskView }) {
   const { t } = useTranslation();
   const { files } = useInjection(OfficeStore);
   const [listing, setListing] = useState<Listing>({ kind: 'loading' });
@@ -180,13 +176,14 @@ export function PacketChanges({
     let current = true;
     void files.taskFiles(task.id).then(([artifacts]) => {
       if (!current) return;
-      setListing(artifacts ? { kind: 'ready', artifacts } : { kind: 'failed' });
-      if (artifacts) onListed?.(artifacts.files.length);
+      setListing(
+        artifacts && artifacts.known !== false ? { kind: 'ready', artifacts } : { kind: 'failed' },
+      );
     });
     return () => {
       current = false;
     };
-  }, [files, task.id, onListed]);
+  }, [files, task.id]);
 
   const show = async (path: string) => {
     setOpen({ path });
@@ -197,7 +194,7 @@ export function PacketChanges({
   if (listing.kind === 'loading')
     return <p className="text-sm text-muted-foreground">{t('files.loading')}</p>;
   if (listing.kind === 'failed')
-    return <p className="text-sm text-muted-foreground">{t('review.noChanges')}</p>;
+    return <p className="text-sm text-muted-foreground">{t('review.changesUnknown')}</p>;
   const changed = listing.artifacts.files;
   if (changed.length === 0)
     return <p className="text-sm text-muted-foreground">{t('review.noChanges')}</p>;

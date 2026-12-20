@@ -60,6 +60,8 @@ export type TaskArtifacts = {
   readonly workspaceId?: string;
   readonly files: readonly TaskArtifact[];
   readonly truncated: boolean;
+  /** The list could not be read (git or the copy failed): it is empty, and says nothing about what the work changed. */
+  readonly known?: false;
 };
 const STATUS_CHANGE: Readonly<Record<string, ChangeKind>> = {
   M: 'modified',
