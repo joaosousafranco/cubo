@@ -4,6 +4,7 @@ import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import { CommitFailure } from '../../models/CommitFailure';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { MergeConflictFailure } from '../../models/MergeConflictFailure';
@@ -15,7 +16,6 @@ import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
-import { CommitFailure } from '../../models/CommitFailure';
 import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CHECK_TIMEOUT_MS } from './ReviewDesk';
@@ -1285,7 +1285,6 @@ describe('ReviewDesk', () => {
 
       it('a branch the user already merged by hand is delivered with its change, and the user told it is already in', async () => {
         // Arrange
-        const started = { ...WORKTREE, start: 'abc123' };
         const built = await withSpec(
           [
             aTask({
@@ -1293,7 +1292,7 @@ describe('ReviewDesk', () => {
               title: 'Pay by card',
               staffId: 'staff-1',
               status: 'idle',
-              worktree: started,
+              worktree: WORKTREE,
               review: PACKET,
             }),
           ],
@@ -1304,7 +1303,7 @@ describe('ReviewDesk', () => {
           id: 'unstaffed',
           title: 'Nobody’s',
           status: 'idle',
-          worktree: started,
+          worktree: WORKTREE,
           review: PACKET,
         });
         built.journal.save(unstaffed);
@@ -1328,8 +1327,8 @@ describe('ReviewDesk', () => {
           outcome: 'delivered',
           titles: ['Pay by card', 'merged'],
           calls: [
-            'merge /work/orders-api office/ada main from abc123',
-            'merge /work/orders-api office/ada main from abc123',
+            'merge /work/orders-api office/ada main',
+            'merge /work/orders-api office/ada main',
           ],
           told: [
             {

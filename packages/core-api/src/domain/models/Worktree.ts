@@ -6,6 +6,4 @@ export type Worktree = {
   readonly repository: string;
   readonly path: string;
   readonly branch: string;
-  /** The commit the worktree started from; left out for one made before the office recorded it. */
-  readonly start?: string;
 };
