@@ -2346,6 +2346,7 @@ export const en = {
     leadAnswered_one: '{{lead}} answered {{name}}’s question',
     leadAnswered_other: '{{lead}} answered {{name}}’s {{count}} questions',
     alreadyMerged: 'Already in {{base}}',
+    workKept: 'The work was kept because its changes could not be read',
     libraryCleaned_one: 'The office took out 1 library file it had written into “{{floor}}”',
     libraryCleaned_other:
       'The office took out {{count}} library files it had written into “{{floor}}”',

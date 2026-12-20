@@ -1,9 +1,14 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { SpecDelta } from '@cubo/contract/kernel/Spec';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import { GitCommand } from '../../../adapters/git-command/GitCommand';
 import { CommitFailure } from '../../models/CommitFailure';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
@@ -661,6 +666,64 @@ describe('ReviewDesk', () => {
           ['scratch', 'closed', 'dropped'],
         ],
         calls: ['remove /work/orders-api office/ada'],
+      });
+    });
+
+    it('tells the user the work was kept when a packet whose changes could not be read is dropped', async () => {
+      // Arrange: one worktree git cannot read, one it can, and a packet with no worktree.
+      const folder = await mkdtemp(join(tmpdir(), 'xp-review-drop-'));
+      const git = (...args: string[]) => new GitCommand().run(folder, args);
+      await git('init', '-q', '-b', 'main');
+      await writeFile(join(folder, 'README.md'), '# Orders\n');
+      await git('add', '.');
+      await git(
+        '-c',
+        'user.name=Office',
+        '-c',
+        'user.email=office@example.com',
+        'commit',
+        '-q',
+        '-m',
+        'First',
+      );
+      const readable = { repository: folder, path: folder, branch: 'main' };
+      const built = await office([
+        aTask({
+          id: 'unread',
+          status: 'idle',
+          title: 'Fix it',
+          worktree: WORKTREE,
+          review: PACKET,
+        }),
+        aTask({ id: 'read', status: 'idle', worktree: readable, review: PACKET }),
+        aTask({ id: 'scratch', status: 'idle', review: PACKET }),
+      ]);
+      const { staffId: _nobody, ...alone } = aTask({
+        id: 'alone',
+        status: 'idle',
+        title: 'Alone',
+        worktree: WORKTREE,
+        review: PACKET,
+      });
+      built.journal.save(alone);
+
+      // Act
+      for (const taskId of ['unread', 'read', 'scratch', 'alone']) await built.review.drop(taskId);
+      await rm(folder, { recursive: true, force: true });
+
+      // Assert
+      expect({
+        outcomes: built.journal.all().map((task) => task.outcome),
+        notices: built.events
+          .ofType('notice')
+          .filter((event) => event.notice.kind === 'workKept')
+          .map((event) => event.notice),
+      }).toEqual({
+        outcomes: ['dropped', 'dropped', 'dropped', 'dropped'],
+        notices: [
+          { kind: 'workKept', taskId: 'unread', title: 'Fix it', staffId: expect.any(String) },
+          { kind: 'workKept', taskId: 'alone', title: 'Alone' },
+        ],
       });
     });
 

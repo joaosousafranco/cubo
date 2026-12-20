@@ -160,6 +160,14 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'workKept':
+      return {
+        title: t('toast.workKept'),
+        detail: notice.title,
+        tone: 'warning',
+        ...about,
+        ...atTask(notice.taskId),
+      };
     case 'libraryCleaned':
       return {
         title:

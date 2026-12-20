@@ -2385,6 +2385,7 @@ export const pt: Dictionary = {
     leadAnswered_one: '{{lead}} respondeu à pergunta de {{name}}',
     leadAnswered_other: '{{lead}} respondeu às {{count}} perguntas de {{name}}',
     alreadyMerged: 'Já está em {{base}}',
+    workKept: 'O trabalho foi guardado porque não foi possível ler as alterações',
     libraryCleaned_one:
       'O escritório retirou 1 ficheiro da biblioteca que tinha escrito em “{{floor}}”',
     libraryCleaned_other:
