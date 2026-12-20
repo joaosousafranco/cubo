@@ -515,6 +515,34 @@ describe('ReviewDesk', () => {
       });
     });
 
+    it('replaces the conflict note at every later merge: a new conflict, another failure, or a merge that goes through', async () => {
+      // Arrange
+      const noted = { ...PACKET, mergeConflict: { into: 'main', files: ['CHANGELOG.md'] } };
+      const reconflicts = await office([
+        aTask({ status: 'idle', worktree: WORKTREE, review: noted }),
+      ]);
+      reconflicts.branches.conflicts = ['src/a.ts'];
+      const fails = await office([aTask({ status: 'idle', worktree: WORKTREE, review: noted })]);
+      fails.branches.mergeFails = 'main is locked.';
+      const merges = await office([aTask({ status: 'idle', worktree: WORKTREE, review: noted })]);
+
+      // Act
+      await reconflicts.review.ship('task-1', 'merge');
+      await fails.review.ship('task-1', 'merge');
+      await merges.review.ship('task-1', 'merge');
+
+      // Assert
+      expect({
+        reconflicts: reconflicts.journal.get('task-1')?.review?.mergeConflict,
+        fails: fails.journal.get('task-1')?.review,
+        merges: merges.journal.get('task-1')?.review?.mergeConflict,
+      }).toEqual({
+        reconflicts: { into: 'main', files: ['src/a.ts'] },
+        fails: PACKET,
+        merges: undefined,
+      });
+    });
+
     it('asks the lead for a pull request and follows it', async () => {
       // Arrange
       const built = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
