@@ -168,6 +168,88 @@ describe('WorkshopDialog', () => {
     expect({ open, closed: screen.queryByRole('dialog') }).toEqual({ open: true, closed: null });
   });
 
+  it('asks for the secrets a draft needs, sends only the ones typed, and forgets them after saving', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.save'] = Fail(
+      new OfficeFailure({ name: 'InvalidHarnessFailure', message: 'bad' }),
+    );
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'harness', workshopId: 'w-1' }} />,
+      {
+        client,
+        snapshot: aSnapshot({
+          workshops: [
+            aWorkshop({
+              kind: 'harness',
+              title: 'Gateway',
+              targetId: 'h-1',
+              base: '---\nname: Gateway\n---',
+              draft: '---\nname: Gateway\n---\n## Environment\nAPI_KEY\nBASE_URL',
+              secretFields: [
+                { name: 'API_KEY', kept: false },
+                { name: 'BASE_URL', kept: true },
+              ],
+            }),
+          ],
+        }),
+      },
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: 'Gateway' }));
+    const secrets = within(
+      dialog.getByRole('group', { name: 'Typed here, never shown to the agent' }),
+    );
+
+    // Act
+    await user.type(secrets.getByLabelText('API_KEY'), 'key-1');
+    await user.click(dialog.getByRole('button', { name: 'Save the change' }));
+
+    // Assert
+    expect({
+      fields: secrets
+        .getAllByLabelText(/API_KEY|BASE_URL/)
+        .map((input) => [
+          input.getAttribute('type'),
+          input.getAttribute('placeholder'),
+          (input as HTMLInputElement).value,
+        ]),
+      sent: client.commands.filter((one) => one.name === 'workshops.save').map((one) => one.input),
+    }).toEqual({
+      fields: [
+        ['password', null, ''],
+        ['password', 'Leave blank to keep the current value', ''],
+      ],
+      sent: [{ workshopId: 'w-1', secrets: { API_KEY: 'key-1' } }],
+    });
+  });
+
+  it('names a connection’s secret as its sign-in, in Portuguese too', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      workshops: [
+        aWorkshop({
+          kind: 'connection',
+          title: 'Issues',
+          draft: '---\nname: Issues\n---',
+          secretFields: [{ name: 'sign-in', kept: false }],
+        }),
+      ],
+    });
+    renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'connection', workshopId: 'w-1' }} />,
+      { snapshot },
+    );
+    const english = (await screen.findByLabelText('Token, key or password')).isConnected;
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByLabelText('Token, chave ou palavra-passe').isConnected;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ english, portuguese }).toEqual({ english: true, portuguese: true });
+  });
+
   it('discards a workshop', async () => {
     // Arrange
     const { user, client } = renderWithOffice(
