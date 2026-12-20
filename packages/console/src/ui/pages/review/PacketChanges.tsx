@@ -164,9 +164,13 @@ type Listing =
 
 /**
  * What the work changed, file by file; a file opens to its changes since the work began, where lines take comments. A
- * list that could not be read says so, rather than that nothing changed.
+ * list that could not be read says so, rather than that nothing changed. Each new `read` reads the list again.
  */
-export function PacketChanges({ task, ...props }: CommentsProps & { task: TaskView }) {
+export function PacketChanges({
+  task,
+  read,
+  ...props
+}: CommentsProps & { task: TaskView; read: number }) {
   const { t } = useTranslation();
   const { files } = useInjection(OfficeStore);
   const [listing, setListing] = useState<Listing>({ kind: 'loading' });
@@ -183,7 +187,7 @@ export function PacketChanges({ task, ...props }: CommentsProps & { task: TaskVi
     return () => {
       current = false;
     };
-  }, [files, task.id]);
+  }, [files, task.id, read]);
 
   const show = async (path: string) => {
     setOpen({ path });
