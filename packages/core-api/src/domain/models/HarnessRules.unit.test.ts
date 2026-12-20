@@ -485,8 +485,7 @@ describe('HarnessRules drafts', () => {
       expect(failure).toEqual(new InvalidHarnessFailure(message));
     });
 
-    // BUG: fails today; drop `.fails` once a secret on one ## Args line is refused.
-    it.fails('refuses a secret flag and its value written on one line of ## Args', () => {
+    it('refuses a secret flag and its value written on one line of ## Args', () => {
       // Act
       const [, failure] = models.harnessRules.parseHarnessDraft(
         DRAFT.replace('--acp', '--api-key sk-live-abc'),
