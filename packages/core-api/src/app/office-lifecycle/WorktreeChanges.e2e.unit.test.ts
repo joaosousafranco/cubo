@@ -310,31 +310,21 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       });
     }, 40_000);
 
-    it('is replaced in a new worktree of a repository that tracks it, and an app in .cubo/apps there is listed and committed with the new rules', async () => {
-      // The repository tracks the old file, so the office's rewrite of it is a change of its own: listed and committed too.
+    it('is left as it is in a new worktree of a repository that tracks it: the repository chose it', async () => {
+      // The repository tracks the old file, so it is the repository's choice: the office neither rewrites nor lists it.
       // Arrange
       const { floorId, staffId } = await gitFloor({ '.cubo/.gitignore': '*\n' });
 
       // Act
       const taskId = await packet(floorId, staffId, 'write-file .cubo/apps/demo/APP.md');
       const ignore = await readFile(join(worktreeOf(taskId), '.cubo', '.gitignore'), 'utf8');
-      const listed = office.task(taskId)?.review?.uncommitted;
-      const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
 
       // Assert
       expect({
         ignore,
-        listed,
-        ok: shipped.ok,
-        app: (await onBranch('main')).includes('.cubo/apps/demo/APP.md'),
-        rules: await atMain('.cubo/.gitignore'),
-      }).toEqual({
-        ignore: 'attachments/\nscripts/\n.gitignore\n',
-        listed: { paths: ['.cubo/.gitignore', '.cubo/apps/demo/APP.md'], count: 2 },
-        ok: true,
-        app: true,
-        rules: 'attachments/\nscripts/\n.gitignore\n',
-      });
+        listed: office.task(taskId)?.review?.uncommitted,
+        status: await git(worktreeOf(taskId), 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ ignore: '*\n', listed: undefined, status: '' });
     }, 40_000);
   });
 
