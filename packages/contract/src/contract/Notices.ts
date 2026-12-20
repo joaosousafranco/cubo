@@ -124,13 +124,15 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
   }),
   /**
    * The user dropped a packet whose changes could not be read: its worktree and branch were kept rather than thrown away
-   * unseen, for the user to look at.
+   * unseen, for the user to look at, `branch` naming the branch and `folder` the worktree's folder.
    */
   z.object({
     kind: z.literal('workKept'),
     taskId: z.string(),
     title: z.string(),
     staffId: z.string().optional(),
+    branch: z.string(),
+    folder: z.string(),
   }),
   /**
    * The office took the library files it had written out of a floor's project: how many it removed, and how many it kept
