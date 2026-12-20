@@ -401,6 +401,21 @@ describe('ReviewDesk', () => {
         });
       });
 
+      it('keeps a packet with no worktree without asking git about commits', async () => {
+        // Arrange
+        const built = await office([aTask({ status: 'idle', review: PACKET })]);
+
+        // Act
+        const [, failure] = await built.review.keep('task-1');
+
+        // Assert
+        expect({
+          failure,
+          outcome: built.journal.get('task-1')?.outcome,
+          calls: built.branches.calls,
+        }).toEqual({ failure: undefined, outcome: 'kept', calls: [] });
+      });
+
       it('ships as before when nothing is left to commit, and stops when the commit or the reading fails', async () => {
         // Arrange
         const clean = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
