@@ -51,12 +51,20 @@ export class GitCommand {
               new WorkspaceFailure(
                 typeof error.code === 'string'
                   ? `git is not available: ${error.message}`
-                  : `${what} failed: ${stderr.toString('utf8').trim()}`,
+                  : `${what} failed: ${this.printed(stderr, stdout)}`,
               ),
             ),
           );
         },
       );
     });
+  }
+
+  /** What git printed on both streams: it tells some failures, such as a merge's conflicts, on stdout. */
+  private printed(stderr: Buffer, stdout: Buffer): string {
+    return [stderr, stdout]
+      .map((stream) => stream.toString('utf8').trim())
+      .filter(Boolean)
+      .join('\n');
   }
 }
