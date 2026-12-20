@@ -253,6 +253,35 @@ describe('IntendedChanges', () => {
         ]);
       });
 
+      it('never keeps an id another kept requirement holds, nor one an earlier delta kept', () => {
+        // Arrange
+        const valid = { id: 'scn-valid', when: 'a gift card is used', then: 'the order is paid' };
+
+        // Act
+        const [deltas] = read(
+          [
+            {
+              kind: 'add',
+              capability: 'Search',
+              title: 'By id',
+              statement: 'Finds an order by its id.',
+              scenarios: [valid],
+            },
+            { kind: 'change', requirement: 'req-refund', scenarios: [valid] },
+            { kind: 'change', requirement: 'req-pay', title: 'Pay' },
+          ],
+          [changePay()],
+        );
+
+        // Assert
+        expect(changes.scenarios(deltas ?? []).map((scenario) => scenario.id)).toEqual([
+          'scn-1',
+          'scn-2',
+          'scn-valid',
+          'scn-declined',
+        ]);
+      });
+
       it('removes a requirement with the reason trimmed', () => {
         // Act
         const [deltas] = read([

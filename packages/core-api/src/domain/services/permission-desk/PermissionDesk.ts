@@ -139,7 +139,10 @@ export class PermissionDesk {
     asked: PermissionRequest,
     kind: ActionKind | 'plan',
   ): Promise<PermissionDecision> {
-    const request: PermissionRequest = kind === 'plan' ? { ...asked, planApproval: true } : asked;
+    // Only a top-level task records an intended change, so only its plan shows one to approve.
+    const topLevel = !task.parentTaskId && !task.desk;
+    const request: PermissionRequest =
+      kind === 'plan' && topLevel ? { ...asked, planApproval: true } : asked;
     const [waiting, failure] = this.taskLifecycle.permissionRequested(
       task,
       request,

@@ -534,11 +534,12 @@ describe('PermissionDesk', () => {
       given: {
         readonly approved?: SpecChangeService['approved'];
         readonly standing?: boolean;
+        readonly task?: Partial<Task>;
       } = {},
     ) {
       const clock = new FixedClock();
       const journal = new TaskJournal(
-        new InMemoryRepository([aTask({ status: 'working', planFirst: true })]),
+        new InMemoryRepository([aTask({ status: 'working', planFirst: true, ...given.task })]),
         new InMemoryTranscriptStore(),
         new RecordingEvents(),
         clock,
@@ -575,6 +576,23 @@ describe('PermissionDesk', () => {
           plan.journal.get('task-1')?.pendingPermission?.planApproval,
           other.journal.get('task-1')?.pendingPermission?.planApproval,
         ]).toEqual([true, undefined]);
+      });
+
+      it('marks a plan to approve only on a top-level task, never on a sub-task or the desk', async () => {
+        // Arrange
+        const sub = await planning({ task: { parentTaskId: 'lead' } });
+        const desk = await planning({ task: { desk: true } });
+
+        // Act
+        void sub.permissions.ask('task-1', PLAN);
+        void desk.permissions.ask('task-1', PLAN);
+        await flush();
+
+        // Assert
+        expect([
+          sub.journal.get('task-1')?.pendingPermission?.planApproval,
+          desk.journal.get('task-1')?.pendingPermission?.planApproval,
+        ]).toEqual([undefined, undefined]);
       });
 
       it('approves the intended change when you allow the plan, and not when you refuse it', async () => {

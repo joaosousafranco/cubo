@@ -79,7 +79,6 @@
         "packages/core-api/src/domain/services/spec-change-service/SpecChangeService.unit.test.ts",
         "packages/core-api/src/domain/services/review-desk/ReviewDesk.unit.test.ts",
         "packages/core-api/src/communication/controllers/spec/spec.controller.unit.test.ts",
-        "packages/core-api/src/communication/tools/spec-tools/SpecTools.ts",
         "packages/core-api/src/communication/tools/spec-tools/SpecTools.unit.test.ts",
         "packages/core-api/src/domain/models/SpecChangeText.unit.test.ts",
         "packages/core-api/src/domain/services/floor-director/FloorDirector.unit.test.ts",

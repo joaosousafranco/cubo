@@ -1,4 +1,5 @@
 import { CAPABILITY_NAME_MAX, EVIDENCE_MAX, MAX_DELTAS } from '@cubo/contract/kernel/Spec';
+import { z } from 'zod';
 import { aFloor, aStaffMember, aTask } from '../../../../test/builders';
 import { TestModels } from '../../../../test/TestModels';
 import { answerOracle, testOffice } from '../../../../test/TestOffice';
@@ -141,6 +142,42 @@ describe('SpecTools', () => {
       expect(replies).toEqual([
         { text: CHECKOUT_TEXT, isError: false },
         { text: CHECKOUT_TEXT, isError: false },
+      ]);
+    });
+
+    it('describes each field a harness fills in for a delta, a scenario and a mark', async () => {
+      // Arrange
+      const { intend, verify } = await setup();
+      const described = { description: expect.any(String) };
+
+      // Act
+      const schemas = [z.toJSONSchema(intend.input), z.toJSONSchema(verify.input)];
+
+      // Assert
+      expect(schemas).toEqual([
+        expect.objectContaining({
+          properties: {
+            deltas: expect.objectContaining({
+              items: expect.objectContaining({
+                properties: expect.objectContaining({
+                  title: expect.objectContaining(described),
+                  statement: expect.objectContaining(described),
+                  scenarios: expect.objectContaining({
+                    items: expect.objectContaining({
+                      properties: expect.objectContaining({
+                        when: expect.objectContaining(described),
+                        then: expect.objectContaining(described),
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          },
+        }),
+        expect.objectContaining({
+          properties: expect.objectContaining({ outcome: expect.objectContaining(described) }),
+        }),
       ]);
     });
   });
