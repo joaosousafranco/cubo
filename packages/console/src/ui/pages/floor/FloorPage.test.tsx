@@ -2512,10 +2512,13 @@ describe('FloorPage', () => {
 
       // Assert
       expect({
-        waiting: screen.getAllByText(/Waiting for a/).map((line) => line.textContent),
+        waiting: screen.getAllByText(/Waiting for someone free/).map((line) => line.textContent),
         location: locationSpy.current,
       }).toEqual({
-        waiting: ['Waiting for a Software Engineer', 'Waiting for a gone'],
+        waiting: [
+          'Waiting for someone free (Software Engineer)',
+          'Waiting for someone free (gone)',
+        ],
         location: '/floors/floor-1?task=task-a',
       });
     });

@@ -752,7 +752,7 @@ describe('TasksPage', () => {
     // Assert
     expect([
       screen.getAllByText('Software Engineer')[0],
-      screen.getByText('Waiting for a Software Engineer'),
+      screen.getByText('Waiting for someone free (Software Engineer)'),
       screen.getByText('Do the queued work'),
     ]).toHaveLength(3);
   });
@@ -771,7 +771,7 @@ describe('TasksPage', () => {
     await user.click(screen.getByRole('radio', { name: /^Open/ }));
 
     // Assert
-    expect(screen.getByText('Waiting for a gone')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for someone free (gone)')).toBeInTheDocument();
   });
 
   it('asks to choose a task until one is chosen', () => {

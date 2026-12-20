@@ -396,7 +396,7 @@ describe('PersonDrawer', () => {
       // Assert
       const sheet = screen.getByRole('dialog', { name: 'Fix the VAT rounding' });
       expect([
-        within(sheet).getByText('Queued task · Waiting for a Software Engineer'),
+        within(sheet).getByText('Queued task · Waiting for someone free (Software Engineer)'),
         within(sheet).getByText('It starts with the first Software Engineer who is free.'),
         within(sheet).getByText('Write the release notes'),
       ]).toHaveLength(3);
@@ -410,7 +410,7 @@ describe('PersonDrawer', () => {
       });
 
       // Assert
-      expect(screen.getByText('Queued task · Waiting for a gone')).toBeInTheDocument();
+      expect(screen.getByText('Queued task · Waiting for someone free (gone)')).toBeInTheDocument();
     });
 
     it('closes the task', async () => {

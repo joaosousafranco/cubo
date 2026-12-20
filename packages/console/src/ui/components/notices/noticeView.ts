@@ -7,14 +7,6 @@ import type { DrawerTarget } from '../../app/useDrawer';
 import { formatHours } from '../people/ReleaseCountdown';
 import { everyText } from '../repeat/repeatText';
 
-/** Words that start with a vowel letter but a consonant sound in English: a Unit Director, a UX Writer, a user. */
-const CONSONANT_SOUND = /^(uni|use|usu|uti|ux|ui|eu|one)/i;
-
-/** The English article a type's name takes, as the `an` context of a text, or none for `a`. */
-function articleOf(word: string): { readonly context?: 'an' } {
-  return /^[aeiou]/i.test(word) && !CONSONANT_SOUND.test(word) ? { context: 'an' } : {};
-}
-
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
 /** What a notice says, as its toast and the notifications list show it: the text, its tone, who it is about and where it opens. */
@@ -38,11 +30,6 @@ export function noticeView(
 ): NoticeView {
   const typeTitle = (agentTypeId: string) =>
     selectors.agentTypeById(snapshot, agentTypeId)?.title ?? agentTypeId;
-  // A type's name after "a" or "an": English picks the article by its first sound; Portuguese names it with none.
-  const typed = (agentTypeId: string) => {
-    const type = typeTitle(agentTypeId);
-    return { type, ...articleOf(type) };
-  };
   const person = 'staffId' in notice ? selectors.personById(snapshot, notice.staffId) : undefined;
   const about = person ? { person } : {};
   const name = person?.name ?? ('name' in notice && notice.name ? notice.name : t('toast.someone'));
@@ -54,7 +41,7 @@ export function noticeView(
   switch (notice.kind) {
     case 'hired':
       return {
-        title: t('toast.hiredUser', { name, ...typed(notice.agentTypeId) }),
+        title: t('toast.hiredUser', { name, type: typeTitle(notice.agentTypeId) }),
         tone: 'success',
         ...about,
         ...(person ? { open: { staffId: person.id } } : {}),
@@ -79,7 +66,7 @@ export function noticeView(
       if (notice.outcome === 'hired') {
         return {
           title: t('toast.hiredAuto', { name }),
-          detail: t('toast.hiredAutoDetail', { name, ...typed(notice.agentTypeId) }),
+          detail: t('toast.hiredAutoDetail', { name, type: typeTitle(notice.agentTypeId) }),
           tone: 'success',
           tag: t('toast.autoHiredTag'),
           ...about,
