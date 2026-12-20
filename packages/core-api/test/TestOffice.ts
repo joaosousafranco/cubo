@@ -756,6 +756,20 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.harnessRules,
     new ChatContexts(models.compaction),
   );
+  const connectorRecords = new InMemoryRepository<Connector>();
+  const connectorSecrets = new InMemoryRepository<ConnectorSecret>();
+  const connectorClients = new FakeConnectorClients();
+  const connectors = new ConnectorsService(
+    connectorRecords,
+    connectorSecrets,
+    connectorClients,
+    permissions,
+    journal,
+    events,
+    ids,
+    clock,
+    models.connectorRules,
+  );
   const workshopFolders = new FakeWorkshopFolders();
   const workshops = new Workshops(
     workshopFolders,
@@ -765,7 +779,11 @@ export function testOffice(options: TestOfficeOptions = {}) {
       skills,
       rules,
       playbookLibrary,
+      connectors,
+      harnessesService,
       models.workshopRules,
+      models.connectorRules,
+      models.harnessRules,
       models.manifestText,
       models.officeTools,
     ),
@@ -801,7 +819,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.visitors,
     models.agentTypeRules,
   );
-  const connectorRecords = new InMemoryRepository<Connector>();
   const typeSeeds = new InMemoryRepository<Identified>(options.typeSeeds ?? []);
   const bootstrap = new OfficeBootstrap(
     harnesses,
@@ -817,19 +834,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
       models.typeMover,
     ),
     models.builtInAgentTypes,
-  );
-  const connectorSecrets = new InMemoryRepository<ConnectorSecret>();
-  const connectorClients = new FakeConnectorClients();
-  const connectors = new ConnectorsService(
-    connectorRecords,
-    connectorSecrets,
-    connectorClients,
-    permissions,
-    journal,
-    events,
-    ids,
-    clock,
-    models.connectorRules,
   );
   const machine = new FakeMachine();
   const slotWatch = new SlotWatch(

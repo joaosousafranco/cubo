@@ -20,6 +20,7 @@ import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { AgentTypesService } from '../../domain/services/agent-types-service/AgentTypesService';
 import { ChatTranscriptBook } from '../../domain/services/chat-transcript-book/ChatTranscriptBook';
+import { HarnessesService } from '../../domain/services/harnesses-service/HarnessesService';
 import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 import { PermissionDesk } from '../../domain/services/permission-desk/PermissionDesk';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
@@ -78,6 +79,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   OfficeOracle,
   PermissionDesk,
   PlaybookLibrary,
+  HarnessesService,
   PseudoTerminals,
   RulesService,
   SettingsService,

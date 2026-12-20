@@ -43,7 +43,11 @@ class FakeLibrary extends OfficeWorkshopLibrary {
       mock(),
       mock(),
       mock(),
+      mock(),
+      mock(),
       models.workshopRules,
+      models.connectorRules,
+      models.harnessRules,
       models.manifestText,
       models.officeTools,
     );
