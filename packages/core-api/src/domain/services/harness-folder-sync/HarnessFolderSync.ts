@@ -36,7 +36,9 @@ export type SyncFailure = FloorNotFoundFailure | StorageFailure | FileFailure | 
 
 /**
  * Writes a floor's library into the folder its harness reads (Claude Code's `.claude`, the cross-harness `.agents`), so
- * the skills and agents show up there as the harness's own. It keeps a record of what it wrote, so a sync overwrites and
+ * the skills and agents show up there as the harness's own, but only on a floor that asked for it
+ * (`libraryInProject`): agents in the office get the library through the office tools, so by default the project stays
+ * as the user left it, and a sync removes what the office wrote there before. It keeps a record of what it wrote, so a sync overwrites and
  * removes only its own files: a file the user put there first stays as it is, and the office leaves that one out. It
  * is best-effort: a task runs whether or not the write lands.
  */
@@ -60,6 +62,7 @@ export class HarnessFolderSync {
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
+    if (!floor.libraryInProject) return this.clear(floor);
     const [types, typesFailure] = await this.agentTypes.list();
     if (typesFailure) return Fail(typesFailure);
     const home = this.builtInHarnesses.harnessHome(harness);
@@ -89,6 +92,24 @@ export class HarnessFolderSync {
       );
     }
     return this.reconcile(floor, this.materializedIds.materializedId(floorId, home), desired);
+  }
+
+  /**
+   * Removes the files the office wrote into a floor's folder, across the harness homes, and forgets them: a file the user
+   * put there was never the office's, so it stays.
+   */
+  async clear(floor: Pick<Floor, 'id' | 'path'>): Promise<Result<void, StorageFailure>> {
+    const [records, failure] = await this.manifest.list();
+    if (failure) return Fail(failure);
+    const prefix = this.materializedIds.materializedId(floor.id, '');
+    for (const record of records.filter(
+      (one) => one.id.startsWith(prefix) && one.paths.length > 0,
+    )) {
+      for (const path of record.paths) await this.files.remove(floor.path, path);
+      const [, saveFailure] = await this.manifest.save({ id: record.id, paths: [] });
+      if (saveFailure) return Fail(saveFailure);
+    }
+    return Ok(undefined);
   }
 
   private async reconcile(

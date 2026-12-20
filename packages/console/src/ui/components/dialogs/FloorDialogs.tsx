@@ -40,6 +40,45 @@ export function RenameFloorDialog({ floorId }: { floorId: string }) {
 }
 
 /**
+ * A floor's own settings: for now, whether the office also writes the floor's library into the project for agents run
+ * outside it. Off by default; switching it off takes back out only what the office wrote.
+ */
+export function FloorSettingsDialog({ floorId }: { floorId: string }) {
+  const selectors = useInjection(OfficeSelectors);
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const floor = selectors.floorById(useSnapshot(), floorId);
+  const [libraryInProject, setLibraryInProject] = useState(floor?.libraryInProject === true);
+  if (!floor) return null;
+  return (
+    <FormDialog
+      title={t('dialogs.floorSettings.title', { name: floor.name })}
+      submitLabel={t('dialogs.save')}
+      onSubmit={async () =>
+        !(await run('floors.setLibraryInProject', { floorId, on: libraryInProject }))[1]
+      }
+    >
+      <div className="flex items-start gap-2">
+        <Switch
+          id="floor-library-in-project"
+          checked={libraryInProject}
+          onCheckedChange={setLibraryInProject}
+          aria-describedby="floor-library-in-project-hint"
+        />
+        <div className="grid gap-1">
+          <label htmlFor="floor-library-in-project" className="text-sm font-medium">
+            {t('dialogs.floorSettings.libraryInProject')}
+          </label>
+          <p id="floor-library-in-project-hint" className="text-xs text-muted-foreground">
+            {t('dialogs.floorSettings.libraryInProjectHint')}
+          </p>
+        </div>
+      </div>
+    </FormDialog>
+  );
+}
+
+/**
  * Closing a floor: what leaves with it (its folder, people and open tasks, and who is stopped mid-work), and a switch to
  * delete the folder from disk as well, worktrees included.
  */

@@ -430,6 +430,46 @@ describe('FloorsService', () => {
       });
     });
 
+    it('writes the library into the project only once asked, and takes it back out when switched off', async () => {
+      // Arrange
+      const office = testOffice();
+      const before = office.floors.find('floor-1')?.libraryInProject;
+
+      // Act
+      const [on] = await office.floorsService.setLibraryInProject('floor-1', true);
+      const clearedWhileOn = [...office.clearedLibraries];
+      const [off] = await office.floorsService.setLibraryInProject('floor-1', false);
+
+      // Assert
+      expect({
+        before,
+        on: on?.libraryInProject,
+        clearedWhileOn,
+        off: off && 'libraryInProject' in off,
+        cleared: office.clearedLibraries,
+      }).toEqual({
+        before: undefined,
+        on: true,
+        clearedWhileOn: [],
+        off: false,
+        cleared: ['floor-1'],
+      });
+    });
+
+    it('answers a failure to take the library back out, or to find the floor', async () => {
+      // Arrange
+      const office = testOffice();
+      const storage = new StorageFailure(new Error('disk'));
+      vi.spyOn(office.harnessFolders, 'clear').mockResolvedValue(Fail(storage));
+
+      // Act
+      const [, clearFailure] = await office.floorsService.setLibraryInProject('floor-1', false);
+      const [, missing] = await office.floorsService.setLibraryInProject('nope', true);
+
+      // Assert
+      expect([clearFailure === storage, missing?.name]).toEqual([true, 'FloorNotFoundFailure']);
+    });
+
     it("sets a floor's own staffing, and hands auto-hire back to the office", async () => {
       // Arrange
       const office = testOffice();

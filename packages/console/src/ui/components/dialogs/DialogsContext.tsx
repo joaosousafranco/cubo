@@ -8,6 +8,7 @@ export type DialogRequest =
   | { readonly kind: 'app'; readonly appId: string }
   | { readonly kind: 'catchUp'; readonly range: CatchUpRange }
   | { readonly kind: 'renameFloor'; readonly floorId: string }
+  | { readonly kind: 'floorSettings'; readonly floorId: string }
   | { readonly kind: 'closeFloor'; readonly floorId: string }
   | { readonly kind: 'department'; readonly floorId: string; readonly departmentId?: string }
   | { readonly kind: 'removeDepartment'; readonly floorId: string; readonly departmentId: string }

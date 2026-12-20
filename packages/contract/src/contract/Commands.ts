@@ -236,6 +236,7 @@ export const COMMANDS = {
     release: z.boolean().optional(),
     releaseAfterHours: z.number().int().optional(),
   }),
+  'floors.setLibraryInProject': z.object({ floorId: id, on: z.boolean() }),
   'floors.close': z.object({ floorId: id, deleteFolder: z.boolean().optional() }),
   'floors.hireLead': z.object({ floorId: id }),
   'floors.interview': z.object({ floorId: id }),

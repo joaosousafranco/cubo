@@ -39,6 +39,7 @@ describe('FloorsController', () => {
       close: answering(),
       setStaffing: answering(),
       setAutonomy: answering(),
+      setLibraryInProject: answering(),
       setTypeDial: answering(),
     });
     director = mock<FloorDirector>({ hire: answering() });
@@ -95,6 +96,12 @@ describe('FloorsController', () => {
         { floorId: 'floor-1', autoHire: true },
         () => floors.setStaffing,
         ['floor-1', { autoHire: true }],
+      ],
+      [
+        'floors.setLibraryInProject',
+        { floorId: 'floor-1', on: true },
+        () => floors.setLibraryInProject,
+        ['floor-1', true],
       ],
       [
         'floors.setAutonomy',

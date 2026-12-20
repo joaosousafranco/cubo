@@ -78,6 +78,16 @@ export class FloorsController {
     return commandResult(await this.floors.setStaffing(floorId, changes));
   }
 
+  @Command('floors.setLibraryInProject')
+  async setLibraryInProject(
+    @CommandInput('floors.setLibraryInProject') {
+      floorId,
+      on,
+    }: ParsedCommand<'floors.setLibraryInProject'>,
+  ): Promise<CommandResult> {
+    return commandResult(await this.floors.setLibraryInProject(floorId, on));
+  }
+
   @Command('floors.setAutonomy')
   async setAutonomy(
     @CommandInput('floors.setAutonomy') {

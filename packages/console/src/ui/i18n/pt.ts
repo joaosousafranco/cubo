@@ -80,6 +80,7 @@ export const pt: Dictionary = {
     addFloor: 'Adicionar piso',
     floorMenu: 'Opções do piso',
     rename: 'Mudar o nome',
+    settings: 'Definições do piso',
     close: 'Fechar piso',
     working: '{{count}} a trabalhar',
     waiting: '{{count}} à espera',
@@ -1314,6 +1315,12 @@ export const pt: Dictionary = {
       cancelNewFolder: 'Cancelar a nova pasta',
     },
     renameFloor: { title: 'Mudar o nome do piso' },
+    floorSettings: {
+      title: 'Definições de {{name}}',
+      libraryInProject: 'Escrever também a biblioteca no projeto, para agentes usados fora do Cubo',
+      libraryInProjectHint:
+        'Desligado, o Cubo não escreve nada no projeto: os agentes do escritório leem as skills pelas ferramentas do escritório. Ligado, cada tarefa escreve as skills e os tipos de agente do piso nas pastas dos harnesses (.claude ou .agents). Ao desligar de novo, o Cubo remove apenas os ficheiros que lá escreveu.',
+    },
     closeFloor: {
       title: 'Fechar {{name}}?',
       description:

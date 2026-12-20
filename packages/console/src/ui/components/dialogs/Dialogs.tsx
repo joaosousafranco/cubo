@@ -7,6 +7,7 @@ import { type DialogRequest, useDialogs } from './DialogsContext';
 import {
   CloseFloorDialog,
   DepartmentDialog,
+  FloorSettingsDialog,
   RemoveDepartmentDialog,
   RenameFloorDialog,
 } from './FloorDialogs';
@@ -38,6 +39,8 @@ function dialogFor(dialog: DialogRequest | undefined) {
       return <CatchUpDialog range={dialog.range} />;
     case 'renameFloor':
       return <RenameFloorDialog floorId={dialog.floorId} />;
+    case 'floorSettings':
+      return <FloorSettingsDialog floorId={dialog.floorId} />;
     case 'closeFloor':
       return <CloseFloorDialog floorId={dialog.floorId} />;
     case 'department':
