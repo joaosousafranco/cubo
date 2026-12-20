@@ -1,5 +1,5 @@
 import type { PlaybookView, WorkshopView } from '@cubo/contract/contract/OfficeSnapshot';
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, aSnapshot, NOW } from '../../../../test/fixtures';
@@ -249,6 +249,32 @@ describe('PlaybooksTab', () => {
           within(change).getByLabelText('What should change?') !== null,
         ],
       }).toEqual({ freshText: [true, true], change: [true, true] });
+    });
+
+    it('starts a playbook workshop with the first message, and a change of the card’s playbook', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['workshops.start'] = Ok({});
+      const { user } = renderTab([BRIEF], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
+      await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+      await user.type(screen.getByLabelText('How should this work go?'), 'A spike{Enter}');
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Change Brief with an agent' }));
+      await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+      await user.type(screen.getByLabelText('What should change?'), 'Review twice{Enter}');
+
+      // Assert
+      expect(
+        client.commands
+          .filter((command) => command.name === 'workshops.start')
+          .map((command) => command.input),
+      ).toEqual([
+        { kind: 'playbook', text: 'A spike', floorId: 'floor-1' },
+        { kind: 'playbook', text: 'Review twice', targetId: 'brief', floorId: 'floor-1' },
+      ]);
     });
 
     it('lists the playbooks being written with an agent, and only those', () => {
