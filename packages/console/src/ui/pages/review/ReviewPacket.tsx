@@ -349,8 +349,10 @@ export function ReviewPacket({ task }: { task: TaskView }) {
                       {t('review.sendBackToResolve')}
                     </Button>
                   )}
+                  {/* After a conflict, merging again would conflict again: keeping the branch is the way on. */}
                   <Button
                     size="sm"
+                    variant={conflict ? 'outline' : 'default'}
                     disabled={busy || !specPicked}
                     onClick={() => void ship('merge')}
                   >
@@ -374,7 +376,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
                   </Button>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant={conflict ? 'default' : 'outline'}
                     disabled={busy}
                     onClick={() =>
                       void act(() => run('tasks.keep', { taskId: task.id, ...commit }))
