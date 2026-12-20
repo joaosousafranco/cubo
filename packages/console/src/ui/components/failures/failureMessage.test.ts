@@ -61,6 +61,28 @@ describe('failureMessage', () => {
     expect(message).toBe(expected);
   });
 
+  it('asks for spec picks in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const one = failureMessage(
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 1 },
+      i18n.t,
+    );
+    const two = failureMessage(
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 2 },
+      i18n.t,
+    );
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect([one, two]).toEqual([
+      '1 alteração à especificação do piso está desatualizada: escolha se a aplica ou não e entregue de novo.',
+      '2 alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
+    ]);
+  });
+
   it('explains a kept script refusal in Portuguese', async () => {
     // Arrange
     await i18n.changeLanguage('pt-PT');

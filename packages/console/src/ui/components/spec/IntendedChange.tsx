@@ -1,5 +1,6 @@
 import type { SpecChangeView, SpecDelta, SpecScenario } from '@cubo/contract/kernel/Spec';
 import { useInjection } from '@jsfsi-core/ts-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
@@ -55,15 +56,20 @@ function ScenarioItem({
   );
 }
 
+/** What a caller puts under a delta, such as what to do with it. */
+type DeltaExtra = (delta: SpecDelta) => ReactNode;
+
 /** One delta: what it does to which requirement, in which capability, with its scenarios. */
 function DeltaItem({
   change,
   delta,
   marks,
+  extra,
 }: {
   change: SpecChangeView;
   delta: SpecDelta;
   marks: boolean;
+  extra?: DeltaExtra;
 }) {
   const { t } = useTranslation();
   const selectors = useInjection(OfficeSelectors);
@@ -82,7 +88,10 @@ function DeltaItem({
       </div>
       <p className="text-sm font-medium">{title}</p>
       {delta.kind === 'add' && <p className="text-sm text-muted-foreground">{delta.statement}</p>}
-      {delta.kind === 'change' && (
+      {delta.kind === 'change' && delta.statement === delta.base.statement && (
+        <p className="text-sm text-muted-foreground">{delta.statement}</p>
+      )}
+      {delta.kind === 'change' && delta.statement !== delta.base.statement && (
         <p className="text-sm">
           <del className="text-muted-foreground">{delta.base.statement}</del>{' '}
           <span aria-hidden="true">→</span> <ins className="no-underline">{delta.statement}</ins>
@@ -99,37 +108,50 @@ function DeltaItem({
           </ul>
         )
       )}
+      {extra?.(delta)}
     </li>
   );
 }
 
 /**
- * A task's intended change to its floor's spec: each delta with its badge, capability, title and statement, a removal's
- * reason, the scenarios (with their marks and evidence when `marks`), and how many scenarios checks verified.
+ * A task's intended change to its floor's spec: each delta with its badge, capability, title and statement (a change's
+ * old one struck through when it differs), a removal's reason, the scenarios (with their marks and evidence when
+ * `marks`), and, unless `summary` is off for a caller that shows them itself, *changed after approval* and how many
+ * scenarios checks verified. `deltaExtra` puts what the caller adds under each delta.
  */
 export function IntendedChange({
   change,
   marks = false,
+  summary = true,
+  deltaExtra,
 }: {
   change: SpecChangeView;
   marks?: boolean;
+  summary?: boolean;
+  deltaExtra?: DeltaExtra;
 }) {
   const { t } = useTranslation();
   const review = useInjection(Review);
   const tally = review.scenarioTally(change);
   return (
     <div className="flex flex-col gap-2">
-      {change.changedAfterApproval && (
+      {summary && change.changedAfterApproval && (
         <Badge variant="warning" className="self-start">
           {t('spec.change.changedAfterApproval')}
         </Badge>
       )}
       <ul className="flex flex-col gap-2">
         {change.deltas.map((delta) => (
-          <DeltaItem key={delta.id} change={change} delta={delta} marks={marks} />
+          <DeltaItem
+            key={delta.id}
+            change={change}
+            delta={delta}
+            marks={marks}
+            extra={deltaExtra}
+          />
         ))}
       </ul>
-      {tally.total > 0 && (
+      {summary && tally.total > 0 && (
         <p className="text-xs text-muted-foreground">
           {t('spec.change.tally', { verified: tally.verified, count: tally.total })}
         </p>

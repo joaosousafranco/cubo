@@ -90,6 +90,7 @@
         "packages/console/src/ui/pages/floor/OnboardingInterview.tsx",
         "packages/console/src/ui/pages/floor/OnboardingInterview.test.tsx",
         "packages/console/src/ui/components/spec/IntendedChange.test.tsx",
+        "packages/console/src/ui/pages/review/ReviewPage.test.tsx",
         "packages/console/src/domain/models/Review.test.ts",
         "packages/console/test/fixtures.ts"
       ],

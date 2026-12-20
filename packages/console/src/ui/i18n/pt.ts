@@ -2501,6 +2501,15 @@ export const pt: Dictionary = {
     accept: 'Aceitar',
     drop: 'Descartar',
     copy: 'Cópia própria',
+    spec: {
+      heading: 'Alteração pretendida à especificação do piso',
+      outdated: 'Desatualizada',
+      outdatedHint:
+        'Este requisito mudou ou saiu desde que a tarefa o pretendeu alterar. Aplique a alteração mesmo assim ou ignore-a.',
+      pickFor: 'O que fazer com {{title}}',
+      apply: 'Aplicar mesmo assim',
+      skip: 'Ignorar',
+    },
     blocked: 'O que impede aceitar o trabalho',
     conflicts: 'Alterados também no piso',
     conflictsHint:
