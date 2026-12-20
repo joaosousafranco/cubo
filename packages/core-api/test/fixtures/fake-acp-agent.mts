@@ -1,4 +1,6 @@
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
@@ -27,6 +29,8 @@ const sessionModes = new Map<string, string>();
 const systemPrompts = new Map<string, string>();
 const promptsSeen = new Map<string, number>();
 const toolServers = new Map<string, acp.McpServer[]>();
+/** The folder each session works in, for the prompts that change files there. */
+const sessionFolders = new Map<string, string>();
 const cancelled = new Set<string>();
 /** How full each session's context is, for the prompts that grow and compact it. */
 const contextUsed = new Map<string, number>();
@@ -278,6 +282,7 @@ acp
     sessionModes.set(sessionId, 'ask');
     rememberSystemPrompt(sessionId, params.systemPrompt);
     toolServers.set(sessionId, params.mcpServers);
+    sessionFolders.set(sessionId, params.cwd);
     return { sessionId, ...sessionShape() };
   })
   .onRequest(acp.methods.agent.session.list, ({ params }) => {
@@ -385,6 +390,36 @@ acp
         toolCall[2] ? JSON.parse(toolCall[2]) : {},
       );
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+      return { stopReason: 'end_turn' };
+    }
+    // Changes a file where it works, as a coding agent does: `write-file <path>`, and `… and commit` commits it too.
+    const write = /(?:^|\n\n)write-file (\S+)( and commit)?$/s.exec(text.trim());
+    if (write) {
+      const folder = sessionFolders.get(sessionId) ?? process.cwd();
+      const path = write[1]!;
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), `Written by the fake agent on turn ${turn}.\n`);
+      if (write[2]) {
+        const git = (...args: string[]) =>
+          execFileSync('git', args, { cwd: folder, stdio: 'ignore' });
+        git('add', '--', path);
+        git(
+          '-c',
+          'user.name=Fake agent',
+          '-c',
+          'user.email=fake@example.com',
+          '-c',
+          'commit.gpgsign=false',
+          'commit',
+          '--quiet',
+          '-m',
+          `Add ${path}`,
+        );
+      }
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: `Wrote ${path}${write[2] ? ' and committed it' : ''}.` },
+      });
       return { stopReason: 'end_turn' };
     }
     const elicit = /^elicit (\w+)$/.exec(text.trim());

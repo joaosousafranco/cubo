@@ -1,8 +1,10 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
+import { FilesService } from '../../domain/services/files-service/FilesService';
 
 const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
@@ -71,11 +73,11 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
   }
 
   /** Starts a task that finishes on its own and waits until its packet is either left for the user or shipped. */
-  async function finishOnItsOwn(floorId: string, staffId: string) {
+  async function finishOnItsOwn(floorId: string, staffId: string, prompt = 'hello there') {
     const { task } = valueIn(
       await office.run('tasks.create', {
         floorId,
-        prompt: 'hello there',
+        prompt,
         target: { kind: 'person', staffId },
         finishOnItsOwn: true,
       }),
@@ -94,6 +96,9 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
   }
 
   const merges = async () => Number(await git(office.project, 'rev-list', '--count', 'main'));
+  /** The files `main` holds, by path. */
+  const onMain = async () =>
+    (await git(office.project, 'ls-tree', '--name-only', 'main')).trim().split('\n');
 
   describe('happy path', () => {
     it('closes an answer on its own once one check passed, merging nothing and never counting it delivered', async () => {
@@ -178,6 +183,233 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: task?.outcome,
         checks: task?.review?.checks.map((check) => check.passed),
       }).toEqual({ status: 'idle', outcome: undefined, checks: [false] });
+    }, 40_000);
+  });
+
+  describe('work that changed files', () => {
+    it('merges committed work on its own once one check passed, and counts it delivered', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+      const before = await merges();
+
+      // Act
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      // The packet rests in Review for a moment while its merge runs: wait for the task to close.
+      await vi.waitFor(() => expect(office.task(taskId)?.status).toBe('closed'), {
+        timeout: 20_000,
+        interval: 100,
+      });
+
+      // Assert
+      const task = office.task(taskId);
+      expect({
+        status: task?.status,
+        outcome: task?.outcome,
+        merged: (await merges()) > before,
+        onMain: (await onMain()).includes('notes.txt'),
+      }).toEqual({ status: 'closed', outcome: 'delivered', merged: true, onMain: true });
+    }, 40_000);
+
+    it('leaves committed work in Review, not as an answer, on a floor with no checks', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const before = await merges();
+
+      // Act
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+
+      // Assert
+      const task = office.task(taskId);
+      expect({
+        status: task?.status,
+        answer: task?.review?.answer,
+        uncommitted: task?.review?.uncommitted,
+        outcome: task?.outcome,
+        merged: (await merges()) - before,
+      }).toEqual({
+        status: 'idle',
+        answer: undefined,
+        uncommitted: undefined,
+        outcome: undefined,
+        merged: 0,
+      });
+    }, 40_000);
+  });
+
+  describe('work nobody committed', () => {
+    it('does not finish on its own though its check passed, and the packet lists the file', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+      const before = await merges();
+
+      // Act
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+
+      // Assert
+      const task = office.task(taskId);
+      expect({
+        status: task?.status,
+        checks: task?.review?.checks.map((check) => check.passed),
+        answer: task?.review?.answer,
+        uncommitted: task?.review?.uncommitted,
+        outcome: task?.outcome,
+        merged: (await merges()) - before,
+      }).toEqual({
+        status: 'idle',
+        checks: [true],
+        answer: undefined,
+        uncommitted: { paths: ['notes.txt'], count: 1 },
+        outcome: undefined,
+        merged: 0,
+      });
+    }, 40_000);
+
+    it('lists a tracked file the work changed and did not commit', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+
+      // Act
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file README.md');
+
+      // Assert
+      const task = office.task(taskId);
+      expect({ status: task?.status, uncommitted: task?.review?.uncommitted }).toEqual({
+        status: 'idle',
+        uncommitted: { paths: ['README.md'], count: 1 },
+      });
+    }, 40_000);
+
+    it('refuses Merge, leaving main and the packet as they were', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+      const before = await merges();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        status: office.task(taskId)?.status,
+        inReview: office.task(taskId)?.review !== undefined,
+        merged: (await merges()) - before,
+        onMain: (await onMain()).includes('notes.txt'),
+      }).toEqual({
+        ok: false,
+        failure: expect.objectContaining({ name: 'UncommittedWorkFailure', count: 1 }),
+        status: 'idle',
+        inReview: true,
+        merged: 0,
+        onMain: false,
+      });
+    }, 40_000);
+
+    it('lists on the packet a file left in the worktree after the packet was built, when Merge is refused', async () => {
+      // Arrange: the packet is built clean; a file then appears in the worktree before the user ships it.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const built = office.task(taskId)?.review?.uncommitted;
+      await writeFile(join(office.task(taskId)?.worktree?.path ?? '', 'later.txt'), 'Later.\n');
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        built,
+        ok: shipped.ok,
+        status: office.task(taskId)?.status,
+        uncommitted: office.task(taskId)?.review?.uncommitted,
+      }).toEqual({
+        built: undefined,
+        ok: false,
+        status: 'idle',
+        uncommitted: { paths: ['later.txt'], count: 1 },
+      });
+    }, 40_000);
+
+    it('commits the file and merges it when the user asks to commit and merge', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        status: office.task(taskId)?.status,
+        outcome: office.task(taskId)?.outcome,
+        onMain: (await onMain()).includes('notes.txt'),
+        text: await git(office.project, 'show', 'main:notes.txt'),
+      }).toEqual({
+        ok: true,
+        status: 'closed',
+        outcome: 'delivered',
+        onMain: true,
+        text: 'Written by the fake agent on turn 1.\n',
+      });
+    }, 40_000);
+  });
+
+  describe('a branch that adds nothing to its base', () => {
+    it('is not recorded as delivered when its work already reached main', async () => {
+      // Arrange: the work is committed, then the user merges it into main by hand before shipping the packet.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const branch = office.task(taskId)?.worktree?.branch ?? 'no branch';
+      await git(office.project, 'merge', '--no-ff', '--no-edit', branch);
+      const before = await merges();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        message: shipped.ok ? '' : String(shipped.failure.message ?? ''),
+        status: office.task(taskId)?.status,
+        outcome: office.task(taskId)?.outcome,
+        merged: (await merges()) - before,
+      }).toEqual({
+        ok: false,
+        message: expect.stringContaining('nothing to merge'),
+        status: 'idle',
+        outcome: undefined,
+        merged: 0,
+      });
+    }, 40_000);
+  });
+
+  describe('a file list the office cannot read', () => {
+    it('keeps the packet in Review and never treats it as an answer', async () => {
+      // Arrange: the work changed nothing, but the office cannot read what it changed.
+      const { floorId, staffId } = await gitFloor();
+      await addCheck(floorId, 'node --version');
+      vi.spyOn(office.get(FilesService), 'taskFiles').mockResolvedValue(
+        Ok({ workspaceId: 'unknown', files: [], truncated: false, known: false }),
+      );
+      const before = await merges();
+
+      // Act
+      const taskId = await finishOnItsOwn(floorId, staffId);
+
+      // Assert: not closed as an answer; shipping it found nothing to merge, so it waits for the user.
+      const task = office.task(taskId);
+      expect({
+        status: task?.status,
+        answer: task?.review?.answer,
+        outcome: task?.outcome,
+        merged: (await merges()) - before,
+      }).toEqual({ status: 'idle', answer: undefined, outcome: undefined, merged: 0 });
     }, 40_000);
   });
 
