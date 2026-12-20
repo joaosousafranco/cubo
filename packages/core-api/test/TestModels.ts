@@ -124,7 +124,7 @@ export class TestModels {
   readonly floorRules = new FloorRules();
   readonly folderAgentTypeFormat = new FolderAgentTypeFormat(this.skillFiles);
   readonly folderDeletion = new FolderDeletion();
-  readonly harnessRules = new HarnessRules();
+  readonly harnessRules = new HarnessRules(this.skillFiles);
   readonly hireNames = new HireNames(this.looks);
   readonly httpApi = new HttpApi();
   readonly teamwork = new Teamwork();

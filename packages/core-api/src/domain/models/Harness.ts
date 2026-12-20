@@ -43,6 +43,15 @@ export type Harness = {
   readonly compaction?: HarnessCompaction;
 };
 
+/**
+ * A harness as a HARNESS.md describes it: everything but its environment, of which it holds only the variables' names;
+ * the user types their values when they save.
+ */
+export type HarnessDraft = {
+  readonly input: Omit<HarnessInput, 'env'>;
+  readonly envNames: readonly string[];
+};
+
 export type HarnessInput = {
   readonly name: string;
   readonly description?: string;
