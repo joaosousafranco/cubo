@@ -99,5 +99,23 @@ describe('SpecChangeText', () => {
         { verified: 0, total: 0 },
       ]);
     });
+
+    it('writes the scenarios a colleague owns for their brief, and nothing when they own none', () => {
+      // Act
+      const block = models.specChangeText.briefBlock([
+        { id: 'scn-2', when: 'the wallet has funds', then: 'the order is paid' },
+        { id: 'scn-3', when: 'the wallet is empty', then: 'the payment is refused' },
+      ]);
+      const none = models.specChangeText.briefBlock([]);
+
+      // Assert
+      expect({ block, none }).toEqual({
+        block:
+          '\n\nScenarios you own: check each and mark it with spec_verify (verified or failed, with evidence).\n' +
+          '- scn-2 When the wallet has funds, then the order is paid\n' +
+          '- scn-3 When the wallet is empty, then the payment is refused',
+        none: '',
+      });
+    });
   });
 });

@@ -1,3 +1,4 @@
+import type { SpecScenario } from '@cubo/contract/kernel/Spec';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -11,6 +12,10 @@ import type { AgentType } from '../../models/AgentType';
 import { AgentTypeRules } from '../../models/AgentTypeRules';
 import { DelegationRefusedFailure } from '../../models/DelegationRefusedFailure';
 import type { Floor } from '../../models/Floor';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IntendedChanges } from '../../models/IntendedChanges';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeText } from '../../models/SpecChangeText';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Staffing } from '../../models/Staffing';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -31,6 +36,8 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { HireNamer } from '../hire-namer/HireNamer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -54,6 +61,8 @@ export type DelegateInput = {
   readonly agentType: string;
   readonly brief: string;
   readonly to?: string;
+  /** Ids of scenarios of the delegating task's intended change that the colleague owns. */
+  readonly scenarios?: readonly string[];
 };
 
 export type StartTaskInput = { readonly prompt: string; readonly agentType?: string };
@@ -93,6 +102,9 @@ export class TeamworkService {
     private readonly agentTypeRules: AgentTypeRules,
     private readonly teamwork: Teamwork,
     private readonly staffingPolicies: StaffingPolicies,
+    private readonly specChanges: SpecChangeService,
+    private readonly intendedChanges: IntendedChanges,
+    private readonly specChangeText: SpecChangeText,
   ) {}
 
   /** Who works on the calling task's floor, oldest hire first. */
@@ -154,6 +166,8 @@ export class TeamworkService {
     }
     if (!this.taskLifecycle.isActive(from))
       return this.refuse(`Only a task in a turn can delegate; this one is ${from.status}.`);
+    const [owned, unknown] = this.ownedScenarios(from, input.scenarios ?? []);
+    if (unknown) return Fail(unknown);
     const [plan, planFailure] = await this.floorplan(from.floorId);
     if (planFailure) return Fail(planFailure);
     const [target, typeFailure] = this.findType(plan.types, input.agentType);
@@ -171,7 +185,12 @@ export class TeamworkService {
       staffId: taken.person.id,
       agentTypeId: target.id,
       harnessId: this.agentTypeRules.harnessIdOf(target, this.settings.current().officeHarnessId),
-      prompt: this.teamwork.subTaskPrompt(brief, by.who, from.title),
+      prompt: this.teamwork.subTaskPrompt(
+        brief,
+        by.who,
+        from.title,
+        this.specChangeText.briefBlock(owned),
+      ),
       runMode: from.runMode,
       ...(from.levels ? { levels: from.levels } : {}),
       now: this.clock.now(),
@@ -205,6 +224,32 @@ export class TeamworkService {
         this.settings.current().teamwork === 'lean',
       ),
     );
+  }
+
+  /**
+   * The scenarios a colleague owns, by their ids, of the intended change of the delegating task's tree, in the change's
+   * order. An id the change does not have is refused, naming the ones it has.
+   */
+  private ownedScenarios(
+    from: Task,
+    ids: readonly string[],
+  ): Result<readonly SpecScenario[], DelegationRefusedFailure> {
+    if (ids.length === 0) return Ok([]);
+    const change = this.specChanges.of(from.parentTaskId ?? from.id);
+    const known = change ? this.intendedChanges.scenarios(change.deltas) : [];
+    const unknown = ids.filter((id) => !known.some((scenario) => scenario.id === id));
+    if (unknown.length > 0) {
+      const has =
+        known.length > 0
+          ? `It has: ${known.map((scenario) => scenario.id).join(', ')}.`
+          : 'It has none: record it with spec_intend first.';
+      return Fail(
+        new DelegationRefusedFailure(
+          `These scenarios are not in your task's intended change: ${unknown.join(', ')}. ${has}`,
+        ),
+      );
+    }
+    return Ok(known.filter((scenario) => ids.includes(scenario.id)));
   }
 
   /**

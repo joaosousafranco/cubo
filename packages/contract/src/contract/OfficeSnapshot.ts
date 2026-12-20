@@ -305,6 +305,8 @@ export type PermissionRequestView = {
   readonly question?: boolean;
   /** The office asks what to do about paths of the floor's folder it may not use; its options are the office's own. */
   readonly access?: FolderAccessQuestion;
+  /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
+  readonly planApproval?: true;
 };
 
 export type TaskView = {

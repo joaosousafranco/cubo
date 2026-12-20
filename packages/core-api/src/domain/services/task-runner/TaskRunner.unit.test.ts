@@ -46,6 +46,7 @@ import type { ReviewDesk } from '../review-desk/ReviewDesk';
 import type { RulesService } from '../rules-service/RulesService';
 import type { SidePaneTestBrowsers } from '../side-pane-test-browsers/SidePaneTestBrowsers';
 import type { SkillLibrary } from '../skill-library/SkillLibrary';
+import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import type { SpecService } from '../spec-service/SpecService';
 import { TaskContextResolver } from '../task-context-resolver/TaskContextResolver';
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -165,6 +166,7 @@ function setup(
     mock<RulesService>({ broken: async () => undefined, allowed: async () => undefined }),
     models.permissionPolicy,
     models.taskLifecycle,
+    mock<SpecChangeService>({ approved: async () => undefined }),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };

@@ -22,6 +22,8 @@ import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
@@ -68,6 +70,8 @@ export class PermissionDesk {
     private readonly limits: RulesService,
     private readonly permissionPolicy: PermissionPolicy,
     private readonly taskLifecycle: TaskLifecycle,
+    /** Approving a plan approves the task's intended change to the floor's spec. */
+    private readonly specChanges: SpecChangeService,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
@@ -123,16 +127,19 @@ export class PermissionDesk {
         ...(standing ? { rule: standing.title } : {}),
       });
       this.tellGoneAhead(task, dial.kind, dial.level, full);
-      return Promise.resolve(dial.decision);
+      // A standing rule reads every request on an open dial: whether it approves a plan is the task's own dial's call.
+      if (this.isPlan(task, full)) await this.approvePlan(task);
+      return dial.decision;
     }
     return this.wait(task, full, dial.kind);
   }
 
   private wait(
     task: Task,
-    request: PermissionRequest,
+    asked: PermissionRequest,
     kind: ActionKind | 'plan',
   ): Promise<PermissionDecision> {
+    const request: PermissionRequest = kind === 'plan' ? { ...asked, planApproval: true } : asked;
     const [waiting, failure] = this.taskLifecycle.permissionRequested(
       task,
       request,
@@ -143,6 +150,21 @@ export class PermissionDesk {
     }
     this.journal.save(waiting);
     return new Promise((resolve) => this.waiting.set(task.id, { request, kind, resolve }));
+  }
+
+  /** Whether a request asks to approve the task's plan, by the task's own dial. */
+  private isPlan(task: Task, request: PermissionRequest): boolean {
+    const { planFirst } = this.permissionPolicy.autonomyOf(task);
+    return this.permissionPolicy.actionKindOf(request, planFirst) === 'plan';
+  }
+
+  /** The plan went ahead: its intended change is approved. The plan's approval never waits on or fails for it. */
+  private async approvePlan(task: Task): Promise<void> {
+    try {
+      await this.specChanges.approved(task);
+    } catch {
+      // The plan stays approved; the change just shows as not approved.
+    }
   }
 
   /**
@@ -230,6 +252,7 @@ export class PermissionDesk {
     this.journal.save(settled!);
     if (outcome === 'allowed' && !pending.request.question)
       this.tellGoneAhead(settled!, pending.kind, 'ask', pending.request);
+    if (outcome === 'allowed' && pending.kind === 'plan') void this.approvePlan(settled!);
     pending.resolve({ outcome: 'selected', optionId });
     return Ok(undefined);
   }

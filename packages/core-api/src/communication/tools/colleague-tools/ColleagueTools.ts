@@ -1,3 +1,4 @@
+import { MAX_SCENARIOS } from '@cubo/contract/kernel/Spec';
 import { Fail, isFailure, Ok } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -62,6 +63,13 @@ export class ColleagueTools extends ToolFamily {
               'A one-line title, then everything the colleague needs: the part to do, files, constraints, findings.',
             ),
           to: z.string().optional().describe('"anyone" (default), a colleague\'s name, or "new".'),
+          scenarios: z
+            .array(z.string())
+            .max(MAX_SCENARIOS * 2)
+            .optional()
+            .describe(
+              "Scenario ids of your task's intended change this colleague owns; their text goes into the brief.",
+            ),
         }),
         run: async ({ taskId }, input) => {
           const [text, failure] = await this.teamwork.delegate(taskId, input);

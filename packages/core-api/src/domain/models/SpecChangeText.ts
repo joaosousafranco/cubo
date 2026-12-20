@@ -38,6 +38,17 @@ export class SpecChangeText {
     };
   }
 
+  /** The scenarios a colleague owns, as their brief carries them; nothing when they own none. */
+  briefBlock(scenarios: readonly SpecScenario[]): string {
+    if (scenarios.length === 0) return '';
+    return [
+      '\n\nScenarios you own: check each and mark it with spec_verify (verified or failed, with evidence).',
+      ...scenarios.map(
+        (scenario) => `- ${scenario.id} When ${scenario.when}, then ${scenario.then}`,
+      ),
+    ].join('\n');
+  }
+
   private deltaLine(delta: SpecDelta): string {
     if (delta.kind === 'add') return `+ ${delta.capability}: ${delta.title}`;
     if (delta.kind === 'change') return `~ ${delta.requirementId} ${delta.title}`;
