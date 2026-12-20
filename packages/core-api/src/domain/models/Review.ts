@@ -30,6 +30,11 @@ export type TaskReview = {
   readonly refused?: FolderAccessQuestion;
   /** The work changed no file and no spec, so there is nothing to ship: the user reads it and closes it. */
   readonly answer?: true;
+  /**
+   * Files nobody committed in the task's worktree (at most {@link MAX_UNCOMMITTED_LISTED} named, `count` in all): a merge
+   * takes commits only, so the work never ships on its own, and ships only once the user asks to commit them first.
+   */
+  readonly uncommitted?: { readonly paths: readonly string[]; readonly count: number };
 };
 
 /**
@@ -41,6 +46,8 @@ export type Following = {
   readonly url?: string;
   readonly report?: DeliveryReport;
 };
+/** How many of the files nobody committed a packet names. */
+export const MAX_UNCOMMITTED_LISTED = 20;
 /** How much of a check's output a packet keeps: the end, where the failures are. */
 export const MAX_CHECK_OUTPUT = 2000;
 const PULL_REQUEST = /https?:\/\/[^\s<>()"'`]+?\/(?:pull|pulls|merge_requests|pull-requests)\/\d+/i;
@@ -63,7 +70,8 @@ export class Review {
   /**
    * Whether a packet finishes without the user: its task finishes on its own, it rests with nothing open (no question for
    * the user, no permission asked, no pull request followed) and the office ran at least one check and every one passed.
-   * A floor with no checks yet always leaves the work for the user. One attempt of a race waits for the user to keep one.
+   * A floor with no checks yet always leaves the work for the user, and so does a worktree with files nobody committed.
+   * One attempt of a race waits for the user to keep one.
    */
   finishesOnItsOwn(task: Task): boolean {
     const checks = task.review?.checks ?? [];
@@ -72,6 +80,7 @@ export class Review {
       task.status === 'idle' &&
       checks.length > 0 &&
       checks.every((check) => check.passed) &&
+      !task.review?.uncommitted &&
       (task.needsReply ?? []).length === 0 &&
       !task.pendingPermission &&
       !task.following &&
@@ -101,6 +110,18 @@ export class Review {
   outputTail(output: string): string {
     const text = output.trim();
     return text.length > MAX_CHECK_OUTPUT ? `…${text.slice(-MAX_CHECK_OUTPUT)}` : text;
+  }
+
+  /** The files nobody committed, as a packet keeps them; undefined when there are none. */
+  uncommittedOf(paths: readonly string[]): TaskReview['uncommitted'] {
+    return paths.length > 0
+      ? { paths: paths.slice(0, MAX_UNCOMMITTED_LISTED), count: paths.length }
+      : undefined;
+  }
+
+  /** The message of the commit the office makes of a task's uncommitted work, once the user asked for it. */
+  commitMessage(title: string): string {
+    return `Uncommitted work from ${title}`;
   }
 
   /** The address of a pull request a reply names, if it names one. */

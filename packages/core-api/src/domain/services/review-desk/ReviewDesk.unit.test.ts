@@ -7,13 +7,14 @@ import { TEST_NOW } from '../../../../test/TestSystem';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
-import { MAX_CHECK_OUTPUT } from '../../models/Review';
+import { MAX_CHECK_OUTPUT, MAX_UNCOMMITTED_LISTED } from '../../models/Review';
 import type { SpecCapability } from '../../models/SpecCapability';
 import type { SpecChange } from '../../models/SpecChange';
 import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CHECK_TIMEOUT_MS } from './ReviewDesk';
 
@@ -317,6 +318,112 @@ describe('ReviewDesk', () => {
         outcome: 'delivered',
         review: undefined,
         calls: ['merge /work/orders-api office/ada main'],
+      });
+    });
+
+    describe('work nobody committed', () => {
+      const DIRTY = ['src/new.ts', 'README.md'];
+      const dirtyOffice = async () => {
+        const built = await office([
+          aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+        ]);
+        built.branches.dirty.set(WORKTREE.path, DIRTY);
+        return built;
+      };
+
+      it('lists the files nobody committed on the packet', async () => {
+        // Arrange
+        const built = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        const many = Array.from({ length: MAX_UNCOMMITTED_LISTED + 1 }, (_, i) => `f${i}.ts`);
+        built.branches.dirty.set(WORKTREE.path, many);
+        const clean = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        const unread = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        for (const one of [built, clean, unread])
+          await one.review.turnEnded(one.journal.get('task-1')!);
+
+        // Assert
+        expect(
+          [built, clean, unread].map((one) => one.journal.get('task-1')?.review?.uncommitted),
+        ).toEqual([
+          { paths: many.slice(0, MAX_UNCOMMITTED_LISTED), count: MAX_UNCOMMITTED_LISTED + 1 },
+          undefined,
+          undefined,
+        ]);
+      });
+
+      it('merges, asks for a pull request or keeps nothing while files are not committed', async () => {
+        // Arrange
+        const built = await dirtyOffice();
+
+        // Act
+        const failures = [
+          (await built.review.ship('task-1', 'merge'))[1],
+          (await built.review.ship('task-1', 'pullRequest'))[1],
+          (await built.review.keep('task-1'))[1],
+        ];
+
+        // Assert
+        expect({
+          failures,
+          task: built.journal.get('task-1'),
+          calls: built.branches.calls,
+        }).toEqual({
+          failures: Array.from({ length: 3 }, () => new UncommittedWorkFailure(2)),
+          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+          calls: [],
+        });
+      });
+
+      it('commits them first when the user asks, then merges, asks for a pull request or keeps', async () => {
+        // Arrange
+        const merged = await dirtyOffice();
+        const asked = await dirtyOffice();
+        const kept = await dirtyOffice();
+        const commit = `commit ${WORKTREE.path} Uncommitted work from Fix it`;
+
+        // Act
+        await merged.review.ship('task-1', 'merge', {}, {}, true);
+        await asked.review.ship('task-1', 'pullRequest', {}, {}, true);
+        await kept.review.keep('task-1', true);
+
+        // Assert
+        expect({
+          merged: [merged.branches.calls, merged.journal.get('task-1')?.outcome],
+          asked: [asked.branches.calls, asked.journal.get('task-1')?.following !== undefined],
+          kept: [kept.branches.calls, kept.journal.get('task-1')?.outcome],
+        }).toEqual({
+          merged: [[commit, 'merge /work/orders-api office/ada main'], 'delivered'],
+          asked: [[commit], true],
+          kept: [[commit], 'kept'],
+        });
+      });
+
+      it('ships as before when nothing is left to commit, and stops when the commit or the reading fails', async () => {
+        // Arrange
+        const clean = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+        const commitFails = await dirtyOffice();
+        commitFails.branches.commitFails = 'no identity';
+        const unread = await dirtyOffice();
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        const [, cleanFailure] = await clean.review.ship('task-1', 'merge', {}, {}, true);
+        const [, commitFailure] = await commitFails.review.ship('task-1', 'merge', {}, {}, true);
+        const [, unreadFailure] = await unread.review.keep('task-1', true);
+
+        // Assert
+        expect({
+          clean: [cleanFailure, clean.branches.calls],
+          commit: [commitFailure, commitFails.journal.get('task-1')?.outcome],
+          unread: [unreadFailure, unread.journal.get('task-1')?.outcome],
+        }).toEqual({
+          clean: [undefined, ['merge /work/orders-api office/ada main']],
+          commit: [new WorkspaceFailure('no identity'), undefined],
+          unread: [new WorkspaceFailure('not a repository'), undefined],
+        });
       });
     });
 
@@ -679,6 +786,10 @@ describe('ReviewDesk', () => {
       ],
       ['a pull request is followed', { following: { since: PACKET.since } }],
       ['it is one attempt of a race', { race: { id: 'race-1', attempt: 1, of: 2 } }],
+      [
+        'files were not committed',
+        { review: { ...CHECKED, uncommitted: { paths: ['a.ts'], count: 1 } } },
+      ],
       ['it is working again', { status: 'working' as const }],
       ['it moved on to another turn', { turns: 2 }],
     ])('leaves a packet for the user when %s', async (_, changes) => {

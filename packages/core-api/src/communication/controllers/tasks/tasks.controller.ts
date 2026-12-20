@@ -144,16 +144,19 @@ export class TasksController {
 
   @Command('tasks.ship')
   async ship(
-    @CommandInput('tasks.ship') { taskId, way, picks, specPicks }: ParsedCommand<'tasks.ship'>,
+    @CommandInput('tasks.ship')
+    { taskId, way, picks, specPicks, commit }: ParsedCommand<'tasks.ship'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.ship(taskId, way, picks, specPicks)));
+    return commandResult(
+      await this.swept(this.review.ship(taskId, way, picks, specPicks, commit === true)),
+    );
   }
 
   @Command('tasks.keep')
   async keep(
-    @CommandInput('tasks.keep') { taskId }: ParsedCommand<'tasks.keep'>,
+    @CommandInput('tasks.keep') { taskId, commit }: ParsedCommand<'tasks.keep'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.keep(taskId)));
+    return commandResult(await this.swept(this.review.keep(taskId, commit === true)));
   }
 
   @Command('tasks.playbookMoveOn')

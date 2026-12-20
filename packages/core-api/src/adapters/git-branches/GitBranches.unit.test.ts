@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { TestModels } from '../../../test/TestModels';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
 import { GitBranches } from './GitBranches';
@@ -35,7 +36,7 @@ async function branchWith(folder: string, branch: string, file: string, text: st
 describe('GitBranches', () => {
   let parent: string;
   let folder: string;
-  const branches = new GitBranches(new GitCommand());
+  const branches = new GitBranches(new GitCommand(), new TestModels().files);
 
   beforeEach(async () => {
     parent = await mkdtemp(join(tmpdir(), 'xp-branches-'));
@@ -119,6 +120,68 @@ describe('GitBranches', () => {
 
       // Assert
       expect([outside, unknown].map((failure) => failure instanceof WorkspaceFailure)).toEqual([
+        true,
+        true,
+      ]);
+    });
+
+    it('fails for a branch that brings nothing the base does not have, here or in a checkout of its own', async () => {
+      // Arrange
+      await git(folder, 'branch', 'office/idle', 'main');
+      const before = await git(folder, 'rev-parse', 'main');
+      await git(folder, 'checkout', '-q', '-b', 'elsewhere');
+
+      // Act
+      const [, apart] = await branches.merge(folder, 'office/idle', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      const [, here] = await branches.merge(folder, 'office/idle', 'main');
+
+      // Assert
+      expect({
+        apart: apart?.message,
+        here: here?.message,
+        moved: (await git(folder, 'rev-parse', 'main')) !== before,
+      }).toEqual({
+        apart: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
+        here: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
+        moved: false,
+      });
+    });
+  });
+
+  describe('uncommitted and commitAll', () => {
+    it('lists the files nobody committed, untracked ones included, and commits them all with a message', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), '# Changed\n');
+      await mkdir(join(folder, 'src'));
+      await writeFile(join(folder, 'src', 'new.ts'), 'export {};\n');
+
+      // Act
+      const [listed] = await branches.uncommitted(folder);
+      const [, committed] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+      const [after] = await branches.uncommitted(folder);
+
+      // Assert
+      expect({
+        listed,
+        committed,
+        after,
+        log: await git(folder, 'log', '--format=%s', '-1'),
+      }).toEqual({
+        listed: ['README.md', 'src/new.ts'],
+        committed: undefined,
+        after: [],
+        log: 'Uncommitted work from Fix it',
+      });
+    });
+
+    it('fails outside a repository, and when there is nothing to commit', async () => {
+      // Act
+      const [, outside] = await branches.uncommitted(parent);
+      const [, nothing] = await branches.commitAll(folder, 'Nothing');
+
+      // Assert
+      expect([outside, nothing].map((failure) => failure instanceof WorkspaceFailure)).toEqual([
         true,
         true,
       ]);

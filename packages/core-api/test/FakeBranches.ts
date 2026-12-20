@@ -8,6 +8,12 @@ export class FakeBranches implements Branches {
   readonly calls: string[] = [];
   readonly reached = new Set<string>();
   mergeFails: string | undefined;
+  /** The files nobody committed, by checkout. */
+  readonly dirty = new Map<string, readonly string[]>();
+  /** Reading what nobody committed fails while this holds a message. */
+  uncommittedFails: string | undefined;
+  /** Committing fails while this holds a message. */
+  commitFails: string | undefined;
 
   async merge(
     repository: string,
@@ -21,6 +27,18 @@ export class FakeBranches implements Branches {
   async merged(repository: string, branch: string, base: string | undefined): Promise<boolean> {
     this.calls.push(`merged ${repository} ${branch} ${base ?? '-'}`);
     return this.reached.has(branch);
+  }
+
+  async uncommitted(folder: string): Promise<Result<readonly string[], WorkspaceFailure>> {
+    if (this.uncommittedFails) return Fail(new WorkspaceFailure(this.uncommittedFails));
+    return Ok(this.dirty.get(folder) ?? []);
+  }
+
+  async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
+    this.calls.push(`commit ${folder} ${message}`);
+    if (this.commitFails) return Fail(new WorkspaceFailure(this.commitFails));
+    this.dirty.delete(folder);
+    return Ok(undefined);
   }
 
   async remove(repository: string, branch: string): Promise<Result<void, WorkspaceFailure>> {
