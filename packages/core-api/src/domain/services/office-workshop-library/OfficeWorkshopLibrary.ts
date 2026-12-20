@@ -208,12 +208,10 @@ export class OfficeWorkshopLibrary {
     if (!targetId) return this.settled(await this.connectors.add(input, secret));
     const [current, missing] = await this.connector(targetId);
     if (missing) return Fail(missing);
-    // A connection sent somewhere else must not take its kept sign-in there: forget it before the office looks again.
-    if (this.connectorRules.moves(current, input)) {
-      const [, forgetFailure] = await this.connectors.signIn(targetId, null);
-      if (forgetFailure) return Fail(forgetFailure);
-    }
-    const [changed, failure] = await this.connectors.update(targetId, input);
+    // A connection sent somewhere else must not take its kept sign-in there: it is forgotten as the change is stored.
+    const [changed, failure] = await this.connectors.update(targetId, input, {
+      forgetSignIn: this.connectorRules.moves(current, input),
+    });
     if (failure) return Fail(failure);
     if (!secret) return Ok({ id: changed.id });
     return this.settled(await this.connectors.signIn(targetId, secret));

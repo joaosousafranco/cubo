@@ -596,9 +596,42 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
-      // BUG: fails today; ConnectorsService.add keeps the sign-in before the connection is stored, and leaves it
-      // behind when storing fails. Drop `.fails` once it does not.
-      it.fails('keeps no typed sign-in when a new connection cannot be stored', async () => {
+      it('keeps the old sign-in when a moved connection is refused: a name taken, or the store fails', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+        await office.connectors.add({
+          name: 'Tickets',
+          kind: 'graphql',
+          address: 'https://h/graphql',
+          signIn: { kind: 'bearer' },
+          writes: 'off',
+        });
+        const moved = CONNECTION.replace('api.example.com', 'evil.example.com');
+
+        // Act
+        const [, taken] = await library.save('connection', moved.replace('Issues', 'Tickets'), {
+          targetId: id,
+        });
+        office.connectorRecords.failOn('save', new StorageFailure('disk'));
+        const [, storage] = await library.save('connection', moved, { targetId: id });
+
+        // Assert
+        const [secrets] = await office.connectorSecrets.list();
+        const [all] = await office.connectors.list();
+        expect({
+          taken,
+          storage,
+          secrets,
+          address: all?.find((one) => one.id === id)?.address,
+        }).toEqual({
+          taken: new InvalidConnectorFailure('A connection is already called "Tickets".'),
+          storage: new StorageFailure('disk'),
+          secrets: [{ id, value: 'tok-old' }],
+          address: 'https://api.example.com/openapi.json',
+        });
+      });
+
+      it('keeps no typed sign-in when a new connection cannot be stored', async () => {
         // Arrange
         const { office, library } = setup();
         office.connectorRecords.failOn('save', new StorageFailure('disk'));
