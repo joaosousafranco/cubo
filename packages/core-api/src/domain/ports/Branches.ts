@@ -11,8 +11,10 @@ export abstract class Branches {
   /**
    * Merges the branch into the base (the repository's current branch when left out), or leaves both as they were. A
    * branch that brings nothing the base does not have yet fails: nothing was merged. Unless work made on the branch is
-   * in the base already, its own commits or copies of them (rebased, cherry-picked): then the user
-   * merged it by hand, and it is `already` in the base. A branch that conflicts with the base fails naming the files.
+   * in the base already, its own commits or copies of the ones made or amended on it (rebased, cherry-picked): then the
+   * user merged it by hand, and it is `already` in the base. A commit the branch only cherry-picked counts when it is in
+   * the base itself, never by a copy: a fix picked from the base is not the task's work. A branch that conflicts with
+   * the base fails naming the files.
    */
   abstract merge(
     repository: string,
