@@ -19,6 +19,10 @@ export class FakeBranches implements Branches {
   uncommittedFails: string | undefined;
   /** Committing fails while this holds a message. */
   commitFails: string | undefined;
+  /** Deleting a branch fails while this holds a message, as git refuses for a branch a worktree still has. */
+  removeFails: string | undefined;
+  /** The next read of what nobody committed reads now, then waits for this before it answers. */
+  pause: Promise<void> | undefined;
 
   async merge(
     repository: string,
@@ -38,7 +42,11 @@ export class FakeBranches implements Branches {
 
   async uncommitted(folder: string): Promise<Result<readonly string[], WorkspaceFailure>> {
     if (this.uncommittedFails) return Fail(new WorkspaceFailure(this.uncommittedFails));
-    return Ok(this.dirty.get(folder) ?? []);
+    const read = this.dirty.get(folder) ?? [];
+    const pause = this.pause;
+    this.pause = undefined;
+    await pause;
+    return Ok(read);
   }
 
   async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
@@ -50,6 +58,6 @@ export class FakeBranches implements Branches {
 
   async remove(repository: string, branch: string): Promise<Result<void, WorkspaceFailure>> {
     this.calls.push(`remove ${repository} ${branch}`);
-    return Ok(undefined);
+    return this.removeFails ? Fail(new WorkspaceFailure(this.removeFails)) : Ok(undefined);
   }
 }

@@ -27,6 +27,23 @@ describe('Review', () => {
     });
   });
 
+  describe('sameUncommitted', () => {
+    const two = { paths: ['a.ts', 'b.ts'], count: 2 };
+    it.each([
+      ['neither lists files', undefined, undefined, true],
+      ['both list the same files', two, { paths: ['a.ts', 'b.ts'], count: 2 }, true],
+      ['only one lists files', two, undefined, false],
+      ['they list other files', two, { paths: ['a.ts', 'c.ts'], count: 2 }, false],
+      ['they count more files than they list', two, { paths: ['a.ts', 'b.ts'], count: 3 }, false],
+    ])('says whether two notes match when %s', (_, listed, now, expected) => {
+      // Act
+      const same = models.review.sameUncommitted(listed, now);
+
+      // Assert
+      expect(same).toBe(expected);
+    });
+  });
+
   describe('acceptBlocked', () => {
     it.each([
       ['went through', { conflicts: [], locked: [], written: 2 }, undefined],

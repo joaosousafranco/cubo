@@ -121,6 +121,11 @@ export class Review {
       : undefined;
   }
 
+  /** Whether two notes of the files nobody committed list the same files. */
+  sameUncommitted(listed: TaskReview['uncommitted'], now: TaskReview['uncommitted']): boolean {
+    return listed?.count === now?.count && listed?.paths.join('\0') === now?.paths.join('\0');
+  }
+
   /** The message of the commit the office makes of a task's uncommitted work, once the user asked for it. */
   commitMessage(title: string): string {
     return `Uncommitted work from ${title}`;
