@@ -2,7 +2,7 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { FileExistsFailure } from '../models/FileExistsFailure';
 import type { FileNotFoundFailure } from '../models/FileNotFoundFailure';
 import type { FileNotReadableFailure } from '../models/FileNotReadableFailure';
-import type { FileContent, Listing } from '../models/Files';
+import type { EntryKind, FileContent, Listing } from '../models/Files';
 import type { InvalidPathFailure } from '../models/InvalidPathFailure';
 
 export type FileFailure = InvalidPathFailure | FileNotFoundFailure | FileNotReadableFailure;
@@ -29,6 +29,12 @@ export abstract class WorkspaceFiles {
   abstract move(root: string, from: string, to: string): Promise<Result<void, FileChangeFailure>>;
   /** A file, or a folder with all it holds, gone. */
   abstract remove(root: string, path: string): Promise<Result<void, FileFailure>>;
+  /** What is at the path itself, a link not followed; its folder must be inside the workspace. */
+  abstract entryKind(root: string, path: string): Promise<Result<EntryKind, FileFailure>>;
+  /** A plain file or a link removed by itself: never what a link points to, never a folder, never recursively. */
+  abstract unlink(root: string, path: string): Promise<Result<void, FileFailure>>;
+  /** A folder removed if it is empty, and whether it was: one with something in it, or a link to one, stays. */
+  abstract removeEmptyFolder(root: string, path: string): Promise<Result<boolean, FileFailure>>;
   /**
    * Files whose path holds every word of a search, ignoring case, the shortest paths first: what the search box finds.
    * ".git" and "node_modules" are left out.

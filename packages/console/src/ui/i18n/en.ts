@@ -2345,6 +2345,15 @@ export const en = {
     openSpec: 'Open the spec',
     leadAnswered_one: '{{lead}} answered {{name}}’s question',
     leadAnswered_other: '{{lead}} answered {{name}}’s {{count}} questions',
+    libraryCleaned_one: 'The office took out 1 library file it had written into “{{floor}}”',
+    libraryCleaned_other:
+      'The office took out {{count}} library files it had written into “{{floor}}”',
+    libraryKept_one: '; kept 1 you changed',
+    libraryKept_other: '; kept {{count}} you changed',
+    libraryKeptOnly_one:
+      'The office kept 1 library file in “{{floor}}” that you changed: it is yours now',
+    libraryKeptOnly_other:
+      'The office kept {{count}} library files in “{{floor}}” that you changed: they are yours now',
     recovered_one: 'The office restarted: 1 task was stopped',
     recovered_other: 'The office restarted: {{count}} tasks were stopped',
     recoveredDetail: 'Each kept its conversation; restart it from its task when you are ready.',

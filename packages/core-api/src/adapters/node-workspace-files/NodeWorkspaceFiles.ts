@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -6,7 +7,9 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -17,6 +20,7 @@ import { FileNotFoundFailure } from '../../domain/models/FileNotFoundFailure';
 import { FileNotReadableFailure } from '../../domain/models/FileNotReadableFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
+  type EntryKind,
   type FileContent,
   type FileEntry,
   Files,
@@ -38,6 +42,8 @@ const SKIPPED = new Set(['.git', 'node_modules']);
 const SCAN_LIMIT = 50_000;
 
 type Located = { readonly absolute: string; readonly relative: string };
+
+type Entry = { readonly absolute: string; readonly info: Stats };
 
 /** A workspace's files on this computer's disk. */
 @Injectable()
@@ -122,6 +128,28 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
     if (located.relative === '') return Fail(new InvalidPathFailure(path));
     await rm(located.absolute, { recursive: true, force: true });
     return Ok(undefined);
+  }
+
+  async entryKind(root: string, path: string): Promise<Result<EntryKind, FileFailure>> {
+    const [entry, failure] = await this.entryAt(root, path);
+    if (failure) return Fail(failure);
+    if (entry.info.isSymbolicLink()) return Ok('link');
+    return Ok(entry.info.isFile() ? 'file' : 'other');
+  }
+
+  async unlink(root: string, path: string): Promise<Result<void, FileFailure>> {
+    const [entry, failure] = await this.entryAt(root, path);
+    if (failure) return Fail(failure);
+    if (entry.info.isDirectory()) return Fail(new InvalidPathFailure(path));
+    const removed = await this.quietly(unlink(entry.absolute).then(() => true));
+    return removed ? Ok(undefined) : Fail(new FileNotReadableFailure(path));
+  }
+
+  async removeEmptyFolder(root: string, path: string): Promise<Result<boolean, FileFailure>> {
+    const [entry, failure] = await this.entryAt(root, path);
+    if (failure) return Fail(failure);
+    if (!entry.info.isDirectory()) return Ok(false);
+    return Ok((await this.quietly(rmdir(entry.absolute).then(() => true))) ?? false);
   }
 
   async find(
@@ -215,6 +243,22 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
     const fits = kind === 'any' || (kind === 'folder' ? info.isDirectory() : info.isFile());
     if (!fits) return Fail(new FileNotFoundFailure(path));
     return Ok({ absolute: target, relative: inside.split(sep).join('/') });
+  }
+
+  /**
+   * What is at a path itself, a link not followed: its folder (links followed) must be inside the workspace, and its name
+   * a plain name.
+   */
+  private async entryAt(root: string, path: string): Promise<Result<Entry, FileFailure>> {
+    const slash = path.lastIndexOf('/');
+    const name = path.slice(slash + 1);
+    if (!name || name === '.' || name === '..' || name.includes('\\'))
+      return Fail(new InvalidPathFailure(path));
+    const [folder, failure] = await this.locate(root, path.slice(0, Math.max(slash, 0)), 'folder');
+    if (failure) return Fail(failure);
+    const absolute = join(folder.absolute, name);
+    const info = await this.quietly(lstat(absolute));
+    return info ? Ok({ absolute, info }) : Fail(new FileNotFoundFailure(path));
   }
 
   /**

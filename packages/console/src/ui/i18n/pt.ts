@@ -2384,6 +2384,16 @@ export const pt: Dictionary = {
     openSpec: 'Abrir a especificação',
     leadAnswered_one: '{{lead}} respondeu à pergunta de {{name}}',
     leadAnswered_other: '{{lead}} respondeu às {{count}} perguntas de {{name}}',
+    libraryCleaned_one:
+      'O escritório retirou 1 ficheiro da biblioteca que tinha escrito em “{{floor}}”',
+    libraryCleaned_other:
+      'O escritório retirou {{count}} ficheiros da biblioteca que tinha escrito em “{{floor}}”',
+    libraryKept_one: '; manteve 1 que alterou',
+    libraryKept_other: '; manteve {{count}} que alterou',
+    libraryKeptOnly_one:
+      'O escritório manteve 1 ficheiro da biblioteca em “{{floor}}” que alterou: agora é seu',
+    libraryKeptOnly_other:
+      'O escritório manteve {{count}} ficheiros da biblioteca em “{{floor}}” que alterou: agora são seus',
     recovered_one: 'O escritório reiniciou: 1 tarefa ficou parada',
     recovered_other: 'O escritório reiniciou: {{count}} tarefas ficaram paradas',
     recoveredDetail: 'Cada uma manteve a conversa; retome-a na sua tarefa quando quiser.',
