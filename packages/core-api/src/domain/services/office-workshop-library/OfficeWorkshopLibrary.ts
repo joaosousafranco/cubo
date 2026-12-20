@@ -11,6 +11,7 @@ import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure'
 import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
+import type { WorkshopSaveOptions } from '../../models/Workshop';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorkshopRules } from '../../models/WorkshopRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -63,8 +64,7 @@ export class OfficeWorkshopLibrary {
   async save(
     kind: WorkshopKind,
     text: string,
-    targetId?: string,
-    floorId?: string,
+    { targetId, floorId }: WorkshopSaveOptions = {},
   ): Promise<Result<{ id: string }, Failure>> {
     if (kind === 'agentType')
       return this.settled(await this.agentTypesService.saveManifest(text, targetId, floorId));

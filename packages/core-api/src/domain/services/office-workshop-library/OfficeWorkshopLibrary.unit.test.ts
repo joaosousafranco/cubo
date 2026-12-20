@@ -102,19 +102,17 @@ describe('OfficeWorkshopLibrary', () => {
     const { office, library } = setup();
 
     // Act
-    const [type] = await library.save('agentType', AGENT, undefined, 'floor-1');
-    const [changed] = await library.save('skill', SKILL.replace('Run', 'Always run'), 'lint');
-    const [added] = await library.save(
-      'skill',
-      SKILL.replace('lint', 'format'),
-      undefined,
-      'floor-1',
-    );
+    const [type] = await library.save('agentType', AGENT, { floorId: 'floor-1' });
+    const [changed] = await library.save('skill', SKILL.replace('Run', 'Always run'), {
+      targetId: 'lint',
+    });
+    const [added] = await library.save('skill', SKILL.replace('lint', 'format'), {
+      floorId: 'floor-1',
+    });
     const [rule] = await library.save(
       'rule',
       '---\nkind: instruction\ntitle: Tests first\n---\nWrite the test.',
-      'x',
-      'floor-1',
+      { targetId: 'x', floorId: 'floor-1' },
     );
     const [wide] = await library.save(
       'rule',
@@ -177,11 +175,11 @@ describe('OfficeWorkshopLibrary', () => {
         const other = PLAYBOOK.replace('name: spike\ntitle: Spike', 'name: probe\ntitle: Probe');
 
         // Act
-        const [added] = await library.save('playbook', other, undefined, 'floor-1');
+        const [added] = await library.save('playbook', other, { floorId: 'floor-1' });
         const [changed] = await library.save(
           'playbook',
           PLAYBOOK.replace('Try it.', 'Try it fast.'),
-          'spike',
+          { targetId: 'spike' },
         );
 
         // Assert
@@ -238,7 +236,7 @@ describe('OfficeWorkshopLibrary', () => {
 
         // Act
         const [, invalid] = await library.save('playbook', 'Try it.');
-        const [, gone] = await library.save('playbook', PLAYBOOK, 'gone');
+        const [, gone] = await library.save('playbook', PLAYBOOK, { targetId: 'gone' });
 
         // Assert
         expect({ invalid: invalid?.constructor.name, gone }).toEqual({
