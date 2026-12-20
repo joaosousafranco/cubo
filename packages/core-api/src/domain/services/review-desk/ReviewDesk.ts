@@ -215,14 +215,26 @@ export class ReviewDesk {
    * files stop the work, since a merge, a pull request or a kept branch would leave them behind.
    */
   private async commitFirst(
-    task: Task,
+    task: InReview,
     commit: boolean,
   ): Promise<Result<void, WorkspaceFailure | UncommittedWorkFailure>> {
     if (!task.worktree) return Ok(undefined);
     const [dirty, failure] = await this.branches.uncommitted(task.worktree.path);
     if (failure) return Fail(failure);
     if (dirty.length === 0) return Ok(undefined);
-    if (!commit) return Fail(new UncommittedWorkFailure(dirty.length));
+    if (!commit) {
+      // The packet may have been built clean (or before git could be read): it lists the files now, so the user sees
+      // the buttons that commit them first.
+      const current = this.journal.get(task.id)!;
+      this.journal.save({
+        ...current,
+        review: {
+          ...task.review,
+          uncommitted: this.review.uncommittedOf(dirty),
+        },
+      });
+      return Fail(new UncommittedWorkFailure(dirty.length));
+    }
     return this.branches.commitAll(task.worktree.path, this.review.commitMessage(task.title));
   }
 

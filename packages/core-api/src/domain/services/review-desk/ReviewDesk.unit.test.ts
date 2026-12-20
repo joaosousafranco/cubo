@@ -354,7 +354,7 @@ describe('ReviewDesk', () => {
         ]);
       });
 
-      it('merges, asks for a pull request or keeps nothing while files are not committed', async () => {
+      it('merges, asks for a pull request or keeps nothing while files are not committed, and lists them on the packet', async () => {
         // Arrange
         const built = await dirtyOffice();
 
@@ -372,7 +372,11 @@ describe('ReviewDesk', () => {
           calls: built.branches.calls,
         }).toEqual({
           failures: Array.from({ length: 3 }, () => new UncommittedWorkFailure(2)),
-          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+          // The packet was built clean (or git could not be read then): it now shows the "Commit and …" buttons.
+          task: expect.objectContaining({
+            status: 'idle',
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
           calls: [],
         });
       });
