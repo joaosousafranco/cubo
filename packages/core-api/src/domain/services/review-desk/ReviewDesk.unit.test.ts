@@ -356,6 +356,63 @@ describe('ReviewDesk', () => {
         ]);
       });
 
+      it('lists the files nobody committed again each time Review reads the packet’s files', async () => {
+        // Arrange: a packet built while its worktree could not be read, so it noted no files; now it can be read.
+        const readable = await dirtyOffice();
+        const committed = await office([
+          aTask({
+            status: 'idle',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        const unread = await office([
+          aTask({
+            status: 'idle',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        const [files, failure] = await readable.review.taskFiles('task-1');
+        for (const one of [committed, unread]) await one.review.taskFiles('task-1');
+
+        // Assert: what Review reads is the files service's list; the note follows the worktree, or stays when unread.
+        expect({
+          files,
+          failure,
+          notes: [readable, committed, unread].map(
+            (one) => one.journal.get('task-1')?.review?.uncommitted,
+          ),
+        }).toEqual({
+          files: (await readable.filesService.taskFiles('task-1'))[0],
+          failure: undefined,
+          notes: [{ paths: DIRTY, count: 2 }, undefined, { paths: DIRTY, count: 2 }],
+        });
+      });
+
+      it('reads the files of a task that is not an open packet without touching its note', async () => {
+        // Arrange
+        const working = await office([aTask({ status: 'working', worktree: WORKTREE })]);
+        const ended = await office([
+          aTask({ status: 'closed', worktree: WORKTREE, review: PACKET, outcome: 'kept' }),
+        ]);
+        const plain = await office([aTask({ status: 'idle', review: PACKET })]);
+        for (const one of [working, ended, plain]) one.branches.dirty.set(WORKTREE.path, DIRTY);
+
+        // Act
+        const [, missing] = await working.review.taskFiles('nope');
+        for (const one of [working, ended, plain]) await one.review.taskFiles('task-1');
+
+        // Assert
+        expect({
+          missing: missing instanceof TaskNotFoundFailure,
+          reviews: [working, ended, plain].map((one) => one.journal.get('task-1')?.review),
+        }).toEqual({ missing: true, reviews: [undefined, PACKET, PACKET] });
+      });
+
       it('merges, asks for a pull request or keeps nothing while files are not committed, and lists them on the packet', async () => {
         // Arrange
         const built = await dirtyOffice();
