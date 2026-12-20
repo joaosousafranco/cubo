@@ -299,15 +299,34 @@ export class ReviewDesk {
     });
   }
 
-  /** Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. */
+  /**
+   * Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. Work whose changes could
+   * not be read is kept rather than thrown away unseen, and the user is told so.
+   */
   async drop(taskId: string): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'drop');
     if (failure) return Fail(failure);
+    const [listed] = task.worktree ? await this.files.taskFiles(taskId) : [];
     const [, closeFailure] = await this.end(task, 'dropped');
     if (closeFailure) return Fail(closeFailure);
-    // A worktree with changes nobody committed stays, and so does its branch: git refuses to delete it.
+    // A worktree with changes nobody committed stays, and so does its branch: git refuses to delete it. Git refuses to
+    // remove a worktree it cannot read too.
     if (task.worktree) await this.branches.remove(task.worktree.repository, task.worktree.branch);
+    if (listed?.known === false) this.tellWorkKept(task);
     return Ok(undefined);
+  }
+
+  /** The user dropped work whose changes could not be read: it was kept, for them to look at. */
+  private tellWorkKept(task: Task): void {
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'workKept',
+        taskId: task.id,
+        title: task.title,
+        ...(task.staffId ? { staffId: task.staffId } : {}),
+      },
+    });
   }
 
   /**
