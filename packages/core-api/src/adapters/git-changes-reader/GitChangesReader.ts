@@ -12,6 +12,8 @@ import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { GitChanges } from '../../domain/ports/GitChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
 /** A workspace's changes as git sees them. */
 @Injectable()
@@ -19,6 +21,7 @@ export class GitChangesReader implements GitChanges {
   constructor(
     private readonly git: GitCommand,
     private readonly files: Files,
+    private readonly ignoreFile: OfficeIgnoreFile,
   ) {}
 
   async status(root: string): Promise<Result<readonly FileChange[], WorkspaceFailure>> {
@@ -50,6 +53,8 @@ export class GitChangesReader implements GitChanges {
     baseBranch: string | undefined,
     head?: string,
   ): Promise<Result<readonly TaskArtifact[], WorkspaceFailure>> {
+    // The checkout's own files are listed: an old ignore file of only `*` would hide the apps among them.
+    if (!head) await this.ignoreFile.replaceOld(root);
     const [base, baseFailure] = await this.git.run(root, [
       'merge-base',
       head ?? 'HEAD',
