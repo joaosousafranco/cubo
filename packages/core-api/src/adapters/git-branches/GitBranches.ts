@@ -12,8 +12,14 @@ import type { Branches, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
 
+/** Who the office commits as, for what the repository and the user did not set. */
+const OFFICE_IDENTITY = [
+  ['user.name', 'Cubo'],
+  ['user.email', 'office@localhost'],
+] as const;
+
 /** Who the throw-away commit of a squash check is by; it is never kept on any branch. */
-const SQUASH_AUTHOR = ['-c', 'user.name=Cubo', '-c', 'user.email=office@localhost'];
+const SQUASH_AUTHOR = OFFICE_IDENTITY.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
 /** Every path of a checkout but the office's own `.cubo` folder, which never goes into the user's branch. */
 const OUTSIDE_OFFICE = ['--', '.', ':(exclude).cubo'];
@@ -120,8 +126,24 @@ export class GitBranches implements Branches {
   async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
     const [, addFailure] = await this.git.run(folder, ['add', '--all', ...OUTSIDE_OFFICE]);
     if (addFailure) return Fail(addFailure);
-    const [, commitFailure] = await this.git.run(folder, ['commit', '--quiet', '-m', message]);
+    const [, commitFailure] = await this.git.run(folder, [
+      ...(await this.identity(folder)),
+      'commit',
+      '--quiet',
+      '-m',
+      message,
+    ]);
     return commitFailure ? Fail(commitFailure) : Ok(undefined);
+  }
+
+  /** The office's name or email for a commit, each only where the repository and the user set none. */
+  private async identity(folder: string): Promise<string[]> {
+    const args: string[] = [];
+    for (const [key, value] of OFFICE_IDENTITY) {
+      const [set] = await this.git.run(folder, ['config', key]);
+      if (!set?.trim()) args.push('-c', `${key}=${value}`);
+    }
+    return args;
   }
 
   async remove(repository: string, branch: string): Promise<Result<void, WorkspaceFailure>> {

@@ -45,6 +45,7 @@ describe('GitBranches', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await rm(parent, { recursive: true, force: true });
   });
 
@@ -253,6 +254,62 @@ describe('GitBranches', () => {
         untracked: '?? .cubo/scripts/count.sh',
       });
     });
+
+    it('commits as the office when nobody set who commits, and as the user when they did', async () => {
+      // Arrange: no identity anywhere, and git may not make one up from the machine.
+      vi.stubEnv('GIT_CONFIG_GLOBAL', join(parent, 'no-global-config'));
+      vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+      await git(folder, 'config', '--unset', 'user.email');
+      await git(folder, 'config', '--unset', 'user.name');
+      await git(folder, 'config', 'user.useConfigOnly', 'true');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      const [, anonymous] = await branches.commitAll(folder, 'As the office');
+      const office = await git(folder, 'log', '--format=%an <%ae>', '-1');
+      await git(folder, 'config', 'user.name', 'Ada');
+      await writeFile(join(folder, 'todo.md'), 'todo\n');
+
+      // Act
+      const [, named] = await branches.commitAll(folder, 'Half as the user');
+
+      // Assert
+      expect({
+        anonymous,
+        office,
+        named,
+        half: await git(folder, 'log', '--format=%an <%ae>', '-1'),
+      }).toEqual({
+        anonymous: undefined,
+        office: 'Cubo <office@localhost>',
+        named: undefined,
+        half: 'Ada <office@localhost>',
+      });
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'passes on what a hook that refuses the commit says, leaving the files uncommitted',
+      async () => {
+        // Arrange
+        const hook = join(folder, '.git', 'hooks', 'pre-commit');
+        await writeFile(hook, '#!/bin/sh\necho "Lint failed: notes.md" >&2\nexit 1\n', {
+          mode: 0o755,
+        });
+        await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+        // Act
+        const [, refused] = await branches.commitAll(folder, 'Refused');
+
+        // Assert
+        expect({
+          refused: refused?.message,
+          log: await git(folder, 'log', '--format=%s', '-1'),
+          left: (await branches.uncommitted(folder))[0],
+        }).toEqual({
+          refused: expect.stringContaining('Lint failed: notes.md'),
+          log: 'First',
+          left: ['notes.md'],
+        });
+      },
+    );
 
     it('fails outside a repository, and when there is nothing to commit', async () => {
       // Act
