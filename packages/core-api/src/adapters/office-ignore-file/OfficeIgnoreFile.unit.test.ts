@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -100,6 +100,55 @@ describe('OfficeIgnoreFile', () => {
 
         // Assert
         expect(await readFile(join(elsewhere, '.gitignore'), 'utf8')).toBe('*\n');
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'writes nothing through an ignore file that is a link, broken or not',
+      async () => {
+        // Arrange
+        const broken = join(folder, 'broken');
+        const linked = join(folder, 'linked');
+        const target = join(folder, 'old-ignore');
+        await writeFile(target, '*\n');
+        for (const [checkout, to] of [
+          [broken, join(folder, 'nowhere')],
+          [linked, target],
+        ] as const) {
+          await mkdir(join(checkout, '.cubo'), { recursive: true });
+          await symlink(to, join(checkout, '.cubo', '.gitignore'));
+        }
+        const ignore = new OfficeIgnoreFile();
+
+        // Act
+        for (const checkout of [broken, linked]) {
+          await ignore.ignoreScratch(checkout);
+          await ignore.replaceOld(checkout);
+        }
+
+        // Assert
+        expect({
+          nowhere: existsSync(join(folder, 'nowhere')),
+          target: await readFile(target, 'utf8'),
+        }).toEqual({ nowhere: false, target: '*\n' });
+      },
+    );
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'leaves an ignore file it cannot read as it is',
+      async () => {
+        // Arrange
+        await mkdir(office);
+        await writeFile(join(office, '.gitignore'), '*\n');
+        await chmod(join(office, '.gitignore'), 0o200);
+        const ignore = new OfficeIgnoreFile();
+
+        // Act
+        await ignore.ignoreScratch(folder);
+        await chmod(join(office, '.gitignore'), 0o600);
+
+        // Assert
+        expect(await readFile(join(office, '.gitignore'), 'utf8')).toBe('*\n');
       },
     );
 
