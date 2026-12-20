@@ -2,12 +2,27 @@
 import { ManifestText } from '@cubo/contract/kernel/ManifestText';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import {
+  CONNECTION_SIGN_IN_FIELD,
+  type WorkshopKind,
+  type WorkshopSecretField,
+} from '@cubo/contract/kernel/Workshops';
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
+import { BuiltInHarnessFailure } from '../../models/BuiltInHarnessFailure';
+import type { ConnectorInput } from '../../models/Connector';
+import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConnectorRules } from '../../models/ConnectorRules';
+import type { Harness } from '../../models/Harness';
+import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HarnessRules } from '../../models/HarnessRules';
+import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
+import { InvalidHarnessFailure } from '../../models/InvalidHarnessFailure';
 import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -17,16 +32,25 @@ import { WorkshopRules } from '../../models/WorkshopRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesService } from '../agent-types-service/AgentTypesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConnectorsService } from '../connectors-service/ConnectorsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HarnessesService } from '../harnesses-service/HarnessesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillLibrary } from '../skill-library/SkillLibrary';
 
+type Saved = Result<{ id: string }, Failure>;
+
 /**
  * The library workshops work on: an agent type is read and saved as its AGENT.md, a skill as its SKILL.md, a playbook as
- * its PLAYBOOK.md, a new guard rail as a RULE.md. Guard rails are changed on their own page, so a workshop only writes
- * new ones; playbooks belong to the whole office, so a workshop's floor does not apply to them.
+ * its PLAYBOOK.md, a new guard rail as a RULE.md, a connection as its CONNECTION.md and a harness as its HARNESS.md.
+ * Guard rails are changed on their own page, so a workshop only writes new ones; playbooks, connections and harnesses
+ * belong to the whole office, so a workshop's floor does not apply to them. A connection's sign-in and a harness's
+ * environment values never reach a workshop: the user types them at save and they go straight to where the office keeps
+ * them.
  */
 @Injectable()
 export class OfficeWorkshopLibrary {
@@ -36,22 +60,92 @@ export class OfficeWorkshopLibrary {
     private readonly skills: SkillLibrary,
     private readonly rules: RulesService,
     private readonly playbooks: PlaybookLibrary,
+    private readonly connectors: ConnectorsService,
+    private readonly harnesses: HarnessesService,
     private readonly workshopRules: WorkshopRules,
+    private readonly connectorRules: ConnectorRules,
+    private readonly harnessRules: HarnessRules,
     private readonly manifestText: ManifestText,
     private readonly officeTools: OfficeTools,
   ) {}
 
-  /** The file of the agent type, skill or playbook a workshop changes. */
+  /** The file of the agent type, skill, playbook, connection or harness a workshop changes. */
   async read(kind: WorkshopKind, targetId: string): Promise<Result<string, Failure>> {
-    if (kind === 'playbook') {
-      const playbook = this.playbooks.get(targetId);
-      return playbook ? Ok(playbook.text) : Fail(new PlaybookNotFoundFailure(targetId));
+    switch (kind) {
+      case 'playbook': {
+        const playbook = this.playbooks.get(targetId);
+        return playbook ? Ok(playbook.text) : Fail(new PlaybookNotFoundFailure(targetId));
+      }
+      case 'skill': {
+        const skill = this.skills.get(targetId);
+        return skill ? Ok(skill.text) : Fail(new SkillNotFoundFailure(targetId));
+      }
+      case 'rule':
+        return Fail(new RuleNotFoundFailure(targetId));
+      case 'connection':
+        return this.readConnection(targetId);
+      case 'harness':
+        return this.readHarness(targetId);
+      case 'agentType':
+        return this.readAgentType(targetId);
     }
-    if (kind === 'skill') {
-      const skill = this.skills.get(targetId);
-      return skill ? Ok(skill.text) : Fail(new SkillNotFoundFailure(targetId));
+  }
+
+  /**
+   * Saves a draft: the thing it changes, or a new one on the floor (every floor without one). `secrets` are the values
+   * the user typed for the draft's secret fields; only a connection or a harness takes any.
+   */
+  async save(
+    kind: WorkshopKind,
+    text: string,
+    { targetId, floorId, secrets = {} }: WorkshopSaveOptions = {},
+  ): Promise<Saved> {
+    switch (kind) {
+      case 'agentType':
+        return this.settled(await this.agentTypesService.saveManifest(text, targetId, floorId));
+      case 'skill':
+        return this.settled(
+          targetId ? this.skills.update(targetId, text) : this.skills.add(text, floorId),
+        );
+      case 'playbook':
+        return this.settled(
+          targetId ? await this.playbooks.update(targetId, text) : await this.playbooks.add(text),
+        );
+      case 'rule': {
+        const [draft, invalid] = this.workshopRules.parseRuleDraft(text);
+        if (invalid) return Fail(invalid);
+        return this.settled(await this.rules.add({ ...draft, ...(floorId ? { floorId } : {}) }));
+      }
+      case 'connection':
+        return this.saveConnection(text, targetId, secrets);
+      case 'harness':
+        return this.saveHarness(text, targetId, secrets);
     }
-    if (kind === 'rule') return Fail(new RuleNotFoundFailure(targetId));
+  }
+
+  /**
+   * The values the user must type when they save the draft: a connection's sign-in (unless it signs in with nothing),
+   * each variable of a harness's environment. `kept` says a value is already stored. Never a value itself.
+   */
+  async secretFields(
+    kind: WorkshopKind,
+    draft: string | undefined,
+    targetId?: string,
+  ): Promise<readonly WorkshopSecretField[]> {
+    if (draft === undefined) return [];
+    if (kind === 'connection') return this.connectionSecretFields(draft, targetId);
+    if (kind === 'harness') return this.harnessSecretFields(draft, targetId);
+    return [];
+  }
+
+  /** What else a workshop's agent must know: the agent types a playbook's step or a connection may name. */
+  async context(kind: WorkshopKind): Promise<string | undefined> {
+    if (kind === 'playbook') return this.typesList('The agent types a step may name in `Who:`');
+    if (kind === 'connection') return this.typesList('The agent types `agent-types` may name');
+    return undefined;
+  }
+
+  private async readAgentType(targetId: string): Promise<Result<string, Failure>> {
     const [type, failure] = await this.agentTypes.get(targetId);
     if (failure) return Fail(failure);
     if (!type || type.temporary || type.hidden) return Fail(new AgentTypeNotFoundFailure(targetId));
@@ -60,46 +154,131 @@ export class OfficeWorkshopLibrary {
     );
   }
 
-  /** Saves a draft: the thing it changes, or a new one on the floor (every floor without one). */
-  async save(
-    kind: WorkshopKind,
-    text: string,
-    { targetId, floorId }: WorkshopSaveOptions = {},
-  ): Promise<Result<{ id: string }, Failure>> {
-    if (kind === 'agentType')
-      return this.settled(await this.agentTypesService.saveManifest(text, targetId, floorId));
-    if (kind === 'skill') {
-      return this.settled(
-        targetId ? this.skills.update(targetId, text) : this.skills.add(text, floorId),
-      );
-    }
-    if (kind === 'playbook') {
-      return this.settled(
-        targetId ? await this.playbooks.update(targetId, text) : await this.playbooks.add(text),
-      );
-    }
-    const [draft, invalid] = this.workshopRules.parseRuleDraft(text);
-    if (invalid) return Fail(invalid);
-    return this.settled(await this.rules.add({ ...draft, ...(floorId ? { floorId } : {}) }));
+  private async readConnection(targetId: string): Promise<Result<string, Failure>> {
+    const [connectors, failure] = await this.connectors.list();
+    if (failure) return Fail(failure);
+    const connector = connectors.find((one) => one.id === targetId);
+    if (!connector) return Fail(new ConnectorNotFoundFailure(targetId));
+    return Ok(this.connectorRules.connectionText(connector));
   }
 
-  /** What else a workshop's agent must know: for a playbook, the agent types a step may name. */
-  async context(kind: WorkshopKind): Promise<string | undefined> {
-    if (kind !== 'playbook') return undefined;
+  private async readHarness(targetId: string): Promise<Result<string, Failure>> {
+    const [harness, failure] = await this.harness(targetId);
+    if (failure) return Fail(failure);
+    if (harness.builtIn) return Fail(new BuiltInHarnessFailure(targetId));
+    return Ok(this.harnessRules.harnessText(harness));
+  }
+
+  private async saveConnection(
+    text: string,
+    targetId: string | undefined,
+    secrets: Readonly<Record<string, string>>,
+  ): Promise<Saved> {
+    const [input, invalid] = await this.connectionDraft(text);
+    if (invalid) return Fail(invalid);
+    const other = Object.keys(secrets).find((name) => name !== CONNECTION_SIGN_IN_FIELD);
+    if (other !== undefined) {
+      return Fail(
+        new InvalidConnectorFailure(`A connection asks only for its sign-in, not ${other}.`),
+      );
+    }
+    const secret = secrets[CONNECTION_SIGN_IN_FIELD]?.trim();
+    if (secret && input.signIn.kind === 'none') {
+      return Fail(
+        new InvalidConnectorFailure(
+          'This connection signs in with nothing; leave its sign-in blank.',
+        ),
+      );
+    }
+    if (!targetId) return this.settled(await this.connectors.add(input, secret));
+    const [changed, failure] = await this.connectors.update(targetId, input);
+    if (failure) return Fail(failure);
+    if (!secret) return Ok({ id: changed.id });
+    return this.settled(await this.connectors.signIn(targetId, secret));
+  }
+
+  private async saveHarness(
+    text: string,
+    targetId: string | undefined,
+    secrets: Readonly<Record<string, string>>,
+  ): Promise<Saved> {
+    const [draft, invalid] = this.harnessRules.parseHarnessDraft(text);
+    if (invalid) return Fail(invalid);
+    const other = Object.keys(secrets).find((name) => !draft.envNames.includes(name));
+    if (other !== undefined) {
+      return Fail(new InvalidHarnessFailure(`${other} is not a variable of this harness.`));
+    }
+    let current: Harness | undefined;
+    if (targetId) {
+      const [found, failure] = await this.harness(targetId);
+      if (failure) return Fail(failure);
+      current = found;
+    }
+    const env: Record<string, string> = {};
+    for (const name of draft.envNames) {
+      const typed = secrets[name];
+      const value = typed?.trim() ? typed : current?.env[name];
+      if (value === undefined) return Fail(new InvalidHarnessFailure(`Type a value for ${name}.`));
+      env[name] = value;
+    }
+    const input = { ...draft.input, env };
+    return this.settled(
+      targetId ? await this.harnesses.update(targetId, input) : await this.harnesses.create(input),
+    );
+  }
+
+  private async connectionSecretFields(
+    draft: string,
+    targetId: string | undefined,
+  ): Promise<readonly WorkshopSecretField[]> {
+    const [input, invalid] = await this.connectionDraft(draft);
+    if (invalid || input.signIn.kind === 'none') return [];
+    const [connectors, failure] = await this.connectors.list();
+    if (failure) return [];
+    const kept = connectors.some((one) => one.id === targetId && one.signedIn);
+    return [{ name: CONNECTION_SIGN_IN_FIELD, kept }];
+  }
+
+  private async harnessSecretFields(
+    draft: string,
+    targetId: string | undefined,
+  ): Promise<readonly WorkshopSecretField[]> {
+    const [parsed, invalid] = this.harnessRules.parseHarnessDraft(draft);
+    if (invalid) return [];
+    const [harnesses, failure] = await this.harnesses.list();
+    if (failure) return [];
+    const current = harnesses.find((one) => one.id === targetId);
+    return parsed.envNames.map((name) => ({ name, kept: current?.env[name] !== undefined }));
+  }
+
+  private async connectionDraft(text: string): Promise<Result<ConnectorInput, Failure>> {
+    const [types, failure] = await this.agentTypes.list();
+    if (failure) return Fail(failure);
+    return this.connectorRules.parseConnectionDraft(
+      text,
+      types.filter((type) => !type.temporary && !type.hidden).map((type) => type.id),
+    );
+  }
+
+  private async harness(targetId: string): Promise<Result<Harness, Failure>> {
+    const [harnesses, failure] = await this.harnesses.list();
+    if (failure) return Fail(failure);
+    const harness = harnesses.find((one) => one.id === targetId);
+    return harness ? Ok(harness) : Fail(new HarnessNotFoundFailure(targetId));
+  }
+
+  private async typesList(heading: string): Promise<string | undefined> {
     const [types, failure] = await this.agentTypes.list();
     if (failure) return undefined;
     return [
-      'The agent types a step may name in `Who:` (id — title):',
+      `${heading} (id — title):`,
       ...types
         .filter((type) => !type.temporary && !type.hidden)
         .map((type) => `- ${type.id} — ${type.title}`),
     ].join('\n');
   }
 
-  private settled<T extends { id: string }>([value, failure]: Result<T, Failure>): Result<
-    { id: string },
-    Failure
-  > {
+  private settled<T extends { id: string }>([value, failure]: Result<T, Failure>): Saved {
     return failure ? Fail(failure) : Ok({ id: value.id });
   }
 }

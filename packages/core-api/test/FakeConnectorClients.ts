@@ -18,7 +18,14 @@ export class FakeConnectorClients implements ConnectorClients {
     readonly secret?: string;
   }[] = [];
 
-  async operations(): Promise<Result<readonly ConnectorOperation[], ConnectorCallFailure>> {
+  /** Each time the office looked up what a connection can do, and the sign-in it used. */
+  readonly described: { readonly connector: string; readonly secret?: string }[] = [];
+
+  async operations(
+    connector: Connector,
+    secret: string | undefined,
+  ): Promise<Result<readonly ConnectorOperation[], ConnectorCallFailure>> {
+    this.described.push({ connector: connector.name, ...(secret ? { secret } : {}) });
     return this.found;
   }
 

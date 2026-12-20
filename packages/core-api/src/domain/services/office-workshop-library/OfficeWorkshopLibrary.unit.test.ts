@@ -1,7 +1,12 @@
-import { anAgentType } from '../../../../test/builders';
+import { aHarness, anAgentType } from '../../../../test/builders';
 import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
+import { BuiltInHarnessFailure } from '../../models/BuiltInHarnessFailure';
+import { ConnectorNotFoundFailure } from '../../models/ConnectorNotFoundFailure';
+import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
+import { InvalidConnectorFailure } from '../../models/InvalidConnectorFailure';
+import { InvalidHarnessFailure } from '../../models/InvalidHarnessFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
 import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
@@ -19,6 +24,10 @@ const PLAYBOOK =
 function setup() {
   const office = testOffice({
     agentTypes: [anAgentType(), anAgentType({ id: 'task-1', temporary: true })],
+    harnesses: [
+      aHarness({ env: { API_KEY: 'old-key', LOG_LEVEL: 'debug' } }),
+      aHarness({ id: 'built-in', builtIn: true }),
+    ],
   });
   office.skills.add(SKILL);
   const library = new OfficeWorkshopLibrary(
@@ -27,7 +36,11 @@ function setup() {
     office.skills,
     office.rules,
     office.playbookLibrary,
+    office.connectors,
+    office.harnessesService,
     models.workshopRules,
+    models.connectorRules,
+    models.harnessRules,
     models.manifestText,
     models.officeTools,
   );
@@ -255,6 +268,387 @@ describe('OfficeWorkshopLibrary', () => {
 
         // Assert
         expect(context).toBeUndefined();
+      });
+    });
+  });
+
+  describe('connections', () => {
+    const CONNECTION = [
+      '---',
+      'name: Issues',
+      'kind: openapi',
+      'address: https://api.example.com/openapi.json',
+      'sign-in: bearer',
+      'writes: ask',
+      'agent-types: software-engineer',
+      '---',
+    ].join('\n');
+
+    async function withConnection(secret?: string) {
+      const context = setup();
+      const [connector] = await context.office.connectors.add(
+        {
+          name: 'Issues',
+          kind: 'openapi',
+          address: 'https://api.example.com/openapi.json',
+          signIn: { kind: 'bearer' },
+          writes: 'off',
+        },
+        secret,
+      );
+      return { ...context, id: connector!.id };
+    }
+
+    describe('happy path', () => {
+      it('reads a connection as its CONNECTION.md, which holds no secret', async () => {
+        // Arrange
+        const { library, id } = await withConnection('tok-1');
+
+        // Act
+        const [text] = await library.read('connection', id);
+
+        // Assert
+        expect({ name: text?.includes('name: Issues'), secret: text?.includes('tok-1') }).toEqual({
+          name: true,
+          secret: false,
+        });
+      });
+
+      it('adds a new connection for the whole office with the sign-in the user typed', async () => {
+        // Arrange
+        const { office, library } = setup();
+
+        // Act
+        const [saved] = await library.save('connection', CONNECTION, {
+          floorId: 'floor-1',
+          secrets: { 'sign-in': 'tok-new' },
+        });
+
+        // Assert
+        const [all] = await office.connectors.list();
+        expect({
+          saved: saved?.id === all?.[0]?.id,
+          connections: all?.map((one) => [one.name, one.writes, one.agentTypeIds, one.signedIn]),
+          signedInWith: office.connectorClients.described.at(-1),
+        }).toEqual({
+          saved: true,
+          connections: [['Issues', 'ask', ['software-engineer'], true]],
+          signedInWith: { connector: 'Issues', secret: 'tok-new' },
+        });
+      });
+
+      it('changes a connection and keeps its sign-in when none is typed, or takes the one typed', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+
+        // Act
+        await library.save('connection', CONNECTION.replace('Issues', 'Tickets'), {
+          targetId: id,
+          secrets: { 'sign-in': '  ' },
+        });
+        const [kept] = await office.connectorSecrets.list();
+        await library.save('connection', CONNECTION.replace('Issues', 'Bugs'), {
+          targetId: id,
+          secrets: { 'sign-in': 'tok-new' },
+        });
+
+        // Assert
+        const [all] = await office.connectors.list();
+        expect({
+          kept,
+          typed: office.connectorClients.described.at(-1),
+          names: all?.map((one) => [one.name, one.signedIn]),
+        }).toEqual({
+          kept: [{ id, value: 'tok-old' }],
+          typed: { connector: 'Bugs', secret: 'tok-new' },
+          names: [['Bugs', true]],
+        });
+      });
+
+      it('asks for the sign-in a connection needs, says when one is kept, and nothing else', async () => {
+        // Arrange
+        const { library, id } = await withConnection('tok-1');
+        const none = CONNECTION.replace('openapi', 'mcpStdio')
+          .replace('https://api.example.com/openapi.json', 'npx srv')
+          .replace('sign-in: bearer', 'sign-in: none');
+
+        // Act
+        const fields = await Promise.all([
+          library.secretFields('connection', CONNECTION),
+          library.secretFields('connection', CONNECTION, id),
+          library.secretFields('connection', CONNECTION, 'gone'),
+          library.secretFields('connection', none),
+          library.secretFields('connection', 'not a draft'),
+          library.secretFields('connection', undefined),
+          library.secretFields('skill', SKILL),
+        ]);
+
+        // Assert
+        expect(fields).toEqual([
+          [{ name: 'sign-in', kept: false }],
+          [{ name: 'sign-in', kept: true }],
+          [{ name: 'sign-in', kept: false }],
+          [],
+          [],
+          [],
+          [],
+        ]);
+      });
+
+      it('tells a connection’s agent the agent types it may name, and a harness’s nothing', async () => {
+        // Arrange
+        const { library } = setup();
+
+        // Act
+        const connection = await library.context('connection');
+        const harness = await library.context('harness');
+
+        // Assert
+        expect({ connection, harness }).toEqual({
+          connection: [
+            'The agent types `agent-types` may name (id — title):',
+            '- software-engineer — Software Engineer',
+          ].join('\n'),
+          harness: undefined,
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('cannot read a connection that is gone, or when the store fails', async () => {
+        // Arrange
+        const { office, library } = setup();
+        const [, gone] = await library.read('connection', 'gone');
+        office.connectorRecords.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const [, storage] = await library.read('connection', 'gone');
+
+        // Assert
+        expect({ gone, storage }).toEqual({
+          gone: new ConnectorNotFoundFailure('gone'),
+          storage: new StorageFailure('disk'),
+        });
+      });
+
+      it('refuses a secret the draft does not ask for, a sign-in for none, a draft that does not read, or no agent types', async () => {
+        // Arrange
+        const { office, library } = setup();
+        const none = CONNECTION.replace('openapi', 'mcpStdio')
+          .replace('https://api.example.com/openapi.json', 'npx srv')
+          .replace('sign-in: bearer', 'sign-in: none');
+        const refusals = [
+          (await library.save('connection', CONNECTION, { secrets: { PATH: '/tmp' } }))[1],
+          (await library.save('connection', none, { secrets: { 'sign-in': 'tok' } }))[1],
+          (await library.save('connection', 'Issues'))[1],
+          (await library.save('connection', CONNECTION, { targetId: 'gone' }))[1],
+        ];
+        office.agentTypes.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const [, storage] = await library.save('connection', CONNECTION);
+
+        // Assert
+        const [all] = await office.connectors.list();
+        expect({ refusals: [...refusals, storage], saved: all }).toEqual({
+          refusals: [
+            new InvalidConnectorFailure('A connection asks only for its sign-in, not PATH.'),
+            new InvalidConnectorFailure(
+              'This connection signs in with nothing; leave its sign-in blank.',
+            ),
+            new InvalidConnectorFailure(
+              'A CONNECTION.md starts with frontmatter between two --- lines.',
+            ),
+            new ConnectorNotFoundFailure('gone'),
+            new StorageFailure('disk'),
+          ],
+          saved: [],
+        });
+      });
+
+      it('asks for no secret when the connections or agent types cannot be read', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-1');
+        office.connectorRecords.failOn('list', new StorageFailure('disk'));
+        const noConnections = await library.secretFields('connection', CONNECTION, id);
+        office.agentTypes.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const noTypes = await library.secretFields('connection', CONNECTION);
+
+        // Assert
+        expect({ noConnections, noTypes }).toEqual({ noConnections: [], noTypes: [] });
+      });
+    });
+  });
+
+  describe('harnesses', () => {
+    const HARNESS = [
+      '---',
+      'name: My agent',
+      'description: Runs my agent',
+      'command: my-agent',
+      '---',
+      '## Args',
+      '--acp',
+      '## Environment',
+      'API_KEY',
+    ].join('\n');
+
+    describe('happy path', () => {
+      it('reads a custom harness as its HARNESS.md, with its variables named and never their values', async () => {
+        // Arrange
+        const { library } = setup();
+
+        // Act
+        const [text] = await library.read('harness', 'harness-1');
+
+        // Assert
+        expect({
+          names: text?.includes('## Environment\nAPI_KEY\nLOG_LEVEL'),
+          value: text?.includes('old-key'),
+        }).toEqual({ names: true, value: false });
+      });
+
+      it('adds a harness with the values the user typed, for the whole office', async () => {
+        // Arrange
+        const { office, library } = setup();
+
+        // Act
+        const [saved] = await library.save('harness', HARNESS, {
+          floorId: 'floor-1',
+          secrets: { API_KEY: 'new-key' },
+        });
+
+        // Assert
+        const [all] = await office.harnessesService.list();
+        const added = all?.find((one) => one.id === saved?.id);
+        expect({
+          name: added?.name,
+          launch: added?.launch,
+          env: added?.env,
+        }).toEqual({
+          name: 'My agent',
+          launch: { kind: 'command', command: 'my-agent', args: ['--acp'] },
+          env: { API_KEY: 'new-key' },
+        });
+      });
+
+      it('changes a harness: a value not typed is kept, a typed one replaces it, a name dropped goes', async () => {
+        // Arrange
+        const { office, library } = setup();
+        const both = `${HARNESS}\nBASE_URL`;
+
+        // Act
+        const [saved] = await library.save('harness', both, {
+          targetId: 'harness-1',
+          secrets: { BASE_URL: 'https://gateway', API_KEY: '' },
+        });
+
+        // Assert
+        const [all] = await office.harnessesService.list();
+        expect({
+          saved,
+          env: all?.find((one) => one.id === 'harness-1')?.env,
+        }).toEqual({
+          saved: { id: 'harness-1' },
+          env: { API_KEY: 'old-key', BASE_URL: 'https://gateway' },
+        });
+      });
+
+      it('asks for each variable of the draft and says which values are kept', async () => {
+        // Arrange
+        const { library } = setup();
+        const both = `${HARNESS}\nBASE_URL`;
+
+        // Act
+        const fields = await Promise.all([
+          library.secretFields('harness', both),
+          library.secretFields('harness', both, 'harness-1'),
+          library.secretFields('harness', both, 'gone'),
+          library.secretFields('harness', 'API_KEY=x'),
+        ]);
+
+        // Assert
+        expect(fields).toEqual([
+          [
+            { name: 'API_KEY', kept: false },
+            { name: 'BASE_URL', kept: false },
+          ],
+          [
+            { name: 'API_KEY', kept: true },
+            { name: 'BASE_URL', kept: false },
+          ],
+          [
+            { name: 'API_KEY', kept: false },
+            { name: 'BASE_URL', kept: false },
+          ],
+          [],
+        ]);
+      });
+    });
+
+    describe('error handling', () => {
+      it('cannot read a built-in harness, one that is gone, or when the store fails', async () => {
+        // Arrange
+        const { office, library } = setup();
+        const failures = [
+          (await library.read('harness', 'built-in'))[1],
+          (await library.read('harness', 'gone'))[1],
+        ];
+        office.harnesses.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const [, storage] = await library.read('harness', 'harness-1');
+
+        // Assert
+        expect([...failures, storage]).toEqual([
+          new BuiltInHarnessFailure('built-in'),
+          new HarnessNotFoundFailure('gone'),
+          new StorageFailure('disk'),
+        ]);
+      });
+
+      it('refuses a missing value, a value the draft does not name, a draft that does not read, a built-in or a gone one', async () => {
+        // Arrange
+        const { library } = setup();
+
+        // Act
+        const refusals = [
+          (await library.save('harness', HARNESS))[1],
+          (await library.save('harness', HARNESS, { secrets: { API_KEY: 'k', PATH: '/x' } }))[1],
+          (await library.save('harness', `${HARNESS}\nAPI_KEY=abc`))[1],
+          (
+            await library.save('harness', HARNESS, {
+              targetId: 'built-in',
+              secrets: { API_KEY: 'k' },
+            })
+          )[1],
+          (await library.save('harness', HARNESS, { targetId: 'gone' }))[1],
+        ];
+
+        // Assert
+        expect(refusals).toEqual([
+          new InvalidHarnessFailure('Type a value for API_KEY.'),
+          new InvalidHarnessFailure('PATH is not a variable of this harness.'),
+          new InvalidHarnessFailure(
+            "Write only the variable's name; you type its value when you save.",
+          ),
+          new BuiltInHarnessFailure('built-in'),
+          new HarnessNotFoundFailure('gone'),
+        ]);
+      });
+
+      it('asks for no secret when the harnesses cannot be read', async () => {
+        // Arrange
+        const { office, library } = setup();
+        office.harnesses.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const fields = await library.secretFields('harness', HARNESS, 'harness-1');
+
+        // Assert
+        expect(fields).toEqual([]);
       });
     });
   });
