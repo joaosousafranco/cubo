@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '../primitives/dialog';
 import { cn } from '../primitives/utils';
+import { WorkshopSecrets } from './WorkshopSecrets';
 
 const startedWorkshop = z.object({ id: z.string() });
 
@@ -123,6 +124,7 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
   const entries = useOfficeState().transcripts[workshop.id];
   const end = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const [secrets, setSecrets] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
     void store.openTranscript(workshop.id);
@@ -136,7 +138,13 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
     !(await run('workshops.send', { workshopId: workshop.id, text }))[1];
   const save = async () => {
     setSaving(true);
-    const [, failure] = await run('workshops.save', { workshopId: workshop.id });
+    const typed = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value.trim()));
+    const [, failure] = await run('workshops.save', {
+      workshopId: workshop.id,
+      ...(Object.keys(typed).length > 0 ? { secrets: typed } : {}),
+    });
+    // Typed values are never kept: after a save, whatever its answer, they are typed again.
+    setSecrets({});
     setSaving(false);
     if (!failure) closeDialog();
   };
@@ -193,6 +201,13 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
           {workshop.base ? t('workshops.change') : t('workshops.draft')}
         </h3>
         <Draft workshop={workshop} />
+        {workshop.secretFields && workshop.secretFields.length > 0 && (
+          <WorkshopSecrets
+            fields={workshop.secretFields}
+            values={secrets}
+            onChange={(name, value) => setSecrets((current) => ({ ...current, [name]: value }))}
+          />
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => void discard()}>
             {t('workshops.discard')}

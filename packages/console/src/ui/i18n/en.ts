@@ -1755,6 +1755,11 @@ export const en = {
       connection: 'What should this connection reach?',
       harness: 'Which agent should this harness start?',
     },
+    secrets: {
+      title: 'Typed here, never shown to the agent',
+      signIn: 'Token, key or password',
+      keep: 'Leave blank to keep the current value',
+    },
     changeHint:
       'An agent changes a copy of the file with you. The change shows line by line; nothing changes until you save it.',
     firstChange: 'What should change?',

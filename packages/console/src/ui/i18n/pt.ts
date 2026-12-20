@@ -1789,6 +1789,11 @@ export const pt: Dictionary = {
       connection: 'O que deve esta ligação alcançar?',
       harness: 'Que agente deve este harness iniciar?',
     },
+    secrets: {
+      title: 'Escrito aqui, nunca mostrado ao agente',
+      signIn: 'Token, chave ou palavra-passe',
+      keep: 'Deixe em branco para manter o valor atual',
+    },
     changeHint:
       'Um agente altera uma cópia do ficheiro consigo. A alteração aparece linha a linha; nada muda até a guardar.',
     firstChange: 'O que deve mudar?',
