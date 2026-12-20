@@ -223,6 +223,45 @@ describe('WorkshopDialog', () => {
     });
   });
 
+  it('sends no blank value, and nothing typed before a refused save when saving again', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.save'] = Fail(
+      new OfficeFailure({ name: 'InvalidHarnessFailure', message: 'bad' }),
+    );
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'harness', workshopId: 'w-1' }} />,
+      {
+        client,
+        snapshot: aSnapshot({
+          workshops: [
+            aWorkshop({
+              kind: 'harness',
+              title: 'Gateway',
+              draft: '---\nname: Gateway\n---\n## Environment\nAPI_KEY\nBASE_URL',
+              secretFields: [
+                { name: 'API_KEY', kept: false },
+                { name: 'BASE_URL', kept: true },
+              ],
+            }),
+          ],
+        }),
+      },
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: 'Gateway' }));
+    await user.type(dialog.getByLabelText('API_KEY'), 'key-1');
+    await user.type(dialog.getByLabelText('BASE_URL'), '   ');
+
+    // Act
+    await user.click(dialog.getByRole('button', { name: 'Save in the library' }));
+    await user.click(dialog.getByRole('button', { name: 'Save in the library' }));
+
+    // Assert
+    expect(
+      client.commands.filter((one) => one.name === 'workshops.save').map((one) => one.input),
+    ).toEqual([{ workshopId: 'w-1', secrets: { API_KEY: 'key-1' } }, { workshopId: 'w-1' }]);
+  });
+
   it('names a connection’s secret as its sign-in, in Portuguese too', async () => {
     // Arrange
     const snapshot = aSnapshot({
