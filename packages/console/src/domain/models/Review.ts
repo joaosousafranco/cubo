@@ -60,6 +60,15 @@ export class Review {
     return ['[Review] Changes requested.', ...(words ? [words] : []), ...lines].join('\n');
   }
 
+  /** The message that sends a branch whose merge conflicted back to its person, to merge the base in and resolve it. */
+  resolveConflictMessage(branch: string, into: string, files: readonly string[]): string {
+    return [
+      `[Review] Merging ${branch} into ${into} conflicts in:`,
+      ...files.map((file) => `- ${file}`),
+      `Merge ${into} into your branch, resolve the conflicts, commit the result, and tell me when it is done.`,
+    ].join('\n');
+  }
+
   /** A race's attempts in order, each with where it stands: ready for review, still working, or how it ended. */
   raceAttempts(
     snapshot: Pick<OfficeSnapshot, 'tasks'>,

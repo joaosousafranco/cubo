@@ -2511,6 +2511,9 @@ export const en = {
     uncommitted_other: '{{count}} files were not committed',
     uncommittedMore_one: 'and 1 more',
     uncommittedMore_other: 'and {{count}} more',
+    mergeConflict:
+      'This branch conflicts with {{into}} in {{files, list}}. Keep it as a branch, or send it back to {{name}} to resolve.',
+    sendBackToResolve: 'Send back to resolve',
     closeAnswer: 'Close, I read the answer',
     accept: 'Accept',
     drop: 'Drop',
@@ -2612,6 +2615,8 @@ export const en = {
     SpecPicksNeededFailure_other:
       '{{count}} changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     CopyBlockedFailure: 'The task’s work did not go back to the floor.',
+    MergeConflictFailure:
+      'This branch conflicts with {{into}} in {{files, list}}. Keep it as a branch, or send it back to resolve, in Review.',
     UncommittedWorkFailure_one:
       '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
     UncommittedWorkFailure_other:

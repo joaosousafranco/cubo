@@ -326,6 +326,34 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('says a merge conflicted, in which files, and sends the work back to its person to resolve', async () => {
+    // Arrange
+    const mergeConflict = { into: 'main', files: ['CHANGELOG.md'] };
+    const { user, client } = renderReview([aPacket({ review: { ...REVIEW, mergeConflict } })]);
+    const note = screen.getByText(/conflicts with main/);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Send back to resolve' }));
+
+    // Assert
+    expect({ note: note.textContent, commands: client.commands }).toEqual({
+      note: 'This branch conflicts with main in CHANGELOG.md. Keep it as a branch, or send it back to Ada to resolve.',
+      commands: [
+        {
+          name: 'tasks.send',
+          input: {
+            taskId: 'task-1',
+            text: [
+              '[Review] Merging cubo/vat into main conflicts in:',
+              '- CHANGELOG.md',
+              'Merge main into your branch, resolve the conflicts, commit the result, and tell me when it is done.',
+            ].join('\n'),
+          },
+        },
+      ],
+    });
+  });
+
   it('says one file was not committed, and commits before merging into a base it does not know', async () => {
     // Arrange
     const uncommitted = { paths: ['src/new.ts'], count: 1 };

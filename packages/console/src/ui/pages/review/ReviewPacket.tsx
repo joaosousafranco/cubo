@@ -10,6 +10,7 @@ import {
   GitMerge,
   GitPullRequest,
   Trash2,
+  Undo2,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -123,6 +124,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   // Files nobody committed go with the branch only once the user clicks to commit them first.
   const uncommitted = review.uncommitted;
   const commit = uncommitted ? { commit: true as const } : {};
+  // A merge that conflicted: the branch stays, to keep or to send back to its person to resolve.
+  const conflict = review.mergeConflict;
+  const worktree = task.worktree;
   const proposals = snapshot.notebook.filter(
     (entry) => !entry.kept && entry.source.kind === 'task' && entry.source.taskId === task.id,
   );
@@ -147,6 +151,13 @@ export function ReviewPacket({ task }: { task: TaskView }) {
       }),
     );
   };
+  const sendBack = (branch: string, { into, files }: NonNullable<ReviewView['mergeConflict']>) =>
+    act(() =>
+      run('tasks.send', {
+        taskId: task.id,
+        text: reviews.resolveConflictMessage(branch, into, files),
+      }),
+    );
   const send = () =>
     act(async () => {
       const [, failure] = await run('tasks.send', {
@@ -297,6 +308,11 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           <p className="text-xs text-muted-foreground">{t('review.spec.waitsForPicks')}</p>
         )}
         {uncommitted && !task.desk && !answer && <Uncommitted uncommitted={uncommitted} />}
+        {conflict && (
+          <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+            {t('review.mergeConflict', { into: conflict.into, files: conflict.files, name })}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -322,6 +338,17 @@ export function ReviewPacket({ task }: { task: TaskView }) {
             <>
               {task.worktree ? (
                 <>
+                  {conflict && worktree && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void sendBack(worktree.branch, conflict)}
+                    >
+                      <Undo2 />
+                      {t('review.sendBackToResolve')}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     disabled={busy || !specPicked}

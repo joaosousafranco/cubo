@@ -2561,6 +2561,9 @@ export const pt: Dictionary = {
     uncommitted_other: '{{count}} ficheiros não têm commit',
     uncommittedMore_one: 'e mais 1',
     uncommittedMore_other: 'e mais {{count}}',
+    mergeConflict:
+      'Este ramo entra em conflito com {{into}} em {{files, list}}. Guarde-o como ramo, ou devolva-o a {{name}} para resolver.',
+    sendBackToResolve: 'Devolver para resolver',
     closeAnswer: 'Fechar, já li a resposta',
     accept: 'Aceitar',
     drop: 'Descartar',
@@ -2662,6 +2665,8 @@ export const pt: Dictionary = {
     SpecPicksNeededFailure_other:
       '{{count}} alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     CopyBlockedFailure: 'O trabalho da tarefa não voltou ao piso.',
+    MergeConflictFailure:
+      'Este ramo entra em conflito com {{into}} em {{files, list}}. Guarde-o como ramo, ou devolva-o para resolver, na Revisão.',
     UncommittedWorkFailure_one:
       '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
     UncommittedWorkFailure_other:
