@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
 import { TaskTree } from '../../../domain/models/TaskTree';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeState, useSnapshot } from '../../app/OfficeHooks';
@@ -32,6 +33,7 @@ import { Button } from '../primitives/button';
 import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
 import { RepeatBar } from '../repeat/RepeatBar';
+import { IntendedChange } from '../spec/IntendedChange';
 import { Composer } from './Composer';
 import { NeedsQuestions } from './NeedsQuestions';
 import { PermissionCard } from './PermissionCard';
@@ -183,6 +185,28 @@ function OriginLine({
         </Button>
       )}
     </p>
+  );
+}
+
+/** A top-level task's intended change to its floor's spec, collapsed under its plan, with the tally in its summary. */
+function TaskSpecChange({ task }: { task: TaskView }) {
+  const { t } = useTranslation();
+  const selectors = useInjection(OfficeSelectors);
+  const review = useInjection(Review);
+  const change = selectors.specChangeOf(useSnapshot(), task.id);
+  if (!change || change.deltas.length === 0) return null;
+  const tally = review.scenarioTally(change);
+  return (
+    <details className="rounded-lg border bg-muted/40 px-3 py-2">
+      <summary className="cursor-pointer text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {t('spec.change.heading')}
+        {tally.total > 0 &&
+          ` · ${t('spec.change.tally', { verified: tally.verified, count: tally.total })}`}
+      </summary>
+      <div className="mt-2">
+        <IntendedChange change={change} />
+      </div>
+    </details>
   );
 }
 
@@ -352,6 +376,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
         </div>
         <PlaybookSteps task={task} />
         <PlanList items={task.plan} />
+        <TaskSpecChange task={task} />
         <OnItNow task={task} person={person} />
         <HowItEnds task={task} person={person} />
         <RepeatBar task={task} name={person.name} />

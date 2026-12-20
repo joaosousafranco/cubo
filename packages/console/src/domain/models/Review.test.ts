@@ -1,4 +1,5 @@
-import { aTask } from '../../../test/fixtures';
+import type { ScenarioMark } from '@cubo/contract/kernel/Spec';
+import { aSpecChange, aTask } from '../../../test/fixtures';
 import { Review } from './Review';
 
 const reviewModel = new Review();
@@ -143,5 +144,79 @@ describe('Review', () => {
       ['c', 'dropped'],
       ['d', 'working'],
     ]);
+  });
+
+  describe('scenario tally', () => {
+    const mark = (
+      scenarioId: string,
+      outcome: ScenarioMark['outcome'],
+      at: string,
+    ): ScenarioMark => ({
+      scenarioId,
+      outcome,
+      evidence: `${scenarioId} ${outcome}`,
+      by: 'Ada',
+      taskId: 'task-1',
+      at,
+    });
+    const base = { id: 'req-9', title: 'Old', statement: 'Was so.', scenarios: [] };
+
+    describe('happy path', () => {
+      it('counts the scenarios of added and changed requirements, verified by their latest mark', () => {
+        // Arrange
+        const change = aSpecChange({
+          deltas: [
+            ...aSpecChange().deltas,
+            {
+              id: 'delta-2',
+              kind: 'change',
+              capabilityId: 'capability-1',
+              requirementId: 'req-2',
+              title: 'Refunds',
+              statement: 'A refund returns the money.',
+              scenarios: [{ id: 'scenario-3', when: 'a refund is asked', then: 'it is paid' }],
+              base,
+            },
+            {
+              id: 'delta-3',
+              kind: 'remove',
+              capabilityId: 'capability-1',
+              requirementId: 'req-9',
+              why: 'Nobody uses it.',
+              base: { ...base, scenarios: [{ id: 'scenario-9', when: 'a', then: 'b' }] },
+            },
+          ],
+          marks: [
+            mark('scenario-2', 'verified', '2026-12-11T10:00:00.000Z'),
+            mark('scenario-1', 'failed', '2026-12-11T11:00:00.000Z'),
+            mark('scenario-1', 'verified', '2026-12-11T09:00:00.000Z'),
+            mark('scenario-3', 'failed', '2026-12-11T09:00:00.000Z'),
+            mark('scenario-3', 'verified', '2026-12-11T12:00:00.000Z'),
+            mark('scenario-9', 'verified', '2026-12-11T12:00:00.000Z'),
+            mark('gone', 'verified', '2026-12-11T12:00:00.000Z'),
+          ],
+        });
+
+        // Act
+        const tally = reviewModel.scenarioTally(change);
+
+        // Assert
+        expect({
+          tally,
+          latest: reviewModel.scenarioMark(change, 'scenario-1')?.outcome,
+          none: reviewModel.scenarioMark(aSpecChange(), 'scenario-1'),
+        }).toEqual({ tally: { verified: 2, total: 3 }, latest: 'failed', none: undefined });
+      });
+    });
+
+    describe('error handling', () => {
+      it('counts nothing for a change with no deltas', () => {
+        // Act
+        const tally = reviewModel.scenarioTally(aSpecChange({ deltas: [] }));
+
+        // Assert
+        expect(tally).toEqual({ verified: 0, total: 0 });
+      });
+    });
   });
 });

@@ -88,7 +88,10 @@
         "packages/console/src/ui/pages/rules/SpecRequirementForm.tsx",
         "packages/console/src/ui/pages/rules/SpecCapabilityCard.test.tsx",
         "packages/console/src/ui/pages/floor/OnboardingInterview.tsx",
-        "packages/console/src/ui/pages/floor/OnboardingInterview.test.tsx"
+        "packages/console/src/ui/pages/floor/OnboardingInterview.test.tsx",
+        "packages/console/src/ui/components/spec/IntendedChange.test.tsx",
+        "packages/console/src/domain/models/Review.test.ts",
+        "packages/console/test/fixtures.ts"
       ],
       "linter": { "rules": { "suspicious": { "noThenProperty": "off" } } }
     },

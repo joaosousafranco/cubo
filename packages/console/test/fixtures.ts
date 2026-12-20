@@ -15,7 +15,7 @@ import type {
 import type { UsageReportView } from '@cubo/contract/contract/Usage';
 import type { AppStateMark } from '@cubo/contract/kernel/Apps';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
-import type { SpecCapabilityView } from '@cubo/contract/kernel/Spec';
+import type { SpecCapabilityView, SpecChangeView } from '@cubo/contract/kernel/Spec';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 
 export const NOW = '2026-12-11T10:00:00.000Z';
@@ -177,6 +177,32 @@ export function aCapability(overrides: Partial<SpecCapabilityView> = {}): SpecCa
     source: { kind: 'you' },
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/** A top-level task's intended change: one requirement added to Checkout, with two scenarios and no marks yet. */
+export function aSpecChange(overrides: Partial<SpecChangeView> = {}): SpecChangeView {
+  return {
+    taskId: 'task-1',
+    floorId: 'floor-1',
+    deltas: [
+      {
+        id: 'delta-1',
+        kind: 'add',
+        capability: 'Checkout',
+        capabilityId: 'capability-1',
+        title: 'A paid order is confirmed',
+        statement: 'The shopper gets a confirmation once the payment is accepted.',
+        scenarios: [
+          { id: 'scenario-1', when: 'the payment is accepted', then: 'the order is confirmed' },
+          { id: 'scenario-2', when: 'the payment is declined', then: 'the order stays open' },
+        ],
+      },
+    ],
+    marks: [],
+    outdated: [],
+    updatedAt: NOW,
     ...overrides,
   };
 }
