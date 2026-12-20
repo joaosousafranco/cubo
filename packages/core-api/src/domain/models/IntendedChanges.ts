@@ -93,10 +93,25 @@ export class IntendedChanges {
     return deltas.flatMap((delta) => (delta.kind === 'add' ? [] : [delta.requirementId]));
   }
 
-  /** The marks of the scenarios the change still has. */
-  keptMarks(marks: readonly ScenarioMark[], deltas: readonly SpecDelta[]): readonly ScenarioMark[] {
-    const ids = new Set(this.scenarios(deltas).map((scenario) => scenario.id));
-    return marks.filter((mark) => ids.has(mark.scenarioId));
+  /**
+   * The marks a replaced change keeps: those of scenarios the new change still has in the same words. A scenario
+   * reworded keeps its id but loses its mark: what was checked is no longer what it says.
+   */
+  keptMarks(
+    marks: readonly ScenarioMark[],
+    previous: readonly SpecDelta[],
+    next: readonly SpecDelta[],
+  ): readonly ScenarioMark[] {
+    const before = new Map(this.scenarios(previous).map((scenario) => [scenario.id, scenario]));
+    const unchanged = new Set(
+      this.scenarios(next)
+        .filter((scenario) => {
+          const was = before.get(scenario.id);
+          return was?.when === scenario.when && was.then === scenario.then;
+        })
+        .map((scenario) => scenario.id),
+    );
+    return marks.filter((mark) => unchanged.has(mark.scenarioId));
   }
 
   /** The marks with this one as its scenario's latest. */

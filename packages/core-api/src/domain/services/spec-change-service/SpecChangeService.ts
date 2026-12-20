@@ -95,7 +95,7 @@ export class SpecChangeService {
       id: task.id,
       floorId: task.floorId,
       deltas,
-      marks: previous ? this.intended.keptMarks(previous.marks, deltas) : [],
+      marks: previous ? this.intended.keptMarks(previous.marks, previous.deltas, deltas) : [],
       ...(previous?.approvedAt
         ? { approvedAt: previous.approvedAt, changedAfterApproval: true }
         : {}),

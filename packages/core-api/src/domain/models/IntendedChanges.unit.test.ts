@@ -573,12 +573,29 @@ describe('IntendedChanges', () => {
     });
 
     describe('happy path', () => {
-      it('keeps the marks of the scenarios the change still has', () => {
+      it('keeps the marks of the scenarios the change still has in the same words', () => {
+        // Arrange
+        const reworded = changePay({
+          scenarios: [{ ...PAY.scenarios[0]!, then: 'paid at once' }, PAY.scenarios[1]!],
+        });
+
         // Act
-        const kept = changes.keptMarks([mark('scn-valid'), mark('scn-gone')], [changePay()]);
+        const kept = changes.keptMarks(
+          [mark('scn-valid'), mark('scn-declined'), mark('scn-gone')],
+          [changePay()],
+          [reworded],
+        );
 
         // Assert
-        expect(kept).toEqual([mark('scn-valid')]);
+        expect(kept).toEqual([mark('scn-declined')]);
+      });
+
+      it('drops a mark whose scenario the previous change did not have', () => {
+        // Act
+        const kept = changes.keptMarks([mark('scn-valid')], [], [changePay()]);
+
+        // Assert
+        expect(kept).toEqual([]);
       });
 
       it("replaces a scenario's mark with the latest", () => {
