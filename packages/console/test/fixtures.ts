@@ -143,6 +143,7 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     designs: [],
     notebook: [],
     spec: [],
+    specChanges: [],
     scripts: [],
     ...overrides,
   };

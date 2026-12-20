@@ -75,6 +75,8 @@
         "packages/core-api/src/domain/models/Interview.unit.test.ts",
         "packages/core-api/src/domain/services/floor-interview/FloorInterview.unit.test.ts",
         "packages/core-api/src/domain/services/spec-service/SpecService.unit.test.ts",
+        "packages/core-api/src/domain/models/IntendedChanges.unit.test.ts",
+        "packages/core-api/src/domain/services/spec-change-service/SpecChangeService.unit.test.ts",
         "packages/core-api/src/communication/controllers/spec/spec.controller.unit.test.ts",
         "packages/core-api/src/communication/tools/spec-tools/SpecTools.unit.test.ts",
         "packages/console/src/ui/pages/rules/SpecRequirementForm.tsx",

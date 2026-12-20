@@ -21,6 +21,7 @@ import type { Rule } from '../src/domain/models/Rule';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
 import type { SpecCapability } from '../src/domain/models/SpecCapability';
+import type { SpecChange } from '../src/domain/models/SpecChange';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
@@ -70,6 +71,7 @@ import { SkillAdvisor } from '../src/domain/services/skill-advisor/SkillAdvisor'
 import { SkillLibrary } from '../src/domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../src/domain/services/skill-sources/SkillSources';
 import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
+import { SpecChangeService } from '../src/domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../src/domain/services/spec-service/SpecService';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
@@ -149,6 +151,7 @@ export type TestOfficeOptions = {
   readonly typeSeeds?: Identified[];
   readonly notebook?: NotebookEntry[];
   readonly spec?: SpecCapability[];
+  readonly specChanges?: SpecChange[];
   readonly scripts?: KeptScript[];
   readonly apps?: App[];
   readonly designs?: Design[];
@@ -282,6 +285,15 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.floorSpec,
     models.specText,
+  );
+  const specChangeRecords = new InMemoryRepository<SpecChange>(options.specChanges ?? []);
+  const specChanges = new SpecChangeService(
+    specChangeRecords,
+    spec,
+    models.intendedChanges,
+    ids,
+    events,
+    clock,
   );
   const scriptRecords = new InMemoryRepository<KeptScript>(options.scripts ?? []);
   const scriptFiles = new FakeKeptScriptFiles();
@@ -639,6 +651,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.folderAccess,
     scripts,
     spec,
+    specChanges,
     floorData,
     notices,
     floorLibrary,
@@ -832,6 +845,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     notebookRecords,
     spec,
     specRecords,
+    specChanges,
+    specChangeRecords,
     scripts,
     scriptRecords,
     scriptFiles,
