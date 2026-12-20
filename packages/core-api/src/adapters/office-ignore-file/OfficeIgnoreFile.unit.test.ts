@@ -1,5 +1,15 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -102,6 +112,24 @@ describe('OfficeIgnoreFile', () => {
       }).toEqual({ tracked: '*\n', loose: SCRATCH });
     });
 
+    it('replaces an old ignore file with a new file, leaving another name of the old one as it was', async () => {
+      // Arrange: the old ignore file is also a file outside the checkout, by a hard link.
+      const outside = join(folder, 'outside');
+      await writeFile(outside, '*\n');
+      await mkdir(office);
+      await link(outside, join(office, '.gitignore'));
+
+      // Act
+      await new OfficeIgnoreFile(new GitCommand()).ignoreScratch(folder);
+
+      // Assert: nothing is left behind of the temporary file it renamed over the old one.
+      expect({
+        ignore: await readFile(join(office, '.gitignore'), 'utf8'),
+        outside: await readFile(outside, 'utf8'),
+        office: await readdir(office),
+      }).toEqual({ ignore: SCRATCH, outside: '*\n', office: ['.gitignore'] });
+    });
+
     it('only replaces an old ignore file: where there is none, it writes none', async () => {
       // Arrange
       await mkdir(office);
@@ -197,6 +225,24 @@ describe('OfficeIgnoreFile', () => {
         await expect(done).resolves.toBeUndefined();
         await chmod(office, 0o700);
         expect(existsSync(join(office, '.gitignore'))).toBe(false);
+      },
+    );
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'leaves an old ignore file as it is when .cubo may not be written to',
+      async () => {
+        // Arrange
+        await mkdir(office);
+        await writeFile(join(office, '.gitignore'), '*\n');
+        await chmod(office, 0o500);
+
+        // Act
+        const done = new OfficeIgnoreFile(new GitCommand()).ignoreScratch(folder);
+
+        // Assert
+        await expect(done).resolves.toBeUndefined();
+        await chmod(office, 0o700);
+        expect(await readdir(office)).toEqual(['.gitignore']);
       },
     );
 
