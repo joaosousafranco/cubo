@@ -53,6 +53,10 @@ describe('failureMessage', () => {
       },
       'This branch conflicts with main in CHANGELOG.md and src/a.ts. Keep it as a branch, or send it back to resolve, in Review.',
     ],
+    [
+      { name: 'CommitFailure', reason: 'git commit failed: Lint failed: notes.md' },
+      'The files could not be committed, so nothing was shipped and they stay as they were. Git said: git commit failed: Lint failed: notes.md',
+    ],
     [{ name: 'KeptScriptNotFoundFailure', scriptId: 's-1' }, 'That script was removed.'],
     [
       { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },
@@ -90,6 +94,20 @@ describe('failureMessage', () => {
       '1 alteração à especificação do piso está desatualizada: escolha se a aplica ou não e entregue de novo.',
       '2 alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     ]);
+  });
+
+  it('explains a commit git refused in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const message = failureMessage({ name: 'CommitFailure', reason: 'hook <failed>' }, i18n.t);
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect(message).toBe(
+      'Não foi possível fazer commit dos ficheiros: nada foi entregue e eles ficam como estavam. O git disse: hook <failed>',
+    );
   });
 
   it('explains a kept script refusal in Portuguese', async () => {

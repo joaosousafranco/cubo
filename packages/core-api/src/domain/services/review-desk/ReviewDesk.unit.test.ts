@@ -15,6 +15,7 @@ import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { CommitFailure } from '../../models/CommitFailure';
 import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CHECK_TIMEOUT_MS } from './ReviewDesk';
@@ -467,7 +468,7 @@ describe('ReviewDesk', () => {
           unread: [unreadFailure, unread.journal.get('task-1')?.outcome],
         }).toEqual({
           clean: [undefined, ['merge /work/orders-api office/ada main']],
-          commit: [new WorkspaceFailure('no identity'), undefined],
+          commit: [new CommitFailure('no identity'), undefined],
           unread: [new WorkspaceFailure('not a repository'), undefined],
         });
       });

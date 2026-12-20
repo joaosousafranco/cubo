@@ -4,6 +4,7 @@ import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
+import { CommitFailure } from '../../models/CommitFailure';
 import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
@@ -56,6 +57,7 @@ type ReviewFailure =
   | DeskTaskFailure
   | SpecPicksNeededFailure
   | UncommittedWorkFailure
+  | CommitFailure
   | MergeConflictFailure;
 
 type InReview = Task & { readonly review: TaskReview };
@@ -251,7 +253,7 @@ export class ReviewDesk {
   private async commitFirst(
     task: InReview,
     commit: boolean,
-  ): Promise<Result<void, WorkspaceFailure | UncommittedWorkFailure>> {
+  ): Promise<Result<void, WorkspaceFailure | UncommittedWorkFailure | CommitFailure>> {
     if (!task.worktree) return Ok(undefined);
     const [dirty, failure] = await this.branches.uncommitted(task.worktree.path);
     if (failure) return Fail(failure);
@@ -266,7 +268,7 @@ export class ReviewDesk {
       task.worktree.path,
       this.review.commitMessage(task.title),
     );
-    if (commitFailure) return Fail(commitFailure);
+    if (commitFailure) return Fail(new CommitFailure(commitFailure.message));
     // Every file is committed now, whatever the merge after does: the packet shows the plain ways to ship again.
     this.listUncommitted(task, []);
     return Ok(undefined);
