@@ -168,7 +168,7 @@ describe('WorkshopDialog', () => {
     expect({ open, closed: screen.queryByRole('dialog') }).toEqual({ open: true, closed: null });
   });
 
-  it('asks for the secrets a draft needs, sends only the ones typed, and forgets them after saving', async () => {
+  it('asks for the secrets a draft needs, sends only the ones typed, and keeps them in the fields after a refusal', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['workshops.save'] = Fail(
@@ -209,6 +209,7 @@ describe('WorkshopDialog', () => {
       fields: secrets
         .getAllByLabelText(/API_KEY|BASE_URL/)
         .map((input) => [
+          (input as HTMLInputElement).labels?.[0]?.classList.contains('font-mono'),
           input.getAttribute('type'),
           input.getAttribute('placeholder'),
           (input as HTMLInputElement).value,
@@ -216,14 +217,14 @@ describe('WorkshopDialog', () => {
       sent: client.commands.filter((one) => one.name === 'workshops.save').map((one) => one.input),
     }).toEqual({
       fields: [
-        ['password', null, ''],
-        ['password', 'Leave blank to keep the current value', ''],
+        [true, 'password', null, 'key-1'],
+        [true, 'password', 'Leave blank to keep the current value', ''],
       ],
       sent: [{ workshopId: 'w-1', secrets: { API_KEY: 'key-1' } }],
     });
   });
 
-  it('sends no blank value, and nothing typed before a refused save when saving again', async () => {
+  it('sends no blank value, and after a refusal sends the values still in the fields only when saved again', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['workshops.save'] = Fail(
@@ -254,15 +255,105 @@ describe('WorkshopDialog', () => {
 
     // Act
     await user.click(dialog.getByRole('button', { name: 'Save in the library' }));
+    const afterRefusal = client.commands.filter((one) => one.name === 'workshops.save').length;
+    client.commandResults['workshops.save'] = Ok({ id: 'h-1' });
     await user.click(dialog.getByRole('button', { name: 'Save in the library' }));
 
     // Assert
-    expect(
-      client.commands.filter((one) => one.name === 'workshops.save').map((one) => one.input),
-    ).toEqual([{ workshopId: 'w-1', secrets: { API_KEY: 'key-1' } }, { workshopId: 'w-1' }]);
+    expect({
+      afterRefusal,
+      sent: client.commands.filter((one) => one.name === 'workshops.save').map((one) => one.input),
+      closed: screen.queryByRole('dialog'),
+    }).toEqual({
+      afterRefusal: 1,
+      sent: [
+        { workshopId: 'w-1', secrets: { API_KEY: 'key-1' } },
+        { workshopId: 'w-1', secrets: { API_KEY: 'key-1' } },
+      ],
+      closed: null,
+    });
   });
 
-  it('names a connection’s secret as its sign-in, in Portuguese too', async () => {
+  it('marks a harness variable with no kept value as required and blocks Save until it is typed', async () => {
+    // Arrange
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'harness', workshopId: 'w-1' }} />,
+      {
+        snapshot: aSnapshot({
+          workshops: [
+            aWorkshop({
+              kind: 'harness',
+              title: 'Gateway',
+              draft: '---\nname: Gateway\n---\n## Environment\nAPI_KEY\nBASE_URL\nREGION',
+              secretFields: [
+                { name: 'API_KEY', kept: false },
+                { name: 'BASE_URL', kept: true },
+                { name: 'REGION', kept: false },
+              ],
+            }),
+          ],
+        }),
+      },
+    );
+    const dialog = within(await screen.findByRole('dialog', { name: 'Gateway' }));
+    const save = () => dialog.getByRole('button', { name: 'Save in the library' });
+    const required = ['API_KEY', 'BASE_URL', 'REGION'].map((name) =>
+      dialog.getByLabelText(name).hasAttribute('required'),
+    );
+    const blockedAtFirst = save().hasAttribute('disabled');
+
+    // Act
+    await user.type(dialog.getByLabelText('API_KEY'), 'key-1');
+    const blockedWithOne = save().hasAttribute('disabled');
+    await user.type(dialog.getByLabelText('REGION'), '  ');
+    const blockedWithBlank = save().hasAttribute('disabled');
+    await user.type(dialog.getByLabelText('REGION'), 'eu');
+
+    // Assert
+    expect({
+      required,
+      blockedAtFirst,
+      blockedWithOne,
+      blockedWithBlank,
+      blockedWithAll: save().hasAttribute('disabled'),
+    }).toEqual({
+      required: [true, false, true],
+      blockedAtFirst: true,
+      blockedWithOne: true,
+      blockedWithBlank: true,
+      blockedWithAll: false,
+    });
+  });
+
+  it('leaves a new connection’s sign-in optional, as the office adds it signed out', async () => {
+    // Arrange
+    renderWithOffice(
+      <Open request={{ kind: 'workshop', workshopKind: 'connection', workshopId: 'w-1' }} />,
+      {
+        snapshot: aSnapshot({
+          workshops: [
+            aWorkshop({
+              kind: 'connection',
+              title: 'Issues',
+              draft: '---\nname: Issues\n---',
+              secretFields: [{ name: 'sign-in', kept: false }],
+            }),
+          ],
+        }),
+      },
+    );
+
+    // Act
+    const field = await screen.findByLabelText('Token, key or password');
+
+    // Assert
+    expect({
+      required: field.hasAttribute('required'),
+      save: screen.getByRole('button', { name: 'Save in the library' }).hasAttribute('disabled'),
+    }).toEqual({ required: false, save: false });
+  });
+
+  it('names a connection’s secret as its sign-in in plain type, in Portuguese too', async () => {
     // Arrange
     const snapshot = aSnapshot({
       workshops: [
@@ -279,6 +370,7 @@ describe('WorkshopDialog', () => {
       { snapshot },
     );
     const english = (await screen.findByLabelText('Token, key or password')).isConnected;
+    const mono = screen.getByText('Token, key or password').classList.contains('font-mono');
 
     // Act
     await act(() => i18n.changeLanguage('pt-PT'));
@@ -286,7 +378,11 @@ describe('WorkshopDialog', () => {
     await act(() => i18n.changeLanguage('en'));
 
     // Assert
-    expect({ english, portuguese }).toEqual({ english: true, portuguese: true });
+    expect({ english, portuguese, mono }).toEqual({
+      english: true,
+      portuguese: true,
+      mono: false,
+    });
   });
 
   it('discards a workshop', async () => {

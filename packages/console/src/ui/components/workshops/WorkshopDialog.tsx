@@ -1,5 +1,5 @@
 import type { WorkshopView } from '@cubo/contract/contract/OfficeSnapshot';
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import type { WorkshopKind, WorkshopSecretField } from '@cubo/contract/kernel/Workshops';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -134,6 +134,12 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
     end.current?.scrollIntoView?.({ block: 'end' });
   }, [entries]);
 
+  // A harness cannot be saved without a value for each variable that has none kept. A connection can: it is added
+  // signed out.
+  const required = (field: WorkshopSecretField) => workshop.kind === 'harness' && !field.kept;
+  const missing = (workshop.secretFields ?? []).some(
+    (field) => required(field) && !secrets[field.name]?.trim(),
+  );
   const send = async (text: string) =>
     !(await run('workshops.send', { workshopId: workshop.id, text }))[1];
   const save = async () => {
@@ -143,10 +149,11 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
       workshopId: workshop.id,
       ...(Object.keys(typed).length > 0 ? { secrets: typed } : {}),
     });
-    // Typed values are never kept: after a save, whatever its answer, they are typed again.
-    setSecrets({});
     setSaving(false);
-    if (!failure) closeDialog();
+    // A refused save keeps what was typed in the fields, to fix and save again; nothing is sent until then.
+    if (failure) return;
+    setSecrets({});
+    closeDialog();
   };
   const discard = async () => {
     await run('workshops.close', { workshopId: workshop.id });
@@ -205,6 +212,7 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
           <WorkshopSecrets
             fields={workshop.secretFields}
             values={secrets}
+            required={required}
             onChange={(name, value) => setSecrets((current) => ({ ...current, [name]: value }))}
           />
         )}
@@ -213,7 +221,7 @@ function WorkshopRoom({ workshop }: { workshop: WorkshopView }) {
             {t('workshops.discard')}
           </Button>
           <Button
-            disabled={!workshop.draft?.trim() || saving || workshop.working}
+            disabled={!workshop.draft?.trim() || saving || workshop.working || missing}
             onClick={() => void save()}
           >
             {workshop.targetId ? t('workshops.saveChange') : t('workshops.save')}
