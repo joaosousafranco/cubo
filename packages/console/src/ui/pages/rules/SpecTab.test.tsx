@@ -107,7 +107,7 @@ describe('SpecTab', () => {
       }).toEqual({
         location: '/library?tab=rules&rules=spec',
         empty:
-          'This floor has no spec yet. The spec says what this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. It is kept in the office’s data, every new task here reads it, and tasks keep it up to date once scenarios land.',
+          'This floor has no spec yet. The spec says what this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. It is kept in the office’s data and every new task here reads it.',
         add: 1,
       });
     });

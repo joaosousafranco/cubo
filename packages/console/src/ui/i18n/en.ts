@@ -1031,8 +1031,8 @@ export const en = {
     confirmDrop: 'Drop this entry? New tasks stop starting with it.',
   },
   spec: {
-    hint: 'What this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. Every new task here starts with its index; people propose capabilities from their work.',
-    none: 'This floor has no spec yet. The spec says what this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. It is kept in the office’s data, every new task here reads it, and tasks keep it up to date once scenarios land.',
+    hint: 'What this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. Every new task here starts with its index.',
+    none: 'This floor has no spec yet. The spec says what this floor’s product does: its capabilities, the requirements of each and the when/then scenarios that show them. It is kept in the office’s data and every new task here reads it.',
     addCapability: 'Add a capability',
     editCapability: 'Edit the capability',
     proposals: 'Proposed',
