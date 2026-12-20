@@ -3,6 +3,7 @@ import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../src/adapters/node-workspace-files/NodeWorkspaceFiles';
+import { OfficeIgnoreFile } from '../src/adapters/office-ignore-file/OfficeIgnoreFile';
 import type { OfficeDataFolder } from '../src/app/office-data-folder/OfficeDataFolder';
 import type { AgentType } from '../src/domain/models/AgentType';
 import type { App } from '../src/domain/models/App';
@@ -408,7 +409,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     floors,
     journal,
     new NodeWorkspaceFiles(models.files),
-    new GitChangesReader(new GitCommand(), models.files),
+    new GitChangesReader(new GitCommand(), models.files, new OfficeIgnoreFile(new GitCommand())),
     { open: (root, path) => void opened.push({ root, path }) },
     copies,
     models.taskLifecycle,

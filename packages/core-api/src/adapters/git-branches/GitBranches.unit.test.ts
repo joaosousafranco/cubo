@@ -10,6 +10,7 @@ import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { NothingToMergeFailure } from '../../domain/models/NothingToMergeFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { GitBranches } from './GitBranches';
 
 async function git(folder: string, ...args: string[]) {
@@ -41,7 +42,11 @@ async function branchWith(folder: string, branch: string, file: string, text: st
 describe('GitBranches', () => {
   let parent: string;
   let folder: string;
-  const branches = new GitBranches(new GitCommand(), new TestModels().files);
+  const branches = new GitBranches(
+    new GitCommand(),
+    new TestModels().files,
+    new OfficeIgnoreFile(new GitCommand()),
+  );
 
   beforeEach(async () => {
     parent = await mkdtemp(join(tmpdir(), 'xp-branches-'));
@@ -399,11 +404,11 @@ describe('GitBranches', () => {
       await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
 
       // Act
-      const [, failure] = await new GitBranches(new NoReflog(), new TestModels().files).merge(
-        folder,
-        'office/ada',
-        'main',
-      );
+      const [, failure] = await new GitBranches(
+        new NoReflog(),
+        new TestModels().files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).merge(folder, 'office/ada', 'main');
 
       // Assert
       expect(failure?.message).toBe(
@@ -549,6 +554,34 @@ describe('GitBranches', () => {
       });
     });
 
+    it('replaces an old ignore file of only * before it lists or commits, so the apps it hid go in', async () => {
+      // Arrange: a worktree from before, whose untracked `.cubo/.gitignore` of `*` hides an app; it never got an attachment.
+      await mkdir(join(folder, '.cubo', 'apps', 'board'), { recursive: true });
+      await writeFile(join(folder, '.cubo', 'apps', 'board', 'APP.md'), 'app\n');
+      const listing = join(parent, 'listing');
+      await git(parent, 'clone', '-q', folder, listing);
+      await mkdir(join(listing, '.cubo', 'apps', 'board'), { recursive: true });
+      await writeFile(join(listing, '.cubo', 'apps', 'board', 'APP.md'), 'app\n');
+      for (const checkout of [folder, listing]) {
+        await writeFile(join(checkout, '.cubo', '.gitignore'), '*\n');
+      }
+
+      // Act
+      const [listed] = await branches.uncommitted(listing);
+      const [, committed] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        listed,
+        committed,
+        inCommit: await git(folder, 'show', '--name-only', '--format=', 'HEAD'),
+      }).toEqual({
+        listed: ['.cubo/apps/board/APP.md'],
+        committed: undefined,
+        inCommit: '.cubo/apps/board/APP.md',
+      });
+    });
+
     it('leaves the index as it was when the commit fails', async () => {
       // Arrange: a file the agent staged itself, one it did not, and a hook that refuses every commit.
       await writeFile(join(folder, 'staged.md'), 'staged\n');
@@ -601,10 +634,11 @@ describe('GitBranches', () => {
       await writeFile(join(folder, 'notes.md'), 'notes\n');
 
       // Act
-      const [, committed] = await new GitBranches(recording, new TestModels().files).commitAll(
-        folder,
-        'Uncommitted work from Fix it',
-      );
+      const [, committed] = await new GitBranches(
+        recording,
+        new TestModels().files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).commitAll(folder, 'Uncommitted work from Fix it');
 
       // Assert
       expect({
@@ -644,10 +678,11 @@ describe('GitBranches', () => {
         await writeFile(join(folder, 'loose.md'), 'loose\n');
 
         // Act
-        const [, failure] = await new GitBranches(new Refusing(), new TestModels().files).commitAll(
-          folder,
-          'Uncommitted work from Fix it',
-        );
+        const [, failure] = await new GitBranches(
+          new Refusing(),
+          new TestModels().files,
+          new OfficeIgnoreFile(new GitCommand()),
+        ).commitAll(folder, 'Uncommitted work from Fix it');
 
         // Assert
         expect({
@@ -701,10 +736,11 @@ describe('GitBranches', () => {
       });
 
       // Act
-      const [, failure] = await new GitBranches(new NoIndexYet(), new TestModels().files).commitAll(
-        empty,
-        'First work',
-      );
+      const [, failure] = await new GitBranches(
+        new NoIndexYet(),
+        new TestModels().files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).commitAll(empty, 'First work');
 
       // Assert
       expect({
@@ -732,6 +768,7 @@ describe('GitBranches', () => {
       const [, failure] = await new GitBranches(
         new NoIndexPath(),
         new TestModels().files,
+        new OfficeIgnoreFile(new GitCommand()),
       ).commitAll(folder, 'Uncommitted work from Fix it');
 
       // Assert

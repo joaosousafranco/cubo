@@ -13,6 +13,8 @@ import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Branches, MergeFailure, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
 /** Who the office commits as, for what the repository and the user did not set. */
 const OFFICE_IDENTITY = [
@@ -36,6 +38,7 @@ export class GitBranches implements Branches {
   constructor(
     private readonly git: GitCommand,
     private readonly files: Files,
+    private readonly ignoreFile: OfficeIgnoreFile,
   ) {}
 
   async merge(
@@ -113,7 +116,9 @@ export class GitBranches implements Branches {
     return Boolean(cherry?.startsWith('-'));
   }
 
+  /** The files nobody committed, once an old ignore file of only `*` no longer hides the apps among them. */
   async uncommitted(folder: string): Promise<Result<readonly string[], WorkspaceFailure>> {
+    await this.ignoreFile.replaceOld(folder);
     const [changes, failure] = await this.changes(folder);
     if (failure) return Fail(failure);
     return Ok(changes.filter((change) => !this.isScratch(change)).map((change) => change.path));
@@ -126,6 +131,8 @@ export class GitBranches implements Branches {
    * conflicts are all resolved and staged is finished as a merge commit.
    */
   async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
+    // An old ignore file of only `*` would leave the apps out of the commit.
+    await this.ignoreFile.replaceOld(folder);
     const [changes, statusFailure] = await this.changes(folder);
     if (statusFailure) return Fail(statusFailure);
     // git write-tree refuses an index with unmerged files: a merge left half done is never committed over.
