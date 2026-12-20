@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TestModels } from '../../../test/TestModels';
-import { APPS_FOLDER, type App } from './App';
+import { APP_MANIFEST_STEP, APP_PAGE_STEP, APPS_FOLDER, type App } from './App';
 import { BUILT_IN_AGENT_TYPES } from './BuiltInAgentTypes';
 import { InvalidAppFailure } from './InvalidAppFailure';
 
@@ -564,6 +564,32 @@ describe('AppRules', () => {
         unlimited: true,
         running: true,
       });
+    });
+  });
+
+  describe('buildChangeBrief', () => {
+    it('tells the person which app to change, in which folder, how it is written, and to keep its name', () => {
+      // Arrange
+      const app = {
+        title: 'Release notes',
+        name: 'release-notes',
+        folder: '/work/web/.cubo/apps/release-notes',
+      };
+
+      // Act
+      const brief = models.appRules.buildChangeBrief(app, 'Add a button that publishes');
+
+      // Assert
+      expect({
+        start: brief.startsWith(
+          '[Change app] Change the app “Release notes” (release-notes) as the user asks:\n\nAdd a button that publishes',
+        ),
+        folder: brief.includes('`/work/web/.cubo/apps/release-notes`'),
+        steps: [APP_MANIFEST_STEP, APP_PAGE_STEP].every((step) => brief.includes(step)),
+        keep: brief.includes(
+          'Keep its `name`; call the office tool `apps_install` with the same folder: it updates the app, and a changed command starts switched off until the user switches it on.',
+        ),
+      }).toEqual({ start: true, folder: true, steps: true, keep: true });
     });
   });
 

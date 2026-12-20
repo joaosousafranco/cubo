@@ -144,6 +144,26 @@ export class AppsService {
     return Ok({ taskId: started.task.id });
   }
 
+  /** Starts the work of changing an app as the user asks, as a task on the app's own floor that edits its folder. */
+  async change(
+    appId: string,
+    request: string,
+  ): Promise<
+    Result<{ readonly taskId: string }, AppNotFoundFailure | InvalidAppFailure | Failure>
+  > {
+    const [app, missing] = this.find(appId);
+    if (missing) return Fail(missing);
+    if (!request.trim()) return Fail(new InvalidAppFailure('Say what should change.'));
+    const [started, failure] = await this.tasks.create({
+      floorId: app.floorId,
+      prompt: this.appRules.buildChangeBrief(app, request.trim()),
+      target: { kind: 'auto' },
+      maySplit: false,
+    });
+    if (failure) return Fail(failure);
+    return Ok({ taskId: started.task.id });
+  }
+
   /**
    * Installs an app from its folder on a floor, with what the user switched on; a global one on every floor. Its name is
    * free on the floor, or anywhere for a global one.

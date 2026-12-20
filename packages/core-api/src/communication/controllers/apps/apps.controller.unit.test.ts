@@ -20,6 +20,7 @@ describe('AppsController', () => {
   beforeEach(async () => {
     apps = mock<AppsService>({
       create: answering(),
+      change: answering(),
       inspect: vi.fn().mockResolvedValue(Ok({ name: 'notes', pageHtml: '<p>hi</p>' })),
       install: vi.fn().mockResolvedValue(Ok({ id: 'app-1' })),
       reinstall: answering(),
@@ -59,6 +60,12 @@ describe('AppsController', () => {
         { floorId: 'floor-1', request: 'Notes', global: true },
         () => apps.create,
         ['floor-1', 'Notes', true],
+      ],
+      [
+        'apps.change',
+        { appId: 'app-1', request: 'Shorter' },
+        () => apps.change,
+        ['app-1', 'Shorter'],
       ],
       [
         'apps.install',
