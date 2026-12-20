@@ -14,9 +14,9 @@ import { InvalidConnectorFailure } from './InvalidConnectorFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 
-const MAX_NAME = 60;
+export const MAX_CONNECTOR_NAME = 60;
 
-const MAX_ADDRESS = 2000;
+export const MAX_CONNECTOR_ADDRESS = 2000;
 
 const HEADER = /^[A-Za-z0-9-]{1,100}$/;
 
@@ -37,9 +37,9 @@ export class ConnectorRules {
   private invalid(input: ConnectorInput): string | undefined {
     const name = input.name.trim();
     const address = input.address.trim();
-    if (!name || name.length > MAX_NAME)
-      return `A connection's name has 1 to ${MAX_NAME} characters.`;
-    if (!address || address.length > MAX_ADDRESS)
+    if (!name || name.length > MAX_CONNECTOR_NAME)
+      return `A connection's name has 1 to ${MAX_CONNECTOR_NAME} characters.`;
+    if (!address || address.length > MAX_CONNECTOR_ADDRESS)
       return 'A connection needs a command or an address.';
     const stdio = input.kind === 'mcpStdio';
     if (!stdio && !/^https?:\/\/\S+$/i.test(address))

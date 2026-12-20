@@ -1758,11 +1758,15 @@ export const pt: Dictionary = {
       skill: 'Nova skill com um agente',
       rule: 'Nova regra com um agente',
       playbook: 'Novo procedimento com um agente',
+      connection: 'Nova ligação com um agente',
+      harness: 'Novo harness com um agente',
     },
     changeTitle: {
       agentType: 'Alterar um tipo de agente com um agente',
       skill: 'Alterar uma skill com um agente',
       playbook: 'Alterar um procedimento com um agente',
+      connection: 'Alterar uma ligação com um agente',
+      harness: 'Alterar um harness com um agente',
     },
     hint: {
       agentType:
@@ -1772,12 +1776,18 @@ export const pt: Dictionary = {
       rule: 'Um agente escreve a regra consigo numa pasta temporária. Diga-lhe o que deve impedir, verificar ou pedir.',
       playbook:
         'Um agente escreve o PLAYBOOK.md consigo numa pasta temporária. Diga-lhe como deve correr o trabalho, passo a passo; ele pergunta o que precisar.',
+      connection:
+        'Um agente escreve o CONNECTION.md consigo numa pasta temporária. Nunca vê um token ou chave: escreve a credencial quando guardar. Não cole segredos na conversa.',
+      harness:
+        'Um agente escreve o HARNESS.md consigo numa pasta temporária. Nomeia as variáveis de ambiente mas nunca vê os seus valores: escreve-os quando guardar. Não cole segredos na conversa.',
     },
     first: {
       agentType: 'O que deve fazer este tipo de agente?',
       skill: 'O que deve ensinar esta skill?',
       rule: 'O que deve fazer esta regra?',
       playbook: 'Como deve correr este trabalho?',
+      connection: 'O que deve esta ligação alcançar?',
+      harness: 'Que agente deve este harness iniciar?',
     },
     changeHint:
       'Um agente altera uma cópia do ficheiro consigo. A alteração aparece linha a linha; nada muda até a guardar.',

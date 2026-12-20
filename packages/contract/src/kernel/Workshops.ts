@@ -1,8 +1,15 @@
 /**
- * What a workshop writes: an agent type (AGENT.md), a skill (SKILL.md), a guard rail (RULE.md) or a playbook
- * (PLAYBOOK.md).
+ * What a workshop writes: an agent type (AGENT.md), a skill (SKILL.md), a guard rail (RULE.md), a playbook
+ * (PLAYBOOK.md), a connection (CONNECTION.md) or a harness (HARNESS.md).
  */
-export const WORKSHOP_KINDS = ['agentType', 'skill', 'rule', 'playbook'] as const;
+export const WORKSHOP_KINDS = [
+  'agentType',
+  'skill',
+  'rule',
+  'playbook',
+  'connection',
+  'harness',
+] as const;
 
 export type WorkshopKind = (typeof WORKSHOP_KINDS)[number];
 
