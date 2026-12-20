@@ -1,4 +1,10 @@
 import {
+  ALL_CHECKS,
+  MAX_PLAYBOOK_STEPS,
+  MAX_SEND_BACKS,
+  PLAYBOOK_FLOORS,
+} from '@cubo/contract/kernel/Playbooks';
+import {
   LIMIT_TARGETS,
   type LimitTarget,
   RULE_KINDS,
@@ -10,6 +16,13 @@ import { Injectable } from '@nestjs/common';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PermissionDecision, PermissionPolicy } from './PermissionPolicy';
+import {
+  DEFAULT_SEND_BACKS,
+  MAX_PLAYBOOK_DESCRIPTION,
+  MAX_PLAYBOOK_GATE,
+  MAX_PLAYBOOK_ID,
+  MAX_PLAYBOOK_TITLE,
+} from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 import type { PermissionRequest } from './Task';
@@ -37,6 +50,27 @@ const FORMATS: Readonly<Record<WorkshopKind, string>> = {
     'The text is: for an instruction, what every matching task must do; for a check, the command that must pass; for a',
     'limit or an allow, the glob pattern of the path or command it stops or allows (`*` matches anything).',
   ].join('\n'),
+  playbook: [
+    'A playbook is a PLAYBOOK.md: the way a task is worked, step by step. Frontmatter between two `---` lines, then',
+    `one \`## <step title>\` section per step, at least 1 and at most ${MAX_PLAYBOOK_STEPS} steps.`,
+    'Frontmatter keys:',
+    `- name (its id: lower-case letters, digits and single hyphens, at most ${MAX_PLAYBOOK_ID} characters)`,
+    `- title (at most ${MAX_PLAYBOOK_TITLE} characters) and description (what it is for, at most ${MAX_PLAYBOOK_DESCRIPTION} characters)`,
+    `- floors: the floors it is for, one of ${PLAYBOOK_FLOORS.join(', ').replace(/, (?=[^,]*$)/, ' or ')}`,
+    `- send-back: how many times a failing gate sends work back before it comes to the user, from 0 to ${MAX_SEND_BACKS} (default ${DEFAULT_SEND_BACKS})`,
+    `Each step: a title of at most ${MAX_PLAYBOOK_TITLE} characters, then these lines, then what the step's people must do:`,
+    '- Who: the id of the agent type whose people do it, or `you` for the user. The first step is for an agent type.',
+    `- Gate: (optional) what must pass to move on: the title of a check from the floor's rules (at most ${MAX_PLAYBOOK_GATE}`,
+    `  characters), or \`${ALL_CHECKS}\` for every check.`,
+  ].join('\n'),
+};
+
+/** What the agent's first sentence calls the thing it writes. */
+const NOUNS: Readonly<Record<WorkshopKind, string>> = {
+  agentType: 'an agent type',
+  skill: 'a skill',
+  rule: 'a guard rail',
+  playbook: 'a playbook',
 };
 
 /** Who answers in a workshop, what it may write, and the rule drafts it reads back. */
@@ -47,11 +81,14 @@ export class WorkshopRules {
     private readonly skillFiles: SkillFiles,
   ) {}
 
-  /** The workshop agent's instructions: what it writes, in which format, and how to work with the user. */
-  workshopPersona(kind: WorkshopKind, base?: string): string {
+  /**
+   * The workshop agent's instructions: what it writes, in which format, and how to work with the user; `context` is what
+   * else it must know to write it (for a playbook, the agent types it may name).
+   */
+  workshopPersona(kind: WorkshopKind, base?: string, context?: string): string {
     const file = DRAFT_FILES[kind];
     return [
-      `You help the user write ${kind === 'agentType' ? 'an agent type' : kind === 'skill' ? 'a skill' : 'a guard rail'} for their office of coding agents.`,
+      `You help the user write ${NOUNS[kind]} for their office of coding agents.`,
       `Write it as the file ${file} in your working folder, and nothing else: no other files, no commands.`,
       base
         ? `The folder's ${file} holds the current version. Change it as the user asks and keep the rest as it is.`
@@ -60,6 +97,7 @@ export class WorkshopRules {
       'The office shows the user what you wrote after each of your turns, and they save it from there.',
       '',
       FORMATS[kind],
+      ...(context ? ['', context] : []),
     ].join('\n');
   }
 

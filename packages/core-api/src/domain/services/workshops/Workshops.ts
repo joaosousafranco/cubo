@@ -143,7 +143,11 @@ export class Workshops {
     const [session, failure] = await this.runtime.openSession({
       harness,
       cwd: folder,
-      instructions: this.workshopRules.workshopPersona(kind, base),
+      instructions: this.workshopRules.workshopPersona(
+        kind,
+        base,
+        await this.library.context(kind),
+      ),
       listener: {
         onActivity: (activity) => {
           if (

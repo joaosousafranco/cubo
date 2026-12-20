@@ -25,9 +25,40 @@ describe('WorkshopRules', () => {
     ]).toEqual([true, true, true]);
   });
 
+  it('tells a playbook’s agent the PLAYBOOK.md format and the agent types it may name', () => {
+    // Act
+    const persona = models.workshopRules.workshopPersona(
+      'playbook',
+      undefined,
+      'Agent types: software-engineer — Software Engineer',
+    );
+    const bare = models.workshopRules.workshopPersona('playbook');
+
+    // Assert
+    expect({
+      noun: persona.startsWith('You help the user write a playbook'),
+      file: persona.includes('Start PLAYBOOK.md'),
+      format: [
+        'send-back',
+        'Who:',
+        'Gate:',
+        'at most 10 steps',
+        'from 0 to 5',
+        'at most 64',
+        'at most 60',
+        'at most 300',
+        'at most 80',
+        'any, git or folder',
+      ].filter((word) => !persona.includes(word)),
+      context: persona.endsWith('Agent types: software-engineer — Software Engineer'),
+      bare: bare.includes('Agent types:'),
+    }).toEqual({ noun: true, file: true, format: [], context: true, bare: false });
+  });
+
   it('titles a workshop with the draft’s own name or title, else the one it had', () => {
     // Act
     const titles = [
+      models.workshopRules.workshopTitle('playbook', '---\ntitle: Spike\n---\n', 'Fallback'),
       models.workshopRules.workshopTitle('agentType', '---\ntitle: Reviewer\n---\n', 'Fallback'),
       models.workshopRules.workshopTitle('skill', '---\nname: lint\n---\n', 'Fallback'),
       models.workshopRules.workshopTitle('rule', '---\nkind: limit\n---\n', 'Fallback'),
@@ -36,7 +67,7 @@ describe('WorkshopRules', () => {
     ];
 
     // Assert
-    expect(titles).toEqual(['Reviewer', 'lint', 'Fallback', 'Fallback', 'Fallback']);
+    expect(titles).toEqual(['Spike', 'Reviewer', 'lint', 'Fallback', 'Fallback', 'Fallback']);
   });
 
   it('knows a path inside the folder, with either separator, and nothing above it', () => {
