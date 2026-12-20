@@ -310,6 +310,44 @@ describe('ReviewPage', () => {
     ]);
   });
 
+  it('offers only to close a packet that changed no file: it is an answer to read', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+    const { user } = renderReview([aPacket()], { client });
+    const close = await screen.findByRole('button', { name: 'Close, I read the answer' });
+    const offered = ['Merge into main', 'Ask for a pull request', 'Keep as branch', 'Drop'].filter(
+      (name) => screen.queryByRole('button', { name }),
+    );
+
+    // Act
+    await user.click(close);
+
+    // Assert
+    expect({ offered, commands: client.commands }).toEqual({
+      offered: [],
+      commands: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+    });
+  });
+
+  it('still offers to ship a packet with no changed file when it changes the spec, or is one attempt of a race', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+
+    // Act
+    const { unmount } = renderReview([aPacket()], { client, specChanges: [aSpecChange()] });
+    await screen.findByText('No changes to show.');
+    const withSpec = screen.queryByRole('button', { name: 'Close, I read the answer' });
+    unmount();
+    renderReview([aPacket({ race: { id: 'race-1', attempt: 1, of: 2 } })], { client });
+    await screen.findAllByText('No changes to show.');
+    const inRace = screen.queryByRole('button', { name: 'Close, I read the answer' });
+
+    // Assert
+    expect({ withSpec, inRace }).toEqual({ withSpec: null, inRace: null });
+  });
+
   it('merges without naming a base the floor does not know', async () => {
     // Arrange
     const tasks = [aPacket()];

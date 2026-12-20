@@ -1,8 +1,8 @@
-import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { RuleView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { aPerson, aRule, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { FINISH_MESSAGE } from '../../../domain/models/TaskRoom';
 import { ContextMeter, FinishButton, HowItEnds, OnItNow, taskMeter } from './TaskRoomParts';
@@ -10,9 +10,9 @@ import { ContextMeter, FinishButton, HowItEnds, OnItNow, taskMeter } from './Tas
 const ADA = aPerson();
 const REVIEW = { since: NOW, summary: 'Done.', checks: [] };
 
-function renderPart(ui: ReactNode, tasks: readonly TaskView[] = []) {
+function renderPart(ui: ReactNode, tasks: readonly TaskView[] = [], rules: RuleView[] = []) {
   return renderWithOffice(ui, {
-    snapshot: aSnapshot({ staff: [ADA, aPerson({ id: 'staff-2', name: 'Rui' })], tasks }),
+    snapshot: aSnapshot({ staff: [ADA, aPerson({ id: 'staff-2', name: 'Rui' })], tasks, rules }),
   });
 }
 
@@ -352,6 +352,56 @@ describe('HowItEnds', () => {
     expect(client.commands).toEqual([
       { name: 'tasks.setFinishOnItsOwn', input: { taskId: 'task-1', on: false } },
     ]);
+  });
+
+  it('says why work that finishes on its own still waits on a floor with no checks, with a link to add them', () => {
+    // Arrange
+    const task = aTask({ finishOnItsOwn: true });
+
+    // Act
+    renderPart(<HowItEnds task={task} person={ADA} />, [task]);
+
+    // Assert
+    expect({
+      note: screen.getByText('This floor has no checks yet.').parentElement?.textContent,
+      link: screen.getByRole('link', { name: 'Add checks' }).getAttribute('href'),
+    }).toEqual({
+      note: 'This floor has no checks yet. Work finishes on its own only once a check passes, so until then it waits for you in Review. Add checks',
+      link: '/floors/floor-1/rules',
+    });
+  });
+
+  it('says nothing of checks once the floor has one, or when the task waits for the user anyway', () => {
+    // Arrange
+    const own = aTask({ finishOnItsOwn: true });
+    const waits = aTask({ id: 'task-2' });
+
+    // Act
+    const { unmount } = renderPart(<HowItEnds task={own} person={ADA} />, [own], [aRule()]);
+    const withCheck = screen.queryByText('This floor has no checks yet.');
+    unmount();
+    renderPart(<HowItEnds task={waits} person={ADA} />, [waits]);
+    const notOwn = screen.queryByText('This floor has no checks yet.');
+
+    // Assert
+    expect({ withCheck, notOwn }).toEqual({ withCheck: null, notOwn: null });
+  });
+
+  it('says why a packet of a task that finishes on its own waits when the office ran no check on it', () => {
+    // Arrange
+    const task = aTask({ finishOnItsOwn: true, review: REVIEW });
+
+    // Act
+    renderPart(<HowItEnds task={task} person={ADA} />, [task], [aRule()]);
+
+    // Assert
+    expect({
+      line: screen.getByText('How it ends:').parentElement?.textContent,
+      note: screen.queryByText('This floor has no checks yet.'),
+    }).toEqual({
+      line: 'How it ends: its packet waits in Review.',
+      note: expect.anything(),
+    });
   });
 
   it('links a followed pull request', () => {

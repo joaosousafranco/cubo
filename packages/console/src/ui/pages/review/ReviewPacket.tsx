@@ -12,7 +12,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -20,6 +20,7 @@ import { type LineComment, Review } from '../../../domain/models/Review';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { useCloseTask } from '../../app/useCloseTask';
 import { CacheRate } from '../../components/drawer/TaskRoomParts';
 import { Markdown } from '../../components/Markdown';
 import { Avatar } from '../../components/people/Avatar';
@@ -77,6 +78,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   const [busy, setBusy] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [specPicks, setSpecPicks] = useState<SpecPicks>({});
+  const [changed, setChanged] = useState<number>();
+  const onListed = useCallback((files: number) => setChanged(files), []);
+  const closing = useCloseTask();
   const review = task.review!;
   const lead = selectors.personById(snapshot, task.staffId);
   const name = lead?.name ?? t('toast.someone');
@@ -84,6 +88,8 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   const count = Object.keys(comments).length;
   const change = selectors.specChangeOf(snapshot, task.id);
   const specPicked = allSpecPicked(change, specPicks);
+  // Work that changed no file and no spec is an answer: there is nothing to merge, accept or keep, only to read.
+  const answer = changed === 0 && !task.race && (change?.deltas.length ?? 0) === 0;
   const proposals = snapshot.notebook.filter(
     (entry) => !entry.kept && entry.source.kind === 'task' && entry.source.taskId === task.id,
   );
@@ -216,6 +222,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         </h3>
         <PacketChanges
           task={task}
+          onListed={onListed}
           comments={comments}
           onComment={(comment) =>
             setComments((now) => ({
@@ -267,7 +274,17 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           </Button>
           <span className="flex-1" />
           {/* The floor director's desk stays open: it is never shipped, kept or dropped. */}
-          {!task.desk && (
+          {!task.desk && answer && (
+            <Button
+              size="sm"
+              disabled={busy || closing.closing}
+              onClick={() => closing.close(task)}
+            >
+              <CheckCircle2 />
+              {t('review.closeAnswer')}
+            </Button>
+          )}
+          {!task.desk && !answer && (
             <>
               {task.worktree ? (
                 <>

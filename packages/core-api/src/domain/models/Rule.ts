@@ -57,7 +57,6 @@ export const BUILT_IN_RULES: readonly Rule[] = [
     limitOn: 'command',
     title: 'Never delete folder trees',
     text: 'rm -rf',
-    off: true,
     builtIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
   },

@@ -59,14 +59,16 @@ export class Review {
 
   /**
    * Whether a packet finishes without the user: its task finishes on its own, it rests with nothing open (no question for
-   * the user, no permission asked, no pull request followed) and every check passed. One attempt of a race waits for the
-   * user to keep one.
+   * the user, no permission asked, no pull request followed) and the office ran at least one check and every one passed.
+   * A floor with no checks yet always leaves the work for the user. One attempt of a race waits for the user to keep one.
    */
   finishesOnItsOwn(task: Task): boolean {
+    const checks = task.review?.checks ?? [];
     return (
       task.finishOnItsOwn === true &&
       task.status === 'idle' &&
-      task.review?.checks.every((check) => check.passed) === true &&
+      checks.length > 0 &&
+      checks.every((check) => check.passed) &&
       (task.needsReply ?? []).length === 0 &&
       !task.pendingPermission &&
       !task.following &&

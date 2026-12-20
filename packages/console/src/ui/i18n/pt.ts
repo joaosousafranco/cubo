@@ -2081,6 +2081,10 @@ export const pt: Dictionary = {
   finish: {
     label: 'Terminar sozinha',
     hint: 'Quando o trabalho estiver feito, não houver nada a perguntar-lhe e as verificações passarem, o escritório aceita-o sem perguntar (num piso git junta o ramo). Senão, espera por si em Revisão.',
+    noChecks: 'Este piso ainda não tem verificações.',
+    noChecksWhy:
+      'O trabalho só termina sozinho depois de uma verificação passar; até lá, espera por si em Revisão.',
+    addChecks: 'Adicionar verificações',
   },
   designs: {
     export: 'Exportar',
@@ -2539,6 +2543,7 @@ export const pt: Dictionary = {
     merge: 'Integrar',
     pullRequest: 'Pedir um pull request',
     keep: 'Guardar como ramo',
+    closeAnswer: 'Fechar, já li a resposta',
     accept: 'Aceitar',
     drop: 'Descartar',
     copy: 'Cópia própria',

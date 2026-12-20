@@ -2043,6 +2043,10 @@ export const en = {
   finish: {
     label: 'Finish on its own',
     hint: 'When the work is done, nothing is asked of you and the checks pass, the office accepts it without asking (on a git floor it merges the branch). Otherwise it waits for you in Review.',
+    noChecks: 'This floor has no checks yet.',
+    noChecksWhy:
+      'Work finishes on its own only once a check passes, so until then it waits for you in Review.',
+    addChecks: 'Add checks',
   },
   designs: {
     export: 'Export',
@@ -2490,6 +2494,7 @@ export const en = {
     merge: 'Merge',
     pullRequest: 'Ask for a pull request',
     keep: 'Keep as branch',
+    closeAnswer: 'Close, I read the answer',
     accept: 'Accept',
     drop: 'Drop',
     copy: 'Own copy',
