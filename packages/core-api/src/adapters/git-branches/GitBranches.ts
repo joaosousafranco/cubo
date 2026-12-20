@@ -181,16 +181,35 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Whether the branch has commits of its own since the commit it started from. Without that commit git cannot tell: once
-   * the branch is in the base, the merge base is the branch's own tip, so a branch with work and one without look alike.
+   * Whether the branch has commits of its own since the commit it started from: the task's, or for a task made before the
+   * office kept it, the one the branch's reflog says it was created from. Without that commit git cannot tell: once the
+   * branch is in the base, the merge base is the branch's own tip, so a branch with work and one without look alike.
    */
   private async hasCommitsSince(
     folder: string,
     branch: string,
     start: string | undefined,
   ): Promise<boolean> {
-    if (!start) return false;
-    const [since] = await this.git.run(folder, ['rev-list', '--count', `${start}..${branch}`]);
+    const from = start ?? (await this.createdFrom(folder, branch));
+    if (!from) return false;
+    const [since] = await this.git.run(folder, ['rev-list', '--count', `${from}..${branch}`]);
     return Number(since?.trim() ?? '0') > 0;
+  }
+
+  /** The commit the branch was created at, from the oldest "Created from" entry of its reflog, when git kept one. */
+  private async createdFrom(folder: string, branch: string): Promise<string | undefined> {
+    const [log] = await this.git.run(folder, [
+      'reflog',
+      'show',
+      '--format=%H %gs',
+      `refs/heads/${branch}`,
+      '--',
+    ]);
+    if (!log) return undefined;
+    const created = log
+      .split('\n')
+      .filter((line) => line.includes(' branch: Created from '))
+      .at(-1);
+    return created?.split(' ')[0];
   }
 }

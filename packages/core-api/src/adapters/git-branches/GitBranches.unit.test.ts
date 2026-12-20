@@ -163,19 +163,36 @@ describe('GitBranches', () => {
       const [here] = await branches.merge(folder, 'office/ada', 'main', start);
       await git(folder, 'checkout', '-q', '-b', 'elsewhere');
       const [apart] = await branches.merge(folder, 'office/ada', 'main', start);
-      const [, unknown] = await branches.merge(folder, 'office/ada', 'main');
 
-      // Assert: no new merge commit; without the start, git cannot tell, so it says what it always said.
+      // Assert: no new merge commit.
       expect({
         here,
         apart,
-        unknown: unknown?.message,
         moved: (await git(folder, 'rev-parse', 'main')) !== merged,
       }).toEqual({
         here: { into: 'main', already: true },
         apart: { into: 'main', already: true },
-        unknown: 'office/ada brings nothing main does not have yet: there is nothing to merge.',
         moved: false,
+      });
+    });
+
+    it('takes the commit a branch was created from in its reflog when the task kept no start', async () => {
+      // Arrange: a task made before the office recorded where its branch started.
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
+      await branchWith(folder, 'office/rui', 'rui.md', 'rui\n');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/rui');
+      await rm(join(folder, '.git', 'logs', 'refs', 'heads', 'office', 'rui'));
+
+      // Act
+      const [found] = await branches.merge(folder, 'office/ada', 'main');
+      const [, unknown] = await branches.merge(folder, 'office/rui', 'main');
+
+      // Assert: without a reflog, git cannot tell, so it says what it always said.
+      expect({ found, unknown: unknown?.message }).toEqual({
+        found: { into: 'main', already: true },
+        unknown: 'office/rui brings nothing main does not have yet: there is nothing to merge.',
       });
     });
 
