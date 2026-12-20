@@ -5,6 +5,8 @@ import { AgentTypesRepository } from '../../../repositories/agent-types-reposito
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffRepository } from '../../../repositories/staff-repository/StaffRepository';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IntendedChanges } from '../../models/IntendedChanges';
 import type { Task } from '../../models/Task';
 import type { TaskCard } from '../../models/TaskCard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -14,6 +16,8 @@ import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FilesService } from '../files-service/FilesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 export const CARDS_MAX = 40;
@@ -21,7 +25,8 @@ export const CARDS_MAX = 40;
 type CachedFiles = { readonly updatedAt: string; readonly files: readonly string[] };
 
 /**
- * The director's cards of a floor's open tasks, with each task's touched files kept until it changes. The director's own
+ * The director's cards of a floor's open tasks, with each task's touched files kept until it changes and the spec
+ * requirements its tree's intended change touches. The director's own
  * tasks are left out: the desk, and any older task of theirs.
  */
 @Injectable()
@@ -36,6 +41,8 @@ export class TaskCardBoard {
     private readonly taskLifecycle: TaskLifecycle,
     private readonly taskCards: TaskCards,
     private readonly floors: FloorsRepository,
+    private readonly specChanges: SpecChangeService,
+    private readonly intended: IntendedChanges,
   ) {}
 
   async cardsOf(floorId: string): Promise<readonly TaskCard[]> {
@@ -74,7 +81,13 @@ export class TaskCardBoard {
       this.typeOf(task),
       this.filesOf(task),
     ]);
-    return this.taskCards.of(task, { ...(person ? { person } : {}), type, files });
+    return this.taskCards.of(task, {
+      ...(person ? { person } : {}),
+      type,
+      files,
+      // The change is kept by its top-level task's id: a sub-task has none.
+      requirements: this.intended.touched(this.specChanges.of(task.id)?.deltas ?? []),
+    });
   }
 
   private async personOf(task: Task): Promise<string | undefined> {

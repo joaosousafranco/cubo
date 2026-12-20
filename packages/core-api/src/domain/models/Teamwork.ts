@@ -82,10 +82,13 @@ export class Teamwork {
     return name ? `${name} (${typeTitle})` : `a ${typeTitle}`;
   }
 
-  /** The sub-task's prompt: the brief, who gave it, and that the last reply goes back to them. */
-  subTaskPrompt(brief: string, by: string, parentTitle: string): string {
+  /**
+   * The sub-task's prompt: the brief, the scenarios its person owns (a block that starts on its own lines), who gave it,
+   * and that the last reply goes back to them.
+   */
+  subTaskPrompt(brief: string, by: string, parentTitle: string, scenarios = ''): string {
     return (
-      `${brief.trim()}${BRIEF_FROM}${by}, part of the task "${parentTitle}". When you finish, your last reply goes back to ` +
+      `${brief.trim()}${scenarios}${BRIEF_FROM}${by}, part of the task "${parentTitle}". When you finish, your last reply goes back to ` +
       'them: say what you did, what you found and anything left undone.'
     );
   }

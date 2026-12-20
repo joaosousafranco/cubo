@@ -258,6 +258,39 @@ describe('AttentionCenter', () => {
     });
   });
 
+  it('opens the floor’s spec from a notice of what accepted work changed in it', async () => {
+    // Arrange
+    const notice = aNotice(
+      {
+        kind: 'specApplied',
+        taskId: 'task-1',
+        title: 'Send receipts',
+        floorId: 'floor-1',
+        applied: ['Receipt'],
+        skipped: [],
+        more: 0,
+      },
+      { id: 'n-spec' },
+    );
+    const { user, client } = render({ notices: [notice] });
+    await user.click(screen.getByRole('button', { name: /^Attention/ }));
+    await user.click(screen.getByRole('radio', { name: /^Updates/ }));
+
+    // Act
+    await user.click(screen.getByRole('link', { name: 'Open the spec' }));
+
+    // Assert
+    expect({
+      sheet: screen.queryByRole('dialog'),
+      location: locationSpy.current,
+      commands: client.commands,
+    }).toEqual({
+      sheet: null,
+      location: '/floors/floor-1/rules?rules=spec',
+      commands: [{ name: 'notices.markRead', input: { ids: ['n-spec'] } }],
+    });
+  });
+
   it('keeps the office’s own health apart, and stays on a section pressed again', async () => {
     // Arrange
     const { user } = render({ notices: NOTICES });

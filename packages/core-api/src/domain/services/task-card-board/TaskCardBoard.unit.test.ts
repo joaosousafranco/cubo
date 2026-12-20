@@ -8,12 +8,14 @@ import type { StaffRepository } from '../../../repositories/staff-repository/Sta
 import type { AgentType } from '../../models/AgentType';
 import type { TaskArtifacts } from '../../models/Files';
 import type { Floor } from '../../models/Floor';
+import type { SpecChange } from '../../models/SpecChange';
 import type { StaffMember } from '../../models/StaffMember';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { CARD_FILES_MAX } from '../../models/TaskCard';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import type { FilesService } from '../files-service/FilesService';
+import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import type { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskCardBoard } from './TaskCardBoard';
 
@@ -22,7 +24,43 @@ const WORKTREE = { repository: '/work/orders-api', path: '/work/trees/fix', bran
 /** A task working in a folder of its own, whose touched files the board reads. */
 const own = (overrides: Partial<Task> = {}): Task => aTask({ worktree: WORKTREE, ...overrides });
 
-function setup(tasks: Task[], paths: string[] = ['a.ts'], floors: Floor[] = [aFloor()]) {
+/** A change that touches req-1 and req-2, and adds to a capability. */
+const CHANGE: SpecChange = {
+  id: 'root',
+  floorId: 'floor-1',
+  deltas: [
+    {
+      id: 'dlt-1',
+      kind: 'remove',
+      capabilityId: 'cap-1',
+      requirementId: 'req-2',
+      why: 'Gone',
+      base: { id: 'req-2', title: 'Old', statement: 'Old.', scenarios: [] },
+    },
+    {
+      id: 'dlt-2',
+      kind: 'add',
+      capability: 'Checkout',
+      title: 'Pay by wallet',
+      statement: 'A buyer pays with a wallet.',
+      scenarios: [],
+    },
+  ],
+  marks: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+/** The changes a board reads, by task id. */
+const changesOf = (changes: readonly SpecChange[]) =>
+  mock<SpecChangeService>({ of: (id: string) => changes.find((change) => change.id === id) });
+
+function setup(
+  tasks: Task[],
+  paths: string[] = ['a.ts'],
+  floors: Floor[] = [aFloor()],
+  changes: readonly SpecChange[] = [],
+) {
   const journal = mock<TaskJournal>({
     all: () => tasks,
     get: (id: string) => tasks.find((task) => task.id === id),
@@ -43,6 +81,8 @@ function setup(tasks: Task[], paths: string[] = ['a.ts'], floors: Floor[] = [aFl
     models.taskLifecycle,
     models.taskCards,
     new InMemoryRepository<Floor>(floors),
+    changesOf(changes),
+    models.intendedChanges,
   );
   return { board, taskFiles };
 }
@@ -68,6 +108,30 @@ describe('TaskCardBoard', () => {
           ['new', 'old'],
           ['old', 'old'],
         ]);
+      });
+
+      it("puts the requirements the tree's intended change touches on the root's card only", async () => {
+        // Arrange
+        const { board } = setup(
+          [
+            aTask({ id: 'root' }),
+            aTask({ id: 'sub', parentTaskId: 'root' }),
+            aTask({ id: 'other' }),
+          ],
+          [],
+          [aFloor()],
+          [CHANGE],
+        );
+
+        // Act
+        const cards = await board.cardsOf('floor-1');
+
+        // Assert
+        expect(Object.fromEntries(cards.map((card) => [card.taskId, card.requirements]))).toEqual({
+          root: ['req-2'],
+          sub: [],
+          other: [],
+        });
       });
 
       it('names the person and the type, and lists the touched files', async () => {
@@ -256,6 +320,8 @@ describe('TaskCardBoard', () => {
           models.taskLifecycle,
           models.taskCards,
           mock<FloorsRepository>({ get: async () => Fail(new StorageFailure('x')) }),
+          changesOf([]),
+          models.intendedChanges,
         );
 
         // Act
@@ -279,6 +345,8 @@ describe('TaskCardBoard', () => {
           models.taskLifecycle,
           models.taskCards,
           new InMemoryRepository<Floor>([]),
+          changesOf([]),
+          models.intendedChanges,
         );
 
         // Act

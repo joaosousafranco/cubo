@@ -14,6 +14,8 @@ import { NotebookService } from '../../domain/services/notebook-service/Notebook
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
+import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
+import { SpecService } from '../../domain/services/spec-service/SpecService';
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
@@ -34,6 +36,8 @@ export const peopleProviders: Provider[] = [
   HireNamer,
   KeptScriptsService,
   NotebookService,
+  SpecChangeService,
+  SpecService,
   OfficeSessions,
   PlaybookLibrary,
   PlaybookRunner,

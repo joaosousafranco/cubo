@@ -72,6 +72,8 @@ import { RulesService } from '../rules-service/RulesService';
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SidePaneTestBrowsers } from '../side-pane-test-browsers/SidePaneTestBrowsers';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
 import type { TaskContext, TaskContextFailure } from '../task-context-resolver/TaskContextResolver';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskContextResolver } from '../task-context-resolver/TaskContextResolver';
@@ -169,6 +171,8 @@ export class TaskRunner {
     /** Watches running turns for an agent that went silent mid-way. */
     private readonly turnWatch: TurnWatch,
     private readonly scripts: KeptScriptsService,
+    /** The floor's spec, whose index a task's first prompt carries. */
+    private readonly spec: SpecService,
   ) {}
 
   hasSession(taskId: string): boolean {
@@ -870,7 +874,10 @@ export class TaskRunner {
     return Ok(folder);
   }
 
-  /** A turn; the session's first one (`opening`) also starts with the floor's notebook and its kept scripts. */
+  /**
+   * A turn; the session's first one (`opening`) also starts with the floor's notebook, its kept scripts and its spec's
+   * index.
+   */
   private async runTurn(
     taskId: string,
     text: string,
@@ -913,10 +920,11 @@ export class TaskRunner {
     const rules = this.rules.forPlace(this.journal.get(taskId)!);
     const notebook = opening ? this.notebook.open(this.journal.get(taskId)!) : '';
     const scripts = opening ? await this.scripts.open(this.journal.get(taskId)!) : '';
+    const spec = opening ? this.spec.open(this.journal.get(taskId)!) : '';
     const content = await this.promptContent(
       taskId,
       session,
-      `${notebook}${scripts}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
+      `${notebook}${scripts}${spec}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
       attachments,
     );
     this.turnWatch.started(taskId);

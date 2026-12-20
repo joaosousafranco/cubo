@@ -1,4 +1,5 @@
 import type { ConflictPick, DeliveryReport, ShipWay } from '@cubo/contract/kernel/Review';
+import type { DeltaPick } from '@cubo/contract/kernel/Spec';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -11,6 +12,7 @@ import { NoBranchFailure } from '../../models/NoBranchFailure';
 import { PlaybookRules } from '../../models/PlaybookRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type CheckRun, Review, type TaskOutcome, type TaskReview } from '../../models/Review';
+import type { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import type { Task } from '../../models/Task';
 import type { TaskCopy } from '../../models/TaskCopy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -30,6 +32,8 @@ import { TaskCopies } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { type MessageFailure, TasksService } from '../tasks-service/TasksService';
 
@@ -39,7 +43,8 @@ export const FOLLOW_CHECK_MS = 5 * 60 * 1000;
 /** How long a check rule may run before it counts as failed. */
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
-type ReviewFailure = MessageFailure | WorkspaceFailure | CopyBlockedFailure | DeskTaskFailure;
+type ReviewFailure =
+  MessageFailure | WorkspaceFailure | CopyBlockedFailure | DeskTaskFailure | SpecPicksNeededFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 
@@ -63,6 +68,7 @@ export class ReviewDesk {
     private readonly playbookRules: PlaybookRules,
     private readonly turnReading: TurnReading,
     private readonly review: Review,
+    private readonly specChanges: SpecChangeService,
   ) {}
 
   /**
@@ -102,29 +108,44 @@ export class ReviewDesk {
   /**
    * Once the turn's reply was read, a packet whose task finishes on its own is shipped as the user would: merged into the
    * base when it has a branch, accepted otherwise (its copy going back to the floor). A task that moved on meanwhile is
-   * left, and so is one whose merge fails or whose copy has files to pick: it stays a packet for the user.
+   * left, and so is one whose merge fails, whose copy has files to pick or whose intended change has deltas the floor's
+   * spec moved past: it stays a packet for the user. The user is told what its change wrote into the floor's spec.
    */
   async finishOnItsOwn(ended: Task): Promise<void> {
     const task = this.journal.get(ended.id);
     if (task?.turns !== ended.turns || task.desk || !this.review.finishesOnItsOwn(task)) return;
-    await this.ship(task.id, task.worktree ? 'merge' : 'accept');
+    await this.shipNow(task.id, task.worktree ? 'merge' : 'accept', {}, {}, true);
   }
 
   /**
    * Ships a packet: merges its branch into the base, asks its lead for a pull request, or accepts it. Accepting a task's
    * copy writes its changes to the floor first, with the user's picks for files the floor changed too; while a file still
-   * conflicts or is locked, the packet stays and lists them.
+   * conflicts or is locked, the packet stays and lists them. Any way, each delta of the task's intended change that the
+   * floor's spec moved past needs the user's pick first (`specPicks`); a delivered packet writes the change into the spec.
    */
-  async ship(
+  ship(
     taskId: string,
     way: ShipWay,
-    picks?: Readonly<Record<string, ConflictPick>>,
+    picks: Readonly<Record<string, ConflictPick>> = {},
+    specPicks: Readonly<Record<string, DeltaPick>> = {},
+  ): Promise<Result<void, ReviewFailure>> {
+    return this.shipNow(taskId, way, picks, specPicks, false);
+  }
+
+  private async shipNow(
+    taskId: string,
+    way: ShipWay,
+    picks: Readonly<Record<string, ConflictPick>>,
+    specPicks: Readonly<Record<string, DeltaPick>>,
+    notify: boolean,
   ): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'ship');
     if (failure) return Fail(failure);
+    const [, picksNeeded] = await this.specChanges.pick(taskId, specPicks);
+    if (picksNeeded) return Fail(picksNeeded);
     if (way === 'accept') {
-      const [, copyFailure] = task.copy ? await this.acceptCopy(task, task.copy, picks ?? {}) : [];
-      return copyFailure ? Fail(copyFailure) : this.end(task, 'delivered');
+      const [, copyFailure] = task.copy ? await this.acceptCopy(task, task.copy, picks) : [];
+      return copyFailure ? Fail(copyFailure) : this.end(task, 'delivered', notify);
     }
     const worktree = task.worktree;
     if (!worktree) return Fail(new InvalidTaskTransitionFailure(taskId, task.status, way));
@@ -137,10 +158,10 @@ export class ReviewDesk {
     }
     const [, mergeFailure] = await this.branches.merge(worktree.repository, worktree.branch, base);
     if (mergeFailure) return Fail(mergeFailure);
-    return this.end(task, 'delivered');
+    return this.end(task, 'delivered', notify);
   }
 
-  /** Ends a packet's task without shipping it: its branch stays for later. */
+  /** Ends a packet's task without shipping it: its branch stays for later, and its intended change is let go. */
   async keep(taskId: string): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'keep');
     if (failure) return Fail(failure);
@@ -159,8 +180,8 @@ export class ReviewDesk {
   }
 
   /**
-   * Keeps one attempt of a race: the others end dropped, their branches deleted once their worktrees are gone, and the one
-   * kept stays a packet to ship.
+   * Keeps one attempt of a race: the others end dropped, their intended changes let go and their branches deleted once
+   * their worktrees are gone, and the one kept stays a packet to ship.
    */
   async keepAttempt(taskId: string): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'keep the attempt');
@@ -172,6 +193,7 @@ export class ReviewDesk {
       .all()
       .filter((other) => other.race?.id === race.id && other.id !== taskId && !other.outcome);
     for (const other of others) {
+      await this.specChanges.discard(other.id);
       if (this.taskLifecycle.isOpen(other)) {
         const [, closeFailure] = await this.tasks.close(other.id);
         if (closeFailure) return Fail(closeFailure);
@@ -213,8 +235,9 @@ export class ReviewDesk {
   }
 
   /**
-   * Looks at every pull request followed: one merged whose next run is green (or was never reported) is delivered, one
-   * reported closed is dropped, and either way its task closes.
+   * Looks at every pull request followed: one merged whose next run is green (or was never reported) is delivered, its
+   * intended change written into the floor's spec and the user told; one reported closed is dropped, its change let go.
+   * Either way its task closes. A pull request settled twice (its report and a look both see it end) writes its change once.
    */
   async follow(): Promise<void> {
     const followed = this.journal
@@ -233,6 +256,8 @@ export class ReviewDesk {
   private async settle(task: Task, branchMerged: boolean): Promise<TaskOutcome | undefined> {
     const outcome = this.review.followingOutcome(task.following!, branchMerged);
     if (!outcome) return undefined;
+    if (outcome === 'delivered') await this.specChanges.apply(task, true);
+    else await this.specChanges.discard(task.id);
     if (this.taskLifecycle.isOpen(task)) await this.tasks.close(task.id);
     const { following: _following, ...rest } = this.journal.get(task.id)!;
     this.journal.save({ ...rest, outcome });
@@ -272,7 +297,14 @@ export class ReviewDesk {
     return Fail(blocked);
   }
 
-  private async end(task: Task, outcome: TaskOutcome): Promise<Result<void, ReviewFailure>> {
+  /** Ends a packet's task: delivered work writes its intended change into the floor's spec, any other lets it go. */
+  private async end(
+    task: Task,
+    outcome: TaskOutcome,
+    notify = false,
+  ): Promise<Result<void, ReviewFailure>> {
+    if (outcome === 'delivered') await this.specChanges.apply(task, notify);
+    else await this.specChanges.discard(task.id);
     const [, failure] = await this.tasks.close(task.id);
     if (failure) return Fail(failure);
     this.journal.save({ ...this.journal.get(task.id)!, outcome });

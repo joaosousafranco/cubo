@@ -44,6 +44,10 @@ export type LeadQuestion = {
   readonly asking: string;
   /** The floor's other cards, described; empty when there are none. */
   readonly floor: string;
+  /** The index of the floor's spec, as a task starts with it; empty when the floor keeps no capability. */
+  readonly spec: string;
+  /** The asking task's intended change to the floor's spec, described; empty when its tree records none. */
+  readonly intended: string;
   /** Asked in the middle of the person's turn: one question, answered by picking one of its options. */
   readonly midTurn?: boolean;
 };

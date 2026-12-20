@@ -54,6 +54,8 @@ export type PermissionRequest = {
   readonly access?: FolderAccessQuestion;
   /** Asked before the task's session opened: once answered, the task goes on starting. */
   readonly beforeSession?: true;
+  /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
+  readonly planApproval?: true;
 };
 
 export type TaskFailureReason = 'authentication' | 'connection' | 'turn' | 'model';

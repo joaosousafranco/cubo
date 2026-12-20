@@ -21,6 +21,8 @@ import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
 import { SidePaneTestBrowsers } from '../../domain/services/side-pane-test-browsers/SidePaneTestBrowsers';
 import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
+import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
+import { SpecService } from '../../domain/services/spec-service/SpecService';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
@@ -49,6 +51,8 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   RulesService,
   SidePaneTestBrowsers,
   SkillLibrary,
+  SpecChangeService,
+  SpecService,
   StaffRepository,
   TaskJournal,
   TaskRepeats,
@@ -88,6 +92,9 @@ describe('toolsProviders', () => {
           'floor_tasks',
           'skills_read',
           'delivery_report',
+          'spec_read',
+          'spec_intend',
+          'spec_verify',
         ]),
       });
       await module.close();

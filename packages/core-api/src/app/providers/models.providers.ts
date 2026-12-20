@@ -32,12 +32,14 @@ import { FloorChatText } from '../../domain/models/FloorChatText';
 import { FloorDial } from '../../domain/models/FloorDial';
 import { FloorLibrary } from '../../domain/models/FloorLibrary';
 import { FloorRules } from '../../domain/models/FloorRules';
+import { FloorSpec } from '../../domain/models/FloorSpec';
 import { FolderAgentTypeFormat } from '../../domain/models/FolderAgentTypeFormat';
 import { FolderDeletion } from '../../domain/models/FolderDeletion';
 import { HarnessRules } from '../../domain/models/HarnessRules';
 import { HireNames } from '../../domain/models/HireNames';
 import { HttpApi } from '../../domain/models/HttpApi';
 import { Instructions } from '../../domain/models/Instructions';
+import { IntendedChanges } from '../../domain/models/IntendedChanges';
 import { Interview } from '../../domain/models/Interview';
 import { KeptScripts } from '../../domain/models/KeptScripts';
 import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
@@ -61,6 +63,8 @@ import { SkillAdvice } from '../../domain/models/SkillAdvice';
 import { SkillFiles } from '../../domain/models/SkillFiles';
 import { SkillSourceRefs } from '../../domain/models/SkillSourceRefs';
 import { Slots } from '../../domain/models/Slots';
+import { SpecChangeText } from '../../domain/models/SpecChangeText';
+import { SpecText } from '../../domain/models/SpecText';
 import { Staffing } from '../../domain/models/Staffing';
 import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
@@ -136,6 +140,10 @@ export const modelsProviders: Provider[] = [
   ModelChoice,
   Naming,
   NotebookEntries,
+  FloorSpec,
+  IntendedChanges,
+  SpecText,
+  SpecChangeText,
   KeptScripts,
   OracleText,
   PermissionPolicy,

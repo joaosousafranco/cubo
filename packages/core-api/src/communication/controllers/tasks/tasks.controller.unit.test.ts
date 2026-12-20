@@ -363,9 +363,14 @@ describe('TasksController', () => {
   describe.each([
     [
       'tasks.ship',
-      { taskId: 'task-1', way: 'merge', picks: { 'a.ts': 'task' } },
+      {
+        taskId: 'task-1',
+        way: 'merge',
+        picks: { 'a.ts': 'task' },
+        specPicks: { 'dlt-1': 'apply', 'dlt-2': 'skip' },
+      },
       () => review.ship,
-      ['task-1', 'merge', { 'a.ts': 'task' }],
+      ['task-1', 'merge', { 'a.ts': 'task' }, { 'dlt-1': 'apply', 'dlt-2': 'skip' }],
     ],
     ['tasks.keep', { taskId: 'task-1' }, () => review.keep, ['task-1']],
     ['tasks.drop', { taskId: 'task-1' }, () => review.drop, ['task-1']],

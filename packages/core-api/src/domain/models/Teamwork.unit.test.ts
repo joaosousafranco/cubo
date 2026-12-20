@@ -49,6 +49,27 @@ describe('Teamwork', () => {
       });
     });
 
+    describe('happy path', () => {
+      it('puts the scenarios a colleague owns after the brief, and still reads who wrote it', () => {
+        // Act
+        const prompt = models.teamwork.subTaskPrompt(
+          'Test the rounding',
+          'Rui (Software Engineer)',
+          'Fix VAT',
+          '\n\nScenarios you own: check each.\n- scn-1 When a, then b',
+        );
+
+        // Assert
+        expect({ prompt, origin: models.teamwork.originOf(prompt) }).toEqual({
+          prompt:
+            'Test the rounding\n\nScenarios you own: check each.\n- scn-1 When a, then b\n\nA sub-task from Rui (Software ' +
+            'Engineer), part of the task "Fix VAT". When you finish, your last reply goes back to them: say what you did, ' +
+            'what you found and anything left undone.',
+          origin: { kind: 'brief', name: 'Rui (Software Engineer)' },
+        });
+      });
+    });
+
     it('reads the nudge to share a task out that earlier offices sent as the office’s, not the user’s', () => {
       // Act
       const origin = models.teamwork.originOf(

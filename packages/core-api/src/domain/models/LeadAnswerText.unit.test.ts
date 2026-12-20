@@ -13,7 +13,13 @@ const QUESTION: LeadQuestion = {
   instructions: [],
   asking: 'Fix the VAT rounding [working] (Ada, Software Engineer)\nGoal: Round VAT half up.',
   floor: 'Add the export [working] (Rui, Reviewer)\nGoal: CSV of invoices.',
+  spec: '',
+  intended: '',
 };
+
+const SPEC_INDEX =
+  "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+  '- Invoicing: Billing customers. (3 requirements)\n\n';
 
 describe('LeadAnswerText', () => {
   describe('leadAnswerInstruction', () => {
@@ -107,6 +113,57 @@ describe('LeadAnswerText', () => {
 
       // Assert
       expect(instruction.includes('Your own way of working')).toBe(false);
+    });
+
+    describe('happy path', () => {
+      it("tells what the floor's product does with its spec's index, before what the floor is doing", () => {
+        // Act
+        const instruction = models.leadAnswerText.leadAnswerInstruction({
+          ...QUESTION,
+          spec: SPEC_INDEX,
+        });
+
+        // Assert
+        expect(instruction).toContain(
+          "What the floor's product does:\n" +
+            "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Invoicing: Billing customers. (3 requirements)\n' +
+            'What the floor is doing:',
+        );
+      });
+
+      it("leaves out what the floor's product does when the floor keeps no spec", () => {
+        // Act
+        const instruction = models.leadAnswerText.leadAnswerInstruction(QUESTION);
+
+        // Assert
+        expect(instruction).not.toContain("What the floor's product does");
+      });
+
+      it('tells what the asking task intends to change in the spec, before what the floor is doing', () => {
+        // Act
+        const instruction = models.leadAnswerText.leadAnswerInstruction({
+          ...QUESTION,
+          intended:
+            '~ req-1 Round per line\n  scn-1 When a line is billed, then VAT is rounded [unmarked]\n',
+        });
+
+        // Assert
+        expect(instruction).toContain(
+          'What this task intends to change in the spec:\n' +
+            '~ req-1 Round per line\n' +
+            '  scn-1 When a line is billed, then VAT is rounded [unmarked]\n' +
+            'What the floor is doing:',
+        );
+      });
+
+      it('leaves out the intended change when the task has none', () => {
+        // Act
+        const instruction = models.leadAnswerText.leadAnswerInstruction(QUESTION);
+
+        // Assert
+        expect(instruction).not.toContain('intends to change in the spec');
+      });
     });
   });
 

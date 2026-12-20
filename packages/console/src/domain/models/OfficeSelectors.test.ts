@@ -1,4 +1,13 @@
-import { aFloor, aHarness, anAgentType, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import {
+  aCapability,
+  aFloor,
+  aHarness,
+  anAgentType,
+  aPerson,
+  aSnapshot,
+  aSpecChange,
+  aTask,
+} from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
 
 describe('OfficeSelectors', () => {
@@ -415,6 +424,44 @@ describe('OfficeSelectors', () => {
 
       // Assert
       expect(names).toEqual(['Team', 'git.example/team/other', 'gone']);
+    });
+  });
+
+  describe('spec changes', () => {
+    describe('happy path', () => {
+      it('finds a task’s intended change and a capability by id', () => {
+        // Arrange
+        const change = aSpecChange({ taskId: 'task-2' });
+        const snapshot = aSnapshot({
+          spec: [aCapability()],
+          specChanges: [aSpecChange(), change],
+        });
+
+        // Act
+        const found = {
+          change: selectors.specChangeOf(snapshot, 'task-2'),
+          capability: selectors.capabilityById(snapshot, 'capability-1')?.name,
+        };
+
+        // Assert
+        expect(found).toEqual({ change, capability: 'Checkout' });
+      });
+    });
+
+    describe('error handling', () => {
+      it('finds nothing for a task without a change or a capability that is gone', () => {
+        // Arrange
+        const snapshot = aSnapshot({ specChanges: [aSpecChange()] });
+
+        // Act
+        const found = {
+          change: selectors.specChangeOf(snapshot, 'task-9'),
+          capability: selectors.capabilityById(snapshot, 'capability-1'),
+        };
+
+        // Assert
+        expect(found).toEqual({ change: undefined, capability: undefined });
+      });
     });
   });
 });

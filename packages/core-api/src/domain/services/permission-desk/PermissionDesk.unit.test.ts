@@ -13,6 +13,7 @@ import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOp
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
+import type { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { type LimitKeeper, PermissionDesk } from './PermissionDesk';
 
@@ -34,6 +35,7 @@ function deskOf(
     readonly goneAhead?: ActingLog['goneAhead'];
     readonly limits?: LimitKeeper;
     readonly answerMidTurn?: FloorLead['answerMidTurn'];
+    readonly approved?: SpecChangeService['approved'];
   } = {},
 ): PermissionDesk {
   return new PermissionDesk(
@@ -46,6 +48,7 @@ function deskOf(
     ),
     models.permissionPolicy,
     models.taskLifecycle,
+    mock<SpecChangeService>({ approved: given.approved ?? (async () => undefined) }),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
   );
 }
@@ -511,6 +514,144 @@ describe('PermissionDesk', () => {
           moved: undefined,
           refused: { outcome: 'cancelled' },
           askedCancelled: 0,
+        });
+      });
+    });
+  });
+
+  describe('plan approval', () => {
+    const PLAN = {
+      id: 'plan-1',
+      title: 'Ready to code?',
+      toolKind: 'switch_mode' as const,
+      options: [
+        { id: 'go', name: 'Yes', kind: 'allow_once' as const },
+        { id: 'stay', name: 'Keep planning', kind: 'reject_once' as const },
+      ],
+    };
+
+    async function planning(
+      given: {
+        readonly approved?: SpecChangeService['approved'];
+        readonly standing?: boolean;
+        readonly task?: Partial<Task>;
+      } = {},
+    ) {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([aTask({ status: 'working', planFirst: true, ...given.task })]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const approved = vi.fn(given.approved ?? (async () => undefined));
+      const permissions = deskOf(journal, clock, {
+        approved,
+        limits: {
+          broken: async () => undefined,
+          allowed: async () => (given.standing ? { title: 'Always approve plans' } : undefined),
+        },
+      });
+      return { journal, approved, permissions };
+    }
+
+    describe('happy path', () => {
+      it('waits with a plan to approve marked as one, and no other request', async () => {
+        // Arrange
+        const plan = await planning();
+        const other = await planning();
+
+        // Act
+        void plan.permissions.ask('task-1', PLAN);
+        void other.permissions.ask('task-1', { ...PLAN, toolKind: 'execute', title: 'npm i' });
+        await flush();
+
+        // Assert
+        expect([
+          plan.journal.get('task-1')?.pendingPermission?.planApproval,
+          other.journal.get('task-1')?.pendingPermission?.planApproval,
+        ]).toEqual([true, undefined]);
+      });
+
+      it('marks a plan to approve only on a top-level task, never on a sub-task or the desk', async () => {
+        // Arrange
+        const sub = await planning({ task: { parentTaskId: 'lead' } });
+        const desk = await planning({ task: { desk: true } });
+
+        // Act
+        void sub.permissions.ask('task-1', PLAN);
+        void desk.permissions.ask('task-1', PLAN);
+        await flush();
+
+        // Assert
+        expect([
+          sub.journal.get('task-1')?.pendingPermission?.planApproval,
+          desk.journal.get('task-1')?.pendingPermission?.planApproval,
+        ]).toEqual([undefined, undefined]);
+      });
+
+      it('approves the intended change when you allow the plan, and not when you refuse it', async () => {
+        // Arrange
+        const allowing = await planning();
+        const refusing = await planning();
+
+        // Act
+        const allowed = allowing.permissions.ask('task-1', PLAN);
+        const refused = refusing.permissions.ask('task-1', PLAN);
+        await flush();
+        allowing.permissions.answer('task-1', 'go');
+        refusing.permissions.answer('task-1', 'stay');
+        await Promise.all([allowed, refused]);
+        await flush();
+
+        // Assert
+        expect({
+          approved: allowing.approved.mock.calls.map(([task]) => task.id),
+          refused: refusing.approved.mock.calls.length,
+        }).toEqual({ approved: ['task-1'], refused: 0 });
+      });
+
+      it('approves the intended change when a standing rule approves the plan', async () => {
+        // Arrange
+        const { approved, permissions } = await planning({ standing: true });
+
+        // Act
+        const decision = await permissions.ask('task-1', PLAN);
+
+        // Assert
+        expect({ decision, approved: approved.mock.calls.map(([task]) => task.id) }).toEqual({
+          decision: { outcome: 'selected', optionId: 'go' },
+          approved: ['task-1'],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('approves the plan even when its intended change cannot be approved', async () => {
+        // Arrange
+        const failing = async () => Promise.reject(new Error('disk'));
+        const asked = await planning({ approved: failing });
+        const standing = await planning({ approved: failing, standing: true });
+
+        // Act
+        const waiting = asked.permissions.ask('task-1', PLAN);
+        await flush();
+        const answered = asked.permissions.answer('task-1', 'go');
+        const decisions = await Promise.all([waiting, standing.permissions.ask('task-1', PLAN)]);
+        await flush();
+
+        // Assert
+        expect({ answered: answered[1], decisions }).toEqual({
+          answered: undefined,
+          decisions: [
+            { outcome: 'selected', optionId: 'go' },
+            { outcome: 'selected', optionId: 'go' },
+          ],
         });
       });
     });

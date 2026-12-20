@@ -60,6 +60,8 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     models.appRules,
     models.designRules,
     office.scripts,
+    office.spec,
+    office.specChanges,
   );
 }
 
@@ -106,6 +108,8 @@ describe('OfficeQueries', () => {
       acting: [],
       leadLog: [],
       notebook: [],
+      spec: [],
+      specChanges: [],
       scripts: [],
       apps: [],
       visitors: [],
@@ -558,6 +562,92 @@ describe('OfficeQueries', () => {
         createdAt: '2026-01-01T10:00:00.000Z',
         unused: true,
         broken: true,
+      },
+    ]);
+  });
+
+  it('shows every floor’s spec, the newest capability first', async () => {
+    // Arrange
+    const capability = (id: string, createdAt: string) => ({
+      id,
+      floorId: 'floor-1',
+      name: id,
+      description: '',
+      requirements: [],
+      kept: id === 'older',
+      source: { kind: 'you' } as const,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const older = capability('older', '2026-01-01T10:00:00.000Z');
+    const newer = capability('newer', '2026-02-01T10:00:00.000Z');
+    const office = testOffice({ spec: [older, newer] });
+    await office.spec.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.spec).toEqual([newer, older]);
+  });
+
+  it('shows every intended change by its task, with the deltas the spec moved past', async () => {
+    // Arrange
+    const requirement = {
+      id: 'req-pay',
+      title: 'Pay by card',
+      statement: 'A buyer pays with a card.',
+      scenarios: [],
+    };
+    const office = testOffice({
+      spec: [
+        {
+          id: 'cap-checkout',
+          floorId: 'floor-1',
+          name: 'Checkout',
+          description: '',
+          requirements: [{ ...requirement, title: 'Pay' }],
+          kept: true,
+          source: { kind: 'you' },
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        },
+      ],
+      specChanges: [
+        {
+          id: 'task-1',
+          floorId: 'floor-1',
+          deltas: [
+            {
+              id: 'dlt-1',
+              kind: 'remove',
+              capabilityId: 'cap-checkout',
+              requirementId: 'req-pay',
+              why: 'Gone.',
+              base: requirement,
+            },
+          ],
+          marks: [],
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        },
+      ],
+    });
+    await office.spec.load();
+    await office.specChanges.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.specChanges).toEqual([
+      {
+        taskId: 'task-1',
+        floorId: 'floor-1',
+        deltas: [expect.objectContaining({ id: 'dlt-1' })],
+        marks: [],
+        outdated: ['dlt-1'],
+        updatedAt: TEST_NOW,
       },
     ]);
   });

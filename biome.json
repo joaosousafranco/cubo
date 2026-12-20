@@ -67,6 +67,35 @@
   },
   "overrides": [
     {
+      "includes": [
+        "packages/contract/src/contract/Commands.ts",
+        "packages/core-api/src/domain/models/FloorSpec.unit.test.ts",
+        "packages/core-api/src/domain/models/SpecText.unit.test.ts",
+        "packages/core-api/src/domain/models/Interview.ts",
+        "packages/core-api/src/domain/models/Interview.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-interview/FloorInterview.unit.test.ts",
+        "packages/core-api/src/domain/services/spec-service/SpecService.unit.test.ts",
+        "packages/core-api/src/domain/models/IntendedChanges.unit.test.ts",
+        "packages/core-api/src/domain/services/spec-change-service/SpecChangeService.unit.test.ts",
+        "packages/core-api/src/domain/services/review-desk/ReviewDesk.unit.test.ts",
+        "packages/core-api/src/communication/controllers/spec/spec.controller.unit.test.ts",
+        "packages/core-api/src/communication/tools/spec-tools/SpecTools.unit.test.ts",
+        "packages/core-api/src/domain/models/SpecChangeText.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-director/FloorDirector.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-lead/FloorLead.unit.test.ts",
+        "packages/core-api/src/domain/services/teamwork-service/TeamworkService.unit.test.ts",
+        "packages/console/src/ui/pages/rules/SpecRequirementForm.tsx",
+        "packages/console/src/ui/pages/rules/SpecCapabilityCard.test.tsx",
+        "packages/console/src/ui/pages/floor/OnboardingInterview.tsx",
+        "packages/console/src/ui/pages/floor/OnboardingInterview.test.tsx",
+        "packages/console/src/ui/components/spec/IntendedChange.test.tsx",
+        "packages/console/src/ui/pages/review/ReviewPage.test.tsx",
+        "packages/console/src/domain/models/Review.test.ts",
+        "packages/console/test/fixtures.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noThenProperty": "off" } } }
+    },
+    {
       "includes": ["packages/core-api/src/domain/**", "!**/*.test.ts"],
       "linter": {
         "rules": {

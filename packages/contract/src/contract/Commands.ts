@@ -5,7 +5,12 @@ import { ACTION_KINDS, AUTONOMY_LEVELS, AUTONOMY_PRESETS } from '../kernel/Auton
 import { CONNECTOR_KINDS, WRITE_POLICIES } from '../kernel/Connectors';
 import { DEPARTMENT_COLORS } from '../kernel/DepartmentColor';
 import { EXPORT_FORMATS, EXPORT_LANGUAGES, MAX_DESIGN_TEXT } from '../kernel/Designs';
-import { LOOP_MINUTES, MAX_STARTER_HIRES, MAX_STARTER_NOTES } from '../kernel/Interview';
+import {
+  LOOP_MINUTES,
+  MAX_STARTER_HIRES,
+  MAX_STARTER_NOTES,
+  MAX_STARTER_REQUIREMENTS,
+} from '../kernel/Interview';
 import {
   MAX_SCRIPT_DESCRIPTION,
   MAX_SCRIPT_NAME,
@@ -20,6 +25,15 @@ import { CONFLICT_PICKS, SHIP_WAYS } from '../kernel/Review';
 import { MAX_ATTEMPTS } from '../kernel/Rewind';
 import { LIMIT_TARGETS, RULE_KINDS } from '../kernel/Rules';
 import { RUN_MODES } from '../kernel/RunMode';
+import {
+  CAPABILITY_DESCRIPTION_MAX,
+  CAPABILITY_NAME_MAX,
+  DELTA_PICKS,
+  MAX_SCENARIOS,
+  REQUIREMENT_STATEMENT_MAX,
+  REQUIREMENT_TITLE_MAX,
+  SCENARIO_PART_MAX,
+} from '../kernel/Spec';
 import { TEAMWORK_MODES } from '../kernel/Teamwork';
 import { WORKSHOP_KINDS } from '../kernel/Workshops';
 
@@ -146,6 +160,19 @@ export const STARTER_TEAM = z.object({
     )
     .max(MAX_STARTER_NOTES)
     .optional(),
+  spec: z
+    .array(
+      z.object({
+        capability: z.string().trim().min(1).max(CAPABILITY_NAME_MAX),
+        title: z.string().trim().min(1).max(REQUIREMENT_TITLE_MAX),
+        statement: z.string().trim().min(1).max(REQUIREMENT_STATEMENT_MAX),
+        when: z.string().trim().min(1).max(SCENARIO_PART_MAX),
+        then: z.string().trim().min(1).max(SCENARIO_PART_MAX),
+        on: z.boolean().optional(),
+      }),
+    )
+    .max(MAX_STARTER_REQUIREMENTS)
+    .optional(),
 });
 
 const staffingTargets = [
@@ -159,6 +186,15 @@ const notebookEntry = {
   text: z.string().max(2000),
   paths: z.array(z.string().max(1000)).max(10).optional(),
 };
+
+/** A scenario of a requirement; one with an id keeps it, one without gets a new id. */
+const specScenario = z.object({
+  id: id.optional(),
+  when: z.string().max(SCENARIO_PART_MAX),
+  then: z.string().max(SCENARIO_PART_MAX),
+});
+
+const specScenarios = z.array(specScenario).max(MAX_SCENARIOS);
 
 /** What an automation does, how often, what starts its round and when it may run; the office checks the rest. */
 const appGrants = z.object({
@@ -273,6 +309,32 @@ export const COMMANDS = {
   'notebook.keep': z.object({ entryId: id }),
   'notebook.drop': z.object({ entryId: id }),
   'notebook.export': z.object({ floorId: id }),
+  'spec.addCapability': z.object({
+    floorId: id,
+    name: z.string().max(CAPABILITY_NAME_MAX),
+    description: z.string().max(CAPABILITY_DESCRIPTION_MAX),
+  }),
+  'spec.updateCapability': z.object({
+    capabilityId: id,
+    name: z.string().max(CAPABILITY_NAME_MAX).optional(),
+    description: z.string().max(CAPABILITY_DESCRIPTION_MAX).optional(),
+  }),
+  'spec.removeCapability': z.object({ capabilityId: id }),
+  'spec.keep': z.object({ capabilityId: id }),
+  'spec.addRequirement': z.object({
+    capabilityId: id,
+    title: z.string().max(REQUIREMENT_TITLE_MAX),
+    statement: z.string().max(REQUIREMENT_STATEMENT_MAX),
+    scenarios: specScenarios,
+  }),
+  'spec.updateRequirement': z.object({
+    capabilityId: id,
+    requirementId: id,
+    title: z.string().max(REQUIREMENT_TITLE_MAX).optional(),
+    statement: z.string().max(REQUIREMENT_STATEMENT_MAX).optional(),
+    scenarios: specScenarios.optional(),
+  }),
+  'spec.removeRequirement': z.object({ capabilityId: id, requirementId: id }),
   'scripts.keep': z.object({ scriptId: id }),
   'scripts.update': z.object({
     scriptId: id,
@@ -454,6 +516,8 @@ export const COMMANDS = {
     taskId: id,
     way: z.enum(SHIP_WAYS),
     picks: z.record(z.string().max(4096), z.enum(CONFLICT_PICKS)).optional(),
+    /** What you picked for each out-of-date delta of the task's intended change, by delta id. */
+    specPicks: z.record(id, z.enum(DELTA_PICKS)).optional(),
   }),
   'tasks.keep': z.object({ taskId: id }),
   'tasks.playbookMoveOn': z.object({ taskId: id }),

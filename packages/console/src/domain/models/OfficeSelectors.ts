@@ -10,6 +10,7 @@ import type {
   TaskStatusView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import type { SpecCapabilityView, SpecChangeView } from '@cubo/contract/kernel/Spec';
 
 export type PersonStatus = 'waiting' | 'working' | 'failed' | 'queued' | 'idle' | 'free';
 
@@ -281,5 +282,14 @@ export class OfficeSelectors {
     return snapshot.playbooks.filter(
       (playbook) => playbook.floors === 'any' || (playbook.floors === 'git') === git,
     );
+  }
+
+  /** A top-level task's intended change to its floor's spec; none for a task that recorded none, or a sub-task. */
+  specChangeOf(snapshot: OfficeSnapshot, taskId: string): SpecChangeView | undefined {
+    return snapshot.specChanges.find((change) => change.taskId === taskId);
+  }
+
+  capabilityById(snapshot: OfficeSnapshot, capabilityId: string): SpecCapabilityView | undefined {
+    return snapshot.spec.find((capability) => capability.id === capabilityId);
   }
 }

@@ -49,6 +49,7 @@ import type { TaskRace, TurnCheckpoint } from '../kernel/Rewind';
 import type { LimitTarget, RuleKind } from '../kernel/Rules';
 import type { RunMode } from '../kernel/RunMode';
 import type { SourceSync } from '../kernel/SourceSync';
+import type { SpecCapabilityView, SpecChangeView } from '../kernel/Spec';
 import type { TeamworkMode } from '../kernel/Teamwork';
 import type { PromptCache } from '../kernel/Tokens';
 import type { WorkshopKind } from '../kernel/Workshops';
@@ -304,6 +305,8 @@ export type PermissionRequestView = {
   readonly question?: boolean;
   /** The office asks what to do about paths of the floor's folder it may not use; its options are the office's own. */
   readonly access?: FolderAccessQuestion;
+  /** A plan to approve: allowing it approves the task's intended change to the floor's spec. */
+  readonly planApproval?: true;
 };
 
 export type TaskView = {
@@ -579,6 +582,10 @@ export type OfficeSnapshot = {
   readonly playbooks: readonly PlaybookView[];
   /** Every floor's notebook, oldest first: kept entries and proposals waiting for you. */
   readonly notebook: readonly NotebookEntryView[];
+  /** Every floor's spec, newest first: kept capabilities and proposals waiting for you. */
+  readonly spec: readonly SpecCapabilityView[];
+  /** Every top-level task's intended change to its floor's spec. */
+  readonly specChanges: readonly SpecChangeView[];
   /** Every floor's kept scripts and the proposals waiting for you, oldest first; never their text, which a read gives. */
   readonly scripts: readonly KeptScriptView[];
   /** Oldest first. */
