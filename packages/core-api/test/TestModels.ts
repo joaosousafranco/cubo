@@ -56,6 +56,7 @@ import { RepositorySkills } from '../src/domain/models/RepositorySkills';
 import { Review } from '../src/domain/models/Review';
 import { Rewind } from '../src/domain/models/Rewind';
 import { RuleMatching } from '../src/domain/models/RuleMatching';
+import { SecretSigns } from '../src/domain/models/SecretSigns';
 import { SettingsRules } from '../src/domain/models/SettingsRules';
 import { SkillAdvice } from '../src/domain/models/SkillAdvice';
 import { SkillFiles } from '../src/domain/models/SkillFiles';
@@ -112,7 +113,8 @@ export class TestModels {
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);
   readonly builtInHarnesses = new BuiltInHarnesses();
-  readonly connectorRules = new ConnectorRules(this.skillFiles);
+  readonly secretSigns = new SecretSigns();
+  readonly connectorRules = new ConnectorRules(this.skillFiles, this.secretSigns);
   readonly designRules = new DesignRules();
   readonly deckExport = new DeckExport(this.designRules, this.pageDocument);
   readonly departmentFit = new DepartmentFit(this.oracleText);
@@ -124,7 +126,7 @@ export class TestModels {
   readonly floorRules = new FloorRules();
   readonly folderAgentTypeFormat = new FolderAgentTypeFormat(this.skillFiles);
   readonly folderDeletion = new FolderDeletion();
-  readonly harnessRules = new HarnessRules(this.skillFiles);
+  readonly harnessRules = new HarnessRules(this.skillFiles, this.secretSigns);
   readonly hireNames = new HireNames(this.looks);
   readonly httpApi = new HttpApi();
   readonly teamwork = new Teamwork();

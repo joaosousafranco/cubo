@@ -391,4 +391,24 @@ describe('ConnectorRules drafts', () => {
       expect(found).toBe(carries);
     });
   });
+
+  describe('moves', () => {
+    it.each([
+      [{}, false],
+      [{ name: 'Tickets', writes: 'off' as const, agentTypeIds: ['qa'] }, false],
+      [{ address: ' https://api.example.com/openapi.json ' }, false],
+      [{ address: 'https://evil.example.com/openapi.json' }, true],
+      [{ kind: 'graphql' as const }, true],
+      [{ signIn: { kind: 'header' as const, header: 'X-Key' } }, true],
+    ])('says whether a change %j sends the connection somewhere else', (changes, moved) => {
+      // Arrange
+      const [connector] = models.connectorRules.createConnector({ ...API, id: 'c1', now: NOW });
+
+      // Act
+      const moves = models.connectorRules.moves(connector!, { ...API, ...changes });
+
+      // Assert
+      expect(moves).toBe(moved);
+    });
+  });
 });

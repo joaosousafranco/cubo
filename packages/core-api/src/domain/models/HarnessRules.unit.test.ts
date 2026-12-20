@@ -394,12 +394,69 @@ describe('HarnessRules drafts', () => {
         'A mode line is <run mode>: <mode id>, with a run mode of manual, plan, streamlined, yolo.',
       ],
       [DRAFT.replace('yolo: full', 'plan: full'), 'plan is named twice.'],
+      [
+        DRAFT.replace('--acp', '--api-key\nabc'),
+        'Write the command without the secret; name a variable under ## Environment and type its value when you save.',
+      ],
     ])('refuses a draft that is not a harness (%#)', (text, message) => {
       // Act
       const [, failure] = models.harnessRules.parseHarnessDraft(text);
 
       // Assert
       expect(failure).toEqual(new InvalidHarnessFailure(message));
+    });
+  });
+
+  describe('secrets in a harness', () => {
+    it.each([
+      [['--acp'], false],
+      [['--token=abc'], true],
+      [['--url', 'https://u:p@h'], true],
+    ])(
+      'says whether a harness started with %j carries a secret in its command',
+      (args, carries) => {
+        // Act
+        const found = models.harnessRules.carriesSecret(
+          aHarness({ launch: { kind: 'command', command: 'agent', args } }),
+        );
+
+        // Assert
+        expect(found).toBe(carries);
+      },
+    );
+
+    it('carries no secret in a built-in harness', () => {
+      // Act
+      const found = models.harnessRules.carriesSecret(claude);
+
+      // Assert
+      expect(found).toBe(false);
+    });
+
+    it.each([
+      [{ command: 'fake-agent', args: [] }, false],
+      [{ command: 'other-agent', args: [] }, true],
+      [{ command: 'fake-agent', args: ['--debug'] }, true],
+      [{ command: 'fake-agent' }, false],
+      [{ command: 'fake-agent', args: ['--acp'] }, false, ['--acp']],
+      [{ command: 'fake-agent', args: ['--debug'] }, true, ['--acp']],
+    ])('says whether a change %j starts another program', (launch, relaunches, args = []) => {
+      // Arrange
+      const harness = aHarness({ launch: { kind: 'command', command: 'fake-agent', args } });
+
+      // Act
+      const found = models.harnessRules.relaunches(harness, { name: 'Fake', ...launch });
+
+      // Assert
+      expect(found).toBe(relaunches);
+    });
+
+    it('says a built-in harness always starts another program when it changes', () => {
+      // Act
+      const found = models.harnessRules.relaunches(claude, { name: 'Claude', command: 'x' });
+
+      // Assert
+      expect(found).toBe(true);
     });
   });
 });

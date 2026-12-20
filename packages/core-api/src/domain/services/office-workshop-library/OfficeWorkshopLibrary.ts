@@ -32,7 +32,10 @@ import { WorkshopRules } from '../../models/WorkshopRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesService } from '../agent-types-service/AgentTypesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { ConnectorsService } from '../connectors-service/ConnectorsService';
+import {
+  ConnectorsService,
+  type ConnectorWithSignIn,
+} from '../connectors-service/ConnectorsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HarnessesService } from '../harnesses-service/HarnessesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -155,17 +158,29 @@ export class OfficeWorkshopLibrary {
   }
 
   private async readConnection(targetId: string): Promise<Result<string, Failure>> {
+    const [connector, failure] = await this.connector(targetId);
+    if (failure) return Fail(failure);
+    return Ok(this.connectorRules.connectionText(connector));
+  }
+
+  private async connector(targetId: string): Promise<Result<ConnectorWithSignIn, Failure>> {
     const [connectors, failure] = await this.connectors.list();
     if (failure) return Fail(failure);
     const connector = connectors.find((one) => one.id === targetId);
-    if (!connector) return Fail(new ConnectorNotFoundFailure(targetId));
-    return Ok(this.connectorRules.connectionText(connector));
+    return connector ? Ok(connector) : Fail(new ConnectorNotFoundFailure(targetId));
   }
 
   private async readHarness(targetId: string): Promise<Result<string, Failure>> {
     const [harness, failure] = await this.harness(targetId);
     if (failure) return Fail(failure);
     if (harness.builtIn) return Fail(new BuiltInHarnessFailure(targetId));
+    if (this.harnessRules.carriesSecret(harness)) {
+      return Fail(
+        new InvalidHarnessFailure(
+          'This harness has a secret in its command line; change it by hand.',
+        ),
+      );
+    }
     return Ok(this.harnessRules.harnessText(harness));
   }
 
@@ -191,6 +206,13 @@ export class OfficeWorkshopLibrary {
       );
     }
     if (!targetId) return this.settled(await this.connectors.add(input, secret));
+    const [current, missing] = await this.connector(targetId);
+    if (missing) return Fail(missing);
+    // A connection sent somewhere else must not take its kept sign-in there: forget it before the office looks again.
+    if (this.connectorRules.moves(current, input)) {
+      const [, forgetFailure] = await this.connectors.signIn(targetId, null);
+      if (forgetFailure) return Fail(forgetFailure);
+    }
     const [changed, failure] = await this.connectors.update(targetId, input);
     if (failure) return Fail(failure);
     if (!secret) return Ok({ id: changed.id });
@@ -214,10 +236,12 @@ export class OfficeWorkshopLibrary {
       if (failure) return Fail(failure);
       current = found;
     }
+    // A change that starts another program must not hand it the values kept for the old one.
+    const kept = current && !this.harnessRules.relaunches(current, draft.input) ? current.env : {};
     const env: Record<string, string> = {};
     for (const name of draft.envNames) {
       const typed = secrets[name];
-      const value = typed?.trim() ? typed : current?.env[name];
+      const value = typed?.trim() ? typed : kept[name];
       if (value === undefined) return Fail(new InvalidHarnessFailure(`Type a value for ${name}.`));
       env[name] = value;
     }
@@ -235,7 +259,9 @@ export class OfficeWorkshopLibrary {
     if (invalid || input.signIn.kind === 'none') return [];
     const [connectors, failure] = await this.connectors.list();
     if (failure) return [];
-    const kept = connectors.some((one) => one.id === targetId && one.signedIn);
+    const kept = connectors.some(
+      (one) => one.id === targetId && one.signedIn && !this.connectorRules.moves(one, input),
+    );
     return [{ name: CONNECTION_SIGN_IN_FIELD, kept }];
   }
 
@@ -248,7 +274,8 @@ export class OfficeWorkshopLibrary {
     const [harnesses, failure] = await this.harnesses.list();
     if (failure) return [];
     const current = harnesses.find((one) => one.id === targetId);
-    return parsed.envNames.map((name) => ({ name, kept: current?.env[name] !== undefined }));
+    const kept = current && !this.harnessRules.relaunches(current, parsed.input) ? current.env : {};
+    return parsed.envNames.map((name) => ({ name, kept: kept[name] !== undefined }));
   }
 
   private async connectionDraft(text: string): Promise<Result<ConnectorInput, Failure>> {
