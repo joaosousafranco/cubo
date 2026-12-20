@@ -94,7 +94,7 @@ export class Instructions {
       ? undefined
       : this.teamwork.colleaguesSection(agentType, input.agentTypes ?? [], input.teamwork);
     const shared = [
-      `You work at Cubo, on the floor "${floor.name}" (${floor.path}), as a person of the agent type ${agentType.title}. The last section, "Who you are", says which person you are.`,
+      `You work at Cubo, on the floor "${floor.name}" (${floor.path}), as a person of the agent type ${agentType.title}. The section "Who you are", near the end, says which person you are.`,
       agentType.instructions,
       this.skillFiles.skillsSection(input.skills ?? []) ?? '',
       colleagues ?? '',
