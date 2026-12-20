@@ -9,6 +9,7 @@ import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFo
 
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { GitCommand } from '../git-command/GitCommand';
 import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { FileAttachmentStore } from './FileAttachmentStore';
 
@@ -49,7 +50,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
     await store.keep(place, [shot]);
     await store.keep(place, [notes]);
@@ -70,7 +71,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
 
     // Act
@@ -86,7 +87,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
     await store.keep(place, [shot]);
 
@@ -102,7 +103,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
 
     // Act
@@ -135,7 +136,7 @@ describe('FileAttachmentStore', () => {
     const taken = await new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     ).take(place);
 
     // Assert
@@ -147,7 +148,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
     const work = join(folder, 'work');
     await mkdir(work);
@@ -188,7 +189,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
     const old = join(folder, 'old');
     const own = join(folder, 'own');
@@ -216,7 +217,7 @@ describe('FileAttachmentStore', () => {
     const store = new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
-      new OfficeIgnoreFile(),
+      new OfficeIgnoreFile(new GitCommand()),
     );
     await writeFile(join(folder, 'file'), 'not a folder');
 

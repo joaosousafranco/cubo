@@ -3,9 +3,16 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { GitCommand } from '../git-command/GitCommand';
 import { OfficeIgnoreFile } from './OfficeIgnoreFile';
 
 const SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+
+async function git(folder: string, ...args: string[]) {
+  const [output, failure] = await new GitCommand().run(folder, args);
+  if (failure) throw new Error(failure.message);
+  return output;
+}
 
 describe('OfficeIgnoreFile', () => {
   let folder: string;
@@ -23,7 +30,7 @@ describe('OfficeIgnoreFile', () => {
   describe('happy path', () => {
     it('writes the scratch rules where there is no ignore file yet', async () => {
       // Arrange
-      const ignore = new OfficeIgnoreFile();
+      const ignore = new OfficeIgnoreFile(new GitCommand());
 
       // Act
       await ignore.ignoreScratch(folder);
@@ -38,7 +45,7 @@ describe('OfficeIgnoreFile', () => {
         // Arrange
         await mkdir(office);
         await writeFile(join(office, '.gitignore'), old);
-        const ignore = new OfficeIgnoreFile();
+        const ignore = new OfficeIgnoreFile(new GitCommand());
 
         // Act
         await ignore.ignoreScratch(folder);
@@ -60,7 +67,7 @@ describe('OfficeIgnoreFile', () => {
         // Arrange
         await mkdir(office);
         await writeFile(join(office, '.gitignore'), own);
-        const ignore = new OfficeIgnoreFile();
+        const ignore = new OfficeIgnoreFile(new GitCommand());
 
         // Act
         await ignore.ignoreScratch(folder);
@@ -71,12 +78,36 @@ describe('OfficeIgnoreFile', () => {
       },
     );
 
+    it('replaces an old ignore file the repository does not track, and leaves one it tracks', async () => {
+      // Arrange: a repository that keeps an old `*` ignore file, and a checkout of it with an old one of its own.
+      const tracked = join(folder, 'tracked');
+      const loose = join(folder, 'loose');
+      for (const repository of [tracked, loose]) {
+        await mkdir(join(repository, '.cubo'), { recursive: true });
+        await git(repository, 'init', '-q', '-b', 'main');
+        await writeFile(join(repository, '.cubo', '.gitignore'), '*\n');
+      }
+      await git(tracked, 'add', '--force', '.cubo/.gitignore');
+      const ignore = new OfficeIgnoreFile(new GitCommand());
+
+      // Act
+      await ignore.ignoreScratch(tracked);
+      await ignore.replaceOld(tracked);
+      await ignore.ignoreScratch(loose);
+
+      // Assert
+      expect({
+        tracked: await readFile(join(tracked, '.cubo', '.gitignore'), 'utf8'),
+        loose: await readFile(join(loose, '.cubo', '.gitignore'), 'utf8'),
+      }).toEqual({ tracked: '*\n', loose: SCRATCH });
+    });
+
     it('only replaces an old ignore file: where there is none, it writes none', async () => {
       // Arrange
       await mkdir(office);
 
       // Act
-      await new OfficeIgnoreFile().replaceOld(folder);
+      await new OfficeIgnoreFile(new GitCommand()).replaceOld(folder);
 
       // Assert
       expect(existsSync(join(office, '.gitignore'))).toBe(false);
@@ -92,7 +123,7 @@ describe('OfficeIgnoreFile', () => {
         await mkdir(elsewhere);
         await writeFile(join(elsewhere, '.gitignore'), '*\n');
         await symlink(elsewhere, office);
-        const ignore = new OfficeIgnoreFile();
+        const ignore = new OfficeIgnoreFile(new GitCommand());
 
         // Act
         await ignore.ignoreScratch(folder);
@@ -118,7 +149,7 @@ describe('OfficeIgnoreFile', () => {
           await mkdir(join(checkout, '.cubo'), { recursive: true });
           await symlink(to, join(checkout, '.cubo', '.gitignore'));
         }
-        const ignore = new OfficeIgnoreFile();
+        const ignore = new OfficeIgnoreFile(new GitCommand());
 
         // Act
         for (const checkout of [broken, linked]) {
@@ -141,7 +172,7 @@ describe('OfficeIgnoreFile', () => {
         await mkdir(office);
         await writeFile(join(office, '.gitignore'), '*\n');
         await chmod(join(office, '.gitignore'), 0o200);
-        const ignore = new OfficeIgnoreFile();
+        const ignore = new OfficeIgnoreFile(new GitCommand());
 
         // Act
         await ignore.ignoreScratch(folder);
@@ -157,7 +188,7 @@ describe('OfficeIgnoreFile', () => {
       await mkdir(join(office, '.gitignore'), { recursive: true });
 
       // Act
-      const done = new OfficeIgnoreFile().ignoreScratch(folder);
+      const done = new OfficeIgnoreFile(new GitCommand()).ignoreScratch(folder);
 
       // Assert
       await expect(done).resolves.toBeUndefined();
@@ -167,7 +198,7 @@ describe('OfficeIgnoreFile', () => {
       // Arrange
       const file = join(folder, 'file');
       await writeFile(file, 'not a folder');
-      const ignore = new OfficeIgnoreFile();
+      const ignore = new OfficeIgnoreFile(new GitCommand());
 
       // Act
       await ignore.ignoreScratch(file);

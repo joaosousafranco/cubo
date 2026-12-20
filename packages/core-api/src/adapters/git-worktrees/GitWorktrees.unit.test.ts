@@ -126,7 +126,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [made] = await worktrees.create(
         folder,
@@ -150,7 +150,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [made] = await worktrees.create(
         folder,
@@ -176,7 +176,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [worktree] = await worktrees.create(
         folder,
@@ -227,7 +227,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
 
       // Act
@@ -256,7 +256,7 @@ describe('git workspaces', () => {
       });
     });
 
-    it('replaces an old ignore file of only * in a new worktree, so its apps are not hidden', async () => {
+    it('leaves an old ignore file of only * that the repository tracks in a new worktree: it is the repository’s choice', async () => {
       // Arrange
       const folder = await repository(parent);
       await mkdir(join(folder, '.cubo'));
@@ -268,21 +268,17 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
 
       // Act
       const [made] = await worktrees.create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
-      await mkdir(join(made!.path, '.cubo', 'apps', 'board'), { recursive: true });
-      await writeFile(join(made!.path, '.cubo', 'apps', 'board', 'APP.md'), 'text\n');
 
-      // Assert
+      // Assert: the worktree is as the repository keeps it, with nothing to commit.
       expect({
         ignore: await readFile(join(made!.path, '.cubo', '.gitignore'), 'utf8'),
-        app: (await git(made!.path, 'status', '--porcelain', '--untracked-files=all')).includes(
-          '?? .cubo/apps/board/APP.md',
-        ),
-      }).toEqual({ ignore: 'attachments/\nscripts/\n.gitignore\n', app: true });
+        status: await git(made!.path, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ ignore: '*\n\n', status: '' });
     });
 
     it.skipIf(process.platform === 'win32')(
@@ -302,7 +298,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
-          new OfficeIgnoreFile(),
+          new OfficeIgnoreFile(new GitCommand()),
         ).create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
 
         // Assert
@@ -323,7 +319,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       ).create(folder, { slug: 'ada-2', branch: 'office/ada-2' }, undefined);
 
       // Assert
@@ -341,7 +337,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
       await worktrees.create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
 
@@ -377,7 +373,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
-          new OfficeIgnoreFile(),
+          new OfficeIgnoreFile(new GitCommand()),
         );
         const beside = join(holder, 'orders-api.worktrees');
         await chmod(holder, 0o555);
@@ -439,7 +435,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
-          new OfficeIgnoreFile(),
+          new OfficeIgnoreFile(new GitCommand()),
         ).create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
 
         // Assert
@@ -457,7 +453,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [worktree] = await worktrees.create(
         folder,
@@ -486,7 +482,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
-          new OfficeIgnoreFile(),
+          new OfficeIgnoreFile(new GitCommand()),
         );
         const [worktree] = await worktrees.create(
           folder,
@@ -518,7 +514,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
-        new OfficeIgnoreFile(),
+        new OfficeIgnoreFile(new GitCommand()),
       ).create(folder, { slug: 'x', branch: 'office/x' }, undefined);
 
       // Assert
