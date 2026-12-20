@@ -42,12 +42,25 @@ closes agents, terminals and browsers and flushes every write.
 
 **Domain.** Each aggregate is plain data whose behaviour lives in model classes that return `Result`. For example, adding a department returns `Result<Floor, InvalidDepartmentNameFailure | DepartmentNameTakenFailure>`. Services (`FloorsService`, `StaffService`, `TasksService`, `HarnessesService`…) load data through repository ports, apply that behaviour, save the result and publish `OfficeEvents`.
 
-**Workshops.** Every library entry a person writes — an agent type, a skill, a guard rail or a playbook — can be written
-with an agent. `Workshops` opens a session of the office's harness in a scratch folder (`global/workshops/<id>`); its
-agent writes one draft file (`AGENT.md`, `SKILL.md`, `RULE.md` or `PLAYBOOK.md`), and `OfficeWorkshopLibrary` saves
-that draft through the library service of its kind. `WorkshopRules` tells the agent the format. For a playbook,
-`OfficeWorkshopLibrary.context` also gives the agent the agent types a step may name. Connections are left out on
-purpose: their secrets must not sit in an agent's folder.
+**Workshops.** Every library entry a person writes — an agent type, a skill, a guard rail, a playbook, a connection or
+a harness — can be written with an agent. `Workshops` opens a session of the office's harness in a scratch folder
+(`global/workshops/<id>`); its agent writes one draft file (`AGENT.md`, `SKILL.md`, `RULE.md`, `PLAYBOOK.md`,
+`CONNECTION.md` or `HARNESS.md`), and `OfficeWorkshopLibrary` saves that draft through the library service of its kind.
+`WorkshopRules` tells the agent the format. For a playbook and a connection, `OfficeWorkshopLibrary.context` also gives
+the agent the agent types a step or a connection may name.
+
+A connection's and a harness's secrets never reach a workshop
+([decision 0004](decisions/0004-secrets-never-reach-workshops.md)). The draft names them (a connection's `sign-in`, a
+harness's `## Environment` names); `OfficeWorkshopLibrary.secretFields` turns those into the fields the dialog asks for,
+and the user types the values at save (`workshops.save` with `secrets`), which go straight to the secret store. The
+parsers refuse a draft that carries a secret in an address or command line (`SecretSigns`), a key the draft did not ask
+for is refused, and a connection or harness whose address or command moves keeps no old secret.
+
+Apps are not a workshop kind. An app is a folder with an `APP.md` and a page whose commands must be tried against the
+project, so "Write with an agent" starts a task on the floor (`apps.create`) and "Change with an agent" starts one on
+the app's floor (`apps.change`, `AppRules.buildChangeBrief`). The task edits the app's folder and installs it again with
+`apps_install`, which updates the app of the same name and switches a changed command off until the user switches it
+on.
 
 **Where the office keeps its data.** Everything of a floor lives in one folder, `floors/<floorId>/`; what belongs to no floor lives in `global/`. Nothing else sits at the top of the data folder.
 
