@@ -1,4 +1,4 @@
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import type { WorkshopKind, WorkshopSecretField } from '@cubo/contract/kernel/Workshops';
 import { Fail, type Failure, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../../test/builders';
 import { FakeAgentRuntime } from '../../../../test/FakeAgentRuntime';
@@ -54,6 +54,7 @@ class FakeLibrary extends OfficeWorkshopLibrary {
   }
 
   override async read(_kind: WorkshopKind, targetId: string): Promise<Result<string, Failure>> {
+    if (targetId === 'harness-1') return Ok('---\nname: A\n---');
     return targetId === 'lint' ? Ok(SKILL) : Fail(new SkillNotFoundFailure(targetId));
   }
 
@@ -67,6 +68,14 @@ class FakeLibrary extends OfficeWorkshopLibrary {
     return Ok({ id: 'saved-1' });
   }
 
+  override async secretFields(
+    kind: WorkshopKind,
+    draft: string | undefined,
+    targetId?: string,
+  ): Promise<readonly WorkshopSecretField[]> {
+    return kind === 'harness' && draft ? [{ name: 'API_KEY', kept: targetId === 'harness-1' }] : [];
+  }
+
   override async context(kind: WorkshopKind): Promise<string | undefined> {
     return kind === 'playbook' ? 'Agent types: software-engineer' : undefined;
   }
@@ -78,6 +87,7 @@ function setup() {
   const harnesses = new InMemoryRepository<Harness>([aHarness()]);
   const runtime = new FakeAgentRuntime();
   const events = new RecordingEvents();
+  const transcripts = new InMemoryTranscriptStore();
   const clock = new FixedClock();
   const workshops = new Workshops(
     folders,
@@ -87,13 +97,7 @@ function setup() {
     mock<SettingsService>({
       current: () => ({ ...DEFAULT_SETTINGS, officeHarnessId: 'harness-1' }),
     }),
-    new WorkshopTranscriptBook(
-      new InMemoryTranscriptStore(),
-      events,
-      clock,
-      new SequentialIds(),
-      models.transcript,
-    ),
+    new WorkshopTranscriptBook(transcripts, events, clock, new SequentialIds(), models.transcript),
     events,
     new SequentialIds(),
     clock,
@@ -108,7 +112,7 @@ function setup() {
       entry.kind === 'notice' ? `${entry.severity}: ${entry.text}` : entry.kind,
     );
   };
-  return { workshops, folders, library, harnesses, runtime, clock, said };
+  return { workshops, folders, library, harnesses, runtime, clock, said, events, transcripts };
 }
 
 describe('Workshops', () => {
@@ -370,6 +374,61 @@ describe('Workshops', () => {
       ],
       blank: new WorkshopDraftFailure('Nothing is written yet.'),
       open: 2,
+    });
+  });
+
+  describe('secrets', () => {
+    it('says which values the draft needs typed at save, from the start of a change and after each turn', async () => {
+      // Arrange
+      const { workshops, folders, runtime } = setup();
+
+      // Act
+      await workshops.start('harness', 'Another key', { targetId: 'harness-1' });
+      const change = workshops.list()[0]?.secretFields;
+      await workshops.start('harness', 'An agent');
+      const fresh = workshops.list()[1]?.secretFields;
+      folders.files.set('/workshops/workshop-2/HARNESS.md', '---\nname: B\n---');
+      runtime.lastSession.finishTurn();
+      await settle();
+
+      // Assert
+      expect({ change, fresh, after: workshops.list()[1]?.secretFields }).toEqual({
+        change: [{ name: 'API_KEY', kept: true }],
+        fresh: undefined,
+        after: [{ name: 'API_KEY', kept: false }],
+      });
+    });
+
+    it('hands the typed values to the library only, never to an event, the transcript or the workshop', async () => {
+      // Arrange
+      const { workshops, folders, library, runtime, events, transcripts } = setup();
+      await workshops.start('harness', 'An agent');
+      folders.files.set('/workshops/workshop-1/HARNESS.md', '---\nname: A\n---');
+      runtime.lastSession.finishTurn();
+      await settle();
+      library.refusal = new InvalidSkillFailure('bad');
+      const [, refused] = await workshops.save('workshop-1', { API_KEY: 'key-refused' });
+      const kept = JSON.stringify(workshops.list());
+      library.refusal = undefined;
+
+      // Act
+      const [saved] = await workshops.save('workshop-1', { API_KEY: 'key-saved' });
+
+      // Assert
+      const seen = JSON.stringify([events.events, events.notices, [...transcripts.transcripts]]);
+      expect({
+        refused,
+        saved,
+        library: library.saved.map(([kind, , options]) => [kind, options?.secrets]),
+        leaked: ['key-refused', 'key-saved'].filter(
+          (value) => seen.includes(value) || kept.includes(value),
+        ),
+      }).toEqual({
+        refused: new InvalidSkillFailure('bad'),
+        saved: { id: 'saved-1' },
+        library: [['harness', { API_KEY: 'key-saved' }]],
+        leaked: [],
+      });
     });
   });
 
