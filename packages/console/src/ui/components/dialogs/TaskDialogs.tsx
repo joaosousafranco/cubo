@@ -425,7 +425,7 @@ export function NewTaskDialog({
         </div>
       </Field>
       <FinishSwitch id="task-finish" checked={finishOnItsOwn} onCheckedChange={setFinishOnItsOwn} />
-      {finishOnItsOwn && <NoChecksNote floorId={floorId} />}
+      {finishOnItsOwn && <NoChecksNote floorId={floorId} agentTypeId={chosenType?.id} />}
     </FormDialog>
   );
 }
