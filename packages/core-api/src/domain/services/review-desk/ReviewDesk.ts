@@ -20,6 +20,7 @@ import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TurnReading } from '../../models/TurnReading';
+import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import type { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Branches } from '../../ports/Branches';
@@ -46,7 +47,12 @@ export const FOLLOW_CHECK_MS = 5 * 60 * 1000;
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
 type ReviewFailure =
-  MessageFailure | WorkspaceFailure | CopyBlockedFailure | DeskTaskFailure | SpecPicksNeededFailure;
+  | MessageFailure
+  | WorkspaceFailure
+  | CopyBlockedFailure
+  | DeskTaskFailure
+  | SpecPicksNeededFailure
+  | UncommittedWorkFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 
@@ -105,6 +111,8 @@ export class ReviewDesk {
     if (task.following) return;
     const checks = await this.runChecks(task);
     const [changed] = await this.files.taskFiles(task.id);
+    const [dirty] = task.worktree ? await this.branches.uncommitted(task.worktree.path) : [];
+    const uncommitted = this.review.uncommittedOf(dirty ?? []);
     const answer = this.review.isAnswer(
       task,
       changed,
@@ -114,7 +122,13 @@ export class ReviewDesk {
     if (current.turns !== task.turns || current.status !== 'idle') return;
     this.journal.save({
       ...current,
-      review: { since: this.clock.now(), summary, checks, ...(answer ? { answer: true } : {}) },
+      review: {
+        since: this.clock.now(),
+        summary,
+        checks,
+        ...(answer ? { answer: true } : {}),
+        ...(uncommitted ? { uncommitted } : {}),
+      },
     });
   }
 
@@ -140,14 +154,16 @@ export class ReviewDesk {
    * copy writes its changes to the floor first, with the user's picks for files the floor changed too; while a file still
    * conflicts or is locked, the packet stays and lists them. Any way, each delta of the task's intended change that the
    * floor's spec moved past needs the user's pick first (`specPicks`); a delivered packet writes the change into the spec.
+   * A branch whose worktree has files nobody committed ships only when the user asks to `commit` them first.
    */
   ship(
     taskId: string,
     way: ShipWay,
     picks: Readonly<Record<string, ConflictPick>> = {},
     specPicks: Readonly<Record<string, DeltaPick>> = {},
+    commit = false,
   ): Promise<Result<void, ReviewFailure>> {
-    return this.shipNow(taskId, way, picks, specPicks, false);
+    return this.shipNow(taskId, way, picks, specPicks, false, commit);
   }
 
   private async shipNow(
@@ -156,6 +172,7 @@ export class ReviewDesk {
     picks: Readonly<Record<string, ConflictPick>>,
     specPicks: Readonly<Record<string, DeltaPick>>,
     notify: boolean,
+    commit = false,
   ): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'ship');
     if (failure) return Fail(failure);
@@ -167,6 +184,8 @@ export class ReviewDesk {
     }
     const worktree = task.worktree;
     if (!worktree) return Fail(new InvalidTaskTransitionFailure(taskId, task.status, way));
+    const [, commitFailure] = await this.commitFirst(task, commit);
+    if (commitFailure) return Fail(commitFailure);
     const [floor, floorFailure] = await this.floors.get(task.floorId);
     if (floorFailure) return Fail(floorFailure);
     const base = floor?.git?.baseBranch;
@@ -179,11 +198,32 @@ export class ReviewDesk {
     return this.end(task, 'delivered', notify);
   }
 
-  /** Ends a packet's task without shipping it: its branch stays for later, and its intended change is let go. */
-  async keep(taskId: string): Promise<Result<void, ReviewFailure>> {
+  /**
+   * Ends a packet's task without shipping it: its branch stays for later, and its intended change is let go. Files nobody
+   * committed in its worktree would go with the worktree, so it is kept only when the user asks to `commit` them first.
+   */
+  async keep(taskId: string, commit = false): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'keep');
     if (failure) return Fail(failure);
+    const [, commitFailure] = await this.commitFirst(task, commit);
+    if (commitFailure) return Fail(commitFailure);
     return this.end(task, 'kept');
+  }
+
+  /**
+   * Commits the files nobody committed in a task's worktree, only when the user asked to (`commit`): without it, such
+   * files stop the work, since a merge, a pull request or a kept branch would leave them behind.
+   */
+  private async commitFirst(
+    task: Task,
+    commit: boolean,
+  ): Promise<Result<void, WorkspaceFailure | UncommittedWorkFailure>> {
+    if (!task.worktree) return Ok(undefined);
+    const [dirty, failure] = await this.branches.uncommitted(task.worktree.path);
+    if (failure) return Fail(failure);
+    if (dirty.length === 0) return Ok(undefined);
+    if (!commit) return Fail(new UncommittedWorkFailure(dirty.length));
+    return this.branches.commitAll(task.worktree.path, this.review.commitMessage(task.title));
   }
 
   /** Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. */

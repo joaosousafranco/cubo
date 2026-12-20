@@ -291,6 +291,54 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('lists the files nobody committed, and offers only to commit them first, then merge, ask for a pull request or keep', async () => {
+    // Arrange
+    const uncommitted = { paths: ['src/new.ts', 'README.md'], count: 3 };
+    const { user, client } = renderReview([aPacket({ review: { ...REVIEW, uncommitted } })]);
+    const note = screen.getByText('3 files were not committed');
+    const listed = screen.getByRole('list', { name: '3 files were not committed' });
+    const plain = ['Merge into main', 'Ask for a pull request', 'Keep as branch'].filter((name) =>
+      screen.queryByRole('button', { name }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Commit and merge into main' }));
+    await user.click(screen.getByRole('button', { name: 'Commit and ask for a pull request' }));
+    await user.click(screen.getByRole('button', { name: 'Commit and keep as branch' }));
+
+    // Assert
+    expect({
+      note: note.textContent,
+      listed: listed.textContent,
+      plain,
+      commands: client.commands,
+    }).toEqual({
+      note: '3 files were not committed',
+      listed: 'src/new.tsREADME.mdand 1 more',
+      plain: [],
+      commands: [
+        { name: 'tasks.ship', input: { taskId: 'task-1', way: 'merge', commit: true } },
+        { name: 'tasks.ship', input: { taskId: 'task-1', way: 'pullRequest', commit: true } },
+        { name: 'tasks.keep', input: { taskId: 'task-1', commit: true } },
+      ],
+    });
+  });
+
+  it('says one file was not committed, and commits before merging into a base it does not know', async () => {
+    // Arrange
+    const uncommitted = { paths: ['src/new.ts'], count: 1 };
+
+    // Act
+    renderReview([aPacket({ review: { ...REVIEW, uncommitted } })], { git: false });
+    await settle();
+
+    // Assert
+    expect({
+      note: screen.getByText('1 file was not committed').textContent,
+      merge: screen.getByRole('button', { name: 'Commit and merge' }),
+    }).toEqual({ note: '1 file was not committed', merge: expect.anything() });
+  });
+
   it('ships the work on a git floor: merge, pull request or keep, and drops it', async () => {
     // Arrange
     const { user, client } = renderReview([aPacket()]);

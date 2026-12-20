@@ -2504,6 +2504,14 @@ export const en = {
     merge: 'Merge',
     pullRequest: 'Ask for a pull request',
     keep: 'Keep as branch',
+    commitAndMergeInto: 'Commit and merge into {{base}}',
+    commitAndMerge: 'Commit and merge',
+    commitAndPullRequest: 'Commit and ask for a pull request',
+    commitAndKeep: 'Commit and keep as branch',
+    uncommitted_one: '1 file was not committed',
+    uncommitted_other: '{{count}} files were not committed',
+    uncommittedMore_one: 'and 1 more',
+    uncommittedMore_other: 'and {{count}} more',
     closeAnswer: 'Close, I read the answer',
     accept: 'Accept',
     drop: 'Drop',
@@ -2605,6 +2613,10 @@ export const en = {
     SpecPicksNeededFailure_other:
       '{{count}} changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     CopyBlockedFailure: 'The task’s work did not go back to the floor.',
+    UncommittedWorkFailure_one:
+      '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
+    UncommittedWorkFailure_other:
+      '{{count}} files in the task’s worktree were not committed: use the “Commit and …” buttons in Review.',
     CopyBlockedFailure_conflicts_one:
       '1 file changed on the floor too: pick a version of it in Review, then accept again.',
     CopyBlockedFailure_conflicts_other:

@@ -439,6 +439,8 @@ export type ReviewView = {
   readonly refused?: FolderAccessQuestion;
   /** The work changed no file and no spec, as the office read it: there is nothing to ship, only to read and close. */
   readonly answer?: true;
+  /** Files nobody committed in the task's worktree: some named, `count` in all. Shipping commits them first, when asked. */
+  readonly uncommitted?: { readonly paths: readonly string[]; readonly count: number };
 };
 
 /** A task that repeats itself, as its person decided; the user can pause it, run it now or end it. */

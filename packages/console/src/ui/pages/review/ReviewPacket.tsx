@@ -1,4 +1,4 @@
-import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { ReviewView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ShipWay } from '@cubo/contract/kernel/Review';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
@@ -63,6 +63,29 @@ function Checks({ checks }: { checks: NonNullable<TaskView['review']>['checks'] 
 }
 
 /**
+ * The files nobody committed in the task's worktree: a merge takes commits only, so shipping commits them first, and only
+ * once the user clicks to.
+ */
+function Uncommitted({ uncommitted }: { uncommitted: NonNullable<ReviewView['uncommitted']> }) {
+  const { t } = useTranslation();
+  const heading = t('review.uncommitted', { count: uncommitted.count });
+  const more = uncommitted.count - uncommitted.paths.length;
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+      <p className="font-medium">{heading}</p>
+      <ul aria-label={heading} className="flex flex-col gap-0.5 font-mono">
+        {uncommitted.paths.map((path) => (
+          <li key={path} className="truncate">
+            {path}
+          </li>
+        ))}
+        {more > 0 && <li className="font-sans">{t('review.uncommittedMore', { count: more })}</li>}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * A review packet: the lead's summary first, the checks the office ran, and the changes with comments on any line. The
  * comments go back to the lead as one message; or the work ships, stays as a branch, or goes.
  */
@@ -88,6 +111,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   const specPicked = allSpecPicked(change, specPicks);
   // The office read that the work changed no file and no spec: there is nothing to merge, accept or keep, only to read.
   const answer = review.answer === true;
+  // Files nobody committed go with the branch only once the user clicks to commit them first.
+  const uncommitted = review.uncommitted;
+  const commit = uncommitted ? { commit: true as const } : {};
   const proposals = snapshot.notebook.filter(
     (entry) => !entry.kept && entry.source.kind === 'task' && entry.source.taskId === task.id,
   );
@@ -106,6 +132,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
       run('tasks.ship', {
         taskId: task.id,
         way,
+        ...commit,
         ...(Object.keys(picks).length > 0 ? { picks } : {}),
         ...(Object.keys(outdatedPicks).length > 0 ? { specPicks: outdatedPicks } : {}),
       }),
@@ -260,6 +287,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         {!specPicked && (
           <p className="text-xs text-muted-foreground">{t('review.spec.waitsForPicks')}</p>
         )}
+        {uncommitted && !task.desk && !answer && <Uncommitted uncommitted={uncommitted} />}
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -291,7 +319,13 @@ export function ReviewPacket({ task }: { task: TaskView }) {
                     onClick={() => void ship('merge')}
                   >
                     <GitMerge />
-                    {base ? t('review.mergeInto', { base }) : t('review.merge')}
+                    {uncommitted
+                      ? base
+                        ? t('review.commitAndMergeInto', { base })
+                        : t('review.commitAndMerge')
+                      : base
+                        ? t('review.mergeInto', { base })
+                        : t('review.merge')}
                   </Button>
                   <Button
                     size="sm"
@@ -300,16 +334,18 @@ export function ReviewPacket({ task }: { task: TaskView }) {
                     onClick={() => void ship('pullRequest')}
                   >
                     <GitPullRequest />
-                    {t('review.pullRequest')}
+                    {t(uncommitted ? 'review.commitAndPullRequest' : 'review.pullRequest')}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => void act(() => run('tasks.keep', { taskId: task.id }))}
+                    onClick={() =>
+                      void act(() => run('tasks.keep', { taskId: task.id, ...commit }))
+                    }
                   >
                     <Archive />
-                    {t('review.keep')}
+                    {t(uncommitted ? 'review.commitAndKeep' : 'review.keep')}
                   </Button>
                 </>
               ) : (

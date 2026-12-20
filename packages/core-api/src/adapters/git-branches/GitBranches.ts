@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Files } from '../../domain/models/Files';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Branches } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -16,7 +18,10 @@ const SQUASH_AUTHOR = ['-c', 'user.name=Cubo', '-c', 'user.email=office@localhos
 /** Task branches through git: merged without touching uncommitted work, followed after a fetch, or deleted. */
 @Injectable()
 export class GitBranches implements Branches {
-  constructor(private readonly git: GitCommand) {}
+  constructor(
+    private readonly git: GitCommand,
+    private readonly files: Files,
+  ) {}
 
   async merge(
     repository: string,
@@ -40,7 +45,7 @@ export class GitBranches implements Branches {
         return Fail(
           new WorkspaceFailure(`${target} has changes nobody committed; commit them first.`),
         );
-      return this.mergeIn(repository, branch);
+      return this.mergeIn(repository, branch, target);
     }
     // The base is not checked out here: it is merged in a checkout of its own, so nothing here moves.
     const folder = await mkdtemp(join(tmpdir(), 'office-merge-'));
@@ -50,7 +55,7 @@ export class GitBranches implements Branches {
       await rm(folder, { recursive: true, force: true });
       return Fail(addFailure);
     }
-    const merged = await this.mergeIn(checkout, branch);
+    const merged = await this.mergeIn(checkout, branch, target);
     await this.git.run(repository, ['worktree', 'remove', '--force', checkout]);
     await rm(folder, { recursive: true, force: true });
     return merged;
@@ -96,12 +101,42 @@ export class GitBranches implements Branches {
     return Boolean(cherry?.startsWith('-'));
   }
 
+  async uncommitted(folder: string): Promise<Result<readonly string[], WorkspaceFailure>> {
+    const [output, failure] = await this.git.run(folder, [
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=all',
+    ]);
+    if (failure) return Fail(failure);
+    return Ok(this.files.parseStatus(output).map((change) => change.path));
+  }
+
+  async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
+    const [, addFailure] = await this.git.run(folder, ['add', '--all']);
+    if (addFailure) return Fail(addFailure);
+    const [, commitFailure] = await this.git.run(folder, ['commit', '--quiet', '-m', message]);
+    return commitFailure ? Fail(commitFailure) : Ok(undefined);
+  }
+
   async remove(repository: string, branch: string): Promise<Result<void, WorkspaceFailure>> {
     const [, failure] = await this.git.run(repository, ['branch', '-D', branch]);
     return failure ? Fail(failure) : Ok(undefined);
   }
 
-  private async mergeIn(folder: string, branch: string): Promise<Result<void, WorkspaceFailure>> {
+  /** Merges the branch into the checkout here, once it brings something `target` does not have yet. */
+  private async mergeIn(
+    folder: string,
+    branch: string,
+    target: string,
+  ): Promise<Result<void, WorkspaceFailure>> {
+    const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
+    if (ahead?.trim() === '0')
+      return Fail(
+        new WorkspaceFailure(
+          `${branch} brings nothing ${target} does not have yet: there is nothing to merge.`,
+        ),
+      );
     const [, failure] = await this.git.run(folder, ['merge', '--no-ff', '--no-edit', branch]);
     if (!failure) return Ok(undefined);
     await this.git.run(folder, ['merge', '--abort']);

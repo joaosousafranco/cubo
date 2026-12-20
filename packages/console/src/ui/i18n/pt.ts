@@ -2554,6 +2554,14 @@ export const pt: Dictionary = {
     merge: 'Integrar',
     pullRequest: 'Pedir um pull request',
     keep: 'Guardar como ramo',
+    commitAndMergeInto: 'Fazer commit e integrar em {{base}}',
+    commitAndMerge: 'Fazer commit e integrar',
+    commitAndPullRequest: 'Fazer commit e pedir um pull request',
+    commitAndKeep: 'Fazer commit e guardar como ramo',
+    uncommitted_one: '1 ficheiro não tem commit',
+    uncommitted_other: '{{count}} ficheiros não têm commit',
+    uncommittedMore_one: 'e mais 1',
+    uncommittedMore_other: 'e mais {{count}}',
     closeAnswer: 'Fechar, já li a resposta',
     accept: 'Aceitar',
     drop: 'Descartar',
@@ -2655,6 +2663,10 @@ export const pt: Dictionary = {
     SpecPicksNeededFailure_other:
       '{{count}} alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     CopyBlockedFailure: 'O trabalho da tarefa não voltou ao piso.',
+    UncommittedWorkFailure_one:
+      '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
+    UncommittedWorkFailure_other:
+      '{{count}} ficheiros na worktree da tarefa não têm commit: use os botões “Fazer commit e …” na Revisão.',
     CopyBlockedFailure_conflicts_one:
       '1 ficheiro também foi alterado no piso: escolha uma versão dele na Revisão e aceite de novo.',
     CopyBlockedFailure_conflicts_other:

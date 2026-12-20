@@ -521,8 +521,14 @@ export const COMMANDS = {
     picks: z.record(z.string().max(4096), z.enum(CONFLICT_PICKS)).optional(),
     /** What you picked for each out-of-date delta of the task's intended change, by delta id. */
     specPicks: z.record(id, z.enum(DELTA_PICKS)).optional(),
+    /** Commit the files nobody committed in the task's worktree first, as the user asked. */
+    commit: z.literal(true).optional(),
   }),
-  'tasks.keep': z.object({ taskId: id }),
+  'tasks.keep': z.object({
+    taskId: id,
+    /** Commit the files nobody committed in the task's worktree first, as the user asked. */
+    commit: z.literal(true).optional(),
+  }),
   'tasks.playbookMoveOn': z.object({ taskId: id }),
   'tasks.playbookSendBack': z.object({ taskId: id }),
   'tasks.drop': z.object({ taskId: id }),
