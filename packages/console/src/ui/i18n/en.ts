@@ -1723,6 +1723,7 @@ export const en = {
       agentType: 'New agent type with an agent',
       skill: 'New skill with an agent',
       rule: 'New guard rail with an agent',
+      playbook: 'New playbook with an agent',
     },
     hint: {
       agentType:
@@ -1730,11 +1731,14 @@ export const en = {
       skill:
         'An agent writes the SKILL.md with you in a scratch folder. Tell it what the skill is for; it asks what it needs.',
       rule: 'An agent writes the guard rail with you in a scratch folder. Tell it what to stop, check or ask for.',
+      playbook:
+        'An agent writes the PLAYBOOK.md with you in a scratch folder. Tell it how the work should go, step by step; it asks what it needs.',
     },
     first: {
       agentType: 'What should this agent type do?',
       skill: 'What should this skill teach?',
       rule: 'What should this guard rail do?',
+      playbook: 'How should this work go?',
     },
     changeHint:
       'An agent changes a copy of the file with you. The change shows line by line; nothing changes until you save it.',

@@ -1757,6 +1757,7 @@ export const pt: Dictionary = {
       agentType: 'Novo tipo de agente com um agente',
       skill: 'Nova skill com um agente',
       rule: 'Nova regra com um agente',
+      playbook: 'Novo playbook com um agente',
     },
     hint: {
       agentType:
@@ -1764,11 +1765,14 @@ export const pt: Dictionary = {
       skill:
         'Um agente escreve o SKILL.md consigo numa pasta temporária. Diga-lhe para que serve a skill; ele pergunta o que precisar.',
       rule: 'Um agente escreve a regra consigo numa pasta temporária. Diga-lhe o que deve impedir, verificar ou pedir.',
+      playbook:
+        'Um agente escreve o PLAYBOOK.md consigo numa pasta temporária. Diga-lhe como deve correr o trabalho, passo a passo; ele pergunta o que precisar.',
     },
     first: {
       agentType: 'O que deve fazer este tipo de agente?',
       skill: 'O que deve ensinar esta skill?',
       rule: 'O que deve fazer esta regra?',
+      playbook: 'Como deve correr este trabalho?',
     },
     changeHint:
       'Um agente altera uma cópia do ficheiro consigo. A alteração aparece linha a linha; nada muda até a guardar.',

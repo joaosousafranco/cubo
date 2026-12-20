@@ -2,17 +2,19 @@ import type { PlaybookView } from '@cubo/contract/contract/OfficeSnapshot';
 import { ALL_CHECKS, type PlaybookStep } from '@cubo/contract/kernel/Playbooks';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
-import { FileText, Pencil, Route, Trash2 } from 'lucide-react';
+import { FileText, Pencil, Plus, Route, Sparkles, Trash2, WandSparkles } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { IconButton } from '../../components/IconButton';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { Textarea } from '../../components/primitives/textarea';
+import { WorkshopsList } from '../../components/workshops/WorkshopsList';
 
 export const PLAYBOOK_TEMPLATE = `---
 name:
@@ -100,6 +102,7 @@ function PlaybookCard({ playbook }: { playbook: PlaybookView }) {
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const { openDialog } = useDialogs();
   const who = useStepWho();
   const [editing, setEditing] = useState(false);
   const [source, setSource] = useState(false);
@@ -213,6 +216,14 @@ function PlaybookCard({ playbook }: { playbook: PlaybookView }) {
             <Pencil aria-hidden />
           </IconButton>
           <IconButton
+            label={t('workshops.changeWith', { name: playbook.title })}
+            onClick={() =>
+              openDialog({ kind: 'workshop', workshopKind: 'playbook', targetId: playbook.id })
+            }
+          >
+            <WandSparkles aria-hidden />
+          </IconButton>
+          <IconButton
             label={t('playbooks.remove', { title: playbook.title })}
             onClick={() => setConfirming(true)}
           >
@@ -224,6 +235,27 @@ function PlaybookCard({ playbook }: { playbook: PlaybookView }) {
   );
 }
 
+/** The playbooks tab's header buttons: write a new one with an agent, or by hand from a template. */
+export function PlaybooksActions({ adding, onAdd }: { adding: boolean; onAdd: () => void }) {
+  const { t } = useTranslation();
+  const { openDialog } = useDialogs();
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => openDialog({ kind: 'workshop', workshopKind: 'playbook' })}
+      >
+        <Sparkles />
+        {t('workshops.write')}
+      </Button>
+      <Button onClick={onAdd} disabled={adding}>
+        <Plus />
+        {t('playbooks.add')}
+      </Button>
+    </>
+  );
+}
+
 /** The library's playbooks: ways of working named once, each with its steps, gates and how it did. */
 export function PlaybooksTab({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
   const { t } = useTranslation();
@@ -232,6 +264,9 @@ export function PlaybooksTab({ adding, onAdded }: { adding: boolean; onAdded: ()
 
   return (
     <>
+      <div className="empty:hidden">
+        <WorkshopsList kind="playbook" />
+      </div>
       {adding && (
         <PlaybookForm
           initial={PLAYBOOK_TEMPLATE}

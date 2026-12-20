@@ -1,8 +1,8 @@
-import type { PlaybookView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { PlaybookView, WorkshopView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { anAgentType, aSnapshot } from '../../../../test/fixtures';
+import { anAgentType, aSnapshot, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { LibraryPage } from './LibraryPage';
@@ -58,11 +58,13 @@ const ONCE: PlaybookView = {
 function renderTab(
   playbooks: PlaybookView[] = [BUG_FIX, BRIEF, ONCE],
   client = new FakeOfficeClient(),
+  workshops: WorkshopView[] = [],
 ) {
   return renderWithOffice(<LibraryPage />, {
     client,
     snapshot: aSnapshot({
       playbooks,
+      workshops,
       agentTypes: [anAgentType(), anAgentType({ id: 'qa', title: 'QA' })],
     }),
     route: '/library?tab=playbooks',
@@ -220,6 +222,49 @@ describe('PlaybooksTab', () => {
     expect({ asked, sent: sent(client) }).toEqual({
       asked: 'Remove Brief? Tasks that follow it keep their steps.',
       sent: [['playbooks.remove', { playbookId: 'brief' }]],
+    });
+  });
+
+  describe('with an agent', () => {
+    it('writes a new playbook or changes one with an agent', async () => {
+      // Arrange
+      const { user } = renderTab([BRIEF]);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
+      const fresh = await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+      const freshText = [
+        within(fresh).getByText(/writes the PLAYBOOK.md with you/) !== null,
+        within(fresh).getByLabelText('How should this work go?') !== null,
+      ];
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Change Brief with an agent' }));
+      const change = await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+
+      // Assert
+      expect({
+        freshText,
+        change: [
+          within(change).getByText(/changes a copy of the file/) !== null,
+          within(change).getByLabelText('What should change?') !== null,
+        ],
+      }).toEqual({ freshText: [true, true], change: [true, true] });
+    });
+
+    it('lists the playbooks being written with an agent, and only those', () => {
+      // Arrange
+      const workshops: WorkshopView[] = [
+        { id: 'w-1', kind: 'playbook', title: 'Spike', startedAt: NOW, working: true },
+        { id: 'w-2', kind: 'skill', title: 'lint', startedAt: NOW, working: false },
+      ];
+
+      // Act
+      renderTab([BRIEF], new FakeOfficeClient(), workshops);
+
+      // Assert
+      expect(screen.getByRole('region', { name: 'Being written' }).textContent).toBe(
+        'Being writtenSpikeWriting…Open',
+      );
     });
   });
 });
