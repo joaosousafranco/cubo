@@ -570,6 +570,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.turnReading,
     models.review,
     specChanges,
+    filesService,
   );
   const reader = new TurnReader(
     journal,

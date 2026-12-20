@@ -490,6 +490,24 @@ describe('ReviewDesk', () => {
       expect(built.checks.calls[0]?.cwd).toBe(COPY.path);
     });
 
+    it('makes a packet that changed no file and no spec an answer, and one whose changes could not be read not', async () => {
+      // Arrange
+      const answered = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      const unread = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      const changed = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      unread.copies.failOn('changes', 'The copy could not be read.');
+      changed.copies.changed = [{ path: 'README.md', change: 'changed' }];
+
+      // Act
+      for (const built of [answered, unread, changed])
+        await built.review.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      expect(
+        [answered, unread, changed].map((built) => built.journal.get('task-1')?.review?.answer),
+      ).toEqual([true, undefined, undefined]);
+    });
+
     it('writes the copy back to the floor, with the user’s picks, before it delivers the work', async () => {
       // Arrange
       const built = await office([
@@ -674,6 +692,29 @@ describe('ReviewDesk', () => {
 
       // Assert
       expect(built.journal.get('task-1')?.outcome).toBeUndefined();
+    });
+
+    it('closes an answer instead of shipping it, and does not count it delivered', async () => {
+      // Arrange
+      const built = await office([
+        aTask({
+          status: 'idle',
+          turns: 1,
+          finishOnItsOwn: true,
+          worktree: WORKTREE,
+          review: { ...CHECKED, answer: true },
+        }),
+      ]);
+
+      // Act
+      await built.review.finishOnItsOwn(built.journal.get('task-1')!);
+
+      // Assert
+      expect({
+        status: built.journal.get('task-1')?.status,
+        outcome: built.journal.get('task-1')?.outcome,
+        calls: built.branches.calls,
+      }).toEqual({ status: 'closed', outcome: undefined, calls: [] });
     });
 
     it('leaves a packet for the user when its branch does not merge, and a task that is gone', async () => {
@@ -1174,6 +1215,27 @@ describe('ReviewDesk', () => {
           failure: undefined,
           titles: ['Pay by wallet', 'Receipt'],
         });
+      });
+
+      it('a packet that changed no file but intends a spec change is not an answer', async () => {
+        // Arrange
+        const copy = {
+          taskId: 'task-1',
+          source: '/work/orders-api',
+          path: '/office/floors/floor-1/tasks/task-1/copy/files',
+        };
+        const built = await withSpec(
+          [aTask({ status: 'idle', turns: 1, copy })],
+          [intended('task-1', [adding('Receipt')])],
+        );
+
+        // Act
+        await built.review.turnEnded(built.journal.get('task-1')!);
+
+        // Assert
+        expect(built.journal.get('task-1')?.review).toEqual(
+          expect.not.objectContaining({ answer: true }),
+        );
       });
 
       it('finishing on its own writes the change and tells the user', async () => {

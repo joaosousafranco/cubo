@@ -4,6 +4,29 @@ import { CopyBlockedFailure } from './CopyBlockedFailure';
 const models = new TestModels();
 
 describe('Review', () => {
+  describe('isAnswer', () => {
+    it.each([
+      ['its changes were read and are none', { files: [] }, 0, {}, true],
+      ['its changes could not be read', { files: [], known: false as const }, 0, {}, false],
+      ['its changes were never listed', undefined, 0, {}, false],
+      ['it changed a file', { files: [{ path: 'a.md', change: 'new' as const }] }, 0, {}, false],
+      ['it intends a spec change', { files: [] }, 1, {}, false],
+      [
+        'it is one attempt of a race',
+        { files: [] },
+        0,
+        { race: { id: 'race-1', attempt: 1, of: 2 } },
+        false,
+      ],
+    ])('says whether a packet is an answer when %s', (_, changed, deltas, task, expected) => {
+      // Act
+      const answer = models.review.isAnswer(task, changed, deltas);
+
+      // Assert
+      expect(answer).toBe(expected);
+    });
+  });
+
   describe('acceptBlocked', () => {
     it.each([
       ['went through', { conflicts: [], locked: [], written: 2 }, undefined],

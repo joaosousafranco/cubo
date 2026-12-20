@@ -437,6 +437,8 @@ export type ReviewView = {
   readonly locked?: readonly string[];
   /** Files the person's account may not write, with the fix for them. */
   readonly refused?: FolderAccessQuestion;
+  /** The work changed no file and no spec, as the office read it: there is nothing to ship, only to read and close. */
+  readonly answer?: true;
 };
 
 /** A task that repeats itself, as its person decided; the user can pause it, run it now or end it. */

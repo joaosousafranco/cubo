@@ -30,6 +30,8 @@ import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FilesService } from '../files-service/FilesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../spec-change-service/SpecChangeService';
@@ -69,6 +71,8 @@ export class ReviewDesk {
     private readonly turnReading: TurnReading,
     private readonly review: Review,
     private readonly specChanges: SpecChangeService,
+    /** Reads what the work changed, so a packet that changed nothing is an answer. */
+    private readonly files: FilesService,
   ) {}
 
   /**
@@ -100,20 +104,34 @@ export class ReviewDesk {
     }
     if (task.following) return;
     const checks = await this.runChecks(task);
+    const [changed] = await this.files.taskFiles(task.id);
+    const answer = this.review.isAnswer(
+      task,
+      changed,
+      this.specChanges.of(task.id)?.deltas.length ?? 0,
+    );
     const current = this.journal.get(task.id)!;
     if (current.turns !== task.turns || current.status !== 'idle') return;
-    this.journal.save({ ...current, review: { since: this.clock.now(), summary, checks } });
+    this.journal.save({
+      ...current,
+      review: { since: this.clock.now(), summary, checks, ...(answer ? { answer: true } : {}) },
+    });
   }
 
   /**
    * Once the turn's reply was read, a packet whose task finishes on its own is shipped as the user would: merged into the
    * base when it has a branch, accepted otherwise (its copy going back to the floor). A task that moved on meanwhile is
    * left, and so is one whose merge fails, whose copy has files to pick or whose intended change has deltas the floor's
-   * spec moved past: it stays a packet for the user. The user is told what its change wrote into the floor's spec.
+   * spec moved past: it stays a packet for the user. The user is told what its change wrote into the floor's spec. An
+   * answer (nothing changed) is closed instead, as the user would after reading it, and never counts as delivered.
    */
   async finishOnItsOwn(ended: Task): Promise<void> {
     const task = this.journal.get(ended.id);
     if (task?.turns !== ended.turns || task.desk || !this.review.finishesOnItsOwn(task)) return;
+    if (task.review?.answer) {
+      await this.tasks.close(task.id);
+      return;
+    }
     await this.shipNow(task.id, task.worktree ? 'merge' : 'accept', {}, {}, true);
   }
 

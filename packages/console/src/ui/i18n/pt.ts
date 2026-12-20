@@ -2523,6 +2523,7 @@ export const pt: Dictionary = {
     changes: 'Alterações',
     changesOf: 'Alterações a {{path}}',
     noChanges: 'Sem alterações para mostrar.',
+    changesUnknown: 'Não foi possível ler as alterações.',
     commentOn: 'Comentar a linha {{line}}',
     addComment: 'Adicionar comentário',
     removeComment: 'Remover o comentário da linha {{line}}',
