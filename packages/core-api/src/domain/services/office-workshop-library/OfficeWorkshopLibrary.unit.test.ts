@@ -391,6 +391,38 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
+      it.each([
+        ['kind', CONNECTION.replace('kind: openapi', 'kind: graphql')],
+        ['sign-in', CONNECTION.replace('sign-in: bearer', 'sign-in: header X-Api-Key')],
+      ])(
+        'forgets the kept sign-in when the change sets another %s, and asks for it again',
+        async (_field, changed) => {
+          // Arrange
+          const { office, library, id } = await withConnection('tok-old');
+          const calls = office.connectorClients.described.length;
+
+          // Act
+          const fields = await library.secretFields('connection', changed, id);
+          const [saved] = await library.save('connection', changed, { targetId: id });
+
+          // Assert
+          const [secrets] = await office.connectorSecrets.list();
+          expect({
+            fields,
+            saved: saved?.id,
+            secrets,
+            oldTokenUsedAgain: office.connectorClients.described
+              .slice(calls)
+              .some((one) => one.secret === 'tok-old'),
+          }).toEqual({
+            fields: [{ name: 'sign-in', kept: false }],
+            saved: id,
+            secrets: [],
+            oldTokenUsedAgain: false,
+          });
+        },
+      );
+
       it('signs a moved connection in with the sign-in the user typed for it', async () => {
         // Arrange
         const { office, library, id } = await withConnection('tok-old');
@@ -564,6 +596,49 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
+      // BUG: fails today; ConnectorsService.add keeps the sign-in before the connection is stored, and leaves it
+      // behind when storing fails. Drop `.fails` once it does not.
+      it.fails('keeps no typed sign-in when a new connection cannot be stored', async () => {
+        // Arrange
+        const { office, library } = setup();
+        office.connectorRecords.failOn('save', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await library.save('connection', CONNECTION, {
+          secrets: { 'sign-in': 'tok-new' },
+        });
+
+        // Assert
+        const [secrets] = await office.connectorSecrets.list();
+        expect({ failure, secrets }).toEqual({ failure: new StorageFailure('disk'), secrets: [] });
+      });
+
+      it('keeps only the old sign-in, never the typed one, when the connections refuse a change', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+        await office.connectors.add({
+          name: 'Tickets',
+          kind: 'graphql',
+          address: 'https://h/graphql',
+          signIn: { kind: 'bearer' },
+          writes: 'off',
+        });
+
+        // Act
+        const [, failure] = await library.save(
+          'connection',
+          CONNECTION.replace('Issues', 'Tickets'),
+          { targetId: id, secrets: { 'sign-in': 'tok-new' } },
+        );
+
+        // Assert
+        const [secrets] = await office.connectorSecrets.list();
+        expect({ failure, secrets }).toEqual({
+          failure: new InvalidConnectorFailure('A connection is already called "Tickets".'),
+          secrets: [{ id, value: 'tok-old' }],
+        });
+      });
+
       it('asks for no secret when the connections or agent types cannot be read', async () => {
         // Arrange
         const { office, library, id } = await withConnection('tok-1');
@@ -671,6 +746,41 @@ describe('OfficeWorkshopLibrary', () => {
         expect({ fields, missing }).toEqual({
           fields: [{ name: 'API_KEY', kept: false }],
           missing: new InvalidHarnessFailure('Type a value for API_KEY.'),
+        });
+      });
+
+      it.each([
+        ['another argument', '--acp\n--debug'],
+        ['no argument', ''],
+      ])('keeps no value for a change to the same command with %s', async (_case, args) => {
+        // Arrange
+        const { office, library } = setup();
+        await office.harnesses.save(
+          aHarness({
+            id: 'acp',
+            launch: { kind: 'command', command: 'my-agent', args: ['--acp'] },
+            env: { API_KEY: 'old-key' },
+          }),
+        );
+        const changed = HARNESS.replace('--acp', args);
+        const unchanged = await library.secretFields('harness', HARNESS, 'acp');
+
+        // Act
+        const fields = await library.secretFields('harness', changed, 'acp');
+        const [, missing] = await library.save('harness', changed, { targetId: 'acp' });
+
+        // Assert
+        const [all] = await office.harnessesService.list();
+        expect({
+          unchanged,
+          fields,
+          missing,
+          env: all?.find((one) => one.id === 'acp')?.env,
+        }).toEqual({
+          unchanged: [{ name: 'API_KEY', kept: true }],
+          fields: [{ name: 'API_KEY', kept: false }],
+          missing: new InvalidHarnessFailure('Type a value for API_KEY.'),
+          env: { API_KEY: 'old-key' },
         });
       });
 
