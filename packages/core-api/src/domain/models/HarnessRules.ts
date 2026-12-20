@@ -1,12 +1,14 @@
 import type { SelectOption } from '@cubo/contract/kernel/AgentActivity';
 import type { HarnessCompaction } from '@cubo/contract/kernel/Compaction';
 import { MODEL_TIERS, type TierMap } from '@cubo/contract/kernel/Models';
-import type { RunMode } from '@cubo/contract/kernel/RunMode';
+import { RUN_MODES, type RunMode } from '@cubo/contract/kernel/RunMode';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { BuiltInHarnessFailure } from './BuiltInHarnessFailure';
-import type { Harness, HarnessInput, HarnessProbe } from './Harness';
+import type { Harness, HarnessDraft, HarnessInput, HarnessProbe } from './Harness';
 import { InvalidHarnessFailure } from './InvalidHarnessFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SkillFiles } from './SkillFiles';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -14,9 +16,121 @@ const MAX_MODEL_ID = 200;
 
 const MAX_COMPACT_COMMAND = 100;
 
+const MODE_LINE = `A mode line is <run mode>: <mode id>, with a run mode of ${RUN_MODES.join(', ')}.`;
+
 /** Makes and changes harnesses, checked: their environment, tiers, compaction, probes and modes. */
 @Injectable()
 export class HarnessRules {
+  constructor(private readonly skillFiles: SkillFiles) {}
+
+  /**
+   * Reads a HARNESS.md: frontmatter with `name`, `description` and `command`, then the sections `## Args` (one argument
+   * per line), `## Environment` (one variable name per line, never a value) and `## Modes` (`<run mode>: <mode id>`).
+   * Anything else is notes for the user.
+   */
+  parseHarnessDraft(text: string): Result<HarnessDraft, InvalidHarnessFailure> {
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const end = lines.indexOf('---', 1);
+    if (lines[0] !== '---' || end < 0) {
+      return Fail(
+        new InvalidHarnessFailure('A HARNESS.md starts with frontmatter between two --- lines.'),
+      );
+    }
+    const fields = this.skillFiles.frontmatter(lines.slice(1, end));
+    const sections = this.sections(lines.slice(end + 1));
+    const [modeMap, modesFailure] = this.modesOf(sections.get('modes') ?? []);
+    if (modesFailure) return Fail(modesFailure);
+    const [envNames, envFailure] = this.envNamesOf(sections.get('environment') ?? []);
+    if (envFailure) return Fail(envFailure);
+    const [input, failure] = this.validInput({
+      name: fields.get('name') ?? '',
+      description: fields.get('description') ?? '',
+      command: fields.get('command') ?? '',
+      args: sections.get('args') ?? [],
+      modeMap,
+    });
+    if (failure) return Fail(failure);
+    return Ok({ input, envNames });
+  }
+
+  /** A harness as the HARNESS.md that reads back as it: its environment by name only, never a value. */
+  harnessText(harness: Harness): string {
+    const command =
+      harness.launch.kind === 'command' ? harness.launch.command : harness.launch.entry;
+    const args = harness.launch.kind === 'command' ? harness.launch.args : [];
+    return [
+      '---',
+      `name: ${this.fieldValue(harness.name)}`,
+      `description: ${this.fieldValue(harness.description)}`,
+      `command: ${this.fieldValue(command)}`,
+      '---',
+      '',
+      '## Args',
+      ...args,
+      '',
+      '## Environment',
+      ...Object.keys(harness.env),
+      '',
+      '## Modes',
+      ...Object.entries(harness.modeMap).map(([mode, id]) => `${mode}: ${id}`),
+      '',
+    ].join('\n');
+  }
+
+  private sections(lines: readonly string[]): Map<string, string[]> {
+    const sections = new Map<string, string[]>();
+    let current: string[] | undefined;
+    for (const line of lines) {
+      const heading = /^##\s+(.+)$/.exec(line);
+      if (heading) {
+        current = [];
+        sections.set(heading[1]!.trim().toLowerCase(), current);
+      } else if (current && line.trim()) {
+        current.push(line.trim());
+      }
+    }
+    return sections;
+  }
+
+  private envNamesOf(lines: readonly string[]): Result<string[], InvalidHarnessFailure> {
+    const names: string[] = [];
+    for (const name of lines) {
+      if (name.includes('=')) {
+        return Fail(
+          new InvalidHarnessFailure(
+            "Write only the variable's name; you type its value when you save.",
+          ),
+        );
+      }
+      if (!ENV_NAME.test(name)) {
+        return Fail(
+          new InvalidHarnessFailure(`"${name}" is not a valid environment variable name.`),
+        );
+      }
+      if (names.includes(name)) return Fail(new InvalidHarnessFailure(`${name} is named twice.`));
+      names.push(name);
+    }
+    return Ok(names);
+  }
+
+  private modesOf(
+    lines: readonly string[],
+  ): Result<Partial<Record<RunMode, string>>, InvalidHarnessFailure> {
+    const modes: Partial<Record<RunMode, string>> = {};
+    for (const line of lines) {
+      const [, mode = '', id = ''] = /^([^:]+):(.*)$/.exec(line) ?? [];
+      const runMode = RUN_MODES.find((one) => one === mode.trim());
+      if (!runMode || !id.trim()) return Fail(new InvalidHarnessFailure(MODE_LINE));
+      if (modes[runMode]) return Fail(new InvalidHarnessFailure(`${runMode} is named twice.`));
+      modes[runMode] = id.trim();
+    }
+    return Ok(modes);
+  }
+
+  /** A frontmatter value that reads back as written: quoted when the reader would otherwise strip its first character. */
+  private fieldValue(value: string): string {
+    return /^["'>|]/.test(value) ? `"${value}"` : value;
+  }
   createCustomHarness(id: string, input: HarnessInput): Result<Harness, InvalidHarnessFailure> {
     const [valid, failure] = this.validInput(input);
     if (failure) {

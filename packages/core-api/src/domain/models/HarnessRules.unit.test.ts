@@ -1,3 +1,4 @@
+import { aHarness } from '../../../test/builders';
 import { TestModels } from '../../../test/TestModels';
 import { BUILT_IN_HARNESSES, CLAUDE_CODE_HARNESS_ID } from './BuiltInHarnesses';
 import { BuiltInHarnessFailure } from './BuiltInHarnessFailure';
@@ -272,6 +273,133 @@ describe('HarnessRules', () => {
 
     it('returns nothing for blank text', () => {
       expect(models.harnessRules.splitCommandLine('   ')).toEqual([]);
+    });
+  });
+});
+
+describe('HarnessRules drafts', () => {
+  const DRAFT = [
+    '---',
+    'name: My agent',
+    'description: Runs my agent',
+    'command: my-agent',
+    '---',
+    'Notes for the user.',
+    '',
+    '## Args',
+    '--acp',
+    '--profile',
+    'Work laptop',
+    '',
+    '## Environment',
+    'API_KEY',
+    'BASE_URL',
+    '',
+    '## Modes',
+    'plan: read-only',
+    'yolo: full',
+  ].join('\n');
+
+  describe('happy path', () => {
+    it('reads a HARNESS.md as its harness and the names of its environment', () => {
+      // Act
+      const [draft] = models.harnessRules.parseHarnessDraft(DRAFT);
+
+      // Assert
+      expect(draft).toEqual({
+        input: {
+          name: 'My agent',
+          description: 'Runs my agent',
+          command: 'my-agent',
+          args: ['--acp', '--profile', 'Work laptop'],
+          modeMap: { plan: 'read-only', yolo: 'full' },
+        },
+        envNames: ['API_KEY', 'BASE_URL'],
+      });
+    });
+
+    it('reads a harness with only its command', () => {
+      // Act
+      const [draft] = models.harnessRules.parseHarnessDraft('---\nname: A\ncommand: a\n---');
+
+      // Assert
+      expect(draft).toEqual({
+        input: { name: 'A', description: '', command: 'a', args: [], modeMap: {} },
+        envNames: [],
+      });
+    });
+
+    it('writes a harness as a HARNESS.md with its variables named, never their values, that reads back the same', () => {
+      // Arrange
+      const harness = aHarness({
+        name: 'My agent',
+        description: '"Quoted" agent',
+        launch: { kind: 'command', command: 'my-agent', args: ['--acp', 'Work laptop'] },
+        env: { API_KEY: 's3cret' },
+        modeMap: { plan: 'read-only' },
+      });
+
+      // Act
+      const text = models.harnessRules.harnessText(harness);
+      const [draft] = models.harnessRules.parseHarnessDraft(text);
+
+      // Assert
+      expect({ secret: text.includes('s3cret'), draft }).toEqual({
+        secret: false,
+        draft: {
+          input: {
+            name: 'My agent',
+            description: '"Quoted" agent',
+            command: 'my-agent',
+            args: ['--acp', 'Work laptop'],
+            modeMap: { plan: 'read-only' },
+          },
+          envNames: ['API_KEY'],
+        },
+      });
+    });
+
+    it('writes a built-in harness with the entry it starts', () => {
+      // Act
+      const text = models.harnessRules.harnessText(claude);
+
+      // Assert
+      expect(text).toContain('command: claude-agent-acp');
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['A harness', 'A HARNESS.md starts with frontmatter between two --- lines.'],
+      [
+        DRAFT.replace('command: my-agent\n', ''),
+        'A harness needs a command to start its ACP agent.',
+      ],
+      [DRAFT.replace('name: My agent\n', ''), 'A harness needs a name.'],
+      [
+        DRAFT.replace('API_KEY\n', 'API_KEY=abc\n'),
+        "Write only the variable's name; you type its value when you save.",
+      ],
+      [DRAFT.replace('BASE_URL', 'API_KEY'), 'API_KEY is named twice.'],
+      [
+        DRAFT.replace('BASE_URL', 'base-url'),
+        '"base-url" is not a valid environment variable name.',
+      ],
+      [
+        DRAFT.replace('yolo: full', 'fast: full'),
+        'A mode line is <run mode>: <mode id>, with a run mode of manual, plan, streamlined, yolo.',
+      ],
+      [
+        DRAFT.replace('yolo: full', 'yolo'),
+        'A mode line is <run mode>: <mode id>, with a run mode of manual, plan, streamlined, yolo.',
+      ],
+      [DRAFT.replace('yolo: full', 'plan: full'), 'plan is named twice.'],
+    ])('refuses a draft that is not a harness (%#)', (text, message) => {
+      // Act
+      const [, failure] = models.harnessRules.parseHarnessDraft(text);
+
+      // Assert
+      expect(failure).toEqual(new InvalidHarnessFailure(message));
     });
   });
 });
