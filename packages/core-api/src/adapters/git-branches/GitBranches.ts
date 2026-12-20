@@ -1,6 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -123,16 +123,28 @@ export class GitBranches implements Branches {
 
   /**
    * Stages every change and commits it. Scratch the ignore rules let through is taken back out; when anything fails, the
-   * index is put back as it was, so what the agent had staged, and only that, stays staged.
+   * index file is put back byte for byte, so what the agent had staged, and only that, stays staged, intent-to-add and
+   * skip-worktree entries included. An index with unmerged files is refused before anything is touched; a merge whose
+   * conflicts are all resolved and staged is finished as a merge commit.
    */
   async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
     const [changes, statusFailure] = await this.changes(folder);
     if (statusFailure) return Fail(statusFailure);
-    const [index, indexFailure] = await this.git.run(folder, ['write-tree']);
-    if (indexFailure) return Fail(indexFailure);
+    // git write-tree refuses an index with unmerged files: a merge left half done is never committed over.
+    const [, unmerged] = await this.git.run(folder, ['write-tree']);
+    if (unmerged) return Fail(unmerged);
+    const [indexPath, pathFailure] = await this.git.run(folder, [
+      'rev-parse',
+      '--git-path',
+      'index',
+    ]);
+    if (pathFailure) return Fail(pathFailure);
+    const index = resolve(folder, indexPath.trim());
+    // A repository with nothing staged yet may have no index at all: putting it back is removing it.
+    const saved = await readFile(index).catch(() => undefined);
     const scratch = changes.filter((change) => this.isScratch(change)).map((change) => change.path);
     const committed = await this.stageAndCommit(folder, message, scratch);
-    if (committed) await this.git.run(folder, ['read-tree', index.trim()]);
+    if (committed) await (saved ? writeFile(index, saved) : rm(index, { force: true }));
     return committed ? Fail(committed) : Ok(undefined);
   }
 
