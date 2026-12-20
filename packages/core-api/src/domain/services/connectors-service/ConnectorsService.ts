@@ -110,14 +110,11 @@ export class ConnectorsService {
   }
 
   /**
-   * Changes a connection. With `forgetSignIn`, the change and forgetting its kept sign-in are one step: nothing is
-   * forgotten when the change is refused, and the old sign-in is put back when the changed connection cannot be stored.
+   * Changes a connection. One sent somewhere else (another kind, address or way of signing in) must not take its kept
+   * sign-in there: the change and forgetting it are one step. Nothing is forgotten when the change is refused, and the
+   * old sign-in is put back when the changed connection cannot be stored.
    */
-  async update(
-    connectorId: string,
-    changes: Partial<ConnectorInput>,
-    { forgetSignIn = false }: { readonly forgetSignIn?: boolean } = {},
-  ): Promise<Changed> {
+  async update(connectorId: string, changes: Partial<ConnectorInput>): Promise<Changed> {
     const [connector, failure] = await this.get(connectorId);
     if (failure) return Fail(failure);
     const [changed, invalid] = this.connectorRules.changeConnector(connector, changes);
@@ -126,7 +123,7 @@ export class ConnectorsService {
     if (listFailure) return Fail(listFailure);
     if (this.taken(all, changed))
       return Fail(new InvalidConnectorFailure(`A connection is already called "${changed.name}".`));
-    if (forgetSignIn) return this.moveSignedOut(changed);
+    if (this.connectorRules.moves(connector, changed)) return this.moveSignedOut(changed);
     return changed.operations.length === 0 ? this.describe(changed) : this.store(changed);
   }
 

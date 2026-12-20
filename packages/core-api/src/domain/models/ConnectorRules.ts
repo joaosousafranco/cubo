@@ -16,6 +16,9 @@ import { SecretSigns } from './SecretSigns';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 
+/** Where a connection is and how it signs in there: a change to any of it sends the connection somewhere else. */
+export type ConnectorPlace = Pick<ConnectorInput, 'kind' | 'address' | 'signIn'>;
+
 export const MAX_CONNECTOR_NAME = 60;
 
 export const MAX_CONNECTOR_ADDRESS = 2000;
@@ -200,11 +203,11 @@ export class ConnectorRules {
   }
 
   /** Whether a change sends the connection somewhere else: another kind, address or way of signing in. */
-  moves(connector: Connector, input: ConnectorInput): boolean {
+  moves(connector: Connector, next: ConnectorPlace): boolean {
     return (
-      input.kind !== connector.kind ||
-      input.address.trim() !== connector.address ||
-      this.signInText(input.signIn) !== this.signInText(connector.signIn)
+      next.kind !== connector.kind ||
+      next.address.trim() !== connector.address ||
+      this.signInText(next.signIn) !== this.signInText(connector.signIn)
     );
   }
 

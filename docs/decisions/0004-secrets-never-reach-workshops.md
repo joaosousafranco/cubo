@@ -41,7 +41,8 @@ Because the agent may still be told a secret by the user, the office checks as w
 - A key in `secrets` the draft did not ask for is refused, so nothing can be smuggled into a harness's environment. A
   sign-in for a connection that signs in with nothing is refused too.
 - A kept secret never moves somewhere new: a connection whose kind, address or sign-in changes has its secret
-  forgotten before the change is saved, and a harness whose command or arguments change keeps no environment value.
+  forgotten as the change is saved, whether it is changed with an agent or by hand in the Connections tab (the rule
+  lives in `ConnectorsService.update`, so both ways sign it out), and a harness whose command or arguments change keeps no environment value.
   The dialog then asks for them again (`kept: false`). A harness that already has a secret on its command line cannot
   be changed with an agent, because its draft would show it.
 - Every harness environment value is typed at save, even a harmless one, so the rule has no exceptions to explain.

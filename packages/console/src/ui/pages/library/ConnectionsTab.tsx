@@ -90,6 +90,17 @@ export function draftOf(connector: ConnectorView): ConnectionDraft {
   };
 }
 
+/** Whether the draft sends the connection somewhere else, so the office forgets its kept sign-in when it is saved. */
+export function movesFrom(connector: ConnectorView, draft: ConnectionDraft): boolean {
+  const before = draftOf(connector);
+  return (
+    draft.kind !== before.kind ||
+    draft.address.trim() !== before.address ||
+    draft.signIn !== before.signIn ||
+    draft.signInName.trim() !== before.signInName
+  );
+}
+
 const isKind = (value: string): value is ConnectorKind =>
   CONNECTOR_KINDS.some((kind) => kind === value);
 
@@ -108,6 +119,8 @@ function ConnectionForm({ editing, onDone }: { editing?: ConnectorView; onDone: 
   const pickType = (id: string, picked: boolean) =>
     change({ types: picked ? [...draft.types, id] : draft.types.filter((each) => each !== id) });
   const named = draft.signIn === 'header' || draft.signIn === 'env';
+  const signsOut = editing?.signedIn === true && movesFrom(editing, draft);
+  const keepsSecret = editing?.signedIn === true && !signsOut;
   const label = editing ? t('connections.edit', { name: editing.name }) : t('connections.add');
 
   const save = async (event: FormEvent) => {
@@ -222,8 +235,8 @@ function ConnectionForm({ editing, onDone }: { editing?: ConnectorView; onDone: 
           <>
             <Input
               type="password"
-              aria-label={t(editing?.signedIn ? 'connections.newSecret' : 'connections.secret')}
-              placeholder={t(editing?.signedIn ? 'connections.keepSecret' : 'connections.secret')}
+              aria-label={t(keepsSecret ? 'connections.newSecret' : 'connections.secret')}
+              placeholder={t(keepsSecret ? 'connections.keepSecret' : 'connections.secret')}
               autoComplete="new-password"
               maxLength={10000}
               value={draft.secret}
@@ -232,6 +245,7 @@ function ConnectionForm({ editing, onDone }: { editing?: ConnectorView; onDone: 
             <p className="text-xs text-muted-foreground">{t('connections.secretHint')}</p>
           </>
         )}
+        {signsOut && <p className="text-xs text-muted-foreground">{t('connections.signsOut')}</p>}
       </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 text-sm font-medium">{t('connections.writes')}</legend>

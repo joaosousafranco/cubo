@@ -1652,6 +1652,8 @@ export const en = {
     newSecret: 'New token or key',
     keepSecret: 'Leave empty to keep the current one',
     secretHint: 'Kept only on this computer, readable by you alone. Agents never see it.',
+    signsOut:
+      'Changing the kind, address or sign-in signs this connection out: its current token or key is forgotten when you save.',
     writes: 'Changes',
     writesOff: 'Read only',
     writesAsk: 'Ask before each change',

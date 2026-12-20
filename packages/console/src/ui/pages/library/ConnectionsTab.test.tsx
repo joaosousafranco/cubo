@@ -309,6 +309,45 @@ describe('ConnectionsTab', () => {
     });
   });
 
+  it('says a signed-in connection signs out once its address, kind or sign-in changes, and asks for the sign-in anew', async () => {
+    // Arrange
+    const { user } = renderTab([TRACKER, NOTES]);
+    await user.click(screen.getByRole('button', { name: 'Edit Tracker' }));
+    const form = screen.getByRole('form', { name: 'Edit Tracker' });
+    const hint = () => within(form).queryByText(/signs this connection out/) !== null;
+    const before = hint();
+    await user.type(within(form).getByLabelText('Address'), 'x');
+
+    // Act
+    const moved = {
+      hint: hint(),
+      secret: within(form).queryByLabelText('Token or key') !== null,
+    };
+    await user.type(within(form).getByLabelText('Address'), '{Backspace}');
+    const back = hint();
+    await user.click(within(form).getByRole('radio', { name: 'Header' }));
+    const header = hint();
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Notes' }));
+    const signedOut = screen.getByRole('form', { name: 'Edit Notes' });
+    await user.type(within(signedOut).getByLabelText('Command'), 'x');
+
+    // Assert
+    expect({
+      before,
+      moved,
+      back,
+      header,
+      notSignedIn: within(signedOut).queryByText(/signs this connection out/),
+    }).toEqual({
+      before: false,
+      moved: { hint: true, secret: true },
+      back: false,
+      header: true,
+      notSignedIn: null,
+    });
+  });
+
   it('keeps the edit open when the office refuses it, sending no sign-in, and keeps the types ticked', async () => {
     // Arrange
     const client = new FakeOfficeClient();
