@@ -108,22 +108,23 @@ describe('TasksService', () => {
       });
     });
 
-    it('tells how the task found its person', async () => {
+    it('posts no notice when someone of the office takes the task or it queues, only when a hire took it', async () => {
       // Arrange
-      const office = await loaded();
+      const office = await loaded({ settings: { maxWorking: 2 } });
+      await office.tasksService.create(FOR_RITA);
+      await office.tasksService.create({ ...FOR_DEVELOPERS, hireName: 'Zeno' });
 
       // Act
-      await office.tasksService.create(FOR_RITA);
+      await office.tasksService.create(FOR_DEVELOPERS);
 
       // Assert
       expect(office.events.notices).toEqual([
         expect.objectContaining({
           kind: 'taskOutcome',
-          taskId: 'task-1',
-          title: 'Fix the bug',
-          outcome: 'assigned',
-          staffId: 'staff-1',
-          name: 'Rita',
+          taskId: 'task-2',
+          outcome: 'hired',
+          staffId: 'hire-1',
+          name: 'Zeno',
           agentTypeId: 'software-engineer',
         }),
       ]);

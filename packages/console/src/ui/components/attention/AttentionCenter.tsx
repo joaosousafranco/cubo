@@ -21,7 +21,6 @@ type AttentionControl = { readonly open: boolean; readonly setOpen: (open: boole
 const BELL: Record<Tone, { readonly icon: string; readonly badge: string }> = {
   error: { icon: 'text-destructive', badge: 'bg-destructive text-destructive-foreground' },
   warning: { icon: 'text-warning', badge: 'bg-warning text-warning-foreground' },
-  info: { icon: '', badge: 'bg-primary text-primary-foreground' },
 };
 
 const AttentionContext = createContext<AttentionControl>({ open: false, setOpen: () => undefined });
@@ -37,8 +36,8 @@ export const useAttention = () => useContext(AttentionContext);
 
 /**
  * One bell and one queue over whatever you are doing. Decide holds only what blocks someone; Updates are for reading later;
- * Health is the office looking after itself. The bell counts the decisions waiting and the notices not read yet: red when
- * one is an error, amber when one is a warning.
+ * Health is the office looking after itself. The bell counts only the decisions waiting, red when a task failed and amber
+ * otherwise; each tab keeps its own unread count.
  */
 export function AttentionCenter() {
   const attention = useInjection(Attention);
@@ -51,13 +50,11 @@ export function AttentionCenter() {
   const health = snapshot.notices.filter((notice) => attention.isHealth(notice));
   const unread = (list: typeof updates) => list.filter((notice) => !notice.read).length;
   const bell = attention.bellOf(snapshot);
-  const count = bell.decisions + bell.unread;
-  const parts = [
-    ...(bell.decisions > 0 ? [t('attention.decisions', { count: bell.decisions })] : []),
-    ...(bell.unread > 0 ? [t('attention.unread', { count: bell.unread })] : []),
-  ];
+  const count = bell.decisions;
   const label =
-    parts.length > 0 ? t('attention.open', { what: parts.join(', ') }) : t('attention.openNone');
+    count > 0
+      ? t('attention.open', { what: t('attention.decisions', { count }) })
+      : t('attention.openNone');
   const look = bell.tone ? BELL[bell.tone] : undefined;
   const close = () => setOpen(false);
   return (

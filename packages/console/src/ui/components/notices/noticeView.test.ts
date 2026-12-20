@@ -220,6 +220,30 @@ describe('noticeView', () => {
     });
   });
 
+  it('tells how many times someone went ahead on a task, and the latest, in English and Portuguese', () => {
+    // Arrange
+    const notice = aNotice({
+      kind: 'told',
+      taskId: 'task-1',
+      title: 'Fix',
+      staffId: 'staff-1',
+      action: 'git push',
+      actionKind: 'commit',
+      count: 3,
+    });
+    const view = (language: string) =>
+      noticeView(new OfficeSelectors(), notice, SNAPSHOT, i18n.getFixedT(language)).title;
+
+    // Act
+    const titles = [view('en'), view('pt-PT')];
+
+    // Assert
+    expect(titles).toEqual([
+      'Ada went ahead 3 times; latest: git push',
+      'Ada avançou 3 vezes; a última: git push',
+    ]);
+  });
+
   it('tells that the floor’s lead answered someone’s questions, and opens the task', () => {
     // Act
     const one = viewOf({
