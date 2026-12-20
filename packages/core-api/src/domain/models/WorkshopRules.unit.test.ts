@@ -64,11 +64,48 @@ describe('WorkshopRules', () => {
       models.workshopRules.workshopTitle('rule', '---\nkind: limit\n---\n', 'Fallback'),
       models.workshopRules.workshopTitle('agentType', 'no frontmatter', 'Fallback'),
       models.workshopRules.workshopTitle('agentType', undefined, 'Fallback'),
+      models.workshopRules.workshopTitle('connection', '---\nname: Issues\n---\n', 'Fallback'),
+      models.workshopRules.workshopTitle('harness', '---\nname: My agent\n---\n', 'Fallback'),
     ];
 
     // Assert
-    expect(titles).toEqual(['Spike', 'Reviewer', 'lint', 'Fallback', 'Fallback', 'Fallback']);
+    expect(titles).toEqual([
+      'Spike',
+      'Reviewer',
+      'lint',
+      'Fallback',
+      'Fallback',
+      'Fallback',
+      'Issues',
+      'My agent',
+    ]);
   });
+
+  it.each([
+    [
+      'connection',
+      'a connection',
+      'CONNECTION.md',
+      ['mcpStdio, mcpHttp, openapi or graphql', 'header <Header-Name>'],
+    ],
+    ['harness', 'a harness', 'HARNESS.md', ['## Environment', 'manual, plan, streamlined or yolo']],
+  ] as const)(
+    'tells a %s’s agent its format and never to write a secret',
+    (kind, noun, file, format) => {
+      // Act
+      const persona = models.workshopRules.workshopPersona(kind);
+
+      // Assert
+      expect({
+        noun: persona.includes(`write ${noun} for`),
+        file: persona.includes(`the file ${file}`),
+        format: format.map((text) => persona.includes(text)),
+        secrets: persona.includes(
+          'Never write a token, key, password or variable value. Name it; the user types it when they save.',
+        ),
+      }).toEqual({ noun: true, file: true, format: [true, true], secrets: true });
+    },
+  );
 
   it('knows a path inside the folder, with either separator, and nothing above it', () => {
     // Act

@@ -1724,11 +1724,15 @@ export const en = {
       skill: 'New skill with an agent',
       rule: 'New guard rail with an agent',
       playbook: 'New playbook with an agent',
+      connection: 'New connection with an agent',
+      harness: 'New harness with an agent',
     },
     changeTitle: {
       agentType: 'Change an agent type with an agent',
       skill: 'Change a skill with an agent',
       playbook: 'Change a playbook with an agent',
+      connection: 'Change a connection with an agent',
+      harness: 'Change a harness with an agent',
     },
     hint: {
       agentType:
@@ -1738,12 +1742,18 @@ export const en = {
       rule: 'An agent writes the guard rail with you in a scratch folder. Tell it what to stop, check or ask for.',
       playbook:
         'An agent writes the PLAYBOOK.md with you in a scratch folder. Tell it how the work should go, step by step; it asks what it needs.',
+      connection:
+        'An agent writes the CONNECTION.md with you in a scratch folder. It never sees a token or key: you type the sign-in when you save. Do not paste secrets in the chat.',
+      harness:
+        'An agent writes the HARNESS.md with you in a scratch folder. It names the environment variables but never sees their values: you type them when you save. Do not paste secrets in the chat.',
     },
     first: {
       agentType: 'What should this agent type do?',
       skill: 'What should this skill teach?',
       rule: 'What should this guard rail do?',
       playbook: 'How should this work go?',
+      connection: 'What should this connection reach?',
+      harness: 'Which agent should this harness start?',
     },
     changeHint:
       'An agent changes a copy of the file with you. The change shows line by line; nothing changes until you save it.',

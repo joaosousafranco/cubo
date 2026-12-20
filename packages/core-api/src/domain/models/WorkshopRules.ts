@@ -1,3 +1,4 @@
+import { CONNECTOR_KINDS, WRITE_POLICIES } from '@cubo/contract/kernel/Connectors';
 import {
   ALL_CHECKS,
   MAX_PLAYBOOK_STEPS,
@@ -10,9 +11,11 @@ import {
   RULE_KINDS,
   type RuleKind,
 } from '@cubo/contract/kernel/Rules';
+import { RUN_MODES } from '@cubo/contract/kernel/RunMode';
 import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+import { MAX_CONNECTOR_ADDRESS, MAX_CONNECTOR_NAME } from './ConnectorRules';
 import { InvalidRuleFailure } from './InvalidRuleFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type PermissionDecision, PermissionPolicy } from './PermissionPolicy';
@@ -27,6 +30,13 @@ import {
 import { SkillFiles } from './SkillFiles';
 import type { PermissionRequest } from './Task';
 import { DRAFT_FILES, type RuleDraft } from './Workshop';
+
+/** The words of a list as prose: `a, b or c`. */
+const either = (words: readonly string[]) => words.join(', ').replace(/, (?=[^,]*$)/, ' or ');
+
+/** How a connection or a harness keeps its secrets out of the draft. */
+const NO_SECRETS =
+  'Never write a token, key, password or variable value. Name it; the user types it when they save.';
 
 const FORMATS: Readonly<Record<WorkshopKind, string>> = {
   agentType: [
@@ -56,12 +66,35 @@ const FORMATS: Readonly<Record<WorkshopKind, string>> = {
     'Frontmatter keys:',
     `- name (its id: lower-case letters, digits and single hyphens, at most ${MAX_PLAYBOOK_ID} characters)`,
     `- title (at most ${MAX_PLAYBOOK_TITLE} characters) and description (what it is for, at most ${MAX_PLAYBOOK_DESCRIPTION} characters)`,
-    `- floors: the floors it is for, one of ${PLAYBOOK_FLOORS.join(', ').replace(/, (?=[^,]*$)/, ' or ')}`,
+    `- floors: the floors it is for, one of ${either(PLAYBOOK_FLOORS)}`,
     `- send-back: how many times a failing gate sends work back before it comes to the user, from 0 to ${MAX_SEND_BACKS} (default ${DEFAULT_SEND_BACKS})`,
     `Each step: a title of at most ${MAX_PLAYBOOK_TITLE} characters, then these lines, then what the step's people must do:`,
     '- Who: the id of the agent type whose people do it, or `you` for the user. The first step is for an agent type.',
     `- Gate: (optional) what must pass to move on: the title of a check from the floor's rules (at most ${MAX_PLAYBOOK_GATE}`,
     `  characters), or \`${ALL_CHECKS}\` for every check.`,
+  ].join('\n'),
+  connection: [
+    'A connection is a CONNECTION.md: how the office reaches an MCP server or an API for its people. Only frontmatter',
+    'between two `---` lines, one `key: value` per line; anything after it is notes the office ignores.',
+    `- name (at most ${MAX_CONNECTOR_NAME} characters)`,
+    `- kind: ${either(CONNECTOR_KINDS)} (mcpStdio is an MCP server the office starts with a command; mcpHttp`,
+    '  an MCP server at a URL; openapi a REST API from its OpenAPI description; graphql a GraphQL API)',
+    `- address (at most ${MAX_CONNECTOR_ADDRESS} characters): the command line for mcpStdio, else the http or https URL`,
+    "- sign-in: none, bearer, header <Header-Name> (a header of the API's own) or env <VARIABLE>",
+    '  (a variable the server the office starts reads). A server the office starts signs in with env or none; anything',
+    '  else with bearer or header.',
+    `- writes: ${either(WRITE_POLICIES)} (off refuses an operation that changes something; ask waits for the user's OK)`,
+    '- agent-types (optional): the comma-separated ids of the agent types that may use it; left out, every type.',
+    NO_SECRETS,
+  ].join('\n'),
+  harness: [
+    'A harness is a HARNESS.md: how the office starts an agent that speaks the Agent Client Protocol (ACP).',
+    'Frontmatter between two `---` lines: name, description (one line) and command (the program that starts the agent).',
+    'Then these sections, each optional, one item per line:',
+    "- `## Args`: the command's arguments, one per line, written as they are (no quotes).",
+    '- `## Environment`: the names of the variables the agent starts with, one per line (letters, digits, underscores).',
+    `- \`## Modes\`: \`<run mode>: <the agent's mode id>\`, with a run mode of ${either(RUN_MODES)}.`,
+    NO_SECRETS,
   ].join('\n'),
 };
 
@@ -71,6 +104,8 @@ const NOUNS: Readonly<Record<WorkshopKind, string>> = {
   skill: 'a skill',
   rule: 'a guard rail',
   playbook: 'a playbook',
+  connection: 'a connection',
+  harness: 'a harness',
 };
 
 /** Who answers in a workshop, what it may write, and the rule drafts it reads back. */
@@ -106,7 +141,10 @@ export class WorkshopRules {
     const fields = draft?.startsWith('---')
       ? this.skillFiles.frontmatter(draft.split('\n').slice(1))
       : undefined;
-    const named = kind === 'skill' ? fields?.get('name') : fields?.get('title');
+    const named =
+      kind === 'agentType' || kind === 'playbook' || kind === 'rule'
+        ? fields?.get('title')
+        : fields?.get('name');
     return named?.trim() ? named.trim().slice(0, 80) : fallback;
   }
 
