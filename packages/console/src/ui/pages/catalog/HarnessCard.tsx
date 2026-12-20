@@ -1,6 +1,6 @@
 import type { HarnessView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { KeyRound, Pencil, Radar, Settings2, Trash2 } from 'lucide-react';
+import { KeyRound, Pencil, Radar, Settings2, Trash2, WandSparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -130,6 +130,16 @@ export function HarnessCard({ harness }: { harness: HarnessView }) {
           {probing ? t('harnesses.probing') : t('harnesses.probe')}
         </Button>
         <span className="flex-1" />
+        {!harness.builtIn && (
+          <IconButton
+            label={t('workshops.changeWith', { name: harness.name })}
+            onClick={() =>
+              openDialog({ kind: 'workshop', workshopKind: 'harness', targetId: harness.id })
+            }
+          >
+            <WandSparkles aria-hidden />
+          </IconButton>
+        )}
         <IconButton
           label={harness.builtIn ? t('harnesses.settings') : t('harnesses.edit')}
           onClick={() => openDialog({ kind: 'harness', harnessId: harness.id })}

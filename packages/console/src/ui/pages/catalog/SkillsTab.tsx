@@ -288,9 +288,6 @@ function SkillCard({
         </fieldset>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <IconButton label={t('library.edit')} onClick={() => setEditing(true)}>
-            <Pencil aria-hidden />
-          </IconButton>
           <IconButton
             label={t('workshops.changeWith', { name: skill.id })}
             onClick={() =>
@@ -298,6 +295,9 @@ function SkillCard({
             }
           >
             <WandSparkles aria-hidden />
+          </IconButton>
+          <IconButton label={t('library.edit')} onClick={() => setEditing(true)}>
+            <Pencil aria-hidden />
           </IconButton>
           {floorId && <CopySkill skillId={skill.id} floorId={floorId} />}
           <IconButton

@@ -135,20 +135,6 @@ export function AgentTypesTab() {
             <div className="mt-auto flex items-center gap-2">
               {!agentType.registry && (
                 <IconButton
-                  label={t('agentTypes.edit')}
-                  onClick={() => openDialog({ kind: 'agentType', agentTypeId: agentType.id })}
-                >
-                  <Pencil aria-hidden />
-                </IconButton>
-              )}
-              <IconButton
-                label={t('agentTypes.manifest.open')}
-                onClick={() => openDialog({ kind: 'manifest', agentTypeId: agentType.id })}
-              >
-                <FileText aria-hidden />
-              </IconButton>
-              {!agentType.registry && (
-                <IconButton
                   label={t('workshops.changeWith', { name: agentType.title })}
                   onClick={() =>
                     openDialog({
@@ -159,6 +145,20 @@ export function AgentTypesTab() {
                   }
                 >
                   <WandSparkles aria-hidden />
+                </IconButton>
+              )}
+              <IconButton
+                label={t('agentTypes.manifest.open')}
+                onClick={() => openDialog({ kind: 'manifest', agentTypeId: agentType.id })}
+              >
+                <FileText aria-hidden />
+              </IconButton>
+              {!agentType.registry && (
+                <IconButton
+                  label={t('agentTypes.edit')}
+                  onClick={() => openDialog({ kind: 'agentType', agentTypeId: agentType.id })}
+                >
+                  <Pencil aria-hidden />
                 </IconButton>
               )}
               {floor && snapshot.floors.length > 1 && (
