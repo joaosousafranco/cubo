@@ -1054,8 +1054,8 @@ export const pt: Dictionary = {
     confirmDrop: 'Descartar esta entrada? As novas tarefas deixam de começar com ela.',
   },
   spec: {
-    hint: 'O que o produto deste piso faz: as suas capacidades, os requisitos de cada uma e os cenários quando/então que os mostram. Cada nova tarefa aqui começa com o seu índice; as pessoas propõem capacidades a partir do seu trabalho.',
-    none: 'Este piso ainda não tem especificação. A especificação diz o que o produto deste piso faz: as suas capacidades, os requisitos de cada uma e os cenários quando/então que os mostram. Fica guardada nos dados do escritório, cada nova tarefa aqui lê-a, e as tarefas mantêm-na atualizada quando os cenários são entregues.',
+    hint: 'O que o produto deste piso faz: as suas capacidades, os requisitos de cada uma e os cenários quando/então que os mostram. Cada nova tarefa aqui começa com o seu índice.',
+    none: 'Este piso ainda não tem especificação. A especificação diz o que o produto deste piso faz: as suas capacidades, os requisitos de cada uma e os cenários quando/então que os mostram. Fica guardada nos dados do escritório e cada nova tarefa aqui lê-a.',
     addCapability: 'Adicionar uma capacidade',
     editCapability: 'Editar a capacidade',
     proposals: 'Propostas',
