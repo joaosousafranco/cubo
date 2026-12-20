@@ -22,6 +22,7 @@ import { AgentTypesService } from '../../domain/services/agent-types-service/Age
 import { ChatTranscriptBook } from '../../domain/services/chat-transcript-book/ChatTranscriptBook';
 import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 import { PermissionDesk } from '../../domain/services/permission-desk/PermissionDesk';
+import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
 import { ChatContexts } from '../../domain/services/session-contexts/ChatContexts';
 import { WorkshopContexts } from '../../domain/services/session-contexts/WorkshopContexts';
@@ -76,6 +77,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   OfficeEvents,
   OfficeOracle,
   PermissionDesk,
+  PlaybookLibrary,
   PseudoTerminals,
   RulesService,
   SettingsService,
