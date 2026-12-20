@@ -3,6 +3,7 @@ import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import { InvalidRuleFailure } from '../../models/InvalidRuleFailure';
+import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
 import { RuleNotFoundFailure } from '../../models/RuleNotFoundFailure';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
@@ -12,6 +13,8 @@ const models = new TestModels();
 
 const SKILL = '---\nname: lint\ndescription: Lints\n---\nRun the linter.';
 const AGENT = '---\ntitle: Reviewer\nharness: harness-1\nrun-mode: plan\n---\nReview.';
+const PLAYBOOK =
+  '---\nname: spike\ntitle: Spike\ndescription: Tries an idea out.\n---\n\n## Try\nWho: software-engineer\n\nTry it.';
 
 function setup() {
   const office = testOffice({
@@ -23,11 +26,18 @@ function setup() {
     office.agentTypesService,
     office.skills,
     office.rules,
+    office.playbookLibrary,
     models.workshopRules,
     models.manifestText,
     models.officeTools,
   );
   return { office, library };
+}
+
+async function withPlaybook() {
+  const context = setup();
+  await context.office.playbookLibrary.add(PLAYBOOK);
+  return context;
 }
 
 describe('OfficeWorkshopLibrary', () => {
@@ -145,6 +155,109 @@ describe('OfficeWorkshopLibrary', () => {
     expect({ agent: agent?.constructor.name, rule }).toEqual({
       agent: 'InvalidAgentTypeFailure',
       rule: new InvalidRuleFailure('A RULE.md starts with frontmatter between two --- lines.'),
+    });
+  });
+
+  describe('playbooks', () => {
+    describe('happy path', () => {
+      it('reads a playbook as its PLAYBOOK.md', async () => {
+        // Arrange
+        const { library } = await withPlaybook();
+
+        // Act
+        const [text] = await library.read('playbook', 'spike');
+
+        // Assert
+        expect(text).toBe(PLAYBOOK);
+      });
+
+      it('adds a new playbook for the whole office and changes one it names', async () => {
+        // Arrange
+        const { office, library } = await withPlaybook();
+        const other = PLAYBOOK.replace('name: spike\ntitle: Spike', 'name: probe\ntitle: Probe');
+
+        // Act
+        const [added] = await library.save('playbook', other, undefined, 'floor-1');
+        const [changed] = await library.save(
+          'playbook',
+          PLAYBOOK.replace('Try it.', 'Try it fast.'),
+          'spike',
+        );
+
+        // Assert
+        expect({
+          added,
+          changed,
+          text: office.playbookLibrary.get('spike')?.text.includes('Try it fast.'),
+          ids: office.playbookLibrary.list().map((one) => one.id),
+        }).toEqual({
+          added: { id: 'probe' },
+          changed: { id: 'spike' },
+          text: true,
+          ids: ['probe', 'spike'],
+        });
+      });
+
+      it('tells a playbook’s agent the agent types it may name, and nothing for other kinds', async () => {
+        // Arrange
+        const { office, library } = setup();
+        await office.agentTypes.save(anAgentType({ id: 'floor-director', hidden: true }));
+
+        // Act
+        const context = await library.context('playbook');
+        const others = await Promise.all(
+          (['agentType', 'skill', 'rule'] as const).map((kind) => library.context(kind)),
+        );
+
+        // Assert
+        expect({ context, others }).toEqual({
+          context: [
+            'The agent types a step may name in `Who:` (id — title):',
+            '- software-engineer — Software Engineer',
+          ].join('\n'),
+          others: [undefined, undefined, undefined],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('cannot read a playbook that is gone', async () => {
+        // Arrange
+        const { library } = setup();
+
+        // Act
+        const [, failure] = await library.read('playbook', 'gone');
+
+        // Assert
+        expect(failure).toEqual(new PlaybookNotFoundFailure('gone'));
+      });
+
+      it('refuses a playbook draft that does not read, and a change to one that is gone', async () => {
+        // Arrange
+        const { library } = setup();
+
+        // Act
+        const [, invalid] = await library.save('playbook', 'Try it.');
+        const [, gone] = await library.save('playbook', PLAYBOOK, 'gone');
+
+        // Assert
+        expect({ invalid: invalid?.constructor.name, gone }).toEqual({
+          invalid: 'InvalidPlaybookFailure',
+          gone: new PlaybookNotFoundFailure('gone'),
+        });
+      });
+
+      it('lists no agent types when the store fails', async () => {
+        // Arrange
+        const { office, library } = setup();
+        office.agentTypes.failOn('list', new StorageFailure('disk'));
+
+        // Act
+        const context = await library.context('playbook');
+
+        // Assert
+        expect(context).toBeUndefined();
+      });
     });
   });
 });

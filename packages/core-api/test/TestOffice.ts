@@ -764,6 +764,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
       agentTypesService,
       skills,
       rules,
+      playbookLibrary,
       models.workshopRules,
       models.manifestText,
       models.officeTools,

@@ -211,7 +211,7 @@ export type PlaybookView = {
 };
 
 /** A skill in the office library: its SKILL.md and what its frontmatter says. */
-/** A workshop: an agent writing an agent type, a skill or a guard rail with the user. */
+/** A workshop: an agent writing an agent type, a skill, a guard rail or a playbook with the user. */
 export type WorkshopView = {
   readonly id: string;
   readonly kind: WorkshopKind;
@@ -219,7 +219,7 @@ export type WorkshopView = {
   readonly startedAt: string;
   readonly working: boolean;
   readonly floorId?: string;
-  /** What it changes: an agent type's or a skill's id. */
+  /** What it changes: an agent type's, a skill's or a playbook's id. */
   readonly targetId?: string;
   /** The file it started from, when it changes something. */
   readonly base?: string;

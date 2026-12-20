@@ -41,6 +41,7 @@ class FakeLibrary extends OfficeWorkshopLibrary {
       mock(),
       mock(),
       mock(),
+      mock(),
       models.workshopRules,
       models.manifestText,
       models.officeTools,
@@ -60,6 +61,10 @@ class FakeLibrary extends OfficeWorkshopLibrary {
     if (this.refusal) return Fail(this.refusal);
     this.saved.push([kind, text, targetId, floorId]);
     return Ok({ id: 'saved-1' });
+  }
+
+  override async context(kind: WorkshopKind): Promise<string | undefined> {
+    return kind === 'playbook' ? 'Agent types: software-engineer' : undefined;
   }
 }
 
@@ -271,6 +276,21 @@ describe('Workshops', () => {
       draft: SKILL,
       persona: true,
     });
+  });
+
+  it('tells a playbook’s agent what the library gives it to know', async () => {
+    // Arrange
+    const { workshops, runtime } = setup();
+
+    // Act
+    const [started] = await workshops.start('playbook', 'A way to try ideas out');
+
+    // Assert
+    expect({
+      title: started?.title,
+      persona: runtime.requests[0]?.instructions.endsWith('Agent types: software-engineer'),
+      file: runtime.requests[0]?.instructions.includes('PLAYBOOK.md'),
+    }).toEqual({ title: 'A way to try ideas out', persona: true, file: true });
   });
 
   it('sends more, refuses while it answers, and stops an answer', async () => {

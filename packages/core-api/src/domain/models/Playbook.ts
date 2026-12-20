@@ -1,6 +1,15 @@
 import type { PlaybookFloors, PlaybookStep } from '@cubo/contract/kernel/Playbooks';
 
 export const MAX_PLAYBOOK_TEXT = 50_000;
+/** The longest id (a PLAYBOOK.md's `name`). */
+export const MAX_PLAYBOOK_ID = 64;
+/** The longest title, of a playbook and of each of its steps. */
+export const MAX_PLAYBOOK_TITLE = 60;
+export const MAX_PLAYBOOK_DESCRIPTION = 300;
+/** The longest gate: a check's title. */
+export const MAX_PLAYBOOK_GATE = 80;
+/** How many times a failing gate sends work back when the playbook does not say. */
+export const DEFAULT_SEND_BACKS = 2;
 /** How much of what the person before said the next one reads. */
 export const MAX_HANDOVER = 4000;
 /**

@@ -11,21 +11,21 @@ import {
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { InvalidPlaybookFailure } from './InvalidPlaybookFailure';
-import { MAX_HANDOVER, MAX_PLAYBOOK_TEXT, type Playbook, type PlaybookManifest } from './Playbook';
+import {
+  DEFAULT_SEND_BACKS,
+  MAX_HANDOVER,
+  MAX_PLAYBOOK_DESCRIPTION,
+  MAX_PLAYBOOK_GATE,
+  MAX_PLAYBOOK_ID,
+  MAX_PLAYBOOK_TEXT,
+  MAX_PLAYBOOK_TITLE,
+  type Playbook,
+  type PlaybookManifest,
+} from './Playbook';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 
 const PLAYBOOK_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-const MAX_ID = 64;
-
-const MAX_TITLE = 60;
-
-const MAX_DESCRIPTION = 300;
-
-const MAX_GATE = 80;
-
-const DEFAULT_SEND_BACKS = 2;
 
 type Moved = { readonly at: string; readonly staffId?: string; readonly handover?: string };
 
@@ -55,8 +55,8 @@ export class PlaybookRules {
     agentTypeIds: readonly string[],
   ): Result<PlaybookStep, InvalidPlaybookFailure> {
     const title = heading.replace(/^\d+[.)]\s*/, '').trim();
-    if (!title || title.length > MAX_TITLE)
-      return this.invalid(`A step's title has 1 to ${MAX_TITLE} characters.`);
+    if (!title || title.length > MAX_PLAYBOOK_TITLE)
+      return this.invalid(`A step's title has 1 to ${MAX_PLAYBOOK_TITLE} characters.`);
     const fields = new Map<string, string>();
     let start = 0;
     for (const line of lines) {
@@ -71,9 +71,9 @@ export class PlaybookRules {
       return this.invalid(`"${title}" is for "${who}", which is not an agent type of the office.`);
     }
     const gate = fields.get('gate');
-    if (gate !== undefined && (!gate || gate.length > MAX_GATE)) {
+    if (gate !== undefined && (!gate || gate.length > MAX_PLAYBOOK_GATE)) {
       return this.invalid(
-        `A gate names a check of the floor's rules in 1 to ${MAX_GATE} characters, or "${ALL_CHECKS}".`,
+        `A gate names a check of the floor's rules in 1 to ${MAX_PLAYBOOK_GATE} characters, or "${ALL_CHECKS}".`,
       );
     }
     return Ok({
@@ -104,18 +104,18 @@ export class PlaybookRules {
     }
     const fields = this.skillFiles.frontmatter(lines.slice(1, end));
     const id = fields.get('name') ?? '';
-    if (!PLAYBOOK_ID.test(id) || id.length > MAX_ID) {
+    if (!PLAYBOOK_ID.test(id) || id.length > MAX_PLAYBOOK_ID) {
       return this.invalid(
-        `A playbook's name is its id: lower-case letters, digits and single hyphens, at most ${MAX_ID}.`,
+        `A playbook's name is its id: lower-case letters, digits and single hyphens, at most ${MAX_PLAYBOOK_ID}.`,
       );
     }
     const title = fields.get('title') || id;
-    if (title.length > MAX_TITLE)
-      return this.invalid(`A playbook's title has at most ${MAX_TITLE} characters.`);
+    if (title.length > MAX_PLAYBOOK_TITLE)
+      return this.invalid(`A playbook's title has at most ${MAX_PLAYBOOK_TITLE} characters.`);
     const description = fields.get('description') ?? '';
-    if (!description || description.length > MAX_DESCRIPTION) {
+    if (!description || description.length > MAX_PLAYBOOK_DESCRIPTION) {
       return this.invalid(
-        `A playbook needs a description of what it is for, at most ${MAX_DESCRIPTION} characters.`,
+        `A playbook needs a description of what it is for, at most ${MAX_PLAYBOOK_DESCRIPTION} characters.`,
       );
     }
     const floors = fields.get('floors') || 'any';
