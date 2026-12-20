@@ -394,6 +394,217 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     }, 40_000);
   });
 
+  describe('a main that took copies of the branch’s commits', () => {
+    /** Sends the task a message and waits for its next packet. */
+    async function send(taskId: string, text: string) {
+      const turns = office.task(taskId)?.turns ?? 0;
+      valueIn(await office.run('tasks.send', { taskId, text, attachments: [] }), z.unknown());
+      await vi.waitFor(
+        () => {
+          const now = office.task(taskId);
+          expect(
+            now?.status === 'idle' && now.review !== undefined && (now.turns ?? 0) > turns,
+          ).toBe(true);
+        },
+        { timeout: 20_000, interval: 100 },
+      );
+    }
+
+    /** A packet whose branch has two commits of its own, `notes.txt` then `more.txt`, with main moved on since. */
+    async function twoCommits() {
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      await send(taskId, 'write-file more.txt and commit');
+      const commits = (
+        await git(office.project, 'rev-list', '--reverse', `main..${branchOf(taskId)}`)
+      )
+        .trim()
+        .split('\n');
+      await writeFile(join(office.project, 'other.txt'), 'Someone else’s work.\n');
+      await git(office.project, 'add', 'other.txt');
+      await git(office.project, 'commit', '-q', '-m', 'Other work');
+      return { taskId, commits };
+    }
+
+    /**
+     * Main moves on, then gets a fix: the fix's parent is not the branch's tip, so a pick of it on the branch is a copy, never
+     * the very same commit (which it would be, made in the same second on the same parent).
+     */
+    async function mainGetsAFix() {
+      for (const [path, message] of [
+        ['other.txt', 'Other work'],
+        ['fix.txt', 'Fix'],
+      ] as const) {
+        await writeFile(join(office.project, path), `${message}.\n`);
+        await git(office.project, 'add', path);
+        await git(office.project, 'commit', '-q', '-m', message);
+      }
+    }
+
+    it('is delivered as already in main, with the notice and no new commit, when main cherry-picked every commit and the branch stayed as it was', async () => {
+      // Arrange
+      const { taskId, commits } = await twoCommits();
+      await git(office.project, 'cherry-pick', ...commits);
+      const tip = (await git(office.project, 'rev-parse', branchOf(taskId))).trim();
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        commits: commits.length,
+        branch: (await git(office.project, 'rev-parse', branchOf(taskId))).trim(),
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        main: await mainTip(),
+        told: await alreadyMerged(),
+      }).toEqual({
+        commits: 2,
+        branch: tip,
+        ok: true,
+        failure: undefined,
+        outcome: 'delivered',
+        main: before,
+        told: ['main'],
+      });
+    }, 60_000);
+
+    it('merges as usual when main cherry-picked only some of the commits', async () => {
+      // Arrange
+      const { taskId, commits } = await twoCommits();
+      await git(office.project, 'cherry-pick', commits[0]!);
+      const tip = (await git(office.project, 'rev-parse', branchOf(taskId))).trim();
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      const parents = (await git(office.project, 'rev-list', '--parents', '-n', '1', 'main'))
+        .trim()
+        .split(' ')
+        .slice(1);
+      const files = await onMain();
+      expect({
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        parents,
+        files: ['notes.txt', 'more.txt'].filter((path) => files.includes(path)),
+        told: await alreadyMerged(),
+      }).toEqual({
+        ok: true,
+        failure: undefined,
+        outcome: 'delivered',
+        parents: [before, tip],
+        files: ['notes.txt', 'more.txt'],
+        told: [],
+      });
+    }, 60_000);
+
+    it('has nothing to merge when the branch’s only commit is a fix it cherry-picked from main, and is not delivered', async () => {
+      // Arrange: main gets a fix after the task started, and the task's branch picks it, a copy with a parent of its own.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'hello there');
+      await mainGetsAFix();
+      await git(worktreeOf(taskId), 'cherry-pick', 'main');
+      const own = Number(
+        await git(office.project, 'rev-list', '--count', `main..${branchOf(taskId)}`),
+      );
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        own,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        main: await mainTip(),
+        told: await alreadyMerged(),
+      }).toEqual({
+        own: 1,
+        ok: false,
+        failure: expect.objectContaining({ name: 'NothingToMergeFailure', into: 'main' }),
+        outcome: undefined,
+        main: before,
+        told: [],
+      });
+    }, 40_000);
+
+    it('has nothing to merge, and is not delivered, when the agent cherry-picked main’s fix and then rebased onto main', async () => {
+      // Arrange: the agent picks main's fix, then rebases, which drops the copy as main has it.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'hello there');
+      await mainGetsAFix();
+      await git(worktreeOf(taskId), 'cherry-pick', 'main');
+      const picked = (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim();
+      await git(worktreeOf(taskId), 'rebase', '-q', 'main');
+      const rebased = (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim();
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        picked: picked !== before,
+        rebased,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        status: office.task(taskId)?.status,
+        outcome: office.task(taskId)?.outcome,
+        main: await mainTip(),
+        told: await alreadyMerged(),
+      }).toEqual({
+        picked: true,
+        rebased: before,
+        ok: false,
+        failure: expect.objectContaining({ name: 'NothingToMergeFailure', into: 'main' }),
+        status: 'idle',
+        outcome: undefined,
+        main: before,
+        told: [],
+      });
+    }, 40_000);
+  });
+
+  describe('a main whose checkout has changes nobody committed', () => {
+    it('refuses the merge with a BaseUncommittedFailure, leaving main and its changes as they were', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      await writeFile(join(office.project, 'README.md'), '# Orders, being edited\n');
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        main: await mainTip(),
+        status: await git(office.project, 'status', '--porcelain'),
+      }).toEqual({
+        ok: false,
+        failure: expect.objectContaining({
+          name: 'BaseUncommittedFailure',
+          into: 'main',
+          message: 'main has changes nobody committed; commit them first.',
+        }),
+        outcome: undefined,
+        main: before,
+        status: ' M README.md\n',
+      });
+    }, 40_000);
+  });
+
   describe('a merge that conflicts', () => {
     /**
      * Two tasks that each commit their own `shared.txt`; the first is merged, so the second conflicts with main. The second
