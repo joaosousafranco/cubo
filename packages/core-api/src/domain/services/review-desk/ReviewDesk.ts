@@ -308,7 +308,7 @@ export class ReviewDesk {
 
   /**
    * Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. Work whose changes could
-   * not be read is kept rather than thrown away unseen, and the user is told so.
+   * not be read is kept rather than thrown away unseen, and the user is told so; a clean worktree goes all the same.
    */
   async drop(taskId: string): Promise<Result<void, ReviewFailure>> {
     const [task, failure] = this.inReview(taskId, 'drop');
@@ -317,9 +317,10 @@ export class ReviewDesk {
     const [, closeFailure] = await this.end(task, 'dropped');
     if (closeFailure) return Fail(closeFailure);
     // A worktree with changes nobody committed stays, and so does its branch: git refuses to delete it. Git refuses to
-    // remove a worktree it cannot read too.
-    if (task.worktree) await this.branches.remove(task.worktree.repository, task.worktree.branch);
-    if (listed?.known === false) this.tellWorkKept(task);
+    // remove a worktree it cannot read too. Only a branch that stayed means the work is still there.
+    if (!task.worktree) return Ok(undefined);
+    const [, kept] = await this.branches.remove(task.worktree.repository, task.worktree.branch);
+    if (kept && listed?.known === false) this.tellWorkKept(task);
     return Ok(undefined);
   }
 
