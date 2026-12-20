@@ -54,7 +54,7 @@ closes agents, terminals and browsers and flushes every write.
       floor.json                  the floor record itself
       tasks.json  staff.json  chats.json  chat-transcripts/
       notebook.json  rules.json  acting.json  lead.json  designs.json  apps.json
-      scripts.json  scripts/  spec.json  usage.json  materialized.json
+      scripts.json  scripts/  spec.json  spec-changes.json  usage.json  materialized.json
       browser/                    the floor's browser profile
       tasks/<taskId>/
         transcript.json  attachments.json
