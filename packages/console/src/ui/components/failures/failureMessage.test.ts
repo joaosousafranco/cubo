@@ -44,6 +44,15 @@ describe('failureMessage', () => {
       { name: 'InvalidKeptScriptFailure', why: 'unheard of', message: 'Server words.' },
       'Server words.',
     ],
+    [
+      {
+        name: 'MergeConflictFailure',
+        into: 'main',
+        files: ['CHANGELOG.md', 'src/a.ts'],
+        message: 'x',
+      },
+      'This branch conflicts with main in CHANGELOG.md and src/a.ts. Keep it as a branch, or send it back to resolve, in Review.',
+    ],
     [{ name: 'KeptScriptNotFoundFailure', scriptId: 's-1' }, 'That script was removed.'],
     [
       { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },

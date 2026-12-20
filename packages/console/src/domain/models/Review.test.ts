@@ -121,6 +121,24 @@ describe('Review', () => {
     });
   });
 
+  it('asks the person to merge the base into their branch and resolve the files that conflict', () => {
+    // Act
+    const message = reviewModel.resolveConflictMessage('cubo/vat', 'main', [
+      'CHANGELOG.md',
+      'src/a.ts',
+    ]);
+
+    // Assert
+    expect(message).toBe(
+      [
+        '[Review] Merging cubo/vat into main conflicts in:',
+        '- CHANGELOG.md',
+        '- src/a.ts',
+        'Merge main into your branch, resolve the conflicts, commit the result, and tell me when it is done.',
+      ].join('\n'),
+    );
+  });
+
   it('lists a race’s attempts in order, with where each stands', () => {
     // Arrange
     const race = (attempt: number) => ({ id: 'race-1', attempt, of: 4 });
