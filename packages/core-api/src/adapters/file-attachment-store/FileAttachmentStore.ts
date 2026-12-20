@@ -20,7 +20,8 @@ const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z
 
 /**
  * Kept attachments in a private JSON file in each task's folder on its floor, so a queued task keeps them across
- * restarts. Files for an agent go in `.cubo/attachments` in its folder, which ignores itself in git.
+ * restarts. Files for an agent go in `.cubo/attachments` in its folder, which ignores itself in git, leaving the rest of `.cubo`
+ * (apps) to the project.
  */
 @Injectable()
 export class FileAttachmentStore implements AttachmentStore {
@@ -62,7 +63,7 @@ export class FileAttachmentStore implements AttachmentStore {
     const staging = join(folder, ...STAGING);
     try {
       await mkdir(staging, { recursive: true });
-      await writeFile(join(folder, STAGING[0]!, '.gitignore'), '*\n');
+      await writeFile(join(staging, '.gitignore'), '*\n');
       const taken = new Set<string>();
       const paths: string[] = [];
       for (const attachment of attachments) {

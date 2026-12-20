@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -143,7 +144,8 @@ describe('FileAttachmentStore', () => {
     expect({
       paths,
       content: await readFile(join(work, '.cubo', 'attachments', 'notes.txt'), 'utf8'),
-      ignore: await readFile(join(work, '.cubo', '.gitignore'), 'utf8'),
+      ignore: await readFile(join(work, '.cubo', 'attachments', '.gitignore'), 'utf8'),
+      officeIgnore: existsSync(join(work, '.cubo', '.gitignore')),
     }).toEqual({
       paths: [
         '.cubo/attachments/notes.txt',
@@ -155,6 +157,7 @@ describe('FileAttachmentStore', () => {
       ],
       content: 'hello',
       ignore: '*\n',
+      officeIgnore: false,
     });
   });
 
