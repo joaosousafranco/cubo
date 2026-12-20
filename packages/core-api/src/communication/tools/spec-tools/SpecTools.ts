@@ -25,6 +25,8 @@ import type { Task } from '../../../domain/models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../../domain/models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FloorDirector } from '../../../domain/services/floor-director/FloorDirector';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../../../domain/services/spec-change-service/SpecChangeService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecService } from '../../../domain/services/spec-service/SpecService';
@@ -37,6 +39,9 @@ import { ToolFamily } from '../tool-family/ToolFamily';
 
 /** The most scenario ids a refusal names; past it, it says how many more. */
 const LISTED_SCENARIOS_MAX = 20;
+
+/** A director's check that failed: the change stays recorded, and nobody is told. */
+const ignoreCheck = (): void => undefined;
 
 /** The longest id a tool takes. */
 const ID_MAX = 100;
@@ -99,6 +104,7 @@ export class SpecTools extends ToolFamily {
     private readonly changeText: SpecChangeText,
     private readonly staff: StaffRepository,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly director: FloorDirector,
   ) {
     super();
   }
@@ -159,6 +165,9 @@ export class SpecTools extends ToolFamily {
           const replaced = this.specChanges.of(task.id) !== undefined;
           const [change, failure] = await this.specChanges.intend(task, deltas);
           if (failure) return Fail(new ToolRefusal(this.refusal(failure, 'Not recorded')));
+          // The director checks the change in the background: the lead is told later, if at all, and a check that
+          // fails changes nothing here.
+          void this.director.checkChange(task.id, change.updatedAt).catch(ignoreCheck);
           return Ok(this.recorded(change, replaced));
         },
       }),

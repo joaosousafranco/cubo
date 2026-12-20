@@ -828,6 +828,7 @@ export const pt: Dictionary = {
       restarted: '{{lead}} reiniciou “{{task}}”',
       started: '{{lead}} começou “{{task}}” para si',
       conflict: '{{lead}} foi avisado de que “{{task}}” se sobrepõe a “{{text}}”',
+      contradiction: '{{lead}} avisou “{{task}}” de que a sua alteração contradiz {{text}}',
     },
   },
   card: {

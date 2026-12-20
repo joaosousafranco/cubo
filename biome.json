@@ -82,6 +82,8 @@
         "packages/core-api/src/communication/tools/spec-tools/SpecTools.ts",
         "packages/core-api/src/communication/tools/spec-tools/SpecTools.unit.test.ts",
         "packages/core-api/src/domain/models/SpecChangeText.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-director/FloorDirector.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-lead/FloorLead.unit.test.ts",
         "packages/core-api/src/domain/services/teamwork-service/TeamworkService.unit.test.ts",
         "packages/console/src/ui/pages/rules/SpecRequirementForm.tsx",
         "packages/console/src/ui/pages/rules/SpecCapabilityCard.test.tsx",

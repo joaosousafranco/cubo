@@ -413,6 +413,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.taskCards,
     floors,
+    specChanges,
+    models.intendedChanges,
   );
   const lead = new FloorLead(
     floors,
@@ -432,6 +434,10 @@ export function testOffice(options: TestOfficeOptions = {}) {
     taskCardBoard,
     models.taskCards,
     spec,
+    specChanges,
+    models.specChangeText,
+    models.specText,
+    models.intendedChanges,
   );
   const staffing = new TaskStaffing(
     floors,
@@ -711,6 +717,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     taskCardBoard,
     models.taskCards,
     models.taskOverlaps,
+    spec,
+    specChanges,
+    models.specChangeText,
   );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(

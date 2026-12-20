@@ -814,6 +814,7 @@ export const en = {
       restarted: '{{lead}} restarted “{{task}}”',
       started: '{{lead}} started “{{task}}” for you',
       conflict: '{{lead}} was told “{{task}}” overlaps “{{text}}”',
+      contradiction: '{{lead}} told “{{task}}” its change contradicts {{text}}',
     },
   },
   card: {

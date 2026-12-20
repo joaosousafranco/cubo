@@ -2,17 +2,30 @@ import type { ScenarioMark, SpecDelta, SpecScenario } from '@cubo/contract/kerne
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { IntendedChanges } from './IntendedChanges';
-import type { SpecChange } from './SpecChange';
+import { LEAD_BRIEF_CHARS, LEAD_ROLE } from './LeadAnswer';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OracleText } from './OracleText';
+import type { SpecCapability } from './SpecCapability';
+import type { Contradiction, ContradictionQuestion, SpecChange } from './SpecChange';
 
 /** What a change says when it has no deltas. */
 export const NO_SPEC_CHANGE = 'No spec change.';
+
+/** The most contradictions the director names about one change. */
+export const CONTRADICTIONS_MAX = 3;
+
+/** A line of the director's answer that names a contradiction: the scenario's id, then why. */
+const CONTRADICTION_LINE = /^CONTRADICTS\s+(\S+?)\s*:\s*(.*)$/i;
 
 type Described = Pick<SpecChange, 'deltas' | 'marks'>;
 
 /** Writes a task's intended change to its floor's spec for its agents: each delta, and what checks found. */
 @Injectable()
 export class SpecChangeText {
-  constructor(private readonly intended: IntendedChanges) {}
+  constructor(
+    private readonly intended: IntendedChanges,
+    private readonly oracleText: OracleText,
+  ) {}
 
   /** One line per delta, each scenario under it with its latest mark. */
   describe(change: Described): string {
@@ -46,6 +59,68 @@ export class SpecChangeText {
       ...scenarios.map(
         (scenario) => `- ${scenario.id} When ${scenario.when}, then ${scenario.then}`,
       ),
+    ].join('\n');
+  }
+
+  /** What the director is asked, once, about a change: whether it contradicts a scenario the spec keeps. */
+  contradictionInstruction({ lead, floorName, change, context }: ContradictionQuestion): string {
+    return [
+      `You are ${lead.name}, the lead of the floor "${floorName}". ${LEAD_ROLE}`,
+      ...(lead.instructions?.trim()
+        ? [`Your own way of working:\n${this.oracleText.clip(lead.instructions, LEAD_BRIEF_CHARS)}`]
+        : []),
+      "A task's lead recorded how the task will change the floor's spec:",
+      '<<<',
+      change,
+      '>>>',
+      "What the floor's spec says now, in the capabilities the change touches:",
+      '<<<',
+      context,
+      '>>>',
+      'Say whether the change contradicts a scenario of the spec that it does not itself change or remove: a ' +
+        'scenario that could no longer be true once the change is built.',
+      `Reply "NONE" when nothing contradicts, or at most ${CONTRADICTIONS_MAX} lines "CONTRADICTS <scenario id>: <why, ` +
+        'in one short sentence>". Reply nothing else.',
+    ].join('\n');
+  }
+
+  /**
+   * The contradictions the director named, at most {@link CONTRADICTIONS_MAX}, once each: only about a scenario of the
+   * capabilities it was shown, in a requirement the change does not itself change or remove (`touched`).
+   */
+  parseContradiction(
+    answer: string,
+    capabilities: readonly SpecCapability[],
+    touched: readonly string[],
+  ): readonly Contradiction[] {
+    const scenarios = new Map(
+      capabilities
+        .flatMap((capability) => capability.requirements)
+        .filter((requirement) => !touched.includes(requirement.id))
+        .flatMap((requirement) => requirement.scenarios)
+        .map((scenario) => [scenario.id, scenario]),
+    );
+    const found: Contradiction[] = [];
+    for (const raw of answer.split('\n')) {
+      const [, id = '', said = ''] = CONTRADICTION_LINE.exec(raw.trim()) ?? [];
+      const scenario = scenarios.get(id);
+      const why = this.oracleText.trimChars(said.trim(), '"*`');
+      if (!scenario || !why || found.some((each) => each.scenario.id === id)) continue;
+      found.push({ scenario, why });
+      if (found.length === CONTRADICTIONS_MAX) break;
+    }
+    return found;
+  }
+
+  /** What the director tells a task's lead about the scenarios its change may contradict. */
+  contradictionMessage(leadName: string, found: readonly Contradiction[]): string {
+    return [
+      `[${leadName}, the floor director] Your intended change may contradict the floor's spec:`,
+      ...found.map(
+        ({ scenario, why }) =>
+          `- ${scenario.id} When ${scenario.when}, then ${scenario.then}: ${why}`,
+      ),
+      'If the change should alter those scenarios, add them to it with spec_intend; otherwise keep to them.',
     ].join('\n');
   }
 

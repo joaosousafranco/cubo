@@ -3,7 +3,12 @@ import { TaskOverlaps } from './TaskOverlaps';
 
 const overlaps = new TaskOverlaps();
 
-function card(taskId: string, files: readonly string[], parentTaskId?: string): TaskCard {
+function card(
+  taskId: string,
+  files: readonly string[],
+  parentTaskId?: string,
+  requirements: readonly string[] = [],
+): TaskCard {
   return {
     taskId,
     title: taskId,
@@ -15,6 +20,7 @@ function card(taskId: string, files: readonly string[], parentTaskId?: string): 
     goal: 'Goal',
     direction: [],
     files,
+    requirements,
   };
 }
 
@@ -29,7 +35,9 @@ describe('TaskOverlaps', () => {
         const found = overlaps.between(cards);
 
         // Assert
-        expect(found).toEqual([{ key: 'a|b', a: cards[1], b: cards[0], files: ['src/a.ts'] }]);
+        expect(found).toEqual([
+          { key: 'a|b', a: cards[1], b: cards[0], files: ['src/a.ts'], requirements: [] },
+        ]);
       });
 
       it('reports two trees that share only their 25th file', () => {
@@ -65,6 +73,29 @@ describe('TaskOverlaps', () => {
         ).toEqual([{ key: 'a|b', a: 'a', b: 'b', files: ['x.ts', 'y.ts'] }]);
       });
 
+      it('reports two trees that share a requirement and no file, with the shared requirements', () => {
+        // Arrange
+        const cards = [
+          card('a', ['x.ts'], undefined, ['req-2', 'req-1', 'req-3']),
+          card('b', ['y.ts'], undefined, ['req-1', 'req-2']),
+          card('b-1', ['z.ts'], 'b'),
+        ];
+
+        // Act
+        const found = overlaps.between(cards);
+
+        // Assert
+        expect(
+          found.map(({ key, a, b, files, requirements }) => ({
+            key,
+            a: a.taskId,
+            b: b.taskId,
+            files,
+            requirements,
+          })),
+        ).toEqual([{ key: 'a|b', a: 'a', b: 'b', files: [], requirements: ['req-1', 'req-2'] }]);
+      });
+
       it('uses the lowest task id of a tree whose root card is not on the board', () => {
         // Arrange
         const cards = [card('a-3', ['x.ts'], 'a'), card('a-2', ['x.ts'], 'a'), card('b', ['x.ts'])];
@@ -83,9 +114,9 @@ describe('TaskOverlaps', () => {
       it('never reports a task and its own sub-task, or trees sharing nothing', () => {
         // Arrange
         const cards = [
-          card('a', ['x.ts']),
-          card('a-1', ['x.ts'], 'a'),
-          card('c', ['z.ts']),
+          card('a', ['x.ts'], undefined, ['req-1']),
+          card('a-1', ['x.ts'], 'a', ['req-1']),
+          card('c', ['z.ts'], undefined, ['req-2']),
           card('d', []),
         ];
 
