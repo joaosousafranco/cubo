@@ -305,6 +305,118 @@ describe('NodeWorkspaceFiles', () => {
     });
   });
 
+  describe('entryKind, unlink and removeEmptyFolder', () => {
+    it('tells a plain file, a link and a folder apart without following the link', async () => {
+      // Arrange
+      await symlink(join(parent, 'secret.txt'), join(root, 'out.txt'));
+      await symlink(join(root, 'src'), join(root, 'src-link'));
+
+      // Act
+      const kinds = await Promise.all(
+        ['README.md', 'out.txt', 'src-link', 'src'].map(async (path) => {
+          const [kind] = await files.entryKind(root, path);
+          return kind;
+        }),
+      );
+
+      // Assert
+      expect(kinds).toEqual(['file', 'link', 'link', 'other']);
+    });
+
+    it('removes a plain file, and a link by itself, never what it points to', async () => {
+      // Arrange
+      await symlink(join(parent, 'secret.txt'), join(root, 'out.txt'));
+      await symlink(join(root, 'src'), join(root, 'src-link'));
+
+      // Act
+      const results = await Promise.all(
+        ['README.md', 'out.txt', 'src-link'].map((path) => files.unlink(root, path)),
+      );
+
+      // Assert
+      expect({
+        failures: results.map(([, failure]) => failure),
+        left: (await readdir(root)).sort(),
+        secret: await readFile(join(parent, 'secret.txt'), 'utf8'),
+        src: await readdir(join(root, 'src')),
+      }).toEqual({
+        failures: [undefined, undefined, undefined],
+        left: ['.git', 'src'],
+        secret: 'secret',
+        src: ['app.ts'],
+      });
+    });
+
+    it('never removes a folder, and says what is not there or lies outside', async () => {
+      // Arrange
+      await symlink(parent, join(root, 'out'));
+
+      // Act
+      const [, folder] = await files.unlink(root, 'src');
+      const [, missing] = await files.unlink(root, 'nope.md');
+      const [, outside] = await files.entryKind(root, 'out/secret.txt');
+      const [, noName] = await files.entryKind(root, 'src/');
+      const [, dots] = await files.entryKind(root, 'src/..');
+      const [, backslash] = await files.unlink(root, 'src\\..\\README.md');
+
+      // Assert
+      expect({
+        folder,
+        missing,
+        outside,
+        noName,
+        dots,
+        backslash,
+        src: await readdir(join(root, 'src')),
+      }).toEqual({
+        folder: new InvalidPathFailure('src'),
+        missing: new FileNotFoundFailure('nope.md'),
+        outside: new InvalidPathFailure('out'),
+        noName: new InvalidPathFailure('src/'),
+        dots: new InvalidPathFailure('src/..'),
+        backslash: new InvalidPathFailure('src\\..\\README.md'),
+        src: ['app.ts'],
+      });
+    });
+
+    it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+      'says a file it may not remove cannot be removed',
+      async () => {
+        // Arrange
+        await mkdir(join(root, 'locked'));
+        await writeFile(join(root, 'locked', 'held.md'), 'held');
+        await chmod(join(root, 'locked'), 0o500);
+
+        // Act
+        const [, failure] = await files.unlink(root, 'locked/held.md');
+
+        // Assert
+        expect(failure).toEqual(new FileNotReadableFailure('locked/held.md'));
+      },
+    );
+
+    it('removes a folder only when it is empty, and never a link to one', async () => {
+      // Arrange
+      await mkdir(join(root, 'empty'));
+      await symlink(join(root, 'empty'), join(root, 'empty-link'));
+
+      // Act
+      const [full] = await files.removeEmptyFolder(root, 'src');
+      const [link] = await files.removeEmptyFolder(root, 'empty-link');
+      const [empty] = await files.removeEmptyFolder(root, 'empty');
+      const [, missing] = await files.removeEmptyFolder(root, 'empty');
+
+      // Assert
+      expect({ full, link, empty, missing, left: (await readdir(root)).sort() }).toEqual({
+        full: false,
+        link: false,
+        empty: true,
+        missing: new FileNotFoundFailure('empty'),
+        left: ['.git', 'README.md', 'empty-link', 'src'],
+      });
+    });
+  });
+
   describe('create, write, move and remove', () => {
     it('creates a file and a folder, writes the file, moves it and removes the folder', async () => {
       // Act

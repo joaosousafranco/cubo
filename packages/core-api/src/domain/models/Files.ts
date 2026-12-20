@@ -41,6 +41,9 @@ export type FileContent =
   | { readonly kind: 'binary'; readonly size: number }
   | { readonly kind: 'tooLarge'; readonly size: number };
 
+/** What is at a path itself, links not followed: a plain file, a link, or anything else (a folder). */
+export type EntryKind = 'file' | 'link' | 'other';
+
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
 
 export type FileChange = { readonly path: string; readonly change: ChangeKind };

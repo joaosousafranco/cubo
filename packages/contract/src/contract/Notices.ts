@@ -111,6 +111,17 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     /** How many more requirements than those named. */
     more: z.number(),
   }),
+  /**
+   * The office took the library files it had written out of a floor's project: how many it removed, and how many it kept
+   * because the user changed them (they are the user's now).
+   */
+  z.object({
+    kind: z.literal('libraryCleaned'),
+    floorId: z.string(),
+    floorName: z.string(),
+    removed: z.number(),
+    kept: z.number(),
+  }),
 ]);
 
 export type NoticeBody = z.infer<typeof noticeBodySchema>;

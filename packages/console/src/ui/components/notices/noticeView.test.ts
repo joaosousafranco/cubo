@@ -324,6 +324,45 @@ describe('noticeView', () => {
       open: { staffId: 'staff-1', taskId: 'task-1' },
     });
   });
+  describe('libraryCleaned', () => {
+    const cleanedUp = (removed: number, kept: number): NoticeBody => ({
+      kind: 'libraryCleaned',
+      floorId: 'floor-1',
+      floorName: 'orders-api',
+      removed,
+      kept,
+    });
+
+    it('says in one line how many library files the office took out of the project and kept for the user', () => {
+      // Act
+      const titles = [cleanedUp(12, 0), cleanedUp(1, 2), cleanedUp(0, 1), cleanedUp(0, 3)].map(
+        (body) => viewOf(body),
+      );
+
+      // Assert
+      expect(titles).toEqual([
+        {
+          title: 'The office took out 12 library files it had written into “orders-api”',
+          tone: 'info',
+        },
+        {
+          title:
+            'The office took out 1 library file it had written into “orders-api”; kept 2 you changed',
+          tone: 'info',
+        },
+        {
+          title: 'The office kept 1 library file in “orders-api” that you changed: it is yours now',
+          tone: 'info',
+        },
+        {
+          title:
+            'The office kept 3 library files in “orders-api” that you changed: they are yours now',
+          tone: 'info',
+        },
+      ]);
+    });
+  });
+
   describe('specApplied', () => {
     const applied = (
       overrides: Partial<Extract<NoticeBody, { kind: 'specApplied' }>> = {},

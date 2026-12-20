@@ -152,6 +152,16 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'libraryCleaned':
+      return {
+        title:
+          notice.removed === 0
+            ? t('toast.libraryKeptOnly', { count: notice.kept, floor: notice.floorName })
+            : `${t('toast.libraryCleaned', { count: notice.removed, floor: notice.floorName })}${
+                notice.kept > 0 ? t('toast.libraryKept', { count: notice.kept }) : ''
+              }`,
+        tone: 'info',
+      };
     case 'specApplied': {
       // Each list names at most NOTICE_REQUIREMENTS_MAX; an intended change has too few deltas for both to run over, so
       // the ones not named are written ones only when the written list is full.
