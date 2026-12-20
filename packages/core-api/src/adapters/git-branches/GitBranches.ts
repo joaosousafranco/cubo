@@ -216,9 +216,9 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Merges the branch into the checkout here, once it brings something `target` does not have yet: a commit of its own,
-   * or one whose changes `target` lacks. A branch whose own work already reached `target` (merged, rebased or
-   * cherry-picked by hand) is already there, and nothing is merged.
+   * Merges the branch into the checkout here, once a merge would change something: a commit of its own, or changes
+   * `target` lacks. A branch that would change nothing is already there when its own work reached `target` (merged,
+   * rebased, cherry-picked or squashed by hand), and has nothing to merge otherwise.
    */
   private async mergeIn(
     folder: string,
@@ -226,8 +226,9 @@ export class GitBranches implements Branches {
     target: string,
   ): Promise<Result<MergeOutcome, MergeFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
-    if (ahead?.trim() === '0' || (await this.everyChangeIn(folder, branch))) {
-      if (await this.ownWorkIn(folder, branch)) return Ok({ into: target, already: true });
+    if (ahead?.trim() === '0' || (await this.changesNothing(folder, branch))) {
+      if ((await this.ownWorkIn(folder, branch)) || (await this.squashedOwnWork(folder, branch)))
+        return Ok({ into: target, already: true });
       return Fail(new NothingToMergeFailure(branch, target));
     }
     const [, failure] = await this.git.run(folder, ['merge', '--no-ff', '--no-edit', branch]);
@@ -240,14 +241,24 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Whether every commit the branch has that the checkout here lacks has its changes here in another commit: the base
-   * took them by cherry-pick (a host's "rebase and merge") while the branch stayed as it was. Merging it would only copy
-   * them again.
+   * Whether merging the branch would leave the checkout here as it is: the base took its changes some other way, by
+   * cherry-pick (a host's "rebase and merge") or squashed (its "squash and merge"). Asked of the trees, not of the
+   * commits: a base that took a copy and then reverted it lacks the changes again. A merge that conflicts, or a git
+   * that cannot tell, would change something.
    */
-  private async everyChangeIn(folder: string, branch: string): Promise<boolean> {
-    const [cherry] = await this.git.run(folder, ['cherry', 'HEAD', branch]);
-    const lines = (cherry ?? '').split('\n').filter(Boolean);
-    return lines.length > 0 && lines.every((line) => line.startsWith('- '));
+  private async changesNothing(folder: string, branch: string): Promise<boolean> {
+    const [merged] = await this.git.run(folder, ['merge-tree', '--write-tree', 'HEAD', branch]);
+    const [here] = await this.git.run(folder, ['rev-parse', 'HEAD^{tree}']);
+    return merged !== undefined && merged.trim() === here?.trim();
+  }
+
+  /**
+   * Whether the branch made a commit of its own and the checkout here took all its changes as one commit, squashed. A
+   * branch whose only commits it picked from elsewhere has no work of its own to squash.
+   */
+  private async squashedOwnWork(folder: string, branch: string): Promise<boolean> {
+    const own = (await this.ownCommits(folder, branch)).some(({ copyCounts }) => copyCounts);
+    return own && (await this.squashedInto(folder, branch, 'HEAD'));
   }
 
   /**
