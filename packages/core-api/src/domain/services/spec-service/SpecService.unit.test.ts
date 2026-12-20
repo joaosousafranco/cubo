@@ -1148,7 +1148,7 @@ describe('SpecService', () => {
         );
       });
 
-      it('skips a delta picked to skip and an out-of-date one nobody picked, and applies one picked to apply', async () => {
+      it('skips an out-of-date delta picked to skip or not picked, applies one picked to apply, and ignores a pick on a delta not out of date', async () => {
         // Arrange
         const edited = {
           ...KEPT,
@@ -1168,8 +1168,8 @@ describe('SpecService', () => {
 
         // Assert
         expect({ applied, ids: requirementsOf(built, 'cap-old')?.map((r) => r.id) }).toEqual({
-          applied: { applied: ['Refund'], skipped: ['Receipt', 'Pay by card or wallet'] },
-          ids: ['req-old'],
+          applied: { applied: ['Receipt', 'Refund'], skipped: ['Pay by card or wallet'] },
+          ids: ['req-old', 'req-1'],
         });
       });
 

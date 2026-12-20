@@ -40,7 +40,8 @@ export class IntendedChanges {
 
   /**
    * The deltas a task writes, read against the floor's kept capabilities. A scenario given with an id among `known`
-   * (the previous change's scenarios) or the changed requirement's own keeps it, once; any other gets a new id.
+   * (the previous change's scenarios) or the changed requirement's own keeps it, once across the change; any other gets
+   * a new id. A known id another kept requirement holds is never kept, so no two requirements share a scenario id.
    */
   read(
     inputs: readonly DeltaInput[],
@@ -55,14 +56,22 @@ export class IntendedChanges {
         ),
       );
     }
-    let remaining = known;
+    // A known id a kept requirement holds is that requirement's: only a change of it keeps the id.
+    const held = new Set(
+      kept.flatMap((capability) =>
+        capability.requirements.flatMap((r) => r.scenarios.map((scenario) => scenario.id)),
+      ),
+    );
+    const free = known.filter((scenario) => !held.has(scenario.id));
+    const used = new Set<string>();
     const touched = new Set<string>();
     const deltas: SpecDelta[] = [];
     for (const input of inputs) {
-      const [delta, invalid] = this.readDelta(input, kept, remaining, touched, ids);
+      const unused = (scenarios: readonly SpecScenario[]) =>
+        scenarios.filter((scenario) => !used.has(scenario.id));
+      const [delta, invalid] = this.readDelta(input, kept, unused(free), unused, touched, ids);
       if (invalid) return Fail(invalid);
-      const used = new Set(this.scenarios([delta]).map((scenario) => scenario.id));
-      remaining = remaining.filter((scenario) => !used.has(scenario.id));
+      for (const scenario of this.scenarios([delta])) used.add(scenario.id);
       deltas.push(delta);
     }
     return Ok(deltas);
@@ -151,6 +160,7 @@ export class IntendedChanges {
     input: DeltaInput,
     kept: readonly SpecCapability[],
     known: readonly SpecScenario[],
+    unused: (scenarios: readonly SpecScenario[]) => readonly SpecScenario[],
     touched: Set<string>,
     ids: ChangeIds,
   ): Result<SpecDelta, Invalid> {
@@ -185,7 +195,7 @@ export class IntendedChanges {
         statement: input.statement ?? requirement.statement,
         scenarios: input.scenarios ?? requirement.scenarios,
       },
-      [...requirement.scenarios, ...known],
+      [...unused(requirement.scenarios), ...known],
       ids.scenario,
     );
     if (invalid) return Fail(invalid);

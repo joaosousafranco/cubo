@@ -55,8 +55,9 @@ const scenarioInput = z.object({
     .max(ID_MAX)
     .optional()
     .describe("The scenario's id, to keep one the spec or your change already has."),
-  when: z.string().max(SCENARIO_PART_MAX),
-  then: z.string().max(SCENARIO_PART_MAX),
+  when: z.string().max(SCENARIO_PART_MAX).describe('When this happens: the situation, in a line.'),
+  // biome-ignore lint/suspicious/noThenProperty: a scenario's "then" is a plain field of the tool's input, never a thenable
+  then: z.string().max(SCENARIO_PART_MAX).describe('Then this is true: the outcome, in a line.'),
 });
 
 const deltaInput = z.object({
@@ -78,8 +79,18 @@ const deltaInput = z.object({
     .max(ID_MAX)
     .optional()
     .describe("For change and remove: the kept requirement's id, as spec_read shows it."),
-  title: z.string().max(REQUIREMENT_TITLE_MAX).optional(),
-  statement: z.string().max(REQUIREMENT_STATEMENT_MAX).optional(),
+  title: z
+    .string()
+    .max(REQUIREMENT_TITLE_MAX)
+    .optional()
+    .describe("The requirement's title. Needed for add; for change, the new title if it changes."),
+  statement: z
+    .string()
+    .max(REQUIREMENT_STATEMENT_MAX)
+    .optional()
+    .describe(
+      'What the requirement must do, in a sentence. Needed for add; for change, the new statement if it changes.',
+    ),
   scenarios: z
     .array(scenarioInput)
     .max(MAX_SCENARIOS)
@@ -182,7 +193,11 @@ export class SpecTools extends ToolFamily {
             .string()
             .max(ID_MAX)
             .describe("The scenario's id, as the intended change shows it."),
-          outcome: z.enum(SCENARIO_OUTCOMES),
+          outcome: z
+            .enum(SCENARIO_OUTCOMES)
+            .describe(
+              'verified when the evidence shows the scenario holds, failed when it does not.',
+            ),
           evidence: z
             .string()
             .max(EVIDENCE_MAX)

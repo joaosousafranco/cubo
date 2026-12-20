@@ -1103,17 +1103,29 @@ describe('ReviewDesk', () => {
           [intended('task-1', [adding('Receipt')])],
         );
         built.branches.reached.add('office/ada');
+        const apply = vi.spyOn(built.specChanges, 'apply');
 
         // Act
-        await built.review.report('task-1', { state: 'closed' });
-        await built.review.follow();
+        // The look starts before the report lands, so it still sees the branch merged and tries to write the change.
+        await Promise.all([
+          built.review.follow(),
+          built.review.report('task-1', { state: 'closed' }),
+        ]);
 
         // Assert
         expect({
+          tried: apply.mock.calls.map(([task]) => task.id),
           titles: titles(built),
           left: built.specChangeRecords.all(),
+          notices: specNotices(built),
           outcome: built.journal.get('task-1')?.outcome,
-        }).toEqual({ titles: ['Pay by card'], left: [], outcome: 'dropped' });
+        }).toEqual({
+          tried: ['task-1'],
+          titles: ['Pay by card'],
+          left: [],
+          notices: [],
+          outcome: 'dropped',
+        });
       });
 
       it('keeping one attempt lets the others’ changes go, and the kept one’s stays', async () => {

@@ -66,8 +66,11 @@ const MARKS: ScenarioMark[] = [
 describe('SpecChangeText', () => {
   describe('happy path', () => {
     it('describes each delta in a line, each scenario under it with its mark', () => {
+      // Arrange
+      const change = { deltas: DELTAS, marks: MARKS };
+
       // Act
-      const text = models.specChangeText.describe({ deltas: DELTAS, marks: MARKS });
+      const text = models.specChangeText.describe(change);
 
       // Assert
       expect(text).toBe(
@@ -81,19 +84,25 @@ describe('SpecChangeText', () => {
     });
 
     it('says a change with no deltas changes nothing in the spec', () => {
+      // Arrange
+      const empty = { deltas: [], marks: [] };
+
       // Act
-      const text = models.specChangeText.describe({ deltas: [], marks: [] });
+      const text = models.specChangeText.describe(empty);
 
       // Assert
       expect(text).toBe('No spec change.');
     });
 
     it("counts the change's scenarios and those verified, never a mark of a scenario it no longer has", () => {
-      // Act
-      const tallies = [
-        models.specChangeText.tally({ deltas: DELTAS, marks: MARKS }),
-        models.specChangeText.tally({ deltas: [], marks: [] }),
+      // Arrange
+      const changes = [
+        { deltas: DELTAS, marks: MARKS },
+        { deltas: [], marks: [] },
       ];
+
+      // Act
+      const tallies = changes.map((change) => models.specChangeText.tally(change));
 
       // Assert
       expect(tallies).toEqual([
@@ -103,11 +112,14 @@ describe('SpecChangeText', () => {
     });
 
     it('writes the scenarios a colleague owns for their brief, and nothing when they own none', () => {
-      // Act
-      const block = models.specChangeText.briefBlock([
+      // Arrange
+      const owned = [
         { id: 'scn-2', when: 'the wallet has funds', then: 'the order is paid' },
         { id: 'scn-3', when: 'the wallet is empty', then: 'the payment is refused' },
-      ]);
+      ];
+
+      // Act
+      const block = models.specChangeText.briefBlock(owned);
       const none = models.specChangeText.briefBlock([]);
 
       // Assert
@@ -149,13 +161,16 @@ describe('SpecChangeText', () => {
 
     describe('happy path', () => {
       it('asks the director, as themselves, whether the change contradicts the scenarios it touches', () => {
-        // Act
-        const instruction = models.specChangeText.contradictionInstruction({
+        // Arrange
+        const asked = {
           lead: { name: 'Marta', instructions: 'Keep changes small.' },
           floorName: 'orders-api',
           change: '~ req-1 Pay by card or debit card',
           context: 'Checkout\nPaying for an order.',
-        });
+        };
+
+        // Act
+        const instruction = models.specChangeText.contradictionInstruction(asked);
 
         // Assert
         expect(instruction).toBe(
@@ -179,31 +194,33 @@ describe('SpecChangeText', () => {
       });
 
       it('leaves out a way of working the director does not have', () => {
-        // Act
-        const instruction = models.specChangeText.contradictionInstruction({
+        // Arrange
+        const asked = {
           lead: { name: 'Marta', instructions: '  ' },
           floorName: 'orders-api',
           change: 'x',
           context: 'y',
-        });
+        };
+
+        // Act
+        const instruction = models.specChangeText.contradictionInstruction(asked);
 
         // Assert
         expect(instruction).not.toContain('Your own way of working');
       });
 
       it('reads the contradictions about scenarios in the context, once each', () => {
+        // Arrange
+        const reply = [
+          'contradicts scn-7: receipts would no longer be sent',
+          '  CONTRADICTS scn-7: said twice',
+          'CONTRADICTS scn-8 : a failed payment would send one',
+          'CONTRADICTS scn-7: again',
+          'CONTRADICTS scn-8: and again',
+        ].join('\n');
+
         // Act
-        const found = models.specChangeText.parseContradiction(
-          [
-            'contradicts scn-7: receipts would no longer be sent',
-            '  CONTRADICTS scn-7: said twice',
-            'CONTRADICTS scn-8 : a failed payment would send one',
-            'CONTRADICTS scn-7: again',
-            'CONTRADICTS scn-8: and again',
-          ].join('\n'),
-          [CHECKOUT],
-          [],
-        );
+        const found = models.specChangeText.parseContradiction(reply, [CHECKOUT], []);
 
         // Assert
         expect(found).toEqual([
@@ -213,23 +230,25 @@ describe('SpecChangeText', () => {
       });
 
       it('cuts a long reason to 300 characters', () => {
+        // Arrange
+        const reply = `CONTRADICTS scn-7: ${'w'.repeat(400)}`;
+
         // Act
-        const [found] = models.specChangeText.parseContradiction(
-          `CONTRADICTS scn-7: ${'w'.repeat(400)}`,
-          [CHECKOUT],
-          [],
-        );
+        const [found] = models.specChangeText.parseContradiction(reply, [CHECKOUT], []);
 
         // Assert
         expect(found?.why).toBe(`${'w'.repeat(300)}…`);
       });
 
       it('writes the message the lead gets, each scenario with why', () => {
-        // Act
-        const message = models.specChangeText.contradictionMessage('Marta', [
+        // Arrange
+        const found = [
           { scenario: SCN_7, why: 'receipts would stop' },
           { scenario: SCN_8, why: 'one would be sent' },
-        ]);
+        ];
+
+        // Act
+        const message = models.specChangeText.contradictionMessage('Marta', found);
 
         // Assert
         expect(message).toBe(
@@ -243,18 +262,17 @@ describe('SpecChangeText', () => {
 
     describe('error handling', () => {
       it('reads nothing from NONE, a scenario outside the context, one the change itself changes, or a line without why', () => {
+        // Arrange
+        const reply = [
+          'CONTRADICTS scn-1: the change rewrites it',
+          'CONTRADICTS scn-99: not in the spec',
+          'CONTRADICTS scn-7:',
+          'scn-8 contradicts',
+        ].join('\n');
+
         // Act
         const none = models.specChangeText.parseContradiction('NONE', [CHECKOUT], []);
-        const dropped = models.specChangeText.parseContradiction(
-          [
-            'CONTRADICTS scn-1: the change rewrites it',
-            'CONTRADICTS scn-99: not in the spec',
-            'CONTRADICTS scn-7:',
-            'scn-8 contradicts',
-          ].join('\n'),
-          [CHECKOUT],
-          ['req-1'],
-        );
+        const dropped = models.specChangeText.parseContradiction(reply, [CHECKOUT], ['req-1']);
 
         // Assert
         expect({ none, dropped }).toEqual({ none: [], dropped: [] });

@@ -249,10 +249,10 @@ export class SpecService {
   }
 
   /**
-   * Writes accepted work's intended change into the floor's spec, delta by delta, in order. A delta picked to skip is
-   * skipped, and so is one the spec moved past that nobody picked to apply. An added requirement goes into its kept
-   * capability (by its id, else by its name) or into a new kept capability from the task; a change rewrites its
-   * requirement; a removal removes it (one already gone counts as removed). A delta the spec cannot keep (a full
+   * Writes accepted work's intended change into the floor's spec, delta by delta, in order. A delta the spec moved past
+   * is skipped unless it was picked to apply anyway; a pick on a delta still up to date counts for nothing. An added
+   * requirement goes into its kept capability (by its id, else by its name) or into a new kept capability from the task;
+   * a change rewrites its requirement; a removal removes it (one already gone counts as removed). A delta the spec cannot keep (a full
    * capability, a name a proposal holds) is skipped: it never fails the work that ships.
    */
   applyChange(
@@ -272,8 +272,8 @@ export class SpecService {
     const applied: string[] = [];
     const skipped: string[] = [];
     for (const delta of deltas) {
-      const pick = picks[delta.id];
-      const skip = pick === 'skip' || (outdated.has(delta.id) && pick !== 'apply');
+      // A pick answers an out-of-date delta; one saved for a delta the spec no longer moved past counts for nothing.
+      const skip = outdated.has(delta.id) && picks[delta.id] !== 'apply';
       const [written, failure] = skip ? Ok(false) : await this.applyDelta(floorId, delta, source);
       if (failure) return Fail(failure);
       (written ? applied : skipped).push(delta.kind === 'remove' ? delta.base.title : delta.title);
