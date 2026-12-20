@@ -1757,7 +1757,12 @@ export const pt: Dictionary = {
       agentType: 'Novo tipo de agente com um agente',
       skill: 'Nova skill com um agente',
       rule: 'Nova regra com um agente',
-      playbook: 'Novo playbook com um agente',
+      playbook: 'Novo procedimento com um agente',
+    },
+    changeTitle: {
+      agentType: 'Alterar um tipo de agente com um agente',
+      skill: 'Alterar uma skill com um agente',
+      playbook: 'Alterar um procedimento com um agente',
     },
     hint: {
       agentType:

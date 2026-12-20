@@ -45,11 +45,15 @@ export function WorkshopDialog({
   const [openId, setOpenId] = useState(workshopId);
   const workshop = useSnapshot().workshops?.find((one) => one.id === openId);
   const shownKind = workshop?.kind ?? kind;
+  const title =
+    targetId && shownKind !== 'rule'
+      ? t(`workshops.changeTitle.${shownKind}`)
+      : t(`workshops.new.${shownKind}`);
   return (
     <Dialog open onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent className="flex h-[85vh] flex-col sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{workshop?.title ?? t(`workshops.new.${shownKind}`)}</DialogTitle>
+          <DialogTitle>{workshop?.title ?? title}</DialogTitle>
           <DialogDescription>
             {t(
               workshop?.targetId || targetId
