@@ -776,6 +776,8 @@ describe('ReviewDesk', () => {
         review: PACKET,
       });
       built.journal.save(alone);
+      // Git refuses to delete a branch whose worktree is still there.
+      built.branches.removeFails = 'checked out at the worktree';
 
       // Act
       for (const taskId of ['unread', 'read', 'scratch', 'alone']) await built.review.drop(taskId);
@@ -794,6 +796,27 @@ describe('ReviewDesk', () => {
           { kind: 'workKept', taskId: 'unread', title: 'Fix it', staffId: expect.any(String) },
           { kind: 'workKept', taskId: 'alone', title: 'Alone' },
         ],
+      });
+    });
+
+    it('says nothing was kept when work whose changes could not be read is removed all the same', async () => {
+      // Arrange: the base cannot be found, so the changes cannot be read, but the worktree is clean and goes.
+      const built = await office([
+        aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+      ]);
+
+      // Act
+      await built.review.drop('task-1');
+
+      // Assert
+      expect({
+        outcome: built.journal.get('task-1')?.outcome,
+        calls: built.branches.calls,
+        kept: built.events.ofType('notice').filter((event) => event.notice.kind === 'workKept'),
+      }).toEqual({
+        outcome: 'dropped',
+        calls: ['remove /work/orders-api office/ada'],
+        kept: [],
       });
     });
 
