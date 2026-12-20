@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -365,6 +365,52 @@ describe('GitBranches', () => {
 
       // Assert
       expect(outcome).toEqual({ into: 'main', already: false });
+    });
+
+    it('merges the branch again when main took its commits by cherry-pick and then reverted them', async () => {
+      // Arrange: main takes the branch's commit as a copy, then reverts the copy; git cherry still pairs the two.
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'cherry-pick', 'office/ada');
+      await git(folder, 'revert', '--no-edit', 'HEAD');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert: the change is back in main.
+      expect({
+        outcome,
+        log: await git(folder, 'log', '--format=%s', '-1'),
+        notes: await readFile(join(folder, 'notes.md'), 'utf8'),
+      }).toEqual({
+        outcome: { into: 'main', already: false },
+        log: "Merge branch 'office/ada'",
+        notes: 'notes\n',
+      });
+    });
+
+    it('is already in, with no merge commit, when main took the branch’s commits squashed into one', async () => {
+      // Arrange: the branch makes two commits; main takes them as one, the way "squash and merge" on a host does.
+      await git(folder, 'checkout', '-q', '-b', 'office/ada', 'main');
+      for (const name of ['one.md', 'two.md']) {
+        await writeFile(join(folder, name), `${name}\n`);
+        await git(folder, 'add', '.');
+        await git(folder, 'commit', '-q', '-m', name);
+      }
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'merge', '-q', '--squash', 'office/ada');
+      await git(folder, 'commit', '-q', '-m', 'Squashed');
+      const tip = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect({ outcome, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+        outcome: { into: 'main', already: true },
+        moved: false,
+      });
     });
 
     it('has nothing to merge, and makes no merge commit, when the branch’s only commit is a fix it picked from main', async () => {
