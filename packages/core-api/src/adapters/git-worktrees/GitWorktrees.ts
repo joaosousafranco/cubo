@@ -54,8 +54,14 @@ export class GitWorktrees implements Worktrees {
    */
   private async ignoreOfficeFolder(path: string): Promise<void> {
     const office = join(path, '.cubo');
+    // A .cubo the repository keeps as a link leads out of the worktree: nothing is written through it.
     await mkdir(office, { recursive: true })
-      .then(() => writeFile(join(office, '.gitignore'), '*\n', { flag: 'wx' }))
+      .then(() => lstat(office))
+      .then((entry) =>
+        entry.isDirectory()
+          ? writeFile(join(office, '.gitignore'), '*\n', { flag: 'wx' })
+          : undefined,
+      )
       .catch(() => undefined);
   }
 
