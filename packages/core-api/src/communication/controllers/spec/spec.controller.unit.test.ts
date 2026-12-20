@@ -84,7 +84,7 @@ describe('SpecController', () => {
     it('answers a failure by its name and fields', async () => {
       // Arrange
       vi.mocked(spec.addCapability).mockResolvedValue(
-        Fail(new InvalidSpecFailure('name', 'Name the capability.')),
+        Fail(new InvalidSpecFailure('name', 'Name the capability.', 'nameMissing')),
       );
       vi.mocked(spec.keep).mockResolvedValue(Fail(new SpecNotFoundFailure('cap-9')));
 
@@ -100,7 +100,12 @@ describe('SpecController', () => {
       expect({ invalid, missing }).toEqual({
         invalid: {
           ok: false,
-          failure: { name: 'InvalidSpecFailure', field: 'name', message: 'Name the capability.' },
+          failure: {
+            name: 'InvalidSpecFailure',
+            field: 'name',
+            message: 'Name the capability.',
+            why: 'nameMissing',
+          },
         },
         missing: { ok: false, failure: { name: 'SpecNotFoundFailure', capabilityId: 'cap-9' } },
       });

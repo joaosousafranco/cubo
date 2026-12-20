@@ -90,4 +90,73 @@ describe('failureMessage', () => {
       'Esse tipo de agente pertence ao escritório: ninguém é contratado nem mudado para ele, nenhum trabalho lhe é dado e não se edita.',
     );
   });
+
+  describe('spec refusals', () => {
+    const whys = [
+      'tooManyCapabilities',
+      'tooManyRequirements',
+      'nameMissing',
+      'nameTooLong',
+      'taken',
+      'descriptionTooLong',
+      'titleMissing',
+      'titleTooLong',
+      'statementMissing',
+      'statementTooLong',
+      'noScenarios',
+      'tooManyScenarios',
+      'whenMissing',
+      'whenTooLong',
+      'thenMissing',
+      'thenTooLong',
+      'floorGone',
+    ];
+
+    afterEach(() => i18n.changeLanguage('en'));
+
+    describe('happy path', () => {
+      it('explains a spec refusal by why, in English and in Portuguese', async () => {
+        // Arrange
+        const view = { name: 'InvalidSpecFailure', why: 'taken', field: 'name', message: 'x' };
+
+        // Act
+        const english = failureMessage(view, i18n.t);
+        await i18n.changeLanguage('pt-PT');
+        const portuguese = failureMessage(view, i18n.t);
+
+        // Assert
+        expect({ english, portuguese }).toEqual({
+          english: 'The floor already has a capability by that name.',
+          portuguese: 'O piso já tem uma capacidade com esse nome.',
+        });
+      });
+
+      it.each(whys)('has its own words for %s in both languages', async (why) => {
+        // Arrange
+        const view = { name: 'InvalidSpecFailure', why, field: 'f', message: 'Server words.' };
+
+        // Act
+        const english = failureMessage(view, i18n.t);
+        await i18n.changeLanguage('pt-PT');
+        const portuguese = failureMessage(view, i18n.t);
+
+        // Assert
+        expect([english, portuguese].filter((words) => words === 'Server words.')).toEqual([]);
+        expect(portuguese).not.toBe(english);
+      });
+    });
+
+    describe('error handling', () => {
+      it('falls back on what the server said for a reason it does not know', () => {
+        // Act
+        const message = failureMessage(
+          { name: 'InvalidSpecFailure', why: 'unheard of', field: 'f', message: 'Server words.' },
+          i18n.t,
+        );
+
+        // Assert
+        expect(message).toBe('Server words.');
+      });
+    });
+  });
 });
