@@ -6,7 +6,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Files } from '../../domain/models/Files';
+import { type FileChange, Files } from '../../domain/models/Files';
 import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Branches, MergeOutcome } from '../../domain/ports/Branches';
@@ -23,10 +23,11 @@ const OFFICE_IDENTITY = [
 const SQUASH_AUTHOR = OFFICE_IDENTITY.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
 /**
- * Every path of a checkout but the office's scratch in `.cubo` (attachments, agents' scripts), which never goes into the
- * user's branch. Apps and any file the repository keeps under `.cubo` are project work, listed and committed like the rest.
+ * Where the office keeps its scratch in a checkout: attachments and agents' scripts. A new file there never goes into the
+ * user's branch, even where no ignore file hides it; a file the repository tracks there is project work like the rest.
+ * No pathspec names these folders: git refuses to add a path its ignore rules hide when the command names it.
  */
-const OUTSIDE_OFFICE = ['--', '.', ':(exclude).cubo/attachments', ':(exclude).cubo/scripts'];
+const OFFICE_SCRATCH = ['.cubo/attachments/', '.cubo/scripts/'];
 
 /** Task branches through git: merged without touching uncommitted work, followed after a fetch, or deleted. */
 @Injectable()
@@ -116,28 +117,63 @@ export class GitBranches implements Branches {
   }
 
   async uncommitted(folder: string): Promise<Result<readonly string[], WorkspaceFailure>> {
+    const [changes, failure] = await this.changes(folder);
+    if (failure) return Fail(failure);
+    return Ok(changes.filter((change) => !this.isScratch(change)).map((change) => change.path));
+  }
+
+  /**
+   * Stages every change and commits it. Scratch the ignore rules let through is taken back out; when anything fails, the
+   * index is put back as it was, so what the agent had staged, and only that, stays staged.
+   */
+  async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
+    const [changes, statusFailure] = await this.changes(folder);
+    if (statusFailure) return Fail(statusFailure);
+    const [index, indexFailure] = await this.git.run(folder, ['write-tree']);
+    if (indexFailure) return Fail(indexFailure);
+    const scratch = changes.filter((change) => this.isScratch(change)).map((change) => change.path);
+    const committed = await this.stageAndCommit(folder, message, scratch);
+    if (committed) await this.git.run(folder, ['read-tree', index.trim()]);
+    return committed ? Fail(committed) : Ok(undefined);
+  }
+
+  /** Stages everything, takes the scratch back out, and commits: the first step git refuses stops the rest. */
+  private async stageAndCommit(
+    folder: string,
+    message: string,
+    scratch: readonly string[],
+  ): Promise<WorkspaceFailure | undefined> {
+    const steps = [
+      ['add', '--all'],
+      ...(scratch.length > 0
+        ? [['reset', '-q', '--', ...scratch.map((path) => `:(literal)${path}`)]]
+        : []),
+      [...(await this.identity(folder)), 'commit', '--quiet', '-m', message],
+    ];
+    for (const step of steps) {
+      const [, failure] = await this.git.run(folder, step);
+      if (failure) return failure;
+    }
+    return undefined;
+  }
+
+  /** Every change in the checkout, untracked files one by one; what the ignore rules hide is not there. */
+  private async changes(folder: string): Promise<Result<readonly FileChange[], WorkspaceFailure>> {
     const [output, failure] = await this.git.run(folder, [
       'status',
       '--porcelain=v1',
       '-z',
       '--untracked-files=all',
-      ...OUTSIDE_OFFICE,
     ]);
     if (failure) return Fail(failure);
-    return Ok(this.files.parseStatus(output).map((change) => change.path));
+    return Ok(this.files.parseStatus(output));
   }
 
-  async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
-    const [, addFailure] = await this.git.run(folder, ['add', '--all', ...OUTSIDE_OFFICE]);
-    if (addFailure) return Fail(addFailure);
-    const [, commitFailure] = await this.git.run(folder, [
-      ...(await this.identity(folder)),
-      'commit',
-      '--quiet',
-      '-m',
-      message,
-    ]);
-    return commitFailure ? Fail(commitFailure) : Ok(undefined);
+  /** A new file in the office's scratch: one the repository does not track. */
+  private isScratch(change: FileChange): boolean {
+    return (
+      change.change === 'untracked' && OFFICE_SCRATCH.some((where) => change.path.startsWith(where))
+    );
   }
 
   /** The office's name or email for a commit, each only where the repository and the user set none. */
