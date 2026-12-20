@@ -502,6 +502,90 @@ describe('GitBranches', () => {
       });
     });
 
+    it('takes back many scratch files without a command line longer than Windows allows', async () => {
+      // Arrange: more scratch than fits on one command line there, behind a git that records every command it runs.
+      class Recording extends GitCommand {
+        readonly longest: number[] = [];
+        override run(
+          folder: string,
+          args: readonly string[],
+        ): Promise<Result<string, WorkspaceFailure>> {
+          this.longest.push(args.join(' ').length);
+          return super.run(folder, args);
+        }
+        override runWithInput(
+          folder: string,
+          args: readonly string[],
+          input: string,
+        ): Promise<Result<string, WorkspaceFailure>> {
+          this.longest.push(args.join(' ').length);
+          return super.runWithInput(folder, args, input);
+        }
+      }
+      const recording = new Recording();
+      await mkdir(join(folder, '.cubo', 'scripts'), { recursive: true });
+      const names = Array.from({ length: 800 }, (_, n) => `scratch-file-with-a-long-name-${n}.sh`);
+      for (const name of names) await writeFile(join(folder, '.cubo', 'scripts', name), 'x\n');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+      // Act
+      const [, committed] = await new GitBranches(recording, new TestModels().files).commitAll(
+        folder,
+        'Uncommitted work from Fix it',
+      );
+
+      // Assert
+      expect({
+        committed,
+        longest: Math.max(...recording.longest) < 8_000,
+        inCommit: await git(folder, 'show', '--name-only', '--format=', 'HEAD'),
+        left: (await git(folder, 'status', '--porcelain', '--untracked-files=all')).split('\n')
+          .length,
+      }).toEqual({ committed: undefined, longest: true, inCommit: 'notes.md', left: names.length });
+    });
+
+    it.each(['add', 'reset'])(
+      'stops, leaving the index as it was, when git refuses to %s',
+      async (refused) => {
+        // Arrange: a staged file, scratch to take back out, and a git that refuses one step.
+        class Refusing extends GitCommand {
+          override run(
+            folder: string,
+            args: readonly string[],
+          ): Promise<Result<string, WorkspaceFailure>> {
+            if (args[0] === refused) return Promise.resolve(Fail(new WorkspaceFailure('refused')));
+            return super.run(folder, args);
+          }
+          override runWithInput(
+            folder: string,
+            args: readonly string[],
+            input: string,
+          ): Promise<Result<string, WorkspaceFailure>> {
+            if (args[0] === refused) return Promise.resolve(Fail(new WorkspaceFailure('refused')));
+            return super.runWithInput(folder, args, input);
+          }
+        }
+        await writeFile(join(folder, 'staged.md'), 'staged\n');
+        await git(folder, 'add', 'staged.md');
+        await mkdir(join(folder, '.cubo', 'scripts'), { recursive: true });
+        await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'scratch\n');
+        await writeFile(join(folder, 'loose.md'), 'loose\n');
+
+        // Act
+        const [, failure] = await new GitBranches(new Refusing(), new TestModels().files).commitAll(
+          folder,
+          'Uncommitted work from Fix it',
+        );
+
+        // Assert
+        expect({
+          failure: failure?.message,
+          staged: await git(folder, 'diff', '--cached', '--name-only'),
+          log: await git(folder, 'log', '--format=%s', '-1'),
+        }).toEqual({ failure: 'refused', staged: 'staged.md', log: 'First' });
+      },
+    );
+
     it('commits as the office when nobody set who commits, and as the user when they did', async () => {
       // Arrange: no identity anywhere, and git may not make one up from the machine.
       vi.stubEnv('GIT_CONFIG_GLOBAL', join(parent, 'no-global-config'));
