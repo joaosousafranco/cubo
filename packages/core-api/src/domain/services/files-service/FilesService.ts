@@ -34,6 +34,8 @@ import { FileOpener } from '../../ports/FileOpener';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitChanges } from '../../ports/GitChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FolderInspector } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
@@ -82,6 +84,7 @@ export class FilesService {
     private readonly copies: TaskCopies,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly fileRules: Files,
+    private readonly folders: FolderInspector,
   ) {}
 
   /** The floor's folder, then the worktree or copy of each of its open tasks. */
@@ -273,6 +276,9 @@ export class FilesService {
     }
     const [inWorktree] = await this.git.sinceBase(task.worktree.path, floor.git?.baseBranch);
     if (inWorktree) return Ok(this.artifacts(inWorktree, task.id));
+    // What the branch committed stands for the work only once the worktree is gone: a worktree still there that cannot be
+    // read may hold work nobody committed, so the list is not known.
+    if ((await this.folders.access(task.worktree.path)) !== 'missing') return Ok(this.unknown());
     const [committed] = await this.git.sinceBase(
       task.worktree.repository,
       floor.git?.baseBranch,

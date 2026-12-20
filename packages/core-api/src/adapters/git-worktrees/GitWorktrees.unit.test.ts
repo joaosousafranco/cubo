@@ -476,6 +476,38 @@ describe('git workspaces', () => {
       });
     });
 
+    it.skipIf(process.platform === 'win32' || asRoot)(
+      'keeps a worktree it cannot read, whose changes are not known',
+      async () => {
+        // Arrange
+        const folder = await repository(parent);
+        const worktrees = new GitWorktrees(
+          new GitCommand(),
+          new FileSystemErrors(),
+          models.accessRefusalCheck,
+          models.folderAccess,
+          new OfficeIgnoreFile(),
+        );
+        const [worktree] = await worktrees.create(
+          folder,
+          { slug: 'ada-1', branch: 'office/ada-1' },
+          undefined,
+        );
+        await writeFile(join(worktree!.path, 'new.txt'), 'work in progress');
+        await chmod(worktree!.path, 0o000);
+
+        // Act
+        const [, failure] = await worktrees.remove(worktree!);
+        await chmod(worktree!.path, 0o755);
+
+        // Assert
+        expect({
+          failed: failure !== undefined,
+          kept: existsSync(join(worktree!.path, 'new.txt')),
+        }).toEqual({ failed: true, kept: true });
+      },
+    );
+
     it('says so when git cannot run', async () => {
       // Arrange
       const folder = await repository(parent);

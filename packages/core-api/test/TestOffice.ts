@@ -413,6 +413,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     copies,
     models.taskLifecycle,
     models.files,
+    folderInspector,
   );
   const taskCardBoard = new TaskCardBoard(
     journal,

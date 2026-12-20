@@ -13,7 +13,7 @@ import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
 import { SpeechModel } from '../../domain/ports/Speech';
-import { Clock, IdGenerator } from '../../domain/ports/System';
+import { Clock, FolderInspector, IdGenerator } from '../../domain/ports/System';
 import { TaskCopies } from '../../domain/ports/TaskCopies';
 import { TestBrowsers } from '../../domain/ports/TestBrowsers';
 import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
@@ -70,6 +70,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   DesignsRepository,
   FileOpener,
   FloorChatsRepository,
+  FolderInspector,
   FloorsRepository,
   GitChanges,
   HarnessesRepository,
