@@ -156,13 +156,15 @@ describe('ReviewPage', () => {
       packet: screen.getByRole('article', { name: 'Review packet: Later' }),
       by: screen.getAllByText('By someone').length,
       summary: screen.getByText('No summary: the last turn ended without a reply.'),
-      checks: screen.getByText(/No check rules on this floor/),
+      checks: screen.getByText('This floor has no checks yet.'),
+      addChecks: screen.getByRole('link', { name: 'Add checks' }).getAttribute('href'),
     }).toEqual({
       url: '/review?packet=task-2',
       packet: expect.anything(),
       by: 2,
       summary: expect.anything(),
       checks: expect.anything(),
+      addChecks: '/floors/floor-1/rules?section=check',
     });
   });
 

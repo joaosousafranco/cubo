@@ -26,7 +26,7 @@ export function NoChecksNote({
   return (
     <p className="text-xs text-pretty text-muted-foreground">
       <span className="font-medium">{t('finish.noChecks')}</span> {t('finish.noChecksWhy')}{' '}
-      <Link to={`/floors/${floorId}/rules`} className="underline underline-offset-2">
+      <Link to={`/floors/${floorId}/rules?section=check`} className="underline underline-offset-2">
         {t('finish.addChecks')}
       </Link>
     </p>

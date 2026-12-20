@@ -682,7 +682,7 @@ describe('NewTaskDialog checks', () => {
 
     // Assert
     expect({ noChecks, switchedOff, withCheck }).toEqual({
-      noChecks: '/floors/floor-1/rules',
+      noChecks: '/floors/floor-1/rules?section=check',
       switchedOff: null,
       withCheck: null,
     });

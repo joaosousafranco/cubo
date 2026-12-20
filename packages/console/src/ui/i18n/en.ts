@@ -2473,8 +2473,6 @@ export const en = {
     },
     noSummary: 'No summary: the last turn ended without a reply.',
     checks: 'Checks the office ran',
-    noChecks:
-      'No check rules on this floor. Add some under Rules to run your build and tests on every packet.',
     passed: 'Passed',
     failedCheck: 'Failed',
     noOutput: 'It printed nothing.',
