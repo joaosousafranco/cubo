@@ -112,7 +112,7 @@ export class TestModels {
   readonly fingerprint = new Fingerprint();
   readonly builtInAgentTypes = new BuiltInAgentTypes(this.fingerprint);
   readonly builtInHarnesses = new BuiltInHarnesses();
-  readonly connectorRules = new ConnectorRules();
+  readonly connectorRules = new ConnectorRules(this.skillFiles);
   readonly designRules = new DesignRules();
   readonly deckExport = new DeckExport(this.designRules, this.pageDocument);
   readonly departmentFit = new DepartmentFit(this.oracleText);

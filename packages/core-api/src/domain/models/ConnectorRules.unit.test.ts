@@ -228,3 +228,167 @@ describe('ConnectorRules', () => {
     expect(words).toEqual(['npx', '-y', 'my server', '--dir', '/a b', '--flag']);
   });
 });
+
+describe('ConnectorRules drafts', () => {
+  const TYPES = ['software-engineer', 'automation-qa'];
+  const DRAFT = [
+    '---',
+    'name: Issues',
+    'kind: openapi',
+    'address: https://api.example.com/openapi.json',
+    'sign-in: header X-Api-Key',
+    'writes: ask',
+    'agent-types: software-engineer, automation-qa',
+    '---',
+    'Reads and files issues.',
+  ].join('\n');
+
+  describe('happy path', () => {
+    it('reads a CONNECTION.md as the connection it describes', () => {
+      // Act
+      const [input] = models.connectorRules.parseConnectionDraft(DRAFT, TYPES);
+
+      // Assert
+      expect(input).toEqual({
+        name: 'Issues',
+        kind: 'openapi',
+        address: 'https://api.example.com/openapi.json',
+        signIn: { kind: 'header', header: 'X-Api-Key' },
+        writes: 'ask',
+        agentTypeIds: ['software-engineer', 'automation-qa'],
+      });
+    });
+
+    it.each([
+      ['mcpStdio', 'none', { kind: 'none' }],
+      ['mcpHttp', 'bearer', { kind: 'bearer' }],
+      ['mcpStdio', 'env GITHUB_TOKEN', { kind: 'env', variable: 'GITHUB_TOKEN' }],
+    ])(
+      'reads a %s sign-in %s, and every agent type when none is named',
+      (kind, signIn, expected) => {
+        // Arrange
+        const address = kind === 'mcpStdio' ? 'npx srv' : 'https://h/mcp';
+        const text = `---\nname: Hub\nkind: ${kind}\naddress: ${address}\nsign-in: ${signIn}\nwrites: off\n---`;
+
+        // Act
+        const [input] = models.connectorRules.parseConnectionDraft(text, TYPES);
+
+        // Assert
+        expect({ signIn: input?.signIn, types: input?.agentTypeIds }).toEqual({
+          signIn: expected,
+          types: undefined,
+        });
+      },
+    );
+
+    it.each([
+      [
+        'mcpStdio',
+        '"C:\\Program Files\\srv.exe" --port "3000"',
+        { kind: 'env', variable: 'TOKEN' },
+      ],
+      ['mcpHttp', 'https://h/mcp', { kind: 'bearer' }],
+      ['openapi', 'https://h/openapi.json', { kind: 'header', header: 'X-Key' }],
+      ['graphql', 'https://h/graphql', { kind: 'bearer' }],
+    ] as const)(
+      'writes a %s connection as a CONNECTION.md that reads back the same',
+      (kind, address, signIn) => {
+        // Arrange
+        const [connector] = models.connectorRules.createConnector({
+          id: 'c1',
+          now: NOW,
+          name: 'Hub',
+          kind,
+          address,
+          signIn,
+          writes: 'ask',
+          agentTypeIds: kind === 'graphql' ? ['automation-qa'] : undefined,
+        });
+
+        // Act
+        const text = models.connectorRules.connectionText(connector!);
+        const [input] = models.connectorRules.parseConnectionDraft(text, TYPES);
+
+        // Assert
+        expect(input).toEqual({
+          name: 'Hub',
+          kind,
+          address,
+          signIn,
+          writes: 'ask',
+          agentTypeIds: kind === 'graphql' ? ['automation-qa'] : undefined,
+        });
+      },
+    );
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['Issues', 'A CONNECTION.md starts with frontmatter between two --- lines.'],
+      [DRAFT.replace('name: Issues\n', ''), "A connection's name has 1 to 60 characters."],
+      [DRAFT.replace('kind: openapi\n', ''), 'kind is one of mcpStdio, mcpHttp, openapi, graphql.'],
+      [DRAFT.replace('writes: ask\n', ''), 'writes is one of off, ask.'],
+      [
+        DRAFT.replace('sign-in: header X-Api-Key\n', ''),
+        'sign-in is none, bearer, header <Header-Name> or env <VARIABLE>.',
+      ],
+      [
+        DRAFT.replace('sign-in: header X-Api-Key', 'sign-in: header X-Api-Key Other'),
+        'sign-in is none, bearer, header <Header-Name> or env <VARIABLE>.',
+      ],
+      [
+        DRAFT.replace('address: https://api.example.com/openapi.json\n', ''),
+        'A connection needs a command or an address.',
+      ],
+      [
+        DRAFT.replace('kind: openapi', 'kind: soap'),
+        'kind is one of mcpStdio, mcpHttp, openapi, graphql.',
+      ],
+      [DRAFT.replace('writes: ask', 'writes: always'), 'writes is one of off, ask.'],
+      [
+        DRAFT.replace('sign-in: header X-Api-Key', 'sign-in: cookie'),
+        'sign-in is none, bearer, header <Header-Name> or env <VARIABLE>.',
+      ],
+      [
+        DRAFT.replace('sign-in: header X-Api-Key', 'sign-in: header'),
+        'sign-in is none, bearer, header <Header-Name> or env <VARIABLE>.',
+      ],
+      [DRAFT.replace('automation-qa', 'designer'), 'There is no agent type designer.'],
+      [
+        DRAFT.replace('https://api.example.com', 'https://me:pw@api.example.com'),
+        'Write the address without the secret; type it when you save.',
+      ],
+    ])('refuses a draft that is not a connection (%#)', (text, message) => {
+      // Act
+      const [, failure] = models.connectorRules.parseConnectionDraft(text, TYPES);
+
+      // Assert
+      expect(failure).toEqual(new InvalidConnectorFailure(message));
+    });
+
+    it.each([
+      ['mcpHttp', 'https://u:p@h/mcp', true],
+      ['mcpHttp', 'https://u@h/mcp', true],
+      ['openapi', 'https://h/x?api_key=1', true],
+      ['graphql', 'https://h/graphql?Auth=x', true],
+      ['openapi', 'https://h/openapi.json', false],
+      ['openapi', 'https://h/openapi.json?version=2', false],
+      ['openapi', 'not a url', false],
+      ['mcpStdio', 'npx srv --token=abc', true],
+      ['mcpStdio', 'npx srv --api-key abc', true],
+      ['mcpStdio', 'npx srv --password "a b"', true],
+      ['mcpStdio', 'GITHUB_TOKEN=abc npx srv', true],
+      ['mcpStdio', 'npx srv --url https://u:p@h', true],
+      ['mcpStdio', 'npx srv --port 3000', false],
+      ['mcpStdio', 'npx srv --no-auth --port 3000', false],
+      ['mcpStdio', 'npx srv --token', false],
+      ['mcpStdio', 'LOG_LEVEL=debug npx srv', false],
+    ] as const)('says whether a %s address %s carries a secret', (kind, address, carries) => {
+      // Act
+      const found = models.connectorRules.carriesSecret(kind, address);
+
+      // Assert
+      expect(found).toBe(carries);
+    });
+  });
+});
