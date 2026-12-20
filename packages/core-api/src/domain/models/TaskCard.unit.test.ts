@@ -4,7 +4,7 @@ import { TestModels } from '../../../test/TestModels';
 import type { TaskCard } from './TaskCard';
 
 const models = new TestModels();
-const extras = { person: 'Ada', type: 'Software engineer', files: [] };
+const extras = { person: 'Ada', type: 'Software engineer', files: [], requirements: [] };
 
 function item(content: string, status: PlanItem['status']): PlanItem {
   return { content, status, priority: 'medium' };
@@ -85,9 +85,28 @@ describe('TaskCards', () => {
         });
       });
 
+      it("carries the requirements a top-level task's change touches, and none on a sub-task", () => {
+        // Arrange
+        const touched = { ...extras, requirements: ['req-1', 'req-2'] };
+
+        // Act
+        const top = models.taskCards.of(aTask({ id: 'a' }), touched);
+        const sub = models.taskCards.of(aTask({ id: 'b', parentTaskId: 'a' }), touched);
+
+        // Assert
+        expect({ top: top.requirements, sub: sub.requirements }).toEqual({
+          top: ['req-1', 'req-2'],
+          sub: [],
+        });
+      });
+
       it('leaves the person out when there is none', () => {
         // Act
-        const card = models.taskCards.of(aTask(), { type: 'engineer', files: [] });
+        const card = models.taskCards.of(aTask(), {
+          type: 'engineer',
+          files: [],
+          requirements: [],
+        });
 
         // Assert
         expect('person' in card).toBe(false);
@@ -110,6 +129,7 @@ describe('TaskCards', () => {
           goal: 'Fix the login redirect',
           direction: ['write the test', 'change the guard'],
           files: ['a.ts', 'b.ts'],
+          requirements: ['req-1', 'req-2'],
         };
 
         // Act
@@ -122,11 +142,12 @@ describe('TaskCards', () => {
             'Goal: Fix the login redirect',
             'Direction: write the test; change the guard',
             'Files: a.ts, b.ts',
+            'Requirements: req-1, req-2',
           ].join('\n'),
         );
       });
 
-      it('leaves out the direction and files when there are none, and the person when unknown', () => {
+      it('leaves out the direction, files and requirements when there are none, and the person when unknown', () => {
         // Arrange
         const card: TaskCard = {
           taskId: 't1',
@@ -138,6 +159,7 @@ describe('TaskCards', () => {
           goal: 'Fix it',
           direction: [],
           files: [],
+          requirements: [],
         };
 
         // Act

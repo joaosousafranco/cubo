@@ -83,6 +83,7 @@ async function setup(spec: SpecCapability[] = [CHECKOUT, PROPOSED]) {
     models.specChangeText,
     built.staff,
     models.taskLifecycle,
+    built.director,
   ).tools();
   return { built, read: read!, intend: intend!, verify: verify! };
 }
@@ -250,6 +251,31 @@ describe('SpecTools', () => {
             isError: false,
           },
           deltas: 2,
+        });
+      });
+
+      it("starts the director's check of the change without waiting for it, and answers whatever the check does", async () => {
+        // Arrange
+        const { built, intend } = await setup();
+        const checkChange = vi
+          .spyOn(built.director, 'checkChange')
+          .mockReturnValueOnce(new Promise<void>(() => undefined))
+          .mockRejectedValueOnce(new Error('the check broke'));
+
+        // Act
+        const first = await intend.call({ taskId: 'task-1' }, { deltas: [REMOVE_CARD] });
+        const second = await intend.call({ taskId: 'task-1' }, { deltas: [ADD_WALLET] });
+
+        // Assert
+        expect({
+          answered: [first.isError, second.isError],
+          checks: checkChange.mock.calls,
+        }).toEqual({
+          answered: [false, false],
+          checks: [
+            ['task-1', built.specChanges.of('task-1')?.updatedAt],
+            ['task-1', built.specChanges.of('task-1')?.updatedAt],
+          ],
         });
       });
 

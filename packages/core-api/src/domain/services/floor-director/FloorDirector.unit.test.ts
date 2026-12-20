@@ -1,13 +1,20 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aFloor, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
 import { TestModels } from '../../../../test/TestModels';
-import { flush, testOffice } from '../../../../test/TestOffice';
+import {
+  answerOracle,
+  flush,
+  type TestOfficeOptions,
+  testOffice,
+} from '../../../../test/TestOffice';
 import { SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { QUIET_MS } from '../../models/LeadWatch';
 import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
+import type { SpecCapability } from '../../models/SpecCapability';
+import type { SpecChange } from '../../models/SpecChange';
 import { StorageFailure } from '../../models/StorageFailure';
 import { DESK_TITLE, type Task } from '../../models/Task';
 import type { TaskCard } from '../../models/TaskCard';
@@ -36,8 +43,13 @@ const DESK = aTask({
   desk: true,
 });
 
-function office(tasks: readonly Task[], director: string | null = 'staff-9') {
+function office(
+  tasks: readonly Task[],
+  director: string | null = 'staff-9',
+  more: TestOfficeOptions = {},
+) {
   const built = testOffice({
+    ...more,
     floors: [aFloor(director ? { lead: { staffId: director, since: TEST_NOW } } : {})],
     staff: [RITA, DORA],
     agentTypes: [
@@ -58,6 +70,31 @@ const desks = (built: ReturnType<typeof office>) =>
     .all()
     .filter((task) => task.desk && task.status !== 'closed')
     .map(({ id, staffId, prompt }) => ({ id, staffId, prompt }));
+
+const CHECKOUT: SpecCapability = {
+  id: 'cap-1',
+  floorId: 'floor-1',
+  name: 'Checkout',
+  description: 'Paying for an order.',
+  requirements: [
+    {
+      id: 'req-1',
+      title: 'Pay by card',
+      statement: 'A buyer pays with a card.',
+      scenarios: [{ id: 'scn-1', when: 'the card is valid', then: 'the order is paid' }],
+    },
+    {
+      id: 'req-2',
+      title: 'Receipts',
+      statement: 'A paid order sends a receipt.',
+      scenarios: [{ id: 'scn-7', when: 'an order is paid', then: 'a receipt is sent' }],
+    },
+  ],
+  kept: true,
+  source: { kind: 'you' },
+  createdAt: TEST_NOW,
+  updatedAt: TEST_NOW,
+};
 
 const helped = (built: ReturnType<typeof office>) =>
   built.lead
@@ -127,6 +164,10 @@ describe('FloorDirector', () => {
         built.taskCardBoard,
         models.taskCards,
         built.spec,
+        built.specChanges,
+        models.specChangeText,
+        models.specText,
+        models.intendedChanges,
       );
       await restartedLead.load();
       const restarted = new FloorDirector(
@@ -141,6 +182,9 @@ describe('FloorDirector', () => {
         built.taskCardBoard,
         models.taskCards,
         models.taskOverlaps,
+        built.spec,
+        built.specChanges,
+        models.specChangeText,
       );
 
       // Act
@@ -248,7 +292,12 @@ describe('FloorDirector', () => {
   });
 
   describe('overlaps', () => {
-    const card = (taskId: string, files: readonly string[], parentTaskId?: string): TaskCard => ({
+    const card = (
+      taskId: string,
+      files: readonly string[],
+      parentTaskId?: string,
+      requirements: readonly string[] = [],
+    ): TaskCard => ({
       taskId,
       title: `Task ${taskId}`,
       status: 'working',
@@ -260,6 +309,7 @@ describe('FloorDirector', () => {
       goal: `Goal of ${taskId}`,
       direction: [],
       files,
+      requirements,
     });
     const conflicts = (built: ReturnType<typeof office>) =>
       built.lead
@@ -267,7 +317,7 @@ describe('FloorDirector', () => {
         .filter((entry) => entry.kind === 'conflict')
         .map((entry) => entry.key);
     const withCards = (cards: TaskCard[]) => {
-      const built = office([DESK]);
+      const built = office([DESK], 'staff-9', { spec: [CHECKOUT] });
       const cardsOf = vi
         .spyOn(built.taskCardBoard, 'cardsOf')
         .mockImplementation(async () => cards);
@@ -293,7 +343,7 @@ describe('FloorDirector', () => {
             [
               'desk',
               [
-                '[Office] These tasks work on the same files:',
+                '[Office] These tasks work on the same files or requirements:',
                 models.taskCards.describe(card('a', ['src/a.ts', 'src/b.ts'])),
                 models.taskCards.describe(card('b', ['src/a.ts', 'src/c.ts'])),
                 'Shared files: src/a.ts',
@@ -304,6 +354,48 @@ describe('FloorDirector', () => {
           conflicts: ['a|b'],
         });
       });
+
+      it.each([
+        [
+          'requirements only, a requirement gone from the spec by its id alone',
+          [],
+          ['req-1', 'req-404'],
+          ['Shared requirements: req-1 Pay by card, req-404'],
+        ],
+        [
+          'files and requirements',
+          ['src/a.ts'],
+          ['req-2'],
+          ['Shared files: src/a.ts', 'Shared requirements: req-2 Receipts'],
+        ],
+      ])(
+        'tells the desk about two trees that share %s',
+        async (_name, files, requirements, shared) => {
+          // Arrange
+          const { built } = withCards([
+            card('a', files, undefined, requirements),
+            card('b', files, undefined, requirements),
+          ]);
+          await built.spec.load();
+
+          // Act
+          await built.director.watch();
+
+          // Assert
+          expect(built.send.mock.calls).toEqual([
+            [
+              'desk',
+              [
+                '[Office] These tasks work on the same files or requirements:',
+                models.taskCards.describe(card('a', files, undefined, requirements)),
+                models.taskCards.describe(card('b', files, undefined, requirements)),
+                ...shared,
+                'Look with floor_tasks and tell them how to share the work with floor_message, or ask the user.',
+              ].join('\n\n'),
+            ],
+          ]);
+        },
+      );
 
       it('lists at most twenty of the shared files', async () => {
         // Arrange
@@ -340,6 +432,10 @@ describe('FloorDirector', () => {
           built.taskCardBoard,
           models.taskCards,
           built.spec,
+          built.specChanges,
+          models.specChangeText,
+          models.specText,
+          models.intendedChanges,
         );
         await restartedLead.load();
         const restarted = new FloorDirector(
@@ -354,6 +450,9 @@ describe('FloorDirector', () => {
           built.taskCardBoard,
           models.taskCards,
           models.taskOverlaps,
+          built.spec,
+          built.specChanges,
+          models.specChangeText,
         );
         await restarted.watch();
         const afterRestart = built.send.mock.calls.length;
@@ -472,6 +571,168 @@ describe('FloorDirector', () => {
           conflicts: ['a|b'],
           sent: 2,
         });
+      });
+    });
+  });
+
+  describe('the contradiction check', () => {
+    const LEAD = aTask({ id: 'lead-1', title: 'Fix the bug', status: 'working' });
+    const CHANGE: SpecChange = {
+      id: 'lead-1',
+      floorId: 'floor-1',
+      deltas: [
+        {
+          id: 'dlt-1',
+          kind: 'change',
+          capabilityId: 'cap-1',
+          requirementId: 'req-1',
+          title: 'Pay by card or debit card',
+          statement: 'A buyer pays with a card.',
+          scenarios: [{ id: 'scn-1', when: 'the card is valid', then: 'the order is paid' }],
+          base: CHECKOUT.requirements[0]!,
+        },
+      ],
+      marks: [],
+      createdAt: ago(1000),
+      updatedAt: ago(1000),
+    };
+    const ANSWER = 'CONTRADICTS scn-7: receipts would stop';
+
+    async function checking(tasks: readonly Task[] = [DESK, LEAD]) {
+      const built = office(tasks, 'staff-9', { spec: [CHECKOUT], specChanges: [CHANGE] });
+      await built.spec.load();
+      await built.specChanges.load();
+      return built;
+    }
+
+    const contradictions = (built: Awaited<ReturnType<typeof checking>>) =>
+      built.lead
+        .list()
+        .filter((entry) => entry.kind === 'contradiction')
+        .map(({ taskId, taskTitle, staffId, text }) => ({ taskId, taskTitle, staffId, text }));
+
+    describe('happy path', () => {
+      it("tells the task's lead about the scenarios its change may contradict, and keeps it in the seat log", async () => {
+        // Arrange
+        const built = await checking();
+
+        // Act
+        const check = built.director.checkChange('lead-1', CHANGE.updatedAt);
+        await answerOracle(built, ANSWER);
+        await check;
+
+        // Assert
+        expect({ sent: built.send.mock.calls, logged: contradictions(built) }).toEqual({
+          sent: [
+            [
+              'lead-1',
+              "[Dora, the floor director] Your intended change may contradict the floor's spec:\n" +
+                '- scn-7 When an order is paid, then a receipt is sent: receipts would stop\n' +
+                'If the change should alter those scenarios, add them to it with spec_intend; otherwise keep to them.',
+            ],
+          ],
+          logged: [
+            { taskId: 'lead-1', taskTitle: 'Fix the bug', staffId: 'staff-1', text: 'scn-7' },
+          ],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('drops an answer that arrives after the lead replaced the change, or after it went', async () => {
+        // Arrange
+        const replaced = await checking();
+        const gone = await checking();
+
+        // Act
+        const replacing = replaced.director.checkChange('lead-1', CHANGE.updatedAt);
+        await vi.waitFor(() => expect(replaced.oracleRuntime.sessions).toHaveLength(1));
+        await replaced.specChanges.intend(LEAD, [
+          { kind: 'remove', requirement: 'req-2', why: 'Receipts go by email now.' },
+        ]);
+        await answerOracle(replaced, ANSWER);
+        await replacing;
+        const going = gone.director.checkChange('lead-1', CHANGE.updatedAt);
+        await vi.waitFor(() => expect(gone.oracleRuntime.sessions).toHaveLength(1));
+        await gone.specChanges.discard('lead-1');
+        await answerOracle(gone, ANSWER);
+        await going;
+
+        // Assert
+        expect({
+          sent: [replaced, gone].map((each) => each.send.mock.calls.length),
+          logged: [replaced, gone].map((each) => contradictions(each)),
+        }).toEqual({ sent: [0, 0], logged: [[], []] });
+      });
+
+      it('tells nothing when the director left while they checked', async () => {
+        // Arrange
+        const built = await checking();
+        vi.spyOn(built.lead, 'contradiction').mockImplementation(async () => {
+          await built.staffService.fire('staff-9');
+          return [
+            { scenario: CHECKOUT.requirements[1]!.scenarios[0]!, why: 'receipts would stop' },
+          ];
+        });
+
+        // Act
+        await built.director.checkChange('lead-1', CHANGE.updatedAt);
+
+        // Assert
+        expect({ sent: built.send.mock.calls.length, logged: contradictions(built) }).toEqual({
+          sent: 0,
+          logged: [],
+        });
+      });
+
+      it('asks nothing for a change already replaced, a task that is gone, or a floor without a director', async () => {
+        // Arrange
+        const built = await checking();
+        const taskless = await checking([DESK]);
+        const directorless = office([LEAD], null, { spec: [CHECKOUT], specChanges: [CHANGE] });
+        await directorless.spec.load();
+        await directorless.specChanges.load();
+
+        // Act
+        await built.director.checkChange('lead-1', ago(5000));
+        await built.director.checkChange('missing', CHANGE.updatedAt);
+        await taskless.director.checkChange('lead-1', CHANGE.updatedAt);
+        await directorless.director.checkChange('lead-1', CHANGE.updatedAt);
+
+        // Assert
+        expect(
+          [built, taskless, directorless].map((each) => ({
+            asked: each.oracleRuntime.sessions.length,
+            sent: each.send.mock.calls.length,
+          })),
+        ).toEqual([
+          { asked: 0, sent: 0 },
+          { asked: 0, sent: 0 },
+          { asked: 0, sent: 0 },
+        ]);
+      });
+
+      it('tells nothing when the director finds no contradiction, and logs nothing when the message cannot go', async () => {
+        // Arrange
+        const none = await checking();
+        const unsent = await checking();
+        unsent.send.mockResolvedValueOnce(
+          Fail(new InvalidTaskTransitionFailure('lead-1', 'closed', 'send')),
+        );
+
+        // Act
+        const checkingNone = none.director.checkChange('lead-1', CHANGE.updatedAt);
+        await answerOracle(none, 'NONE');
+        await checkingNone;
+        const checkingUnsent = unsent.director.checkChange('lead-1', CHANGE.updatedAt);
+        await answerOracle(unsent, ANSWER);
+        await checkingUnsent;
+
+        // Assert
+        expect({
+          sent: [none, unsent].map((each) => each.send.mock.calls.length),
+          logged: [none, unsent].map((each) => contradictions(each)),
+        }).toEqual({ sent: [0, 1], logged: [[], []] });
       });
     });
   });

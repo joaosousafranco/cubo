@@ -1,4 +1,4 @@
-import type { DeltaPick, ScenarioMark, SpecDelta } from '@cubo/contract/kernel/Spec';
+import type { DeltaPick, ScenarioMark, SpecDelta, SpecScenario } from '@cubo/contract/kernel/Spec';
 
 import type { ScenarioInput } from './SpecCapability';
 
@@ -42,4 +42,20 @@ export type DeltaInput = {
 export type SpecApplied = {
   readonly applied: readonly string[];
   readonly skipped: readonly string[];
+};
+
+/** A scenario the floor's spec keeps that a task's intended change may contradict, and why the director thinks so. */
+export type Contradiction = {
+  readonly scenario: SpecScenario;
+  readonly why: string;
+};
+
+/** What the director is asked about a task's intended change: who they are, the change, and the spec it touches. */
+export type ContradictionQuestion = {
+  readonly lead: { readonly name: string; readonly instructions?: string | undefined };
+  readonly floorName: string;
+  /** The change, described. */
+  readonly change: string;
+  /** Each kept capability the change touches, in full. */
+  readonly context: string;
 };

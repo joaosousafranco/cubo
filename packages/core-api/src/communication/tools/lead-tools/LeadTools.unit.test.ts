@@ -21,6 +21,7 @@ const card = (overrides: Partial<TaskCard>): TaskCard => ({
   goal: 'Fix the bug',
   direction: [],
   files: [],
+  requirements: [],
   ...overrides,
 });
 
