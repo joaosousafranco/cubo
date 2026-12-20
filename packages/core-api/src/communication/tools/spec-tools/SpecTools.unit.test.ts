@@ -1,7 +1,8 @@
 import { CAPABILITY_NAME_MAX, EVIDENCE_MAX, MAX_DELTAS } from '@cubo/contract/kernel/Spec';
-import { aStaffMember, aTask } from '../../../../test/builders';
+import { aFloor, aStaffMember, aTask } from '../../../../test/builders';
 import { TestModels } from '../../../../test/TestModels';
-import { testOffice } from '../../../../test/TestOffice';
+import { answerOracle, testOffice } from '../../../../test/TestOffice';
+import { TEST_NOW } from '../../../../test/TestSystem';
 import type { SpecCapability } from '../../../domain/models/SpecCapability';
 import type { DeltaInput } from '../../../domain/models/SpecChange';
 import { INDEX_MAX } from '../../../domain/models/SpecText';
@@ -66,11 +67,16 @@ const ADD_WALLET: DeltaInput = {
 
 const REMOVE_CARD: DeltaInput = { kind: 'remove', requirement: 'req-1', why: 'Cards are gone' };
 
-async function setup(spec: SpecCapability[] = [CHECKOUT, PROPOSED]) {
+async function setup(spec: SpecCapability[] = [CHECKOUT, PROPOSED], director = false) {
   const built = testOffice({
     tasks: TASKS,
     spec,
-    staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Tomás' })],
+    staff: [
+      aStaffMember(),
+      aStaffMember({ id: 'staff-2', name: 'Tomás' }),
+      aStaffMember({ id: 'staff-9', name: 'Dora' }),
+    ],
+    ...(director ? { floors: [aFloor({ lead: { staffId: 'staff-9', since: TEST_NOW } })] } : {}),
   });
   await built.journal.load();
   await built.spec.load();
@@ -277,6 +283,31 @@ describe('SpecTools', () => {
             ['task-1', built.specChanges.of('task-1')?.updatedAt],
           ],
         });
+      });
+
+      it("asks the director once about two changes recorded while the floor's line was busy: the replaced one gives its turn up", async () => {
+        // Arrange
+        const { built, intend } = await setup([CHECKOUT], true);
+        const blocking = built.lead.answer(built.journal.get('task-1')!, 'reply', [
+          { text: 'Round per line?', options: [] },
+        ]);
+        await vi.waitFor(() => expect(built.oracleRuntime.sessions).toHaveLength(1));
+
+        // Act
+        await intend.call({ taskId: 'task-1' }, { deltas: [REMOVE_CARD] });
+        built.clock.set('2026-12-11T10:00:01.000Z');
+        await intend.call({ taskId: 'task-1' }, { deltas: [ADD_WALLET] });
+        await answerOracle(built, 'pass: 1');
+        await blocking;
+        await answerOracle(built, 'NONE');
+
+        // Assert
+        const asked = built.oracleRuntime.sessions.map((session) => session.prompts[0] ?? '');
+        expect({
+          asked: asked.length,
+          latest: asked[1]?.includes('+ Checkout: Pay by wallet'),
+          replaced: asked[1]?.includes('Cards are gone'),
+        }).toEqual({ asked: 2, latest: true, replaced: false });
       });
 
       it('records no spec change from an empty list, and says one change and one scenario in the singular', async () => {

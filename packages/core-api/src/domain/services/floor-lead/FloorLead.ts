@@ -20,6 +20,7 @@ import { IntendedChanges } from '../../models/IntendedChanges';
 import { type LeadAnswer, MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LeadAnswerText } from '../../models/LeadAnswerText';
+import type { SpecCapability } from '../../models/SpecCapability';
 import type { Contradiction, SpecChange } from '../../models/SpecChange';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeText } from '../../models/SpecChangeText';
@@ -249,42 +250,57 @@ export class FloorLead {
    * the contradictions they name: about scenarios of the kept capabilities the change touches (holding a requirement it
    * changes or removes, or named by an add), never one the change itself changes or removes. Nothing is asked when the
    * change touches no kept capability, as when it only adds to new ones, or when the floor has no director; nothing
-   * comes back when the model cannot answer.
+   * comes back when the model cannot answer. The question is written when its turn in the floor's line comes: a change
+   * replaced or gone by then, or that no longer touches a kept capability, gives its turn up without asking the model.
    */
   async contradiction(task: Task, change: SpecChange): Promise<readonly Contradiction[]> {
     const seated = await this.seatedOn(task.floorId);
-    if (!seated) return [];
+    if (!seated || this.touchedCapabilities(change).length === 0) return [];
+    const { floor, lead, type } = seated;
+    const given = new AbortController();
+    let shown: readonly SpecCapability[] = [];
+    const [answer, failure] = await this.oracle.askInFloorLine({
+      kind: 'spec-check',
+      floorId: floor.id,
+      folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
+      signal: given.signal,
+      instruction: async () => {
+        shown = this.touchedCapabilities(change);
+        // An aborted question is never opened: the turn goes to the next question in line.
+        if (this.specChanges.of(change.id)?.updatedAt !== change.updatedAt) given.abort();
+        if (shown.length === 0) given.abort();
+        return this.specChangeText.contradictionInstruction({
+          lead: { name: lead.name, instructions: type?.instructions },
+          floorName: floor.name,
+          change: this.specChangeText.describe(change),
+          context: shown.map((capability) => this.specText.capabilityText(capability)).join('\n\n'),
+        });
+      },
+      ...(type ? { harnessId: type.harnessId } : {}),
+    });
+    if (failure) return [];
+    return this.specChangeText.parseContradiction(
+      answer,
+      shown,
+      this.intended.touched(change.deltas),
+    );
+  }
+
+  /** The floor's kept capabilities a change touches: holding a requirement it changes or removes, or named by an add. */
+  private touchedCapabilities(change: SpecChange): readonly SpecCapability[] {
     const touched = this.intended.touched(change.deltas);
     const named = new Set(
       change.deltas.flatMap((delta) =>
         delta.kind === 'add' && delta.capabilityId ? [delta.capabilityId] : [],
       ),
     );
-    const capabilities = this.spec
-      .kept(task.floorId)
+    return this.spec
+      .kept(change.floorId)
       .filter(
         (capability) =>
           named.has(capability.id) ||
           capability.requirements.some((requirement) => touched.includes(requirement.id)),
       );
-    if (capabilities.length === 0) return [];
-    const { floor, lead, type } = seated;
-    const [answer, failure] = await this.oracle.askInFloorLine({
-      kind: 'spec-check',
-      floorId: floor.id,
-      folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
-      instruction: this.specChangeText.contradictionInstruction({
-        lead: { name: lead.name, instructions: type?.instructions },
-        floorName: floor.name,
-        change: this.specChangeText.describe(change),
-        context: capabilities
-          .map((capability) => this.specText.capabilityText(capability))
-          .join('\n\n'),
-      }),
-      ...(type ? { harnessId: type.harnessId } : {}),
-    });
-    if (failure) return [];
-    return this.specChangeText.parseContradiction(answer, capabilities, touched);
   }
 
   /** The person at the floor's head desk, while they still work on the floor. */

@@ -410,6 +410,28 @@ describe('FloorDirector', () => {
         expect(shared).toBe(`Shared files: ${files.slice(0, 20).join(', ')}`);
       });
 
+      it('tells once about a pair that shared files and then shares requirements too', async () => {
+        // Arrange
+        const { built, cards } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);
+        await built.spec.load();
+
+        // Act
+        await built.director.watch();
+        cards.splice(
+          0,
+          cards.length,
+          card('a', ['x.ts'], undefined, ['req-1']),
+          card('b', ['x.ts'], undefined, ['req-1']),
+        );
+        await built.director.watch();
+
+        // Assert
+        expect({ sent: built.send.mock.calls.length, conflicts: conflicts(built) }).toEqual({
+          sent: 1,
+          conflicts: ['a|b'],
+        });
+      });
+
       it('does not tell again after the office restarts, and tells again when the overlap ended and came back', async () => {
         // Arrange
         const { built, cards } = withCards([card('a', ['x.ts']), card('b', ['x.ts'])]);

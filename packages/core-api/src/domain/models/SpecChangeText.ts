@@ -14,6 +14,9 @@ export const NO_SPEC_CHANGE = 'No spec change.';
 /** The most contradictions the director names about one change. */
 export const CONTRADICTIONS_MAX = 3;
 
+/** The longest reason for a contradiction the lead is told; the rest is cut. */
+export const CONTRADICTION_WHY_MAX = 300;
+
 /** A line of the director's answer that names a contradiction: the scenario's id, then why. */
 const CONTRADICTION_LINE = /^CONTRADICTS\s+(\S+?)\s*:\s*(.*)$/i;
 
@@ -104,7 +107,10 @@ export class SpecChangeText {
     for (const raw of answer.split('\n')) {
       const [, id = '', said = ''] = CONTRADICTION_LINE.exec(raw.trim()) ?? [];
       const scenario = scenarios.get(id);
-      const why = this.oracleText.trimChars(said.trim(), '"*`');
+      const why = this.oracleText.clip(
+        this.oracleText.trimChars(said.trim(), '"*`'),
+        CONTRADICTION_WHY_MAX,
+      );
       if (!scenario || !why || found.some((each) => each.scenario.id === id)) continue;
       found.push({ scenario, why });
       if (found.length === CONTRADICTIONS_MAX) break;
