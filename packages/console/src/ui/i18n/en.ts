@@ -1510,6 +1510,14 @@ export const en = {
       'Describe the app you want and a person on the floor makes it with the tools they already have: its APP.md (its name, what it is for, its page, its lead and a "## " section per command with its "Run:" line), and its page, which runs with no network and gets the state live. You can also install one from a folder with an APP.md. Each app can be on every floor, copied to another floor or deleted, and does only what you switch on.',
     add: 'Create an app',
     none: 'No apps yet. Create one: describe it and a person on the floor makes it.',
+    change: {
+      title: 'Change {{name}} with an agent',
+      request: 'What should change?',
+      hint: 'A person on {{floor}} changes the app’s folder and installs it again; a changed command starts switched off.',
+      submit: 'Change it',
+      changing: 'Starting…',
+    },
+    fromFolder: 'Install from a folder',
     create: {
       request: 'What should the app do?',
       placeholder:
@@ -1521,7 +1529,6 @@ export const en = {
         'On every floor. It is kept in your Cubo folder, not in a project, and runs in the folder of the floor it is used on.',
       submit: 'Create',
       creating: 'Starting…',
-      fromFolder: 'Install from a folder instead',
     },
     installTitle: 'Install an app from a folder',
     folder: 'App folder',
