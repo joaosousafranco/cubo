@@ -1686,6 +1686,8 @@ export const pt: Dictionary = {
     newSecret: 'Novo token ou chave',
     keepSecret: 'Deixa vazio para manter o atual',
     secretHint: 'Guardado só neste computador e legível apenas por ti. Os agentes nunca o veem.',
+    signsOut:
+      'Mudar o tipo, o endereço ou a credencial termina a sessão desta ligação: o token ou a chave atual é esquecido quando guardares.',
     writes: 'Alterações',
     writesOff: 'Só leitura',
     writesAsk: 'Perguntar antes de cada alteração',

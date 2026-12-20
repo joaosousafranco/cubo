@@ -270,24 +270,78 @@ describe('ConnectorsService', () => {
     });
 
     describe('happy path', () => {
-      it('moves a connection signed out: it looks again without the kept sign-in and forgets it', async () => {
+      it.each([
+        ['address', { address: 'https://new.example.com/spec.json' }],
+        ['kind', { kind: 'graphql' as const }],
+        ['sign-in method', { signIn: { kind: 'header' as const, header: 'X-Key' } }],
+      ])(
+        'moves a connection whose %s changes signed out: it looks again without the kept sign-in and forgets it',
+        async (_, changes) => {
+          // Arrange
+          const { connectorsService, secrets, looked } = service({
+            secrets: [{ id: 'c-1', value: 'old' }],
+          });
+
+          // Act
+          const [moved] = await connectorsService.update('c-1', changes);
+          const [listed] = await connectorsService.list();
+
+          // Assert
+          expect({
+            moved: moved && { ...moved, ...changes },
+            looked,
+            secrets: secrets.all(),
+            signedIn: listed?.map((one) => one.signedIn),
+          }).toEqual({
+            moved,
+            looked: [undefined],
+            secrets: [],
+            signedIn: [false],
+          });
+        },
+      );
+
+      it.each([
+        ['name', { name: 'Tickets' }],
+        ['agent types', { agentTypeIds: ['qa'] }],
+        ['writes', { writes: 'ask' as const }],
+        ['address only in its spaces', { address: ` ${SAVED.address} ` }],
+      ])('keeps the sign-in of a connection whose %s changes', async (_, changes) => {
         // Arrange
-        const { connectorsService, secrets, looked } = service({
+        const { connectorsService, secrets } = service({
           secrets: [{ id: 'c-1', value: 'old' }],
         });
 
         // Act
-        const [moved] = await connectorsService.update(
-          'c-1',
-          { address: 'https://new.example.com/spec.json' },
-          { forgetSignIn: true },
-        );
+        const [changed] = await connectorsService.update('c-1', changes);
+        const [listed] = await connectorsService.list();
 
         // Assert
-        expect({ address: moved?.address, looked, secrets: secrets.all() }).toEqual({
-          address: 'https://new.example.com/spec.json',
-          looked: [undefined],
-          secrets: [],
+        expect({
+          changed: changed !== undefined,
+          secrets: secrets.all(),
+          signedIn: listed?.map((one) => one.signedIn),
+        }).toEqual({
+          changed: true,
+          secrets: [{ id: 'c-1', value: 'old' }],
+          signedIn: [true],
+        });
+      });
+
+      it('looks again, with the kept sign-in, at a connection that could do nothing yet when only its name changes', async () => {
+        // Arrange
+        const { connectorsService, looked } = service({
+          connectors: [{ ...SAVED, operations: [] }],
+          secrets: [{ id: 'c-1', value: 'old' }],
+        });
+
+        // Act
+        const [renamed] = await connectorsService.update('c-1', { name: 'Tickets' });
+
+        // Assert
+        expect({ operations: renamed?.operations, looked }).toEqual({
+          operations: [READ, WRITE],
+          looked: ['old'],
         });
       });
     });
@@ -303,25 +357,25 @@ describe('ConnectorsService', () => {
         reading.secrets.failOn('get', new StorageFailure('disk'));
 
         // Act
-        const [, taken] = await connectorsService.update(
-          'c-1',
-          { name: 'docs', address: 'https://new.example.com/spec.json' },
-          { forgetSignIn: true },
-        );
-        const [, unread] = await reading.connectorsService.update(
-          'c-1',
-          { address: 'https://new.example.com/spec.json' },
-          { forgetSignIn: true },
-        );
+        const [, taken] = await connectorsService.update('c-1', {
+          name: 'docs',
+          address: 'https://new.example.com/spec.json',
+        });
+        const [, invalid] = await connectorsService.update('c-1', { kind: 'graphql', address: '' });
+        const [, unread] = await reading.connectorsService.update('c-1', {
+          address: 'https://new.example.com/spec.json',
+        });
 
         // Assert
         expect({
           taken,
+          invalid: invalid?.constructor.name,
           unread,
           secrets: [...secrets.all(), ...reading.secrets.all()],
           address: connectors.find('c-1')?.address,
         }).toEqual({
           taken: new InvalidConnectorFailure('A connection is already called "docs".'),
+          invalid: 'InvalidConnectorFailure',
           unread: new StorageFailure('disk'),
           secrets: [
             { id: 'c-1', value: 'old' },
@@ -340,12 +394,8 @@ describe('ConnectorsService', () => {
         const move = { address: 'https://new.example.com/spec.json' };
 
         // Act
-        const [, failure] = await signedIn.connectorsService.update('c-1', move, {
-          forgetSignIn: true,
-        });
-        const [, noSecret] = await signedOut.connectorsService.update('c-1', move, {
-          forgetSignIn: true,
-        });
+        const [, failure] = await signedIn.connectorsService.update('c-1', move);
+        const [, noSecret] = await signedOut.connectorsService.update('c-1', move);
 
         // Assert
         expect({
