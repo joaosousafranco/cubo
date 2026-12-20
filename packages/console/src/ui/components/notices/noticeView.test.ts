@@ -1,6 +1,6 @@
 import type { NoticeBody } from '@cubo/contract/contract/Notices';
 
-import { aNotice, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { aNotice, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import i18n from '../../i18n/i18n';
 import { noticeView } from './noticeView';
@@ -51,6 +51,48 @@ describe('noticeView', () => {
       },
       gone: { title: 'Zeno joined as a mystery', tone: 'success' },
     });
+  });
+
+  it.each([
+    ['automation-qa', 'Automation QA', 'an Automation QA'],
+    ['unit-director', 'Unit Director', 'a Unit Director'],
+    ['ux-writer', 'UX Writer', 'a UX Writer'],
+    ['engineer', 'engineer', 'an engineer'],
+  ])('says “a” or “an” before the type by its first sound: %s', (agentTypeId, title, expected) => {
+    // Arrange
+    const hired = { kind: 'hired' as const, staffId: 'staff-1', name: 'Ada', agentTypeId };
+    const snapshot = aSnapshot({
+      tasks: [aTask()],
+      agentTypes: [anAgentType({ id: agentTypeId, title })],
+    });
+
+    // Act
+    const user = viewOf(hired, snapshot);
+    const auto = viewOf(outcome({ outcome: 'hired', agentTypeId }), snapshot);
+
+    // Assert
+    expect({ user: user.title, auto: auto.detail }).toEqual({
+      user: `Ada joined as ${expected}`,
+      auto: `Everyone of the type was working, so Ada joined as ${expected}.`,
+    });
+  });
+
+  it('names the type with no article in Portuguese', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      agentTypes: [anAgentType({ id: 'automation-qa', title: 'QA de Automação' })],
+    });
+
+    // Act
+    const view = noticeView(
+      new OfficeSelectors(),
+      aNotice({ kind: 'hired', staffId: 'staff-1', name: 'Ada', agentTypeId: 'automation-qa' }),
+      snapshot,
+      i18n.getFixedT('pt-PT'),
+    );
+
+    // Assert
+    expect(view.title).toBe('Ada entrou como QA de Automação');
   });
 
   it('tells of someone who left', () => {

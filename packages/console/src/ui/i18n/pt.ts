@@ -2404,6 +2404,8 @@ export const pt: Dictionary = {
     hiredAuto: '{{name}} foi contratado automaticamente',
     hiredAutoDetail:
       'Todos os do tipo estavam a trabalhar, por isso {{name}} entrou como {{type}}.',
+    hiredAutoDetail_an:
+      'Todos os do tipo estavam a trabalhar, por isso {{name}} entrou como {{type}}.',
     queued: 'Tarefa em fila',
     queuedType: 'À espera de um {{type}} sem trabalho.',
     queuedPerson: 'À espera de {{name}}.',
@@ -2413,6 +2415,7 @@ export const pt: Dictionary = {
     someone: 'alguém',
     autoHiredTag: 'contratado automaticamente',
     hiredUser: '{{name}} entrou como {{type}}',
+    hiredUser_an: '{{name}} entrou como {{type}}',
     released: '{{name}} saiu do escritório',
     releasedAfter: '{{name}} saiu após {{time}} sem trabalho',
     releasedDetail: 'A secretária e a pasta desapareceram.',
