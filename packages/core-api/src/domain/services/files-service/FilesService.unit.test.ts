@@ -6,6 +6,7 @@ import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
+import { FakeFolders } from '../../../../test/TestSystem';
 import { GitCommand } from '../../../adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
@@ -454,6 +455,22 @@ describe('FilesService', () => {
       ]);
     });
 
+    it('says the list is not known while the worktree is there but cannot be read, not what the branch committed', async () => {
+      // Arrange: the branch committed nothing, and its worktree, still there, cannot be read.
+      await git(folder, 'branch', 'office/ada', 'main');
+      const unreadable = join(parent, 'locked');
+      const built = await office({ git: { baseBranch: 'main' } }, [
+        aTask({ status: 'idle', worktree: worktree(unreadable) }),
+      ]);
+      built.folderInspector.unreadable.add(unreadable);
+
+      // Act
+      const [files] = await built.filesService.taskFiles('task-1');
+
+      // Assert
+      expect(files).toEqual({ files: [], truncated: false, known: false });
+    });
+
     it(`lists at most ${MAX_ARTIFACTS} files`, async () => {
       // Arrange
       const built = await office({}, [aTask({ status: 'idle', worktree: worktree() })]);
@@ -476,6 +493,7 @@ describe('FilesService', () => {
         built.copies,
         models.taskLifecycle,
         models.files,
+        new FakeFolders(),
       );
 
       // Act
@@ -508,6 +526,7 @@ describe('FilesService', () => {
         built.copies,
         models.taskLifecycle,
         models.files,
+        new FakeFolders(),
       );
 
       // Act
