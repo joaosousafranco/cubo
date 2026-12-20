@@ -441,6 +441,8 @@ export type ReviewView = {
   readonly answer?: true;
   /** Files nobody committed in the task's worktree: some named, `count` in all. Shipping commits them first, when asked. */
   readonly uncommitted?: { readonly paths: readonly string[]; readonly count: number };
+  /** Merging the branch conflicted with the base (`into`) in `files`: it stays, to keep or to send back to resolve. */
+  readonly mergeConflict?: { readonly into: string; readonly files: readonly string[] };
 };
 
 /** A task that repeats itself, as its person decided; the user can pause it, run it now or end it. */

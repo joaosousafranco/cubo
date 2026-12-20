@@ -1,12 +1,13 @@
 import type { ConflictPick, DeliveryReport, ShipWay } from '@cubo/contract/kernel/Review';
 import type { DeltaPick } from '@cubo/contract/kernel/Spec';
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorsRepository } from '../../../repositories/floors-repository/FloorsRepository';
 import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
+import { MergeConflictFailure } from '../../models/MergeConflictFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookRules } from '../../models/PlaybookRules';
@@ -54,7 +55,8 @@ type ReviewFailure =
   | CopyBlockedFailure
   | DeskTaskFailure
   | SpecPicksNeededFailure
-  | UncommittedWorkFailure;
+  | UncommittedWorkFailure
+  | MergeConflictFailure;
 
 type InReview = Task & { readonly review: TaskReview };
 
@@ -203,6 +205,15 @@ export class ReviewDesk {
       base,
       worktree.start,
     );
+    if (isFailure(MergeConflictFailure)(mergeFailure)) {
+      // The packet stays with the files that conflict, so the user can keep it or send it back to resolve.
+      const { into, files } = mergeFailure;
+      const current = this.journal.get(taskId)!;
+      this.journal.save({
+        ...current,
+        review: { ...current.review!, mergeConflict: { into, files } },
+      });
+    }
     if (mergeFailure) return Fail(mergeFailure);
     return this.end(task, 'delivered', notify, merged.already ? merged.into : undefined);
   }

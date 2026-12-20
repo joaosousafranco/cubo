@@ -1,5 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
+import { MergeConflictFailure } from '../src/domain/models/MergeConflictFailure';
 import { WorkspaceFailure } from '../src/domain/models/WorkspaceFailure';
 import type { Branches, MergeOutcome } from '../src/domain/ports/Branches';
 
@@ -8,6 +9,8 @@ export class FakeBranches implements Branches {
   readonly calls: string[] = [];
   readonly reached = new Set<string>();
   mergeFails: string | undefined;
+  /** Set while a merge conflicts with its base in these files. */
+  conflicts: readonly string[] | undefined;
   /** Set while a merge finds the branch already in its base: merged by hand, with commits since it started. */
   alreadyIn = false;
   /** The files nobody committed, by checkout. */
@@ -22,9 +25,10 @@ export class FakeBranches implements Branches {
     branch: string,
     base: string | undefined,
     start?: string,
-  ): Promise<Result<MergeOutcome, WorkspaceFailure>> {
+  ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
     this.calls.push(`merge ${repository} ${branch} ${base ?? '-'}${start ? ` from ${start}` : ''}`);
     if (this.mergeFails) return Fail(new WorkspaceFailure(this.mergeFails));
+    if (this.conflicts) return Fail(new MergeConflictFailure(base ?? 'main', this.conflicts));
     return Ok({ into: base ?? 'main', already: this.alreadyIn });
   }
 

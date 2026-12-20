@@ -35,6 +35,8 @@ export type TaskReview = {
    * takes commits only, so the work never ships on its own, and ships only once the user asks to commit them first.
    */
   readonly uncommitted?: { readonly paths: readonly string[]; readonly count: number };
+  /** Merging the branch conflicted with the base (`into`) in `files`: it stays, to keep or to send back to resolve. */
+  readonly mergeConflict?: { readonly into: string; readonly files: readonly string[] };
 };
 
 /**

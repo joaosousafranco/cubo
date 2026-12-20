@@ -7,6 +7,7 @@ import { Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Files } from '../../domain/models/Files';
+import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Branches, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -40,7 +41,7 @@ export class GitBranches implements Branches {
     branch: string,
     base: string | undefined,
     start?: string,
-  ): Promise<Result<MergeOutcome, WorkspaceFailure>> {
+  ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
     const [head, headFailure] = await this.git.run(repository, [
       'rev-parse',
       '--abbrev-ref',
@@ -163,7 +164,7 @@ export class GitBranches implements Branches {
     branch: string,
     target: string,
     start: string | undefined,
-  ): Promise<Result<MergeOutcome, WorkspaceFailure>> {
+  ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
     if (ahead?.trim() === '0') {
       if (await this.hasCommitsSince(folder, branch, start))
@@ -176,8 +177,11 @@ export class GitBranches implements Branches {
     }
     const [, failure] = await this.git.run(folder, ['merge', '--no-ff', '--no-edit', branch]);
     if (!failure) return Ok({ into: target, already: false });
+    // The files that conflict are read before the merge is undone, which forgets them.
+    const [unmerged] = await this.git.run(folder, ['diff', '--name-only', '--diff-filter=U', '-z']);
     await this.git.run(folder, ['merge', '--abort']);
-    return Fail(failure);
+    const files = unmerged ? unmerged.split('\0').filter(Boolean) : [];
+    return Fail(files.length > 0 ? new MergeConflictFailure(target, files) : failure);
   }
 
   /**

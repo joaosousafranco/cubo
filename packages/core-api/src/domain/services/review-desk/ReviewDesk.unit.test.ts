@@ -6,6 +6,7 @@ import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
+import { MergeConflictFailure } from '../../models/MergeConflictFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 import { MAX_CHECK_OUTPUT, MAX_UNCOMMITTED_LISTED } from '../../models/Review';
 import type { SpecCapability } from '../../models/SpecCapability';
@@ -492,6 +493,24 @@ describe('ReviewDesk', () => {
         failure: 'It conflicts.',
         task: expect.objectContaining({ status: 'idle', review: PACKET }),
         calls: ['merge /work/orders-api office/ada -'],
+      });
+    });
+
+    it('keeps the packet with the files that conflict, so the user can send it back to resolve', async () => {
+      // Arrange
+      const built = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+      built.branches.conflicts = ['CHANGELOG.md'];
+
+      // Act
+      const [, failure] = await built.review.ship('task-1', 'merge');
+
+      // Assert
+      expect({ failure, task: built.journal.get('task-1') }).toEqual({
+        failure: new MergeConflictFailure('main', ['CHANGELOG.md']),
+        task: expect.objectContaining({
+          status: 'idle',
+          review: { ...PACKET, mergeConflict: { into: 'main', files: ['CHANGELOG.md'] } },
+        }),
       });
     });
 
