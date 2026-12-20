@@ -359,6 +359,62 @@ describe('HarnessRules drafts', () => {
       });
     });
 
+    it('reads a HARNESS.md written on Windows, with CRLF line endings and Windows paths', () => {
+      // Arrange
+      const text = [
+        '---',
+        'name: My agent',
+        'description: Runs my agent',
+        'command: C:\\Program Files\\My Agent\\agent.exe',
+        '---',
+        '## Args',
+        '--config',
+        'C:\\Users\\me\\agent.json',
+        '',
+        '## Environment',
+        'API_KEY',
+        '',
+      ].join('\r\n');
+
+      // Act
+      const [draft] = models.harnessRules.parseHarnessDraft(text);
+
+      // Assert
+      expect(draft).toEqual({
+        input: {
+          name: 'My agent',
+          description: 'Runs my agent',
+          command: 'C:\\Program Files\\My Agent\\agent.exe',
+          args: ['--config', 'C:\\Users\\me\\agent.json'],
+          modeMap: {},
+        },
+        envNames: ['API_KEY'],
+      });
+    });
+
+    it('writes a harness started from a Windows path as a HARNESS.md that reads back the same', () => {
+      // Arrange
+      const harness = aHarness({
+        launch: {
+          kind: 'command',
+          command: 'C:\\Program Files\\My Agent\\agent.exe',
+          args: ['--config', 'C:\\Users\\me\\agent.json'],
+        },
+        env: { API_KEY: 's3cret' },
+      });
+
+      // Act
+      const [draft] = models.harnessRules.parseHarnessDraft(
+        models.harnessRules.harnessText(harness),
+      );
+
+      // Assert
+      expect({ command: draft?.input.command, args: draft?.input.args }).toEqual({
+        command: 'C:\\Program Files\\My Agent\\agent.exe',
+        args: ['--config', 'C:\\Users\\me\\agent.json'],
+      });
+    });
+
     it('writes a built-in harness with the entry it starts', () => {
       // Act
       const text = models.harnessRules.harnessText(claude);
@@ -404,6 +460,52 @@ describe('HarnessRules drafts', () => {
 
       // Assert
       expect(failure).toEqual(new InvalidHarnessFailure(message));
+    });
+
+    const SECRET_IN_COMMAND =
+      'Write the command without the secret; name a variable under ## Environment and type its value when you save.';
+
+    it.each([
+      [
+        'a value under ## Environment',
+        DRAFT.replace('API_KEY\n', 'API_KEY=abc\n'),
+        "Write only the variable's name; you type its value when you save.",
+      ],
+      ['a secret flag in its args', DRAFT.replace('--acp', '--api-key\nabc'), SECRET_IN_COMMAND],
+      [
+        'a secret flag after a Windows path',
+        DRAFT.replace('--acp', '--config\nC:\\Users\\me\\agent.json\n--token=abc'),
+        SECRET_IN_COMMAND,
+      ],
+    ])('refuses a CRLF HARNESS.md with %s', (_case, text, message) => {
+      // Act
+      const [, failure] = models.harnessRules.parseHarnessDraft(text.replace(/\n/g, '\r\n'));
+
+      // Assert
+      expect(failure).toEqual(new InvalidHarnessFailure(message));
+    });
+
+    // BUG: fails today; drop `.fails` once a secret on one ## Args line is refused.
+    it.fails('refuses a secret flag and its value written on one line of ## Args', () => {
+      // Act
+      const [, failure] = models.harnessRules.parseHarnessDraft(
+        DRAFT.replace('--acp', '--api-key sk-live-abc'),
+      );
+
+      // Assert
+      expect(failure).toEqual(new InvalidHarnessFailure(SECRET_IN_COMMAND));
+    });
+
+    // BUG: fails today; drop `.fails` once drafts strip a byte order mark, as SkillFiles.parseSkill does.
+    it.fails('reads a HARNESS.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
+      // Act
+      const [draft, failure] = models.harnessRules.parseHarnessDraft(`﻿${DRAFT}`);
+
+      // Assert
+      expect({ failure, name: draft?.input.name }).toEqual({
+        failure: undefined,
+        name: 'My agent',
+      });
     });
   });
 
