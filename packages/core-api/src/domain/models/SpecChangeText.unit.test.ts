@@ -212,6 +212,18 @@ describe('SpecChangeText', () => {
         ]);
       });
 
+      it('cuts a long reason to 300 characters', () => {
+        // Act
+        const [found] = models.specChangeText.parseContradiction(
+          `CONTRADICTS scn-7: ${'w'.repeat(400)}`,
+          [CHECKOUT],
+          [],
+        );
+
+        // Assert
+        expect(found?.why).toBe(`${'w'.repeat(300)}…`);
+      });
+
       it('writes the message the lead gets, each scenario with why', () => {
         // Act
         const message = models.specChangeText.contradictionMessage('Marta', [

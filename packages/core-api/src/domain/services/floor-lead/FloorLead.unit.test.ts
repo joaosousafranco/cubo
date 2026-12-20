@@ -1111,20 +1111,21 @@ describe('FloorLead', () => {
   });
 
   describe('the contradiction check', () => {
-    function checking(change: SpecChange, lead: string | null = 'staff-2') {
+    async function checking(change: SpecChange, lead: string | null = 'staff-2') {
       const built = testOffice({
         ...officeOptions(lead),
         spec: [CHECKOUT, SHIPPING, REFUNDS],
         specChanges: [change],
       });
+      await built.spec.load();
+      await built.specChanges.load();
       return built;
     }
 
     describe('happy path', () => {
       it('asks the director once with the capabilities the change touches, and keeps the contradictions of scenarios it does not change', async () => {
         // Arrange
-        const built = checking(aChange());
-        await built.spec.load();
+        const built = await checking(aChange());
 
         // Act
         const asking = built.lead.contradiction(aTask(), aChange());
@@ -1167,10 +1168,8 @@ describe('FloorLead', () => {
       it('asks nothing about a change that only adds to new capabilities, or on a floor without a director', async () => {
         // Arrange
         const onlyNew = aChange({ deltas: ONLY_NEW });
-        const withNew = checking(onlyNew);
-        const withoutDirector = checking(aChange(), null);
-        await withNew.spec.load();
-        await withoutDirector.spec.load();
+        const withNew = await checking(onlyNew);
+        const withoutDirector = await checking(aChange(), null);
 
         // Act
         const found = [
@@ -1185,13 +1184,47 @@ describe('FloorLead', () => {
         }).toEqual({ found: [[], []], asked: [0, 0] });
       });
 
+      it('gives its turn up without asking the model when the change was replaced or its capabilities went while it waited in line', async () => {
+        // Arrange
+        const earlier = aChange({ updatedAt: '2026-01-01T00:00:00.000Z' });
+        const replaced = await checking(earlier);
+        const emptied = await checking(earlier);
+        const blocking = [replaced, emptied].map((each) =>
+          each.lead.answer(aTask(), 'reply', QUESTIONS),
+        );
+        await vi.waitFor(() =>
+          expect([replaced, emptied].map((each) => each.oracleRuntime.sessions.length)).toEqual([
+            1, 1,
+          ]),
+        );
+
+        // Act
+        const checks = [
+          replaced.lead.contradiction(aTask(), earlier),
+          emptied.lead.contradiction(aTask(), earlier),
+        ];
+        await replaced.specChanges.intend(aTask(), [
+          { kind: 'remove', requirement: 'req-2', why: 'Receipts go by email now.' },
+        ]);
+        await emptied.spec.removeCapability('cap-1');
+        await emptied.spec.removeCapability('cap-2');
+        await answerOracle(replaced, 'pass: 1\npass: 2');
+        await answerOracle(emptied, 'pass: 1\npass: 2');
+        await Promise.all(blocking);
+        const found = await Promise.all(checks);
+
+        // Assert
+        expect({
+          found,
+          asked: [replaced, emptied].map((each) => each.oracleRuntime.sessions.length),
+        }).toEqual({ found: [[], []], asked: [1, 1] });
+      });
+
       it('finds nothing when the model cannot answer, and asks on the office’s harness when the director’s type is gone', async () => {
         // Arrange
-        const failing = checking(aChange());
-        await failing.spec.load();
+        const failing = await checking(aChange());
         await failing.agentTypes.save({ ...REVIEWER, harnessId: 'gone' });
-        const typeless = checking(aChange());
-        await typeless.spec.load();
+        const typeless = await checking(aChange());
         await typeless.staff.save({ ...MARTA, agentTypeId: 'gone' });
 
         // Act
