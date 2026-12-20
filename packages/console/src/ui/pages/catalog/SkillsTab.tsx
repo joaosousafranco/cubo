@@ -362,14 +362,11 @@ export function SkillsActions({ adding, onAdd }: { adding: boolean; onAdd: () =>
   const { openDialog } = useDialogs();
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => openDialog({ kind: 'workshop', workshopKind: 'skill' })}
-      >
+      <Button onClick={() => openDialog({ kind: 'workshop', workshopKind: 'skill' })}>
         <Sparkles />
         {t('workshops.write')}
       </Button>
-      <Button onClick={onAdd} disabled={adding}>
+      <Button variant="outline" onClick={onAdd} disabled={adding}>
         <Plus />
         {t('library.add')}
       </Button>

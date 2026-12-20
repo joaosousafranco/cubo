@@ -55,6 +55,37 @@ describe('LibraryPage', () => {
     }).toEqual({ add, checked: 'true' });
   });
 
+  it.each([
+    ['/library', ['Write with an agent', 'Add playbook']],
+    ['/library?tab=agentTypes', ['Write with an agent', 'Write an AGENT.md', 'New agent type']],
+    ['/library?tab=skills', ['Write with an agent', 'Add skill']],
+  ])('puts the agent first and highlighted on %s, and the manual ways after it', (route, names) => {
+    // Act
+    renderPage({}, route);
+
+    // Assert
+    const buttons = names.map((name) => screen.getByRole('button', { name }));
+    expect({
+      inOrder: buttons.every(
+        (button, index) =>
+          index === 0 ||
+          (buttons[index - 1]?.compareDocumentPosition(button) ?? 0) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      outlined: buttons.map((button) => button.className.includes('bg-background')),
+    }).toEqual({ inOrder: true, outlined: names.map((_, index) => index > 0) });
+  });
+
+  it('highlights writing a guard rail with an agent on the rules section', () => {
+    // Act
+    renderPage({}, '/library?tab=rules');
+
+    // Assert
+    expect(
+      screen.getByRole('button', { name: 'Write with an agent' }).className.includes('bg-primary'),
+    ).toBe(true);
+  });
+
   it('shows the agent types the office can hire, with the floor’s library', async () => {
     // Arrange
     const { user } = renderPage({ agentTypes: [anAgentType()] });

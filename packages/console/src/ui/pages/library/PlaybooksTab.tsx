@@ -241,14 +241,11 @@ export function PlaybooksActions({ adding, onAdd }: { adding: boolean; onAdd: ()
   const { openDialog } = useDialogs();
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => openDialog({ kind: 'workshop', workshopKind: 'playbook' })}
-      >
+      <Button onClick={() => openDialog({ kind: 'workshop', workshopKind: 'playbook' })}>
         <Sparkles />
         {t('workshops.write')}
       </Button>
-      <Button onClick={onAdd} disabled={adding}>
+      <Button variant="outline" onClick={onAdd} disabled={adding}>
         <Plus />
         {t('playbooks.add')}
       </Button>

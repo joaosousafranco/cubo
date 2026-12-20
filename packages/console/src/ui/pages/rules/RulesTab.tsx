@@ -375,7 +375,6 @@ export function RulesTab({ floor }: { floor: FloorView }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <Button
-          variant="outline"
           className="self-start"
           onClick={() => openDialog({ kind: 'workshop', workshopKind: 'rule' })}
         >

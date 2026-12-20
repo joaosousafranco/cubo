@@ -29,10 +29,7 @@ export function AgentTypesActions() {
   const { openDialog } = useDialogs();
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => openDialog({ kind: 'workshop', workshopKind: 'agentType' })}
-      >
+      <Button onClick={() => openDialog({ kind: 'workshop', workshopKind: 'agentType' })}>
         <Sparkles />
         {t('workshops.write')}
       </Button>
@@ -40,7 +37,7 @@ export function AgentTypesActions() {
         <FileText />
         {t('agentTypes.manifest.write')}
       </Button>
-      <Button onClick={() => openDialog({ kind: 'agentType' })}>
+      <Button variant="outline" onClick={() => openDialog({ kind: 'agentType' })}>
         <Plus />
         {t('agentTypes.create')}
       </Button>
