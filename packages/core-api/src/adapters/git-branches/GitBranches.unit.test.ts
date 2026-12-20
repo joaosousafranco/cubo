@@ -269,6 +269,49 @@ describe('GitBranches', () => {
       });
     });
 
+    it('has nothing to merge when the branch only cherry-picked a fix from the base, then rebased onto it', async () => {
+      // Arrange: main moves on, then gets fix C; the branch cherry-picks it as C′, then rebases onto main, which drops C′.
+      await git(folder, 'branch', 'office/pick', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await writeFile(join(folder, 'fix.md'), 'fix\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Fix C');
+      await git(folder, 'checkout', '-q', 'office/pick');
+      await git(folder, 'cherry-pick', 'main');
+      await git(folder, 'rebase', '-q', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      const same =
+        (await git(folder, 'rev-parse', 'office/pick')) ===
+        (await git(folder, 'rev-parse', 'main'));
+
+      // Act
+      const [outcome, failure] = await branches.merge(folder, 'office/pick', 'main');
+
+      // Assert: C′ is a copy of the base's own fix, not work the task delivered.
+      expect({ same, outcome, failure: failure?.message }).toEqual({
+        same: true,
+        outcome: undefined,
+        failure: 'office/pick brings nothing main does not have yet: there is nothing to merge.',
+      });
+    });
+
+    it('is already in when a commit the branch cherry-picked is itself in the base', async () => {
+      // Arrange: the branch cherry-picks work from elsewhere as its own commit, and main merges the branch by hand.
+      await branchWith(folder, 'office/other', 'other.md', 'other\n');
+      await git(folder, 'checkout', '-q', '-b', 'office/pick', 'main');
+      await git(folder, 'cherry-pick', 'office/other');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/pick');
+      await git(folder, 'branch', '-f', 'office/pick', 'main');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/pick', 'main');
+
+      // Assert
+      expect(outcome).toEqual({ into: 'main', already: true });
+    });
+
     it('says nothing to merge when git cannot read the branch’s reflog', async () => {
       // Arrange
       class NoReflog extends GitCommand {

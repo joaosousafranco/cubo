@@ -218,12 +218,14 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Whether work made on the branch reached the checkout here: one of its own commits is there, or a copy of it with the
-   * same changes (rebased or cherry-picked in). A branch that only moved onto the base, by a fast-forward, a reset or a
-   * rebase with nothing of its own, has none.
+   * Whether work made on the branch reached the checkout here: one of its own commits is there, or a copy of a commit or
+   * amend made on it with the same changes (rebased or cherry-picked in). A commit the branch cherry-picked counts only
+   * when that very commit is there: its changes came from somewhere else, so a copy of them, such as the base's own fix
+   * picked onto the branch and dropped by a rebase, is not work the task delivered. A branch that only moved onto the
+   * base, by a fast-forward, a reset or a rebase with nothing of its own, has none.
    */
   private async ownWorkIn(folder: string, branch: string): Promise<boolean> {
-    for (const commit of await this.ownCommits(folder, branch)) {
+    for (const { commit, copyCounts } of await this.ownCommits(folder, branch)) {
       const [, notThere] = await this.git.run(folder, [
         'merge-base',
         '--is-ancestor',
@@ -231,6 +233,7 @@ export class GitBranches implements Branches {
         'HEAD',
       ]);
       if (!notThere) return true;
+      if (!copyCounts) continue;
       // Every commit of the branch that the checkout here lacks, `-` before one whose changes it has in another commit.
       const [cherry] = await this.git.run(folder, ['cherry', 'HEAD', commit]);
       if (cherry?.split('\n').includes(`- ${commit}`)) return true;
@@ -240,10 +243,14 @@ export class GitBranches implements Branches {
 
   /**
    * The commits made on the branch, from its reflog: the entries git writes for a commit, an amend, a merge or a
-   * cherry-pick. A fast-forward, a reset or a rebase moves the branch without one. A branch's reflog begins when the branch
-   * is made, so it holds only the task's commits. Without a reflog (expired, or turned off) there are none.
+   * cherry-pick. Only a commit or an amend is the task's own change, so only for those does a copy count. A fast-forward,
+   * a reset or a rebase moves the branch without one. A branch's reflog begins when the branch is made, so it holds only
+   * the task's commits. Without a reflog (expired, or turned off) there are none.
    */
-  private async ownCommits(folder: string, branch: string): Promise<readonly string[]> {
+  private async ownCommits(
+    folder: string,
+    branch: string,
+  ): Promise<readonly { commit: string; copyCounts: boolean }[]> {
     const [log] = await this.git.run(folder, [
       'reflog',
       'show',
@@ -251,10 +258,12 @@ export class GitBranches implements Branches {
       `refs/heads/${branch}`,
       '--',
     ]);
-    const made = (log ?? '')
-      .split('\n')
-      .filter((line) => /^[0-9a-f]+ (commit|cherry-pick)( \([^)]*\))?: /.test(line))
-      .map((line) => line.split(' ')[0]!);
-    return [...new Set(made)];
+    const made = new Map<string, boolean>();
+    for (const line of (log ?? '').split('\n')) {
+      const entry = /^([0-9a-f]+) (commit|cherry-pick)( \([^)]*\))?: /.exec(line);
+      if (entry && !made.has(entry[1]!))
+        made.set(entry[1]!, /^commit( \(amend\))?$/.test(`${entry[2]}${entry[3] ?? ''}`));
+    }
+    return [...made].map(([commit, copyCounts]) => ({ commit, copyCounts }));
   }
 }
