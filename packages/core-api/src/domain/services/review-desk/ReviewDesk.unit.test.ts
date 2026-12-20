@@ -405,6 +405,32 @@ describe('ReviewDesk', () => {
         });
       });
 
+      it('stops listing the files once they are committed, even when the merge after fails', async () => {
+        // Arrange: the packet lists the files, as after a refused ship.
+        const built = await office([
+          aTask({
+            status: 'idle',
+            title: 'Fix it',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        built.branches.dirty.set(WORKTREE.path, DIRTY);
+        built.branches.mergeFails = 'It conflicts.';
+
+        // Act
+        const [, failure] = await built.review.ship('task-1', 'merge', {}, {}, true);
+
+        // Assert: the packet shows the plain Merge, pull request and Keep again.
+        expect({
+          failure: failure instanceof WorkspaceFailure && failure.message,
+          task: built.journal.get('task-1'),
+        }).toEqual({
+          failure: 'It conflicts.',
+          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+        });
+      });
+
       it('keeps a packet with no worktree without asking git about commits', async () => {
         // Arrange
         const built = await office([aTask({ status: 'idle', review: PACKET })]);
