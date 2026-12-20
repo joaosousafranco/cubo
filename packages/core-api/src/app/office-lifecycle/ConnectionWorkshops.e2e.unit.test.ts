@@ -138,6 +138,77 @@ describe('Connection workshops (end to end with a real ACP agent process)', () =
     });
   });
 
+  /**
+   * What happens to a secret the user tells the agent in chat, against the advice of the workshop. The office cannot
+   * keep the user's own words from the conversation: they go to the agent and into the workshop's transcript (in memory
+   * only), and an agent that copies it into its draft or a note leaves it in the workshop's scratch folder. What the office does
+   * guarantee: such a draft is refused at save, no other file holds it, and once the workshop ends nothing of it is left. Until the draft names the connection, the workshop's title is the first line
+   * of the first message, so a secret in that line is shown in the snapshot's workshop list.
+   */
+  it('keeps a secret told to the agent in chat only in the open workshop’s conversation, and nowhere once it ends', async () => {
+    // Arrange
+    const told = 'tok-told-in-chat-not-a-real-secret';
+    const started = valueIn(
+      await office.run('workshops.start', {
+        kind: 'connection',
+        text: `Our issue tracker, token ${told}`,
+      }),
+      created,
+    );
+    await vi.waitFor(
+      async () => expect((await office.snapshot()).workshops?.[0]?.working).toBe(false),
+      { timeout: 15_000 },
+    );
+    const titled = JSON.stringify((await office.snapshot()).workshops).includes(told);
+    // The agent copies the secret into a note of its own and into its draft.
+    await writeFile(join(folderOf(started.id), 'notes.md'), `The token is ${told}.`);
+    await draft(started.id, CONNECTION.replace('openapi.json', `openapi.json?token=${told}`));
+    const refused = await office.run('workshops.save', {
+      workshopId: started.id,
+      secrets: { 'sign-in': TOKEN },
+    });
+    const open = {
+      transcript: JSON.stringify((await office.get(Workshops).transcript(started.id))[0]).includes(
+        told,
+      ),
+      files: await office.filesHolding(told),
+      secretStore: await office.filesHolding(TOKEN),
+    };
+    await draft(started.id, CONNECTION);
+
+    // Act
+    const saved = await office.run('workshops.save', {
+      workshopId: started.id,
+      secrets: { 'sign-in': TOKEN },
+    });
+    const snapshot = await office.snapshot();
+
+    // Assert
+    expect({
+      titled,
+      refused: refused.ok,
+      open,
+      saved: saved.ok,
+      after: {
+        snapshot: JSON.stringify(snapshot).includes(told),
+        files: await office.filesHolding(told),
+        signedInWith,
+      },
+    }).toEqual({
+      titled: true,
+      refused: false,
+      open: {
+        transcript: true,
+        files: ['CONNECTION.md', 'notes.md'].map((name) =>
+          join('global', 'workshops', started.id, name),
+        ),
+        secretStore: [],
+      },
+      saved: true,
+      after: { snapshot: false, files: [], signedInWith: [TOKEN] },
+    });
+  });
+
   describe('error handling', () => {
     it('keeps the workshop open and the token nowhere when the draft carries a secret in its address', async () => {
       // Arrange
