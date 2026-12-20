@@ -91,14 +91,28 @@ export class ConnectorsService {
       return Fail(
         new InvalidConnectorFailure(`A connection is already called "${connector.name}".`),
       );
+    // The connection is stored before its sign-in, so a sign-in is never kept for a connection that is not.
+    const [, storeFailure] = await this.connectors.save(connector);
+    if (storeFailure) return Fail(storeFailure);
     if (secret?.trim()) {
       const [, secretFailure] = await this.secrets.save({ id: connector.id, value: secret.trim() });
-      if (secretFailure) return Fail(secretFailure);
+      if (secretFailure) {
+        await this.connectors.remove(connector.id);
+        return Fail(secretFailure);
+      }
     }
     return this.describe(connector);
   }
 
-  async update(connectorId: string, changes: Partial<ConnectorInput>): Promise<Changed> {
+  /**
+   * Changes a connection. With `forgetSignIn`, the change and forgetting its kept sign-in are one step: nothing is
+   * forgotten when the change is refused, and the old sign-in is put back when the changed connection cannot be stored.
+   */
+  async update(
+    connectorId: string,
+    changes: Partial<ConnectorInput>,
+    { forgetSignIn = false }: { readonly forgetSignIn?: boolean } = {},
+  ): Promise<Changed> {
     const [connector, failure] = await this.get(connectorId);
     if (failure) return Fail(failure);
     const [changed, invalid] = this.connectorRules.changeConnector(connector, changes);
@@ -107,7 +121,19 @@ export class ConnectorsService {
     if (listFailure) return Fail(listFailure);
     if (this.taken(all, changed))
       return Fail(new InvalidConnectorFailure(`A connection is already called "${changed.name}".`));
+    if (forgetSignIn) return this.moveSignedOut(changed);
     return changed.operations.length === 0 ? this.describe(changed) : this.store(changed);
+  }
+
+  private async moveSignedOut(changed: Connector): Promise<Changed> {
+    const [kept, keptFailure] = await this.secrets.get(changed.id);
+    if (keptFailure) return Fail(keptFailure);
+    const [, forgetFailure] = await this.secrets.remove(changed.id);
+    if (forgetFailure) return Fail(forgetFailure);
+    const [moved, failure] = await this.describe(changed);
+    if (!failure) return Ok(moved);
+    if (kept) await this.secrets.save(kept);
+    return Fail(failure);
   }
 
   /** Keeps a new sign-in, or forgets it, and looks again at what the connection can do with it. */

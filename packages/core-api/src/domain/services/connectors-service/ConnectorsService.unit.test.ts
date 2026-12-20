@@ -268,6 +268,126 @@ describe('ConnectorsService', () => {
       // Assert
       expect(failures).toEqual(failures.map(() => disk));
     });
+
+    describe('happy path', () => {
+      it('moves a connection signed out: it looks again without the kept sign-in and forgets it', async () => {
+        // Arrange
+        const { connectorsService, secrets, looked } = service({
+          secrets: [{ id: 'c-1', value: 'old' }],
+        });
+
+        // Act
+        const [moved] = await connectorsService.update(
+          'c-1',
+          { address: 'https://new.example.com/spec.json' },
+          { forgetSignIn: true },
+        );
+
+        // Assert
+        expect({ address: moved?.address, looked, secrets: secrets.all() }).toEqual({
+          address: 'https://new.example.com/spec.json',
+          looked: [undefined],
+          secrets: [],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('keeps the connection and its sign-in when a move is refused before it is stored', async () => {
+        // Arrange
+        const { connectorsService, secrets, connectors } = service({
+          connectors: [SAVED, { ...SAVED, id: 'c-2', name: 'Docs' }],
+          secrets: [{ id: 'c-1', value: 'old' }],
+        });
+        const reading = service({ secrets: [{ id: 'c-1', value: 'old' }] });
+        reading.secrets.failOn('get', new StorageFailure('disk'));
+
+        // Act
+        const [, taken] = await connectorsService.update(
+          'c-1',
+          { name: 'docs', address: 'https://new.example.com/spec.json' },
+          { forgetSignIn: true },
+        );
+        const [, unread] = await reading.connectorsService.update(
+          'c-1',
+          { address: 'https://new.example.com/spec.json' },
+          { forgetSignIn: true },
+        );
+
+        // Assert
+        expect({
+          taken,
+          unread,
+          secrets: [...secrets.all(), ...reading.secrets.all()],
+          address: connectors.find('c-1')?.address,
+        }).toEqual({
+          taken: new InvalidConnectorFailure('A connection is already called "docs".'),
+          unread: new StorageFailure('disk'),
+          secrets: [
+            { id: 'c-1', value: 'old' },
+            { id: 'c-1', value: 'old' },
+          ],
+          address: SAVED.address,
+        });
+      });
+
+      it('keeps the old sign-in when a moved connection cannot be stored, or nothing when there was none', async () => {
+        // Arrange
+        const signedIn = service({ secrets: [{ id: 'c-1', value: 'old' }] });
+        signedIn.connectors.failOn('save', new StorageFailure('disk'));
+        const signedOut = service();
+        signedOut.connectors.failOn('save', new StorageFailure('disk'));
+        const move = { address: 'https://new.example.com/spec.json' };
+
+        // Act
+        const [, failure] = await signedIn.connectorsService.update('c-1', move, {
+          forgetSignIn: true,
+        });
+        const [, noSecret] = await signedOut.connectorsService.update('c-1', move, {
+          forgetSignIn: true,
+        });
+
+        // Assert
+        expect({
+          failure,
+          noSecret,
+          secrets: signedIn.secrets.all(),
+          none: signedOut.secrets.all(),
+          address: signedIn.connectors.find('c-1')?.address,
+        }).toEqual({
+          failure: new StorageFailure('disk'),
+          noSecret: new StorageFailure('disk'),
+          secrets: [{ id: 'c-1', value: 'old' }],
+          none: [],
+          address: SAVED.address,
+        });
+      });
+
+      it('stores a new connection before its sign-in, and keeps neither when one of them cannot be kept', async () => {
+        // Arrange
+        const storing = service({ connectors: [] });
+        storing.connectors.failOn('save', new StorageFailure('disk'));
+        const signing = service({ connectors: [] });
+        signing.secrets.failOn('save', new StorageFailure('disk'));
+
+        // Act
+        const [, notStored] = await storing.connectorsService.add(API, 'token');
+        const [, notSigned] = await signing.connectorsService.add(API, 'token');
+
+        // Assert
+        expect({
+          notStored,
+          notSigned,
+          secrets: storing.secrets.all(),
+          connectors: signing.connectors.all(),
+        }).toEqual({
+          notStored: new StorageFailure('disk'),
+          notSigned: new StorageFailure('disk'),
+          secrets: [],
+          connectors: [],
+        });
+      });
+    });
   });
 
   describe('calls', () => {
