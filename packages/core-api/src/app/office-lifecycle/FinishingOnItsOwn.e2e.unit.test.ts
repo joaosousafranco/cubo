@@ -195,8 +195,9 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
 
       // Act
       const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
-      // The packet rests in Review for a moment while its merge runs: wait for the task to close.
-      await vi.waitFor(() => expect(office.task(taskId)?.status).toBe('closed'), {
+      // The packet rests in Review for a moment while its merge runs, and the task closes before its outcome is saved:
+      // wait for the outcome.
+      await vi.waitFor(() => expect(office.task(taskId)?.outcome).toBeDefined(), {
         timeout: 20_000,
         interval: 100,
       });
