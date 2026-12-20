@@ -47,7 +47,7 @@ describe('Instructions', () => {
 
       expect(text).toBe(
         [
-          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The last section, "Who you are", says which person you are.',
+          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The section "Who you are", near the end, says which person you are.',
           'Write tests first.',
           SCRIPTS_SECTION,
           '## Who you are\nYou are Rita, of the agent type Software Engineer, in the Engineering department.\nNotes for Rita:\nAnswer in Portuguese.',
@@ -154,7 +154,7 @@ describe('Instructions', () => {
 
       expect(text).toBe(
         [
-          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The last section, "Who you are", says which person you are.',
+          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The section "Who you are", near the end, says which person you are.',
           SCRIPTS_SECTION,
           '## Who you are\nYou are Rita, of the agent type Software Engineer.',
         ].join('\n\n'),
