@@ -59,6 +59,27 @@ const sent = (client: FakeOfficeClient) =>
 
 describe('RulesSection', () => {
   describe('rules', () => {
+    it('scrolls to the section a link asks for, such as the checks', () => {
+      // Arrange
+      const scrolled: Element[] = [];
+      const scrollIntoView = vi.fn(function (this: Element) {
+        scrolled.push(this);
+      });
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        value: scrollIntoView,
+        configurable: true,
+      });
+
+      // Act
+      renderSection({}, '/library?tab=rules&section=check');
+
+      // Assert
+      expect(scrolled.map((element) => element.getAttribute('aria-labelledby'))).toEqual([
+        'rules-check',
+      ]);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
     it('shows the rules that reach the floor in four kinds, built-in ones in your language', () => {
       // Act
       renderSection({

@@ -2523,8 +2523,6 @@ export const pt: Dictionary = {
     },
     noSummary: 'Sem resumo: o último turno acabou sem resposta.',
     checks: 'Verificações que o escritório correu',
-    noChecks:
-      'Este piso não tem regras de verificação. Adicione-as em Regras para correr a compilação e os testes em cada pacote.',
     passed: 'Passou',
     failedCheck: 'Falhou',
     noOutput: 'Não imprimiu nada.',

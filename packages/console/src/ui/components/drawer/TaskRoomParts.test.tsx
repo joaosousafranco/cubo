@@ -367,7 +367,7 @@ describe('HowItEnds', () => {
       link: screen.getByRole('link', { name: 'Add checks' }).getAttribute('href'),
     }).toEqual({
       note: 'This floor has no checks yet. Work finishes on its own only once a check passes, so until then it waits for you in Review. Add checks',
-      link: '/floors/floor-1/rules',
+      link: '/floors/floor-1/rules?section=check',
     });
   });
 

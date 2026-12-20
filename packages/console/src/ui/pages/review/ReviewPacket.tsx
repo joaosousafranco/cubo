@@ -23,6 +23,7 @@ import { useSnapshot } from '../../app/OfficeHooks';
 import { useCloseTask } from '../../app/useCloseTask';
 import { CacheRate } from '../../components/drawer/TaskRoomParts';
 import { Markdown } from '../../components/Markdown';
+import { NoChecksNote } from '../../components/NoChecksNote';
 import { Avatar } from '../../components/people/Avatar';
 import { Button } from '../../components/primitives/button';
 import { Textarea } from '../../components/primitives/textarea';
@@ -33,11 +34,19 @@ import { PacketChanges } from './PacketChanges';
 import { allSpecPicked, PacketSpec, type SpecPicks } from './PacketSpec';
 import { RaceCompare } from './RaceCompare';
 
-/** The checks the office ran on the work, each with the end of what it printed. */
-function Checks({ checks }: { checks: NonNullable<TaskView['review']>['checks'] }) {
+/**
+ * The checks the office ran on the work, each with the end of what it printed; none says why the work waits, with the
+ * link to add checks, as New task does.
+ */
+function Checks({
+  checks,
+  floorId,
+}: {
+  checks: NonNullable<TaskView['review']>['checks'];
+  floorId: string;
+}) {
   const { t } = useTranslation();
-  if (checks.length === 0)
-    return <p className="text-sm text-muted-foreground">{t('review.noChecks')}</p>;
+  if (checks.length === 0) return <NoChecksNote floorId={floorId} force />;
   return (
     <ul aria-label={t('review.checks')} className="flex flex-col gap-1.5">
       {checks.map((check) => (
@@ -204,7 +213,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         <h3 id="packet-checks" className="text-sm font-semibold">
           {t('review.checks')}
         </h3>
-        <Checks checks={review.checks} />
+        <Checks checks={review.checks} floorId={task.floorId} />
       </section>
 
       {change && change.deltas.length > 0 && (
