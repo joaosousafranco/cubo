@@ -48,6 +48,7 @@ import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
+import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
@@ -177,6 +178,7 @@ export const adaptersProviders: Provider[] = [
   DeckScratch,
   PlaywrightRun,
   FileSystemErrors,
+  OfficeIgnoreFile,
   GitCommand,
   FolderSnapshot,
   GitCheckpoints,
