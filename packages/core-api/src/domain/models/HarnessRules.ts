@@ -14,6 +14,9 @@ import { SkillFiles } from './SkillFiles';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** What ends a variable's name on a line that goes on to give its value: a ":", an "=" or a space. */
+const NAME_END = /[:=\s]/;
+
 const MAX_MODEL_ID = 200;
 
 const MAX_COMPACT_COMMAND = 100;
@@ -127,8 +130,9 @@ export class HarnessRules {
 
   private envNamesOf(lines: readonly string[]): Result<string[], InvalidHarnessFailure> {
     const names: string[] = [];
-    for (const name of lines) {
-      if (name.includes('=')) {
+    for (const [index, name] of lines.entries()) {
+      // A refusal never repeats the line: what follows a name may be the secret itself.
+      if (NAME_END.test(name)) {
         return Fail(
           new InvalidHarnessFailure(
             "Write only the variable's name; you type its value when you save.",
@@ -137,7 +141,9 @@ export class HarnessRules {
       }
       if (!ENV_NAME.test(name)) {
         return Fail(
-          new InvalidHarnessFailure(`"${name}" is not a valid environment variable name.`),
+          new InvalidHarnessFailure(
+            `Line ${index + 1} under ## Environment is not a valid environment variable name.`,
+          ),
         );
       }
       if (names.includes(name)) return Fail(new InvalidHarnessFailure(`${name} is named twice.`));
@@ -260,9 +266,14 @@ export class HarnessRules {
     env: Readonly<Record<string, string>>,
   ): InvalidHarnessFailure | undefined {
     const badVariable = Object.keys(env).find((name) => !ENV_NAME.test(name));
-    return badVariable === undefined
-      ? undefined
-      : new InvalidHarnessFailure(`"${badVariable}" is not a valid environment variable name.`);
+    if (badVariable === undefined) return undefined;
+    // Only what comes before a ":", "=" or space is named: what follows may be the secret itself.
+    const [shown = ''] = badVariable.split(NAME_END);
+    return shown === badVariable
+      ? new InvalidHarnessFailure(`"${badVariable}" is not a valid environment variable name.`)
+      : new InvalidHarnessFailure(
+          `Write "${shown}" alone: a variable's name has no ":", "=" or spaces.`,
+        );
   }
 
   private validInput(input: HarnessInput): Result<HarnessInput, InvalidHarnessFailure> {

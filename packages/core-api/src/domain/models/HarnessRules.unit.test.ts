@@ -153,6 +153,23 @@ describe('HarnessRules', () => {
         new InvalidHarnessFailure(`"${name}" is not a valid environment variable name.`),
       );
     });
+
+    it.each([
+      ['TOKEN: sk-x', 'TOKEN'],
+      ['TOKEN=sk-x', 'TOKEN'],
+      ['TOKEN sk-x', 'TOKEN'],
+      ['1ST:sk-x', '1ST'],
+    ])('refuses the variable name "%s" naming only "%s"', (name, shown) => {
+      // Act
+      const [, failure] = models.harnessRules.configureEnvironment(claude, { [name]: 'x' });
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidHarnessFailure(
+          `Write "${shown}" alone: a variable's name has no ":", "=" or spaces.`,
+        ),
+      );
+    });
   });
 
   describe('setCompaction', () => {
@@ -439,7 +456,19 @@ describe('HarnessRules drafts', () => {
       [DRAFT.replace('BASE_URL', 'API_KEY'), 'API_KEY is named twice.'],
       [
         DRAFT.replace('BASE_URL', 'base-url'),
-        '"base-url" is not a valid environment variable name.',
+        'Line 2 under ## Environment is not a valid environment variable name.',
+      ],
+      [
+        DRAFT.replace('API_KEY\n', 'LOCAL_API_KEY: sk-x\n'),
+        "Write only the variable's name; you type its value when you save.",
+      ],
+      [
+        DRAFT.replace('API_KEY\n', 'LOCAL_API_KEY sk-x\n'),
+        "Write only the variable's name; you type its value when you save.",
+      ],
+      [
+        DRAFT.replace('API_KEY\n', 'sk-live-123\n'),
+        'Line 1 under ## Environment is not a valid environment variable name.',
       ],
       [
         DRAFT.replace('yolo: full', 'fast: full'),
