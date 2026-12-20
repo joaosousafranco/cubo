@@ -577,10 +577,13 @@ export class TasksService {
     this.runner.pump();
     if (!named) this.nameInBackground(task.id, task.floorId, plan.nameFrom);
     const started = this.journal.get(task.id)!;
-    this.events.publish({
-      type: 'notice',
-      notice: this.notices.outcome(started, assignment.kind, assignment.staff?.name),
-    });
+    // Someone of the office taking the task, or it queueing, shows on the floor; only a hire is news.
+    if (assignment.kind === 'hired') {
+      this.events.publish({
+        type: 'notice',
+        notice: this.notices.outcome(started, 'hired', assignment.staff.name),
+      });
+    }
     return Ok({
       task: started,
       outcome: assignment.kind,

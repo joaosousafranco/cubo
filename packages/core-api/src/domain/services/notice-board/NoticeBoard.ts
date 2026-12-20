@@ -79,14 +79,23 @@ export class NoticeBoard {
   }
 
   private post(body: NoticeBody): Notice {
-    const notice: Notice = {
-      ...body,
-      id: this.ids.newId('notice'),
-      at: this.clock.now(),
-      read: false,
-    };
-    this.change([notice, ...this.notices].slice(0, MAX_NOTICES));
+    const at = this.clock.now();
+    const earlier = this.unreadToldOf(body);
+    const notice: Notice =
+      body.kind === 'told' && earlier
+        ? { ...body, count: (earlier.count ?? 1) + 1, id: earlier.id, at, read: false }
+        : { ...body, id: this.ids.newId('notice'), at, read: false };
+    const others = this.notices.filter((each) => each !== earlier);
+    this.change([notice, ...others].slice(0, MAX_NOTICES));
     return notice;
+  }
+
+  /** The task's went-ahead notice not read yet: a new report counts into it instead of adding another. */
+  private unreadToldOf(body: NoticeBody): Extract<Notice, { kind: 'told' }> | undefined {
+    return this.notices.find(
+      (each): each is Extract<Notice, { kind: 'told' }> =>
+        body.kind === 'told' && each.kind === 'told' && !each.read && each.taskId === body.taskId,
+    );
   }
 
   /** A task raised its hand, or failed, since the board last saw it. */

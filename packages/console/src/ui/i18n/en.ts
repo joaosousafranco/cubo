@@ -2337,7 +2337,8 @@ export const en = {
     recovered_one: 'The office restarted: 1 task was stopped',
     recovered_other: 'The office restarted: {{count}} tasks were stopped',
     recoveredDetail: 'Each kept its conversation; restart it from its task when you are ready.',
-    told: '{{name}} went ahead: {{action}}',
+    told_one: '{{name}} went ahead: {{action}}',
+    told_other: '{{name}} went ahead {{count}} times; latest: {{action}}',
     assigned: 'Task given to {{name}}',
     hiredAuto: '{{name}} was hired automatically',
     hiredAutoDetail: 'Everyone of the type was working, so {{name}} joined as a {{type}}.',
@@ -2525,8 +2526,6 @@ export const en = {
     open: 'Attention: {{what}}',
     decisions_one: '1 decision waiting',
     decisions_other: '{{count}} decisions waiting',
-    unread_one: '1 unread notification',
-    unread_other: '{{count}} unread notifications',
     openNone: 'Attention: nothing waits for you',
     about:
       'One queue for what needs you. Decide holds only what blocks someone; Updates are for reading later; Health is the office looking after itself. Keys: J and K move, A allows, D denies, R replies, Esc closes.',
