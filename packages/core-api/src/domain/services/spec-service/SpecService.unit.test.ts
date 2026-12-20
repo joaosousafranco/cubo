@@ -778,7 +778,7 @@ describe('SpecService', () => {
 
   describe('#open', () => {
     describe('happy path', () => {
-      it("starts a task with the index of its floor's kept capabilities, never a proposal or another floor's", async () => {
+      it("starts a sub-task with the index of its floor's kept capabilities, never a proposal or another floor's", async () => {
         // Arrange
         const built = await office([
           KEPT,
@@ -787,7 +787,7 @@ describe('SpecService', () => {
         ]);
 
         // Act
-        const block = built.spec.open({ floorId: 'floor-1' });
+        const block = built.spec.open({ floorId: 'floor-1', parentTaskId: 'task-1' });
 
         // Assert
         expect(block).toBe(
@@ -796,15 +796,38 @@ describe('SpecService', () => {
         );
       });
 
-      it('starts a task with nothing when the floor keeps no capability', async () => {
+      it("asks a top-level task's lead to record how the task changes the spec, never the director's desk", async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const blocks = [
+          built.spec.open({ floorId: 'floor-1' }),
+          built.spec.open({ floorId: 'floor-1', desk: true }),
+        ];
+
+        // Assert
+        expect(blocks).toEqual([
+          "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Checkout: Paying for an order. (2 requirements)\n' +
+            'Before you build, record how your task changes this spec with spec_intend.\n\n',
+          "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Checkout: Paying for an order. (2 requirements)\n\n',
+        ]);
+      });
+
+      it('starts a task, a lead or not, with nothing when the floor keeps no capability', async () => {
         // Arrange
         const built = await office([{ ...KEPT, kept: false }]);
 
         // Act
-        const block = built.spec.open({ floorId: 'floor-1' });
+        const blocks = [
+          built.spec.open({ floorId: 'floor-1' }),
+          built.spec.open({ floorId: 'floor-1', parentTaskId: 'task-1' }),
+        ];
 
         // Assert
-        expect(block).toBe('');
+        expect(blocks).toEqual(['', '']);
       });
     });
   });

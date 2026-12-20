@@ -28,6 +28,9 @@ type Saved = Result<SpecCapability, InvalidSpecFailure | SpecNotFoundFailure | S
 
 const settled = (): void => undefined;
 
+/** What a top-level task's lead reads under the spec's index when the task starts. */
+const LEAD_LINE = 'Before you build, record how your task changes this spec with spec_intend.';
+
 /**
  * Each floor's spec: a living description of what its product does, as capabilities with requirements and scenarios.
  * You write it, the floor's interview finds it and people propose changes from their tasks; a proposal waits for you
@@ -69,9 +72,19 @@ export class SpecService {
     return this.list(floorId).filter((capability) => capability.kept);
   }
 
-  /** The block a task's first prompt carries: the index of its floor's kept capabilities; empty without any. */
-  open(task: Pick<Task, 'floorId'>): string {
-    return this.specText.indexBlock(this.kept(task.floorId));
+  /**
+   * The block a task's first prompt carries: the index of its floor's kept capabilities, and for a top-level task's lead
+   * the line that asks them to record how the task changes it; empty without any.
+   */
+  open(task: Pick<Task, 'floorId' | 'parentTaskId' | 'desk'>): string {
+    const block = this.index(task.floorId);
+    if (!block || task.parentTaskId || task.desk) return block;
+    return `${block.trimEnd()}\n${LEAD_LINE}\n\n`;
+  }
+
+  /** The index of the floor's kept capabilities, as a block; empty without any. */
+  index(floorId: string): string {
+    return this.specText.indexBlock(this.kept(floorId));
   }
 
   /** The names of the floor's kept capabilities in one line, as the index names them; empty without any. */
