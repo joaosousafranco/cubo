@@ -97,6 +97,18 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     playbook: z.string(),
     step: z.string(),
   }),
+  /** Accepted work wrote its intended change into the floor's spec: the requirements it changed and those it skipped. */
+  z.object({
+    kind: z.literal('specApplied'),
+    taskId: z.string(),
+    title: z.string(),
+    floorId: z.string(),
+    staffId: z.string().optional(),
+    applied: z.array(z.string()),
+    skipped: z.array(z.string()),
+    /** How many more requirements than those named. */
+    more: z.number(),
+  }),
 ]);
 
 export type NoticeBody = z.infer<typeof noticeBodySchema>;

@@ -1,5 +1,6 @@
 import type { Notice } from '@cubo/contract/contract/Notices';
 import type { OfficeSnapshot, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
+import { NOTICE_REQUIREMENTS_MAX } from '@cubo/contract/kernel/Spec';
 import type { TFunction } from 'i18next';
 import type { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { DrawerTarget } from '../../app/useDrawer';
@@ -16,6 +17,8 @@ export type NoticeView = {
   readonly tag?: string;
   readonly person?: StaffMemberView;
   readonly open?: DrawerTarget;
+  /** A page of the console it links to. */
+  readonly link?: string;
 };
 
 /** The notice in the reader's words. People and tasks still here are named as they are now, the others as they were. */
@@ -149,5 +152,28 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'specApplied': {
+      // Each list names at most NOTICE_REQUIREMENTS_MAX; an intended change has too few deltas for both to run over, so
+      // the ones not named are written ones only when the written list is full.
+      const hidden = notice.applied.length === NOTICE_REQUIREMENTS_MAX ? notice.more : 0;
+      const detail = [
+        notice.applied.join(', '),
+        notice.skipped.length > 0
+          ? t('toast.specSkipped', { titles: notice.skipped.join(', ') })
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return {
+        title: t('toast.specApplied', {
+          count: notice.applied.length + hidden,
+          task: notice.title,
+        }),
+        detail,
+        tone: 'info',
+        ...about,
+        link: `/floors/${notice.floorId}/rules?rules=spec`,
+      };
+    }
   }
 }

@@ -91,6 +91,12 @@ describe('LeadSeat', () => {
           text: 'Add VAT reports',
           key: 't9|t3',
         }),
+        entry({
+          kind: 'contradiction',
+          taskId: 't10',
+          taskTitle: 'Fix VAT',
+          text: 'scn-1, scn-2',
+        }),
       ],
     });
 
@@ -108,6 +114,7 @@ describe('LeadSeat', () => {
       'Rui was told “Fix VAT” looks blocked',
       'Rui started “Add a login page” for you',
       'Rui was told “Fix VAT” overlaps “Add VAT reports”',
+      'Rui told “Fix VAT” its change contradicts scn-1, scn-2',
     ]);
   });
 

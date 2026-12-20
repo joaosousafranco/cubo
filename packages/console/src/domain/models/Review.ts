@@ -1,5 +1,6 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { TASK_OUTCOMES, type TaskOutcome } from '@cubo/contract/kernel/Review';
+import type { DeltaPick, ScenarioMark, SpecChangeView } from '@cubo/contract/kernel/Spec';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -12,6 +13,9 @@ export type LineComment = { readonly path: string; readonly line: number; readon
 
 /** Where a race's attempt stands. */
 export type AttemptState = 'review' | 'working' | TaskOutcome;
+
+/** How many of an intended change's scenarios checks verified, of all it has. */
+export type ScenarioTally = { readonly verified: number; readonly total: number };
 
 /** The work waiting for the user's review, and what the review sends back. */
 export class Review {
@@ -73,5 +77,38 @@ export class Review {
   /** The key of a comment on a line of the changes. */
   commentKey(path: string, line: number): string {
     return `${path}:${line}`;
+  }
+
+  /** What the latest check found of a scenario of an intended change; none before any check. */
+  scenarioMark(change: SpecChangeView, scenarioId: string): ScenarioMark | undefined {
+    return change.marks
+      .filter((mark) => mark.scenarioId === scenarioId)
+      .reduce<ScenarioMark | undefined>(
+        (latest, mark) => (latest && latest.at >= mark.at ? latest : mark),
+        undefined,
+      );
+  }
+
+  /** The scenarios of the requirements a change adds or changes (a removal has none), and how many their latest marks verified. */
+  scenarioTally(change: SpecChangeView): ScenarioTally {
+    const scenarios = change.deltas.flatMap((delta) =>
+      delta.kind === 'remove' ? [] : delta.scenarios,
+    );
+    return {
+      verified: scenarios.filter(
+        (scenario) => this.scenarioMark(change, scenario.id)?.outcome === 'verified',
+      ).length,
+      total: scenarios.length,
+    };
+  }
+
+  /** The picks that still answer a delta the spec moved past: one made before the spec caught up counts for nothing. */
+  outdatedPicks(
+    change: SpecChangeView | undefined,
+    picks: Readonly<Record<string, DeltaPick>>,
+  ): Readonly<Record<string, DeltaPick>> {
+    return Object.fromEntries(
+      Object.entries(picks).filter(([deltaId]) => change?.outdated.includes(deltaId)),
+    );
   }
 }

@@ -17,6 +17,7 @@ import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransition
 import { NoAssigneeFailure } from '../../models/NoAssigneeFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
+import type { SpecChange } from '../../models/SpecChange';
 import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
@@ -1520,6 +1521,60 @@ Who: software-engineer
           'closed',
           'closed',
         ]);
+      });
+
+      describe('the intended change to the floor’s spec', () => {
+        const change = (id: string): SpecChange => ({
+          id,
+          floorId: 'floor-1',
+          deltas: [],
+          marks: [],
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        });
+
+        describe('happy path', () => {
+          it('lets the change of a packet closed by hand go, so it is never written later', async () => {
+            // Arrange
+            const office = testOffice({
+              tasks: [
+                aTask({
+                  status: 'idle',
+                  review: { since: TEST_NOW, summary: 'Done.', checks: [] },
+                }),
+              ],
+              specChanges: [change('task-1')],
+            });
+            await office.journal.load();
+            await office.specChanges.load();
+
+            // Act
+            await office.tasksService.close('task-1');
+            const applied = await office.specChanges.apply(aTask({ status: 'idle' }), true);
+
+            // Assert
+            expect({ of: office.specChanges.of('task-1'), applied }).toEqual({
+              of: undefined,
+              applied: undefined,
+            });
+          });
+
+          it('keeps the change of a followed pull request for when it ends', async () => {
+            // Arrange
+            const office = testOffice({
+              tasks: [aTask({ status: 'idle', following: { since: TEST_NOW } })],
+              specChanges: [change('task-1')],
+            });
+            await office.journal.load();
+            await office.specChanges.load();
+
+            // Act
+            await office.tasksService.close('task-1');
+
+            // Assert
+            expect(office.specChanges.of('task-1')?.id).toBe('task-1');
+          });
+        });
       });
 
       it('sets the run mode of the task and of all its open sub-tasks, however deep, leaving the closed ones be', async () => {

@@ -14,6 +14,8 @@ import {
 } from '../../models/LeadWatch';
 import { NotALeadTaskFailure } from '../../models/NotALeadTaskFailure';
 import { NotFloorDirectorFailure } from '../../models/NotFloorDirectorFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeText } from '../../models/SpecChangeText';
 import type { StaffMember } from '../../models/StaffMember';
 import { DESK_TITLE, type Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -27,6 +29,10 @@ import { type Overlap, TaskOverlaps } from '../../models/TaskOverlaps';
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLead, type HireLeadFailure, type Seated } from '../floor-lead/FloorLead';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCardBoard } from '../task-card-board/TaskCardBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -77,6 +83,9 @@ export class FloorDirector {
     private readonly board: TaskCardBoard,
     private readonly taskCards: TaskCards,
     private readonly taskOverlaps: TaskOverlaps,
+    private readonly spec: SpecService,
+    private readonly specChanges: SpecChangeService,
+    private readonly specChangeText: SpecChangeText,
   ) {}
 
   /** The user hires the floor's director, who gets their desk at once. */
@@ -213,6 +222,31 @@ export class FloorDirector {
     return Ok(task);
   }
 
+  /**
+   * The director checks, once, a task's intended change as its lead recorded it at `updatedAt`, and tells the lead the
+   * scenarios of the floor's spec it may contradict. An answer that comes after the change was replaced or went is
+   * dropped: it was about a change the lead no longer intends.
+   */
+  async checkChange(taskId: string, updatedAt: string): Promise<void> {
+    const change = this.specChanges.of(taskId);
+    const task = this.journal.get(taskId);
+    if (change?.updatedAt !== updatedAt || !task) return;
+    const found = await this.lead.contradiction(task, change);
+    if (found.length === 0 || this.specChanges.of(taskId)?.updatedAt !== updatedAt) return;
+    const seated = await this.lead.director(task.floorId);
+    if (!seated) return;
+    const [, failure] = await this.tasksService.send(
+      task.id,
+      this.specChangeText.contradictionMessage(seated.lead.name, found),
+    );
+    if (failure) return;
+    this.lead.note(seated.floor.id, seated.lead, {
+      kind: 'contradiction',
+      ...this.about(task),
+      text: found.map((each) => each.scenario.id).join(', '),
+    });
+  }
+
   private async watchFloor(seated: Seated): Promise<void> {
     const { floor, lead } = seated;
     const all = this.journal.all();
@@ -244,7 +278,7 @@ export class FloorDirector {
     await this.watchOverlaps(seated);
   }
 
-  /** Tells the desk about each pair of trees that work on the same files, once, until the overlap is over. */
+  /** Tells the desk about each pair of trees that work on the same files or requirements, once, until the overlap is over. */
   private async watchOverlaps(seated: Seated): Promise<void> {
     const { floor, lead } = seated;
     const overlaps = this.taskOverlaps.between(await this.board.cardsOf(floor.id));
@@ -259,7 +293,7 @@ export class FloorDirector {
       }
     for (const overlap of overlaps) {
       if (told.has(overlap.key)) continue;
-      const sent = await this.tell(seated, this.overlapMessage(overlap));
+      const sent = await this.tell(seated, this.overlapMessage(overlap, floor.id));
       if (sent)
         this.lead.note(floor.id, lead, {
           kind: 'conflict',
@@ -271,13 +305,29 @@ export class FloorDirector {
     }
   }
 
-  /** What the office tells the director about two tasks that work on the same files. */
-  private overlapMessage(overlap: Overlap): string {
+  /**
+   * What the office tells the director about two tasks that work on the same files or requirements: each requirement
+   * with its title in the floor's spec, or its id alone when it is gone from it.
+   */
+  private overlapMessage(overlap: Overlap, floorId: string): string {
+    const titles = new Map(
+      this.spec
+        .kept(floorId)
+        .flatMap((capability) => capability.requirements)
+        .map((requirement) => [requirement.id, requirement.title]),
+    );
+    const requirements = overlap.requirements.map((id) => {
+      const title = titles.get(id);
+      return title ? `${id} ${title}` : id;
+    });
     return [
-      '[Office] These tasks work on the same files:',
+      '[Office] These tasks work on the same files or requirements:',
       this.taskCards.describe(overlap.a),
       this.taskCards.describe(overlap.b),
-      `Shared files: ${overlap.files.slice(0, CARD_FILES_MAX).join(', ')}`,
+      ...(overlap.files.length > 0
+        ? [`Shared files: ${overlap.files.slice(0, CARD_FILES_MAX).join(', ')}`]
+        : []),
+      ...(requirements.length > 0 ? [`Shared requirements: ${requirements.join(', ')}`] : []),
       'Look with floor_tasks and tell them how to share the work with floor_message, or ask the user.',
     ].join('\n\n');
   }

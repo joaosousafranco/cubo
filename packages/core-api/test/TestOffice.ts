@@ -20,6 +20,8 @@ import type { Playbook } from '../src/domain/models/Playbook';
 import type { Rule } from '../src/domain/models/Rule';
 import type { Skill } from '../src/domain/models/Skill';
 import type { SkillSource } from '../src/domain/models/SkillSource';
+import type { SpecCapability } from '../src/domain/models/SpecCapability';
+import type { SpecChange } from '../src/domain/models/SpecChange';
 import type { StaffMember } from '../src/domain/models/StaffMember';
 import type { PermissionRequest, Task } from '../src/domain/models/Task';
 import type { FloorGit } from '../src/domain/models/Worktree';
@@ -69,6 +71,8 @@ import { SkillAdvisor } from '../src/domain/services/skill-advisor/SkillAdvisor'
 import { SkillLibrary } from '../src/domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../src/domain/services/skill-sources/SkillSources';
 import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
+import { SpecChangeService } from '../src/domain/services/spec-change-service/SpecChangeService';
+import { SpecService } from '../src/domain/services/spec-service/SpecService';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
@@ -146,6 +150,8 @@ export type TestOfficeOptions = {
   /** The built-in agent types the office already seeded. */
   readonly typeSeeds?: Identified[];
   readonly notebook?: NotebookEntry[];
+  readonly spec?: SpecCapability[];
+  readonly specChanges?: SpecChange[];
   readonly scripts?: KeptScript[];
   readonly apps?: App[];
   readonly designs?: Design[];
@@ -202,6 +208,26 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();
   const acting = new ActingLog(actingRecords, events, ids, clock);
+  const specRecords = new InMemoryRepository<SpecCapability>(options.spec ?? []);
+  const spec = new SpecService(
+    specRecords,
+    floors,
+    ids,
+    events,
+    clock,
+    models.floorSpec,
+    models.specText,
+    models.intendedChanges,
+  );
+  const specChangeRecords = new InMemoryRepository<SpecChange>(options.specChanges ?? []);
+  const specChanges = new SpecChangeService(
+    specChangeRecords,
+    spec,
+    models.intendedChanges,
+    ids,
+    events,
+    clock,
+  );
   const permissions = new PermissionDesk(
     journal,
     clock,
@@ -210,6 +236,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     rules,
     models.permissionPolicy,
     models.taskLifecycle,
+    specChanges,
     // The desk and the lead each need the other: the desk reaches the lead once it is built below.
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
@@ -336,6 +363,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     new TurnWatch(clock),
     scripts,
+    spec,
   );
   const rewind = new TaskRewind(
     journal,
@@ -385,6 +413,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.taskCards,
     floors,
+    specChanges,
+    models.intendedChanges,
   );
   const lead = new FloorLead(
     floors,
@@ -403,6 +433,11 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     taskCardBoard,
     models.taskCards,
+    spec,
+    specChanges,
+    models.specChangeText,
+    models.specText,
+    models.intendedChanges,
   );
   const staffing = new TaskStaffing(
     floors,
@@ -455,6 +490,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.repeat,
     models.attachments,
     models.autonomy,
+    specChanges,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
@@ -524,6 +560,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.playbookRules,
     models.turnReading,
     models.review,
+    specChanges,
   );
   const reader = new TurnReader(
     journal,
@@ -568,6 +605,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.agentTypeRules,
     models.teamwork,
     models.staffingPolicies,
+    specChanges,
+    models.intendedChanges,
+    models.specChangeText,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
@@ -623,6 +663,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.folderDeletion,
     models.folderAccess,
     scripts,
+    spec,
+    specChanges,
     floorData,
     notices,
     floorLibrary,
@@ -640,6 +682,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     tasksService,
     repeats,
     notebook,
+    spec,
     playbookLibrary,
     settingsProvider,
     notices,
@@ -674,6 +717,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     taskCardBoard,
     models.taskCards,
     models.taskOverlaps,
+    spec,
+    specChanges,
+    models.specChangeText,
   );
   const browserEngines = new FakeBrowserEngines();
   const browsers = new FloorBrowsers(
@@ -813,6 +859,10 @@ export function testOffice(options: TestOfficeOptions = {}) {
     stamps,
     notebook,
     notebookRecords,
+    spec,
+    specRecords,
+    specChanges,
+    specChangeRecords,
     scripts,
     scriptRecords,
     scriptFiles,

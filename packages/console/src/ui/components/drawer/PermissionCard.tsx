@@ -1,11 +1,13 @@
 import type { PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-
+import { useSnapshot } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
+import { IntendedChange } from '../spec/IntendedChange';
 import { FolderAccessCard } from './FolderAccessCard';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
@@ -23,19 +25,53 @@ export function PermissionCard({
     <RequestCard
       request={request}
       personName={personName}
+      aside={request.planApproval && <PlanSpecChange taskId={taskId} />}
       onAnswer={(optionId) => void run('tasks.answer', { taskId, optionId })}
     />
   );
 }
 
-/** A permission or a question an agent waits on, whoever answers it. */
+/**
+ * With a plan to approve, the task's intended change to the floor's spec, which approving the plan approves; shown in a
+ * bounded box that scrolls, so the answers below it stay in reach.
+ */
+function PlanSpecChange({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
+  const selectors = useInjection(OfficeSelectors);
+  const change = selectors.specChangeOf(useSnapshot(), taskId);
+  const heading = useId();
+  if (!change || change.deltas.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t('spec.change.none')}</p>;
+  }
+  // Bounded and scrolling (and focusable, so a keyboard scrolls it too): a long change never pushes the answers away.
+  return (
+    <section
+      aria-labelledby={heading}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes focus so the keyboard can scroll it
+      tabIndex={0}
+      className="flex max-h-64 flex-col gap-2 overflow-y-auto rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <h4
+        id={heading}
+        className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+      >
+        {t('spec.change.heading')}
+      </h4>
+      <IntendedChange change={change} />
+    </section>
+  );
+}
+
+/** A permission or a question an agent waits on, whoever answers it, with what goes with it (`aside`) above its answers. */
 export function RequestCard({
   request,
   personName,
+  aside,
   onAnswer,
 }: {
   request: PermissionRequestView;
   personName: string;
+  aside?: ReactNode;
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -78,6 +114,7 @@ export function RequestCard({
           {request.detail}
         </pre>
       )}
+      {aside}
       <div className="flex flex-wrap gap-2">
         {request.options.map((option) => (
           <Button

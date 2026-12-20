@@ -143,6 +143,10 @@ import { JsonSkillSourcesRepository } from '../../repositories/skill-sources-rep
 import { SkillSourcesRepository } from '../../repositories/skill-sources-repository/SkillSourcesRepository';
 import { JsonSkillsRepository } from '../../repositories/skills-repository/JsonSkillsRepository';
 import { SkillsRepository } from '../../repositories/skills-repository/SkillsRepository';
+import { JsonSpecChangeRepository } from '../../repositories/spec-change-repository/JsonSpecChangeRepository';
+import { SpecChangeRepository } from '../../repositories/spec-change-repository/SpecChangeRepository';
+import { JsonSpecRepository } from '../../repositories/spec-repository/JsonSpecRepository';
+import { SpecRepository } from '../../repositories/spec-repository/SpecRepository';
 import { JsonStaffRepository } from '../../repositories/staff-repository/JsonStaffRepository';
 import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
 import { JsonTasksRepository } from '../../repositories/tasks-repository/JsonTasksRepository';
@@ -233,6 +237,8 @@ export const adaptersProviders: Provider[] = [
   { provide: LeadEntriesRepository, useClass: JsonLeadEntriesRepository },
   { provide: MaterializedSetsRepository, useClass: JsonMaterializedSetsRepository },
   { provide: NotebookRepository, useClass: JsonNotebookRepository },
+  { provide: SpecRepository, useClass: JsonSpecRepository },
+  { provide: SpecChangeRepository, useClass: JsonSpecChangeRepository },
   { provide: KeptScriptsRepository, useClass: JsonKeptScriptsRepository },
   { provide: PlaybookSeedsRepository, useClass: JsonPlaybookSeedsRepository },
   { provide: PlaybooksRepository, useClass: JsonPlaybooksRepository },

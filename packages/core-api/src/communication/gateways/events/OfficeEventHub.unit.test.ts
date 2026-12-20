@@ -30,6 +30,8 @@ const SNAPSHOT: OfficeSnapshot = {
   skills: [],
   skillSources: [],
   notebook: [],
+  spec: [],
+  specChanges: [],
   scripts: [],
   apps: [],
   visitors: [],

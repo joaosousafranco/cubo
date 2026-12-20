@@ -144,9 +144,9 @@ export class TasksController {
 
   @Command('tasks.ship')
   async ship(
-    @CommandInput('tasks.ship') { taskId, way, picks }: ParsedCommand<'tasks.ship'>,
+    @CommandInput('tasks.ship') { taskId, way, picks, specPicks }: ParsedCommand<'tasks.ship'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.ship(taskId, way, picks)));
+    return commandResult(await this.swept(this.review.ship(taskId, way, picks, specPicks)));
   }
 
   @Command('tasks.keep')

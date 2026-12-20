@@ -27,6 +27,10 @@ describe('failureMessage', () => {
       'Another program holds 1 file, or it may not be written: close it and accept again.',
     ],
     [
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 2 },
+      '2 changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
+    ],
+    [
       {
         name: 'InvalidKeptScriptFailure',
         why: 'clash',
@@ -55,6 +59,28 @@ describe('failureMessage', () => {
 
     // Assert
     expect(message).toBe(expected);
+  });
+
+  it('asks for spec picks in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const one = failureMessage(
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 1 },
+      i18n.t,
+    );
+    const two = failureMessage(
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 2 },
+      i18n.t,
+    );
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect([one, two]).toEqual([
+      '1 alteração à especificação do piso está desatualizada: escolha se a aplica ou não e entregue de novo.',
+      '2 alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
+    ]);
   });
 
   it('explains a kept script refusal in Portuguese', async () => {
@@ -89,5 +115,74 @@ describe('failureMessage', () => {
     expect(message).toBe(
       'Esse tipo de agente pertence ao escritório: ninguém é contratado nem mudado para ele, nenhum trabalho lhe é dado e não se edita.',
     );
+  });
+
+  describe('spec refusals', () => {
+    const whys = [
+      'tooManyCapabilities',
+      'tooManyRequirements',
+      'nameMissing',
+      'nameTooLong',
+      'taken',
+      'descriptionTooLong',
+      'titleMissing',
+      'titleTooLong',
+      'statementMissing',
+      'statementTooLong',
+      'noScenarios',
+      'tooManyScenarios',
+      'whenMissing',
+      'whenTooLong',
+      'thenMissing',
+      'thenTooLong',
+      'floorGone',
+    ];
+
+    afterEach(() => i18n.changeLanguage('en'));
+
+    describe('happy path', () => {
+      it('explains a spec refusal by why, in English and in Portuguese', async () => {
+        // Arrange
+        const view = { name: 'InvalidSpecFailure', why: 'taken', field: 'name', message: 'x' };
+
+        // Act
+        const english = failureMessage(view, i18n.t);
+        await i18n.changeLanguage('pt-PT');
+        const portuguese = failureMessage(view, i18n.t);
+
+        // Assert
+        expect({ english, portuguese }).toEqual({
+          english: 'The floor already has a capability by that name.',
+          portuguese: 'O piso já tem uma capacidade com esse nome.',
+        });
+      });
+
+      it.each(whys)('has its own words for %s in both languages', async (why) => {
+        // Arrange
+        const view = { name: 'InvalidSpecFailure', why, field: 'f', message: 'Server words.' };
+
+        // Act
+        const english = failureMessage(view, i18n.t);
+        await i18n.changeLanguage('pt-PT');
+        const portuguese = failureMessage(view, i18n.t);
+
+        // Assert
+        expect([english, portuguese].filter((words) => words === 'Server words.')).toEqual([]);
+        expect(portuguese).not.toBe(english);
+      });
+    });
+
+    describe('error handling', () => {
+      it('falls back on what the server said for a reason it does not know', () => {
+        // Act
+        const message = failureMessage(
+          { name: 'InvalidSpecFailure', why: 'unheard of', field: 'f', message: 'Server words.' },
+          i18n.t,
+        );
+
+        // Assert
+        expect(message).toBe('Server words.');
+      });
+    });
   });
 });

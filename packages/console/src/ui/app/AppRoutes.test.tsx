@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react';
 
-import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
+import { aCapability, aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { DOCK_KEY, LAST_FLOOR_KEY } from '../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../test/renderWithOffice';
 import { AppRoutes } from './AppRoutes';
@@ -148,6 +148,39 @@ describe('AppRoutes', () => {
     // Assert
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     expect(locationSpy.current).toBe(to);
+  });
+
+  describe('happy path', () => {
+    it('opens a floor’s rules link on that floor’s rules section it names, though another floor was shown last', async () => {
+      // Arrange
+      localStorage.setItem(LAST_FLOOR_KEY, 'floor-1');
+      const snapshot = aSnapshot({
+        floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing', path: '/work/billing' })],
+        spec: [
+          aCapability({ id: 'checkout', name: 'Checkout' }),
+          aCapability({ id: 'invoices', floorId: 'floor-2', name: 'Invoices' }),
+        ],
+      });
+
+      // Act
+      renderWithOffice(<AppRoutes />, { snapshot, route: '/floors/floor-2/rules?rules=spec' });
+      await screen.findByRole('heading', { level: 1, name: 'Library' });
+
+      // Assert
+      expect({
+        url: locationSpy.current,
+        spec: screen.getByRole('radio', { name: /^Spec/ }).getAttribute('aria-checked'),
+        floor: screen.queryByRole('listitem', { name: 'Invoices' })?.isConnected,
+        other: screen.queryByRole('listitem', { name: 'Checkout' }),
+        remembered: localStorage.getItem(LAST_FLOOR_KEY),
+      }).toEqual({
+        url: '/library?tab=rules&rules=spec',
+        spec: 'true',
+        floor: true,
+        other: null,
+        remembered: 'floor-2',
+      });
+    });
   });
 
   it('leads from the flow on the side pane, collapsed until opened, to a task page that opens on its flow', async () => {

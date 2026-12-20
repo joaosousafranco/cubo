@@ -2,12 +2,15 @@ import type { LeadEntry } from '@cubo/contract/kernel/Lead';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, aHarness, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
+import { TestModels } from '../../../../test/TestModels';
 import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { AgentTypeNotFoundFailure } from '../../models/AgentTypeNotFoundFailure';
 import { DIRECTOR_DEPARTMENT } from '../../models/Floor';
 import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import type { SpecCapability } from '../../models/SpecCapability';
+import type { SpecChange } from '../../models/SpecChange';
 import { StorageFailure } from '../../models/StorageFailure';
 import { MAX_LEAD_ENTRIES } from './FloorLead';
 
@@ -33,8 +36,8 @@ const QUESTIONS = [
   { text: 'Update the docs?', options: [] },
 ];
 
-function office(lead: string | null = 'staff-2') {
-  return testOffice({
+function officeOptions(lead: string | null = 'staff-2') {
+  return {
     folders: ['/work/orders-api', '/work/finance', '/work/trees/fix', '/work/trees/parent'],
     floors: [
       aFloor(lead ? { lead: { staffId: lead, since: TEST_NOW } } : {}),
@@ -43,7 +46,105 @@ function office(lead: string | null = 'staff-2') {
     staff: [RITA, MARTA, RUI],
     agentTypes: [anAgentType(), REVIEWER, DIRECTOR_TYPE],
     harnesses: [aHarness(), aHarness({ id: 'harness-2', name: 'Other' })],
-  });
+  };
+}
+
+const OFFICE_OPTIONS = officeOptions();
+
+const models = new TestModels();
+
+const CHECKOUT: SpecCapability = {
+  id: 'cap-1',
+  floorId: 'floor-1',
+  name: 'Checkout',
+  description: 'Paying for an order.',
+  requirements: [
+    {
+      id: 'req-1',
+      title: 'Pay by card',
+      statement: 'A buyer pays with a card.',
+      scenarios: [{ id: 'scn-1', when: 'the card is valid', then: 'the order is paid' }],
+    },
+    {
+      id: 'req-2',
+      title: 'Receipts',
+      statement: 'A paid order sends a receipt.',
+      scenarios: [{ id: 'scn-7', when: 'an order is paid', then: 'a receipt is sent' }],
+    },
+  ],
+  kept: true,
+  source: { kind: 'you' },
+  createdAt: TEST_NOW,
+  updatedAt: TEST_NOW,
+};
+const SHIPPING: SpecCapability = {
+  ...CHECKOUT,
+  id: 'cap-2',
+  name: 'Shipping',
+  description: 'Sending orders.',
+  requirements: [],
+};
+const REFUNDS: SpecCapability = {
+  ...CHECKOUT,
+  id: 'cap-3',
+  name: 'Refunds',
+  description: 'Giving money back.',
+  requirements: [
+    {
+      id: 'req-5',
+      title: 'Refund',
+      statement: 'A buyer gets a refund.',
+      scenarios: [{ id: 'scn-5', when: 'a refund is asked', then: 'it is paid' }],
+    },
+  ],
+};
+
+/** A change to req-1, and an add to a kept capability or a new one. */
+function aChange(overrides: Partial<SpecChange> = {}): SpecChange {
+  return {
+    id: 'task-1',
+    floorId: 'floor-1',
+    deltas: [
+      {
+        id: 'dlt-1',
+        kind: 'change',
+        capabilityId: 'cap-1',
+        requirementId: 'req-1',
+        title: 'Pay by card or debit card',
+        statement: 'A buyer pays with a card.',
+        scenarios: [{ id: 'scn-1', when: 'the card is valid', then: 'the order is paid' }],
+        base: CHECKOUT.requirements[0]!,
+      },
+      {
+        id: 'dlt-2',
+        kind: 'add',
+        capability: 'Shipping',
+        capabilityId: 'cap-2',
+        title: 'Ship abroad',
+        statement: 'Orders ship abroad.',
+        scenarios: [{ id: 'scn-9', when: 'an order is abroad', then: 'it ships' }],
+      },
+    ],
+    marks: [],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
+    ...overrides,
+  };
+}
+
+const ONLY_NEW: SpecChange['deltas'] = [
+  {
+    id: 'dlt-3',
+    kind: 'add',
+    capability: 'Wishlists',
+    title: 'Keep a wishlist',
+    statement: 'A buyer keeps a wishlist.',
+    scenarios: [{ id: 'scn-10', when: 'a buyer saves an item', then: 'it is on the wishlist' }],
+  },
+];
+
+function office(lead: string | null = 'staff-2') {
+  return testOffice(officeOptions(lead));
 }
 
 const entry = (index: number, overrides: Partial<LeadEntry> = {}): LeadEntry => ({
@@ -531,6 +632,70 @@ describe('FloorLead', () => {
       expect(prompt.includes('The task asking:\nLost one')).toBe(true);
     });
 
+    describe('happy path', () => {
+      it("briefs the lead with the index of the floor's kept spec, never a proposal or another floor's", async () => {
+        // Arrange
+        const capability: SpecCapability = {
+          id: 'cap-1',
+          floorId: 'floor-1',
+          name: 'Invoicing',
+          description: 'Billing customers.',
+          requirements: [],
+          kept: true,
+          source: { kind: 'you' },
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        };
+        const built = testOffice({
+          ...OFFICE_OPTIONS,
+          spec: [
+            capability,
+            { ...capability, id: 'cap-2', name: 'Refunds', kept: false },
+            { ...capability, id: 'cap-3', name: 'Taxes', floorId: 'floor-2' },
+          ],
+        });
+        await built.spec.load();
+
+        // Act
+        const deciding = built.lead.answer(aTask(), 'reply', QUESTIONS);
+        await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+        await deciding;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect(prompt).toContain(
+          "What the floor's product does:\n" +
+            "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
+            '- Invoicing: Billing customers. (0 requirements)\n' +
+            'What the floor is doing:',
+        );
+      });
+
+      it('briefs the lead with the intended change of the asking task’s tree', async () => {
+        // Arrange
+        const built = testOffice({
+          ...OFFICE_OPTIONS,
+          tasks: [aTask({ id: 'parent', status: 'working' }), aTask({ parentTaskId: 'parent' })],
+          spec: [CHECKOUT, SHIPPING],
+          specChanges: [aChange({ id: 'parent' })],
+        });
+        await built.journal.load();
+        await built.spec.load();
+        await built.specChanges.load();
+
+        // Act
+        const deciding = built.lead.answer(built.journal.get('task-1')!, 'reply', QUESTIONS);
+        await answerOracle(built, 'answer: 1 | Per line\nanswer: 2 | Yes');
+        await deciding;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect(prompt).toContain(
+          `What this task intends to change in the spec:\n${models.specChangeText.describe(aChange())}\nWhat the floor is doing:`,
+        );
+      });
+    });
+
     it('asks one floor’s questions one at a time, and another floor’s at once', async () => {
       // Arrange
       const built = testOffice({
@@ -941,6 +1106,139 @@ describe('FloorLead', () => {
           waiting: built.journal.get('task-1')?.pendingPermission?.options,
           asked: built.oracleRuntime.sessions.length,
         }).toEqual({ waiting: QUESTION.options, asked: 0 });
+      });
+    });
+  });
+
+  describe('the contradiction check', () => {
+    async function checking(change: SpecChange, lead: string | null = 'staff-2') {
+      const built = testOffice({
+        ...officeOptions(lead),
+        spec: [CHECKOUT, SHIPPING, REFUNDS],
+        specChanges: [change],
+      });
+      await built.spec.load();
+      await built.specChanges.load();
+      return built;
+    }
+
+    describe('happy path', () => {
+      it('asks the director once with the capabilities the change touches, and keeps the contradictions of scenarios it does not change', async () => {
+        // Arrange
+        const built = await checking(aChange());
+
+        // Act
+        const asking = built.lead.contradiction(aTask(), aChange());
+        await answerOracle(
+          built,
+          'CONTRADICTS scn-7: receipts would stop\nCONTRADICTS scn-1: the change rewrites it',
+        );
+        const found = await asking;
+
+        // Assert
+        const prompt = built.oracleRuntime.sessions[0]?.prompts[0] ?? '';
+        expect({
+          found,
+          asked: built.oracleRuntime.sessions.length,
+          harness: built.oracleRuntime.requests[0]?.harness.id,
+          persona: prompt.includes('You are Marta, the lead of the floor "orders-api".'),
+          change: prompt.includes(models.specChangeText.describe(aChange())),
+          touched: prompt.includes(
+            `${models.specText.capabilityText(SHIPPING)}\n\n${models.specText.capabilityText(CHECKOUT)}`,
+          ),
+          untouched: prompt.includes('Refunds'),
+        }).toEqual({
+          found: [
+            {
+              scenario: { id: 'scn-7', when: 'an order is paid', then: 'a receipt is sent' },
+              why: 'receipts would stop',
+            },
+          ],
+          asked: 1,
+          harness: 'harness-2',
+          persona: true,
+          change: true,
+          touched: true,
+          untouched: false,
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('asks nothing about a change that only adds to new capabilities, or on a floor without a director', async () => {
+        // Arrange
+        const onlyNew = aChange({ deltas: ONLY_NEW });
+        const withNew = await checking(onlyNew);
+        const withoutDirector = await checking(aChange(), null);
+
+        // Act
+        const found = [
+          await withNew.lead.contradiction(aTask(), onlyNew),
+          await withoutDirector.lead.contradiction(aTask(), aChange()),
+        ];
+
+        // Assert
+        expect({
+          found,
+          asked: [withNew, withoutDirector].map((each) => each.oracleRuntime.sessions.length),
+        }).toEqual({ found: [[], []], asked: [0, 0] });
+      });
+
+      it('gives its turn up without asking the model when the change was replaced or its capabilities went while it waited in line', async () => {
+        // Arrange
+        const earlier = aChange({ updatedAt: '2026-01-01T00:00:00.000Z' });
+        const replaced = await checking(earlier);
+        const emptied = await checking(earlier);
+        const blocking = [replaced, emptied].map((each) =>
+          each.lead.answer(aTask(), 'reply', QUESTIONS),
+        );
+        await vi.waitFor(() =>
+          expect([replaced, emptied].map((each) => each.oracleRuntime.sessions.length)).toEqual([
+            1, 1,
+          ]),
+        );
+
+        // Act
+        const checks = [
+          replaced.lead.contradiction(aTask(), earlier),
+          emptied.lead.contradiction(aTask(), earlier),
+        ];
+        await replaced.specChanges.intend(aTask(), [
+          { kind: 'remove', requirement: 'req-2', why: 'Receipts go by email now.' },
+        ]);
+        await emptied.spec.removeCapability('cap-1');
+        await emptied.spec.removeCapability('cap-2');
+        await answerOracle(replaced, 'pass: 1\npass: 2');
+        await answerOracle(emptied, 'pass: 1\npass: 2');
+        await Promise.all(blocking);
+        const found = await Promise.all(checks);
+
+        // Assert
+        expect({
+          found,
+          asked: [replaced, emptied].map((each) => each.oracleRuntime.sessions.length),
+        }).toEqual({ found: [[], []], asked: [1, 1] });
+      });
+
+      it('finds nothing when the model cannot answer, and asks on the office’s harness when the director’s type is gone', async () => {
+        // Arrange
+        const failing = await checking(aChange());
+        await failing.agentTypes.save({ ...REVIEWER, harnessId: 'gone' });
+        const typeless = await checking(aChange());
+        await typeless.staff.save({ ...MARTA, agentTypeId: 'gone' });
+
+        // Act
+        const failed = await failing.lead.contradiction(aTask(), aChange());
+        const asking = typeless.lead.contradiction(aTask(), aChange());
+        await answerOracle(typeless, 'NONE');
+        const none = await asking;
+
+        // Assert
+        expect({
+          failed,
+          none,
+          harness: typeless.oracleRuntime.requests[0]?.harness.id,
+        }).toEqual({ failed: [], none: [], harness: 'harness-1' });
       });
     });
   });

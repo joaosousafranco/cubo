@@ -1,3 +1,4 @@
+import { MAX_SCENARIOS } from '@cubo/contract/kernel/Spec';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { DelegationRefusedFailure } from '../../../domain/models/DelegationRefusedFailure';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
@@ -141,6 +142,49 @@ describe('ColleagueTools', () => {
     expect({ reply, calls: delegate.mock.calls }).toEqual({
       reply: { text: 'Delegated to Bruno.', isError: false },
       calls: [['task-1', { agentType: 'tester', brief: 'Test it', to: 'Bruno' }]],
+    });
+  });
+
+  describe('happy path', () => {
+    it('gives the scenarios the colleague owns with the work', async () => {
+      // Arrange
+      const delegate = vi.fn<Teamwork['delegate']>().mockResolvedValue(Ok('Delegated to Bruno.'));
+      const own = tools({ delegate });
+
+      // Act
+      await own.delegate.call(
+        { taskId: 'task-1' },
+        { agentType: 'tester', brief: 'Test it', scenarios: ['scn-1', 'scn-2'] },
+      );
+
+      // Assert
+      expect(delegate.mock.calls).toEqual([
+        ['task-1', { agentType: 'tester', brief: 'Test it', scenarios: ['scn-1', 'scn-2'] }],
+      ]);
+    });
+  });
+
+  describe('error handling', () => {
+    it('refuses more scenarios than a change can have', async () => {
+      // Arrange
+      const delegate = vi.fn<Teamwork['delegate']>();
+      const own = tools({ delegate });
+
+      // Act
+      const reply = await own.delegate.call(
+        { taskId: 'task-1' },
+        {
+          agentType: 'tester',
+          brief: 'Test it',
+          scenarios: Array.from({ length: MAX_SCENARIOS * 2 + 1 }, (_, i) => `scn-${i}`),
+        },
+      );
+
+      // Assert
+      expect({ isError: reply.isError, calls: delegate.mock.calls.length }).toEqual({
+        isError: true,
+        calls: 0,
+      });
     });
   });
 

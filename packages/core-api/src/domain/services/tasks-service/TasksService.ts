@@ -55,6 +55,8 @@ import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 import type { TaskHireFailure } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -189,6 +191,7 @@ export class TasksService {
     private readonly repeat: Repeat,
     private readonly attachmentRules: Attachments,
     private readonly autonomy: Autonomy,
+    private readonly specChanges: SpecChangeService,
   ) {}
 
   async recover(): Promise<Result<void, StorageFailure>> {
@@ -744,7 +747,8 @@ export class TasksService {
 
   /**
    * Closes the task and its open sub-tasks, whatever they are doing; their people are free again. The floor director's desk
-   * stays open until they are fired.
+   * stays open until they are fired. Its intended change to the floor's spec is let go, unless a pull request of it is
+   * followed: that change waits for the pull request to end.
    */
   async close(
     taskId: string,
@@ -754,6 +758,7 @@ export class TasksService {
     if (await this.isGuardedDesk(task)) return Fail(new DeskTaskFailure(taskId));
     const [, failure] = await this.runner.close(taskId);
     if (failure) return Fail(failure);
+    if (!task.following) await this.specChanges.discard(taskId);
     for (const subTask of this.subTasksOf(taskId)) await this.runner.dismiss(subTask.id);
     return Ok(undefined);
   }

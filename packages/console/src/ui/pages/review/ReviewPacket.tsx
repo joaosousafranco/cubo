@@ -29,6 +29,7 @@ import { KeptScriptCard } from '../rules/KeptScriptCard';
 import { NotebookEntryCard } from '../rules/NotebookTab';
 import { allPicked, CopyConflicts, type Picks } from './CopyConflicts';
 import { PacketChanges } from './PacketChanges';
+import { allSpecPicked, PacketSpec, type SpecPicks } from './PacketSpec';
 import { RaceCompare } from './RaceCompare';
 
 /** The checks the office ran on the work, each with the end of what it printed. */
@@ -75,11 +76,14 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
+  const [specPicks, setSpecPicks] = useState<SpecPicks>({});
   const review = task.review!;
   const lead = selectors.personById(snapshot, task.staffId);
   const name = lead?.name ?? t('toast.someone');
   const base = selectors.floorById(snapshot, task.floorId)?.git?.baseBranch;
   const count = Object.keys(comments).length;
+  const change = selectors.specChangeOf(snapshot, task.id);
+  const specPicked = allSpecPicked(change, specPicks);
   const proposals = snapshot.notebook.filter(
     (entry) => !entry.kept && entry.source.kind === 'task' && entry.source.taskId === task.id,
   );
@@ -92,14 +96,17 @@ export function ReviewPacket({ task }: { task: TaskView }) {
     await action();
     setBusy(false);
   };
-  const ship = (way: ShipWay) =>
-    act(() =>
+  const ship = (way: ShipWay) => {
+    const outdatedPicks = reviews.outdatedPicks(change, specPicks);
+    return act(() =>
       run('tasks.ship', {
         taskId: task.id,
         way,
         ...(Object.keys(picks).length > 0 ? { picks } : {}),
+        ...(Object.keys(outdatedPicks).length > 0 ? { specPicks: outdatedPicks } : {}),
       }),
     );
+  };
   const send = () =>
     act(async () => {
       const [, failure] = await run('tasks.send', {
@@ -168,6 +175,14 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         </h3>
         <Checks checks={review.checks} />
       </section>
+
+      {change && change.deltas.length > 0 && (
+        <PacketSpec
+          change={change}
+          picks={specPicks}
+          onPick={(deltaId, pick) => setSpecPicks((now) => ({ ...now, [deltaId]: pick }))}
+        />
+      )}
 
       {proposals.length > 0 && (
         <section aria-labelledby="packet-notebook" className="flex flex-col gap-2">
@@ -238,6 +253,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           onChange={(event) => setNote(event.target.value)}
           className="min-h-16 bg-background"
         />
+        {!specPicked && (
+          <p className="text-xs text-muted-foreground">{t('review.spec.waitsForPicks')}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -253,14 +271,18 @@ export function ReviewPacket({ task }: { task: TaskView }) {
             <>
               {task.worktree ? (
                 <>
-                  <Button size="sm" disabled={busy} onClick={() => void ship('merge')}>
+                  <Button
+                    size="sm"
+                    disabled={busy || !specPicked}
+                    onClick={() => void ship('merge')}
+                  >
                     <GitMerge />
                     {base ? t('review.mergeInto', { base }) : t('review.merge')}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy}
+                    disabled={busy || !specPicked}
                     onClick={() => void ship('pullRequest')}
                   >
                     <GitPullRequest />
@@ -279,7 +301,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
               ) : (
                 <Button
                   size="sm"
-                  disabled={busy || !allPicked(review, picks)}
+                  disabled={busy || !allPicked(review, picks) || !specPicked}
                   onClick={() => void ship('accept')}
                 >
                   <CheckCircle2 />

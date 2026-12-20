@@ -15,9 +15,17 @@ import { FloorHasLeadFailure } from '../../models/FloorHasLeadFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IntendedChanges } from '../../models/IntendedChanges';
 import { type LeadAnswer, MAX_ANSWERS_IN_A_ROW } from '../../models/LeadAnswer';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LeadAnswerText } from '../../models/LeadAnswerText';
+import type { SpecCapability } from '../../models/SpecCapability';
+import type { Contradiction, SpecChange } from '../../models/SpecChange';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeText } from '../../models/SpecChangeText';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecText } from '../../models/SpecText';
 import type { StaffMember } from '../../models/StaffMember';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { PermissionRequest, Task } from '../../models/Task';
@@ -34,6 +42,10 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { OfficeOracle } from '../office-oracle/OfficeOracle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecService } from '../spec-service/SpecService';
 import { type HireFailure, StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCardBoard } from '../task-card-board/TaskCardBoard';
@@ -101,6 +113,11 @@ export class FloorLead {
     private readonly taskLifecycle: TaskLifecycle,
     private readonly cardBoard: TaskCardBoard,
     private readonly taskCards: TaskCards,
+    private readonly spec: SpecService,
+    private readonly specChanges: SpecChangeService,
+    private readonly specChangeText: SpecChangeText,
+    private readonly specText: SpecText,
+    private readonly intended: IntendedChanges,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -197,10 +214,13 @@ export class FloorLead {
   }
 
   /**
-   * What the floor does, for the director's answer: the asking task's card and its parent's, and the other cards. A task
-   * the board has no card for is described by its own title and first line.
+   * What the floor does, for the director's answer: the asking task's card and its parent's, the other cards, the
+   * index of the floor's spec and the intended change of the asking task's tree. A task the board has no card for is
+   * described by its own title and first line.
    */
-  private async briefing(task: Task): Promise<{ asking: string; floor: string }> {
+  private async briefing(
+    task: Task,
+  ): Promise<{ asking: string; floor: string; spec: string; intended: string }> {
     const [cards, own, parent] = await Promise.all([
       this.cardBoard.cardsOf(task.floorId),
       this.cardBoard.cardOf(task.id),
@@ -214,7 +234,73 @@ export class FloorLead {
           ? asking.map((card) => this.taskCards.describe(card)).join('\n')
           : `${task.title}\nGoal: ${task.prompt.trim().split('\n', 1)[0]}`,
       floor: others.map((card) => this.taskCards.describe(card)).join('\n\n'),
+      spec: this.spec.index(task.floorId),
+      intended: this.intendedOf(task),
     };
+  }
+
+  /** The intended change of the task's tree, described; empty when it records none. */
+  private intendedOf(task: Task): string {
+    const change = this.specChanges.of(task.parentTaskId ?? task.id);
+    return change ? this.specChangeText.describe(change) : '';
+  }
+
+  /**
+   * Asks the director, once, whether a task's intended change contradicts a scenario the floor's spec keeps, and gives
+   * the contradictions they name: about scenarios of the kept capabilities the change touches (holding a requirement it
+   * changes or removes, or named by an add), never one the change itself changes or removes. Nothing is asked when the
+   * change touches no kept capability, as when it only adds to new ones, or when the floor has no director; nothing
+   * comes back when the model cannot answer. The question is written when its turn in the floor's line comes: a change
+   * replaced or gone by then, or that no longer touches a kept capability, gives its turn up without asking the model.
+   */
+  async contradiction(task: Task, change: SpecChange): Promise<readonly Contradiction[]> {
+    const seated = await this.seatedOn(task.floorId);
+    if (!seated || this.touchedCapabilities(change).length === 0) return [];
+    const { floor, lead, type } = seated;
+    const given = new AbortController();
+    let shown: readonly SpecCapability[] = [];
+    const [answer, failure] = await this.oracle.askInFloorLine({
+      kind: 'spec-check',
+      floorId: floor.id,
+      folder: this.taskLifecycle.folderOf(task, this.journal.parentOf(task)),
+      signal: given.signal,
+      instruction: async () => {
+        shown = this.touchedCapabilities(change);
+        // An aborted question is never opened: the turn goes to the next question in line.
+        if (this.specChanges.of(change.id)?.updatedAt !== change.updatedAt) given.abort();
+        if (shown.length === 0) given.abort();
+        return this.specChangeText.contradictionInstruction({
+          lead: { name: lead.name, instructions: type?.instructions },
+          floorName: floor.name,
+          change: this.specChangeText.describe(change),
+          context: shown.map((capability) => this.specText.capabilityText(capability)).join('\n\n'),
+        });
+      },
+      ...(type ? { harnessId: type.harnessId } : {}),
+    });
+    if (failure) return [];
+    return this.specChangeText.parseContradiction(
+      answer,
+      shown,
+      this.intended.touched(change.deltas),
+    );
+  }
+
+  /** The floor's kept capabilities a change touches: holding a requirement it changes or removes, or named by an add. */
+  private touchedCapabilities(change: SpecChange): readonly SpecCapability[] {
+    const touched = this.intended.touched(change.deltas);
+    const named = new Set(
+      change.deltas.flatMap((delta) =>
+        delta.kind === 'add' && delta.capabilityId ? [delta.capabilityId] : [],
+      ),
+    );
+    return this.spec
+      .kept(change.floorId)
+      .filter(
+        (capability) =>
+          named.has(capability.id) ||
+          capability.requirements.some((requirement) => touched.includes(requirement.id)),
+      );
   }
 
   /** The person at the floor's head desk, while they still work on the floor. */

@@ -1,10 +1,10 @@
 import type { PermissionRequestView } from '@cubo/contract/contract/OfficeSnapshot';
 import { act, screen, within } from '@testing-library/react';
 
-import { aSnapshot, NOW } from '../../../../test/fixtures';
+import { aSnapshot, aSpecChange, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
-import { RequestCard } from './PermissionCard';
+import { PermissionCard, RequestCard } from './PermissionCard';
 
 function aQuestion(names: string[], recommended?: string): PermissionRequestView {
   return {
@@ -155,6 +155,102 @@ describe('RequestCard', () => {
     expect({ text, described: described === note.id }).toEqual({
       text: '★ Ada recomenda esta opção.',
       described: true,
+    });
+  });
+});
+
+describe('PermissionCard', () => {
+  const plan = (planApproval: boolean): PermissionRequestView => ({
+    id: 'perm-plan',
+    title: 'Approve the plan',
+    options: [
+      { id: 'allow', name: 'Approve', kind: 'allow_once' },
+      { id: 'reject', name: 'Keep planning', kind: 'reject_once' },
+    ],
+    requestedAt: NOW,
+    ...(planApproval ? { planApproval: true } : {}),
+  });
+
+  function renderPermission(request: PermissionRequestView, specChanges = [aSpecChange()]) {
+    return renderWithOffice(<PermissionCard taskId="task-1" request={request} personName="Ada" />, {
+      snapshot: aSnapshot({ specChanges }),
+    });
+  }
+
+  describe('happy path', () => {
+    it('shows the task’s intended change with a plan to approve, above its answers', () => {
+      // Act
+      renderPermission(plan(true));
+
+      // Assert
+      const card = screen.getByRole('region', { name: 'Ada asks' });
+      const change = within(card).getByRole('region', { name: 'Intended spec change' });
+      expect({
+        requirement: within(change).getByRole('listitem', { name: 'A paid order is confirmed' })
+          .textContent,
+        tally: within(change).getByText('0 of 2 scenarios verified').tagName,
+        beforeAnswers:
+          change.compareDocumentPosition(within(card).getByRole('button', { name: 'Approve' })) ===
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      }).toEqual({
+        requirement: expect.stringContaining('A paid order is confirmed'),
+        tally: 'P',
+        beforeAnswers: true,
+      });
+    });
+
+    it('names the change by its heading and keeps it in a scrolling box, so the answers stay in reach', () => {
+      // Act
+      renderPermission(plan(true));
+
+      // Assert
+      const change = screen.getByRole('region', { name: 'Intended spec change' });
+      const heading = within(change).getByRole('heading', { level: 4 });
+      expect({
+        labelledBy: change.getAttribute('aria-labelledby') === heading.id,
+        label: change.getAttribute('aria-label'),
+        bounded: ['max-h-64', 'overflow-y-auto'].every((name) => change.classList.contains(name)),
+        focusable: change.tabIndex,
+      }).toEqual({ labelledBy: true, label: null, bounded: true, focusable: 0 });
+    });
+
+    it('says in Portuguese that no spec change was recorded', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderPermission(plan(true), []);
+
+      // Assert
+      expect(screen.getByText('Nenhuma alteração à especificação registada').tagName).toBe('P');
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['no change', []],
+      ['an empty change', [aSpecChange({ deltas: [] })]],
+      ['only another task’s change', [aSpecChange({ taskId: 'task-2' })]],
+    ])('says no spec change was recorded when the task has %s', (_, specChanges) => {
+      // Act
+      renderPermission(plan(true), specChanges);
+
+      // Assert
+      expect({
+        none: screen.getByText('No spec change recorded').tagName,
+        change: screen.queryByRole('region', { name: 'Intended spec change' }),
+      }).toEqual({ none: 'P', change: null });
+    });
+
+    it('shows neither the change nor its absence with a permission that is not a plan', () => {
+      // Act
+      renderPermission(plan(false));
+
+      // Assert
+      expect({
+        change: screen.queryByRole('region', { name: 'Intended spec change' }),
+        none: screen.queryByText('No spec change recorded'),
+      }).toEqual({ change: null, none: null });
     });
   });
 });

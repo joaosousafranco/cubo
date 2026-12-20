@@ -26,6 +26,7 @@ import { SettingsController } from '../../communication/controllers/settings/set
 import { SkillSourcesController } from '../../communication/controllers/skill-sources/skill-sources.controller';
 import { SkillsController } from '../../communication/controllers/skills/skills.controller';
 import { SnapshotController } from '../../communication/controllers/snapshot/snapshot.controller';
+import { SpecController } from '../../communication/controllers/spec/spec.controller';
 import { SpeechController } from '../../communication/controllers/speech/speech.controller';
 import { StaffController } from '../../communication/controllers/staff/staff.controller';
 import { TasksController } from '../../communication/controllers/tasks/tasks.controller';
@@ -72,6 +73,7 @@ export const communicationControllers: Type[] = [
   FloorsController,
   HarnessesController,
   NotebookController,
+  SpecController,
   NoticesController,
   PlaybooksController,
   PreferencesController,

@@ -220,6 +220,97 @@ describe('OnboardingInterview', () => {
     ]);
   });
 
+  describe('the first draft of the spec', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    describe('happy path', () => {
+      it('shows the first draft of the spec, and sends each requirement switched on or off', async () => {
+        // Arrange
+        const spec = [
+          {
+            capability: 'Checkout',
+            title: 'Pay by card',
+            statement: 'The shop takes card payments.',
+            when: 'a client pays by card',
+            then: 'the order is paid',
+          },
+          {
+            capability: 'Catalogue',
+            title: 'Search',
+            statement: 'Clients find products by name.',
+            when: 'a client searches for mugs',
+            then: 'mugs are listed',
+          },
+        ];
+        const { user, client } = interview({ 'floors.proposeTeam': Ok({ ...TEAM, spec }) });
+        await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+        const draft = await screen.findByRole('group', { name: 'A first draft of the spec' });
+
+        // Act
+        await user.click(within(draft).getByRole('switch', { name: /Search/ }));
+        await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+        // Assert
+        expect({
+          shown: within(draft).getByText('When a client pays by card, then the order is paid.')
+            .isConnected,
+          sent: sent(client, 'floors.setUp'),
+        }).toEqual({
+          shown: true,
+          sent: [
+            expect.objectContaining({
+              team: expect.objectContaining({
+                spec: [
+                  { ...spec[0], on: true },
+                  { ...spec[1], on: false },
+                ],
+              }),
+            }),
+          ],
+        });
+      });
+
+      it('keeps two draft requirements that read the same apart, each with its own switch', async () => {
+        // Arrange
+        const same = {
+          capability: 'Checkout',
+          title: 'Pay by card',
+          statement: 'The shop takes card payments.',
+          when: 'a client pays by card',
+          then: 'the order is paid',
+        };
+        const errors = vi.spyOn(console, 'error');
+        const { user, client } = interview({
+          'floors.proposeTeam': Ok({ ...TEAM, spec: [same, same] }),
+        });
+        await user.click(await screen.findByRole('button', { name: 'Propose a team' }));
+        const draft = await screen.findByRole('group', { name: 'A first draft of the spec' });
+
+        // Act
+        await user.click(within(draft).getAllByRole('switch', { name: /Pay by card/ })[1]!);
+        await user.click(screen.getByRole('button', { name: 'Set up the floor' }));
+
+        // Assert
+        expect({
+          keyWarnings: errors.mock.calls.filter((call) => String(call[0]).includes('same key')),
+          sent: sent(client, 'floors.setUp'),
+        }).toEqual({
+          keyWarnings: [],
+          sent: [
+            expect.objectContaining({
+              team: expect.objectContaining({
+                spec: [
+                  { ...same, on: true },
+                  { ...same, on: false },
+                ],
+              }),
+            }),
+          ],
+        });
+      });
+    });
+  });
+
   it('shows the playbook the first task follows, among those that fit the floor, and lets you change it', async () => {
     // Arrange
     const team = { ...TEAM, firstTask: { ...TEAM.firstTask!, playbookId: 'quick' } };
