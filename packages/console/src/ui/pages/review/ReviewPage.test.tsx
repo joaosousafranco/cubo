@@ -354,6 +354,23 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('highlights keeping the branch, not merging it again, after a merge conflicted', async () => {
+    // Arrange
+    const mergeConflict = { into: 'main', files: ['CHANGELOG.md'] };
+
+    // Act
+    renderReview([aPacket({ review: { ...REVIEW, mergeConflict } })]);
+    await settle();
+
+    // Assert
+    const highlighted = (name: RegExp) =>
+      screen.getByRole('button', { name }).classList.contains('bg-primary');
+    expect({ keep: highlighted(/^Keep/), merge: highlighted(/^Merge/) }).toEqual({
+      keep: true,
+      merge: false,
+    });
+  });
+
   it('says one file was not committed, and commits before merging into a base it does not know', async () => {
     // Arrange
     const uncommitted = { paths: ['src/new.ts'], count: 1 };
