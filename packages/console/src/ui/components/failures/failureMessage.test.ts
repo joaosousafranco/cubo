@@ -120,6 +120,35 @@ describe('failureMessage', () => {
     });
   });
 
+  it('explains a merge with nothing to merge, or over a base with uncommitted changes, in both languages', async () => {
+    // Arrange
+    const nothing = {
+      name: 'NothingToMergeFailure',
+      branch: 'office/ada',
+      into: 'main',
+      message: 'Server words.',
+    };
+    const dirty = { name: 'BaseUncommittedFailure', into: 'main', message: 'Server words.' };
+
+    // Act
+    const english = [failureMessage(nothing, i18n.t), failureMessage(dirty, i18n.t)];
+    await i18n.changeLanguage('pt-PT');
+    const portuguese = [failureMessage(nothing, i18n.t), failureMessage(dirty, i18n.t)];
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: [
+        'This branch brings nothing main does not have yet, so there is nothing to merge. Keep it as a branch, or drop it.',
+        'main has changes nobody committed. Commit them first, then merge again.',
+      ],
+      portuguese: [
+        'Este ramo não traz nada que main ainda não tenha, por isso não há nada para integrar. Guarde-o como ramo ou descarte-o.',
+        'main tem alterações sem commit. Faça commit delas primeiro e integre de novo.',
+      ],
+    });
+  });
+
   it('explains a commit git refused in Portuguese', async () => {
     // Arrange
     await i18n.changeLanguage('pt-PT');

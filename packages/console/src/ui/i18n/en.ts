@@ -2619,6 +2619,10 @@ export const en = {
       'This branch conflicts with {{into}} in {{files, list}}. Keep it as a branch, or send it back to resolve, in Review.',
     CommitFailure:
       'The files could not be committed, so nothing was shipped and they stay as they were. Git said: {{reason}}',
+    NothingToMergeFailure:
+      'This branch brings nothing {{into}} does not have yet, so there is nothing to merge. Keep it as a branch, or drop it.',
+    BaseUncommittedFailure:
+      '{{into}} has changes nobody committed. Commit them first, then merge again.',
     UncommittedWorkFailure_one:
       '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
     UncommittedWorkFailure_other:

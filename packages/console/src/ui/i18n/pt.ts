@@ -2669,6 +2669,10 @@ export const pt: Dictionary = {
       'Este ramo entra em conflito com {{into}} em {{files, list}}. Guarde-o como ramo, ou devolva-o para resolver, na Revisão.',
     CommitFailure:
       'Não foi possível fazer commit dos ficheiros: nada foi entregue e eles ficam como estavam. O git disse: {{reason}}',
+    NothingToMergeFailure:
+      'Este ramo não traz nada que {{into}} ainda não tenha, por isso não há nada para integrar. Guarde-o como ramo ou descarte-o.',
+    BaseUncommittedFailure:
+      '{{into}} tem alterações sem commit. Faça commit delas primeiro e integre de novo.',
     UncommittedWorkFailure_one:
       '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
     UncommittedWorkFailure_other:

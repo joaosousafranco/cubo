@@ -4,12 +4,13 @@ import { join, resolve } from 'node:path';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
-
+import { BaseUncommittedFailure } from '../../domain/models/BaseUncommittedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type FileChange, Files } from '../../domain/models/Files';
 import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
-import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
-import type { Branches, MergeOutcome } from '../../domain/ports/Branches';
+import { NothingToMergeFailure } from '../../domain/models/NothingToMergeFailure';
+import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
+import type { Branches, MergeFailure, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
 
@@ -41,7 +42,7 @@ export class GitBranches implements Branches {
     repository: string,
     branch: string,
     base: string | undefined,
-  ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
+  ): Promise<Result<MergeOutcome, MergeFailure>> {
     const [head, headFailure] = await this.git.run(repository, [
       'rev-parse',
       '--abbrev-ref',
@@ -55,10 +56,7 @@ export class GitBranches implements Branches {
         '--porcelain',
         '--untracked-files=no',
       ]);
-      if (dirty?.trim())
-        return Fail(
-          new WorkspaceFailure(`${target} has changes nobody committed; commit them first.`),
-        );
+      if (dirty?.trim()) return Fail(new BaseUncommittedFailure(target));
       return this.mergeIn(repository, branch, target);
     }
     // The base is not checked out here: it is merged in a checkout of its own, so nothing here moves.
@@ -218,15 +216,11 @@ export class GitBranches implements Branches {
     folder: string,
     branch: string,
     target: string,
-  ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
+  ): Promise<Result<MergeOutcome, MergeFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
     if (ahead?.trim() === '0') {
       if (await this.ownWorkIn(folder, branch)) return Ok({ into: target, already: true });
-      return Fail(
-        new WorkspaceFailure(
-          `${branch} brings nothing ${target} does not have yet: there is nothing to merge.`,
-        ),
-      );
+      return Fail(new NothingToMergeFailure(branch, target));
     }
     const [, failure] = await this.git.run(folder, ['merge', '--no-ff', '--no-edit', branch]);
     if (!failure) return Ok({ into: target, already: false });
