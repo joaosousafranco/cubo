@@ -210,18 +210,18 @@ function PlaybookCard({ playbook }: { playbook: PlaybookView }) {
             {t('playbooks.source')}
           </Button>
           <IconButton
-            label={t('playbooks.edit', { title: playbook.title })}
-            onClick={() => setEditing(true)}
-          >
-            <Pencil aria-hidden />
-          </IconButton>
-          <IconButton
             label={t('workshops.changeWith', { name: playbook.title })}
             onClick={() =>
               openDialog({ kind: 'workshop', workshopKind: 'playbook', targetId: playbook.id })
             }
           >
             <WandSparkles aria-hidden />
+          </IconButton>
+          <IconButton
+            label={t('playbooks.edit', { title: playbook.title })}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil aria-hidden />
           </IconButton>
           <IconButton
             label={t('playbooks.remove', { title: playbook.title })}

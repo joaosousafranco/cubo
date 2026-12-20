@@ -1,5 +1,5 @@
 import type { HarnessProbeView } from '@cubo/contract/contract/OfficeSnapshot';
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -57,6 +57,84 @@ describe('HarnessesPage', () => {
 
     // Assert
     expect(await screen.findByRole('dialog', { name: 'New harness' })).toBeInTheDocument();
+  });
+
+  describe('with an agent', () => {
+    it('puts writing a harness with an agent first and highlighted, and the manual way after it', () => {
+      // Act
+      renderWithOffice(<HarnessesPage />);
+
+      // Assert
+      const agent = screen.getByRole('button', { name: 'Write with an agent' });
+      const manual = screen.getByRole('button', { name: 'New harness' });
+      expect({
+        first: Boolean(agent.compareDocumentPosition(manual) & Node.DOCUMENT_POSITION_FOLLOWING),
+        agent: agent.className.includes('bg-primary'),
+        manual: manual.className.includes('bg-background'),
+      }).toEqual({ first: true, agent: true, manual: true });
+    });
+
+    it('writes a new harness with an agent, and changes a custom one with one before its edit, never a built-in one', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['workshops.start'] = Ok({});
+      const { user } = renderWithOffice(<HarnessesPage />, {
+        client,
+        snapshot: aSnapshot({ harnesses: [aHarness(), CUSTOM] }),
+      });
+      const changes = screen
+        .queryAllByRole('button', { name: /^Change .* with an agent$/ })
+        .map((button) => button.getAttribute('aria-label'));
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
+      await screen.findByRole('dialog', { name: 'New harness with an agent' });
+      await user.type(
+        screen.getByLabelText('Which agent should this harness start?'),
+        'Gemini{Enter}',
+      );
+      await user.keyboard('{Escape}');
+      const gemini = card('Gemini');
+      const change = gemini.getByRole('button', { name: 'Change Gemini with an agent' });
+      const before = Boolean(
+        change.compareDocumentPosition(gemini.getByRole('button', { name: 'Edit harness' })) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      await user.click(change);
+      await screen.findByRole('dialog', { name: 'Change a harness with an agent' });
+      await user.type(screen.getByLabelText('What should change?'), 'Add a mode{Enter}');
+
+      // Assert
+      expect({
+        changes,
+        before,
+        started: client.commands
+          .filter((command) => command.name === 'workshops.start')
+          .map((command) => command.input),
+      }).toEqual({
+        changes: ['Change Gemini with an agent'],
+        before: true,
+        started: [
+          { kind: 'harness', text: 'Gemini', floorId: 'floor-1' },
+          { kind: 'harness', text: 'Add a mode', floorId: 'floor-1', targetId: 'gemini' },
+        ],
+      });
+    });
+
+    it('lists the harnesses being written', () => {
+      // Act
+      renderWithOffice(<HarnessesPage />, {
+        snapshot: aSnapshot({
+          workshops: [
+            { id: 'w-1', kind: 'harness', title: 'Gemini', startedAt: NOW, working: true },
+          ],
+        }),
+      });
+
+      // Assert
+      const list = within(screen.getByRole('region', { name: 'Being written' }));
+      expect(list.getByRole('listitem').textContent).toBe('GeminiWriting…Open');
+    });
   });
 
   it('shows a bundled harness that was never probed', () => {
