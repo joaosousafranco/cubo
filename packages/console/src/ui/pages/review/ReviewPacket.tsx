@@ -96,15 +96,17 @@ export function ReviewPacket({ task }: { task: TaskView }) {
     await action();
     setBusy(false);
   };
-  const ship = (way: ShipWay) =>
-    act(() =>
+  const ship = (way: ShipWay) => {
+    const outdatedPicks = reviews.outdatedPicks(change, specPicks);
+    return act(() =>
       run('tasks.ship', {
         taskId: task.id,
         way,
         ...(Object.keys(picks).length > 0 ? { picks } : {}),
-        ...(Object.keys(specPicks).length > 0 ? { specPicks } : {}),
+        ...(Object.keys(outdatedPicks).length > 0 ? { specPicks: outdatedPicks } : {}),
       }),
     );
+  };
   const send = () =>
     act(async () => {
       const [, failure] = await run('tasks.send', {
@@ -174,7 +176,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         <Checks checks={review.checks} />
       </section>
 
-      {change && (
+      {change && change.deltas.length > 0 && (
         <PacketSpec
           change={change}
           picks={specPicks}
@@ -251,6 +253,9 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           onChange={(event) => setNote(event.target.value)}
           className="min-h-16 bg-background"
         />
+        {!specPicked && (
+          <p className="text-xs text-muted-foreground">{t('review.spec.waitsForPicks')}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"

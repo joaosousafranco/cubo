@@ -323,14 +323,16 @@ describe('ReviewPage', () => {
     expect(screen.getByRole('button', { name: 'Merge' })).toBeInTheDocument();
   });
 
-  it('offers no ship, keep or drop for the floor director’s desk, on a git floor or a folder floor', () => {
+  it('offers no ship, keep or drop for the floor director’s desk, on a git floor or a folder floor', async () => {
     // Act
     const { unmount } = renderReview([aPacket({ desk: true })]);
+    await settle();
     const onGit = ['Merge into main', 'Ask for a pull request', 'Keep as branch', 'Drop'].filter(
       (name) => screen.queryByRole('button', { name }),
     );
     unmount();
     renderReview([aPacket({ desk: true, worktree: undefined })], { git: false });
+    await settle();
     const onFolder = ['Accept', 'Drop'].filter((name) => screen.queryByRole('button', { name }));
 
     // Assert
@@ -1024,6 +1026,61 @@ describe('ReviewPacket spec', () => {
       });
     });
 
+    it('says why shipping waits while an out-of-date delta has no pick, and stops once each has one', async () => {
+      // Arrange
+      const { user } = renderReview([aPacket()], {
+        specChanges: [aChange({ outdated: ['delta-2'] })],
+      });
+      const hint =
+        'Merge, pull request and accept wait until each out-of-date change is applied anyway or skipped.';
+      const before = screen.queryByText(hint)?.isConnected;
+
+      // Act
+      await user.click(
+        within(screen.getByRole('radiogroup', { name: 'What to do with Refunds' })).getByRole(
+          'radio',
+          { name: 'Skip' },
+        ),
+      );
+
+      // Assert
+      expect({ before, after: screen.queryByText(hint) }).toEqual({ before: true, after: null });
+    });
+
+    it('ships only the picks of deltas still out of date', async () => {
+      // Arrange
+      const change = aChange({ outdated: ['delta-1', 'delta-2'] });
+      const { user, client } = renderReview([aPacket()], { specChanges: [change] });
+      for (const name of ['What to do with A paid order is confirmed', 'What to do with Refunds']) {
+        await user.click(
+          within(screen.getByRole('radiogroup', { name })).getByRole('radio', { name: 'Skip' }),
+        );
+      }
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({
+            spec: [aCapability()],
+            specChanges: [{ ...change, outdated: ['delta-2'] }],
+            floors: [aFloor({ git: { baseBranch: 'main' } })],
+            staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
+            tasks: [aPacket()],
+          }),
+        }),
+      );
+
+      // Act
+      await user.click(await screen.findByRole('button', { name: 'Merge into main' }));
+
+      // Assert
+      expect(client.commands).toEqual([
+        {
+          name: 'tasks.ship',
+          input: { taskId: 'task-1', way: 'merge', specPicks: { 'delta-2': 'skip' } },
+        },
+      ]);
+    });
+
     it('holds accept on a folder floor until picked, and counts a pick made before', async () => {
       // Arrange
       const unpicked = aChange({ outdated: ['delta-2'] });
@@ -1105,6 +1162,18 @@ describe('ReviewPacket spec', () => {
         section: screen.queryByRole('region', { name: 'Intended change to the floor’s spec' }),
         disabled: disabled(GIT_BUTTONS),
       }).toEqual({ section: null, disabled: [] });
+    });
+
+    it('has no spec section when the task’s change has no deltas', async () => {
+      // Act
+      renderReview([aPacket()], { specChanges: [aChange({ deltas: [], marks: [] })] });
+
+      await settle();
+
+      // Assert
+      expect(
+        screen.queryByRole('region', { name: 'Intended change to the floor’s spec' }),
+      ).toBeNull();
     });
   });
 });

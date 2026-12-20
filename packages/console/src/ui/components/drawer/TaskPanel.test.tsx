@@ -314,7 +314,7 @@ describe('TaskPanel', () => {
         });
       });
 
-      it('says when the change was replaced after its plan was approved, and leaves the tally out with no scenarios', () => {
+      it('says in its summary when the change was replaced after its plan was approved, and leaves the tally out with no scenarios', () => {
         // Act
         renderWithChange(aTask(), [
           aSpecChange({
@@ -333,10 +333,16 @@ describe('TaskPanel', () => {
         ]);
 
         // Assert
+        const badges = screen.getAllByText('Changed after approval');
         expect({
           shown: changeShown(),
-          badge: screen.getByText('Changed after approval').dataset.slot,
-        }).toEqual({ shown: { summary: 'Intended spec change', open: false }, badge: 'badge' });
+          badges: badges.map((badge) => badge.dataset.slot),
+          inSummary: badges[0]?.closest('summary') !== null,
+        }).toEqual({
+          shown: { summary: 'Intended spec changeChanged after approval', open: false },
+          badges: ['badge'],
+          inSummary: true,
+        });
       });
     });
 

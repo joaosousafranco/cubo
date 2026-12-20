@@ -1,6 +1,6 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { TASK_OUTCOMES, type TaskOutcome } from '@cubo/contract/kernel/Review';
-import type { ScenarioMark, SpecChangeView } from '@cubo/contract/kernel/Spec';
+import type { DeltaPick, ScenarioMark, SpecChangeView } from '@cubo/contract/kernel/Spec';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -100,5 +100,15 @@ export class Review {
       ).length,
       total: scenarios.length,
     };
+  }
+
+  /** The picks that still answer a delta the spec moved past: one made before the spec caught up counts for nothing. */
+  outdatedPicks(
+    change: SpecChangeView | undefined,
+    picks: Readonly<Record<string, DeltaPick>>,
+  ): Readonly<Record<string, DeltaPick>> {
+    return Object.fromEntries(
+      Object.entries(picks).filter(([deltaId]) => change?.outdated.includes(deltaId)),
+    );
   }
 }

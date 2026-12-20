@@ -219,4 +219,29 @@ describe('Review', () => {
       });
     });
   });
+
+  describe('#outdatedPicks', () => {
+    describe('happy path', () => {
+      it('keeps only the picks of deltas the spec still moved past', () => {
+        // Arrange
+        const change = aSpecChange({ outdated: ['delta-2'] });
+
+        // Act
+        const picks = reviewModel.outdatedPicks(change, { 'delta-1': 'skip', 'delta-2': 'apply' });
+
+        // Assert
+        expect(picks).toEqual({ 'delta-2': 'apply' });
+      });
+    });
+
+    describe('error handling', () => {
+      it('keeps no pick when the task has no change', () => {
+        // Act
+        const picks = reviewModel.outdatedPicks(undefined, { 'delta-1': 'skip' });
+
+        // Assert
+        expect(picks).toEqual({});
+      });
+    });
+  });
 });

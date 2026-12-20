@@ -2509,6 +2509,8 @@ export const pt: Dictionary = {
       pickFor: 'O que fazer com {{title}}',
       apply: 'Aplicar mesmo assim',
       skip: 'Ignorar',
+      waitsForPicks:
+        'Integrar, pull request e aceitar esperam até cada alteração desatualizada ser aplicada mesmo assim ou ignorada.',
     },
     blocked: 'O que impede aceitar o trabalho',
     conflicts: 'Alterados também no piso',

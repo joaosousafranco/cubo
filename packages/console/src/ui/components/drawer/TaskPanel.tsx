@@ -29,6 +29,7 @@ import { canClose, useCloseTask } from '../../app/useCloseTask';
 import { useDrawer } from '../../app/useDrawer';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { TaskStatusBadge } from '../people/StatusBadge';
+import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
@@ -188,7 +189,10 @@ function OriginLine({
   );
 }
 
-/** A top-level task's intended change to its floor's spec, collapsed under its plan, with the tally in its summary. */
+/**
+ * A top-level task's intended change to its floor's spec, collapsed under its plan, with the tally and *changed after
+ * approval* in its summary, so both show while it is closed.
+ */
 function TaskSpecChange({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const selectors = useInjection(OfficeSelectors);
@@ -202,9 +206,14 @@ function TaskSpecChange({ task }: { task: TaskView }) {
         {t('spec.change.heading')}
         {tally.total > 0 &&
           ` · ${t('spec.change.tally', { verified: tally.verified, count: tally.total })}`}
+        {change.changedAfterApproval && (
+          <Badge variant="warning" className="ml-2 normal-case tracking-normal">
+            {t('spec.change.changedAfterApproval')}
+          </Badge>
+        )}
       </summary>
       <div className="mt-2">
-        <IntendedChange change={change} />
+        <IntendedChange change={change} summary={false} />
       </div>
     </details>
   );

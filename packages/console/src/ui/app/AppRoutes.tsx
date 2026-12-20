@@ -1,5 +1,5 @@
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { OfficeSelectors } from '../../domain/models/OfficeSelectors';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
 
@@ -23,6 +23,17 @@ function Home() {
   return floor ? <Navigate to={`/floors/${floor.id}`} replace /> : <EmptyOffice />;
 }
 
+/**
+ * A floor's old rules address opens the library's rules section, keeping the section the address names (`?rules=`);
+ * the shell remembers the floor from the address, so the library shows that floor's rules.
+ */
+function FloorRules() {
+  const search = new URLSearchParams(useLocation().search);
+  search.delete('tab');
+  const rest = search.toString();
+  return <Navigate to={`/library?tab=rules${rest ? `&${rest}` : ''}`} replace />;
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -32,10 +43,7 @@ export function AppRoutes() {
         <Route path="floors/:floorId/tasks" element={<TasksPage />} />
         <Route path="floors/:floorId/tasks/:taskId" element={<TaskRoomPage />} />
         <Route path="floors/:floorId/files" element={<FilesPage />} />
-        <Route
-          path="floors/:floorId/rules"
-          element={<Navigate to="/library?tab=rules" replace />}
-        />
+        <Route path="floors/:floorId/rules" element={<FloorRules />} />
         <Route
           path="floors/:floorId/guard-rails"
           element={<Navigate to="/library?tab=rules" replace />}
