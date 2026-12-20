@@ -246,16 +246,18 @@ describe('SpecCapabilityCard', () => {
       });
     });
 
-    it('removes a requirement, and asks before removing a kept capability', async () => {
+    it('asks before removing a requirement or a kept capability', async () => {
       // Arrange
       const { user, client } = renderSpec();
+      const requirement = () => within(item('Totals are in cents'));
 
       // Act
-      await user.click(
-        within(item('Totals are in cents')).getByRole('button', {
-          name: 'Remove the requirement',
-        }),
-      );
+      await user.click(requirement().getByRole('button', { name: 'Remove the requirement' }));
+      const askedRequirement = requirement().getByText(/New tasks stop reading it/).textContent;
+      await user.click(requirement().getByRole('button', { name: 'Cancel' }));
+      const sentAfterCancel = sent(client).length;
+      await user.click(requirement().getByRole('button', { name: 'Remove the requirement' }));
+      await user.click(requirement().getByRole('button', { name: 'Remove' }));
       await user.click(
         within(item('Checkout')).getByRole('button', { name: 'Remove the capability' }),
       );
@@ -267,13 +269,30 @@ describe('SpecCapabilityCard', () => {
       await user.click(within(item('Checkout')).getByRole('button', { name: 'Remove' }));
 
       // Assert
-      expect({ asked, sent: sent(client) }).toEqual({
+      expect({ askedRequirement, sentAfterCancel, asked, sent: sent(client) }).toEqual({
+        askedRequirement: 'Remove this requirement and its scenarios? New tasks stop reading it.',
+        sentAfterCancel: 0,
         asked: 'Remove this capability and its requirements? New tasks stop reading it.',
         sent: [
           ['spec.removeRequirement', { capabilityId: 'capability-1', requirementId: 'bare' }],
           ['spec.removeCapability', { capabilityId: 'capability-1' }],
         ],
       });
+    });
+
+    it('gives the fields of two requirement forms open at once their own ids', async () => {
+      // Arrange
+      const { user } = renderSpec();
+
+      // Act
+      await user.click(within(item('Refunds')).getByRole('button', { name: 'Add a requirement' }));
+      await user.click(within(item('Checkout')).getByRole('button', { name: 'Add a requirement' }));
+
+      // Assert
+      const titles = screen
+        .getAllByRole('form', { name: 'Add a requirement' })
+        .map((form) => within(form).getByRole('textbox', { name: 'Title' }).id);
+      expect(new Set(titles).size).toBe(2);
     });
 
     it('keeps a proposal, and drops one at once', async () => {
@@ -314,7 +333,7 @@ describe('SpecCapabilityCard', () => {
       });
     });
 
-    it('shows a refused requirement in its form and keeps the form open', async () => {
+    it('shows a refused requirement in its form and keeps the form open, apart from a refused removal', async () => {
       // Arrange
       const client = new FakeOfficeClient();
       client.commandResults['spec.updateRequirement'] = Fail(
@@ -334,7 +353,15 @@ describe('SpecCapabilityCard', () => {
           name: 'Remove the requirement',
         }),
       );
+      await user.click(within(item('Totals are in cents')).getByRole('button', { name: 'Remove' }));
       const removal = within(item('Totals are in cents')).getByRole('alert').textContent;
+      await user.click(
+        within(item('Totals are in cents')).getByRole('button', { name: 'Edit the requirement' }),
+      );
+      const editAfterRemoval = within(
+        screen.getByRole('form', { name: 'Edit the requirement' }),
+      ).queryByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
       await user.click(
         within(item('A paid order is confirmed')).getByRole('button', {
           name: 'Edit the requirement',
@@ -351,8 +378,9 @@ describe('SpecCapabilityCard', () => {
       const capability = within(capabilityForm).getByRole('alert').textContent;
 
       // Assert
-      expect({ removal, requirement, capability }).toEqual({
+      expect({ removal, editAfterRemoval, requirement, capability }).toEqual({
         removal: 'That part of the spec is gone.',
+        editAfterRemoval: null,
         requirement: 'A scenario needs a then.',
         capability: 'That name is taken.',
       });

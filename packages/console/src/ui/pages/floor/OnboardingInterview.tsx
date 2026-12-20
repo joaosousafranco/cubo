@@ -540,7 +540,8 @@ export function OnboardingInterview({ floor }: { floor: FloorView }) {
                 <ul className="flex flex-col gap-2">
                   {draft.spec.map((requirement, index) => (
                     <li
-                      key={`${requirement.capability}:${requirement.title}:${requirement.statement}`}
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the draft is never reordered and two requirements may read the same
+                      key={`${index}:${requirement.capability}:${requirement.title}`}
                       className="flex items-start gap-2 text-sm"
                     >
                       <Switch

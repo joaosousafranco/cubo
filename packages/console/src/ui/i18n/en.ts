@@ -1048,6 +1048,8 @@ export const en = {
     drop: 'Drop',
     removeCapability: 'Remove the capability',
     removeRequirement: 'Remove the requirement',
+    confirmRemoveRequirement:
+      'Remove this requirement and its scenarios? New tasks stop reading it.',
     remove: 'Remove',
     confirmRemove: 'Remove this capability and its requirements? New tasks stop reading it.',
     requirements: 'Requirements',
