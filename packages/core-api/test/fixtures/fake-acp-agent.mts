@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
@@ -393,13 +393,15 @@ acp
       return { stopReason: 'end_turn' };
     }
     // Changes a file where it works, as a coding agent does: `write-file <path>`, and `… and commit` commits it too.
-    const write = /(?:^|\n\n)write-file (\S+)( and commit)?$/s.exec(text.trim());
+    // `… and lock` then takes every permission off the folder it works in, so nobody can read it until a test gives them back.
+    const write = /(?:^|\n\n)write-file (\S+)( and commit| and lock)?$/s.exec(text.trim());
     if (write) {
       const folder = sessionFolders.get(sessionId) ?? process.cwd();
       const path = write[1]!;
       mkdirSync(dirname(join(folder, path)), { recursive: true });
       writeFileSync(join(folder, path), `Written by the fake agent on turn ${turn}.\n`);
-      if (write[2]) {
+      if (write[2] === ' and lock') chmodSync(folder, 0o000);
+      if (write[2] === ' and commit') {
         const git = (...args: string[]) =>
           execFileSync('git', args, { cwd: folder, stdio: 'ignore' });
         git('add', '--', path);
@@ -418,7 +420,10 @@ acp
       }
       await say({
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: `Wrote ${path}${write[2] ? ' and committed it' : ''}.` },
+        content: {
+          type: 'text',
+          text: `Wrote ${path}${write[2] === ' and commit' ? ' and committed it' : ''}.`,
+        },
       });
       return { stopReason: 'end_turn' };
     }

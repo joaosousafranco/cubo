@@ -147,6 +147,13 @@ export class OfficeTesting {
     return response.body;
   }
 
+  /** What an HTTP read of the office answers, as the console asks for it. */
+  async read(path: string): Promise<unknown> {
+    const response = await this.api().get(path);
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
   async transcript(taskId: string): Promise<readonly TranscriptEntry[]> {
     const response = await this.api().get(`/api/tasks/${taskId}/transcript`);
     expect(response.status).toBe(200);
