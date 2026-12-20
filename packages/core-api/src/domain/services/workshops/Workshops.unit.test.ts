@@ -15,6 +15,7 @@ import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { WorkshopSaveOptions } from '../../models/Workshop';
 import { WorkshopBusyFailure } from '../../models/WorkshopBusyFailure';
 import { WorkshopDraftFailure } from '../../models/WorkshopDraftFailure';
 import { WorkshopNotFoundFailure } from '../../models/WorkshopNotFoundFailure';
@@ -32,7 +33,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const SKILL = '---\nname: lint\ndescription: Lints\n---\nRun the linter.';
 
 class FakeLibrary extends OfficeWorkshopLibrary {
-  readonly saved: [WorkshopKind, string, string | undefined, string | undefined][] = [];
+  readonly saved: [WorkshopKind, string, WorkshopSaveOptions | undefined][] = [];
   refusal: Failure | undefined;
 
   constructor() {
@@ -55,11 +56,10 @@ class FakeLibrary extends OfficeWorkshopLibrary {
   override async save(
     kind: WorkshopKind,
     text: string,
-    targetId?: string,
-    floorId?: string,
+    options?: WorkshopSaveOptions,
   ): Promise<Result<{ id: string }, Failure>> {
     if (this.refusal) return Fail(this.refusal);
-    this.saved.push([kind, text, targetId, floorId]);
+    this.saved.push([kind, text, options]);
     return Ok({ id: 'saved-1' });
   }
 
@@ -139,7 +139,7 @@ describe('Workshops', () => {
       listed: [listed?.title, listed?.working, listed?.draft?.split('\n')[1]],
       transcript: await said('workshop-1'),
       saved,
-      library: library.saved.map(([kind, , target, floor]) => [kind, target, floor]),
+      library: library.saved.map(([kind, , options]) => [kind, options]),
       after: [workshops.list(), folders.folders.size, session.closed, folders.cleared],
     }).toEqual({
       started: ['A reviewer for SQL', '/workshops/workshop-1', 'floor-1'],
@@ -149,7 +149,7 @@ describe('Workshops', () => {
       listed: ['SQL reviewer', false, 'title: SQL reviewer'],
       transcript: undefined,
       saved: { id: 'saved-1' },
-      library: [['agentType', undefined, 'floor-1']],
+      library: [['agentType', { targetId: undefined, floorId: 'floor-1' }]],
       after: [[], 0, true, true],
     });
   });

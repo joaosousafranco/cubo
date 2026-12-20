@@ -231,12 +231,10 @@ export class Workshops {
     const workshop = this.workshops.get(workshopId);
     if (!workshop) return Fail(new WorkshopNotFoundFailure(workshopId));
     if (!workshop.draft?.trim()) return Fail(new WorkshopDraftFailure('Nothing is written yet.'));
-    const [saved, failure] = await this.library.save(
-      workshop.kind,
-      workshop.draft,
-      workshop.targetId,
-      workshop.floorId,
-    );
+    const [saved, failure] = await this.library.save(workshop.kind, workshop.draft, {
+      targetId: workshop.targetId,
+      floorId: workshop.floorId,
+    });
     if (failure) return Fail(failure);
     await this.removed(workshopId);
     return Ok(saved);

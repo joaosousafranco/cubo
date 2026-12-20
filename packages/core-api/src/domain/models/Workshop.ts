@@ -29,6 +29,16 @@ export const DRAFT_FILES: Readonly<Record<WorkshopKind, string>> = {
   rule: 'RULE.md',
   playbook: 'PLAYBOOK.md',
 };
+/**
+ * What a workshop's save needs beside its draft: what it changes, the floor a new one goes to, and the values the user
+ * typed for its secret fields (by field name), which go straight to the office's secret store.
+ */
+export type WorkshopSaveOptions = {
+  readonly targetId?: string;
+  readonly floorId?: string;
+  readonly secrets?: Readonly<Record<string, string>>;
+};
+
 /** A guard rail as a RULE.md reads it. */
 export type RuleDraft = {
   readonly kind: RuleKind;
