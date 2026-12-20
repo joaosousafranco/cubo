@@ -3,6 +3,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 
@@ -85,6 +86,19 @@ function NoticeItem({
             </span>
           )}
           <span className="ml-auto flex gap-1">
+            {view.link && (
+              <Button variant="secondary" size="sm" asChild>
+                <Link
+                  to={view.link}
+                  onClick={() => {
+                    read();
+                    onOpened();
+                  }}
+                >
+                  {t('toast.openSpec')}
+                </Link>
+              </Button>
+            )}
             {target && (
               <Button
                 variant="secondary"

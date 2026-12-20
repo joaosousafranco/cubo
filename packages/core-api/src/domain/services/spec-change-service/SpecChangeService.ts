@@ -1,4 +1,8 @@
-import type { SpecChangeView } from '@cubo/contract/kernel/Spec';
+import {
+  type DeltaPick,
+  NOTICE_REQUIREMENTS_MAX,
+  type SpecChangeView,
+} from '@cubo/contract/kernel/Spec';
 import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -7,7 +11,8 @@ import { SpecChangeRepository } from '../../../repositories/spec-change-reposito
 import { IntendedChanges, type MarkInput } from '../../models/IntendedChanges';
 import { InvalidSpecChangeFailure } from '../../models/InvalidSpecChangeFailure';
 import type { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
-import type { DeltaInput, SpecChange } from '../../models/SpecChange';
+import type { DeltaInput, SpecApplied, SpecChange } from '../../models/SpecChange';
+import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -158,12 +163,87 @@ export class SpecChangeService {
     });
   }
 
+  /**
+   * What you picked for the deltas of a task's change, kept with those picked before; a pick for a delta the change
+   * does not have is left out. While a delta the floor's spec moved past has no pick, the change cannot ship. The picks
+   * stay in memory even when the file cannot be written: the work they ship with goes on.
+   */
+  pick(
+    taskId: string,
+    picks: Readonly<Record<string, DeltaPick>>,
+  ): Promise<Result<void, SpecPicksNeededFailure>> {
+    return this.serial(async () => {
+      const change = this.changes.get(taskId);
+      if (!change) return Ok(undefined);
+      const given: Record<string, DeltaPick> = {};
+      for (const delta of change.deltas) {
+        const pick = picks[delta.id];
+        if (pick) given[delta.id] = pick;
+      }
+      const all = { ...change.picks, ...given };
+      const unpicked = this.intended
+        .outdated(change.deltas, this.spec.kept(change.floorId))
+        .filter((id) => !all[id]);
+      if (unpicked.length > 0) return Fail(new SpecPicksNeededFailure(taskId, unpicked.length));
+      if (Object.keys(given).length === 0) return Ok(undefined);
+      const picked = { ...change, picks: all, updatedAt: this.clock.now() };
+      this.changes.set(taskId, picked);
+      await this.repository.save(picked);
+      this.events.publish({ type: 'office.changed' });
+      return Ok(undefined);
+    });
+  }
+
+  /**
+   * Accepted work writes its task's change into the floor's spec, once: the record goes first, so a second call finds
+   * none. A record left from before for a task that ended without delivering (closed by hand and not followed, kept or
+   * dropped) is discarded, never applied. With `notify`, the user is told what was written and what was skipped.
+   */
+  apply(task: Task, notify: boolean): Promise<SpecApplied | undefined> {
+    return this.serial(async () => {
+      const change = this.changes.get(task.id);
+      if (!change) return undefined;
+      this.changes.delete(task.id);
+      await this.repository.remove(task.id);
+      this.events.publish({ type: 'office.changed' });
+      if (task.outcome || (task.status === 'closed' && !task.following)) return undefined;
+      const [applied, failure] = await this.spec.applyChange(change.floorId, change, {
+        kind: 'task',
+        taskId: task.id,
+        title: task.title,
+      });
+      if (failure) return undefined;
+      if (notify && applied.applied.length + applied.skipped.length > 0) this.tell(task, applied);
+      return applied;
+    });
+  }
+
   /** A floor that closed: its changes leave memory (their file goes with the floor's data folder). */
   removeFloor(floorId: string): Promise<void> {
     return this.serial(async () => {
       for (const change of [...this.changes.values()]) {
         if (change.floorId === floorId) this.changes.delete(change.id);
       }
+    });
+  }
+
+  /** The notice of what was written, naming at most {@link NOTICE_REQUIREMENTS_MAX} requirements in each list. */
+  private tell(task: Task, { applied, skipped }: SpecApplied): void {
+    const named = {
+      applied: applied.slice(0, NOTICE_REQUIREMENTS_MAX),
+      skipped: skipped.slice(0, NOTICE_REQUIREMENTS_MAX),
+    };
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'specApplied',
+        taskId: task.id,
+        title: task.title,
+        floorId: task.floorId,
+        ...(task.staffId ? { staffId: task.staffId } : {}),
+        ...named,
+        more: applied.length + skipped.length - named.applied.length - named.skipped.length,
+      },
     });
   }
 

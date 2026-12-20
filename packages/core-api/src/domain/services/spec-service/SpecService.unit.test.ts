@@ -1,3 +1,4 @@
+import type { SpecDelta } from '@cubo/contract/kernel/Spec';
 import { aFloor } from '../../../../test/builders';
 import { testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
@@ -943,6 +944,366 @@ describe('SpecService', () => {
 
         // Assert
         expect(names).toEqual(['Second', 'First']);
+      });
+    });
+  });
+
+  describe('#applyChange', () => {
+    const SOURCE = { kind: 'task', taskId: 'task-1', title: 'Send receipts' } as const;
+    const RECEIPT = { id: 'scn-receipt', when: 'the order is paid', then: 'a receipt is sent' };
+    const add = (changes: Partial<Extract<SpecDelta, { kind: 'add' }>> = {}): SpecDelta => ({
+      id: 'dlt-add',
+      kind: 'add',
+      capability: 'Checkout',
+      capabilityId: 'cap-old',
+      title: 'Receipt',
+      statement: 'A receipt is sent.',
+      scenarios: [RECEIPT],
+      ...changes,
+    });
+    const change = (changes: Partial<Extract<SpecDelta, { kind: 'change' }>> = {}): SpecDelta => ({
+      id: 'dlt-change',
+      kind: 'change',
+      capabilityId: 'cap-old',
+      requirementId: 'req-old',
+      title: 'Pay by card or wallet',
+      statement: 'A buyer pays with a card or a wallet.',
+      scenarios: [
+        { id: 'scn-old', when: 'the card is valid', then: 'the order is paid' },
+        { id: 'scn-wallet', when: 'the wallet pays', then: 'the order is paid' },
+      ],
+      base: KEPT.requirements[0]!,
+      ...changes,
+    });
+    const remove = (changes: Partial<Extract<SpecDelta, { kind: 'remove' }>> = {}): SpecDelta => ({
+      id: 'dlt-remove',
+      kind: 'remove',
+      capabilityId: 'cap-old',
+      requirementId: 'req-other',
+      why: 'Refunds moved to support.',
+      base: KEPT.requirements[1]!,
+      ...changes,
+    });
+    const requirementsOf = (built: Awaited<ReturnType<typeof office>>, capabilityId: string) =>
+      built.spec.list().find((capability) => capability.id === capabilityId)?.requirements;
+
+    describe('happy path', () => {
+      it('adds a requirement to the kept capability, keeping its scenarios’ ids', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const [applied] = await built.spec.applyChange('floor-1', { deltas: [add()] }, SOURCE);
+
+        // Assert
+        expect({ applied, last: requirementsOf(built, 'cap-old')?.at(-1) }).toEqual({
+          applied: { applied: ['Receipt'], skipped: [] },
+          last: {
+            id: 'req-1',
+            title: 'Receipt',
+            statement: 'A receipt is sent.',
+            scenarios: [RECEIPT],
+          },
+        });
+      });
+
+      it('finds the capability by its name when the one it named is gone', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const [applied] = await built.spec.applyChange(
+          'floor-1',
+          { deltas: [add({ capabilityId: 'cap-gone', capability: 'checkout' })] },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ applied, count: requirementsOf(built, 'cap-old')?.length }).toEqual({
+          applied: { applied: ['Receipt'], skipped: [] },
+          count: 3,
+        });
+      });
+
+      it('makes a new kept capability from the task, and a second add goes into it', async () => {
+        // Arrange
+        const built = await office();
+        const delta = add({
+          capabilityId: 'cap-gone',
+          capability: 'Receipts',
+          description: 'Telling buyers what they paid.',
+        });
+
+        // Act
+        const [applied] = await built.spec.applyChange(
+          'floor-1',
+          {
+            deltas: [
+              delta,
+              add({
+                id: 'dlt-2',
+                capabilityId: undefined,
+                capability: 'Receipts',
+                title: 'Resend',
+                scenarios: [{ id: 'scn-resend', when: 'asked', then: 'sent again' }],
+              }),
+            ],
+          },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ applied, made: built.spec.list().find((c) => c.name === 'Receipts') }).toEqual({
+          applied: { applied: ['Receipt', 'Resend'], skipped: [] },
+          made: {
+            id: 'cap-1',
+            floorId: 'floor-1',
+            name: 'Receipts',
+            description: 'Telling buyers what they paid.',
+            requirements: [
+              {
+                id: 'req-1',
+                title: 'Receipt',
+                statement: 'A receipt is sent.',
+                scenarios: [RECEIPT],
+              },
+              {
+                id: 'req-2',
+                title: 'Resend',
+                statement: 'A receipt is sent.',
+                scenarios: [{ id: 'scn-resend', when: 'asked', then: 'sent again' }],
+              },
+            ],
+            kept: true,
+            source: SOURCE,
+            createdAt: TEST_NOW,
+            updatedAt: TEST_NOW,
+          },
+        });
+      });
+
+      it('makes a new capability without a description when the delta gives none', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        await built.spec.applyChange(
+          'floor-1',
+          { deltas: [add({ capabilityId: undefined, capability: 'Receipts' })] },
+          SOURCE,
+        );
+
+        // Assert
+        expect(built.spec.list().find((c) => c.name === 'Receipts')?.description).toBe('');
+      });
+
+      it('rewrites a changed requirement, keeping its id and the scenarios’ ids', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const [applied] = await built.spec.applyChange('floor-1', { deltas: [change()] }, SOURCE);
+
+        // Assert
+        expect({ applied, first: requirementsOf(built, 'cap-old')?.[0] }).toEqual({
+          applied: { applied: ['Pay by card or wallet'], skipped: [] },
+          first: {
+            id: 'req-old',
+            title: 'Pay by card or wallet',
+            statement: 'A buyer pays with a card or a wallet.',
+            scenarios: [
+              { id: 'scn-old', when: 'the card is valid', then: 'the order is paid' },
+              { id: 'scn-wallet', when: 'the wallet pays', then: 'the order is paid' },
+            ],
+          },
+        });
+      });
+
+      it('removes a requirement, and one already gone counts as removed', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const [applied] = await built.spec.applyChange(
+          'floor-1',
+          {
+            deltas: [remove()],
+            picks: { 'dlt-gone': 'apply' },
+          },
+          SOURCE,
+        );
+        const [again] = await built.spec.applyChange(
+          'floor-1',
+          { deltas: [remove({ id: 'dlt-gone' })], picks: { 'dlt-gone': 'apply' } },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ applied, again, ids: requirementsOf(built, 'cap-old')?.map((r) => r.id) }).toEqual(
+          {
+            applied: { applied: ['Refund'], skipped: [] },
+            again: { applied: ['Refund'], skipped: [] },
+            ids: ['req-old'],
+          },
+        );
+      });
+
+      it('skips a delta picked to skip and an out-of-date one nobody picked, and applies one picked to apply', async () => {
+        // Arrange
+        const edited = {
+          ...KEPT,
+          requirements: KEPT.requirements.map((r) => ({ ...r, statement: `${r.statement} Now.` })),
+        };
+        const built = await office([edited]);
+
+        // Act
+        const [applied] = await built.spec.applyChange(
+          'floor-1',
+          {
+            deltas: [add(), change(), remove()],
+            picks: { 'dlt-add': 'skip', 'dlt-remove': 'apply' },
+          },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ applied, ids: requirementsOf(built, 'cap-old')?.map((r) => r.id) }).toEqual({
+          applied: { applied: ['Refund'], skipped: ['Receipt', 'Pay by card or wallet'] },
+          ids: ['req-old'],
+        });
+      });
+
+      it('gives a scenario a delta names twice a new id the second time', async () => {
+        // Arrange
+        const built = await office();
+        const twice = [RECEIPT, { ...RECEIPT, when: 'the order is paid again' }];
+
+        // Act
+        await built.spec.applyChange(
+          'floor-1',
+          { deltas: [add({ scenarios: twice }), change({ scenarios: twice })] },
+          SOURCE,
+        );
+
+        // Assert
+        expect(
+          requirementsOf(built, 'cap-old')?.flatMap((r) =>
+            r.scenarios.map((scenario) => scenario.id),
+          ),
+        ).toEqual(['scn-receipt', 'scn-2', 'scn-other', 'scn-receipt', 'scn-1']);
+      });
+
+      it('finds a change out of date against an edit queued before it', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const edit = built.spec.updateRequirement('cap-old', 'req-old', { title: 'Card payments' });
+        const [applied] = await built.spec.applyChange('floor-1', { deltas: [change()] }, SOURCE);
+        await edit;
+
+        // Assert
+        expect({ applied, title: requirementsOf(built, 'cap-old')?.[0]?.title }).toEqual({
+          applied: { applied: [], skipped: ['Pay by card or wallet'] },
+          title: 'Card payments',
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it('skips what the spec cannot keep: a full capability, a name a proposal holds, a full floor, a gone floor', async () => {
+        // Arrange
+        const full = {
+          ...KEPT,
+          requirements: Array.from({ length: 50 }, (_, i) => ({
+            ...KEPT.requirements[0]!,
+            id: `req-${i}`,
+          })),
+        };
+        const proposal = { ...KEPT, id: 'cap-proposed', name: 'Receipts', kept: false };
+        const crowded = Array.from({ length: 100 }, (_, i) => ({
+          ...KEPT,
+          id: `cap-${i}`,
+          floorId: 'floor-2',
+          name: `Capability ${i}`,
+        }));
+        const built = await office([full, proposal, ...crowded]);
+
+        // Act
+        const results = [
+          await built.spec.applyChange('floor-1', { deltas: [add()] }, SOURCE),
+          await built.spec.applyChange(
+            'floor-1',
+            { deltas: [add({ capabilityId: 'cap-proposed', capability: 'Receipts' })] },
+            SOURCE,
+          ),
+          await built.spec.applyChange(
+            'floor-2',
+            { deltas: [add({ capabilityId: undefined, capability: 'Brand new' })] },
+            SOURCE,
+          ),
+          await built.spec.applyChange(
+            'gone',
+            { deltas: [add({ capabilityId: undefined, capability: 'Brand new' })] },
+            SOURCE,
+          ),
+        ].map(([applied]) => applied);
+
+        // Assert
+        expect({ results, count: built.spec.list().length }).toEqual({
+          results: Array.from({ length: 4 }, () => ({ applied: [], skipped: ['Receipt'] })),
+          count: 102,
+        });
+      });
+
+      it('skips a delta that does not read and a change whose requirement is gone', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        const [applied] = await built.spec.applyChange(
+          'floor-1',
+          {
+            deltas: [
+              add({ scenarios: [] }),
+              change({ scenarios: [] }),
+              change({ id: 'dlt-gone', requirementId: 'req-gone' }),
+            ],
+            picks: { 'dlt-gone': 'apply' },
+          },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ applied, spec: built.spec.list() }).toEqual({
+          applied: {
+            applied: [],
+            skipped: ['Receipt', 'Pay by card or wallet', 'Pay by card or wallet'],
+          },
+          spec: [KEPT],
+        });
+      });
+
+      it('answers why the spec could not be written, or its floor read', async () => {
+        // Arrange
+        const built = await office();
+        built.specRecords.failOn('save', new StorageFailure('disk'));
+        const other = await office();
+        other.floors.failOn('get', new StorageFailure('floors'));
+
+        // Act
+        const [, failure] = await built.spec.applyChange('floor-1', { deltas: [add()] }, SOURCE);
+        const [, floorFailure] = await other.spec.applyChange(
+          'floor-1',
+          { deltas: [add({ capabilityId: undefined, capability: 'Receipts' })] },
+          SOURCE,
+        );
+
+        // Assert
+        expect({ failure, floorFailure }).toEqual({
+          failure: new StorageFailure('disk'),
+          floorFailure: new StorageFailure('floors'),
+        });
       });
     });
   });

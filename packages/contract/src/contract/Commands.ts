@@ -28,6 +28,7 @@ import { RUN_MODES } from '../kernel/RunMode';
 import {
   CAPABILITY_DESCRIPTION_MAX,
   CAPABILITY_NAME_MAX,
+  DELTA_PICKS,
   MAX_SCENARIOS,
   REQUIREMENT_STATEMENT_MAX,
   REQUIREMENT_TITLE_MAX,
@@ -515,6 +516,8 @@ export const COMMANDS = {
     taskId: id,
     way: z.enum(SHIP_WAYS),
     picks: z.record(z.string().max(4096), z.enum(CONFLICT_PICKS)).optional(),
+    /** What you picked for each out-of-date delta of the task's intended change, by delta id. */
+    specPicks: z.record(id, z.enum(DELTA_PICKS)).optional(),
   }),
   'tasks.keep': z.object({ taskId: id }),
   'tasks.playbookMoveOn': z.object({ taskId: id }),

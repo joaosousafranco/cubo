@@ -2280,6 +2280,10 @@ export const en = {
     scheduledRun: 'Scheduled round {{n}}',
   },
   toast: {
+    specApplied_one: '1 requirement of “{{task}}” changed in the floor’s spec',
+    specApplied_other: '{{count}} requirements of “{{task}}” changed in the floor’s spec',
+    specSkipped: 'Skipped: {{titles}}',
+    openSpec: 'Open the spec',
     leadAnswered_one: '{{lead}} answered {{name}}’s question',
     leadAnswered_other: '{{lead}} answered {{name}}’s {{count}} questions',
     recovered_one: 'The office restarted: 1 task was stopped',
@@ -2514,6 +2518,12 @@ export const en = {
     new: 'Unread',
   },
   failures: {
+    SpecPicksNeededFailure:
+      'Changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
+    SpecPicksNeededFailure_one:
+      '1 change to the floor’s spec is out of date: pick whether to apply it or skip it, then ship again.',
+    SpecPicksNeededFailure_other:
+      '{{count}} changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
     CopyBlockedFailure: 'The task’s work did not go back to the floor.',
     CopyBlockedFailure_conflicts_one:
       '1 file changed on the floor too: pick a version of it in Review, then accept again.',

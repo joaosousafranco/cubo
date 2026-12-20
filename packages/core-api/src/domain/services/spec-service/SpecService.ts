@@ -1,4 +1,4 @@
-import type { SpecSource } from '@cubo/contract/kernel/Spec';
+import type { SpecDelta, SpecSource } from '@cubo/contract/kernel/Spec';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -7,6 +7,8 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 import { SpecRepository } from '../../../repositories/spec-repository/SpecRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorSpec } from '../../models/FloorSpec';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { IntendedChanges } from '../../models/IntendedChanges';
 import { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
 import type {
   CapabilityDraft,
@@ -14,6 +16,7 @@ import type {
   RequirementInput,
   SpecCapability,
 } from '../../models/SpecCapability';
+import type { SpecApplied, SpecChange } from '../../models/SpecChange';
 import { SpecNotFoundFailure } from '../../models/SpecNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NO_SPEC, SpecText } from '../../models/SpecText';
@@ -25,6 +28,11 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 import { Clock, IdGenerator } from '../../ports/System';
 
 type Saved = Result<SpecCapability, InvalidSpecFailure | SpecNotFoundFailure | StorageFailure>;
+
+/** Whether a delta was written into the spec (true) or skipped (false). */
+type Written = Result<boolean, StorageFailure>;
+
+type AddDelta = Extract<SpecDelta, { readonly kind: 'add' }>;
 
 const settled = (): void => undefined;
 
@@ -49,6 +57,7 @@ export class SpecService {
     private readonly clock: Clock,
     private readonly floorSpec: FloorSpec,
     private readonly specText: SpecText,
+    private readonly intended: IntendedChanges,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -239,6 +248,114 @@ export class SpecService {
     });
   }
 
+  /**
+   * Writes accepted work's intended change into the floor's spec, delta by delta, in order. A delta picked to skip is
+   * skipped, and so is one the spec moved past that nobody picked to apply. An added requirement goes into its kept
+   * capability (by its id, else by its name) or into a new kept capability from the task; a change rewrites its
+   * requirement; a removal removes it (one already gone counts as removed). A delta the spec cannot keep (a full
+   * capability, a name a proposal holds) is skipped: it never fails the work that ships.
+   */
+  applyChange(
+    floorId: string,
+    change: Pick<SpecChange, 'deltas' | 'picks'>,
+    source: SpecSource,
+  ): Promise<Result<SpecApplied, StorageFailure>> {
+    return this.serial(() => this.applyChangeNow(floorId, change, source));
+  }
+
+  private async applyChangeNow(
+    floorId: string,
+    { deltas, picks = {} }: Pick<SpecChange, 'deltas' | 'picks'>,
+    source: SpecSource,
+  ): Promise<Result<SpecApplied, StorageFailure>> {
+    const outdated = new Set(this.intended.outdated(deltas, this.kept(floorId)));
+    const applied: string[] = [];
+    const skipped: string[] = [];
+    for (const delta of deltas) {
+      const pick = picks[delta.id];
+      const skip = pick === 'skip' || (outdated.has(delta.id) && pick !== 'apply');
+      const [written, failure] = skip ? Ok(false) : await this.applyDelta(floorId, delta, source);
+      if (failure) return Fail(failure);
+      (written ? applied : skipped).push(delta.kind === 'remove' ? delta.base.title : delta.title);
+    }
+    return Ok({ applied, skipped });
+  }
+
+  private async applyDelta(
+    floorId: string,
+    delta: SpecDelta,
+    source: SpecSource,
+  ): Promise<Written> {
+    if (delta.kind === 'add') return this.applyAdd(floorId, delta, source);
+    const capability = this.kept(floorId).find((each) =>
+      each.requirements.some((r) => r.id === delta.requirementId),
+    );
+    if (delta.kind === 'remove') {
+      if (!capability) return Ok(true);
+      return this.written({
+        ...capability,
+        requirements: capability.requirements.filter((r) => r.id !== delta.requirementId),
+        updatedAt: this.clock.now(),
+      });
+    }
+    const requirement = capability?.requirements.find((r) => r.id === delta.requirementId);
+    if (!capability || !requirement) return Ok(false);
+    const [read, invalid] = this.floorSpec.readRequirement(
+      delta,
+      [...requirement.scenarios, ...delta.scenarios],
+      () => this.newScenarioId(),
+    );
+    if (invalid) return Ok(false);
+    return this.written({
+      ...capability,
+      requirements: capability.requirements.map((r) =>
+        r.id === requirement.id ? { id: requirement.id, ...read } : r,
+      ),
+      updatedAt: this.clock.now(),
+    });
+  }
+
+  private async applyAdd(floorId: string, delta: AddDelta, source: SpecSource): Promise<Written> {
+    const [read, invalid] = this.floorSpec.readRequirement(delta, delta.scenarios, () =>
+      this.newScenarioId(),
+    );
+    if (invalid) return Ok(false);
+    const requirement = { id: this.ids.newId('req'), ...read };
+    const kept = this.kept(floorId);
+    const target =
+      kept.find((capability) => capability.id === delta.capabilityId) ??
+      kept.find((capability) => capability.name.toLowerCase() === delta.capability.toLowerCase());
+    const now = this.clock.now();
+    if (target) {
+      const [, full] = this.floorSpec.checkRoomForRequirement(target);
+      if (full) return Ok(false);
+      return this.written({
+        ...target,
+        requirements: [...target.requirements, requirement],
+        updatedAt: now,
+      });
+    }
+    const [floor, floorFailure] = await this.floors.get(floorId);
+    if (floorFailure) return Fail(floorFailure);
+    const siblings = this.list(floorId);
+    const [, full] = this.floorSpec.checkRoomForCapability(siblings);
+    const [head, taken] = this.floorSpec.readCapability(
+      { name: delta.capability, description: delta.description ?? '' },
+      siblings,
+    );
+    if (!floor || full || taken) return Ok(false);
+    return this.written({
+      id: this.ids.newId('cap'),
+      floorId,
+      ...head,
+      requirements: [requirement],
+      kept: true,
+      source,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   /** A floor that closed: its spec leaves memory (its file goes with the floor's data folder). */
   removeFloor(floorId: string): Promise<void> {
     return this.serial(async () => {
@@ -298,10 +415,20 @@ export class SpecService {
   }
 
   private async save(capability: SpecCapability): Promise<Saved> {
+    const [, failure] = await this.write(capability);
+    return failure ? Fail(failure) : Ok(capability);
+  }
+
+  private async written(capability: SpecCapability): Promise<Written> {
+    const [, failure] = await this.write(capability);
+    return failure ? Fail(failure) : Ok(true);
+  }
+
+  private async write(capability: SpecCapability): Promise<Result<void, StorageFailure>> {
     const [, failure] = await this.repository.save(capability);
     if (failure) return Fail(failure);
     this.capabilities.set(capability.id, capability);
     this.events.publish({ type: 'office.changed' });
-    return Ok(capability);
+    return Ok(undefined);
   }
 }

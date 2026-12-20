@@ -300,4 +300,84 @@ describe('noticeView', () => {
       open: { staffId: 'staff-1', taskId: 'task-1' },
     });
   });
+  describe('specApplied', () => {
+    const applied = (
+      overrides: Partial<Extract<NoticeBody, { kind: 'specApplied' }>> = {},
+    ): NoticeBody => ({
+      kind: 'specApplied',
+      taskId: 'task-1',
+      title: 'Send receipts',
+      floorId: 'floor-1',
+      staffId: 'staff-1',
+      applied: ['Receipt', 'Resend'],
+      skipped: [],
+      more: 0,
+      ...overrides,
+    });
+
+    describe('happy path', () => {
+      it('tells what accepted work changed in the floor’s spec, and links to the spec', () => {
+        // Act
+        const view = viewOf(applied());
+
+        // Assert
+        expect(view).toEqual({
+          title: '2 requirements of “Send receipts” changed in the floor’s spec',
+          detail: 'Receipt, Resend',
+          tone: 'info',
+          person: aPerson(),
+          link: '/floors/floor-1/rules?rules=spec',
+        });
+      });
+
+      it('names the skipped ones, and counts the written ones not named', () => {
+        // Arrange
+        const ten = Array.from({ length: 10 }, (_, i) => `R${i}`);
+
+        // Act
+        const skipped = viewOf(
+          applied({ applied: ['Receipt'], skipped: ['Pay'], staffId: undefined }),
+        );
+        const nothing = viewOf(applied({ applied: [], skipped: ['Pay', 'Refund'], more: 0 }));
+        const many = viewOf(applied({ applied: ten, skipped: ['Pay'], more: 3 }));
+        const unnamedSkipped = viewOf(applied({ applied: ['Receipt'], skipped: ten, more: 2 }));
+
+        // Assert
+        expect({
+          skipped: [skipped.title, skipped.detail, skipped.person],
+          nothing: [nothing.title, nothing.detail],
+          many: many.title,
+          unnamedSkipped: unnamedSkipped.title,
+        }).toEqual({
+          skipped: [
+            '1 requirement of “Send receipts” changed in the floor’s spec',
+            'Receipt · Skipped: Pay',
+            undefined,
+          ],
+          nothing: [
+            '0 requirements of “Send receipts” changed in the floor’s spec',
+            'Skipped: Pay, Refund',
+          ],
+          many: '13 requirements of “Send receipts” changed in the floor’s spec',
+          unnamedSkipped: '1 requirement of “Send receipts” changed in the floor’s spec',
+        });
+      });
+
+      it('tells it in European Portuguese', () => {
+        // Act
+        const view = noticeView(
+          new OfficeSelectors(),
+          aNotice(applied({ skipped: ['Pagar'] })),
+          SNAPSHOT,
+          i18n.getFixedT('pt-PT'),
+        );
+
+        // Assert
+        expect([view.title, view.detail]).toEqual([
+          '2 requisitos de “Send receipts” mudaram na especificação do piso',
+          'Receipt, Resend · Não aplicados: Pagar',
+        ]);
+      });
+    });
+  });
 });
