@@ -38,6 +38,8 @@ import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillSources } from '../../domain/services/skill-sources/SkillSources';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecService } from '../../domain/services/spec-service/SpecService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
@@ -88,6 +90,7 @@ export class OfficeLoading {
     private readonly scripts: KeptScriptsService,
     private readonly director: FloorDirector,
     private readonly spec: SpecService,
+    private readonly specChanges: SpecChangeService,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -110,6 +113,7 @@ export class OfficeLoading {
     return this.inOrder([
       () => this.notebook.load(),
       () => this.spec.load(),
+      () => this.specChanges.load(),
       () => this.scripts.load(),
       () => this.apps.load(),
       () => this.designs.load(),

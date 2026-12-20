@@ -61,6 +61,7 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     models.designRules,
     office.scripts,
     office.spec,
+    office.specChanges,
   );
 }
 
@@ -108,6 +109,7 @@ describe('OfficeQueries', () => {
       leadLog: [],
       notebook: [],
       spec: [],
+      specChanges: [],
       scripts: [],
       apps: [],
       visitors: [],
@@ -587,6 +589,67 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.spec).toEqual([newer, older]);
+  });
+
+  it('shows every intended change by its task, with the deltas the spec moved past', async () => {
+    // Arrange
+    const requirement = {
+      id: 'req-pay',
+      title: 'Pay by card',
+      statement: 'A buyer pays with a card.',
+      scenarios: [],
+    };
+    const office = testOffice({
+      spec: [
+        {
+          id: 'cap-checkout',
+          floorId: 'floor-1',
+          name: 'Checkout',
+          description: '',
+          requirements: [{ ...requirement, title: 'Pay' }],
+          kept: true,
+          source: { kind: 'you' },
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        },
+      ],
+      specChanges: [
+        {
+          id: 'task-1',
+          floorId: 'floor-1',
+          deltas: [
+            {
+              id: 'dlt-1',
+              kind: 'remove',
+              capabilityId: 'cap-checkout',
+              requirementId: 'req-pay',
+              why: 'Gone.',
+              base: requirement,
+            },
+          ],
+          marks: [],
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+        },
+      ],
+    });
+    await office.spec.load();
+    await office.specChanges.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.specChanges).toEqual([
+      {
+        taskId: 'task-1',
+        floorId: 'floor-1',
+        deltas: [expect.objectContaining({ id: 'dlt-1' })],
+        marks: [],
+        outdated: ['dlt-1'],
+        updatedAt: TEST_NOW,
+      },
+    ]);
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {

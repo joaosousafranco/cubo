@@ -42,6 +42,7 @@ import { RulesService } from '../../domain/services/rules-service/RulesService';
 import { SidePaneTestBrowsers } from '../../domain/services/side-pane-test-browsers/SidePaneTestBrowsers';
 import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../../domain/services/skill-sources/SkillSources';
+import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../../domain/services/spec-service/SpecService';
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
@@ -106,6 +107,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   SidePaneTestBrowsers,
   SkillLibrary,
   SkillSources,
+  SpecChangeService,
   SpecService,
   StaffRepository,
   StaffService,

@@ -13,6 +13,7 @@ import type { MaterializedSet } from '../../domain/models/MaterializedSet';
 import type { NotebookEntry } from '../../domain/models/NotebookEntry';
 import type { Rule } from '../../domain/models/Rule';
 import type { SpecCapability } from '../../domain/models/SpecCapability';
+import type { SpecChange } from '../../domain/models/SpecChange';
 import type { StaffMember } from '../../domain/models/StaffMember';
 import type { Task } from '../../domain/models/Task';
 import type { Identified, Repository } from '../../domain/ports/Repository';
@@ -38,6 +39,7 @@ import { JsonRulesRepository } from '../rules-repository/JsonRulesRepository';
 import { JsonSkillSeedsRepository } from '../skill-seeds-repository/JsonSkillSeedsRepository';
 import { JsonSkillSourcesRepository } from '../skill-sources-repository/JsonSkillSourcesRepository';
 import { JsonSkillsRepository } from '../skills-repository/JsonSkillsRepository';
+import { JsonSpecChangeRepository } from '../spec-change-repository/JsonSpecChangeRepository';
 import { JsonSpecRepository } from '../spec-repository/JsonSpecRepository';
 import { JsonStaffRepository } from '../staff-repository/JsonStaffRepository';
 import { JsonTasksRepository } from '../tasks-repository/JsonTasksRepository';
@@ -157,6 +159,14 @@ const splits: [string, Split][] = [
       'spec.json',
       (folder, files) => new JsonSpecRepository(folder, files),
       mock<SpecCapability>({ id: 'a', floorId: 'floor-1' }),
+    ),
+  ],
+  [
+    'spec changes',
+    split(
+      'spec-changes.json',
+      (folder, files) => new JsonSpecChangeRepository(folder, files),
+      mock<SpecChange>({ id: 'a', floorId: 'floor-1' }),
     ),
   ],
   [

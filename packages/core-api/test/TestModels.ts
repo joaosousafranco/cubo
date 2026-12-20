@@ -37,6 +37,7 @@ import { HarnessRules } from '../src/domain/models/HarnessRules';
 import { HireNames } from '../src/domain/models/HireNames';
 import { HttpApi } from '../src/domain/models/HttpApi';
 import { Instructions } from '../src/domain/models/Instructions';
+import { IntendedChanges } from '../src/domain/models/IntendedChanges';
 import { Interview } from '../src/domain/models/Interview';
 import { KeptScripts } from '../src/domain/models/KeptScripts';
 import { LeadAnswerText } from '../src/domain/models/LeadAnswerText';
@@ -137,6 +138,7 @@ export class TestModels {
   readonly naming = new Naming(this.oracleText);
   readonly notebookEntries = new NotebookEntries();
   readonly floorSpec = new FloorSpec();
+  readonly intendedChanges = new IntendedChanges(this.floorSpec);
   readonly specText = new SpecText();
   readonly keptScripts = new KeptScripts(new KeptScriptNames());
   readonly permissionPolicy = new PermissionPolicy(this.autonomy);

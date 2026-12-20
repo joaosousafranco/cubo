@@ -35,6 +35,7 @@ import { LeadEntriesRepository } from '../../repositories/lead-entries-repositor
 import { NotebookRepository } from '../../repositories/notebook-repository/NotebookRepository';
 import { PlaybooksRepository } from '../../repositories/playbooks-repository/PlaybooksRepository';
 import { RulesRepository } from '../../repositories/rules-repository/RulesRepository';
+import { SpecChangeRepository } from '../../repositories/spec-change-repository/SpecChangeRepository';
 import { SpecRepository } from '../../repositories/spec-repository/SpecRepository';
 import { StaffRepository } from '../../repositories/staff-repository/StaffRepository';
 import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
@@ -73,6 +74,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   RulesRepository,
   SettingsService,
   SkillLibrary,
+  SpecChangeRepository,
   SpecRepository,
   TaskCardBoard,
   StaffRepository,
@@ -106,7 +108,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 21,
+        built: 22,
       });
     });
   });

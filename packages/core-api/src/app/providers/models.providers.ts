@@ -39,6 +39,7 @@ import { HarnessRules } from '../../domain/models/HarnessRules';
 import { HireNames } from '../../domain/models/HireNames';
 import { HttpApi } from '../../domain/models/HttpApi';
 import { Instructions } from '../../domain/models/Instructions';
+import { IntendedChanges } from '../../domain/models/IntendedChanges';
 import { Interview } from '../../domain/models/Interview';
 import { KeptScripts } from '../../domain/models/KeptScripts';
 import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
@@ -139,6 +140,7 @@ export const modelsProviders: Provider[] = [
   Naming,
   NotebookEntries,
   FloorSpec,
+  IntendedChanges,
   SpecText,
   KeptScripts,
   OracleText,

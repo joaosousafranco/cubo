@@ -9,6 +9,7 @@ export type IdKind =
   | 'copy'
   | 'custom-harness'
   | 'department'
+  | 'dlt'
   | 'drawing'
   | 'entry'
   | 'hire'
