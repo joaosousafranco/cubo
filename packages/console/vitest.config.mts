@@ -6,7 +6,12 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: [{ find: /^@cubo\/contract\/(.*)$/, replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)) }],
+    alias: [
+      {
+        find: /^@cubo\/contract\/(.*)$/,
+        replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)),
+      },
+    ],
   },
   test: {
     globals: true,

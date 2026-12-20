@@ -9,7 +9,12 @@ const SERVER_PORT = Number(process.env.CUBO_PORT ?? 4517);
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: [{ find: /^@cubo\/contract\/(.*)$/, replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)) }],
+    alias: [
+      {
+        find: /^@cubo\/contract\/(.*)$/,
+        replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)),
+      },
+    ],
   },
   build: {
     outDir: 'dist',
