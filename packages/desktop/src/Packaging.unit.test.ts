@@ -77,7 +77,7 @@ describe('Desktop packages', () => {
       // An architecture list in the config would win over the command line, and each machine would build both.
       archesFromCommandLine: !/target: dmg\n\s+arch:/.test(config),
       macFlags: [...workflow.matchAll(/flags: (--mac --\w+)/g)].map(([, flags]) => flags),
-      adHoc: /^mac:\n(?: {2}.*\n)*? {2}identity: '-'$/m.test(config),
+      adHoc: /^mac:\n(?: {2}.*\n)*? {2}identity: (['"])-\1$/m.test(config),
     };
 
     // Assert
