@@ -1,6 +1,6 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { ChevronDown, Crown, SquarePlus, UserX } from 'lucide-react';
+import { ChevronDown, Crown, Settings, SquarePlus, UserX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
@@ -93,6 +93,10 @@ function FloorMenu({
             {t('floor.hireDirector')}
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem onSelect={() => openDialog({ kind: 'floorSettings', floorId: floor.id })}>
+          <Settings aria-hidden />
+          {t('elevator.settings')}
+        </DropdownMenuItem>
         {loungeCount > 0 && (
           <DropdownMenuItem
             variant="destructive"

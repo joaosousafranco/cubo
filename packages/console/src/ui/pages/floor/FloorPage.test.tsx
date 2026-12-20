@@ -281,6 +281,7 @@ describe('FloorPage', () => {
     ).toEqual([
       'Adicionar departamento',
       'Contratar um diretor do piso',
+      'Definições do piso',
       'Despedir todos os que estão na sala de descanso1',
     ]);
   });
@@ -346,6 +347,18 @@ describe('FloorPage', () => {
       before,
       (await screen.findByRole('dialog', { name: 'Add a department' })).isConnected,
     ]).toEqual([null, true]);
+  });
+
+  it('opens the floor’s settings from the floor menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'orders-api' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Floor settings' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'orders-api settings' })).toBeInTheDocument();
   });
 
   it('fires the lounge from the floor menu, marked as danger with its count, after asking', async () => {
