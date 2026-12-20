@@ -61,6 +61,7 @@ import { SkillAdvice } from '../src/domain/models/SkillAdvice';
 import { SkillFiles } from '../src/domain/models/SkillFiles';
 import { SkillSourceRefs } from '../src/domain/models/SkillSourceRefs';
 import { Slots } from '../src/domain/models/Slots';
+import { SpecChangeText } from '../src/domain/models/SpecChangeText';
 import { SpecText } from '../src/domain/models/SpecText';
 import { Staffing } from '../src/domain/models/Staffing';
 import { StaffingPolicies } from '../src/domain/models/StaffingPolicies';
@@ -140,6 +141,7 @@ export class TestModels {
   readonly floorSpec = new FloorSpec();
   readonly intendedChanges = new IntendedChanges(this.floorSpec);
   readonly specText = new SpecText();
+  readonly specChangeText = new SpecChangeText(this.intendedChanges);
   readonly keptScripts = new KeptScripts(new KeptScriptNames());
   readonly permissionPolicy = new PermissionPolicy(this.autonomy);
   readonly playbookRules = new PlaybookRules(this.skillFiles);

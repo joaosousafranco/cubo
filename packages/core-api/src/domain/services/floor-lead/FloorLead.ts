@@ -217,7 +217,7 @@ export class FloorLead {
           ? asking.map((card) => this.taskCards.describe(card)).join('\n')
           : `${task.title}\nGoal: ${task.prompt.trim().split('\n', 1)[0]}`,
       floor: others.map((card) => this.taskCards.describe(card)).join('\n\n'),
-      spec: this.spec.open(task),
+      spec: this.spec.index(task.floorId),
     };
   }
 
