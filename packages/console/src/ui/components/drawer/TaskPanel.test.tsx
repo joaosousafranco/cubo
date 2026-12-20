@@ -8,6 +8,7 @@ import {
   anAgentType,
   aPerson,
   aSnapshot,
+  aSpecChange,
   aTask,
   NOW,
 } from '../../../../test/fixtures';
@@ -274,6 +275,87 @@ describe('TaskPanel', () => {
         screen.getByText('1,200 of 200,000 tokens'),
         screen.getByText('2 queued messages'),
       ]).toHaveLength(2);
+    });
+  });
+
+  describe('intended change', () => {
+    /** The summary of the task's intended change, under its plan, and whether it opens by itself. */
+    const changeShown = () => {
+      const summary = screen.queryByText(/^Intended spec change/);
+      const details = summary?.closest('details');
+      return details ? { summary: summary?.textContent, open: details.open } : null;
+    };
+
+    function renderWithChange(task: TaskView, specChanges = [aSpecChange()]) {
+      return renderWithOffice(<TaskPanel task={task} person={aPerson()} />, {
+        snapshot: aSnapshot({ tasks: [task], specChanges }),
+      });
+    }
+
+    describe('happy path', () => {
+      it('shows a top-level task’s change collapsed under the plan, with the tally in its summary', () => {
+        // Act
+        renderWithChange(
+          aTask({ plan: [{ content: 'Write the tests', status: 'pending', priority: 'medium' }] }),
+        );
+
+        // Assert
+        const details = screen.getByText(/^Intended spec change/).closest('details');
+        expect({
+          shown: changeShown(),
+          afterPlan: screen.getByText(/^Plan ·/).closest('details')?.nextElementSibling === details,
+          requirement: within(details!).getByRole('listitem', {
+            name: 'A paid order is confirmed',
+          }).tagName,
+        }).toEqual({
+          shown: { summary: 'Intended spec change · 0 of 2 scenarios verified', open: false },
+          afterPlan: true,
+          requirement: 'LI',
+        });
+      });
+
+      it('says when the change was replaced after its plan was approved, and leaves the tally out with no scenarios', () => {
+        // Act
+        renderWithChange(aTask(), [
+          aSpecChange({
+            changedAfterApproval: true,
+            deltas: [
+              {
+                id: 'delta-1',
+                kind: 'add',
+                capability: 'Checkout',
+                title: 'A paid order is confirmed',
+                statement: 'The shopper gets a confirmation.',
+                scenarios: [],
+              },
+            ],
+          }),
+        ]);
+
+        // Assert
+        expect({
+          shown: changeShown(),
+          badge: screen.getByText('Changed after approval').dataset.slot,
+        }).toEqual({ shown: { summary: 'Intended spec change', open: false }, badge: 'badge' });
+      });
+    });
+
+    describe('error handling', () => {
+      it.each([
+        ['a task without a change', aTask(), [aSpecChange({ taskId: 'task-9' })]],
+        ['a task whose change is empty', aTask(), [aSpecChange({ deltas: [] })]],
+        [
+          'a sub-task of a task with a change',
+          aTask({ id: 'task-2', parentTaskId: 'task-1' }),
+          [aSpecChange()],
+        ],
+      ])('shows nothing for %s', (_, task, specChanges) => {
+        // Act
+        renderWithChange(task, specChanges);
+
+        // Assert
+        expect(changeShown()).toBeNull();
+      });
     });
   });
 
