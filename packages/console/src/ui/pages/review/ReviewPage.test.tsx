@@ -348,6 +348,41 @@ describe('ReviewPage', () => {
     expect({ withSpec, inRace }).toEqual({ withSpec: null, inRace: null });
   });
 
+  it('keeps every button of a race attempt that changed no file, to keep one attempt and ship it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+    client.artifacts.b = { files: [], truncated: false };
+    const race = (attempt: number) => ({ id: 'race-1', attempt, of: 2 });
+    renderReview([aPacket({ race: race(1) }), aPacket({ id: 'b', race: race(2) })], {
+      client,
+      route: '/review?packet=task-1',
+    });
+    await screen.findByText('No changes to show.');
+
+    // Act
+    const offered = [
+      'Merge into main',
+      'Ask for a pull request',
+      'Keep as branch',
+      'Drop',
+      'Keep this one',
+    ].filter((name) => screen.queryAllByRole('button', { name }).length > 0);
+    const closeAnswer = screen.queryByRole('button', { name: 'Close, I read the answer' });
+
+    // Assert
+    expect({ offered, closeAnswer }).toEqual({
+      closeAnswer: null,
+      offered: [
+        'Merge into main',
+        'Ask for a pull request',
+        'Keep as branch',
+        'Drop',
+        'Keep this one',
+      ],
+    });
+  });
+
   it('merges without naming a base the floor does not know', async () => {
     // Arrange
     const tasks = [aPacket()];
