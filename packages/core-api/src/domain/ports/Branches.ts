@@ -10,7 +10,8 @@ export abstract class Branches {
   /**
    * Merges the branch into the base (the repository's current branch when left out), or leaves both as they were. A
    * branch that brings nothing the base does not have yet fails: nothing was merged. Unless it has commits since `start`
-   * (the commit it started from): then the user merged it by hand, and it is `already` in the base.
+   * (the commit it started from; when left out, the one the branch's reflog says it was created from): then the user
+   * merged it by hand, and it is `already` in the base.
    */
   abstract merge(
     repository: string,
