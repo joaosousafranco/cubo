@@ -178,13 +178,13 @@ describe('GitBranches', () => {
     it('fails outside a repository, and when there is nothing to commit', async () => {
       // Act
       const [, outside] = await branches.uncommitted(parent);
+      const [, commitOutside] = await branches.commitAll(parent, 'Outside');
       const [, nothing] = await branches.commitAll(folder, 'Nothing');
 
       // Assert
-      expect([outside, nothing].map((failure) => failure instanceof WorkspaceFailure)).toEqual([
-        true,
-        true,
-      ]);
+      expect(
+        [outside, commitOutside, nothing].map((failure) => failure instanceof WorkspaceFailure),
+      ).toEqual([true, true, true]);
     });
   });
 
