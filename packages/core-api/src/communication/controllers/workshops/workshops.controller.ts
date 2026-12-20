@@ -49,9 +49,9 @@ export class WorkshopsController {
 
   @Command('workshops.save')
   async save(
-    @CommandInput('workshops.save') { workshopId }: ParsedCommand<'workshops.save'>,
+    @CommandInput('workshops.save') { workshopId, secrets }: ParsedCommand<'workshops.save'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.workshops.save(workshopId));
+    return commandResult(await this.workshops.save(workshopId, secrets));
   }
 
   @Command('workshops.close')

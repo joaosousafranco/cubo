@@ -64,7 +64,13 @@ describe('WorkshopsController', () => {
         () => workshops.answer,
         ['w-1', 'yes'],
       ],
-      ['workshops.save', { workshopId: 'w-1' }, () => workshops.save, ['w-1']],
+      ['workshops.save', { workshopId: 'w-1' }, () => workshops.save, ['w-1', undefined]],
+      [
+        'workshops.save',
+        { workshopId: 'w-1', secrets: { 'sign-in': 'tok' } },
+        () => workshops.save,
+        ['w-1', { 'sign-in': 'tok' }],
+      ],
       ['workshops.close', { workshopId: 'w-1' }, () => workshops.close, ['w-1']],
     ],
   );

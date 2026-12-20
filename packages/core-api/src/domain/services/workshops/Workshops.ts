@@ -169,6 +169,8 @@ export class Workshops {
       },
     });
     if (failure) return this.abandoned(folder, failure);
+    const secretFields =
+      base !== undefined ? await this.library.secretFields(kind, base, options.targetId) : [];
     const workshop: Workshop = {
       id,
       kind,
@@ -178,6 +180,7 @@ export class Workshops {
       ...(options.floorId ? { floorId: options.floorId } : {}),
       ...(options.targetId ? { targetId: options.targetId } : {}),
       ...(base !== undefined ? { base, draft: base } : {}),
+      ...(secretFields.length > 0 ? { secretFields } : {}),
     };
     this.workshops.set(id, workshop);
     this.sessions.set(id, session);
@@ -224,9 +227,13 @@ export class Workshops {
     return Ok(undefined);
   }
 
-  /** Saves the draft in the library and ends the workshop; a draft the library refuses keeps it open. */
+  /**
+   * Saves the draft in the library and ends the workshop; a draft the library refuses keeps it open. `secrets` are the
+   * values the user typed for its secret fields: they go to the library and nowhere else, and are not kept.
+   */
   async save(
     workshopId: string,
+    secrets?: Readonly<Record<string, string>>,
   ): Promise<Result<{ id: string }, WorkshopNotFoundFailure | WorkshopDraftFailure | Failure>> {
     const workshop = this.workshops.get(workshopId);
     if (!workshop) return Fail(new WorkshopNotFoundFailure(workshopId));
@@ -234,6 +241,7 @@ export class Workshops {
     const [saved, failure] = await this.library.save(workshop.kind, workshop.draft, {
       targetId: workshop.targetId,
       floorId: workshop.floorId,
+      secrets,
     });
     if (failure) return Fail(failure);
     await this.removed(workshopId);
@@ -274,12 +282,15 @@ export class Workshops {
         });
     }
     const draft = await this.folders.read(workshop.folder, DRAFT_FILES[workshop.kind]);
+    const secretFields = await this.library.secretFields(workshop.kind, draft, workshop.targetId);
     const now = this.workshops.get(workshop.id);
     if (!now) return;
+    const { secretFields: _asked, ...rest } = now;
     this.workshops.set(workshop.id, {
-      ...now,
+      ...rest,
       title: this.workshopRules.workshopTitle(now.kind, draft, now.title),
       ...(draft !== undefined ? { draft } : {}),
+      ...(secretFields.length > 0 ? { secretFields } : {}),
     });
     this.events.publish({ type: 'office.changed' });
   }

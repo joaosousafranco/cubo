@@ -1,5 +1,5 @@
 import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import type { WorkshopKind, WorkshopSecretField } from '@cubo/contract/kernel/Workshops';
 
 /**
  * A conversation with an agent that writes an agent type, a skill, a guard rail, a playbook, a connection or a harness
@@ -20,6 +20,8 @@ export type Workshop = {
   readonly base?: string;
   /** What the agent has written so far, read after each of its turns. */
   readonly draft?: string;
+  /** The values its draft needs the user to type when they save; never the values themselves. */
+  readonly secretFields?: readonly WorkshopSecretField[];
 };
 
 /** The file each kind of workshop writes in its folder. */
