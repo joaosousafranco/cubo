@@ -292,43 +292,6 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         told: [],
       });
     }, 40_000);
-
-    it('finds where a branch started in its reflog for a task stored before the start commit was kept', async () => {
-      // Arrange: the work is merged by hand, and the stored task loses its start commit, as an older task has none.
-      const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
-      await git(office.project, 'merge', '--no-ff', '--no-edit', branchOf(taskId));
-      const journal = office.get(TaskJournal);
-      const task = journal.get(taskId);
-      if (!task?.worktree) throw new Error('The task has no worktree.');
-      const { start, ...worktree } = task.worktree;
-      journal.save({ ...task, worktree });
-      await journal.flush();
-      await office.stop();
-      await office.start();
-      const stored = office.task(taskId)?.worktree?.start;
-      const before = await commitsOnMain();
-
-      // Act
-      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
-
-      // Assert
-      expect({
-        hadStart: typeof start === 'string',
-        stored,
-        ok: shipped.ok,
-        outcome: office.task(taskId)?.outcome,
-        newCommits: (await commitsOnMain()) - before,
-        told: await alreadyMerged(),
-      }).toEqual({
-        hadStart: true,
-        stored: undefined,
-        ok: true,
-        outcome: 'delivered',
-        newCommits: 0,
-        told: ['main'],
-      });
-    }, 60_000);
   });
 
   describe('a merge that conflicts', () => {

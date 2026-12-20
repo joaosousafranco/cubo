@@ -205,7 +205,6 @@ export class ReviewDesk {
       worktree.repository,
       worktree.branch,
       base,
-      worktree.start,
     );
     if (isFailure(MergeConflictFailure)(mergeFailure)) {
       // The packet stays with the files that conflict, so the user can keep it or send it back to resolve.

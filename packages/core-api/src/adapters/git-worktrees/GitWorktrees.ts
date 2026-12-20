@@ -44,28 +44,13 @@ export class GitWorktrees implements Worktrees {
       return Fail(new WorkspaceFailure(`A worktree already exists at ${path}.`));
     const refused = await this.refusedAt(folder);
     if (refused) return Fail(refused);
-    // The commit it starts from is recorded, so a merge can later tell a branch merged by hand from one with no work.
-    const from = baseBranch ?? 'HEAD';
-    const [start, startFailure] = await this.git.run(root, [
-      'rev-parse',
-      '--verify',
-      `${from}^{commit}`,
-    ]);
-    if (startFailure) return Fail(startFailure);
-    const commit = start.trim();
-    const [, failure] = await this.git.run(root, [
-      'worktree',
-      'add',
-      '-b',
-      name.branch,
-      path,
-      commit,
-    ]);
+    const args = ['worktree', 'add', '-b', name.branch, path, ...(baseBranch ? [baseBranch] : [])];
+    const [, failure] = await this.git.run(root, args);
     if (failure) return Fail(failure);
     // The office keeps its scratch in the worktree's `.cubo` (attachments, agents' scripts): those folders are ignored,
     // so they never stop a task from finishing nor go into the branch. Apps there are project work and stay in.
     await this.ignoreFile.ignoreScratch(path);
-    return Ok({ repository: root, path, branch: name.branch, start: commit });
+    return Ok({ repository: root, path, branch: name.branch });
   }
 
   /**

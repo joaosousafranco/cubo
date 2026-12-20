@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Fail, type Result } from '@jsfsi-core/ts-crossplatform';
+
 import { TestModels } from '../../../test/TestModels';
 import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
@@ -150,8 +152,7 @@ describe('GitBranches', () => {
       // Act
       const [, apart] = await branches.merge(folder, 'office/idle', 'main');
       await git(folder, 'checkout', '-q', 'main');
-      // With the commit it started from, the branch still has no commit of its own.
-      const [, here] = await branches.merge(folder, 'office/idle', 'main', before);
+      const [, here] = await branches.merge(folder, 'office/idle', 'main');
 
       // Assert
       expect({
@@ -167,17 +168,16 @@ describe('GitBranches', () => {
   });
 
   describe('a branch already merged by hand', () => {
-    it('is already in the base when it has commits since it started, here or in a checkout of its own', async () => {
+    it('is already in the base when its own commits are there, here or in a checkout of its own', async () => {
       // Arrange
-      const start = await git(folder, 'rev-parse', 'main');
       await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
       await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
       const merged = await git(folder, 'rev-parse', 'main');
 
       // Act
-      const [here] = await branches.merge(folder, 'office/ada', 'main', start);
+      const [here] = await branches.merge(folder, 'office/ada', 'main');
       await git(folder, 'checkout', '-q', '-b', 'elsewhere');
-      const [apart] = await branches.merge(folder, 'office/ada', 'main', start);
+      const [apart] = await branches.merge(folder, 'office/ada', 'main');
 
       // Assert: no new merge commit.
       expect({
@@ -191,8 +191,8 @@ describe('GitBranches', () => {
       });
     });
 
-    it('takes the commit a branch was created from in its reflog when the task kept no start', async () => {
-      // Arrange: a task made before the office recorded where its branch started.
+    it('knows a branch’s own commits from its reflog, and none without one', async () => {
+      // Arrange
       await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
       await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
       await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
@@ -211,29 +211,100 @@ describe('GitBranches', () => {
       });
     });
 
-    it('merges a branch with work of its own as before, saying so', async () => {
-      // Arrange
-      const start = await git(folder, 'rev-parse', 'main');
-      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+    it('has nothing to merge, not already in, when the branch only moved onto the base: fast-forward, reset or rebase, its own work thrown away', async () => {
+      // Arrange: main moves on; three branches with no work of their own follow it, each its own way.
+      for (const branch of ['office/ff', 'office/reset', 'office/rebase']) {
+        await git(folder, 'branch', branch, 'main');
+      }
+      await writeFile(join(folder, 'later.md'), 'later\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Later on main');
+      await git(folder, 'checkout', '-q', 'office/ff');
+      await git(folder, 'merge', '-q', '--ff-only', 'main');
+      await git(folder, 'checkout', '-q', 'office/rebase');
+      await git(folder, 'rebase', '-q', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'branch', '-f', 'office/reset', 'main');
+      // A fourth made a commit, then threw it away by a reset onto the base.
+      await branchWith(folder, 'office/dropped', 'dropped.md', 'dropped\n');
+      await git(folder, 'branch', '-f', 'office/dropped', 'main');
 
       // Act
-      const [outcome] = await branches.merge(folder, 'office/ada', 'main', start);
+      const outcomes = [];
+      for (const branch of ['office/ff', 'office/reset', 'office/rebase', 'office/dropped']) {
+        const [outcome, failure] = await branches.merge(folder, branch, 'main');
+        outcomes.push(outcome ?? failure?.message);
+      }
 
       // Assert
-      expect(outcome).toEqual({ into: 'main', already: false });
+      expect(outcomes).toEqual([
+        'office/ff brings nothing main does not have yet: there is nothing to merge.',
+        'office/reset brings nothing main does not have yet: there is nothing to merge.',
+        'office/rebase brings nothing main does not have yet: there is nothing to merge.',
+        'office/dropped brings nothing main does not have yet: there is nothing to merge.',
+      ]);
     });
 
-    it('says nothing to merge when the commit it started from is gone', async () => {
-      // Arrange
-      await git(folder, 'branch', 'office/idle', 'main');
+    it('is already in when its own commits reached the base rebased, or merged and then followed', async () => {
+      // Arrange: one branch's work rebased onto main and fast-forwarded in by hand; another's merged by hand, then the
+      // branch fast-forwarded onto main.
+      await branchWith(folder, 'office/ada', 'ada.md', 'ada\n');
+      await branchWith(folder, 'office/rui', 'rui.md', 'rui\n');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'checkout', '-q', 'office/ada');
+      await git(folder, 'rebase', '-q', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'merge', '-q', '--ff-only', 'office/ada');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/rui');
+      await git(folder, 'branch', '-f', 'office/rui', 'main');
 
       // Act
-      const [, failure] = await branches.merge(folder, 'office/idle', 'main', 'f'.repeat(40));
+      const [rebased] = await branches.merge(folder, 'office/ada', 'main');
+      const [followed] = await branches.merge(folder, 'office/rui', 'main');
+
+      // Assert
+      expect({ rebased, followed }).toEqual({
+        rebased: { into: 'main', already: true },
+        followed: { into: 'main', already: true },
+      });
+    });
+
+    it('says nothing to merge when git cannot read the branch’s reflog', async () => {
+      // Arrange
+      class NoReflog extends GitCommand {
+        override async run(
+          folder: string,
+          args: readonly string[],
+        ): Promise<Result<string, WorkspaceFailure>> {
+          if (args[0] === 'reflog') return Fail(new WorkspaceFailure('git reflog failed'));
+          return super.run(folder, args);
+        }
+      }
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
+
+      // Act
+      const [, failure] = await new GitBranches(new NoReflog(), new TestModels().files).merge(
+        folder,
+        'office/ada',
+        'main',
+      );
 
       // Assert
       expect(failure?.message).toBe(
-        'office/idle brings nothing main does not have yet: there is nothing to merge.',
+        'office/ada brings nothing main does not have yet: there is nothing to merge.',
       );
+    });
+
+    it('merges a branch with work of its own as before, saying so', async () => {
+      // Arrange
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect(outcome).toEqual({ into: 'main', already: false });
     });
   });
 

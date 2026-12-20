@@ -41,7 +41,6 @@ export class GitBranches implements Branches {
     repository: string,
     branch: string,
     base: string | undefined,
-    start?: string,
   ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
     const [head, headFailure] = await this.git.run(repository, [
       'rev-parse',
@@ -60,7 +59,7 @@ export class GitBranches implements Branches {
         return Fail(
           new WorkspaceFailure(`${target} has changes nobody committed; commit them first.`),
         );
-      return this.mergeIn(repository, branch, target, start);
+      return this.mergeIn(repository, branch, target);
     }
     // The base is not checked out here: it is merged in a checkout of its own, so nothing here moves.
     const folder = await mkdtemp(join(tmpdir(), 'office-merge-'));
@@ -70,7 +69,7 @@ export class GitBranches implements Branches {
       await rm(folder, { recursive: true, force: true });
       return Fail(addFailure);
     }
-    const merged = await this.mergeIn(checkout, branch, target, start);
+    const merged = await this.mergeIn(checkout, branch, target);
     await this.git.run(repository, ['worktree', 'remove', '--force', checkout]);
     await rm(folder, { recursive: true, force: true });
     return merged;
@@ -193,18 +192,16 @@ export class GitBranches implements Branches {
 
   /**
    * Merges the branch into the checkout here, once it brings something `target` does not have yet. A branch already in
-   * `target` that has commits since `start` was merged by hand: it is already there, and nothing is merged.
+   * `target` whose own work reached it was merged by hand: it is already there, and nothing is merged.
    */
   private async mergeIn(
     folder: string,
     branch: string,
     target: string,
-    start: string | undefined,
   ): Promise<Result<MergeOutcome, WorkspaceFailure | MergeConflictFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
     if (ahead?.trim() === '0') {
-      if (await this.hasCommitsSince(folder, branch, start))
-        return Ok({ into: target, already: true });
+      if (await this.ownWorkIn(folder, branch)) return Ok({ into: target, already: true });
       return Fail(
         new WorkspaceFailure(
           `${branch} brings nothing ${target} does not have yet: there is nothing to merge.`,
@@ -221,23 +218,32 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Whether the branch has commits of its own since the commit it started from: the task's, or for a task made before the
-   * office kept it, the one the branch's reflog says it was created from. Without that commit git cannot tell: once the
-   * branch is in the base, the merge base is the branch's own tip, so a branch with work and one without look alike.
+   * Whether work made on the branch reached the checkout here: one of its own commits is there, or a copy of it with the
+   * same changes (rebased or cherry-picked in). A branch that only moved onto the base, by a fast-forward, a reset or a
+   * rebase with nothing of its own, has none.
    */
-  private async hasCommitsSince(
-    folder: string,
-    branch: string,
-    start: string | undefined,
-  ): Promise<boolean> {
-    const from = start ?? (await this.createdFrom(folder, branch));
-    if (!from) return false;
-    const [since] = await this.git.run(folder, ['rev-list', '--count', `${from}..${branch}`]);
-    return Number(since?.trim() ?? '0') > 0;
+  private async ownWorkIn(folder: string, branch: string): Promise<boolean> {
+    for (const commit of await this.ownCommits(folder, branch)) {
+      const [, notThere] = await this.git.run(folder, [
+        'merge-base',
+        '--is-ancestor',
+        commit,
+        'HEAD',
+      ]);
+      if (!notThere) return true;
+      // Every commit of the branch that the checkout here lacks, `-` before one whose changes it has in another commit.
+      const [cherry] = await this.git.run(folder, ['cherry', 'HEAD', commit]);
+      if (cherry?.split('\n').includes(`- ${commit}`)) return true;
+    }
+    return false;
   }
 
-  /** The commit the branch was created at, from the oldest "Created from" entry of its reflog, when git kept one. */
-  private async createdFrom(folder: string, branch: string): Promise<string | undefined> {
+  /**
+   * The commits made on the branch, from its reflog: the entries git writes for a commit, an amend, a merge or a
+   * cherry-pick. A fast-forward, a reset or a rebase moves the branch without one. A branch's reflog begins when the branch
+   * is made, so it holds only the task's commits. Without a reflog (expired, or turned off) there are none.
+   */
+  private async ownCommits(folder: string, branch: string): Promise<readonly string[]> {
     const [log] = await this.git.run(folder, [
       'reflog',
       'show',
@@ -245,11 +251,10 @@ export class GitBranches implements Branches {
       `refs/heads/${branch}`,
       '--',
     ]);
-    if (!log) return undefined;
-    const created = log
+    const made = (log ?? '')
       .split('\n')
-      .filter((line) => line.includes(' branch: Created from '))
-      .at(-1);
-    return created?.split(' ')[0];
+      .filter((line) => /^[0-9a-f]+ (commit|cherry-pick)( \([^)]*\))?: /.test(line))
+      .map((line) => line.split(' ')[0]!);
+    return [...new Set(made)];
   }
 }

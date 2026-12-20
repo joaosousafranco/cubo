@@ -184,6 +184,9 @@ describe('git workspaces', () => {
         'main',
       );
       const created = existsSync(join(worktree!.path, 'README.md'));
+      const sameStart =
+        (await git(worktree!.path, 'rev-parse', 'HEAD')) ===
+        (await git(folder, 'rev-parse', 'main'));
 
       // Act
       const [, failure] = await worktrees.remove(worktree!);
@@ -191,7 +194,7 @@ describe('git workspaces', () => {
       // Assert
       expect({
         worktree,
-        start: await git(folder, 'rev-parse', 'main'),
+        sameStart,
         created,
         failure,
         gone: existsSync(worktree!.path),
@@ -201,9 +204,8 @@ describe('git workspaces', () => {
           repository: folder,
           path: join(parent, 'orders-api.worktrees', 'ada-1'),
           branch: 'office/ada-1',
-          start: worktree!.start,
         },
-        start: `${worktree!.start}\n`,
+        sameStart: true,
         created: true,
         failure: undefined,
         gone: false,
@@ -327,8 +329,8 @@ describe('git workspaces', () => {
       // Assert
       expect({
         made: existsSync(join(worktree!.path, 'README.md')),
-        start: worktree!.start,
-      }).toEqual({ made: true, start: (await git(folder, 'rev-parse', 'HEAD')).trim() });
+        start: await git(worktree!.path, 'rev-parse', 'HEAD'),
+      }).toEqual({ made: true, start: await git(folder, 'rev-parse', 'HEAD') });
     });
 
     it('refuses a worktree that is already there, and one git cannot make', async () => {
@@ -357,7 +359,7 @@ describe('git workspaces', () => {
 
       // Assert
       expect({ there: there?.message, taken: taken?.message, noBase: noBase?.message }).toEqual({
-        noBase: expect.stringMatching(/^git rev-parse --verify failed: /),
+        noBase: expect.stringMatching(/^git worktree add failed: /),
         there: `A worktree already exists at ${join(parent, 'orders-api.worktrees', 'ada-1')}.`,
         taken: expect.stringMatching(/^git worktree add failed: .*office\/ada-1/),
       });
