@@ -320,9 +320,70 @@ describe('ConnectorRules drafts', () => {
         });
       },
     );
+
+    it('reads a CONNECTION.md written on Windows, with CRLF line endings and a Windows path to the server it starts', () => {
+      // Arrange
+      const text = [
+        '---',
+        'name: Files',
+        'kind: mcpStdio',
+        'address: "C:\\Program Files\\srv\\srv.exe" --root C:\\Users\\me\\work',
+        'sign-in: env SRV_TOKEN',
+        'writes: ask',
+        '---',
+        'Reads the team files.',
+        '',
+      ].join('\r\n');
+
+      // Act
+      const [input] = models.connectorRules.parseConnectionDraft(text, TYPES);
+
+      // Assert
+      expect(input).toEqual({
+        name: 'Files',
+        kind: 'mcpStdio',
+        address: '"C:\\Program Files\\srv\\srv.exe" --root C:\\Users\\me\\work',
+        signIn: { kind: 'env', variable: 'SRV_TOKEN' },
+        writes: 'ask',
+        agentTypeIds: undefined,
+      });
+    });
+
+    // BUG: fails today; drop `.fails` once drafts strip a byte order mark, as SkillFiles.parseSkill does.
+    it.fails('reads a CONNECTION.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
+      // Act
+      const [input, failure] = models.connectorRules.parseConnectionDraft(`﻿${DRAFT}`, TYPES);
+
+      // Assert
+      expect({ failure, name: input?.name }).toEqual({ failure: undefined, name: 'Issues' });
+    });
   });
 
   describe('error handling', () => {
+    it.each([
+      ['an address with a secret', DRAFT.replace('openapi.json', 'openapi.json?api_key=abc')],
+      [
+        'a started server with a secret flag',
+        DRAFT.replace('kind: openapi', 'kind: mcpStdio')
+          .replace(
+            'https://api.example.com/openapi.json',
+            '"C:\\Program Files\\srv.exe" --token abc',
+          )
+          .replace('sign-in: header X-Api-Key', 'sign-in: env SRV_TOKEN'),
+      ],
+    ])('refuses a CRLF CONNECTION.md with %s', (_case, draft) => {
+      // Act
+      const [, failure] = models.connectorRules.parseConnectionDraft(
+        draft.replace(/\n/g, '\r\n'),
+        TYPES,
+      );
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidConnectorFailure('Write the address without the secret; type it when you save.'),
+      );
+    });
+
     it.each([
       ['Issues', 'A CONNECTION.md starts with frontmatter between two --- lines.'],
       [DRAFT.replace('name: Issues\n', ''), "A connection's name has 1 to 60 characters."],
