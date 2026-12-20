@@ -1,9 +1,11 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { FloorsRepository } from '../../repositories/floors-repository/FloorsRepository';
+import { MaterializedSetsRepository } from '../../repositories/materialized-sets-repository/MaterializedSetsRepository';
 
 const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
@@ -110,6 +112,38 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
     return text;
   }
 
+  /** The paths the office's record says it wrote into the floor, across harness folders. */
+  async function officeRecord(floorId: string): Promise<string[]> {
+    const [records, failure] = await office.get(MaterializedSetsRepository).list();
+    if (failure) throw new Error('The office’s record could not be read.');
+    return records.filter((one) => one.id.startsWith(floorId)).flatMap((one) => one.paths);
+  }
+
+  async function switchOff(floorId: string) {
+    valueIn(
+      await office.run('floors.setLibraryInProject', { floorId, on: false }),
+      z.object({ id: z.string() }),
+    );
+  }
+
+  /** The SKILL.md of each skill the office wrote, one per skill, each in a folder of its own. */
+  const skillFiles = (paths: readonly string[]) =>
+    paths.filter((path) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(path)).sort();
+
+  const exists = (path: string) =>
+    lstat(join(office.project, path)).then(
+      () => true,
+      () => false,
+    );
+
+  /** What each library-cleanup notice said. */
+  const cleaned = (events: readonly ServerEvent[]) =>
+    events.flatMap((event) =>
+      event.type === 'notice' && event.notice.kind === 'libraryCleaned'
+        ? [{ removed: event.notice.removed, kept: event.notice.kept }]
+        : [],
+    );
+
   describe('happy path', () => {
     it('leaves no library files in the floor or the task’s worktree after a task on a new git floor', async () => {
       // Arrange
@@ -173,6 +207,117 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         wroteBefore: true,
         left: ['.agents/skills/mine/SKILL.md'],
         mine: 'Mine.\n',
+      });
+    }, 60_000);
+
+    it('removes every untouched office file and the folders left empty, keeping the harness folder itself, when the switch goes off', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await office.run('floors.setLibraryInProject', { floorId, on: true });
+      await runTask(floorId, staffId);
+      const written = await officeRecord(floorId);
+      const events = office.events();
+
+      // Act
+      await switchOff(floorId);
+      await office.flushEvents();
+
+      // Assert
+      expect({
+        wrote: written.length > 2,
+        harnessFolder: await readdir(join(office.project, '.agents')),
+        status: officeFolders(await gitStatus(office.project)),
+        notices: cleaned(events),
+        record: await officeRecord(floorId),
+      }).toEqual({
+        wrote: true,
+        harnessFolder: [],
+        status: [],
+        notices: [{ removed: written.length, kept: 0 }],
+        record: [],
+      });
+    }, 60_000);
+
+    it('keeps what the user edited or put in place of an office file, removes a link by itself, and says so once', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      await office.run('floors.setLibraryInProject', { floorId, on: true });
+      await runTask(floorId, staffId);
+      const written = await officeRecord(floorId);
+      const [untouched, linked, folded] = skillFiles(written);
+      if (!untouched || !linked || !folded)
+        throw new Error('The office wrote fewer than three skills.');
+      const edited = '.agents/agents/software-engineer.md';
+      // The user edits one office file, puts a link in place of another and a folder in place of a third.
+      await writeFile(join(office.project, edited), 'My own engineer.\n');
+      const target = join(office.project, 'target.md');
+      await writeFile(target, 'The link’s target.\n');
+      await rm(join(office.project, linked));
+      await symlink(target, join(office.project, linked), 'file');
+      await rm(join(office.project, folded));
+      await mkdir(join(office.project, folded));
+      await writeFile(join(office.project, folded, 'inside.md'), 'Inside.\n');
+      const events = office.events();
+
+      // Act
+      await switchOff(floorId);
+      await office.flushEvents();
+
+      // Assert
+      expect({
+        edited: await readFile(join(office.project, edited), 'utf8'),
+        untouched: await exists(untouched),
+        untouchedFolder: await exists(dirname(untouched)),
+        link: await exists(linked),
+        target: await readFile(target, 'utf8'),
+        folder: await readFile(join(office.project, folded, 'inside.md'), 'utf8'),
+        notices: cleaned(events),
+        left: officeFolders(await gitStatus(office.project)).sort(),
+      }).toEqual({
+        edited: 'My own engineer.\n',
+        untouched: false,
+        untouchedFolder: false,
+        link: false,
+        target: 'The link’s target.\n',
+        folder: 'Inside.\n',
+        notices: [{ removed: written.length - 2, kept: 2 }],
+        left: [edited, `${folded}/inside.md`].sort(),
+      });
+    }, 60_000);
+
+    it('removes from an old record without hashes only the files equal to what the office would write now', async () => {
+      // Arrange: the record is from before hashes, and the user edited one of its files since.
+      const { floorId, staffId } = await gitFloor();
+      await office.run('floors.setLibraryInProject', { floorId, on: true });
+      await runTask(floorId, staffId);
+      const manifest = office.get(MaterializedSetsRepository);
+      const [records] = await manifest.list();
+      const record = records?.find((one) => one.id.startsWith(floorId) && one.paths.length > 0);
+      if (!record) throw new Error('The office kept no record of what it wrote.');
+      await manifest.save({ id: record.id, paths: record.paths });
+      const edited = '.agents/agents/software-engineer.md';
+      await writeFile(join(office.project, edited), 'My own engineer.\n');
+      const [untouched] = skillFiles(record.paths);
+      if (!untouched) throw new Error('The office wrote no skill.');
+      const events = office.events();
+
+      // Act
+      await switchOff(floorId);
+      await office.flushEvents();
+
+      // Assert
+      expect({
+        hadHashes: record.hashes !== undefined,
+        edited: await readFile(join(office.project, edited), 'utf8'),
+        untouched: await exists(untouched),
+        notices: cleaned(events),
+        left: officeFolders(await gitStatus(office.project)),
+      }).toEqual({
+        hadHashes: true,
+        edited: 'My own engineer.\n',
+        untouched: false,
+        notices: [{ removed: record.paths.length - 1, kept: 1 }],
+        left: [edited],
       });
     }, 60_000);
 
