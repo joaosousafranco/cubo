@@ -183,6 +183,23 @@ describe('OfficeIgnoreFile', () => {
       },
     );
 
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'gives up quietly when .cubo may not be written to',
+      async () => {
+        // Arrange
+        await mkdir(office, { mode: 0o500 });
+        const ignore = new OfficeIgnoreFile(new GitCommand());
+
+        // Act
+        const done = ignore.ignoreScratch(folder);
+
+        // Assert
+        await expect(done).resolves.toBeUndefined();
+        await chmod(office, 0o700);
+        expect(existsSync(join(office, '.gitignore'))).toBe(false);
+      },
+    );
+
     it('gives up quietly when the ignore file cannot be written', async () => {
       // Arrange
       await mkdir(join(office, '.gitignore'), { recursive: true });
