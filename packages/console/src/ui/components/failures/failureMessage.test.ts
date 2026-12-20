@@ -96,6 +96,30 @@ describe('failureMessage', () => {
     ]);
   });
 
+  it('explains a failure whose words depend on a count, in English and in Portuguese', async () => {
+    // Arrange: only the plural forms of these words exist, none without a count.
+    const one = { name: 'UncommittedWorkFailure', count: 1 };
+    const two = { name: 'UncommittedWorkFailure', count: 2 };
+
+    // Act
+    const english = [failureMessage(one, i18n.t), failureMessage(two, i18n.t)];
+    await i18n.changeLanguage('pt-PT');
+    const portuguese = [failureMessage(one, i18n.t), failureMessage(two, i18n.t)];
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: [
+        '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
+        '2 files in the task’s worktree were not committed: use the “Commit and …” buttons in Review.',
+      ],
+      portuguese: [
+        '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
+        '2 ficheiros na worktree da tarefa não têm commit: use os botões “Fazer commit e …” na Revisão.',
+      ],
+    });
+  });
+
   it('explains a commit git refused in Portuguese', async () => {
     // Arrange
     await i18n.changeLanguage('pt-PT');
