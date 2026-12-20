@@ -729,6 +729,21 @@ describe('HarnessFolderSync', () => {
       });
     });
 
+    it('keeps a path of a record from before hashes whose removal failed, still without a hash', async () => {
+      // Arrange
+      const files = new FakeFiles();
+      const path = '.claude/agents/qa.md';
+      files.failKind.set(path, new FileNotReadableFailure(path));
+      const built = setup({ inProject: false, files });
+      await built.manifest.save({ id: 'floor-1:.claude', paths: [path] });
+
+      // Act
+      await built.sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      expect(built.manifest.all()).toEqual([{ id: 'floor-1:.claude', paths: [path] }]);
+    });
+
     it('removes the folders the cleanup left empty, up to the harness folder, and keeps one with the user’s file', async () => {
       // Arrange
       const emptied = await writtenThenOff([aSkill()]);
