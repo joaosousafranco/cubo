@@ -9,7 +9,8 @@ const OFFICE_SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
 /**
  * The ignore file in a checkout's `.cubo`. Earlier versions of the office wrote one of only `*`, which also hid the apps
  * there: an app built in such a checkout was never committed. That file is replaced with the scratch rules; an ignore
- * file of any other content is the repository's or the user's, and stays as it is.
+ * file of any other content, or one that is not a regular file of its own (a link, broken or not), is the repository's
+ * or the user's, and stays as it is.
  */
 @Injectable()
 export class OfficeIgnoreFile {
@@ -18,19 +19,25 @@ export class OfficeIgnoreFile {
     const office = join(folder, '.cubo');
     await mkdir(office, { recursive: true }).catch(() => undefined);
     const current = await this.read(office);
-    if (current === undefined || this.isOld(current)) await this.write(office);
+    if (current === undefined) await this.write(office, 'wx');
+    else await this.replaceIfOld(office, current);
   }
 
   /** Replaces an old ignore file of only `*`; writes none where there is none. */
   async replaceOld(folder: string): Promise<void> {
     const office = join(folder, '.cubo');
     const current = await this.read(office);
-    if (current !== undefined && this.isOld(current)) await this.write(office);
+    if (current !== undefined) await this.replaceIfOld(office, current);
+  }
+
+  private async replaceIfOld(office: string, current: string): Promise<void> {
+    if (current.trim() === '*') await this.write(office, 'w');
   }
 
   /**
-   * The ignore file's content, or undefined where there is none. A `.cubo` that is not a folder of its own, such as a link
-   * the repository keeps, leads out of the checkout: it reads as holding an ignore file, so nothing is written through it.
+   * The ignore file's content, or undefined where there is none. A `.cubo` or an ignore file that is not a folder or a
+   * file of its own, such as a link the repository keeps, may lead out of the checkout: it reads as an ignore file of
+   * the repository's, so nothing is written through it. One that cannot be read is left alone the same way.
    */
   private async read(office: string): Promise<string | undefined> {
     const isFolder = await lstat(office).then(
@@ -38,14 +45,15 @@ export class OfficeIgnoreFile {
       () => false,
     );
     if (!isFolder) return '';
-    return readFile(join(office, '.gitignore'), 'utf8').catch(() => undefined);
+    const file = join(office, '.gitignore');
+    const entry = await lstat(file).catch(() => undefined);
+    if (!entry) return undefined;
+    if (!entry.isFile()) return '';
+    return readFile(file, 'utf8').catch(() => '');
   }
 
-  private isOld(content: string): boolean {
-    return content.trim() === '*';
-  }
-
-  private async write(office: string): Promise<void> {
-    await writeFile(join(office, '.gitignore'), OFFICE_SCRATCH).catch(() => undefined);
+  /** Writes the scratch rules: `wx` makes a new file and never follows a link that appeared in the meantime. */
+  private async write(office: string, flag: 'w' | 'wx'): Promise<void> {
+    await writeFile(join(office, '.gitignore'), OFFICE_SCRATCH, { flag }).catch(() => undefined);
   }
 }
