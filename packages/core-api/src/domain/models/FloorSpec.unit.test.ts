@@ -56,6 +56,17 @@ describe('FloorSpec', () => {
         expect(result).toEqual([{ name: 'Search', description: 'Finds orders.' }, undefined]);
       });
 
+      it('joins lines broken by a carriage return or a line or paragraph separator', () => {
+        // Act
+        const [read] = spec.readCapability(
+          { name: 'Search', description: 'Finds\r\norders\rby id\u2028or name\u2029fast.' },
+          [],
+        );
+
+        // Assert
+        expect(read?.description).toBe('Finds orders by id or name fast.');
+      });
+
       it('lets a capability keep its own name when the others do not have it', () => {
         // Act
         const [, failure] = spec.readCapability({ name: 'Checkout', description: '' }, [

@@ -277,7 +277,7 @@ export class FloorsService {
     const [, removeFailure] = await this.floors.remove(floor.id);
     if (removeFailure) return this.changedWith(removeFailure);
     await this.scripts.removeFloor(floor.id);
-    this.spec.removeFloor(floor.id);
+    await this.spec.removeFloor(floor.id);
     this.usage.dropFloor(floor.id);
     if (floor.git) await this.worktrees.tidy(floor.path);
     const [, folderFailure] = await this.floorData.remove(floor.id);

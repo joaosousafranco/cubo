@@ -48,6 +48,9 @@ const TASK_TITLE_CHARS = 60;
 
 const LINE_EDGES = '"*`- ';
 
+/** A spec line's parts: capability, title, statement, when and then. */
+const SPEC_LINE_PARTS = 5;
+
 /** Files that say what a project is and how it is built, best first; each matches a file at the folder's top. */
 const KEY_FILES: readonly RegExp[] = [
   /^readme(\.[a-z]+)?$/i,
@@ -352,10 +355,11 @@ export class Interview {
   }
 
   /**
-   * A requirement read from a spec line's parts; a line missing a part, or with one over its limit, is left out rather
-   * than cut, since a cut sentence may say something else.
+   * A requirement read from a spec line's parts; a line missing a part, with one more, or with one over its limit, is left
+   * out rather than cut, since a cut sentence may say something else.
    */
   private requirementOf(parts: readonly string[]): StarterRequirement | undefined {
+    if (parts.length !== SPEC_LINE_PARTS) return undefined;
     const [capability = '', title = '', statement = '', when = '', then = ''] = parts;
     const fits = (text: string, max: number) => text.length > 0 && text.length <= max;
     const valid =

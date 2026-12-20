@@ -1,3 +1,4 @@
+import { CAPABILITY_NAME_MAX } from '@cubo/contract/kernel/Spec';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -31,6 +32,7 @@ export class SpecTools extends ToolFamily {
         input: z.object({
           capability: z
             .string()
+            .max(CAPABILITY_NAME_MAX)
             .optional()
             .describe(
               "A capability's name or id, as the index names it; leave it out for the index.",
@@ -41,11 +43,11 @@ export class SpecTools extends ToolFamily {
           if (!task) return Fail(new ToolRefusal('This task is gone.'));
           const [text, notFound] = this.spec.read(task.floorId, capability);
           if (notFound) {
-            const names = this.spec.kept(task.floorId).map((each) => each.name);
+            const names = this.spec.keptNames(task.floorId);
             return Fail(
               new ToolRefusal(
-                names.length > 0
-                  ? `The floor's spec has no capability "${notFound.capabilityId}". It has: ${names.join(', ')}.`
+                names
+                  ? `The floor's spec has no capability "${notFound.capabilityId}". It has: ${names}.`
                   : `The floor's spec has no capability "${notFound.capabilityId}": it has none yet.`,
               ),
             );
