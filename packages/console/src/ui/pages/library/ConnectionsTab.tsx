@@ -7,13 +7,26 @@ import {
   type WritePolicy,
 } from '@cubo/contract/kernel/Connectors';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Braces, Globe, LogOut, Pencil, Plug, RefreshCw, Terminal, Trash2 } from 'lucide-react';
+import {
+  Braces,
+  Globe,
+  LogOut,
+  Pencil,
+  Plug,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Terminal,
+  Trash2,
+  WandSparkles,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
+import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { IconButton } from '../../components/IconButton';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
@@ -21,6 +34,7 @@ import { Input } from '../../components/primitives/input';
 import { Label } from '../../components/primitives/label';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { NativeSelect } from '../../components/primitives/select';
+import { WorkshopsList } from '../../components/workshops/WorkshopsList';
 
 /** What the form holds while the user fills it in. */
 export type ConnectionDraft = {
@@ -275,6 +289,7 @@ function ConnectionForm({ editing, onDone }: { editing?: ConnectorView; onDone: 
 function ConnectionCard({ connector }: { connector: ConnectorView }) {
   const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const { openDialog } = useDialogs();
   const snapshot = useSnapshot();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -367,6 +382,14 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <IconButton
+            label={t('workshops.changeWith', { name: connector.name })}
+            onClick={() =>
+              openDialog({ kind: 'workshop', workshopKind: 'connection', targetId: connector.id })
+            }
+          >
+            <WandSparkles aria-hidden />
+          </IconButton>
+          <IconButton
             label={t('connections.edit', { name: connector.name })}
             onClick={() => setEditing(true)}
           >
@@ -401,6 +424,24 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
   );
 }
 
+/** The connections header: writing one with an agent first and highlighted, adding one by hand after it. */
+export function ConnectionsActions({ adding, onAdd }: { adding: boolean; onAdd: () => void }) {
+  const { t } = useTranslation();
+  const { openDialog } = useDialogs();
+  return (
+    <>
+      <Button onClick={() => openDialog({ kind: 'workshop', workshopKind: 'connection' })}>
+        <Sparkles />
+        {t('workshops.write')}
+      </Button>
+      <Button variant="outline" onClick={onAdd} disabled={adding}>
+        <Plus />
+        {t('connections.add')}
+      </Button>
+    </>
+  );
+}
+
 /**
  * The office's connections: MCP servers and APIs its people use through the office, which keeps each sign-in and makes
  * every call itself, so no agent ever holds a token.
@@ -410,6 +451,9 @@ export function ConnectionsTab({ adding, onAdded }: { adding: boolean; onAdded: 
   const { connectors } = useSnapshot();
   return (
     <div className="flex flex-col gap-3">
+      <div className="empty:hidden">
+        <WorkshopsList kind="connection" />
+      </div>
       {adding && <ConnectionForm onDone={onAdded} />}
       <ul className="flex flex-col gap-3">
         {connectors.map((connector) => (

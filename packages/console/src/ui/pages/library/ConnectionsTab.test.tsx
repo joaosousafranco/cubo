@@ -1,8 +1,8 @@
-import type { ConnectorView } from '@cubo/contract/contract/OfficeSnapshot';
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import type { ConnectorView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { anAgentType, aSnapshot } from '../../../../test/fixtures';
+import { anAgentType, aSnapshot, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { type ConnectionDraft, draftOf, signInOf, signInsFor } from './ConnectionsTab';
@@ -64,12 +64,14 @@ const DRAFT: ConnectionDraft = {
 function renderTab(
   connectors: ConnectorView[] = [TRACKER, NOTES, OPEN],
   client = new FakeOfficeClient(),
+  overrides: Partial<OfficeSnapshot> = {},
 ) {
   return renderWithOffice(<LibraryPage />, {
     client,
     snapshot: aSnapshot({
       connectors,
       agentTypes: [anAgentType(), anAgentType({ id: 'qa', title: 'QA' })],
+      ...overrides,
     }),
     route: '/library?tab=connections',
     path: '/library',
@@ -350,6 +352,71 @@ describe('ConnectionsTab', () => {
         ['connectors.signIn', { connectorId: 'c-1', secret: null }],
         ['connectors.remove', { connectorId: 'c-1' }],
       ],
+    });
+  });
+
+  describe('with an agent', () => {
+    it('puts writing a connection with an agent first and highlighted, and adding one by hand after it', () => {
+      // Act
+      renderTab();
+
+      // Assert
+      const agent = screen.getByRole('button', { name: 'Write with an agent' });
+      const manual = screen.getByRole('button', { name: 'Add connection' });
+      expect({
+        first: Boolean(agent.compareDocumentPosition(manual) & Node.DOCUMENT_POSITION_FOLLOWING),
+        agent: agent.className.includes('bg-primary'),
+        manual: manual.className.includes('bg-background'),
+      }).toEqual({ first: true, agent: true, manual: true });
+    });
+
+    it('writes a new connection with an agent, and changes a card’s connection with one before its edit', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['workshops.start'] = Ok({});
+      const { user } = renderTab([TRACKER], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
+      await screen.findByRole('dialog', { name: 'New connection with an agent' });
+      await user.type(screen.getByLabelText('What should this connection reach?'), 'Issues{Enter}');
+      await user.keyboard('{Escape}');
+      const change = screen.getByRole('button', { name: 'Change Tracker with an agent' });
+      const before = Boolean(
+        change.compareDocumentPosition(screen.getByRole('button', { name: 'Edit Tracker' })) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      await user.click(change);
+      await screen.findByRole('dialog', { name: 'Change a connection with an agent' });
+      await user.type(screen.getByLabelText('What should change?'), 'Writes ask{Enter}');
+
+      // Assert
+      expect({
+        before,
+        started: client.commands
+          .filter((command) => command.name === 'workshops.start')
+          .map((command) => command.input),
+      }).toEqual({
+        before: true,
+        started: [
+          { kind: 'connection', text: 'Issues', floorId: 'floor-1' },
+          { kind: 'connection', text: 'Writes ask', floorId: 'floor-1', targetId: 'c-1' },
+        ],
+      });
+    });
+
+    it('lists the connections being written', () => {
+      // Act
+      renderTab([], new FakeOfficeClient(), {
+        workshops: [
+          { id: 'w-1', kind: 'connection', title: 'Issues', startedAt: NOW, working: false },
+          { id: 'w-2', kind: 'skill', title: 'lint', startedAt: NOW, working: false },
+        ],
+      });
+
+      // Assert
+      const list = within(screen.getByRole('region', { name: 'Being written' }));
+      expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['IssuesOpen']);
     });
   });
 

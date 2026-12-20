@@ -12,7 +12,7 @@ import { SkillsActions, SkillsTab } from '../catalog/SkillsTab';
 import { PageHeader } from '../PageHeader';
 import { RulesSection } from '../rules/RulesSection';
 import { AppsTab } from './AppsTab';
-import { ConnectionsTab } from './ConnectionsTab';
+import { ConnectionsActions, ConnectionsTab } from './ConnectionsTab';
 import { PlaybooksActions, PlaybooksTab } from './PlaybooksTab';
 
 const TABS = ['playbooks', 'connections', 'apps', 'agentTypes', 'skills', 'rules'] as const;
@@ -28,16 +28,6 @@ const HEADS = {
   skills: { subtitle: 'skills.subtitle', about: 'skills.about' },
   rules: { subtitle: 'rules.hint', about: 'rules.about' },
 } as const;
-
-/** The tabs whose header adds one thing with the button, and the key for that button. */
-const ADD = {
-  connections: 'connections.add',
-  apps: 'apps.add',
-} as const;
-
-type AddTab = keyof typeof ADD;
-
-const isAddTab = (tab: Tab): tab is AddTab => tab in ADD;
 
 const isTab = (value: string | null): value is Tab => TABS.some((tab) => tab === value);
 
@@ -76,18 +66,21 @@ export function LibraryPage() {
       : tab === 'skills' && floor
         ? t('skills.onFloor', { floor: floor.name })
         : t(HEADS[tab].subtitle);
-  const actions = isAddTab(tab) ? (
-    <Button onClick={() => setAdding(true)} disabled={adding}>
-      <Plus />
-      {t(ADD[tab])}
-    </Button>
-  ) : tab === 'playbooks' ? (
-    <PlaybooksActions adding={adding} onAdd={() => setAdding(true)} />
-  ) : tab === 'agentTypes' ? (
-    <AgentTypesActions />
-  ) : tab === 'skills' ? (
-    <SkillsActions adding={adding} onAdd={() => setAdding(true)} />
-  ) : undefined;
+  const actions =
+    tab === 'connections' ? (
+      <ConnectionsActions adding={adding} onAdd={() => setAdding(true)} />
+    ) : tab === 'apps' ? (
+      <Button onClick={() => setAdding(true)} disabled={adding}>
+        <Plus />
+        {t('apps.add')}
+      </Button>
+    ) : tab === 'playbooks' ? (
+      <PlaybooksActions adding={adding} onAdd={() => setAdding(true)} />
+    ) : tab === 'agentTypes' ? (
+      <AgentTypesActions />
+    ) : tab === 'skills' ? (
+      <SkillsActions adding={adding} onAdd={() => setAdding(true)} />
+    ) : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
