@@ -14,6 +14,8 @@ import type { TaskPlace } from '../../domain/models/TaskPlace';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { AttachmentStore } from '../../domain/ports/AttachmentStore';
 import { JsonFile } from '../../repositories/json-file/JsonFile';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
 const STAGING = ['.cubo', 'attachments'];
 const KEPT = z.array(z.object({ name: z.string(), mediaType: z.string(), data: z.string() }));
@@ -28,6 +30,7 @@ export class FileAttachmentStore implements AttachmentStore {
   constructor(
     private readonly folder: OfficeDataFolder,
     private readonly ids: StoredIds,
+    private readonly ignoreFile: OfficeIgnoreFile,
   ) {}
 
   async keep(
@@ -64,6 +67,8 @@ export class FileAttachmentStore implements AttachmentStore {
     try {
       await mkdir(staging, { recursive: true });
       await writeFile(join(staging, '.gitignore'), '*\n');
+      // Earlier versions wrote `.cubo/.gitignore` as `*`, which hid the apps there too.
+      await this.ignoreFile.replaceOld(folder);
       const taken = new Set<string>();
       const paths: string[] = [];
       for (const attachment of attachments) {

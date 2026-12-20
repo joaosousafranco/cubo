@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { access, constants, lstat, mkdir, rmdir, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FolderAccess } from '@cubo/contract/kernel/FolderAccess';
@@ -16,9 +16,8 @@ import type { Worktrees } from '../../domain/ports/Worktrees';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
-
-/** What a new worktree's `.cubo/.gitignore` keeps out: the office's scratch, and the ignore file itself. */
-const OFFICE_SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
 /** Worktrees next to the repository, in `<repo>.worktrees/<slug>`, each on its own branch. */
 @Injectable()
@@ -30,6 +29,7 @@ export class GitWorktrees implements Worktrees {
     private readonly errors: FileSystemErrors,
     private readonly accessRefusalCheck: AccessRefusalCheck,
     private readonly folderAccess: FolderAccess,
+    private readonly ignoreFile: OfficeIgnoreFile,
   ) {}
 
   async create(
@@ -62,26 +62,10 @@ export class GitWorktrees implements Worktrees {
       commit,
     ]);
     if (failure) return Fail(failure);
-    await this.ignoreOfficeFolder(path);
+    // The office keeps its scratch in the worktree's `.cubo` (attachments, agents' scripts): those folders are ignored,
+    // so they never stop a task from finishing nor go into the branch. Apps there are project work and stay in.
+    await this.ignoreFile.ignoreScratch(path);
     return Ok({ repository: root, path, branch: name.branch, start: commit });
-  }
-
-  /**
-   * The office keeps its scratch in the worktree's `.cubo` (attachments, agents' scripts): those folders are ignored, so
-   * they never stop a task from finishing nor go into the branch. Apps there are project work and stay in. An ignore file
-   * the repository has there stays as it is.
-   */
-  private async ignoreOfficeFolder(path: string): Promise<void> {
-    const office = join(path, '.cubo');
-    // A .cubo the repository keeps as a link leads out of the worktree: nothing is written through it.
-    await mkdir(office, { recursive: true })
-      .then(() => lstat(office))
-      .then((entry) =>
-        entry.isDirectory()
-          ? writeFile(join(office, '.gitignore'), OFFICE_SCRATCH, { flag: 'wx' })
-          : undefined,
-      )
-      .catch(() => undefined);
   }
 
   /**

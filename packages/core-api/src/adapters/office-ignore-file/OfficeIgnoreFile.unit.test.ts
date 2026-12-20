@@ -1,0 +1,131 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { OfficeIgnoreFile } from './OfficeIgnoreFile';
+
+const SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+
+describe('OfficeIgnoreFile', () => {
+  let folder: string;
+  let office: string;
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'xp-office-ignore-'));
+    office = join(folder, '.cubo');
+  });
+
+  afterEach(async () => {
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  describe('happy path', () => {
+    it('writes the scratch rules where there is no ignore file yet', async () => {
+      // Arrange
+      const ignore = new OfficeIgnoreFile();
+
+      // Act
+      await ignore.ignoreScratch(folder);
+
+      // Assert
+      expect(await readFile(join(office, '.gitignore'), 'utf8')).toBe(SCRATCH);
+    });
+
+    it.each(['*', '*\n', '  *  \n\n', '\n*\r\n'])(
+      'replaces an old ignore file of only %j, which hid the apps too',
+      async (old) => {
+        // Arrange
+        await mkdir(office);
+        await writeFile(join(office, '.gitignore'), old);
+        const ignore = new OfficeIgnoreFile();
+
+        // Act
+        await ignore.ignoreScratch(folder);
+        const created = await readFile(join(office, '.gitignore'), 'utf8');
+        await writeFile(join(office, '.gitignore'), old);
+        await ignore.replaceOld(folder);
+
+        // Assert
+        expect({
+          created,
+          replaced: await readFile(join(office, '.gitignore'), 'utf8'),
+        }).toEqual({ created: SCRATCH, replaced: SCRATCH });
+      },
+    );
+
+    it.each(['attachments/\n', '*\n!apps/\n', '**\n'])(
+      'leaves an ignore file of other content, %j, as it is',
+      async (own) => {
+        // Arrange
+        await mkdir(office);
+        await writeFile(join(office, '.gitignore'), own);
+        const ignore = new OfficeIgnoreFile();
+
+        // Act
+        await ignore.ignoreScratch(folder);
+        await ignore.replaceOld(folder);
+
+        // Assert
+        expect(await readFile(join(office, '.gitignore'), 'utf8')).toBe(own);
+      },
+    );
+
+    it('only replaces an old ignore file: where there is none, it writes none', async () => {
+      // Arrange
+      await mkdir(office);
+
+      // Act
+      await new OfficeIgnoreFile().replaceOld(folder);
+
+      // Assert
+      expect(existsSync(join(office, '.gitignore'))).toBe(false);
+    });
+  });
+
+  describe('error handling', () => {
+    it.skipIf(process.platform === 'win32')(
+      'writes nothing through a .cubo that is a link',
+      async () => {
+        // Arrange
+        const elsewhere = join(folder, 'elsewhere');
+        await mkdir(elsewhere);
+        await writeFile(join(elsewhere, '.gitignore'), '*\n');
+        await symlink(elsewhere, office);
+        const ignore = new OfficeIgnoreFile();
+
+        // Act
+        await ignore.ignoreScratch(folder);
+        await ignore.replaceOld(folder);
+
+        // Assert
+        expect(await readFile(join(elsewhere, '.gitignore'), 'utf8')).toBe('*\n');
+      },
+    );
+
+    it('gives up quietly when the ignore file cannot be written', async () => {
+      // Arrange
+      await mkdir(join(office, '.gitignore'), { recursive: true });
+
+      // Act
+      const done = new OfficeIgnoreFile().ignoreScratch(folder);
+
+      // Assert
+      await expect(done).resolves.toBeUndefined();
+    });
+
+    it('does nothing where there is no .cubo, nor a folder to make one in', async () => {
+      // Arrange
+      const file = join(folder, 'file');
+      await writeFile(file, 'not a folder');
+      const ignore = new OfficeIgnoreFile();
+
+      // Act
+      await ignore.ignoreScratch(file);
+      await ignore.replaceOld(folder);
+
+      // Assert
+      expect(existsSync(office)).toBe(false);
+    });
+  });
+});
