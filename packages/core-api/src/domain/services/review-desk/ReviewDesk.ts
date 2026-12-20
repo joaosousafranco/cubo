@@ -206,15 +206,13 @@ export class ReviewDesk {
       worktree.branch,
       base,
     );
-    if (isFailure(MergeConflictFailure)(mergeFailure)) {
-      // The packet stays with the files that conflict, so the user can keep it or send it back to resolve.
-      const { into, files } = mergeFailure;
-      const current = this.journal.get(taskId)!;
-      this.journal.save({
-        ...current,
-        review: { ...current.review!, mergeConflict: { into, files } },
-      });
-    }
+    // Every merge replaces what the last one noted: a conflict keeps the packet with the files that conflict, so the user
+    // can keep it or send it back to resolve; any other outcome clears the note.
+    const { mergeConflict: _last, ...review } = this.journal.get(taskId)!.review!;
+    const conflict = isFailure(MergeConflictFailure)(mergeFailure)
+      ? { mergeConflict: { into: mergeFailure.into, files: mergeFailure.files } }
+      : {};
+    this.journal.save({ ...this.journal.get(taskId)!, review: { ...review, ...conflict } });
     if (mergeFailure) return Fail(mergeFailure);
     return this.end(task, 'delivered', notify, merged.already ? merged.into : undefined);
   }
