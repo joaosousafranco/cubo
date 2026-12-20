@@ -2619,6 +2619,8 @@ export const en = {
     CopyBlockedFailure: 'The task’s work did not go back to the floor.',
     MergeConflictFailure:
       'This branch conflicts with {{into}} in {{files, list}}. Keep it as a branch, or send it back to resolve, in Review.',
+    CommitFailure:
+      'The files could not be committed, so nothing was shipped and they stay as they were. Git said: {{reason}}',
     UncommittedWorkFailure_one:
       '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
     UncommittedWorkFailure_other:

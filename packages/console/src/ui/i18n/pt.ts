@@ -2670,6 +2670,8 @@ export const pt: Dictionary = {
     CopyBlockedFailure: 'O trabalho da tarefa não voltou ao piso.',
     MergeConflictFailure:
       'Este ramo entra em conflito com {{into}} em {{files, list}}. Guarde-o como ramo, ou devolva-o para resolver, na Revisão.',
+    CommitFailure:
+      'Não foi possível fazer commit dos ficheiros: nada foi entregue e eles ficam como estavam. O git disse: {{reason}}',
     UncommittedWorkFailure_one:
       '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
     UncommittedWorkFailure_other:
