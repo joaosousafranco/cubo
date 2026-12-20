@@ -6,7 +6,7 @@ import {
   type SpecRequirement,
 } from '@cubo/contract/kernel/Spec';
 import { Plus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '../../components/IconButton';
 import { Button } from '../../components/primitives/button';
@@ -55,7 +55,7 @@ export function SpecRequirementForm({
     requirement?.scenarios.map((scenario) => ({ key: scenario.id, ...scenario })) ?? [blankRow()],
   );
   const [saving, setSaving] = useState(false);
-  const id = requirement?.id ?? 'new';
+  const id = useId();
 
   const change = (key: string, part: 'when' | 'then', value: string) =>
     setRows((current) => current.map((row) => (row.key === key ? { ...row, [part]: value } : row)));

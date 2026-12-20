@@ -68,17 +68,19 @@
   "overrides": [
     {
       "includes": [
-        "packages/contract/src/kernel/Spec*.ts",
         "packages/contract/src/contract/Commands.ts",
-        "packages/core-api/src/domain/models/FloorSpec*.ts",
-        "packages/core-api/src/domain/models/SpecText*.ts",
-        "packages/core-api/src/domain/models/Interview*.ts",
-        "packages/core-api/src/domain/services/floor-interview/**",
-        "packages/core-api/src/domain/services/spec-service/**",
-        "packages/core-api/src/communication/controllers/spec/**",
-        "packages/core-api/src/communication/tools/spec-tools/**",
-        "packages/console/src/ui/pages/rules/Spec*.tsx",
-        "packages/console/src/ui/pages/floor/OnboardingInterview*.tsx"
+        "packages/core-api/src/domain/models/FloorSpec.unit.test.ts",
+        "packages/core-api/src/domain/models/SpecText.unit.test.ts",
+        "packages/core-api/src/domain/models/Interview.ts",
+        "packages/core-api/src/domain/models/Interview.unit.test.ts",
+        "packages/core-api/src/domain/services/floor-interview/FloorInterview.unit.test.ts",
+        "packages/core-api/src/domain/services/spec-service/SpecService.unit.test.ts",
+        "packages/core-api/src/communication/controllers/spec/spec.controller.unit.test.ts",
+        "packages/core-api/src/communication/tools/spec-tools/SpecTools.unit.test.ts",
+        "packages/console/src/ui/pages/rules/SpecRequirementForm.tsx",
+        "packages/console/src/ui/pages/rules/SpecCapabilityCard.test.tsx",
+        "packages/console/src/ui/pages/floor/OnboardingInterview.tsx",
+        "packages/console/src/ui/pages/floor/OnboardingInterview.test.tsx"
       ],
       "linter": { "rules": { "suspicious": { "noThenProperty": "off" } } }
     },

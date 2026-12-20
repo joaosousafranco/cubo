@@ -28,7 +28,10 @@ function useSourceText(): (capability: SpecCapabilityView) => string {
   };
 }
 
-/** One requirement of a capability: its title, what must be true and its scenarios; edited in place or removed. */
+/**
+ * One requirement of a capability: its title, what must be true and its scenarios; edited in place, or removed after
+ * asking. A refused removal shows on the requirement, never in its edit form.
+ */
 function SpecRequirementItem({
   capabilityId,
   requirement,
@@ -37,8 +40,10 @@ function SpecRequirementItem({
   requirement: SpecRequirement;
 }) {
   const { t } = useTranslation();
-  const { send, failure, clear } = useSpecCommand();
+  const edit = useSpecCommand();
+  const removal = useSpecCommand();
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   if (editing) {
     return (
@@ -46,22 +51,33 @@ function SpecRequirementItem({
         <SpecRequirementForm
           requirement={requirement}
           label={t('spec.editRequirement')}
-          failure={failure}
+          failure={edit.failure}
           onSave={(input) =>
-            send('spec.updateRequirement', {
+            edit.send('spec.updateRequirement', {
               capabilityId,
               requirementId: requirement.id,
               ...input,
             })
           }
           onDone={() => {
-            clear();
+            edit.clear();
             setEditing(false);
           }}
         />
       </li>
     );
   }
+
+  const startEditing = () => {
+    removal.clear();
+    setConfirming(false);
+    setEditing(true);
+  };
+
+  const remove = () => {
+    setConfirming(false);
+    void removal.send('spec.removeRequirement', { capabilityId, requirementId: requirement.id });
+  };
 
   return (
     <li aria-label={requirement.title} className="flex flex-col gap-1 rounded-md border px-3 py-2">
@@ -70,15 +86,10 @@ function SpecRequirementItem({
           <p className="text-sm font-medium">{requirement.title}</p>
           <p className="text-sm text-muted-foreground">{requirement.statement}</p>
         </div>
-        <IconButton label={t('spec.editRequirement')} onClick={() => setEditing(true)}>
+        <IconButton label={t('spec.editRequirement')} onClick={startEditing}>
           <Pencil aria-hidden />
         </IconButton>
-        <IconButton
-          label={t('spec.removeRequirement')}
-          onClick={() =>
-            void send('spec.removeRequirement', { capabilityId, requirementId: requirement.id })
-          }
-        >
+        <IconButton label={t('spec.removeRequirement')} onClick={() => setConfirming(true)}>
           <Trash2 aria-hidden />
         </IconButton>
       </div>
@@ -92,7 +103,18 @@ function SpecRequirementItem({
           ))}
         </ul>
       )}
-      <SpecFailure message={failure} />
+      <SpecFailure message={removal.failure} />
+      {confirming && (
+        <fieldset className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="flex-1">{t('spec.confirmRemoveRequirement')}</span>
+          <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
+            {t('dialogs.cancel')}
+          </Button>
+          <Button size="sm" variant="destructive" onClick={remove}>
+            {t('spec.remove')}
+          </Button>
+        </fieldset>
+      )}
     </li>
   );
 }

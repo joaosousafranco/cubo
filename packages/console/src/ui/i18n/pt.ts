@@ -1071,6 +1071,8 @@ export const pt: Dictionary = {
     drop: 'Descartar',
     removeCapability: 'Remover a capacidade',
     removeRequirement: 'Remover o requisito',
+    confirmRemoveRequirement:
+      'Remover este requisito e os seus cenários? As novas tarefas deixam de o ler.',
     remove: 'Remover',
     confirmRemove:
       'Remover esta capacidade e os seus requisitos? As novas tarefas deixam de a ler.',
