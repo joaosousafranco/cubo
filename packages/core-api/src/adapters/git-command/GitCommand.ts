@@ -26,14 +26,33 @@ export class GitCommand {
     return failure ? Fail(failure) : Ok(bytes.toString('utf8'));
   }
 
+  /** Runs git in a folder with what it reads on its standard input, such as paths too many for a command line. */
+  async runWithInput(
+    folder: string,
+    args: readonly string[],
+    input: string,
+  ): Promise<Result<string, WorkspaceFailure>> {
+    const [bytes, failure] = await this.execute(folder, args, {}, input);
+    return failure ? Fail(failure) : Ok(bytes.toString('utf8'));
+  }
+
   /** Runs git in a folder and gives back what it printed, byte for byte: a file's contents, which may not be text. */
   runBytes(
     folder: string,
     args: readonly string[],
     env: Readonly<Record<string, string>> = {},
   ): Promise<Result<Buffer, WorkspaceFailure>> {
+    return this.execute(folder, args, env, undefined);
+  }
+
+  private execute(
+    folder: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>>,
+    input: string | undefined,
+  ): Promise<Result<Buffer, WorkspaceFailure>> {
     return new Promise((resolve) => {
-      execFile(
+      const child = execFile(
         this.program,
         [...args],
         {
@@ -57,6 +76,7 @@ export class GitCommand {
           );
         },
       );
+      if (input !== undefined) child.stdin!.end(input);
     });
   }
 

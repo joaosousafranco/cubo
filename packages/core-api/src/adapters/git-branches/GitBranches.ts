@@ -142,18 +142,26 @@ export class GitBranches implements Branches {
     message: string,
     scratch: readonly string[],
   ): Promise<WorkspaceFailure | undefined> {
-    const steps = [
-      ['add', '--all'],
-      ...(scratch.length > 0
-        ? [['reset', '-q', '--', ...scratch.map((path) => `:(literal)${path}`)]]
-        : []),
-      [...(await this.identity(folder)), 'commit', '--quiet', '-m', message],
-    ];
-    for (const step of steps) {
-      const [, failure] = await this.git.run(folder, step);
-      if (failure) return failure;
+    const [, addFailure] = await this.git.run(folder, ['add', '--all']);
+    if (addFailure) return addFailure;
+    if (scratch.length > 0) {
+      // The paths go on standard input: as many as an agent leaves would not fit on a command line on Windows.
+      const [, resetFailure] = await this.git.runWithInput(
+        folder,
+        ['reset', '-q', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        scratch.map((path) => `:(literal)${path}\0`).join(''),
+      );
+      if (resetFailure) return resetFailure;
     }
-    return undefined;
+    const identity = await this.identity(folder);
+    const [, commitFailure] = await this.git.run(folder, [
+      ...identity,
+      'commit',
+      '--quiet',
+      '-m',
+      message,
+    ]);
+    return commitFailure;
   }
 
   /** Every change in the checkout, untracked files one by one; what the ignore rules hide is not there. */
