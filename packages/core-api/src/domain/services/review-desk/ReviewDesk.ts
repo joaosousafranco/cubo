@@ -7,6 +7,7 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 import { CommitFailure } from '../../models/CommitFailure';
 import type { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
+import type { TaskArtifacts } from '../../models/Files';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { MergeConflictFailure } from '../../models/MergeConflictFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
@@ -35,7 +36,7 @@ import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { FilesService } from '../files-service/FilesService';
+import { type FilesFailure, FilesService } from '../files-service/FilesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -269,6 +270,23 @@ export class ReviewDesk {
     // Every file is committed now, whatever the merge after does: the packet shows the plain ways to ship again.
     this.listUncommitted(task, []);
     return Ok(undefined);
+  }
+
+  /**
+   * What a task's work changed, read each time Review opens. An open packet's note of files nobody committed is read
+   * again with it: a worktree that could not be read when the packet was built shows its "Commit and …" buttons once it
+   * can. While the worktree still cannot be read, the note stays as it was.
+   */
+  async taskFiles(
+    taskId: string,
+  ): Promise<Result<TaskArtifacts, FilesFailure | TaskNotFoundFailure>> {
+    const files = await this.files.taskFiles(taskId);
+    const [task] = this.inReview(taskId, 'read');
+    if (task?.worktree && !task.outcome) {
+      const [dirty] = await this.branches.uncommitted(task.worktree.path);
+      if (dirty) this.listUncommitted(task, dirty);
+    }
+    return files;
   }
 
   /** Lists on the packet the files nobody committed in the task's worktree, or none. */
