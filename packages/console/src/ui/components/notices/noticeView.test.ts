@@ -44,21 +44,20 @@ describe('noticeView', () => {
     // Assert
     expect({ here, gone }).toEqual({
       here: {
-        title: 'Ada joined as a Software Engineer',
+        title: 'Ada joined as Software Engineer',
         tone: 'success',
         person: aPerson(),
         open: { staffId: 'staff-1' },
       },
-      gone: { title: 'Zeno joined as a mystery', tone: 'success' },
+      gone: { title: 'Zeno joined as mystery', tone: 'success' },
     });
   });
 
   it.each([
-    ['automation-qa', 'Automation QA', 'an Automation QA'],
-    ['unit-director', 'Unit Director', 'a Unit Director'],
-    ['ux-writer', 'UX Writer', 'a UX Writer'],
-    ['engineer', 'engineer', 'an engineer'],
-  ])('says “a” or “an” before the type by its first sound: %s', (agentTypeId, title, expected) => {
+    ['automation-qa', 'Automation QA'],
+    ['unit-director', 'Unit Director'],
+    ['engineer', 'engineer'],
+  ])('names the type with no article before it: %s', (agentTypeId, title) => {
     // Arrange
     const hired = { kind: 'hired' as const, staffId: 'staff-1', name: 'Ada', agentTypeId };
     const snapshot = aSnapshot({
@@ -69,30 +68,47 @@ describe('noticeView', () => {
     // Act
     const user = viewOf(hired, snapshot);
     const auto = viewOf(outcome({ outcome: 'hired', agentTypeId }), snapshot);
-
-    // Assert
-    expect({ user: user.title, auto: auto.detail }).toEqual({
-      user: `Ada joined as ${expected}`,
-      auto: `Everyone of the type was working, so Ada joined as ${expected}.`,
-    });
-  });
-
-  it('names the type with no article in Portuguese', () => {
-    // Arrange
-    const snapshot = aSnapshot({
-      agentTypes: [anAgentType({ id: 'automation-qa', title: 'QA de Automação' })],
-    });
-
-    // Act
-    const view = noticeView(
-      new OfficeSelectors(),
-      aNotice({ kind: 'hired', staffId: 'staff-1', name: 'Ada', agentTypeId: 'automation-qa' }),
+    const queued = viewOf(
+      outcome({ outcome: 'queued', staffId: undefined, name: undefined, agentTypeId }),
       snapshot,
-      i18n.getFixedT('pt-PT'),
     );
 
     // Assert
-    expect(view.title).toBe('Ada entrou como QA de Automação');
+    expect({ user: user.title, auto: auto.detail, queued: queued.detail }).toEqual({
+      user: `Ada joined as ${title}`,
+      auto: `Everyone of that type was busy, so the office hired Ada as ${title}.`,
+      queued: `Waiting for someone without work (${title}).`,
+    });
+  });
+
+  it('tells of a hire in Portuguese with no article before the type, whoever was hired', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask()],
+      agentTypes: [anAgentType({ id: 'automation-qa', title: 'QA de Automação' })],
+    });
+    const pt = i18n.getFixedT('pt-PT');
+    const view = (notice: NoticeBody) =>
+      noticeView(new OfficeSelectors(), aNotice(notice), snapshot, pt);
+
+    // Act
+    const user = view({
+      kind: 'hired',
+      staffId: 'staff-1',
+      name: 'Ada',
+      agentTypeId: 'automation-qa',
+    });
+    const auto = view(outcome({ outcome: 'hired', agentTypeId: 'automation-qa' }));
+
+    // Assert
+    expect({ user: user.title, auto: [auto.title, auto.detail, auto.tag] }).toEqual({
+      user: 'Ada entrou como QA de Automação',
+      auto: [
+        'O escritório contratou Ada automaticamente',
+        'Não havia ninguém livre desse tipo, por isso o escritório contratou Ada como QA de Automação.',
+        'contratação automática',
+      ],
+    });
   });
 
   it('tells of someone who left', () => {
@@ -141,7 +157,7 @@ describe('noticeView', () => {
     expect(view).toEqual(
       expect.objectContaining({
         title: 'Ada was hired automatically',
-        detail: 'Everyone of the type was working, so Ada joined as a Software Engineer.',
+        detail: 'Everyone of that type was busy, so the office hired Ada as Software Engineer.',
         tone: 'success',
         tag: 'auto-hired',
       }),
@@ -161,7 +177,7 @@ describe('noticeView', () => {
       person: 'Waiting for Ada.',
       type: {
         title: 'Task queued',
-        detail: 'Waiting for a Software Engineer without work.',
+        detail: 'Waiting for someone without work (Software Engineer).',
         tone: 'info',
       },
     });

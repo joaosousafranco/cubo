@@ -421,7 +421,7 @@ describe('NewTaskDialog', () => {
     // Assert
     expect({
       prompt: await screen.findByLabelText('What should be done?'),
-      usual: screen.getByText('A Reviewer task usually takes 300K–700K tokens.'),
+      usual: screen.getByText('Reviewer tasks usually take 300K–700K tokens.'),
     }).toEqual({
       prompt: expect.objectContaining({ value: 'You: Why?\n\nGrace: Because.' }),
       usual: expect.anything(),

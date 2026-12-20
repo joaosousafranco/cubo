@@ -226,8 +226,8 @@ describe('AttentionCenter', () => {
     expect({ shown, tag, commands: client.commands }).toEqual({
       shown: [
         'Bob left the office',
-        'Ada joined as a Software Engineer',
-        'Dee joined as a Software Engineer',
+        'Ada joined as Software Engineer',
+        'Dee joined as Software Engineer',
         'Task queued',
         'Cy was hired automatically',
       ],
