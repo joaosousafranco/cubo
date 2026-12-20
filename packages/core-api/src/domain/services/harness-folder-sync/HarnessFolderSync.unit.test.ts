@@ -744,7 +744,7 @@ describe('HarnessFolderSync', () => {
       expect(built.manifest.all()).toEqual([{ id: 'floor-1:.claude', paths: [path] }]);
     });
 
-    it('removes the folders the cleanup left empty, up to the harness folder, and keeps one with the user’s file', async () => {
+    it('removes the folders the cleanup left empty below the harness folder, never that folder, and keeps one with the user’s file', async () => {
       // Arrange
       const emptied = await writtenThenOff([aSkill()]);
       const files = new FakeFiles();
@@ -761,7 +761,8 @@ describe('HarnessFolderSync', () => {
         emptied: emptied.files.removedFolders,
         shared: files.removedFolders,
       }).toEqual({
-        emptied: ['.claude/skills/review', '.claude/skills', '.claude'],
+        // .claude may have been there before the office: it stays, even empty.
+        emptied: ['.claude/skills/review', '.claude/skills'],
         shared: ['.claude/skills/review', '.claude/skills'],
       });
     });
@@ -810,6 +811,118 @@ describe('HarnessFolderSync', () => {
             kept: 1,
           },
         ],
+      });
+    });
+  });
+
+  describe('writing over its own files on a floor with its library in the project', () => {
+    const REVIEW = '.claude/skills/review/SKILL.md';
+    const PLAN = '.claude/skills/plan/SKILL.md';
+    const CHANGED = '---\nname: review\ndescription: Reviews\n---\nNew.\n';
+
+    /** A later sync over the same folder and record, with the review skill changed in the library. */
+    const resync = (first: ReturnType<typeof setup>, files: FakeFiles) =>
+      new HarnessFolderSync(
+        first.floors,
+        first.agentTypes,
+        skillsOf([aSkill({ text: CHANGED }), aSkill({ id: 'plan' })]),
+        files,
+        first.manifest,
+        SETTINGS,
+        models.builtInHarnesses,
+        models.floorLibrary,
+        models.agentTypeRules,
+        models.folderAgentTypeFormat,
+        models.materializedIds,
+        first.events,
+      );
+
+    it('keeps a file the user changed since it wrote it, forgets it and tells the user', async () => {
+      // Arrange
+      const files = new FakeFiles();
+      const first = setup({ files, skills: [aSkill(), aSkill({ id: 'plan' })] });
+      await first.sync.sync('floor-1', { id: 'claude-code' });
+      await files.write('/work', REVIEW, 'My own review.');
+
+      // Act
+      const [, failure] = await resync(first, files).sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      const [record] = await first.manifest.get('floor-1:.claude');
+      expect({
+        failure,
+        review: files.written.get(REVIEW),
+        paths: record?.paths,
+        hashes: Object.keys(record?.hashes ?? {}),
+        notices: cleaned(first),
+      }).toEqual({
+        failure: undefined,
+        review: 'My own review.',
+        paths: [PLAN],
+        hashes: [PLAN],
+        notices: [
+          {
+            kind: 'libraryCleaned',
+            floorId: 'floor-1',
+            floorName: 'orders-api',
+            removed: 0,
+            kept: 1,
+          },
+        ],
+      });
+    });
+
+    it('keeps a file that is no longer text, and passes on a failure reading one', async () => {
+      // Arrange
+      const files = new FakeFiles();
+      const first = setup({ files, skills: [aSkill(), aSkill({ id: 'plan' })] });
+      await first.sync.sync('floor-1', { id: 'claude-code' });
+      files.binary.add(REVIEW);
+      const unreadable = new FakeFiles();
+      const other = setup({ files: unreadable, skills: [aSkill()] });
+      await other.sync.sync('floor-1', { id: 'claude-code' });
+      unreadable.failRead.set(REVIEW, new FileNotReadableFailure(REVIEW));
+
+      // Act
+      await resync(first, files).sync('floor-1', { id: 'claude-code' });
+      const [, failure] = await other.sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      const [record] = await first.manifest.get('floor-1:.claude');
+      expect({ paths: record?.paths, failure }).toEqual({
+        paths: [PLAN],
+        failure: new FileNotReadableFailure(REVIEW),
+      });
+    });
+
+    it('on a record from before hashes, writes over a file as it would write it now and keeps any other', async () => {
+      // Arrange
+      const files = new FakeFiles();
+      const built = setup({ files, skills: [aSkill(), aSkill({ id: 'plan' })] });
+      for (const [path, text] of [
+        [REVIEW, `${aSkill().text}\n`],
+        [PLAN, 'A plan, from an office that wrote it differently or from the user.'],
+      ] as const) {
+        await files.create('/work', path, 'file');
+        await files.write('/work', path, text);
+      }
+      await built.manifest.save({ id: 'floor-1:.claude', paths: [REVIEW, PLAN] });
+
+      // Act
+      await built.sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      const [record] = await built.manifest.get('floor-1:.claude');
+      expect({
+        plan: files.written.get(PLAN),
+        paths: record?.paths,
+        hashes: Object.keys(record?.hashes ?? {}),
+        kept: cleaned(built).map((notice) => 'kept' in notice && notice.kept),
+      }).toEqual({
+        plan: 'A plan, from an office that wrote it differently or from the user.',
+        paths: [REVIEW],
+        hashes: [REVIEW],
+        kept: [1],
       });
     });
   });

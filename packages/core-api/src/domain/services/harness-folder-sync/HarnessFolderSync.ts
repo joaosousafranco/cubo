@@ -55,6 +55,9 @@ type Pruned = {
 /** What became of one path: already gone, removed, kept as the user's, or still there after a failure. */
 type Outcome = 'gone' | 'removed' | 'changed' | 'failed';
 
+/** What a write did: wrote the file, left one the user put there first, or left one the user changed since. */
+type Put = 'written' | 'theirs' | 'changed';
+
 /**
  * Writes a floor's library into the folder its harness reads (Claude Code's `.claude`, the cross-harness `.agents`), so
  * the skills and agents show up there as the harness's own, but only on a floor that asked for it
@@ -142,14 +145,18 @@ export class HarnessFolderSync {
     if (recordFailure) return Fail(recordFailure);
     const ours = new Set(record?.paths ?? []);
     const written = new Map<string, string>();
+    let changed = 0;
     for (const [path, text] of desired) {
-      const [wrote, failure] = await this.put(floor.path, path, text, ours.has(path));
+      // A record from before hashes has only what the office would write now to compare with.
+      const expected = ours.has(path) ? (record?.hashes?.[path] ?? this.hashOf(text)) : undefined;
+      const [put, failure] = await this.put(floor.path, path, text, expected);
       if (failure) return Fail(failure);
-      if (wrote) written.set(path, this.hashOf(text));
+      if (put === 'written') written.set(path, this.hashOf(text));
+      if (put === 'changed') changed += 1;
     }
     const stale = [...ours].filter((one) => !desired.has(one));
     const pruned = await this.prune(floor.path, home, stale, record?.hashes);
-    this.tell(floor, pruned.removed, pruned.kept);
+    this.tell(floor, pruned.removed, pruned.kept + changed);
     return this.manifest.save(
       this.record(id, [...written.keys(), ...pruned.left], {
         ...record?.hashes,
@@ -206,7 +213,7 @@ export class HarnessFolderSync {
     let removed = 0;
     let kept = 0;
     for (const path of paths) {
-      const outcome = await this.removeOwn(root, path, expected);
+      const outcome = await this.removeOwn(root, home, path, expected);
       if (outcome === 'failed') left.push(path);
       if (outcome === 'removed') removed += 1;
       if (outcome === 'changed') kept += 1;
@@ -222,6 +229,7 @@ export class HarnessFolderSync {
 
   private async removeOwn(
     root: string,
+    home: string,
     path: string,
     expected: (path: string) => Promise<string | undefined>,
   ): Promise<Outcome> {
@@ -237,7 +245,7 @@ export class HarnessFolderSync {
     }
     const [, unlinkFailure] = await this.files.unlink(root, path);
     if (unlinkFailure) return this.outcomeOf(unlinkFailure);
-    await this.removeEmptyFolders(root, path);
+    await this.removeEmptyFolders(root, home, path);
     return 'removed';
   }
 
@@ -246,10 +254,14 @@ export class HarnessFolderSync {
     return failure instanceof FileNotFoundFailure ? 'gone' : 'failed';
   }
 
-  /** The folders above a removed file, nearest first up to the harness folder, while each is left empty. */
-  private async removeEmptyFolders(root: string, path: string): Promise<void> {
+  /**
+   * The folders above a removed file, nearest first, while each is left empty; never the harness folder itself, which may
+   * have been there before the office.
+   */
+  private async removeEmptyFolders(root: string, home: string, path: string): Promise<void> {
     const segments = path.split('/');
-    for (let depth = segments.length - 1; depth >= 1; depth -= 1) {
+    const top = home.split('/').length;
+    for (let depth = segments.length - 1; depth > top; depth -= 1) {
       const [gone] = await this.files.removeEmptyFolder(root, segments.slice(0, depth).join('/'));
       if (!gone) return;
     }
@@ -284,15 +296,16 @@ export class HarnessFolderSync {
   }
 
   /**
-   * Writes a file, making the folders above it first, and answers whether it did. A file already there is written over
-   * only when the office wrote it before (`ours`); one the user put there is left as it is.
+   * Writes a file, making the folders above it first, and answers what it did. A file already there is written over only
+   * when the office wrote it before (`expected` holds the hash of what it wrote) and it still is as the office wrote it;
+   * one the user put there, or changed since, is left as it is.
    */
   private async put(
     root: string,
     path: string,
     text: string,
-    ours: boolean,
-  ): Promise<Result<boolean, FileFailure | FileChangeFailure>> {
+    expected: string | undefined,
+  ): Promise<Result<Put, FileFailure | FileChangeFailure>> {
     const segments = path.split('/');
     let dir = '';
     for (const segment of segments.slice(0, -1)) {
@@ -301,9 +314,14 @@ export class HarnessFolderSync {
       if (failure && !(failure instanceof FileExistsFailure)) return Fail(failure);
     }
     const [, createFailure] = await this.files.create(root, path, 'file');
-    if (createFailure instanceof FileExistsFailure && !ours) return Ok(false);
     if (createFailure && !(createFailure instanceof FileExistsFailure)) return Fail(createFailure);
+    if (createFailure) {
+      if (expected === undefined) return Ok('theirs');
+      const [content, readFailure] = await this.files.read(root, path);
+      if (readFailure) return Fail(readFailure);
+      if (content.kind !== 'text' || this.hashOf(content.text) !== expected) return Ok('changed');
+    }
     const [, writeFailure] = await this.files.write(root, path, text);
-    return writeFailure ? Fail(writeFailure) : Ok(true);
+    return writeFailure ? Fail(writeFailure) : Ok('written');
   }
 }
