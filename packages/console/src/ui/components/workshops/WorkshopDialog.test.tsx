@@ -6,6 +6,7 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { type DialogRequest, useDialogs } from '../dialogs/DialogsContext';
 import { WorkshopsList } from './WorkshopsList';
 
@@ -297,6 +298,41 @@ describe('WorkshopDialog', () => {
       gone: true,
     });
   });
+});
+
+describe('WorkshopDialog for a playbook', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it.each([
+    [
+      'en',
+      'New playbook with an agent',
+      /writes the PLAYBOOK.md with you/,
+      'How should this work go?',
+    ],
+    [
+      'pt-PT',
+      'Novo playbook com um agente',
+      /escreve o PLAYBOOK.md consigo/,
+      'Como deve correr este trabalho?',
+    ],
+  ])(
+    'names a new playbook and asks how the work goes (%s)',
+    async (language, title, hint, first) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderWithOffice(<Open request={{ kind: 'workshop', workshopKind: 'playbook' }} />);
+      const dialog = await screen.findByRole('dialog', { name: title });
+
+      // Assert
+      expect({
+        hint: within(dialog).getByText(hint) !== null,
+        first: within(dialog).getByLabelText(first) !== null,
+      }).toEqual({ hint: true, first: true });
+    },
+  );
 });
 
 describe('WorkshopsList', () => {

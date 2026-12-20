@@ -13,7 +13,7 @@ import { PageHeader } from '../PageHeader';
 import { RulesSection } from '../rules/RulesSection';
 import { AppsTab } from './AppsTab';
 import { ConnectionsTab } from './ConnectionsTab';
-import { PlaybooksTab } from './PlaybooksTab';
+import { PlaybooksActions, PlaybooksTab } from './PlaybooksTab';
 
 const TABS = ['playbooks', 'connections', 'apps', 'agentTypes', 'skills', 'rules'] as const;
 
@@ -31,7 +31,6 @@ const HEADS = {
 
 /** The tabs whose header adds one thing with the button, and the key for that button. */
 const ADD = {
-  playbooks: 'playbooks.add',
   connections: 'connections.add',
   apps: 'apps.add',
 } as const;
@@ -82,6 +81,8 @@ export function LibraryPage() {
       <Plus />
       {t(ADD[tab])}
     </Button>
+  ) : tab === 'playbooks' ? (
+    <PlaybooksActions adding={adding} onAdd={() => setAdding(true)} />
   ) : tab === 'agentTypes' ? (
     <AgentTypesActions />
   ) : tab === 'skills' ? (
