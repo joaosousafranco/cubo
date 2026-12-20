@@ -199,6 +199,21 @@ describe('PermissionCard', () => {
       });
     });
 
+    it('names the change by its heading and keeps it in a scrolling box, so the answers stay in reach', () => {
+      // Act
+      renderPermission(plan(true));
+
+      // Assert
+      const change = screen.getByRole('region', { name: 'Intended spec change' });
+      const heading = within(change).getByRole('heading', { level: 4 });
+      expect({
+        labelledBy: change.getAttribute('aria-labelledby') === heading.id,
+        label: change.getAttribute('aria-label'),
+        bounded: ['max-h-64', 'overflow-y-auto'].every((name) => change.classList.contains(name)),
+        focusable: change.tabIndex,
+      }).toEqual({ labelledBy: true, label: null, bounded: true, focusable: 0 });
+    });
+
     it('says in Portuguese that no spec change was recorded', async () => {
       // Arrange
       await act(() => i18n.changeLanguage('pt-PT'));

@@ -2460,6 +2460,8 @@ export const en = {
       pickFor: 'What to do with {{title}}',
       apply: 'Apply anyway',
       skip: 'Skip',
+      waitsForPicks:
+        'Merge, pull request and accept wait until each out-of-date change is applied anyway or skipped.',
     },
     blocked: 'What keeps the work from being accepted',
     conflicts: 'Changed on the floor too',
