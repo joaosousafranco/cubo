@@ -292,6 +292,100 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         told: [],
       });
     }, 40_000);
+
+    /** Main moves on with a commit of its own, made by hand in the project. */
+    async function mainMovesOn() {
+      await writeFile(join(office.project, 'other.txt'), 'Someone else’s work.\n');
+      await git(office.project, 'add', 'other.txt');
+      await git(office.project, 'commit', '-q', '-m', 'Other work');
+    }
+
+    it.each([
+      ['fast-forwarded', ['merge', '--ff-only', 'main']],
+      ['reset', ['reset', '-q', '--hard', 'main']],
+    ])(
+      'has nothing to merge for a branch with no commit of its own %s onto a main that moved on, and is not delivered',
+      async (_, moveOnto) => {
+        // Arrange
+        const { floorId, staffId } = await gitFloor();
+        const taskId = await packet(floorId, staffId, 'hello there');
+        await mainMovesOn();
+        await git(worktreeOf(taskId), ...moveOnto);
+        const before = await mainTip();
+
+        // Act
+        const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+        // Assert
+        expect({
+          moved: (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim(),
+          ok: shipped.ok,
+          failure: shipped.ok ? undefined : shipped.failure,
+          outcome: office.task(taskId)?.outcome,
+          main: await mainTip(),
+          told: await alreadyMerged(),
+        }).toEqual({
+          moved: before,
+          ok: false,
+          failure: expect.objectContaining({
+            message: expect.stringContaining('nothing to merge'),
+          }),
+          outcome: undefined,
+          main: before,
+          told: [],
+        });
+      },
+      40_000,
+    );
+
+    it('is delivered as already in main for a branch with its own commit that main fast-forwarded to by hand', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      await git(office.project, 'merge', '--ff-only', branchOf(taskId));
+      const before = await commitsOnMain();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        ok: shipped.ok,
+        outcome: office.task(taskId)?.outcome,
+        newCommits: (await commitsOnMain()) - before,
+        told: await alreadyMerged(),
+      }).toEqual({ ok: true, outcome: 'delivered', newCommits: 0, told: ['main'] });
+    }, 40_000);
+
+    it('is delivered as already in main for a branch with its own commit, rebased onto a main that moved on and then merged by hand', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const own = (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim();
+      await mainMovesOn();
+      await git(worktreeOf(taskId), 'rebase', '-q', 'main');
+      await git(office.project, 'merge', '--ff-only', branchOf(taskId));
+      const rewritten = (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim() !== own;
+      const before = await commitsOnMain();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      expect({
+        rewritten,
+        ok: shipped.ok,
+        outcome: office.task(taskId)?.outcome,
+        newCommits: (await commitsOnMain()) - before,
+        told: await alreadyMerged(),
+      }).toEqual({
+        rewritten: true,
+        ok: true,
+        outcome: 'delivered',
+        newCommits: 0,
+        told: ['main'],
+      });
+    }, 40_000);
   });
 
   describe('a merge that conflicts', () => {
