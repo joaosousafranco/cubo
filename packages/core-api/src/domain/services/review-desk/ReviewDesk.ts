@@ -25,6 +25,7 @@ import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { TurnReading } from '../../models/TurnReading';
 import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import type { WorkspaceFailure } from '../../models/WorkspaceFailure';
+import type { Worktree } from '../../models/Worktree';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Branches, type MergeFailure } from '../../ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -320,12 +321,12 @@ export class ReviewDesk {
     // remove a worktree it cannot read too. Only a branch that stayed means the work is still there.
     if (!task.worktree) return Ok(undefined);
     const [, kept] = await this.branches.remove(task.worktree.repository, task.worktree.branch);
-    if (kept && listed?.known === false) this.tellWorkKept(task);
+    if (kept && listed?.known === false) this.tellWorkKept(task, task.worktree);
     return Ok(undefined);
   }
 
-  /** The user dropped work whose changes could not be read: it was kept, for them to look at. */
-  private tellWorkKept(task: Task): void {
+  /** The user dropped work whose changes could not be read: it was kept, on its branch in its worktree, for them. */
+  private tellWorkKept(task: Task, worktree: Worktree): void {
     this.events.publish({
       type: 'notice',
       notice: {
@@ -333,6 +334,8 @@ export class ReviewDesk {
         taskId: task.id,
         title: task.title,
         ...(task.staffId ? { staffId: task.staffId } : {}),
+        branch: worktree.branch,
+        folder: worktree.path,
       },
     });
   }

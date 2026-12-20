@@ -411,31 +411,42 @@ describe('noticeView', () => {
     });
   });
 
-  it('tells that dropped work was kept because its changes could not be read, and opens its task', () => {
+  it('tells that dropped work was kept because its changes could not be read, where it is, and opens its task', () => {
     // Act
     const view = viewOf({
       kind: 'workKept',
       taskId: 'task-1',
       title: 'Fix the VAT rounding',
       staffId: 'staff-1',
+      branch: 'office/ada',
+      folder: '/work/orders.worktrees/ada',
     });
     const pt = noticeView(
       new OfficeSelectors(),
-      aNotice({ kind: 'workKept', taskId: 'task-1', title: 'Fix' }),
+      aNotice({
+        kind: 'workKept',
+        taskId: 'task-1',
+        title: 'Fix',
+        branch: 'office/ada',
+        folder: '/work/orders.worktrees/ada',
+      }),
       SNAPSHOT,
       i18n.getFixedT('pt-PT'),
     );
 
     // Assert
-    expect({ view, pt: pt.title }).toEqual({
+    expect({ view, pt: [pt.title, pt.detail] }).toEqual({
       view: {
         title: 'The work was kept because its changes could not be read',
-        detail: 'Fix the VAT rounding',
+        detail: 'Fix the VAT rounding: still on branch office/ada, in /work/orders.worktrees/ada',
         tone: 'warning',
         person: aPerson(),
         open: { staffId: 'staff-1', taskId: 'task-1' },
       },
-      pt: 'O trabalho foi guardado porque não foi possível ler as alterações',
+      pt: [
+        'O trabalho foi guardado porque não foi possível ler as alterações',
+        'Fix: continua no ramo office/ada, em /work/orders.worktrees/ada',
+      ],
     });
   });
 

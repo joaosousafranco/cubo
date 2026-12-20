@@ -793,8 +793,21 @@ describe('ReviewDesk', () => {
       }).toEqual({
         outcomes: ['dropped', 'dropped', 'dropped', 'dropped'],
         notices: [
-          { kind: 'workKept', taskId: 'unread', title: 'Fix it', staffId: expect.any(String) },
-          { kind: 'workKept', taskId: 'alone', title: 'Alone' },
+          {
+            kind: 'workKept',
+            taskId: 'unread',
+            title: 'Fix it',
+            staffId: expect.any(String),
+            branch: WORKTREE.branch,
+            folder: WORKTREE.path,
+          },
+          {
+            kind: 'workKept',
+            taskId: 'alone',
+            title: 'Alone',
+            branch: WORKTREE.branch,
+            folder: WORKTREE.path,
+          },
         ],
       });
     });

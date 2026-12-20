@@ -163,7 +163,11 @@ export function noticeView(
     case 'workKept':
       return {
         title: t('toast.workKept'),
-        detail: notice.title,
+        detail: t('toast.workKeptAt', {
+          task: notice.title,
+          branch: notice.branch,
+          folder: notice.folder,
+        }),
         tone: 'warning',
         ...about,
         ...atTask(notice.taskId),
