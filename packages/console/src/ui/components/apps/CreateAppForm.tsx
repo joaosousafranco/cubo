@@ -1,5 +1,5 @@
 import { useInjection } from '@jsfsi-core/ts-react';
-import { FolderOpen, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -15,19 +15,16 @@ import { GlobalSwitch } from './GlobalSwitch';
 
 /**
  * Makes an app from the user's description: a task on the floor whose person writes it and puts it there. Opens that task
- * once the office shows it, so the user sees it made. With `onFolder`, it offers installing from a folder with an APP.md,
- * the other way in.
+ * once the office shows it, so the user sees it made.
  */
 export function CreateAppForm({
   floorId: chosen,
   onDone,
-  onFolder,
   className,
 }: {
   /** The floor it starts on; the user can pick another. */
   floorId: string | undefined;
   onDone: () => void;
-  onFolder?: () => void;
   className?: string;
 }) {
   const startedTasks = useInjection(StartedTasks);
@@ -96,18 +93,6 @@ export function CreateAppForm({
         </NativeSelect>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {onFolder && (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="mr-auto px-0"
-            onClick={onFolder}
-          >
-            <FolderOpen />
-            {t('apps.create.fromFolder')}
-          </Button>
-        )}
         <Button type="button" variant="outline" onClick={onDone}>
           {t('dialogs.cancel')}
         </Button>

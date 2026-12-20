@@ -1542,6 +1542,14 @@ export const pt: Dictionary = {
       'Descreva a app que quer e uma pessoa do piso fá-la com as ferramentas que já tem: o APP.md (o nome, para que serve, a página, o líder e uma secção "## " por comando com a linha "Run:") e a página, que corre sem rede e recebe o estado ao vivo. Também pode instalar uma a partir de uma pasta com um APP.md. Cada app pode estar em todos os pisos, ser copiada para outro piso ou apagada, e só faz o que ligar.',
     add: 'Criar uma app',
     none: 'Ainda não há apps. Crie uma: descreva-a e uma pessoa do piso fá-la.',
+    change: {
+      title: 'Alterar {{name}} com um agente',
+      request: 'O que deve mudar?',
+      hint: 'Uma pessoa em {{floor}} altera a pasta da app e instala-a de novo; um comando alterado começa desligado.',
+      submit: 'Alterar',
+      changing: 'A começar…',
+    },
+    fromFolder: 'Instalar a partir de uma pasta',
     create: {
       request: 'O que deve fazer a app?',
       placeholder:
@@ -1553,7 +1561,6 @@ export const pt: Dictionary = {
         'Em todos os pisos. Fica na sua pasta do Cubo, não num projeto, e corre na pasta do piso onde é usada.',
       submit: 'Criar',
       creating: 'A começar…',
-      fromFolder: 'Instalar a partir de uma pasta',
     },
     installTitle: 'Instalar uma app a partir de uma pasta',
     folder: 'Pasta da app',

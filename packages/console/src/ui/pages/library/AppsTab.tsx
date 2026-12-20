@@ -1,7 +1,17 @@
 import type { AppPreview, AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { AppGrants } from '@cubo/contract/kernel/Apps';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { AppWindow, Copy, Earth, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AppWindow,
+  Copy,
+  Earth,
+  ExternalLink,
+  FolderOpen,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  WandSparkles,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps } from '../../../domain/models/Apps';
@@ -9,10 +19,12 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
+import { ChangeAppForm } from '../../components/apps/ChangeAppForm';
 import { CreateAppForm } from '../../components/apps/CreateAppForm';
 import { GlobalSwitch } from '../../components/apps/GlobalSwitch';
 import { GrantSwitches } from '../../components/apps/GrantSwitches';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
+import { IconButton } from '../../components/IconButton';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import {
@@ -178,6 +190,7 @@ function AppCard({ app }: { app: AppView }) {
   const { openDialog } = useDialogs();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [changing, setChanging] = useState(false);
   const floor = selectors.floorById(snapshot, app.floorId);
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -215,6 +228,13 @@ function AppCard({ app }: { app: AppView }) {
         disabled={busy}
         onChange={(grants) => void act(() => run('apps.grant', { appId: app.id, grants }))}
       />
+      {changing && (
+        <ChangeAppForm
+          app={app}
+          floorName={floor?.name ?? app.floorId}
+          onDone={() => setChanging(false)}
+        />
+      )}
       {confirming ? (
         <div
           role="alert"
@@ -239,6 +259,13 @@ function AppCard({ app }: { app: AppView }) {
             <ExternalLink />
             {t('apps.open')}
           </Button>
+          <IconButton
+            label={t('workshops.changeWith', { name: app.title })}
+            aria-expanded={changing}
+            onClick={() => setChanging(!changing)}
+          >
+            <WandSparkles aria-hidden />
+          </IconButton>
           <CopyMenu
             app={app}
             disabled={busy}
@@ -263,24 +290,41 @@ function AppCard({ app }: { app: AppView }) {
   );
 }
 
-/** The Library's apps: create one from a description (or install one from a folder), and each app with what it may do. */
-export function AppsTab({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
+/** How an app is being added: written by an agent from a description, or installed from a folder. */
+export type AppAdding = false | 'agent' | 'folder';
+
+/** The apps header: writing one with an agent first and highlighted, installing one from a folder after it. */
+export function AppsActions({
+  adding,
+  onAdd,
+}: {
+  adding: AppAdding;
+  onAdd: (way: 'agent' | 'folder') => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Button onClick={() => onAdd('agent')} disabled={adding === 'agent'}>
+        <Sparkles />
+        {t('workshops.write')}
+      </Button>
+      <Button variant="outline" onClick={() => onAdd('folder')} disabled={adding === 'folder'}>
+        <FolderOpen />
+        {t('apps.fromFolder')}
+      </Button>
+    </>
+  );
+}
+
+/** The Library's apps: write one with an agent or install one from a folder, and each app with what it may do. */
+export function AppsTab({ adding, onAdded }: { adding: AppAdding; onAdded: () => void }) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const current = useCurrentFloor();
-  const [fromFolder, setFromFolder] = useState(false);
-  const done = () => {
-    setFromFolder(false);
-    onAdded();
-  };
   return (
     <>
-      {adding &&
-        (fromFolder ? (
-          <InstallForm onDone={done} />
-        ) : (
-          <CreateAppForm floorId={current?.id} onDone={done} onFolder={() => setFromFolder(true)} />
-        ))}
+      {adding === 'folder' && <InstallForm onDone={onAdded} />}
+      {adding === 'agent' && <CreateAppForm floorId={current?.id} onDone={onAdded} />}
       {snapshot.apps.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <AppWindow className="size-4" />

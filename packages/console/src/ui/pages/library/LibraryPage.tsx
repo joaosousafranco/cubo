@@ -1,17 +1,15 @@
-import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
-import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { AgentTypesActions, AgentTypesTab } from '../catalog/AgentTypesTab';
 import { SkillsActions, SkillsTab } from '../catalog/SkillsTab';
 import { PageHeader } from '../PageHeader';
 import { RulesSection } from '../rules/RulesSection';
-import { AppsTab } from './AppsTab';
+import { type AppAdding, AppsActions, AppsTab } from './AppsTab';
 import { ConnectionsActions, ConnectionsTab } from './ConnectionsTab';
 import { PlaybooksActions, PlaybooksTab } from './PlaybooksTab';
 
@@ -41,7 +39,7 @@ export function LibraryPage() {
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const [params, setParams] = useSearchParams();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<AppAdding>(false);
   const asked = params.get('tab');
   const tab: Tab = isTab(asked) ? asked : 'playbooks';
   const suggested = floor
@@ -68,18 +66,15 @@ export function LibraryPage() {
         : t(HEADS[tab].subtitle);
   const actions =
     tab === 'connections' ? (
-      <ConnectionsActions adding={adding} onAdd={() => setAdding(true)} />
+      <ConnectionsActions adding={adding !== false} onAdd={() => setAdding('agent')} />
     ) : tab === 'apps' ? (
-      <Button onClick={() => setAdding(true)} disabled={adding}>
-        <Plus />
-        {t('apps.add')}
-      </Button>
+      <AppsActions adding={adding} onAdd={setAdding} />
     ) : tab === 'playbooks' ? (
-      <PlaybooksActions adding={adding} onAdd={() => setAdding(true)} />
+      <PlaybooksActions adding={adding !== false} onAdd={() => setAdding('agent')} />
     ) : tab === 'agentTypes' ? (
       <AgentTypesActions />
     ) : tab === 'skills' ? (
-      <SkillsActions adding={adding} onAdd={() => setAdding(true)} />
+      <SkillsActions adding={adding !== false} onAdd={() => setAdding('agent')} />
     ) : undefined;
 
   return (
@@ -110,13 +105,17 @@ export function LibraryPage() {
             )}
           </SegmentedItem>
         </Segmented>
-        {tab === 'playbooks' && <PlaybooksTab adding={adding} onAdded={() => setAdding(false)} />}
+        {tab === 'playbooks' && (
+          <PlaybooksTab adding={adding !== false} onAdded={() => setAdding(false)} />
+        )}
         {tab === 'connections' && (
-          <ConnectionsTab adding={adding} onAdded={() => setAdding(false)} />
+          <ConnectionsTab adding={adding !== false} onAdded={() => setAdding(false)} />
         )}
         {tab === 'apps' && <AppsTab adding={adding} onAdded={() => setAdding(false)} />}
         {tab === 'agentTypes' && <AgentTypesTab />}
-        {tab === 'skills' && <SkillsTab adding={adding} onAdded={() => setAdding(false)} />}
+        {tab === 'skills' && (
+          <SkillsTab adding={adding !== false} onAdded={() => setAdding(false)} />
+        )}
         {tab === 'rules' &&
           (floor ? (
             <RulesSection floor={floor} />

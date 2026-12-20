@@ -40,7 +40,7 @@ describe('LibraryPage', () => {
 
   it.each([
     ['Connections', 'Add connection'],
-    ['Apps', 'Create an app'],
+    ['Apps', 'Install from a folder'],
   ])('switches to the %s section, showing its own add action', async (tab, add) => {
     // Arrange
     const { user } = renderPage();
@@ -59,6 +59,8 @@ describe('LibraryPage', () => {
     ['/library', ['Write with an agent', 'Add playbook']],
     ['/library?tab=agentTypes', ['Write with an agent', 'Write an AGENT.md', 'New agent type']],
     ['/library?tab=skills', ['Write with an agent', 'Add skill']],
+    ['/library?tab=connections', ['Write with an agent', 'Add connection']],
+    ['/library?tab=apps', ['Write with an agent', 'Install from a folder']],
   ])('puts the agent first and highlighted on %s, and the manual ways after it', (route, names) => {
     // Act
     renderPage({}, route);

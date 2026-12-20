@@ -46,10 +46,9 @@ const appCommands = (client: FakeOfficeClient) =>
 
 const grant = (name: string) => screen.getByRole('switch', { name });
 
-/** Opens the form that installs an app from a folder: the other way in, from the form that creates one. */
+/** Opens the form that installs an app from a folder: the manual way in, beside writing one with an agent. */
 async function openInstall(user: ReturnType<typeof renderApps>['user']) {
-  await user.click(screen.getByRole('button', { name: 'Create an app' }));
-  await user.click(screen.getByRole('button', { name: 'Install from a folder instead' }));
+  await user.click(screen.getByRole('button', { name: 'Install from a folder' }));
 }
 
 describe('AppsTab', () => {
@@ -275,7 +274,7 @@ describe('AppsTab', () => {
     const client = new FakeOfficeClient();
     client.commandResults['apps.create'] = Ok({ nothing: true });
     const { user } = renderApps({ client, tasks: [aTask({ id: 'task-9' })] });
-    await user.click(screen.getByRole('button', { name: 'Create an app' }));
+    await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
     const create = screen.getByRole('button', { name: 'Create' });
     const empty = create.hasAttribute('disabled');
     await user.type(
@@ -314,7 +313,7 @@ describe('AppsTab', () => {
       route: '/library?tab=apps',
       snapshot: aSnapshot({ floors: [] }),
     });
-    await user.click(screen.getByRole('button', { name: 'Create an app' }));
+    await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
     await user.type(screen.getByLabelText('What should the app do?'), 'A board');
 
     // Act
@@ -385,7 +384,7 @@ describe('AppsTab', () => {
     const client = new FakeOfficeClient();
     client.commandResults['apps.create'] = Ok({ taskId: 'task-9' });
     const { user } = renderApps({ client });
-    await user.click(screen.getByRole('button', { name: 'Create an app' }));
+    await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
     await user.type(screen.getByLabelText('What should the app do?'), 'A changelog board');
 
     // Act
@@ -407,7 +406,7 @@ describe('AppsTab', () => {
     });
   });
 
-  it('starts the create form on the floor shown last, offers the folder link, and makes a global app there, then opens its task', async () => {
+  it('starts the create form on the floor shown last, without the folder link the header now has, and makes a global app there, then opens its task', async () => {
     // Arrange
     localStorage.setItem(LAST_FLOOR_KEY, 'floor-2');
     const client = new FakeOfficeClient();
@@ -420,12 +419,10 @@ describe('AppsTab', () => {
         tasks: [aTask({ id: 'task-9', floorId: 'floor-2' })],
       }),
     });
-    await user.click(screen.getByRole('button', { name: 'Create an app' }));
+    await user.click(screen.getByRole('button', { name: 'Write with an agent' }));
     const form = screen.getByRole('form', { name: 'Create an app' });
     const floor = within(form).getByLabelText<HTMLSelectElement>('Make it on').value;
-    const folder = Boolean(
-      within(form).queryByRole('button', { name: 'Install from a folder instead' }),
-    );
+    const folder = Boolean(within(form).queryByRole('button', { name: /Install from a folder/ }));
     await user.type(within(form).getByLabelText('What should the app do?'), 'A changelog board');
     await user.click(within(form).getByRole('switch', { name: 'Global app' }));
 
@@ -436,9 +433,77 @@ describe('AppsTab', () => {
     // Assert
     expect({ floor, folder, sent: appCommands(client).map((command) => command.input) }).toEqual({
       floor: 'floor-2',
-      folder: true,
+      folder: false,
       sent: [{ floorId: 'floor-2', request: 'A changelog board', global: true }],
     });
+  });
+
+  it('puts writing an app with an agent first and highlighted, and installing one from a folder after it', () => {
+    // Act
+    renderApps();
+
+    // Assert
+    const agent = screen.getByRole('button', { name: 'Write with an agent' });
+    const manual = screen.getByRole('button', { name: 'Install from a folder' });
+    expect({
+      first: Boolean(agent.compareDocumentPosition(manual) & Node.DOCUMENT_POSITION_FOLLOWING),
+      agent: agent.className.includes('bg-primary'),
+      manual: manual.className.includes('bg-background'),
+    }).toEqual({ first: true, agent: true, manual: true });
+  });
+
+  it('changes an app with an agent, as a task on its floor, and opens that task', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.change'] = Ok({ nothing: true });
+    const { user } = renderApps({ client, apps: [anApp()], tasks: [aTask({ id: 'task-9' })] });
+    await user.click(screen.getByRole('button', { name: 'Change Release notes with an agent' }));
+    const form = within(screen.getByRole('form', { name: 'Change Release notes with an agent' }));
+    const hint = form.getByText(/A person on orders-api changes the app’s folder/).isConnected;
+    const submit = form.getByRole('button', { name: 'Change it' });
+    const empty = submit.hasAttribute('disabled');
+    await user.type(form.getByLabelText('What should change?'), '  Add a publish button  ');
+
+    // Act
+    await user.click(submit);
+    const stayed = Boolean(
+      screen.queryByRole('form', { name: 'Change Release notes with an agent' }),
+    );
+    client.commandResults['apps.change'] = Ok({ taskId: 'task-9' });
+    await user.click(submit);
+    await waitFor(() => expect(locationSpy.current).toBe('/floors/floor-1/tasks/task-9'));
+
+    // Assert
+    expect({
+      hint,
+      empty,
+      stayed,
+      sent: appCommands(client).map((command) => [command.name, command.input]),
+    }).toEqual({
+      hint: true,
+      empty: true,
+      stayed: true,
+      sent: [
+        ['apps.change', { appId: 'app-1', request: 'Add a publish button' }],
+        ['apps.change', { appId: 'app-1', request: 'Add a publish button' }],
+      ],
+    });
+  });
+
+  it('cancels changing an app, and names the floor by its id when the office no longer shows it', async () => {
+    // Arrange
+    const { user } = renderApps({ apps: [anApp({ floorId: 'floor-gone' })] });
+    await user.click(screen.getByRole('button', { name: 'Change Release notes with an agent' }));
+    const hint = screen.getByText(/A person on floor-gone changes/).isConnected;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Assert
+    expect({
+      hint,
+      form: screen.queryByRole('form', { name: 'Change Release notes with an agent' }),
+    }).toEqual({ hint: true, form: null });
   });
 
   it('installs an app from a folder on every floor', async () => {
