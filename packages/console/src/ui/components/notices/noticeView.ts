@@ -152,6 +152,14 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'alreadyMerged':
+      return {
+        title: t('toast.alreadyMerged', { base: notice.into }),
+        detail: notice.title,
+        tone: 'success',
+        ...about,
+        ...atTask(notice.taskId),
+      };
     case 'libraryCleaned':
       return {
         title:

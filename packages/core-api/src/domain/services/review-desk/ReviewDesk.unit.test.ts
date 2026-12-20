@@ -1237,6 +1237,54 @@ describe('ReviewDesk', () => {
         }).toEqual({ titles: ['Pay by card', 'merged', 'accepted'], left: [], notices: [] });
       });
 
+      it('a branch the user already merged by hand is delivered with its change, and the user told it is already in', async () => {
+        // Arrange
+        const started = { ...WORKTREE, start: 'abc123' };
+        const built = await withSpec(
+          [
+            aTask({
+              id: 'merged',
+              title: 'Pay by card',
+              staffId: 'staff-1',
+              status: 'idle',
+              worktree: started,
+              review: PACKET,
+            }),
+          ],
+          [intended('merged', [adding('merged')])],
+        );
+        built.branches.alreadyIn = true;
+
+        // Act
+        const [, failure] = await built.review.ship('merged', 'merge');
+
+        // Assert
+        expect({
+          failure,
+          outcome: built.journal.get('merged')?.outcome,
+          titles: titles(built),
+          calls: built.branches.calls,
+          told: built.events
+            .ofType('notice')
+            .filter((event) => event.notice.kind === 'alreadyMerged')
+            .map((event) => event.notice),
+        }).toEqual({
+          failure: undefined,
+          outcome: 'delivered',
+          titles: ['Pay by card', 'merged'],
+          calls: ['merge /work/orders-api office/ada main from abc123'],
+          told: [
+            {
+              kind: 'alreadyMerged',
+              taskId: 'merged',
+              title: 'Pay by card',
+              staffId: 'staff-1',
+              into: 'main',
+            },
+          ],
+        });
+      });
+
       it('a pull request waits, then writes its change once when both the report and a look see it merged', async () => {
         // Arrange
         const built = await withSpec(

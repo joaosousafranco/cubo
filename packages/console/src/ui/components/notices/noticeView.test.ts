@@ -324,6 +324,35 @@ describe('noticeView', () => {
       open: { staffId: 'staff-1', taskId: 'task-1' },
     });
   });
+  it('tells that a branch merged by hand was already in its base, and opens its task', () => {
+    // Act
+    const view = viewOf({
+      kind: 'alreadyMerged',
+      taskId: 'task-1',
+      title: 'Fix the VAT rounding',
+      staffId: 'staff-1',
+      into: 'main',
+    });
+    const pt = noticeView(
+      new OfficeSelectors(),
+      aNotice({ kind: 'alreadyMerged', taskId: 'task-1', title: 'Fix', into: 'main' }),
+      SNAPSHOT,
+      i18n.getFixedT('pt-PT'),
+    );
+
+    // Assert
+    expect({ view, pt: pt.title }).toEqual({
+      view: {
+        title: 'Already in main',
+        detail: 'Fix the VAT rounding',
+        tone: 'success',
+        person: aPerson(),
+        open: { staffId: 'staff-1', taskId: 'task-1' },
+      },
+      pt: 'Já está em main',
+    });
+  });
+
   describe('libraryCleaned', () => {
     const cleanedUp = (removed: number, kept: number): NoticeBody => ({
       kind: 'libraryCleaned',

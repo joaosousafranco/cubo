@@ -187,6 +187,7 @@ describe('git workspaces', () => {
       // Assert
       expect({
         worktree,
+        start: await git(folder, 'rev-parse', 'main'),
         created,
         failure,
         gone: existsSync(worktree!.path),
@@ -196,7 +197,9 @@ describe('git workspaces', () => {
           repository: folder,
           path: join(parent, 'orders-api.worktrees', 'ada-1'),
           branch: 'office/ada-1',
+          start: worktree!.start,
         },
+        start: `${worktree!.start}\n`,
         created: true,
         failure: undefined,
         gone: false,
@@ -276,7 +279,10 @@ describe('git workspaces', () => {
       ).create(folder, { slug: 'ada-2', branch: 'office/ada-2' }, undefined);
 
       // Assert
-      expect(existsSync(join(worktree!.path, 'README.md'))).toBe(true);
+      expect({
+        made: existsSync(join(worktree!.path, 'README.md')),
+        start: worktree!.start,
+      }).toEqual({ made: true, start: (await git(folder, 'rev-parse', 'HEAD')).trim() });
     });
 
     it('refuses a worktree that is already there, and one git cannot make', async () => {
@@ -296,8 +302,15 @@ describe('git workspaces', () => {
         worktrees.create(folder, { slug: 'ada-3', branch: 'office/ada-1' }, undefined),
       ]);
 
+      const [, noBase] = await worktrees.create(
+        folder,
+        { slug: 'ada-4', branch: 'office/ada-4' },
+        'no-such-branch',
+      );
+
       // Assert
-      expect({ there: there?.message, taken: taken?.message }).toEqual({
+      expect({ there: there?.message, taken: taken?.message, noBase: noBase?.message }).toEqual({
+        noBase: expect.stringMatching(/^git rev-parse --verify failed: /),
         there: `A worktree already exists at ${join(parent, 'orders-api.worktrees', 'ada-1')}.`,
         taken: expect.stringMatching(/^git worktree add failed: .*office\/ada-1/),
       });
