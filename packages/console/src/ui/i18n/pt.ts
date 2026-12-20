@@ -2319,6 +2319,10 @@ export const pt: Dictionary = {
     scheduledRun: 'Ronda agendada {{n}}',
   },
   toast: {
+    specApplied_one: '1 requisito de “{{task}}” mudou na especificação do piso',
+    specApplied_other: '{{count}} requisitos de “{{task}}” mudaram na especificação do piso',
+    specSkipped: 'Não aplicados: {{titles}}',
+    openSpec: 'Abrir a especificação',
     leadAnswered_one: '{{lead}} respondeu à pergunta de {{name}}',
     leadAnswered_other: '{{lead}} respondeu às {{count}} perguntas de {{name}}',
     recovered_one: 'O escritório reiniciou: 1 tarefa ficou parada',
@@ -2563,6 +2567,12 @@ export const pt: Dictionary = {
     new: 'Por ler',
   },
   failures: {
+    SpecPicksNeededFailure:
+      'Há alterações à especificação do piso desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
+    SpecPicksNeededFailure_one:
+      '1 alteração à especificação do piso está desatualizada: escolha se a aplica ou não e entregue de novo.',
+    SpecPicksNeededFailure_other:
+      '{{count}} alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     CopyBlockedFailure: 'O trabalho da tarefa não voltou ao piso.',
     CopyBlockedFailure_conflicts_one:
       '1 ficheiro também foi alterado no piso: escolha uma versão dele na Revisão e aceite de novo.',

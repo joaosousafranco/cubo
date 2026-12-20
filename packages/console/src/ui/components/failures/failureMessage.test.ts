@@ -27,6 +27,10 @@ describe('failureMessage', () => {
       'Another program holds 1 file, or it may not be written: close it and accept again.',
     ],
     [
+      { name: 'SpecPicksNeededFailure', taskId: 'task-1', count: 2 },
+      '2 changes to the floor’s spec are out of date: pick whether to apply or skip each, then ship again.',
+    ],
+    [
       {
         name: 'InvalidKeptScriptFailure',
         why: 'clash',

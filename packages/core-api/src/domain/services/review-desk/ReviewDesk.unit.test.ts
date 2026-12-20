@@ -1,11 +1,16 @@
+import type { SpecDelta } from '@cubo/contract/kernel/Spec';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
+import { TEST_NOW } from '../../../../test/TestSystem';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
 import { MAX_CHECK_OUTPUT } from '../../models/Review';
+import type { SpecCapability } from '../../models/SpecCapability';
+import type { SpecChange } from '../../models/SpecChange';
+import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
@@ -960,6 +965,284 @@ describe('ReviewDesk', () => {
       expect({ gone, folder }).toEqual({
         gone: new TaskNotFoundFailure('nope'),
         folder: new NoBranchFailure('task-1'),
+      });
+    });
+  });
+  describe('the floor’s spec', () => {
+    const PAY = {
+      id: 'req-pay',
+      title: 'Pay by card',
+      statement: 'A buyer pays with a card.',
+      scenarios: [{ id: 'scn-pay', when: 'the card is valid', then: 'the order is paid' }],
+    };
+    const CHECKOUT: SpecCapability = {
+      id: 'cap-checkout',
+      floorId: 'floor-1',
+      name: 'Checkout',
+      description: 'Paying for an order.',
+      requirements: [PAY],
+      kept: true,
+      source: { kind: 'you' },
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const adding = (title: string): SpecDelta => ({
+      id: `dlt-${title}`,
+      kind: 'add',
+      capability: 'Checkout',
+      capabilityId: 'cap-checkout',
+      title,
+      statement: 'It works.',
+      scenarios: [{ id: `scn-${title}`, when: 'asked', then: 'it works' }],
+    });
+    /** A change to the requirement as it was before someone edited it: the floor's spec moved past it. */
+    const OUTDATED: SpecDelta = {
+      id: 'dlt-old',
+      kind: 'change',
+      capabilityId: 'cap-checkout',
+      requirementId: 'req-pay',
+      title: 'Pay by wallet',
+      statement: 'A buyer pays with a wallet.',
+      scenarios: PAY.scenarios,
+      base: { ...PAY, statement: 'A buyer pays.' },
+    };
+    const intended = (id: string, deltas: readonly SpecDelta[]): SpecChange => ({
+      id,
+      floorId: 'floor-1',
+      deltas,
+      marks: [],
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    });
+
+    async function withSpec(tasks: Task[], changes: SpecChange[]) {
+      const built = testOffice({
+        floors: [aFloor({ git: { baseBranch: 'main' } })],
+        tasks,
+        spec: [CHECKOUT],
+        specChanges: changes,
+      });
+      await built.journal.load();
+      await built.rules.load();
+      await built.spec.load();
+      await built.specChanges.load();
+      return built;
+    }
+
+    const titles = (built: Awaited<ReturnType<typeof withSpec>>) =>
+      built.spec
+        .kept('floor-1')
+        .flatMap((capability) => capability.requirements.map((r) => r.title));
+    const specNotices = (built: Awaited<ReturnType<typeof withSpec>>) =>
+      built.events.ofType('notice').filter((event) => event.notice.kind === 'specApplied');
+
+    describe('happy path', () => {
+      it('merging and accepting write the change into the spec; keeping and dropping let it go', async () => {
+        // Arrange
+        const built = await withSpec(
+          [
+            aTask({ id: 'merged', status: 'idle', worktree: WORKTREE, review: PACKET }),
+            aTask({ id: 'accepted', status: 'idle', review: PACKET }),
+            aTask({ id: 'kept', status: 'idle', worktree: WORKTREE, review: PACKET }),
+            aTask({ id: 'dropped', status: 'idle', worktree: WORKTREE, review: PACKET }),
+          ],
+          ['merged', 'accepted', 'kept', 'dropped'].map((id) => intended(id, [adding(id)])),
+        );
+
+        // Act
+        await built.review.ship('merged', 'merge');
+        await built.review.ship('accepted', 'accept');
+        await built.review.keep('kept');
+        await built.review.drop('dropped');
+
+        // Assert
+        expect({
+          titles: titles(built),
+          left: built.specChangeRecords.all(),
+          notices: specNotices(built),
+        }).toEqual({ titles: ['Pay by card', 'merged', 'accepted'], left: [], notices: [] });
+      });
+
+      it('a pull request waits, then writes its change once when both the report and a look see it merged', async () => {
+        // Arrange
+        const built = await withSpec(
+          [aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })],
+          [intended('task-1', [adding('Receipt')])],
+        );
+        await built.review.ship('task-1', 'pullRequest');
+        const waiting = built.specChanges.of('task-1');
+        built.branches.reached.add('office/ada');
+
+        // Act
+        await Promise.all([
+          built.review.follow(),
+          built.review.report('task-1', { state: 'merged', nextRun: 'green' }),
+        ]);
+        await built.review.report('task-1', { state: 'merged', nextRun: 'green' });
+
+        // Assert
+        expect({
+          waiting: waiting?.id,
+          titles: titles(built),
+          left: built.specChangeRecords.all(),
+          notices: specNotices(built).length,
+          outcome: built.journal.get('task-1')?.outcome,
+        }).toEqual({
+          waiting: 'task-1',
+          titles: ['Pay by card', 'Receipt'],
+          left: [],
+          notices: 1,
+          outcome: 'delivered',
+        });
+      });
+
+      it('a pull request reported closed lets its change go, and a look after never writes it', async () => {
+        // Arrange
+        const built = await withSpec(
+          [aTask({ status: 'idle', worktree: WORKTREE, following: { since: TEST_NOW } })],
+          [intended('task-1', [adding('Receipt')])],
+        );
+        built.branches.reached.add('office/ada');
+
+        // Act
+        await built.review.report('task-1', { state: 'closed' });
+        await built.review.follow();
+
+        // Assert
+        expect({
+          titles: titles(built),
+          left: built.specChangeRecords.all(),
+          outcome: built.journal.get('task-1')?.outcome,
+        }).toEqual({ titles: ['Pay by card'], left: [], outcome: 'dropped' });
+      });
+
+      it('keeping one attempt lets the others’ changes go, and the kept one’s stays', async () => {
+        // Arrange
+        const RACE = { id: 'race-1', of: 3 };
+        const built = await withSpec(
+          [
+            aTask({ id: 'one', status: 'idle', review: PACKET, race: { ...RACE, attempt: 1 } }),
+            aTask({ id: 'two', status: 'idle', review: PACKET, race: { ...RACE, attempt: 2 } }),
+            aTask({
+              id: 'three',
+              status: 'idle',
+              following: { since: TEST_NOW },
+              race: { ...RACE, attempt: 3 },
+            }),
+          ],
+          ['one', 'two', 'three'].map((id) => intended(id, [adding(id)])),
+        );
+
+        // Act
+        await built.review.keepAttempt('one');
+        await built.review.ship('one', 'accept');
+
+        // Assert
+        expect({ titles: titles(built), left: built.specChangeRecords.all() }).toEqual({
+          titles: ['Pay by card', 'one'],
+          left: [],
+        });
+      });
+
+      it('ships an out-of-date delta as picked', async () => {
+        // Arrange
+        const built = await withSpec(
+          [aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })],
+          [intended('task-1', [OUTDATED, adding('Receipt')])],
+        );
+
+        // Act
+        const [, failure] = await built.review.ship('task-1', 'merge', {}, { 'dlt-old': 'apply' });
+
+        // Assert
+        expect({ failure, titles: titles(built) }).toEqual({
+          failure: undefined,
+          titles: ['Pay by wallet', 'Receipt'],
+        });
+      });
+
+      it('finishing on its own writes the change and tells the user', async () => {
+        // Arrange
+        const built = await withSpec(
+          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [intended('task-1', [adding('Receipt')])],
+        );
+
+        // Act
+        await built.review.finishOnItsOwn(built.journal.get('task-1')!);
+
+        // Assert
+        expect({
+          titles: titles(built),
+          notices: specNotices(built).map((event) => event.notice),
+        }).toEqual({
+          titles: ['Pay by card', 'Receipt'],
+          notices: [
+            {
+              kind: 'specApplied',
+              taskId: 'task-1',
+              title: 'Fix the bug',
+              floorId: 'floor-1',
+              staffId: 'staff-1',
+              applied: ['Receipt'],
+              skipped: [],
+              more: 0,
+            },
+          ],
+        });
+      });
+    });
+
+    describe('error handling', () => {
+      it.each(['merge', 'pullRequest', 'accept'] as const)(
+        'refuses to %s while an out-of-date delta has no pick, and the packet stays',
+        async (way) => {
+          // Arrange
+          const built = await withSpec(
+            [aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })],
+            [intended('task-1', [OUTDATED])],
+          );
+
+          // Act
+          const [, failure] = await built.review.ship('task-1', way);
+
+          // Assert
+          expect({
+            failure,
+            task: built.journal.get('task-1'),
+            calls: built.branches.calls,
+            change: built.specChanges.of('task-1')?.id,
+          }).toEqual({
+            failure: new SpecPicksNeededFailure('task-1', 1),
+            task: expect.objectContaining({ status: 'idle', review: PACKET }),
+            calls: [],
+            change: 'task-1',
+          });
+        },
+      );
+
+      it('finishing on its own leaves a packet for the user while an out-of-date delta has no pick', async () => {
+        // Arrange
+        const built = await withSpec(
+          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [intended('task-1', [OUTDATED])],
+        );
+
+        // Act
+        await built.review.finishOnItsOwn(built.journal.get('task-1')!);
+
+        // Assert
+        expect({
+          task: built.journal.get('task-1'),
+          titles: titles(built),
+          change: built.specChanges.of('task-1')?.id,
+          notices: specNotices(built),
+        }).toEqual({
+          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+          titles: ['Pay by card'],
+          change: 'task-1',
+          notices: [],
+        });
       });
     });
   });

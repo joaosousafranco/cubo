@@ -37,3 +37,9 @@ export type DeltaInput = {
   readonly scenarios?: readonly ScenarioInput[];
   readonly why?: string;
 };
+
+/** What applying an intended change did: the titles of the requirements it wrote, and of those it skipped. */
+export type SpecApplied = {
+  readonly applied: readonly string[];
+  readonly skipped: readonly string[];
+};

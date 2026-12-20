@@ -217,6 +217,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.floorSpec,
     models.specText,
+    models.intendedChanges,
   );
   const specChangeRecords = new InMemoryRepository<SpecChange>(options.specChanges ?? []);
   const specChanges = new SpecChangeService(
@@ -483,6 +484,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.repeat,
     models.attachments,
     models.autonomy,
+    specChanges,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
@@ -552,6 +554,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.playbookRules,
     models.turnReading,
     models.review,
+    specChanges,
   );
   const reader = new TurnReader(
     journal,
