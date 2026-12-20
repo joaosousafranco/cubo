@@ -98,9 +98,19 @@ class FakeFiles implements WorkspaceFiles {
 }
 
 function setup(
-  options: { skills?: Skill[]; agentTypes?: AgentType[]; floor?: Floor; files?: FakeFiles } = {},
+  options: {
+    skills?: Skill[];
+    agentTypes?: AgentType[];
+    floor?: Floor;
+    files?: FakeFiles;
+    /** Whether the floor asked for its library in the project; the sync tests below mostly do. */
+    inProject?: boolean;
+  } = {},
 ) {
-  const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
+  const floor = options.floor ?? aFloor();
+  const floors = new InMemoryRepository<Floor>([
+    options.inProject === false ? floor : { ...floor, libraryInProject: true },
+  ]);
   const agentTypes = new InMemoryRepository<AgentType>(options.agentTypes ?? []);
   const manifest = new InMemoryRepository<MaterializedSet>();
   const files = options.files ?? new FakeFiles();
@@ -399,5 +409,77 @@ describe('HarnessFolderSync', () => {
       writeFailure?.name,
       saveFailure === storage,
     ]).toEqual(['InvalidPathFailure', 'InvalidPathFailure', 'InvalidPathFailure', true]);
+  });
+
+  describe('on a floor that did not ask for its library in the project', () => {
+    it('writes nothing into the folder', async () => {
+      // Arrange
+      const { sync, files, manifest } = setup({
+        inProject: false,
+        skills: [aSkill()],
+        agentTypes: [anAgentType({ id: 'software-engineer', harnessId: 'claude-code' })],
+      });
+
+      // Act
+      const [, failure] = await sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      expect({ failure, written: [...files.written.keys()], records: manifest.all() }).toEqual({
+        failure: undefined,
+        written: [],
+        records: [],
+      });
+    });
+
+    it('removes only what an earlier sync wrote, in every harness home, and keeps the user’s files and other floors', async () => {
+      // Arrange
+      const files = new FakeFiles();
+      await files.create('/work', '.claude/skills/mine/SKILL.md', 'file');
+      await files.write('/work', '.claude/skills/mine/SKILL.md', 'Mine.');
+      const { sync, manifest } = setup({ inProject: false, files });
+      await manifest.save({ id: 'floor-1:.claude', paths: ['.claude/skills/review/SKILL.md'] });
+      await manifest.save({ id: 'floor-1:.agents', paths: ['.agents/agents/qa.md'] });
+      await manifest.save({ id: 'floor-10:.claude', paths: ['.claude/skills/other/SKILL.md'] });
+
+      // Act
+      const [, failure] = await sync.sync('floor-1', { id: 'claude-code' });
+      const [, again] = await sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      expect({
+        failure,
+        again,
+        removed: files.removed,
+        mine: files.written.get('.claude/skills/mine/SKILL.md'),
+        records: manifest.all(),
+      }).toEqual({
+        failure: undefined,
+        again: undefined,
+        removed: ['.claude/skills/review/SKILL.md', '.agents/agents/qa.md'],
+        mine: 'Mine.',
+        records: [
+          { id: 'floor-1:.claude', paths: [] },
+          { id: 'floor-1:.agents', paths: [] },
+          { id: 'floor-10:.claude', paths: ['.claude/skills/other/SKILL.md'] },
+        ],
+      });
+    });
+
+    it('passes on a failure reading or saving the record', async () => {
+      // Arrange
+      const storage = new StorageFailure(new Error('disk'));
+      const reading = setup({ inProject: false });
+      reading.manifest.failOn('list', storage);
+      const saving = setup({ inProject: false });
+      await saving.manifest.save({ id: 'floor-1:.claude', paths: ['.claude/agents/qa.md'] });
+      saving.manifest.failOn('save', storage);
+
+      // Act
+      const [, readFailure] = await reading.sync.sync('floor-1', { id: 'claude-code' });
+      const [, saveFailure] = await saving.sync.sync('floor-1', { id: 'claude-code' });
+
+      // Assert
+      expect([readFailure === storage, saveFailure === storage]).toEqual([true, true]);
+    });
   });
 });

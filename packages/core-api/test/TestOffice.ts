@@ -313,6 +313,15 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(floors, ptys, events, ids, clock, models.terminal);
+  /** The floors whose library the office was asked to take back out of the project. */
+  const clearedLibraries: string[] = [];
+  const harnessFolders = mock<HarnessFolderSync>({
+    sync: async () => Ok(undefined),
+    clear: async (floor: Pick<Floor, 'id'>) => {
+      clearedLibraries.push(floor.id);
+      return Ok(undefined);
+    },
+  });
   const runner = new TestTaskRunner(
     options.copies ?? false,
     journal,
@@ -345,7 +354,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     checkpoints,
     new TaskTerminals(terminals),
     copies,
-    mock<HarnessFolderSync>({ sync: async () => Ok(undefined) }),
+    harnessFolders,
     new TaskPrompts(models.playbookRules),
     models.staffing,
     models.taskLifecycle,
@@ -670,6 +679,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     floorLibrary,
     usage,
     lead,
+    harnessFolders,
   );
   const interview = new FloorInterview(
     floors,
@@ -937,6 +947,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     copies,
     rewind,
     floorsService,
+    clearedLibraries,
+    harnessFolders,
     floorData,
     folderInspector,
     folderRemover,

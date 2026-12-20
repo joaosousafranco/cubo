@@ -121,6 +121,18 @@ describe('Elevator', () => {
     expect(screen.getByRole('textbox', { name: 'Floor name' })).toHaveValue('billing');
   });
 
+  it('opens a floor’s settings from its menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Floor options: billing' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Floor settings' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'billing settings' })).toBeInTheDocument();
+  });
+
   it('closes a floor from its menu', async () => {
     // Arrange
     const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });

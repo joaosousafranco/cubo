@@ -163,6 +163,11 @@ function FloorButton({
             >
               {t('elevator.rename')}
             </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => openDialog({ kind: 'floorSettings', floorId: floor.id })}
+            >
+              {t('elevator.settings')}
+            </DropdownMenuItem>
             <DropdownMenuItem disabled={level >= top} onSelect={() => onMove(floor.id, level + 1)}>
               {t('elevator.moveUp')}
             </DropdownMenuItem>

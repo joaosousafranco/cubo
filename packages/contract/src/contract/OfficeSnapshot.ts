@@ -94,6 +94,8 @@ export type FloorView = {
   /** The office-wide agent types and skills the user removed from this floor's library. */
   readonly hiddenTypes?: readonly string[];
   readonly hiddenSkills?: readonly string[];
+  /** The office also writes the floor's library into the project, for agents run outside it; left out, it does not. */
+  readonly libraryInProject?: true;
 };
 
 export type StaffMemberView = {

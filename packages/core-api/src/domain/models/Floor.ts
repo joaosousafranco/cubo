@@ -38,6 +38,8 @@ export type Floor = {
   readonly hiddenTypes?: readonly string[];
   /** The office-wide skills the user removed from this floor's library, by id; other floors keep them. */
   readonly hiddenSkills?: readonly string[];
+  /** Also writes the floor's library into the project, for agents run outside the office; left out, nothing is written there. */
+  readonly libraryInProject?: true;
 };
 /** The name the floor director's department gets. */
 export const DIRECTOR_DEPARTMENT = "Director's office";

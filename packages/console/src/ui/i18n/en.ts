@@ -78,6 +78,7 @@ export const en = {
     addFloor: 'Add floor',
     floorMenu: 'Floor options',
     rename: 'Rename floor',
+    settings: 'Floor settings',
     close: 'Close floor',
     working: '{{count}} working',
     waiting: '{{count}} waiting',
@@ -1289,6 +1290,12 @@ export const en = {
       cancelNewFolder: 'Cancel the new folder',
     },
     renameFloor: { title: 'Rename floor' },
+    floorSettings: {
+      title: '{{name}} settings',
+      libraryInProject: 'Also write the library into the project for agents run outside Cubo',
+      libraryInProjectHint:
+        'Off, Cubo writes nothing into the project: agents in the office read the skills through the office tools. On, each task writes the floor’s skills and agent types into the harness folders (.claude or .agents). Switched off again, Cubo removes only the files it wrote there.',
+    },
     closeFloor: {
       title: 'Close {{name}}?',
       description:
