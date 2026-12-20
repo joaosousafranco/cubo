@@ -3,21 +3,25 @@ import type {
   NotebookEntryView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import type { ScenarioMark, SpecChangeView, SpecRequirement } from '@cubo/contract/kernel/Spec';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
+  aCapability,
   aFloor,
   aKeptScript,
   anEntry,
   aPerson,
   aSnapshot,
+  aSpecChange,
   aTask,
   NOW,
 } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { ReviewPage } from './ReviewPage';
 
 const REVIEW = {
@@ -43,11 +47,14 @@ function renderReview(
     git?: boolean;
     notebook?: NotebookEntryView[];
     scripts?: KeptScriptView[];
+    specChanges?: SpecChangeView[];
   } = {},
 ) {
   const snapshot = aSnapshot({
     notebook: options.notebook ?? [],
     scripts: options.scripts ?? [],
+    spec: [aCapability()],
+    specChanges: options.specChanges ?? [],
     floors: [aFloor(options.git === false ? {} : { git: { baseBranch: 'main' } })],
     staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
     tasks,
@@ -868,5 +875,236 @@ describe('ReviewPacket copies', () => {
     ).toHaveTextContent(
       'the command covers /work/notes/gen: it changes the owner and permissions of everything inside it',
     );
+  });
+});
+
+describe('ReviewPacket spec', () => {
+  const BASE: SpecRequirement = {
+    id: 'req-2',
+    title: 'Refunds',
+    statement: 'A refund is paid within a week.',
+    scenarios: [],
+  };
+
+  const mark = (scenarioId: string, outcome: ScenarioMark['outcome']): ScenarioMark => ({
+    scenarioId,
+    outcome,
+    evidence: `test ${scenarioId}`,
+    by: 'Ada',
+    taskId: 'task-1',
+    at: NOW,
+  });
+
+  /** An add with two scenarios and a change of Refunds with one: three scenarios, two verified and one failed. */
+  function aChange(overrides: Partial<SpecChangeView> = {}): SpecChangeView {
+    const add = aSpecChange().deltas[0]!;
+    return aSpecChange({
+      deltas: [
+        add,
+        {
+          id: 'delta-2',
+          kind: 'change',
+          capabilityId: 'capability-1',
+          requirementId: 'req-2',
+          title: 'Refunds',
+          statement: 'A refund is paid within a day.',
+          scenarios: [{ id: 'scenario-3', when: 'a refund is asked', then: 'it is paid in a day' }],
+          base: BASE,
+        },
+      ],
+      marks: [
+        mark('scenario-1', 'verified'),
+        mark('scenario-2', 'failed'),
+        mark('scenario-3', 'verified'),
+      ],
+      ...overrides,
+    });
+  }
+
+  const GIT_BUTTONS = ['Merge into main', 'Ask for a pull request', 'Keep as branch', 'Drop'];
+
+  const disabled = (names: readonly string[]) =>
+    names.filter((name) => screen.getByRole('button', { name }).hasAttribute('disabled'));
+
+  afterEach(async () => {
+    await act(() => i18n.changeLanguage('en'));
+  });
+
+  describe('happy path', () => {
+    it('shows the change with its marks, evidence and tally, and failed scenarios hold no button', async () => {
+      // Arrange
+      const change = aChange({ changedAfterApproval: true });
+
+      // Act
+      renderReview([aPacket()], { specChanges: [change] });
+
+      await settle();
+
+      // Assert
+      const section = screen.getByRole('region', { name: 'Intended change to the floor’s spec' });
+      const heading = within(section).getByRole('heading', {
+        name: 'Intended change to the floor’s spec',
+      }).parentElement!;
+      expect({
+        tally: within(heading).getByText('2 of 3 scenarios verified').tagName,
+        changedAfterApproval: within(heading).getByText('Changed after approval').dataset.slot,
+        tallies: within(section).getAllByText(/scenarios? verified/).length,
+        evidence: within(section).getByText('test scenario-2').tagName,
+        failed: within(section).getByText('Failed').dataset.slot,
+        refunds: within(section).getByRole('listitem', { name: 'Refunds' }).textContent,
+        outOfDate: within(section).queryByText('Out of date'),
+        disabled: disabled(GIT_BUTTONS),
+      }).toEqual({
+        tally: 'SPAN',
+        changedAfterApproval: 'badge',
+        tallies: 1,
+        evidence: 'SPAN',
+        failed: 'badge',
+        refunds: expect.stringContaining('Verifiedtest scenario-3'),
+        outOfDate: null,
+        disabled: [],
+      });
+    });
+
+    it('leaves every button free while no scenario is checked yet', async () => {
+      // Act
+      renderReview([aPacket()], { specChanges: [aChange({ marks: [] })] });
+
+      await settle();
+
+      // Assert
+      expect({
+        unchecked: screen.getAllByText('Not checked yet').length,
+        tally: screen.getByText('0 of 3 scenarios verified').tagName,
+        disabled: disabled(GIT_BUTTONS),
+      }).toEqual({ unchecked: 3, tally: 'SPAN', disabled: [] });
+    });
+
+    it('holds merge and pull request until each out-of-date delta is picked, and ships with the picks', async () => {
+      // Arrange
+      const change = aChange({ outdated: ['delta-1', 'delta-2'] });
+      const { user, client } = renderReview([aPacket()], { specChanges: [change] });
+      const before = disabled(GIT_BUTTONS);
+
+      // Act
+      await user.click(
+        within(
+          screen.getByRole('radiogroup', { name: 'What to do with A paid order is confirmed' }),
+        ).getByRole('radio', { name: 'Apply anyway' }),
+      );
+      const half = disabled(GIT_BUTTONS);
+      const refunds = screen.getByRole('radiogroup', { name: 'What to do with Refunds' });
+      await user.click(within(refunds).getByRole('radio', { name: 'Skip' }));
+      await user.click(within(refunds).getByRole('radio', { name: 'Skip' }));
+      const after = disabled(GIT_BUTTONS);
+      await user.click(screen.getByRole('button', { name: 'Merge into main' }));
+
+      // Assert
+      expect({
+        before,
+        half,
+        after,
+        notes: screen.getAllByText('Out of date').length,
+        commands: client.commands,
+      }).toEqual({
+        before: ['Merge into main', 'Ask for a pull request'],
+        half: ['Merge into main', 'Ask for a pull request'],
+        after: [],
+        notes: 2,
+        commands: [
+          {
+            name: 'tasks.ship',
+            input: {
+              taskId: 'task-1',
+              way: 'merge',
+              specPicks: { 'delta-1': 'apply', 'delta-2': 'skip' },
+            },
+          },
+        ],
+      });
+    });
+
+    it('holds accept on a folder floor until picked, and counts a pick made before', async () => {
+      // Arrange
+      const unpicked = aChange({ outdated: ['delta-2'] });
+      const { unmount } = renderReview([aPacket({ worktree: undefined })], {
+        git: false,
+        specChanges: [unpicked],
+      });
+      const held = disabled(['Accept', 'Drop']);
+      unmount();
+      const picked = aChange({ outdated: ['delta-2'], picks: { 'delta-2': 'skip' } });
+      const { user, client } = renderReview([aPacket({ worktree: undefined })], {
+        git: false,
+        specChanges: [picked],
+      });
+
+      // Act
+      const skip = within(
+        screen.getByRole('radiogroup', { name: 'What to do with Refunds' }),
+      ).getByRole('radio', { name: 'Skip' });
+      await user.click(screen.getByRole('button', { name: 'Accept' }));
+
+      // Assert
+      expect({
+        held,
+        skip: skip.getAttribute('aria-checked'),
+        commands: client.commands,
+      }).toEqual({
+        held: ['Accept'],
+        skip: 'true',
+        commands: [{ name: 'tasks.ship', input: { taskId: 'task-1', way: 'accept' } }],
+      });
+    });
+
+    it('speaks European Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      const removal = {
+        id: 'delta-3',
+        kind: 'remove',
+        capabilityId: 'capability-1',
+        requirementId: 'req-3',
+        why: 'Coupons are gone.',
+        base: { ...BASE, id: 'req-3', title: 'Coupons' },
+      } as const;
+      const change = aChange();
+      renderReview([aPacket()], {
+        specChanges: [{ ...change, deltas: [...change.deltas, removal], outdated: ['delta-3'] }],
+      });
+
+      await settle();
+
+      // Assert
+      expect(
+        [
+          'Alteração pretendida à especificação do piso',
+          '2 de 3 cenários verificados',
+          'Desatualizada',
+          'Aplicar mesmo assim',
+          'Ignorar',
+        ].map((text) => screen.getAllByText(text).length > 0),
+      ).toEqual([true, true, true, true, true]);
+      expect(
+        screen.getByRole('radiogroup', { name: 'O que fazer com Coupons' }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('error handling', () => {
+    it('has no spec section when the task intends no change', async () => {
+      // Act
+      renderReview([aPacket()], { specChanges: [aChange({ taskId: 'task-9' })] });
+
+      await settle();
+
+      // Assert
+      expect({
+        section: screen.queryByRole('region', { name: 'Intended change to the floor’s spec' }),
+        disabled: disabled(GIT_BUTTONS),
+      }).toEqual({ section: null, disabled: [] });
+    });
   });
 });

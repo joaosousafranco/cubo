@@ -174,6 +174,62 @@ describe('IntendedChange', () => {
       }).toEqual({ badge: 'badge', tally: 'P' });
     });
 
+    it('shows a change’s statement alone when only its scenarios changed', () => {
+      // Arrange
+      const change = aSpecChange({
+        deltas: [
+          {
+            id: 'delta-2',
+            kind: 'change',
+            capabilityId: 'capability-1',
+            requirementId: 'req-2',
+            title: 'Refunds',
+            statement: BASE.statement,
+            scenarios: [{ id: 'scenario-3', when: 'a refund is asked', then: 'it is paid' }],
+            base: BASE,
+          },
+        ],
+      });
+
+      // Act
+      renderChange(change);
+
+      // Assert
+      expect(itemText('Refunds')).toBe(
+        [
+          'Changed',
+          'Checkout',
+          'Refunds',
+          'A refund is paid within a week.',
+          'When a refund is asked Then it is paid',
+        ].join(''),
+      );
+    });
+
+    it('puts what the caller adds under each delta, and leaves the badge and tally to it', () => {
+      // Arrange
+      const change: SpecChangeView = { ...EVERY_KIND, changedAfterApproval: true };
+
+      // Act
+      renderWithOffice(
+        <IntendedChange
+          change={change}
+          summary={false}
+          deltaExtra={(delta) => <span>{`extra ${delta.id}`}</span>}
+        />,
+        { snapshot: aSnapshot({ spec: [aCapability()], specChanges: [change] }) },
+      );
+
+      // Assert
+      expect({
+        extra: within(screen.getByRole('listitem', { name: 'Coupons' })).getByText('extra delta-3')
+          .tagName,
+        extras: screen.getAllByText(/^extra delta-/).length,
+        badge: screen.queryByText('Changed after approval'),
+        tally: screen.queryByText(/scenarios? verified/),
+      }).toEqual({ extra: 'SPAN', extras: 3, badge: null, tally: null });
+    });
+
     it('speaks European Portuguese', async () => {
       // Arrange
       await act(() => i18n.changeLanguage('pt-PT'));

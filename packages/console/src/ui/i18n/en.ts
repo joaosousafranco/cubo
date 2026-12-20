@@ -2452,6 +2452,15 @@ export const en = {
     accept: 'Accept',
     drop: 'Drop',
     copy: 'Own copy',
+    spec: {
+      heading: 'Intended change to the floor’s spec',
+      outdated: 'Out of date',
+      outdatedHint:
+        'This requirement changed or went since the task intended it. Apply the change anyway, or skip it.',
+      pickFor: 'What to do with {{title}}',
+      apply: 'Apply anyway',
+      skip: 'Skip',
+    },
     blocked: 'What keeps the work from being accepted',
     conflicts: 'Changed on the floor too',
     conflictsHint:
