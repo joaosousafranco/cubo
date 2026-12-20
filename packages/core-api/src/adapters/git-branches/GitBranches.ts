@@ -209,8 +209,9 @@ export class GitBranches implements Branches {
   }
 
   /**
-   * Merges the branch into the checkout here, once it brings something `target` does not have yet. A branch already in
-   * `target` whose own work reached it was merged by hand: it is already there, and nothing is merged.
+   * Merges the branch into the checkout here, once it brings something `target` does not have yet: a commit of its own,
+   * or one whose changes `target` lacks. A branch whose own work already reached `target` (merged, rebased or
+   * cherry-picked by hand) is already there, and nothing is merged.
    */
   private async mergeIn(
     folder: string,
@@ -218,7 +219,7 @@ export class GitBranches implements Branches {
     target: string,
   ): Promise<Result<MergeOutcome, MergeFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
-    if (ahead?.trim() === '0') {
+    if (ahead?.trim() === '0' || (await this.everyChangeIn(folder, branch))) {
       if (await this.ownWorkIn(folder, branch)) return Ok({ into: target, already: true });
       return Fail(new NothingToMergeFailure(branch, target));
     }
@@ -229,6 +230,17 @@ export class GitBranches implements Branches {
     await this.git.run(folder, ['merge', '--abort']);
     const files = unmerged ? unmerged.split('\0').filter(Boolean) : [];
     return Fail(files.length > 0 ? new MergeConflictFailure(target, files) : failure);
+  }
+
+  /**
+   * Whether every commit the branch has that the checkout here lacks has its changes here in another commit: the base
+   * took them by cherry-pick (a host's "rebase and merge") while the branch stayed as it was. Merging it would only copy
+   * them again.
+   */
+  private async everyChangeIn(folder: string, branch: string): Promise<boolean> {
+    const [cherry] = await this.git.run(folder, ['cherry', 'HEAD', branch]);
+    const lines = (cherry ?? '').split('\n').filter(Boolean);
+    return lines.length > 0 && lines.every((line) => line.startsWith('- '));
   }
 
   /**

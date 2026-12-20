@@ -320,6 +320,70 @@ describe('GitBranches', () => {
       expect(outcome).toEqual({ into: 'main', already: true });
     });
 
+    it('is already in, with no merge commit, when main took every commit of the unchanged branch by cherry-pick', async () => {
+      // Arrange: main moves on, then takes the branch's commits as copies, the way "rebase and merge" on a host does.
+      await git(folder, 'checkout', '-q', '-b', 'office/ada', 'main');
+      for (const name of ['one.md', 'two.md']) {
+        await writeFile(join(folder, name), `${name}\n`);
+        await git(folder, 'add', '.');
+        await git(folder, 'commit', '-q', '-m', name);
+      }
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'cherry-pick', 'main..office/ada');
+      const tip = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect({ outcome, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+        outcome: { into: 'main', already: true },
+        moved: false,
+      });
+    });
+
+    it('merges as before when main took only some of the branch’s commits by cherry-pick', async () => {
+      // Arrange
+      await git(folder, 'checkout', '-q', '-b', 'office/ada', 'main');
+      for (const name of ['one.md', 'two.md']) {
+        await writeFile(join(folder, name), `${name}\n`);
+        await git(folder, 'add', '.');
+        await git(folder, 'commit', '-q', '-m', name);
+      }
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await git(folder, 'cherry-pick', 'office/ada~1');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect(outcome).toEqual({ into: 'main', already: false });
+    });
+
+    it('has nothing to merge, and makes no merge commit, when the branch’s only commit is a fix it picked from main', async () => {
+      // Arrange: main moves on, then gets fix C; the branch cherry-picks it as C′ and stays as it is.
+      await git(folder, 'branch', 'office/pick', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+      await writeFile(join(folder, 'fix.md'), 'fix\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Fix C');
+      await git(folder, 'checkout', '-q', 'office/pick');
+      await git(folder, 'cherry-pick', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      const tip = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [, failure] = await branches.merge(folder, 'office/pick', 'main');
+
+      // Assert
+      expect({ failure, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+        failure: new NothingToMergeFailure('office/pick', 'main'),
+        moved: false,
+      });
+    });
+
     it('says nothing to merge when git cannot read the branch’s reflog', async () => {
       // Arrange
       class NoReflog extends GitCommand {
