@@ -687,6 +687,22 @@ describe('NewTaskDialog checks', () => {
       withCheck: null,
     });
   });
+
+  it('still says the floor has no checks when its only checks wait for the user’s OK or are for another agent type', async () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'newTask', floorId: 'floor-1' }} />, {
+      snapshot: aSnapshot({
+        rules: [
+          aRule({ id: 'suggested', suggested: true }),
+          aRule({ id: 'other', agentTypeId: 'elsewhere' }),
+        ],
+      }),
+    });
+    await screen.findByRole('dialog', { name: 'New task' });
+
+    // Assert
+    expect(screen.getByText('This floor has no checks yet.')).toBeInTheDocument();
+  });
 });
 
 describe('SettingsDialog', () => {

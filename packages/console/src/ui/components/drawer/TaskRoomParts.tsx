@@ -330,7 +330,7 @@ function WhenDone({ task, person }: { task: TaskView; person: StaffMemberView })
           <span className="font-medium">{t('room.howItEnds')}</span>{' '}
           {t(own ? 'room.whenDoneOwn' : 'room.whenDone', { name: person.name })}
         </p>
-        {own && <NoChecksNote floorId={task.floorId} />}
+        {own && <NoChecksNote floorId={task.floorId} agentTypeId={person.agentTypeId} />}
       </div>
     </div>
   );
