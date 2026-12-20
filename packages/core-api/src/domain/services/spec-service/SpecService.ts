@@ -241,7 +241,7 @@ export class SpecService {
   ): Promise<Saved> {
     const [floor, floorFailure] = await this.floors.get(floorId);
     if (floorFailure) return Fail(floorFailure);
-    if (!floor) return Fail(new InvalidSpecFailure('floorId', 'That floor is gone.'));
+    if (!floor) return Fail(new InvalidSpecFailure('floorId', 'That floor is gone.', 'floorGone'));
     const siblings = this.list(floorId);
     const [, full] = this.floorSpec.checkRoomForCapability(siblings);
     if (full) return Fail(full);

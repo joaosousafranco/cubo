@@ -38,6 +38,7 @@ export class FloorSpec {
           new InvalidSpecFailure(
             'capabilities',
             `A floor's spec has at most ${MAX_CAPABILITIES} capabilities.`,
+            'tooManyCapabilities',
           ),
         )
       : Ok(undefined);
@@ -50,6 +51,7 @@ export class FloorSpec {
           new InvalidSpecFailure(
             'requirements',
             `A capability has at most ${MAX_REQUIREMENTS} requirements.`,
+            'tooManyRequirements',
           ),
         )
       : Ok(undefined);
@@ -61,12 +63,13 @@ export class FloorSpec {
     others: readonly SpecCapability[],
   ): Result<CapabilityInput, Invalid> {
     const name = this.line(input.name);
-    if (!name) return Fail(new InvalidSpecFailure('name', 'Name the capability.'));
+    if (!name) return Fail(new InvalidSpecFailure('name', 'Name the capability.', 'nameMissing'));
     if (name.length > CAPABILITY_NAME_MAX) {
       return Fail(
         new InvalidSpecFailure(
           'name',
           `Keep a capability's name under ${CAPABILITY_NAME_MAX} characters.`,
+          'nameTooLong',
         ),
       );
     }
@@ -76,13 +79,14 @@ export class FloorSpec {
         new InvalidSpecFailure(
           'description',
           `Keep a capability's description under ${CAPABILITY_DESCRIPTION_MAX} characters.`,
+          'descriptionTooLong',
         ),
       );
     }
     const taken = others.some((other) => other.name.toLowerCase() === name.toLowerCase());
     if (taken) {
       return Fail(
-        new InvalidSpecFailure('name', 'The floor already has a capability by that name.'),
+        new InvalidSpecFailure('name', 'The floor already has a capability by that name.', 'taken'),
       );
     }
     return Ok({ name, description });
@@ -98,22 +102,26 @@ export class FloorSpec {
     newScenarioId: () => string,
   ): Result<ReadRequirement, Invalid> {
     const title = this.line(input.title);
-    if (!title) return Fail(new InvalidSpecFailure('title', 'Title the requirement.'));
+    if (!title)
+      return Fail(new InvalidSpecFailure('title', 'Title the requirement.', 'titleMissing'));
     if (title.length > REQUIREMENT_TITLE_MAX) {
       return Fail(
         new InvalidSpecFailure(
           'title',
           `Keep a requirement's title under ${REQUIREMENT_TITLE_MAX} characters.`,
+          'titleTooLong',
         ),
       );
     }
     const statement = this.line(input.statement);
-    if (!statement) return Fail(new InvalidSpecFailure('statement', 'Say what it must do.'));
+    if (!statement)
+      return Fail(new InvalidSpecFailure('statement', 'Say what it must do.', 'statementMissing'));
     if (statement.length > REQUIREMENT_STATEMENT_MAX) {
       return Fail(
         new InvalidSpecFailure(
           'statement',
           `Keep a requirement's statement under ${REQUIREMENT_STATEMENT_MAX} characters.`,
+          'statementTooLong',
         ),
       );
     }
@@ -132,6 +140,7 @@ export class FloorSpec {
         new InvalidSpecFailure(
           'requirements',
           `A capability has at most ${MAX_REQUIREMENTS} requirements.`,
+          'tooManyRequirements',
         ),
       );
     }
@@ -151,7 +160,11 @@ export class FloorSpec {
   ): Result<readonly SpecScenario[], Invalid> {
     if (inputs.length === 0) {
       return Fail(
-        new InvalidSpecFailure('scenarios', 'A requirement needs at least one scenario.'),
+        new InvalidSpecFailure(
+          'scenarios',
+          'A requirement needs at least one scenario.',
+          'noScenarios',
+        ),
       );
     }
     if (inputs.length > MAX_SCENARIOS) {
@@ -159,6 +172,7 @@ export class FloorSpec {
         new InvalidSpecFailure(
           'scenarios',
           `A requirement has at most ${MAX_SCENARIOS} scenarios.`,
+          'tooManyScenarios',
         ),
       );
     }
@@ -166,17 +180,29 @@ export class FloorSpec {
     const scenarios: SpecScenario[] = [];
     for (const input of inputs) {
       const when = this.line(input.when);
-      if (!when) return Fail(new InvalidSpecFailure('when', 'Say when the scenario happens.'));
+      if (!when)
+        return Fail(
+          new InvalidSpecFailure('when', 'Say when the scenario happens.', 'whenMissing'),
+        );
       if (when.length > SCENARIO_PART_MAX) {
         return Fail(
-          new InvalidSpecFailure('when', `Keep a "when" under ${SCENARIO_PART_MAX} characters.`),
+          new InvalidSpecFailure(
+            'when',
+            `Keep a "when" under ${SCENARIO_PART_MAX} characters.`,
+            'whenTooLong',
+          ),
         );
       }
       const then = this.line(input.then);
-      if (!then) return Fail(new InvalidSpecFailure('then', 'Say what happens then.'));
+      if (!then)
+        return Fail(new InvalidSpecFailure('then', 'Say what happens then.', 'thenMissing'));
       if (then.length > SCENARIO_PART_MAX) {
         return Fail(
-          new InvalidSpecFailure('then', `Keep a "then" under ${SCENARIO_PART_MAX} characters.`),
+          new InvalidSpecFailure(
+            'then',
+            `Keep a "then" under ${SCENARIO_PART_MAX} characters.`,
+            'thenTooLong',
+          ),
         );
       }
       const kept = input.id !== undefined && ids.delete(input.id) ? input.id : undefined;

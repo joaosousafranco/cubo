@@ -80,16 +80,20 @@ describe('FloorSpec', () => {
 
     describe('error handling', () => {
       it.each([
-        ['name', { name: '  ', description: '' }],
-        ['name', { name: longer(CAPABILITY_NAME_MAX), description: '' }],
-        ['description', { name: 'Search', description: longer(CAPABILITY_DESCRIPTION_MAX) }],
-      ])('refuses a %s that is missing or too long', (field, input) => {
+        ['name', 'nameMissing', { name: '  ', description: '' }],
+        ['name', 'nameTooLong', { name: longer(CAPABILITY_NAME_MAX), description: '' }],
+        [
+          'description',
+          'descriptionTooLong',
+          { name: 'Search', description: longer(CAPABILITY_DESCRIPTION_MAX) },
+        ],
+      ])('refuses a %s that is missing or too long, saying why (%s)', (field, why, input) => {
         // Act
         const [, failure] = spec.readCapability(input, []);
 
         // Assert
         expect(failure).toBeInstanceOf(InvalidSpecFailure);
-        expect(failure).toHaveProperty('field', field);
+        expect({ field: failure?.field, why: failure?.why }).toEqual({ field, why });
       });
 
       it('refuses a name another capability of the floor has, whatever its case', () => {
@@ -100,7 +104,11 @@ describe('FloorSpec', () => {
 
         // Assert
         expect(failure).toEqual(
-          new InvalidSpecFailure('name', 'The floor already has a capability by that name.'),
+          new InvalidSpecFailure(
+            'name',
+            'The floor already has a capability by that name.',
+            'taken',
+          ),
         );
       });
     });
@@ -126,7 +134,10 @@ describe('FloorSpec', () => {
         const [, failure] = spec.checkRoomForCapability(full);
 
         // Assert
-        expect(failure).toHaveProperty('field', 'capabilities');
+        expect({ field: failure?.field, why: failure?.why }).toEqual({
+          field: 'capabilities',
+          why: 'tooManyCapabilities',
+        });
       });
     });
   });
@@ -158,7 +169,10 @@ describe('FloorSpec', () => {
         const [, failure] = spec.checkRoomForRequirement(full);
 
         // Assert
-        expect(failure).toHaveProperty('field', 'requirements');
+        expect({ field: failure?.field, why: failure?.why }).toEqual({
+          field: 'requirements',
+          why: 'tooManyRequirements',
+        });
       });
     });
   });
@@ -222,23 +236,39 @@ describe('FloorSpec', () => {
     describe('error handling', () => {
       const scenario = { when: 'a', then: 'b' };
       it.each([
-        ['title', requirement({ title: ' ' })],
-        ['title', requirement({ title: longer(REQUIREMENT_TITLE_MAX) })],
-        ['statement', requirement({ statement: ' ' })],
-        ['statement', requirement({ statement: longer(REQUIREMENT_STATEMENT_MAX) })],
-        ['scenarios', requirement({ scenarios: [] })],
-        ['scenarios', requirement({ scenarios: Array(MAX_SCENARIOS + 1).fill(scenario) })],
-        ['when', requirement({ scenarios: [{ when: ' ', then: 'b' }] })],
-        ['when', requirement({ scenarios: [{ when: longer(SCENARIO_PART_MAX), then: 'b' }] })],
-        ['then', requirement({ scenarios: [{ when: 'a', then: ' ' }] })],
-        ['then', requirement({ scenarios: [{ when: 'a', then: longer(SCENARIO_PART_MAX) }] })],
-      ])('refuses a %s that is missing or over its limit', (field, input) => {
+        ['title', 'titleMissing', requirement({ title: ' ' })],
+        ['title', 'titleTooLong', requirement({ title: longer(REQUIREMENT_TITLE_MAX) })],
+        ['statement', 'statementMissing', requirement({ statement: ' ' })],
+        [
+          'statement',
+          'statementTooLong',
+          requirement({ statement: longer(REQUIREMENT_STATEMENT_MAX) }),
+        ],
+        ['scenarios', 'noScenarios', requirement({ scenarios: [] })],
+        [
+          'scenarios',
+          'tooManyScenarios',
+          requirement({ scenarios: Array(MAX_SCENARIOS + 1).fill(scenario) }),
+        ],
+        ['when', 'whenMissing', requirement({ scenarios: [{ when: ' ', then: 'b' }] })],
+        [
+          'when',
+          'whenTooLong',
+          requirement({ scenarios: [{ when: longer(SCENARIO_PART_MAX), then: 'b' }] }),
+        ],
+        ['then', 'thenMissing', requirement({ scenarios: [{ when: 'a', then: ' ' }] })],
+        [
+          'then',
+          'thenTooLong',
+          requirement({ scenarios: [{ when: 'a', then: longer(SCENARIO_PART_MAX) }] }),
+        ],
+      ])('refuses a %s that is missing or over its limit, saying why (%s)', (field, why, input) => {
         // Act
         const [, failure] = spec.readRequirement(input, [], newId);
 
         // Assert
         expect(failure).toBeInstanceOf(InvalidSpecFailure);
-        expect(failure).toHaveProperty('field', field);
+        expect({ field: failure?.field, why: failure?.why }).toEqual({ field, why });
       });
     });
   });
@@ -269,7 +299,10 @@ describe('FloorSpec', () => {
         );
 
         // Assert
-        expect(failure).toHaveProperty('field', 'requirements');
+        expect({ field: failure?.field, why: failure?.why }).toEqual({
+          field: 'requirements',
+          why: 'tooManyRequirements',
+        });
       });
 
       it('refuses a draft whose requirement is not valid', () => {

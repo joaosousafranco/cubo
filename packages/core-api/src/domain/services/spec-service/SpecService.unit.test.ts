@@ -145,7 +145,7 @@ describe('SpecService', () => {
 
         // Assert
         expect(failure).toEqual(
-          new InvalidSpecFailure('floorId', 'That floor is gone.'),
+          new InvalidSpecFailure('floorId', 'That floor is gone.', 'floorGone'),
         );
       });
 
@@ -651,7 +651,7 @@ describe('SpecService', () => {
 
         // Assert
         expect({ failure, saved: built.specRecords.all() }).toEqual({
-          failure: new InvalidSpecFailure('floorId', 'That floor is gone.'),
+          failure: new InvalidSpecFailure('floorId', 'That floor is gone.', 'floorGone'),
           saved: [],
         });
       });
