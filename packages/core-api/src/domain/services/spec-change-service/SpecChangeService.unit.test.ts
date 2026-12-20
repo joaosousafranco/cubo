@@ -110,12 +110,17 @@ describe('SpecChangeService', () => {
         }).toEqual({ change: expected, of: expected, stored: [expected], changed: 1 });
       });
 
-      it('replacing the change keeps the marks of surviving scenarios, drops the rest and clears the picks', async () => {
+      it('replacing the change drops the marks of reworded and dropped scenarios and clears the picks', async () => {
         // Arrange
         const built = await office();
-        await built.specChanges.intend(aTask(), [CHANGE_PAY]);
+        await built.specChanges.intend(aTask(), [
+          {
+            ...CHANGE_PAY,
+            scenarios: [...PAY.scenarios, { when: 'a coupon is used', then: 'it is taken off' }],
+          },
+        ]);
         await built.specChanges.verify('task-1', mark('scn-valid'));
-        await built.specChanges.verify('task-1', mark('scn-declined'));
+        await built.specChanges.verify('task-1', mark('scn-1'));
         const marked = built.specChanges.of('task-1');
         await built.specChangeRecords.save({ ...marked!, picks: { 'dlt-1': 'apply' } });
         await built.specChanges.load();
@@ -127,23 +132,43 @@ describe('SpecChangeService', () => {
             ...CHANGE_PAY,
             scenarios: [
               { id: 'scn-valid', when: 'the card is valid', then: 'the order is paid at once' },
-              { when: 'a wallet is used', then: 'the order is paid' },
+              { id: 'scn-declined', when: 'the card is declined', then: 'the buyer is told' },
             ],
           },
         ]);
 
         // Assert
         expect({
-          marks: change?.marks.map((each) => each.scenarioId),
+          scenarios: change?.deltas.flatMap((delta) =>
+            delta.kind === 'remove' ? [] : delta.scenarios.map((scenario) => scenario.id),
+          ),
+          marks: change?.marks,
           picks: change?.picks,
           createdAt: change?.createdAt,
           updatedAt: change?.updatedAt,
         }).toEqual({
-          marks: ['scn-valid'],
+          scenarios: ['scn-valid', 'scn-declined'],
+          marks: [],
           picks: undefined,
           createdAt: TEST_NOW,
           updatedAt: LATER,
         });
+      });
+
+      it('replacing the change keeps the mark of a scenario whose words did not change', async () => {
+        // Arrange
+        const built = await office();
+        await built.specChanges.intend(aTask(), [CHANGE_PAY]);
+        await built.specChanges.verify('task-1', mark('scn-declined'));
+        built.clock.set(LATER);
+
+        // Act
+        const [change] = await built.specChanges.intend(aTask(), [
+          { ...CHANGE_PAY, title: 'Pay', scenarios: [PAY.scenarios[1]!] },
+        ]);
+
+        // Assert
+        expect(change?.marks).toEqual([{ ...mark('scn-declined'), at: TEST_NOW }]);
       });
 
       it('a change replaced after its plan was approved says so, and approving again clears it', async () => {
