@@ -162,8 +162,15 @@ type Listing =
   | { readonly kind: 'failed' }
   | { readonly kind: 'ready'; readonly artifacts: TaskArtifactsView };
 
-/** What the work changed, file by file; a file opens to its changes since the work began, where lines take comments. */
-export function PacketChanges({ task, ...props }: CommentsProps & { task: TaskView }) {
+/**
+ * What the work changed, file by file; a file opens to its changes since the work began, where lines take comments.
+ * `onListed` hears how many files changed once the list is in (nothing when it could not be read).
+ */
+export function PacketChanges({
+  task,
+  onListed,
+  ...props
+}: CommentsProps & { task: TaskView; onListed?: (changed: number) => void }) {
   const { t } = useTranslation();
   const { files } = useInjection(OfficeStore);
   const [listing, setListing] = useState<Listing>({ kind: 'loading' });
@@ -172,12 +179,14 @@ export function PacketChanges({ task, ...props }: CommentsProps & { task: TaskVi
   useEffect(() => {
     let current = true;
     void files.taskFiles(task.id).then(([artifacts]) => {
-      if (current) setListing(artifacts ? { kind: 'ready', artifacts } : { kind: 'failed' });
+      if (!current) return;
+      setListing(artifacts ? { kind: 'ready', artifacts } : { kind: 'failed' });
+      if (artifacts) onListed?.(artifacts.files.length);
     });
     return () => {
       current = false;
     };
-  }, [files, task.id]);
+  }, [files, task.id, onListed]);
 
   const show = async (path: string) => {
     setOpen({ path });

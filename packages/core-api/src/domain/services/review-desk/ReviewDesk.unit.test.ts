@@ -596,6 +596,8 @@ describe('ReviewDesk', () => {
 
   describe('finishing on its own', () => {
     const PASSED = { title: 'Build', command: 'npm run build', passed: true, output: 'built' };
+    /** A packet whose checks all passed: the only kind that may ship without the user. */
+    const CHECKED = { ...PACKET, checks: [PASSED] };
 
     it('accepts a done packet of a task that finishes on its own, and merges one with a branch', async () => {
       // Arrange
@@ -612,7 +614,7 @@ describe('ReviewDesk', () => {
           turns: 1,
           finishOnItsOwn: true,
           worktree: WORKTREE,
-          review: PACKET,
+          review: CHECKED,
         }),
       ]);
 
@@ -639,6 +641,7 @@ describe('ReviewDesk', () => {
     it.each([
       ['the user decides', { finishOnItsOwn: undefined }],
       ['no packet was made', { review: undefined }],
+      ['the floor has no checks', { review: PACKET }],
       ['a check failed', { review: { ...PACKET, checks: [{ ...PASSED, passed: false }] } }],
       [
         'its person asks the user something',
@@ -663,7 +666,7 @@ describe('ReviewDesk', () => {
     ])('leaves a packet for the user when %s', async (_, changes) => {
       // Arrange
       const built = await office([
-        aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET, ...changes }),
+        aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: CHECKED, ...changes }),
       ]);
 
       // Act
@@ -676,7 +679,7 @@ describe('ReviewDesk', () => {
     it('leaves a packet for the user when its branch does not merge, and a task that is gone', async () => {
       // Arrange
       const built = await office([
-        aTask({ status: 'idle', finishOnItsOwn: true, worktree: WORKTREE, review: PACKET }),
+        aTask({ status: 'idle', finishOnItsOwn: true, worktree: WORKTREE, review: CHECKED }),
       ]);
       built.branches.mergeFails = 'It conflicts.';
 
@@ -686,7 +689,7 @@ describe('ReviewDesk', () => {
 
       // Assert
       expect(built.journal.get('task-1')).toEqual(
-        expect.objectContaining({ status: 'idle', review: PACKET }),
+        expect.objectContaining({ status: 'idle', review: CHECKED }),
       );
     });
   });
@@ -1176,7 +1179,17 @@ describe('ReviewDesk', () => {
       it('finishing on its own writes the change and tells the user', async () => {
         // Arrange
         const built = await withSpec(
-          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [
+            aTask({
+              status: 'idle',
+              turns: 1,
+              finishOnItsOwn: true,
+              review: {
+                ...PACKET,
+                checks: [{ title: 'Build', command: 'npm run build', passed: true, output: '' }],
+              },
+            }),
+          ],
           [intended('task-1', [adding('Receipt')])],
         );
 
@@ -1235,8 +1248,12 @@ describe('ReviewDesk', () => {
 
       it('finishing on its own leaves a packet for the user while an out-of-date delta has no pick', async () => {
         // Arrange
+        const checked = {
+          ...PACKET,
+          checks: [{ title: 'Build', command: 'npm run build', passed: true, output: '' }],
+        };
         const built = await withSpec(
-          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: checked })],
           [intended('task-1', [OUTDATED])],
         );
 
@@ -1250,7 +1267,7 @@ describe('ReviewDesk', () => {
           change: built.specChanges.of('task-1')?.id,
           notices: specNotices(built),
         }).toEqual({
-          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+          task: expect.objectContaining({ status: 'idle', review: checked }),
           titles: ['Pay by card'],
           change: 'task-1',
           notices: [],

@@ -9,6 +9,7 @@ import {
   aHarness,
   anAgentType,
   aPerson,
+  aRule,
   aSnapshot,
   aTask,
 } from '../../../../test/fixtures';
@@ -657,6 +658,34 @@ describe('NewTaskDialog', () => {
 
     // Assert
     expect(await screen.findByRole('button', { name: 'Give task' })).toBeDisabled();
+  });
+});
+
+describe('NewTaskDialog checks', () => {
+  it('says the work will wait while the floor has no checks, and not once it has one or the switch is off', async () => {
+    // Arrange
+    const { user, unmount } = renderWithOffice(
+      <Open request={{ kind: 'newTask', floorId: 'floor-1' }} />,
+    );
+    await screen.findByRole('dialog', { name: 'New task' });
+    const noChecks = screen.getByRole('link', { name: 'Add checks' }).getAttribute('href');
+
+    // Act
+    await user.click(screen.getByRole('switch', { name: 'Finish on its own' }));
+    const switchedOff = screen.queryByText('This floor has no checks yet.');
+    unmount();
+    renderWithOffice(<Open request={{ kind: 'newTask', floorId: 'floor-1' }} />, {
+      snapshot: aSnapshot({ rules: [aRule()] }),
+    });
+    await screen.findByRole('dialog', { name: 'New task' });
+    const withCheck = screen.queryByText('This floor has no checks yet.');
+
+    // Assert
+    expect({ noChecks, switchedOff, withCheck }).toEqual({
+      noChecks: '/floors/floor-1/rules',
+      switchedOff: null,
+      withCheck: null,
+    });
   });
 });
 

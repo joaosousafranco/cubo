@@ -18,6 +18,7 @@ import { RunModeSelect } from '../drawer/RunModeSelect';
 import { FinishSwitch } from '../FinishSwitch';
 import { tellStartFailures } from '../failures/startFailures';
 import { InfoTip } from '../InfoTip';
+import { NoChecksNote } from '../NoChecksNote';
 import { Button } from '../primitives/button';
 import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
@@ -424,6 +425,7 @@ export function NewTaskDialog({
         </div>
       </Field>
       <FinishSwitch id="task-finish" checked={finishOnItsOwn} onCheckedChange={setFinishOnItsOwn} />
+      {finishOnItsOwn && <NoChecksNote floorId={floorId} />}
     </FormDialog>
   );
 }
