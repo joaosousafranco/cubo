@@ -41,11 +41,26 @@ export class GitWorktrees implements Worktrees {
       return Fail(new WorkspaceFailure(`A worktree already exists at ${path}.`));
     const refused = await this.refusedAt(folder);
     if (refused) return Fail(refused);
-    const args = ['worktree', 'add', '-b', name.branch, path, ...(baseBranch ? [baseBranch] : [])];
-    const [, failure] = await this.git.run(root, args);
+    // The commit it starts from is recorded, so a merge can later tell a branch merged by hand from one with no work.
+    const from = baseBranch ?? 'HEAD';
+    const [start, startFailure] = await this.git.run(root, [
+      'rev-parse',
+      '--verify',
+      `${from}^{commit}`,
+    ]);
+    if (startFailure) return Fail(startFailure);
+    const commit = start.trim();
+    const [, failure] = await this.git.run(root, [
+      'worktree',
+      'add',
+      '-b',
+      name.branch,
+      path,
+      commit,
+    ]);
     if (failure) return Fail(failure);
     await this.ignoreOfficeFolder(path);
-    return Ok({ repository: root, path, branch: name.branch });
+    return Ok({ repository: root, path, branch: name.branch, start: commit });
   }
 
   /**

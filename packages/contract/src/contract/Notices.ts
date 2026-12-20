@@ -112,6 +112,17 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     more: z.number(),
   }),
   /**
+   * The user asked to merge a branch they had already merged by hand: it was delivered as it was, with no new merge
+   * commit, `into` naming the branch it is in.
+   */
+  z.object({
+    kind: z.literal('alreadyMerged'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    into: z.string(),
+  }),
+  /**
    * The office took the library files it had written out of a floor's project: how many it removed, and how many it kept
    * because the user changed them (they are the user's now).
    */

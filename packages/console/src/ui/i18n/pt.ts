@@ -2384,6 +2384,7 @@ export const pt: Dictionary = {
     openSpec: 'Abrir a especificação',
     leadAnswered_one: '{{lead}} respondeu à pergunta de {{name}}',
     leadAnswered_other: '{{lead}} respondeu às {{count}} perguntas de {{name}}',
+    alreadyMerged: 'Já está em {{base}}',
     libraryCleaned_one:
       'O escritório retirou 1 ficheiro da biblioteca que tinha escrito em “{{floor}}”',
     libraryCleaned_other:

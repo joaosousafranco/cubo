@@ -134,7 +134,8 @@ describe('GitBranches', () => {
       // Act
       const [, apart] = await branches.merge(folder, 'office/idle', 'main');
       await git(folder, 'checkout', '-q', 'main');
-      const [, here] = await branches.merge(folder, 'office/idle', 'main');
+      // With the commit it started from, the branch still has no commit of its own.
+      const [, here] = await branches.merge(folder, 'office/idle', 'main', before);
 
       // Assert
       expect({
@@ -146,6 +147,60 @@ describe('GitBranches', () => {
         here: 'office/idle brings nothing main does not have yet: there is nothing to merge.',
         moved: false,
       });
+    });
+  });
+
+  describe('a branch already merged by hand', () => {
+    it('is already in the base when it has commits since it started, here or in a checkout of its own', async () => {
+      // Arrange
+      const start = await git(folder, 'rev-parse', 'main');
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'merge', '-q', '--no-edit', 'office/ada');
+      const merged = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [here] = await branches.merge(folder, 'office/ada', 'main', start);
+      await git(folder, 'checkout', '-q', '-b', 'elsewhere');
+      const [apart] = await branches.merge(folder, 'office/ada', 'main', start);
+      const [, unknown] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert: no new merge commit; without the start, git cannot tell, so it says what it always said.
+      expect({
+        here,
+        apart,
+        unknown: unknown?.message,
+        moved: (await git(folder, 'rev-parse', 'main')) !== merged,
+      }).toEqual({
+        here: { into: 'main', already: true },
+        apart: { into: 'main', already: true },
+        unknown: 'office/ada brings nothing main does not have yet: there is nothing to merge.',
+        moved: false,
+      });
+    });
+
+    it('merges a branch with work of its own as before, saying so', async () => {
+      // Arrange
+      const start = await git(folder, 'rev-parse', 'main');
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+
+      // Act
+      const [outcome] = await branches.merge(folder, 'office/ada', 'main', start);
+
+      // Assert
+      expect(outcome).toEqual({ into: 'main', already: false });
+    });
+
+    it('says nothing to merge when the commit it started from is gone', async () => {
+      // Arrange
+      await git(folder, 'branch', 'office/idle', 'main');
+
+      // Act
+      const [, failure] = await branches.merge(folder, 'office/idle', 'main', 'f'.repeat(40));
+
+      // Assert
+      expect(failure?.message).toBe(
+        'office/idle brings nothing main does not have yet: there is nothing to merge.',
+      );
     });
   });
 

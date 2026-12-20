@@ -27,6 +27,8 @@ import { Branches } from '../../ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { CheckCommands } from '../../ports/CheckCommands';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
@@ -79,6 +81,7 @@ export class ReviewDesk {
     private readonly specChanges: SpecChangeService,
     /** Reads what the work changed, so a packet that changed nothing is an answer. */
     private readonly files: FilesService,
+    private readonly events: OfficeEvents,
   ) {}
 
   /**
@@ -154,7 +157,8 @@ export class ReviewDesk {
    * copy writes its changes to the floor first, with the user's picks for files the floor changed too; while a file still
    * conflicts or is locked, the packet stays and lists them. Any way, each delta of the task's intended change that the
    * floor's spec moved past needs the user's pick first (`specPicks`); a delivered packet writes the change into the spec.
-   * A branch whose worktree has files nobody committed ships only when the user asks to `commit` them first.
+   * A branch whose worktree has files nobody committed ships only when the user asks to `commit` them first. A branch the
+   * user already merged by hand is delivered as it is, and the user told it is already in the base.
    */
   ship(
     taskId: string,
@@ -193,9 +197,28 @@ export class ReviewDesk {
       this.journal.save({ ...task, following: { since: this.clock.now() } });
       return this.tasks.send(taskId, this.review.pullRequestMessage(worktree.branch, base));
     }
-    const [, mergeFailure] = await this.branches.merge(worktree.repository, worktree.branch, base);
+    const [merged, mergeFailure] = await this.branches.merge(
+      worktree.repository,
+      worktree.branch,
+      base,
+      worktree.start,
+    );
     if (mergeFailure) return Fail(mergeFailure);
-    return this.end(task, 'delivered', notify);
+    return this.end(task, 'delivered', notify, merged.already ? merged.into : undefined);
+  }
+
+  /** The user merged the branch by hand before: it was delivered as it was, and the user is told it is already in. */
+  private tellAlreadyIn(task: Task, into: string): void {
+    this.events.publish({
+      type: 'notice',
+      notice: {
+        kind: 'alreadyMerged',
+        taskId: task.id,
+        title: task.title,
+        ...(task.staffId ? { staffId: task.staffId } : {}),
+        into,
+      },
+    });
   }
 
   /**
@@ -367,17 +390,22 @@ export class ReviewDesk {
     return Fail(blocked);
   }
 
-  /** Ends a packet's task: delivered work writes its intended change into the floor's spec, any other lets it go. */
+  /**
+   * Ends a packet's task: delivered work writes its intended change into the floor's spec, any other lets it go. A branch
+   * found `alreadyIn` a base (merged by hand) tells the user so once the task ended.
+   */
   private async end(
     task: Task,
     outcome: TaskOutcome,
     notify = false,
+    alreadyIn?: string,
   ): Promise<Result<void, ReviewFailure>> {
     if (outcome === 'delivered') await this.specChanges.apply(task, notify);
     else await this.specChanges.discard(task.id);
     const [, failure] = await this.tasks.close(task.id);
     if (failure) return Fail(failure);
     this.journal.save({ ...this.journal.get(task.id)!, outcome });
+    if (alreadyIn) this.tellAlreadyIn(task, alreadyIn);
     return Ok(undefined);
   }
 

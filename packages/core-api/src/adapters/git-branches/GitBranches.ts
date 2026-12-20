@@ -8,7 +8,7 @@ import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Files } from '../../domain/models/Files';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
-import type { Branches } from '../../domain/ports/Branches';
+import type { Branches, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
 
@@ -30,7 +30,8 @@ export class GitBranches implements Branches {
     repository: string,
     branch: string,
     base: string | undefined,
-  ): Promise<Result<void, WorkspaceFailure>> {
+    start?: string,
+  ): Promise<Result<MergeOutcome, WorkspaceFailure>> {
     const [head, headFailure] = await this.git.run(repository, [
       'rev-parse',
       '--abbrev-ref',
@@ -48,7 +49,7 @@ export class GitBranches implements Branches {
         return Fail(
           new WorkspaceFailure(`${target} has changes nobody committed; commit them first.`),
         );
-      return this.mergeIn(repository, branch, target);
+      return this.mergeIn(repository, branch, target, start);
     }
     // The base is not checked out here: it is merged in a checkout of its own, so nothing here moves.
     const folder = await mkdtemp(join(tmpdir(), 'office-merge-'));
@@ -58,7 +59,7 @@ export class GitBranches implements Branches {
       await rm(folder, { recursive: true, force: true });
       return Fail(addFailure);
     }
-    const merged = await this.mergeIn(checkout, branch, target);
+    const merged = await this.mergeIn(checkout, branch, target, start);
     await this.git.run(repository, ['worktree', 'remove', '--force', checkout]);
     await rm(folder, { recursive: true, force: true });
     return merged;
@@ -128,22 +129,43 @@ export class GitBranches implements Branches {
     return failure ? Fail(failure) : Ok(undefined);
   }
 
-  /** Merges the branch into the checkout here, once it brings something `target` does not have yet. */
+  /**
+   * Merges the branch into the checkout here, once it brings something `target` does not have yet. A branch already in
+   * `target` that has commits since `start` was merged by hand: it is already there, and nothing is merged.
+   */
   private async mergeIn(
     folder: string,
     branch: string,
     target: string,
-  ): Promise<Result<void, WorkspaceFailure>> {
+    start: string | undefined,
+  ): Promise<Result<MergeOutcome, WorkspaceFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
-    if (ahead?.trim() === '0')
+    if (ahead?.trim() === '0') {
+      if (await this.hasCommitsSince(folder, branch, start))
+        return Ok({ into: target, already: true });
       return Fail(
         new WorkspaceFailure(
           `${branch} brings nothing ${target} does not have yet: there is nothing to merge.`,
         ),
       );
+    }
     const [, failure] = await this.git.run(folder, ['merge', '--no-ff', '--no-edit', branch]);
-    if (!failure) return Ok(undefined);
+    if (!failure) return Ok({ into: target, already: false });
     await this.git.run(folder, ['merge', '--abort']);
     return Fail(failure);
+  }
+
+  /**
+   * Whether the branch has commits of its own since the commit it started from. Without that commit git cannot tell: once
+   * the branch is in the base, the merge base is the branch's own tip, so a branch with work and one without look alike.
+   */
+  private async hasCommitsSince(
+    folder: string,
+    branch: string,
+    start: string | undefined,
+  ): Promise<boolean> {
+    if (!start) return false;
+    const [since] = await this.git.run(folder, ['rev-list', '--count', `${start}..${branch}`]);
+    return Number(since?.trim() ?? '0') > 0;
   }
 }
