@@ -236,6 +236,33 @@ describe('git workspaces', () => {
       }).toEqual({ ignore: '*\n', status: '', kept: 'attachments/\n' });
     });
 
+    it.skipIf(process.platform === 'win32')(
+      'writes nothing through a .cubo the repository keeps as a link',
+      async () => {
+        // Arrange
+        const folder = await repository(parent);
+        const elsewhere = join(parent, 'elsewhere');
+        await mkdir(elsewhere);
+        await symlink(elsewhere, join(folder, '.cubo'));
+        await git(folder, 'add', '.');
+        await git(folder, 'commit', '-q', '-m', 'Link');
+
+        // Act
+        const [worktree] = await new GitWorktrees(
+          new GitCommand(),
+          new FileSystemErrors(),
+          models.accessRefusalCheck,
+          models.folderAccess,
+        ).create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
+
+        // Assert
+        expect({
+          made: worktree?.branch,
+          written: existsSync(join(elsewhere, '.gitignore')),
+        }).toEqual({ made: 'office/ada', written: false });
+      },
+    );
+
     it('starts from the repository’s HEAD without a base branch', async () => {
       // Arrange
       const folder = await repository(parent);
