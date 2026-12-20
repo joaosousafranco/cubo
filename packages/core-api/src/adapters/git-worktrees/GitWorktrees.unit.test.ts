@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TestModels } from '../../../test/TestModels';
@@ -202,6 +202,38 @@ describe('git workspaces', () => {
         gone: false,
         branches: 'office/ada-1',
       });
+    });
+
+    it('ignores the office’s own .cubo folder in a new worktree, unless the repository has its own ignore file there', async () => {
+      // Arrange
+      const folder = await repository(parent);
+      await mkdir(join(parent, 'tracked'));
+      const tracked = await repository(join(parent, 'tracked'));
+      await mkdir(join(tracked, '.cubo'));
+      await writeFile(join(tracked, '.cubo', '.gitignore'), 'attachments/\n');
+      await git(tracked, 'add', '.');
+      await git(tracked, 'commit', '-q', '-m', 'Ignore attachments');
+      const worktrees = new GitWorktrees(
+        new GitCommand(),
+        new FileSystemErrors(),
+        models.accessRefusalCheck,
+        models.folderAccess,
+      );
+
+      // Act
+      const [made] = await worktrees.create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
+      const [own] = await worktrees.create(tracked, { slug: 'rui', branch: 'office/rui' }, 'main');
+      for (const worktree of [made!, own!]) {
+        await mkdir(join(worktree.path, '.cubo', 'scripts'), { recursive: true });
+        await writeFile(join(worktree.path, '.cubo', 'scripts', 'count.sh'), 'wc -l\n');
+      }
+
+      // Assert
+      expect({
+        ignore: await readFile(join(made!.path, '.cubo', '.gitignore'), 'utf8'),
+        status: await git(made!.path, 'status', '--porcelain', '--untracked-files=all'),
+        kept: await readFile(join(own!.path, '.cubo', '.gitignore'), 'utf8'),
+      }).toEqual({ ignore: '*\n', status: '', kept: 'attachments/\n' });
     });
 
     it('starts from the repository’s HEAD without a base branch', async () => {

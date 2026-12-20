@@ -175,6 +175,30 @@ describe('GitBranches', () => {
       });
     });
 
+    it('leaves the office’s own .cubo folder out of what it lists and commits, ignored or not', async () => {
+      // Arrange: a worktree made before the office ignored .cubo, with an agent's script in it.
+      await mkdir(join(folder, '.cubo', 'scripts'), { recursive: true });
+      await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'wc -l\n');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+      // Act
+      const [listed] = await branches.uncommitted(folder);
+      const [, committed] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        listed,
+        committed,
+        inCommit: await git(folder, 'show', '--name-only', '--format=', 'HEAD'),
+        untracked: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({
+        listed: ['notes.md'],
+        committed: undefined,
+        inCommit: 'notes.md',
+        untracked: '?? .cubo/scripts/count.sh',
+      });
+    });
+
     it('fails outside a repository, and when there is nothing to commit', async () => {
       // Act
       const [, outside] = await branches.uncommitted(parent);

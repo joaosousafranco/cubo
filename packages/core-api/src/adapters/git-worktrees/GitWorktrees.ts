@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { access, constants, lstat, rmdir } from 'node:fs/promises';
+import { access, constants, lstat, mkdir, rmdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FolderAccess } from '@cubo/contract/kernel/FolderAccess';
@@ -43,7 +43,20 @@ export class GitWorktrees implements Worktrees {
     if (refused) return Fail(refused);
     const args = ['worktree', 'add', '-b', name.branch, path, ...(baseBranch ? [baseBranch] : [])];
     const [, failure] = await this.git.run(root, args);
-    return failure ? Fail(failure) : Ok({ repository: root, path, branch: name.branch });
+    if (failure) return Fail(failure);
+    await this.ignoreOfficeFolder(path);
+    return Ok({ repository: root, path, branch: name.branch });
+  }
+
+  /**
+   * The office keeps its own files in the worktree's `.cubo` (attachments, agents' scripts): that folder ignores itself, so
+   * they never stop a task from finishing nor go into the branch. An ignore file the repository has there stays as it is.
+   */
+  private async ignoreOfficeFolder(path: string): Promise<void> {
+    const office = join(path, '.cubo');
+    await mkdir(office, { recursive: true })
+      .then(() => writeFile(join(office, '.gitignore'), '*\n', { flag: 'wx' }))
+      .catch(() => undefined);
   }
 
   /**

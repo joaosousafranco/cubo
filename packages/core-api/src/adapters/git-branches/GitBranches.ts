@@ -15,6 +15,9 @@ import { GitCommand } from '../git-command/GitCommand';
 /** Who the throw-away commit of a squash check is by; it is never kept on any branch. */
 const SQUASH_AUTHOR = ['-c', 'user.name=Cubo', '-c', 'user.email=office@localhost'];
 
+/** Every path of a checkout but the office's own `.cubo` folder, which never goes into the user's branch. */
+const OUTSIDE_OFFICE = ['--', '.', ':(exclude).cubo'];
+
 /** Task branches through git: merged without touching uncommitted work, followed after a fetch, or deleted. */
 @Injectable()
 export class GitBranches implements Branches {
@@ -107,13 +110,14 @@ export class GitBranches implements Branches {
       '--porcelain=v1',
       '-z',
       '--untracked-files=all',
+      ...OUTSIDE_OFFICE,
     ]);
     if (failure) return Fail(failure);
     return Ok(this.files.parseStatus(output).map((change) => change.path));
   }
 
   async commitAll(folder: string, message: string): Promise<Result<void, WorkspaceFailure>> {
-    const [, addFailure] = await this.git.run(folder, ['add', '--all']);
+    const [, addFailure] = await this.git.run(folder, ['add', '--all', ...OUTSIDE_OFFICE]);
     if (addFailure) return Fail(addFailure);
     const [, commitFailure] = await this.git.run(folder, ['commit', '--quiet', '-m', message]);
     return commitFailure ? Fail(commitFailure) : Ok(undefined);
