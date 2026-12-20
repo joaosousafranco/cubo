@@ -248,17 +248,27 @@ export class ReviewDesk {
     if (!commit) {
       // The packet may have been built clean (or before git could be read): it lists the files now, so the user sees
       // the buttons that commit them first.
-      const current = this.journal.get(task.id)!;
-      this.journal.save({
-        ...current,
-        review: {
-          ...task.review,
-          uncommitted: this.review.uncommittedOf(dirty),
-        },
-      });
+      this.listUncommitted(task, dirty);
       return Fail(new UncommittedWorkFailure(dirty.length));
     }
-    return this.branches.commitAll(task.worktree.path, this.review.commitMessage(task.title));
+    const [, commitFailure] = await this.branches.commitAll(
+      task.worktree.path,
+      this.review.commitMessage(task.title),
+    );
+    if (commitFailure) return Fail(commitFailure);
+    // Every file is committed now, whatever the merge after does: the packet shows the plain ways to ship again.
+    this.listUncommitted(task, []);
+    return Ok(undefined);
+  }
+
+  /** Lists on the packet the files nobody committed in the task's worktree, or none. */
+  private listUncommitted(task: InReview, paths: readonly string[]): void {
+    const { uncommitted: _listed, ...review } = task.review;
+    const uncommitted = this.review.uncommittedOf(paths);
+    this.journal.save({
+      ...this.journal.get(task.id)!,
+      review: { ...review, ...(uncommitted ? { uncommitted } : {}) },
+    });
   }
 
   /** Ends a packet's task and lets its work go: its branch is deleted once the worktree is gone. */
