@@ -12,6 +12,8 @@ import type { Connector, ConnectorInput } from './Connector';
 import type { ConnectorCallFailure } from './ConnectorCallFailure';
 import { InvalidConnectorFailure } from './InvalidConnectorFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SecretSigns } from './SecretSigns';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 
 export const MAX_CONNECTOR_NAME = 60;
@@ -22,9 +24,6 @@ const HEADER = /^[A-Za-z0-9-]{1,100}$/;
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 
-/** A name that says it holds a secret: a query parameter, a command-line flag or a variable. */
-const SECRET_NAME = /token|key|secret|passw|auth/i;
-
 const SECRET_IN_ADDRESS = 'Write the address without the secret; type it when you save.';
 
 const SIGN_IN_FORMAT = 'sign-in is none, bearer, header <Header-Name> or env <VARIABLE>.';
@@ -32,7 +31,10 @@ const SIGN_IN_FORMAT = 'sign-in is none, bearer, header <Header-Name> or env <VA
 /** Makes and changes connectors, checked, and says who may use one and how it is described. */
 @Injectable()
 export class ConnectorRules {
-  constructor(private readonly skillFiles: SkillFiles) {}
+  constructor(
+    private readonly skillFiles: SkillFiles,
+    private readonly secretSigns: SecretSigns,
+  ) {}
 
   private invalid(input: ConnectorInput): string | undefined {
     const name = input.name.trim();
@@ -192,25 +194,17 @@ export class ConnectorRules {
    * secret, password or auth; for a server the office starts, also a flag or variable so named with a value.
    */
   carriesSecret(kind: ConnectorKind, address: string): boolean {
-    if (kind !== 'mcpStdio') return this.urlCarriesSecret(address);
-    const words = this.splitCommand(address);
-    return words.some((word, index) => {
-      const assigned = /^-{0,2}([A-Za-z_][\w-]*)=/.exec(word);
-      if (assigned) return SECRET_NAME.test(assigned[1]!);
-      const flag = /^--?([\w-]+)$/.exec(word);
-      const next = words[index + 1];
-      if (flag && next !== undefined && !next.startsWith('-')) return SECRET_NAME.test(flag[1]!);
-      return /^https?:\/\//i.test(word) && this.urlCarriesSecret(word);
-    });
+    return kind === 'mcpStdio'
+      ? this.secretSigns.wordsCarrySecret(this.splitCommand(address))
+      : this.secretSigns.urlCarriesSecret(address);
   }
 
-  private urlCarriesSecret(address: string): boolean {
-    if (!URL.canParse(address)) return false;
-    const url = new URL(address);
+  /** Whether a change sends the connection somewhere else: another kind, address or way of signing in. */
+  moves(connector: Connector, input: ConnectorInput): boolean {
     return (
-      url.username !== '' ||
-      url.password !== '' ||
-      [...url.searchParams.keys()].some((name) => SECRET_NAME.test(name))
+      input.kind !== connector.kind ||
+      input.address.trim() !== connector.address ||
+      this.signInText(input.signIn) !== this.signInText(connector.signIn)
     );
   }
 

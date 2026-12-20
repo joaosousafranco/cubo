@@ -8,6 +8,8 @@ import { BuiltInHarnessFailure } from './BuiltInHarnessFailure';
 import type { Harness, HarnessDraft, HarnessInput, HarnessProbe } from './Harness';
 import { InvalidHarnessFailure } from './InvalidHarnessFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SecretSigns } from './SecretSigns';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from './SkillFiles';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -21,7 +23,10 @@ const MODE_LINE = `A mode line is <run mode>: <mode id>, with a run mode of ${RU
 /** Makes and changes harnesses, checked: their environment, tiers, compaction, probes and modes. */
 @Injectable()
 export class HarnessRules {
-  constructor(private readonly skillFiles: SkillFiles) {}
+  constructor(
+    private readonly skillFiles: SkillFiles,
+    private readonly secretSigns: SecretSigns,
+  ) {}
 
   /**
    * Reads a HARNESS.md: frontmatter with `name`, `description` and `command`, then the sections `## Args` (one argument
@@ -42,15 +47,43 @@ export class HarnessRules {
     if (modesFailure) return Fail(modesFailure);
     const [envNames, envFailure] = this.envNamesOf(sections.get('environment') ?? []);
     if (envFailure) return Fail(envFailure);
+    const args = sections.get('args') ?? [];
     const [input, failure] = this.validInput({
       name: fields.get('name') ?? '',
       description: fields.get('description') ?? '',
       command: fields.get('command') ?? '',
-      args: sections.get('args') ?? [],
+      args,
       modeMap,
     });
     if (failure) return Fail(failure);
+    if (this.secretSigns.wordsCarrySecret([input.command, ...args])) {
+      return Fail(
+        new InvalidHarnessFailure(
+          'Write the command without the secret; name a variable under ## Environment and type its value when you save.',
+        ),
+      );
+    }
     return Ok({ input, envNames });
+  }
+
+  /** Whether the harness's command line carries a secret, which a workshop's agent must not read. */
+  carriesSecret(harness: Harness): boolean {
+    return (
+      harness.launch.kind === 'command' &&
+      this.secretSigns.wordsCarrySecret([harness.launch.command, ...harness.launch.args])
+    );
+  }
+
+  /** Whether a change starts another program (another command or arguments), which must not get the values kept. */
+  relaunches(harness: Harness, input: Omit<HarnessInput, 'env'>): boolean {
+    const launch = harness.launch;
+    if (launch.kind !== 'command') return true;
+    const args = input.args ?? [];
+    return (
+      input.command !== launch.command ||
+      args.length !== launch.args.length ||
+      args.some((arg, index) => arg !== launch.args[index])
+    );
   }
 
   /** A harness as the HARNESS.md that reads back as it: its environment by name only, never a value. */

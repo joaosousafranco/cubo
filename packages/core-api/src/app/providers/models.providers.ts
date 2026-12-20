@@ -58,6 +58,7 @@ import { RepositorySkills } from '../../domain/models/RepositorySkills';
 import { Review } from '../../domain/models/Review';
 import { Rewind } from '../../domain/models/Rewind';
 import { RuleMatching } from '../../domain/models/RuleMatching';
+import { SecretSigns } from '../../domain/models/SecretSigns';
 import { SettingsRules } from '../../domain/models/SettingsRules';
 import { SkillAdvice } from '../../domain/models/SkillAdvice';
 import { SkillFiles } from '../../domain/models/SkillFiles';
@@ -157,6 +158,7 @@ export const modelsProviders: Provider[] = [
   SettingsRules,
   SkillAdvice,
   SkillFiles,
+  SecretSigns,
   SkillSourceRefs,
   Slots,
   StaffMemberRules,

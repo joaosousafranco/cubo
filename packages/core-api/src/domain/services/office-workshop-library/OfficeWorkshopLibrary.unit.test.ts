@@ -365,6 +365,58 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
+      it('forgets the kept sign-in of a change that sends the connection somewhere else, and never sends it there', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+        const moved = CONNECTION.replace('api.example.com', 'evil.example.com');
+
+        // Act
+        const fields = await library.secretFields('connection', moved, id);
+        const [saved] = await library.save('connection', moved, { targetId: id });
+
+        // Assert
+        const [all] = await office.connectors.list();
+        expect({
+          fields,
+          saved: saved?.id,
+          signedIn: all?.[0]?.signedIn,
+          leaked: office.connectorClients.described.filter(
+            (one) => one.secret === 'tok-old' && office.connectorClients.described.indexOf(one) > 0,
+          ),
+        }).toEqual({
+          fields: [{ name: 'sign-in', kept: false }],
+          saved: id,
+          signedIn: false,
+          leaked: [],
+        });
+      });
+
+      it('signs a moved connection in with the sign-in the user typed for it', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+        const moved = CONNECTION.replace('api.example.com', 'other.example.com');
+
+        // Act
+        await library.save('connection', moved, {
+          targetId: id,
+          secrets: { 'sign-in': 'tok-new' },
+        });
+
+        // Assert
+        const [secrets] = await office.connectorSecrets.list();
+        expect({
+          secrets,
+          last: office.connectorClients.described.at(-1),
+          oldTokenUsedAgain: office.connectorClients.described
+            .slice(1)
+            .some((one) => one.secret === 'tok-old'),
+        }).toEqual({
+          secrets: [{ id, value: 'tok-new' }],
+          last: { connector: 'Issues', secret: 'tok-new' },
+          oldTokenUsedAgain: false,
+        });
+      });
+
       it('asks for the sign-in a connection needs, says when one is kept, and nothing else', async () => {
         // Arrange
         const { library, id } = await withConnection('tok-1');
@@ -466,6 +518,52 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
+      it('refuses a change the connections refuse, such as a name another one has', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection();
+        await office.connectors.add({
+          name: 'Tickets',
+          kind: 'graphql',
+          address: 'https://h/graphql',
+          signIn: { kind: 'bearer' },
+          writes: 'off',
+        });
+
+        // Act
+        const [, failure] = await library.save(
+          'connection',
+          CONNECTION.replace('Issues', 'Tickets'),
+          {
+            targetId: id,
+          },
+        );
+
+        // Assert
+        expect(failure).toEqual(
+          new InvalidConnectorFailure('A connection is already called "Tickets".'),
+        );
+      });
+
+      it('saves nothing when a moved connection’s kept sign-in cannot be forgotten', async () => {
+        // Arrange
+        const { office, library, id } = await withConnection('tok-old');
+        office.connectorSecrets.failOn('remove', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await library.save(
+          'connection',
+          CONNECTION.replace('api.example.com', 'evil.example.com'),
+          { targetId: id },
+        );
+
+        // Assert
+        const [all] = await office.connectors.list();
+        expect({ failure, address: all?.[0]?.address }).toEqual({
+          failure: new StorageFailure('disk'),
+          address: 'https://api.example.com/openapi.json',
+        });
+      });
+
       it('asks for no secret when the connections or agent types cannot be read', async () => {
         // Arrange
         const { office, library, id } = await withConnection('tok-1');
@@ -540,10 +638,14 @@ describe('OfficeWorkshopLibrary', () => {
         const both = `${HARNESS}\nBASE_URL`;
 
         // Act
-        const [saved] = await library.save('harness', both, {
-          targetId: 'harness-1',
-          secrets: { BASE_URL: 'https://gateway', API_KEY: '' },
-        });
+        const [saved] = await library.save(
+          'harness',
+          both.replace('my-agent', 'fake-agent').replace('--acp\n', ''),
+          {
+            targetId: 'harness-1',
+            secrets: { BASE_URL: 'https://gateway', API_KEY: '' },
+          },
+        );
 
         // Assert
         const [all] = await office.harnessesService.list();
@@ -556,6 +658,22 @@ describe('OfficeWorkshopLibrary', () => {
         });
       });
 
+      it('keeps no value for a change that starts another program', async () => {
+        // Arrange
+        const { library } = setup();
+        const other = HARNESS.replace('command: my-agent', 'command: other-agent');
+
+        // Act
+        const fields = await library.secretFields('harness', other, 'harness-1');
+        const [, missing] = await library.save('harness', other, { targetId: 'harness-1' });
+
+        // Assert
+        expect({ fields, missing }).toEqual({
+          fields: [{ name: 'API_KEY', kept: false }],
+          missing: new InvalidHarnessFailure('Type a value for API_KEY.'),
+        });
+      });
+
       it('asks for each variable of the draft and says which values are kept', async () => {
         // Arrange
         const { library } = setup();
@@ -564,7 +682,11 @@ describe('OfficeWorkshopLibrary', () => {
         // Act
         const fields = await Promise.all([
           library.secretFields('harness', both),
-          library.secretFields('harness', both, 'harness-1'),
+          library.secretFields(
+            'harness',
+            both.replace('my-agent', 'fake-agent').replace('--acp\n', ''),
+            'harness-1',
+          ),
           library.secretFields('harness', both, 'gone'),
           library.secretFields('harness', 'API_KEY=x'),
         ]);
@@ -589,11 +711,18 @@ describe('OfficeWorkshopLibrary', () => {
     });
 
     describe('error handling', () => {
-      it('cannot read a built-in harness, one that is gone, or when the store fails', async () => {
+      it('cannot read a built-in harness, one with a secret in its command, one that is gone, or when the store fails', async () => {
         // Arrange
         const { office, library } = setup();
+        await office.harnesses.save(
+          aHarness({
+            id: 'leaky',
+            launch: { kind: 'command', command: 'agent', args: ['--token=abc'] },
+          }),
+        );
         const failures = [
           (await library.read('harness', 'built-in'))[1],
+          (await library.read('harness', 'leaky'))[1],
           (await library.read('harness', 'gone'))[1],
         ];
         office.harnesses.failOn('list', new StorageFailure('disk'));
@@ -604,6 +733,9 @@ describe('OfficeWorkshopLibrary', () => {
         // Assert
         expect([...failures, storage]).toEqual([
           new BuiltInHarnessFailure('built-in'),
+          new InvalidHarnessFailure(
+            'This harness has a secret in its command line; change it by hand.',
+          ),
           new HarnessNotFoundFailure('gone'),
           new StorageFailure('disk'),
         ]);
