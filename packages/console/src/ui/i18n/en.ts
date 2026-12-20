@@ -1725,6 +1725,11 @@ export const en = {
       rule: 'New guard rail with an agent',
       playbook: 'New playbook with an agent',
     },
+    changeTitle: {
+      agentType: 'Change an agent type with an agent',
+      skill: 'Change a skill with an agent',
+      playbook: 'Change a playbook with an agent',
+    },
     hint: {
       agentType:
         'An agent writes the AGENT.md with you in a scratch folder. Tell it what the type is for; it asks what it needs.',

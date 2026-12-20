@@ -239,7 +239,7 @@ describe('PlaybooksTab', () => {
       ];
       await user.keyboard('{Escape}');
       await user.click(screen.getByRole('button', { name: 'Change Brief with an agent' }));
-      const change = await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+      const change = await screen.findByRole('dialog', { name: 'Change a playbook with an agent' });
 
       // Assert
       expect({
@@ -263,7 +263,7 @@ describe('PlaybooksTab', () => {
       await user.type(screen.getByLabelText('How should this work go?'), 'A spike{Enter}');
       await user.keyboard('{Escape}');
       await user.click(screen.getByRole('button', { name: 'Change Brief with an agent' }));
-      await screen.findByRole('dialog', { name: 'New playbook with an agent' });
+      await screen.findByRole('dialog', { name: 'Change a playbook with an agent' });
       await user.type(screen.getByLabelText('What should change?'), 'Review twice{Enter}');
 
       // Assert

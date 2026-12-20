@@ -67,7 +67,7 @@ describe('WorkshopDialog', () => {
       />,
       { client, snapshot: aSnapshot({ floors: [] }) },
     );
-    await screen.findByRole('dialog', { name: 'New agent type with an agent' });
+    await screen.findByRole('dialog', { name: 'Change an agent type with an agent' });
 
     // Act
     await user.type(screen.getByLabelText('What should change?'), 'Shorter{Enter}');
@@ -312,7 +312,7 @@ describe('WorkshopDialog for a playbook', () => {
     ],
     [
       'pt-PT',
-      'Novo playbook com um agente',
+      'Novo procedimento com um agente',
       /escreve o PLAYBOOK.md consigo/,
       'Como deve correr este trabalho?',
     ],
@@ -333,6 +333,27 @@ describe('WorkshopDialog for a playbook', () => {
       }).toEqual({ hint: true, first: true });
     },
   );
+});
+
+describe('WorkshopDialog for a change', () => {
+  afterEach(() => act(() => i18n.changeLanguage('en')));
+
+  it.each([
+    ['en', 'playbook', 'Change a playbook with an agent'],
+    ['en', 'skill', 'Change a skill with an agent'],
+    ['pt-PT', 'playbook', 'Alterar um procedimento com um agente'],
+    ['pt-PT', 'agentType', 'Alterar um tipo de agente com um agente'],
+  ] as const)('names a change before it starts (%s, %s)', async (language, workshopKind, title) => {
+    // Arrange
+    await act(() => i18n.changeLanguage(language));
+
+    // Act
+    renderWithOffice(<Open request={{ kind: 'workshop', workshopKind, targetId: 'brief' }} />);
+    const dialog = await screen.findByRole('dialog', { name: title });
+
+    // Assert
+    expect(dialog).not.toBeNull();
+  });
 });
 
 describe('WorkshopsList', () => {
