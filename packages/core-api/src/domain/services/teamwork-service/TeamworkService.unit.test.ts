@@ -5,6 +5,7 @@ import { TestModels } from '../../../../test/TestModels';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { DelegationRefusedFailure } from '../../models/DelegationRefusedFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
+import type { SpecChange } from '../../models/SpecChange';
 import { StorageFailure } from '../../models/StorageFailure';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import { HireNamer } from '../hire-namer/HireNamer';
@@ -538,6 +539,113 @@ describe('TeamworkService', () => {
 
       // Assert
       expect(subTasksOf(office)[0]?.levels).toEqual(PRESET_LEVELS.autopilot);
+    });
+  });
+
+  describe('scenarios in a brief', () => {
+    const CHANGE: SpecChange = {
+      id: 'task-1',
+      floorId: 'floor-1',
+      deltas: [
+        {
+          id: 'dlt-1',
+          kind: 'add',
+          capability: 'Checkout',
+          title: 'Pay by wallet',
+          statement: 'A buyer pays with a wallet.',
+          scenarios: [
+            { id: 'scn-1', when: 'the wallet has funds', then: 'the order is paid' },
+            { id: 'scn-2', when: 'the wallet is empty', then: 'the payment is refused' },
+            { id: 'scn-3', when: 'the wallet is locked', then: 'the buyer is told' },
+          ],
+        },
+      ],
+      marks: [],
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    };
+
+    describe('happy path', () => {
+      it('puts the text of the scenarios the colleague owns in their brief', async () => {
+        // Arrange
+        const office = await team({ specChanges: [CHANGE] });
+        await office.specChanges.load();
+
+        // Act
+        const [text] = await teamwork(office).delegate('task-1', {
+          ...BRIEF,
+          scenarios: ['scn-3', 'scn-1'],
+        });
+
+        // Assert
+        expect({
+          text: text?.startsWith('Delegated'),
+          prompt: subTasksOf(office)[0]?.prompt,
+        }).toEqual({
+          text: true,
+          prompt: expect.stringContaining(
+            'In src/vat.ts\n\nScenarios you own: check each and mark it with spec_verify (verified or failed, with ' +
+              'evidence).\n- scn-1 When the wallet has funds, then the order is paid\n- scn-3 When the wallet is ' +
+              'locked, then the buyer is told\n\nA sub-task from Rita',
+          ),
+        });
+      });
+
+      it('leaves the brief as it is when the colleague owns no scenarios', async () => {
+        // Arrange
+        const plain = await team({ specChanges: [CHANGE] });
+        await plain.specChanges.load();
+        const none = await team({ specChanges: [CHANGE] });
+        await none.specChanges.load();
+
+        // Act
+        await teamwork(plain).delegate('task-1', BRIEF);
+        await teamwork(none).delegate('task-1', { ...BRIEF, scenarios: [] });
+
+        // Assert
+        expect(subTasksOf(none)[0]?.prompt).toBe(subTasksOf(plain)[0]?.prompt);
+      });
+    });
+
+    describe('error handling', () => {
+      it('refuses scenarios that are not in the task’s intended change, naming them and the known ones', async () => {
+        // Arrange
+        const office = await team({ specChanges: [CHANGE] });
+        await office.specChanges.load();
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', {
+          ...BRIEF,
+          scenarios: ['scn-1', 'scn-9'],
+        });
+
+        // Assert
+        expect({ failure, subTasks: subTasksOf(office) }).toEqual({
+          failure: new DelegationRefusedFailure(
+            "These scenarios are not in your task's intended change: scn-9. It has: scn-1, scn-2, scn-3.",
+          ),
+          subTasks: [],
+        });
+      });
+
+      it('refuses scenarios when the task has no intended change', async () => {
+        // Arrange
+        const office = await team();
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', {
+          ...BRIEF,
+          scenarios: ['scn-1'],
+        });
+
+        // Assert
+        expect({ failure, subTasks: subTasksOf(office) }).toEqual({
+          failure: new DelegationRefusedFailure(
+            "These scenarios are not in your task's intended change: scn-1. It has none: record it with spec_intend first.",
+          ),
+          subTasks: [],
+        });
+      });
     });
   });
 
@@ -1094,5 +1202,8 @@ function withTasks(
     models.agentTypeRules,
     models.teamwork,
     models.staffingPolicies,
+    office.specChanges,
+    models.intendedChanges,
+    models.specChangeText,
   );
 }

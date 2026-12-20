@@ -208,6 +208,25 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const actingRecords = new InMemoryRepository<ActingRecord>();
   const acting = new ActingLog(actingRecords, events, ids, clock);
+  const specRecords = new InMemoryRepository<SpecCapability>(options.spec ?? []);
+  const spec = new SpecService(
+    specRecords,
+    floors,
+    ids,
+    events,
+    clock,
+    models.floorSpec,
+    models.specText,
+  );
+  const specChangeRecords = new InMemoryRepository<SpecChange>(options.specChanges ?? []);
+  const specChanges = new SpecChangeService(
+    specChangeRecords,
+    spec,
+    models.intendedChanges,
+    ids,
+    events,
+    clock,
+  );
   const permissions = new PermissionDesk(
     journal,
     clock,
@@ -216,6 +235,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     rules,
     models.permissionPolicy,
     models.taskLifecycle,
+    specChanges,
     // The desk and the lead each need the other: the desk reaches the lead once it is built below.
     mock<FloorLead>({
       answerMidTurn: (task: Task, request: PermissionRequest) => lead.answerMidTurn(task, request),
@@ -275,25 +295,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     events,
     clock,
     models.notebookEntries,
-  );
-  const specRecords = new InMemoryRepository<SpecCapability>(options.spec ?? []);
-  const spec = new SpecService(
-    specRecords,
-    floors,
-    ids,
-    events,
-    clock,
-    models.floorSpec,
-    models.specText,
-  );
-  const specChangeRecords = new InMemoryRepository<SpecChange>(options.specChanges ?? []);
-  const specChanges = new SpecChangeService(
-    specChangeRecords,
-    spec,
-    models.intendedChanges,
-    ids,
-    events,
-    clock,
   );
   const scriptRecords = new InMemoryRepository<KeptScript>(options.scripts ?? []);
   const scriptFiles = new FakeKeptScriptFiles();
@@ -595,6 +596,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.agentTypeRules,
     models.teamwork,
     models.staffingPolicies,
+    specChanges,
+    models.intendedChanges,
+    models.specChangeText,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
