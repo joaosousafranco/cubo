@@ -48,6 +48,9 @@ raw data into the conversation to work through it yourself: a script is faster, 
 - Your task starts with the kept scripts, when the floor has any. One that fits → run it instead of writing it again. One
   that almost fits → run it, or propose a new version under the same name.`;
 
+/** The heading of the last section of a person's instructions: who they are, apart from what their type shares. */
+export const WHO_YOU_ARE = '## Who you are';
+
 /** Composes the instructions a person of an agent type works by. */
 @Injectable()
 export class Instructions {
@@ -66,6 +69,12 @@ export class Instructions {
     return `## What you may do\nYou may read and search, but not ${not.join(' or ')}: the office refuses it. Work that needs it → give it to a colleague who may, or say what is needed.`;
   }
 
+  /**
+   * The system prompt of a person of an agent type. Everything people of one type on one floor share comes first, in a
+   * fixed order (the type's instructions, its skills, its colleagues, scripts, what it may not do, repeating work), so
+   * their harness's prompt cache can reuse it across people; what is the person's or the task's own (name, department,
+   * notes, the director's seat, a sub-task) comes last, under "Who you are".
+   */
   composeInstructions(input: {
     floor: Floor;
     department?: Department;
@@ -81,21 +90,30 @@ export class Instructions {
     skills?: readonly Pick<Skill, 'id' | 'description' | 'userInvocable'>[];
   }): string {
     const { floor, department, agentType, member } = input;
-    const teamwork = input.subTask
-      ? SUB_TASK_SECTION
+    const colleagues = input.subTask
+      ? undefined
       : this.teamwork.colleaguesSection(agentType, input.agentTypes ?? [], input.teamwork);
-    const where = department ? ` in the ${department.name} department` : '';
-    const sections = [
-      `You are ${member.name}, a ${agentType.title} working${where} at Cubo, on the floor "${floor.name}" (${floor.path}).`,
+    const shared = [
+      `You work at Cubo, on the floor "${floor.name}" (${floor.path}), as a person of the agent type ${agentType.title}. The last section, "Who you are", says which person you are.`,
       agentType.instructions,
-      member.notes ? `## Notes for ${member.name}\n${member.notes}` : '',
-      agentType.mayRun === false ? '' : SCRIPTS_SECTION,
-      floor.lead?.staffId === member.id ? DIRECTOR_SECTION : '',
-      teamwork ?? '',
       this.skillFiles.skillsSection(input.skills ?? []) ?? '',
+      colleagues ?? '',
+      agentType.mayRun === false ? '' : SCRIPTS_SECTION,
       this.abilitiesSection(agentType) ?? '',
       agentType.recurrent ? RECURRENT_SECTION : '',
     ];
-    return sections.filter((section) => section.trim().length > 0).join('\n\n');
+    const where = department ? `, in the ${department.name} department` : '';
+    const own = [
+      [
+        WHO_YOU_ARE,
+        `You are ${member.name}, of the agent type ${agentType.title}${where}.`,
+        member.notes ? `Notes for ${member.name}:\n${member.notes}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      floor.lead?.staffId === member.id ? DIRECTOR_SECTION : '',
+      input.subTask ? SUB_TASK_SECTION : '',
+    ];
+    return [...shared, ...own].filter((section) => section.trim().length > 0).join('\n\n');
   }
 }
