@@ -2228,7 +2228,7 @@ export const en = {
   },
   flow: {
     label: 'Flow',
-    you: 'You',
+    you: 'you',
     collapse: 'Hide the sub-tasks of {{name}}',
     expand: 'Show the sub-tasks of {{name}}',
     progress: 'Progress',
