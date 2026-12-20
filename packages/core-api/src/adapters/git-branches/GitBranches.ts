@@ -21,8 +21,11 @@ const OFFICE_IDENTITY = [
 /** Who the throw-away commit of a squash check is by; it is never kept on any branch. */
 const SQUASH_AUTHOR = OFFICE_IDENTITY.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
-/** Every path of a checkout but the office's own `.cubo` folder, which never goes into the user's branch. */
-const OUTSIDE_OFFICE = ['--', '.', ':(exclude).cubo'];
+/**
+ * Every path of a checkout but the office's scratch in `.cubo` (attachments, agents' scripts), which never goes into the
+ * user's branch. Apps and any file the repository keeps under `.cubo` are project work, listed and committed like the rest.
+ */
+const OUTSIDE_OFFICE = ['--', '.', ':(exclude).cubo/attachments', ':(exclude).cubo/scripts'];
 
 /** Task branches through git: merged without touching uncommitted work, followed after a fetch, or deleted. */
 @Injectable()

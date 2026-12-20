@@ -207,7 +207,7 @@ describe('git workspaces', () => {
       });
     });
 
-    it('ignores the office’s own .cubo folder in a new worktree, unless the repository has its own ignore file there', async () => {
+    it('ignores the office’s scratch in .cubo in a new worktree, not its apps, unless the repository has its own ignore file there', async () => {
       // Arrange
       const folder = await repository(parent);
       await mkdir(join(parent, 'tracked'));
@@ -227,16 +227,26 @@ describe('git workspaces', () => {
       const [made] = await worktrees.create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
       const [own] = await worktrees.create(tracked, { slug: 'rui', branch: 'office/rui' }, 'main');
       for (const worktree of [made!, own!]) {
-        await mkdir(join(worktree.path, '.cubo', 'scripts'), { recursive: true });
-        await writeFile(join(worktree.path, '.cubo', 'scripts', 'count.sh'), 'wc -l\n');
+        for (const [where, name] of [
+          ['scripts', 'count.sh'],
+          ['attachments', 'notes.txt'],
+          ['apps/board', 'APP.md'],
+        ] as const) {
+          await mkdir(join(worktree.path, '.cubo', where), { recursive: true });
+          await writeFile(join(worktree.path, '.cubo', where, name), 'text\n');
+        }
       }
 
       // Assert
       expect({
         ignore: await readFile(join(made!.path, '.cubo', '.gitignore'), 'utf8'),
-        status: await git(made!.path, 'status', '--porcelain', '--untracked-files=all'),
+        status: (await git(made!.path, 'status', '--porcelain', '--untracked-files=all')).trim(),
         kept: await readFile(join(own!.path, '.cubo', '.gitignore'), 'utf8'),
-      }).toEqual({ ignore: '*\n', status: '', kept: 'attachments/\n' });
+      }).toEqual({
+        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        status: '?? .cubo/apps/board/APP.md',
+        kept: 'attachments/\n',
+      });
     });
 
     it.skipIf(process.platform === 'win32')(

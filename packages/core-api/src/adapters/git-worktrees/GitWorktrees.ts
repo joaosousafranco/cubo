@@ -17,6 +17,9 @@ import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
 
+/** What a new worktree's `.cubo/.gitignore` keeps out: the office's scratch, and the ignore file itself. */
+const OFFICE_SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+
 /** Worktrees next to the repository, in `<repo>.worktrees/<slug>`, each on its own branch. */
 @Injectable()
 export class GitWorktrees implements Worktrees {
@@ -64,8 +67,9 @@ export class GitWorktrees implements Worktrees {
   }
 
   /**
-   * The office keeps its own files in the worktree's `.cubo` (attachments, agents' scripts): that folder ignores itself, so
-   * they never stop a task from finishing nor go into the branch. An ignore file the repository has there stays as it is.
+   * The office keeps its scratch in the worktree's `.cubo` (attachments, agents' scripts): those folders are ignored, so
+   * they never stop a task from finishing nor go into the branch. Apps there are project work and stay in. An ignore file
+   * the repository has there stays as it is.
    */
   private async ignoreOfficeFolder(path: string): Promise<void> {
     const office = join(path, '.cubo');
@@ -74,7 +78,7 @@ export class GitWorktrees implements Worktrees {
       .then(() => lstat(office))
       .then((entry) =>
         entry.isDirectory()
-          ? writeFile(join(office, '.gitignore'), '*\n', { flag: 'wx' })
+          ? writeFile(join(office, '.gitignore'), OFFICE_SCRATCH, { flag: 'wx' })
           : undefined,
       )
       .catch(() => undefined);

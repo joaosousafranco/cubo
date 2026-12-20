@@ -231,10 +231,21 @@ describe('GitBranches', () => {
       });
     });
 
-    it('leaves the office’s own .cubo folder out of what it lists and commits, ignored or not', async () => {
-      // Arrange: a worktree made before the office ignored .cubo, with an agent's script in it.
-      await mkdir(join(folder, '.cubo', 'scripts'), { recursive: true });
-      await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'wc -l\n');
+    it('leaves the office’s scratch in .cubo out of what it lists and commits, and keeps apps and tracked files in', async () => {
+      // Arrange: an agent's script and an attachment, an app it wrote, and a skill the repository keeps under .cubo.
+      await mkdir(join(folder, '.cubo', 'skills'), { recursive: true });
+      await writeFile(join(folder, '.cubo', 'skills', 'review.md'), 'v1\n');
+      await git(folder, 'add', '.');
+      await git(folder, 'commit', '-q', '-m', 'Skill');
+      await writeFile(join(folder, '.cubo', 'skills', 'review.md'), 'v2\n');
+      for (const [where, name] of [
+        ['scripts', 'count.sh'],
+        ['attachments', 'notes.txt'],
+        ['apps/board', 'APP.md'],
+      ] as const) {
+        await mkdir(join(folder, '.cubo', where), { recursive: true });
+        await writeFile(join(folder, '.cubo', where, name), 'text\n');
+      }
       await writeFile(join(folder, 'notes.md'), 'notes\n');
 
       // Act
@@ -243,15 +254,15 @@ describe('GitBranches', () => {
 
       // Assert
       expect({
-        listed,
+        listed: [...(listed ?? [])].sort(),
         committed,
-        inCommit: await git(folder, 'show', '--name-only', '--format=', 'HEAD'),
+        inCommit: (await git(folder, 'show', '--name-only', '--format=', 'HEAD')).split('\n').sort(),
         untracked: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
       }).toEqual({
-        listed: ['notes.md'],
+        listed: ['.cubo/apps/board/APP.md', '.cubo/skills/review.md', 'notes.md'],
         committed: undefined,
-        inCommit: 'notes.md',
-        untracked: '?? .cubo/scripts/count.sh',
+        inCommit: ['.cubo/apps/board/APP.md', '.cubo/skills/review.md', 'notes.md'],
+        untracked: '?? .cubo/attachments/notes.txt\n?? .cubo/scripts/count.sh',
       });
     });
 
