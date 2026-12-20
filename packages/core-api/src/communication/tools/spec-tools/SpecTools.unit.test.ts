@@ -1,6 +1,8 @@
+import { CAPABILITY_NAME_MAX } from '@cubo/contract/kernel/Spec';
 import { aTask } from '../../../../test/builders';
 import { testOffice } from '../../../../test/TestOffice';
 import type { SpecCapability } from '../../../domain/models/SpecCapability';
+import { INDEX_MAX } from '../../../domain/models/SpecText';
 import { SpecTools } from './SpecTools';
 
 const CHECKOUT: SpecCapability = {
@@ -62,7 +64,7 @@ describe('SpecTools', () => {
       const index = {
         text:
           "[Floor spec: what this floor's product does — read a capability with spec_read]\n" +
-          '- Checkout: Paying for an order. (1 requirements)',
+          '- Checkout: Paying for an order. (1 requirement)',
         isError: false,
       };
       expect(replies).toEqual([index, index]);
@@ -119,6 +121,44 @@ describe('SpecTools', () => {
           isError: true,
         },
       ]);
+    });
+
+    it(`names at most ${INDEX_MAX} capabilities when it refuses one, by name, and counts the rest`, async () => {
+      // Arrange
+      const { read } = await setup(
+        Array.from({ length: INDEX_MAX + 2 }, (_, index) => ({
+          ...CHECKOUT,
+          id: `cap-${index}`,
+          name: `Capability ${String(index).padStart(2, '0')}`,
+        })).reverse(),
+      );
+
+      // Act
+      const reply = await read.call({ taskId: 'task-1' }, { capability: 'Search' });
+
+      // Assert
+      const names = Array.from(
+        { length: INDEX_MAX },
+        (_, index) => `Capability ${String(index).padStart(2, '0')}`,
+      );
+      expect(reply).toEqual({
+        text: `The floor's spec has no capability "Search". It has: ${names.join(', ')} … and 2 more.`,
+        isError: true,
+      });
+    });
+
+    it('refuses a capability longer than a name can be', async () => {
+      // Arrange
+      const { read } = await setup();
+
+      // Act
+      const reply = await read.call(
+        { taskId: 'task-1' },
+        { capability: 'c'.repeat(CAPABILITY_NAME_MAX + 1) },
+      );
+
+      // Assert
+      expect(reply).toEqual({ text: expect.stringContaining('Invalid input'), isError: true });
     });
 
     it('refuses a capability when the floor keeps none', async () => {

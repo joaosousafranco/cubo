@@ -7,7 +7,7 @@ import type {
   InterviewReading,
   StarterTeam,
 } from '@cubo/contract/kernel/Interview';
-import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
@@ -18,6 +18,7 @@ import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Interview, SURVEY_FILES } from '../../models/Interview';
+import { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookRules } from '../../models/PlaybookRules';
 import type { StorageFailure } from '../../models/StorageFailure';
@@ -166,8 +167,9 @@ export class FloorInterview {
 
   /**
    * Sets the floor up as the team says: a department for each name, its people, the dial, then the notebook's first
-   * entries, the first spec's capabilities as proposals that wait for the user, the loop and the first task. The
-   * interview is done once the team sits; a loop or task that fails to start leaves the team in place.
+   * entries, the first spec's capabilities as proposals that wait for the user (one the floor refuses is left out), the
+   * loop and the first task. The interview is done once the team sits; a loop or task that fails to start leaves the
+   * team in place.
    */
   async setUp(
     floorId: string,
@@ -209,6 +211,8 @@ export class FloorInterview {
     }
     for (const draft of this.interview.specDraftsOf(team.spec ?? [])) {
       const [, specFailure] = await this.spec.propose(floorId, draft, { kind: 'interview' });
+      // A capability the floor refuses (its name taken, a part not valid) is left out: the rest still sets up.
+      if (isFailure(InvalidSpecFailure)(specFailure)) continue;
       if (specFailure) return Fail(specFailure);
     }
     if (team.loop) {

@@ -144,7 +144,9 @@ describe('SpecService', () => {
         });
 
         // Assert
-        expect(failure).toEqual(new InvalidSpecFailure('floorId', 'That floor is gone.'));
+        expect(failure).toEqual(
+          new InvalidSpecFailure('floorId', 'That floor is gone.'),
+        );
       });
 
       it('refuses a floor that cannot be read', async () => {
@@ -635,6 +637,142 @@ describe('SpecService', () => {
         // Assert
         expect(failure).toHaveProperty('field', 'capabilities');
       });
+
+      it('refuses a floor that is gone', async () => {
+        // Arrange
+        const built = await office([]);
+
+        // Act
+        const [, failure] = await built.spec.propose(
+          'floor-9',
+          { name: 'Search', description: '', requirements: [] },
+          { kind: 'interview' },
+        );
+
+        // Assert
+        expect({ failure, saved: built.specRecords.all() }).toEqual({
+          failure: new InvalidSpecFailure('floorId', 'That floor is gone.'),
+          saved: [],
+        });
+      });
+
+      it('refuses a floor that cannot be read', async () => {
+        // Arrange
+        const built = await office([]);
+        built.floors.failOn('get', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await built.spec.propose(
+          'floor-1',
+          { name: 'Search', description: '', requirements: [] },
+          { kind: 'interview' },
+        );
+
+        // Assert
+        expect(failure).toEqual(new StorageFailure('disk'));
+      });
+    });
+  });
+
+  describe('changes at the same time', () => {
+    describe('happy path', () => {
+      it('keeps both of two changes made to one capability at once', async () => {
+        // Arrange
+        const built = await office();
+
+        // Act
+        await Promise.all([
+          built.spec.addRequirement('cap-old', {
+            title: 'One',
+            statement: 'First.',
+            scenarios: [SCENARIO],
+          }),
+          built.spec.updateCapability('cap-old', { description: 'Changed.' }),
+        ]);
+
+        // Assert
+        const stored = built.specRecords.find('cap-old');
+        expect({
+          description: stored?.description,
+          titles: stored?.requirements.map((r) => r.title),
+          inMemory: built.spec.list()[0],
+        }).toEqual({
+          description: 'Changed.',
+          titles: ['Pay by card', 'Refund', 'One'],
+          inMemory: stored,
+        });
+      });
+
+      it('refuses the second of two capabilities by one name added at once', async () => {
+        // Arrange
+        const built = await office([]);
+
+        // Act
+        const [[, first], [, second]] = await Promise.all([
+          built.spec.addCapability('floor-1', { name: 'Search', description: '' }),
+          built.spec.addCapability('floor-1', { name: 'search', description: '' }),
+        ]);
+
+        // Assert
+        expect({
+          first,
+          second: second?.constructor,
+          saved: built.specRecords.all().length,
+        }).toEqual({
+          first: undefined,
+          second: InvalidSpecFailure,
+          saved: 1,
+        });
+      });
+
+      it('leaves a capability removed while a change to it was being saved', async () => {
+        // Arrange
+        const built = await office();
+        let release = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const save = built.specRecords.save.bind(built.specRecords);
+        vi.spyOn(built.specRecords, 'save').mockImplementationOnce(async (capability) => {
+          await held;
+          return save(capability);
+        });
+
+        // Act
+        const changing = built.spec.updateCapability('cap-old', { description: 'Changed.' });
+        const removing = built.spec.removeCapability('cap-old');
+        release();
+        await Promise.all([changing, removing]);
+
+        // Assert
+        expect({ listed: built.spec.list(), stored: built.specRecords.all() }).toEqual({
+          listed: [],
+          stored: [],
+        });
+      });
+
+      it('leaves a closed floor empty when a capability was being saved as it closed', async () => {
+        // Arrange
+        const built = await office([]);
+        let release = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const save = built.specRecords.save.bind(built.specRecords);
+        vi.spyOn(built.specRecords, 'save').mockImplementationOnce(async (capability) => {
+          await held;
+          return save(capability);
+        });
+
+        // Act
+        const adding = built.spec.addCapability('floor-1', { name: 'Search', description: '' });
+        const closing = built.spec.removeFloor('floor-1');
+        release();
+        await Promise.all([adding, closing]);
+
+        // Assert
+        expect(built.spec.list('floor-1')).toEqual([]);
+      });
     });
   });
 
@@ -793,7 +931,7 @@ describe('SpecService', () => {
         const built = await office([KEPT, { ...KEPT, id: 'other', floorId: 'floor-2' }]);
 
         // Act
-        built.spec.removeFloor('floor-1');
+        await built.spec.removeFloor('floor-1');
 
         // Assert
         expect(built.spec.list().map((c) => c.id)).toEqual(['other']);

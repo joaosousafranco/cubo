@@ -186,6 +186,6 @@ export class FloorSpec {
   }
 
   private line(text: string): string {
-    return text.trim().replace(/\s*\n\s*/g, ' ');
+    return text.trim().replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ');
   }
 }

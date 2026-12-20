@@ -26,6 +26,8 @@ import { Clock, IdGenerator } from '../../ports/System';
 
 type Saved = Result<SpecCapability, InvalidSpecFailure | SpecNotFoundFailure | StorageFailure>;
 
+const settled = (): void => undefined;
+
 /**
  * Each floor's spec: a living description of what its product does, as capabilities with requirements and scenarios.
  * You write it, the floor's interview finds it and people propose changes from their tasks; a proposal waits for you
@@ -34,6 +36,7 @@ type Saved = Result<SpecCapability, InvalidSpecFailure | SpecNotFoundFailure | S
 @Injectable()
 export class SpecService {
   private readonly capabilities = new Map<string, SpecCapability>();
+  private queue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly repository: SpecRepository,
@@ -71,6 +74,11 @@ export class SpecService {
     return this.specText.indexBlock(this.kept(task.floorId));
   }
 
+  /** The names of the floor's kept capabilities in one line, as the index names them; empty without any. */
+  keptNames(floorId: string): string {
+    return this.specText.names(this.kept(floorId));
+  }
+
   /**
    * What a person reads of their floor's spec: the index, or one kept capability in full, found by its id or its name in
    * any case; the index when none is asked for. A proposal is not read: it is not the spec yet.
@@ -86,20 +94,26 @@ export class SpecService {
   }
 
   /** You write a capability: it is kept at once. */
-  async addCapability(floorId: string, input: CapabilityInput): Promise<Saved> {
-    const [floor, floorFailure] = await this.floors.get(floorId);
-    if (floorFailure) return Fail(floorFailure);
-    if (!floor) return Fail(new InvalidSpecFailure('floorId', 'That floor is gone.'));
-    return this.create(floorId, { ...input, requirements: [] }, { kind: 'you' }, true);
+  addCapability(floorId: string, input: CapabilityInput): Promise<Saved> {
+    return this.serial(() =>
+      this.create(floorId, { ...input, requirements: [] }, { kind: 'you' }, true),
+    );
   }
 
   /** The interview or a person's task proposes a capability; it waits for you. */
-  async propose(floorId: string, draft: CapabilityDraft, source: SpecSource): Promise<Saved> {
-    return this.create(floorId, draft, source, false);
+  propose(floorId: string, draft: CapabilityDraft, source: SpecSource): Promise<Saved> {
+    return this.serial(() => this.create(floorId, draft, source, false));
   }
 
   /** You changed a capability's name or description; a proposal you edit stays one until you keep it. */
-  async updateCapability(capabilityId: string, changes: Partial<CapabilityInput>): Promise<Saved> {
+  updateCapability(capabilityId: string, changes: Partial<CapabilityInput>): Promise<Saved> {
+    return this.serial(() => this.updateCapabilityNow(capabilityId, changes));
+  }
+
+  private async updateCapabilityNow(
+    capabilityId: string,
+    changes: Partial<CapabilityInput>,
+  ): Promise<Saved> {
     const capability = this.capabilities.get(capabilityId);
     if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
     const [read, invalid] = this.floorSpec.readCapability(
@@ -113,7 +127,13 @@ export class SpecService {
     return this.save({ ...capability, ...read, updatedAt: this.clock.now() });
   }
 
-  async removeCapability(
+  removeCapability(
+    capabilityId: string,
+  ): Promise<Result<void, SpecNotFoundFailure | StorageFailure>> {
+    return this.serial(() => this.removeCapabilityNow(capabilityId));
+  }
+
+  private async removeCapabilityNow(
     capabilityId: string,
   ): Promise<Result<void, SpecNotFoundFailure | StorageFailure>> {
     if (!this.capabilities.has(capabilityId)) return Fail(new SpecNotFoundFailure(capabilityId));
@@ -124,13 +144,21 @@ export class SpecService {
     return Ok(undefined);
   }
 
-  async keep(capabilityId: string): Promise<Saved> {
+  keep(capabilityId: string): Promise<Saved> {
+    return this.serial(() => this.keepNow(capabilityId));
+  }
+
+  private async keepNow(capabilityId: string): Promise<Saved> {
     const capability = this.capabilities.get(capabilityId);
     if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
     return this.save({ ...capability, kept: true, updatedAt: this.clock.now() });
   }
 
-  async addRequirement(capabilityId: string, input: RequirementInput): Promise<Saved> {
+  addRequirement(capabilityId: string, input: RequirementInput): Promise<Saved> {
+    return this.serial(() => this.addRequirementNow(capabilityId, input));
+  }
+
+  private async addRequirementNow(capabilityId: string, input: RequirementInput): Promise<Saved> {
     const capability = this.capabilities.get(capabilityId);
     if (!capability) return Fail(new SpecNotFoundFailure(capabilityId));
     const [, full] = this.floorSpec.checkRoomForRequirement(capability);
@@ -145,7 +173,15 @@ export class SpecService {
   }
 
   /** What it is given changes; a scenario given with its id stays that scenario, one without gets a new id. */
-  async updateRequirement(
+  updateRequirement(
+    capabilityId: string,
+    requirementId: string,
+    changes: Partial<RequirementInput>,
+  ): Promise<Saved> {
+    return this.serial(() => this.updateRequirementNow(capabilityId, requirementId, changes));
+  }
+
+  private async updateRequirementNow(
     capabilityId: string,
     requirementId: string,
     changes: Partial<RequirementInput>,
@@ -174,7 +210,11 @@ export class SpecService {
     });
   }
 
-  async removeRequirement(capabilityId: string, requirementId: string): Promise<Saved> {
+  removeRequirement(capabilityId: string, requirementId: string): Promise<Saved> {
+    return this.serial(() => this.removeRequirementNow(capabilityId, requirementId));
+  }
+
+  private async removeRequirementNow(capabilityId: string, requirementId: string): Promise<Saved> {
     const capability = this.capabilities.get(capabilityId);
     if (!capability?.requirements.some((r) => r.id === requirementId)) {
       return Fail(new SpecNotFoundFailure(capabilityId, requirementId));
@@ -187,8 +227,10 @@ export class SpecService {
   }
 
   /** A floor that closed: its spec leaves memory (its file goes with the floor's data folder). */
-  removeFloor(floorId: string): void {
-    for (const capability of this.list(floorId)) this.capabilities.delete(capability.id);
+  removeFloor(floorId: string): Promise<void> {
+    return this.serial(async () => {
+      for (const capability of this.list(floorId)) this.capabilities.delete(capability.id);
+    });
   }
 
   private async create(
@@ -197,6 +239,9 @@ export class SpecService {
     source: SpecSource,
     kept: boolean,
   ): Promise<Saved> {
+    const [floor, floorFailure] = await this.floors.get(floorId);
+    if (floorFailure) return Fail(floorFailure);
+    if (!floor) return Fail(new InvalidSpecFailure('floorId', 'That floor is gone.'));
     const siblings = this.list(floorId);
     const [, full] = this.floorSpec.checkRoomForCapability(siblings);
     if (full) return Fail(full);
@@ -229,6 +274,14 @@ export class SpecService {
 
   private newScenarioId(): string {
     return this.ids.newId('scn');
+  }
+
+  /** One change at a time: each reads what the one before it left, so none is lost or brought back. */
+  private serial<T>(change: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(change);
+    // The next change waits for this one however it ends.
+    this.queue = run.then(settled, settled);
+    return run;
   }
 
   private async save(capability: SpecCapability): Promise<Saved> {

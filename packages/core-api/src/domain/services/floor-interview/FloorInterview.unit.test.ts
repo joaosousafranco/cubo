@@ -13,7 +13,6 @@ import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidNotebookEntryFailure } from '../../models/InvalidNotebookEntryFailure';
 import { InvalidPathFailure } from '../../models/InvalidPathFailure';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
-import { InvalidSpecFailure } from '../../models/InvalidSpecFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import { OracleFailure } from '../../models/OracleFailure';
@@ -406,243 +405,295 @@ describe('FloorInterview', () => {
   });
 
   describe('setUp', () => {
-    it('opens a department per name, hires the team, sets the dial, keeps the notes, starts the loop and the first task', async () => {
-      // Arrange
-      const { service, office, created, scheduled } = interview();
+    describe('happy path', () => {
+      it('opens a department per name, hires the team, sets the dial, keeps the notes, starts the loop and the first task', async () => {
+        // Arrange
+        const { service, office, created, scheduled } = interview();
 
-      // Act
-      const [setUp] = await service.setUp('floor-9', TEAM, '  A shop.  ');
+        // Act
+        const [setUp] = await service.setUp('floor-9', TEAM, '  A shop.  ');
 
-      // Assert
-      const floor = office.floors.find('floor-9');
-      expect({
-        setUp,
-        departments: floor?.departments.map(
-          ({ name, defaultAgentTypeId }) => `${name}:${defaultAgentTypeId}`,
-        ),
-        people: office.staff
-          .all()
-          .map(({ agentTypeId, departmentId }) => `${agentTypeId}@${departmentId}`),
-        autonomy: { preset: floor?.autonomy?.preset, planFirst: floor?.autonomy?.planFirst },
-        interview: floor?.interview,
-        created: created.map(
-          ({ prompt, target, playbookId }) => `${prompt} (${target.kind}, ${playbookId})`,
-        ),
-        scheduled,
-        notebook: office.notebook
-          .list()
-          .map(({ floorId, kind, text, source, kept }) => ({ floorId, kind, text, source, kept })),
-      }).toEqual({
-        setUp: { taskId: 'task-2' },
-        departments: ['Build:software-engineer', 'Engineering:software-engineer'],
-        people: [
-          'software-engineer@department-1',
-          'tester@department-1',
-          'software-engineer@department-2',
-        ],
-        autonomy: { preset: 'careful', planFirst: false },
-        interview: { state: 'done', at: TEST_NOW, outcome: 'accepted', found: 'A shop.' },
-        created: ['Check new issues (auto, undefined)', 'Add tests to the cart (auto, quick)'],
-        scheduled: [{ taskId: 'task-1', everySeconds: 1800, instruction: 'Check new issues' }],
-        notebook: [
-          {
-            floorId: 'floor-9',
-            kind: 'gotcha',
-            text: 'Run the stub server before the e2e suite.',
-            source: { kind: 'interview' },
-            kept: true,
-          },
-        ],
-      });
-    });
-
-    it('proposes the first spec’s requirements switched on, one capability for each name, to wait for you', async () => {
-      // Arrange
-      const { service, office } = interview();
-
-      // Act
-      await service.setUp('floor-9', {
-        hires: [],
-        autonomy: { preset: 'balanced', reason: '' },
-        spec: [
-          {
-            capability: 'Checkout',
-            title: 'Pay by card',
-            statement: 'The shop takes card payments.',
-            when: 'a client pays by card',
-            then: 'the order is paid',
-          },
-          {
-            capability: 'Checkout',
-            title: 'Wrong',
-            statement: 'Switched off.',
-            when: 'never',
-            then: 'never',
-            on: false,
-          },
-          {
-            capability: 'checkout',
-            title: 'Refund',
-            statement: 'The shop refunds a paid order.',
-            when: 'a client asks for a refund',
-            then: 'the money goes back',
-          },
-        ],
-      });
-
-      // Assert
-      expect(
-        office.spec.list('floor-9').map(({ name, description, kept, source, requirements }) => ({
-          name,
-          description,
-          kept,
-          source,
-          requirements: requirements.map(({ title, statement, scenarios }) => ({
-            title,
-            statement,
-            scenarios: scenarios.map(({ when, then }) => `${when} -> ${then}`),
+        // Assert
+        const floor = office.floors.find('floor-9');
+        expect({
+          setUp,
+          departments: floor?.departments.map(
+            ({ name, defaultAgentTypeId }) => `${name}:${defaultAgentTypeId}`,
+          ),
+          people: office.staff
+            .all()
+            .map(({ agentTypeId, departmentId }) => `${agentTypeId}@${departmentId}`),
+          autonomy: { preset: floor?.autonomy?.preset, planFirst: floor?.autonomy?.planFirst },
+          interview: floor?.interview,
+          created: created.map(
+            ({ prompt, target, playbookId }) => `${prompt} (${target.kind}, ${playbookId})`,
+          ),
+          scheduled,
+          notebook: office.notebook.list().map(({ floorId, kind, text, source, kept }) => ({
+            floorId,
+            kind,
+            text,
+            source,
+            kept,
           })),
-        })),
-      ).toEqual([
-        {
-          name: 'Checkout',
-          description: '',
-          kept: false,
-          source: { kind: 'interview' },
-          requirements: [
+        }).toEqual({
+          setUp: { taskId: 'task-2' },
+          departments: ['Build:software-engineer', 'Engineering:software-engineer'],
+          people: [
+            'software-engineer@department-1',
+            'tester@department-1',
+            'software-engineer@department-2',
+          ],
+          autonomy: { preset: 'careful', planFirst: false },
+          interview: { state: 'done', at: TEST_NOW, outcome: 'accepted', found: 'A shop.' },
+          created: ['Check new issues (auto, undefined)', 'Add tests to the cart (auto, quick)'],
+          scheduled: [{ taskId: 'task-1', everySeconds: 1800, instruction: 'Check new issues' }],
+          notebook: [
             {
-              title: 'Pay by card',
-              statement: 'The shop takes card payments.',
-              scenarios: ['a client pays by card -> the order is paid'],
-            },
-            {
-              title: 'Refund',
-              statement: 'The shop refunds a paid order.',
-              scenarios: ['a client asks for a refund -> the money goes back'],
+              floorId: 'floor-9',
+              kind: 'gotcha',
+              text: 'Run the stub server before the e2e suite.',
+              source: { kind: 'interview' },
+              kept: true,
             },
           ],
-        },
-      ]);
-    });
-
-    it('keeps the floor’s plan-first setting and sets up a team with no loop and no first task', async () => {
-      // Arrange
-      const { service, office, created } = interview();
-      await office.floorsService.setAutonomy('floor-9', { preset: 'autopilot', planFirst: true });
-
-      // Act
-      const [setUp] = await service.setUp('floor-9', {
-        hires: [],
-        autonomy: { preset: 'balanced', reason: '' },
+        });
       });
 
-      // Assert
-      const floor = office.floors.find('floor-9');
-      expect({
-        setUp,
-        planFirst: floor?.autonomy?.planFirst,
-        found: floor?.interview,
-        created,
-      }).toEqual({
-        setUp: {},
-        planFirst: true,
-        found: { state: 'done', at: TEST_NOW, outcome: 'accepted' },
-        created: [],
+      it('proposes the first spec’s requirements switched on, one capability for each name, to wait for you', async () => {
+        // Arrange
+        const { service, office } = interview();
+
+        // Act
+        await service.setUp('floor-9', {
+          hires: [],
+          autonomy: { preset: 'balanced', reason: '' },
+          spec: [
+            {
+              capability: 'Checkout',
+              title: 'Pay by card',
+              statement: 'The shop takes card payments.',
+              when: 'a client pays by card',
+              then: 'the order is paid',
+            },
+            {
+              capability: 'Checkout',
+              title: 'Wrong',
+              statement: 'Switched off.',
+              when: 'never',
+              then: 'never',
+              on: false,
+            },
+            {
+              capability: 'checkout',
+              title: 'Refund',
+              statement: 'The shop refunds a paid order.',
+              when: 'a client asks for a refund',
+              then: 'the money goes back',
+            },
+          ],
+        });
+
+        // Assert
+        expect(
+          office.spec.list('floor-9').map(({ name, description, kept, source, requirements }) => ({
+            name,
+            description,
+            kept,
+            source,
+            requirements: requirements.map(({ title, statement, scenarios }) => ({
+              title,
+              statement,
+              scenarios: scenarios.map(({ when, then }) => `${when} -> ${then}`),
+            })),
+          })),
+        ).toEqual([
+          {
+            name: 'Checkout',
+            description: '',
+            kept: false,
+            source: { kind: 'interview' },
+            requirements: [
+              {
+                title: 'Pay by card',
+                statement: 'The shop takes card payments.',
+                scenarios: ['a client pays by card -> the order is paid'],
+              },
+              {
+                title: 'Refund',
+                statement: 'The shop refunds a paid order.',
+                scenarios: ['a client asks for a refund -> the money goes back'],
+              },
+            ],
+          },
+        ]);
+      });
+
+      it('keeps the floor’s plan-first setting and sets up a team with no loop and no first task', async () => {
+        // Arrange
+        const { service, office, created } = interview();
+        await office.floorsService.setAutonomy('floor-9', { preset: 'autopilot', planFirst: true });
+
+        // Act
+        const [setUp] = await service.setUp('floor-9', {
+          hires: [],
+          autonomy: { preset: 'balanced', reason: '' },
+        });
+
+        // Assert
+        const floor = office.floors.find('floor-9');
+        expect({
+          setUp,
+          planFirst: floor?.autonomy?.planFirst,
+          found: floor?.interview,
+          created,
+        }).toEqual({
+          setUp: {},
+          planFirst: true,
+          found: { state: 'done', at: TEST_NOW, outcome: 'accepted' },
+          created: [],
+        });
+      });
+
+      it('has people show their plan first when the office runs on plan and the floor has no dial of its own', async () => {
+        // Arrange
+        const { service, office } = interview({ runMode: 'plan' });
+
+        // Act
+        await service.setUp('floor-9', { hires: [], autonomy: { preset: 'balanced', reason: '' } });
+
+        // Assert
+        const floor = office.floors.find('floor-9');
+        expect({ preset: floor?.autonomy?.preset, planFirst: floor?.autonomy?.planFirst }).toEqual({
+          preset: 'balanced',
+          planFirst: true,
+        });
       });
     });
 
-    it('has people show their plan first when the office runs on plan and the floor has no dial of its own', async () => {
-      // Arrange
-      const { service, office } = interview({ runMode: 'plan' });
+    describe('error handling', () => {
+      it('stops at the first step that fails, keeping what was set up before it', async () => {
+        // Arrange
+        const refused = (input: NewTaskInput): Result<TaskStart, InvalidTaskFailure> =>
+          Fail(new InvalidTaskFailure(`refused ${input.prompt}`));
+        const task = interview({ create: refused });
+        const loop = interview({ create: refused });
+        const schedule = interview({ schedule: 'fails' });
+        const lone = { hires: [], autonomy: TEAM.autonomy };
 
-      // Act
-      await service.setUp('floor-9', { hires: [], autonomy: { preset: 'balanced', reason: '' } });
+        // Act
+        const results = {
+          missing: (await task.service.setUp('nowhere', TEAM))[1],
+          department: (
+            await task.service.setUp('floor-9', {
+              ...lone,
+              hires: [{ ...TEAM.hires[0]!, department: ' ' }],
+            })
+          )[1]?.constructor.name,
+          hire: (
+            await task.service.setUp('floor-9', {
+              ...lone,
+              hires: [{ ...TEAM.hires[0]!, agentTypeId: 'gone' }],
+            })
+          )[1]?.constructor.name,
+          loop: (await loop.service.setUp('floor-9', { ...lone, loop: TEAM.loop! }))[1],
+          schedule: (await schedule.service.setUp('floor-9', { ...lone, loop: TEAM.loop! }))[1],
+          task: (
+            await task.service.setUp('floor-9', {
+              ...lone,
+              firstTask: { title: 'T', prompt: 'Add tests to the cart', reason: '' },
+            })
+          )[1],
+          note: (
+            await task.service.setUp('floor-9', { ...lone, notes: [{ kind: 'link', text: ' ' }] })
+          )[1],
+        };
 
-      // Assert
-      const floor = office.floors.find('floor-9');
-      expect({ preset: floor?.autonomy?.preset, planFirst: floor?.autonomy?.planFirst }).toEqual({
-        preset: 'balanced',
-        planFirst: true,
+        // Assert
+        expect(results).toEqual({
+          missing: new FloorNotFoundFailure('nowhere'),
+          department: 'InvalidDepartmentNameFailure',
+          hire: 'AgentTypeNotFoundFailure',
+          loop: new InvalidTaskFailure('refused Check new issues'),
+          schedule: new InvalidRepeatFailure('no'),
+          task: new InvalidTaskFailure('refused Add tests to the cart'),
+          note: new InvalidNotebookEntryFailure('Say what the floor learned.'),
+        });
       });
-    });
 
-    it('stops at the first step that fails, keeping what was set up before it', async () => {
-      // Arrange
-      const refused = (input: NewTaskInput): Result<TaskStart, InvalidTaskFailure> =>
-        Fail(new InvalidTaskFailure(`refused ${input.prompt}`));
-      const task = interview({ create: refused });
-      const loop = interview({ create: refused });
-      const schedule = interview({ schedule: 'fails' });
-      const lone = { hires: [], autonomy: TEAM.autonomy };
+      it('fails when the dial or the interview cannot be saved', async () => {
+        // Arrange
+        const dial = interview();
+        const done = interview();
+        const save = done.office.floors.save.bind(done.office.floors);
+        let saves = 0;
+        done.office.floors.save = async (floor) => {
+          saves += 1;
+          return saves === 2 ? Fail(new StorageFailure('full')) : save(floor);
+        };
+        dial.office.floors.failOn('save', new StorageFailure('disk'));
+        const lone = { hires: [], autonomy: TEAM.autonomy };
 
-      // Act
-      const results = {
-        missing: (await task.service.setUp('nowhere', TEAM))[1],
-        department: (
-          await task.service.setUp('floor-9', {
-            ...lone,
-            hires: [{ ...TEAM.hires[0]!, department: ' ' }],
-          })
-        )[1]?.constructor.name,
-        hire: (
-          await task.service.setUp('floor-9', {
-            ...lone,
-            hires: [{ ...TEAM.hires[0]!, agentTypeId: 'gone' }],
-          })
-        )[1]?.constructor.name,
-        loop: (await loop.service.setUp('floor-9', { ...lone, loop: TEAM.loop! }))[1],
-        schedule: (await schedule.service.setUp('floor-9', { ...lone, loop: TEAM.loop! }))[1],
-        task: (
-          await task.service.setUp('floor-9', {
-            ...lone,
-            firstTask: { title: 'T', prompt: 'Add tests to the cart', reason: '' },
-          })
-        )[1],
-        note: (
-          await task.service.setUp('floor-9', { ...lone, notes: [{ kind: 'link', text: ' ' }] })
-        )[1],
-        spec: (
-          await task.service.setUp('floor-9', {
-            ...lone,
-            spec: [{ capability: ' ', title: 'T', statement: 'S', when: 'w', then: 't' }],
-          })
-        )[1],
-      };
+        // Act
+        const [, dialFailure] = await dial.service.setUp('floor-9', lone);
+        const [, doneFailure] = await done.service.setUp('floor-9', lone);
 
-      // Assert
-      expect(results).toEqual({
-        missing: new FloorNotFoundFailure('nowhere'),
-        department: 'InvalidDepartmentNameFailure',
-        hire: 'AgentTypeNotFoundFailure',
-        loop: new InvalidTaskFailure('refused Check new issues'),
-        schedule: new InvalidRepeatFailure('no'),
-        task: new InvalidTaskFailure('refused Add tests to the cart'),
-        note: new InvalidNotebookEntryFailure('Say what the floor learned.'),
-        spec: new InvalidSpecFailure('name', 'Name the capability.'),
+        // Assert
+        expect({ dialFailure, doneFailure }).toEqual({
+          dialFailure: new StorageFailure('disk'),
+          doneFailure: new StorageFailure('full'),
+        });
       });
-    });
 
-    it('fails when the dial or the interview cannot be saved', async () => {
-      // Arrange
-      const dial = interview();
-      const done = interview();
-      const save = done.office.floors.save.bind(done.office.floors);
-      let saves = 0;
-      done.office.floors.save = async (floor) => {
-        saves += 1;
-        return saves === 2 ? Fail(new StorageFailure('full')) : save(floor);
-      };
-      dial.office.floors.failOn('save', new StorageFailure('disk'));
-      const lone = { hires: [], autonomy: TEAM.autonomy };
+      it('skips a spec proposal the floor refuses and still starts the loop and the first task', async () => {
+        // Arrange
+        const { service, office, created } = interview();
+        await office.spec.addCapability('floor-9', { name: 'Checkout', description: 'Kept.' });
 
-      // Act
-      const [, dialFailure] = await dial.service.setUp('floor-9', lone);
-      const [, doneFailure] = await done.service.setUp('floor-9', lone);
+        // Act
+        const [setUp, failure] = await service.setUp('floor-9', {
+          ...TEAM,
+          spec: [
+            { capability: 'checkout', title: 'T', statement: 'S', when: 'w', then: 't' },
+            { capability: ' ', title: 'T', statement: 'S', when: 'w', then: 't' },
+            {
+              capability: 'Search',
+              title: 'By id',
+              statement: 'Finds by id.',
+              when: 'w',
+              then: 't',
+            },
+          ],
+        });
 
-      // Assert
-      expect({ dialFailure, doneFailure }).toEqual({
-        dialFailure: new StorageFailure('disk'),
-        doneFailure: new StorageFailure('full'),
+        // Assert
+        expect({
+          setUp,
+          failure,
+          created: created.map(({ prompt }) => prompt),
+          spec: office.spec.list('floor-9').map(({ name, kept }) => `${name}:${kept}`),
+        }).toEqual({
+          setUp: { taskId: 'task-2' },
+          failure: undefined,
+          created: ['Check new issues', 'Add tests to the cart'],
+          spec: ['Search:false', 'Checkout:true'],
+        });
+      });
+
+      it('fails when a spec proposal cannot be saved', async () => {
+        // Arrange
+        const { service, office } = interview();
+        office.specRecords.failOn('save', new StorageFailure('disk'));
+
+        // Act
+        const [, failure] = await service.setUp('floor-9', {
+          hires: [],
+          autonomy: TEAM.autonomy,
+          spec: [{ capability: 'Search', title: 'T', statement: 'S', when: 'w', then: 't' }],
+        });
+
+        // Assert
+        expect(failure).toEqual(new StorageFailure('disk'));
       });
     });
   });
