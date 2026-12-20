@@ -101,7 +101,12 @@ export class ConnectorsService {
         return Fail(secretFailure);
       }
     }
-    return this.describe(connector);
+    const [described, describeFailure] = await this.describe(connector);
+    if (!describeFailure) return Ok(described);
+    // A connection added halfway is not kept: its sign-in goes first, then the connection, so a retry is not refused.
+    await this.secrets.remove(connector.id);
+    await this.connectors.remove(connector.id);
+    return Fail(describeFailure);
   }
 
   /**

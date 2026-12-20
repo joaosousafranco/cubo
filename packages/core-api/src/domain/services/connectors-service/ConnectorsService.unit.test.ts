@@ -387,6 +387,38 @@ describe('ConnectorsService', () => {
           connectors: [],
         });
       });
+
+      it('keeps neither a new connection nor its sign-in when what it can do cannot be stored, so a retry is not refused', async () => {
+        // Arrange
+        const storing = service({ connectors: [] });
+        const keepSecret = storing.secrets.save.bind(storing.secrets);
+        vi.spyOn(storing.secrets, 'save').mockImplementation(async (secret) => {
+          const kept = await keepSecret(secret);
+          storing.connectors.failOn('save', new StorageFailure('disk'));
+          return kept;
+        });
+        const reading = service({ connectors: [] });
+        reading.secrets.failOn('get', new StorageFailure('unreadable'));
+
+        // Act
+        const [, notDescribed] = await storing.connectorsService.add(API, 'token');
+        const [, notRead] = await reading.connectorsService.add(API);
+
+        // Assert
+        expect({
+          notDescribed,
+          notRead,
+          stored: storing.connectors.all(),
+          signIns: storing.secrets.all(),
+          read: reading.connectors.all(),
+        }).toEqual({
+          notDescribed: new StorageFailure('disk'),
+          notRead: new StorageFailure('unreadable'),
+          stored: [],
+          signIns: [],
+          read: [],
+        });
+      });
     });
   });
 
