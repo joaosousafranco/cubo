@@ -78,5 +78,6 @@ describe('The shared vocabulary', () => {
     expect(loop).toBe(true);
     expect(slide).toBeCloseTo(16 / 9);
     expect(Playbooks.ALL_CHECKS).toBe('checks');
+    expect(Workshops.CONNECTION_SIGN_IN_FIELD).toBe('sign-in');
   });
 });

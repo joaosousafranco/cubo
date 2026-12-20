@@ -354,6 +354,8 @@ export const COMMANDS = {
     request: z.string().max(4000).min(1),
     global: z.boolean().optional(),
   }),
+  /** Starts a task on the app's floor whose person changes the app's folder as the user asks and installs it again. */
+  'apps.change': z.object({ appId: id, request: z.string().max(4000).min(1) }),
   'apps.inspect': z.object({ folder: z.string().max(4000).min(1) }),
   'apps.install': z.object({
     floorId: id,
@@ -639,7 +641,14 @@ export const COMMANDS = {
   'workshops.send': z.object({ workshopId: id, text: z.string().max(20_000) }),
   'workshops.stop': z.object({ workshopId: id }),
   'workshops.answer': z.object({ workshopId: id, optionId: id }),
-  'workshops.save': z.object({ workshopId: id }),
+  /**
+   * Saves a workshop's draft. `secrets` are the values the user typed for its secret fields (a connection's sign-in, a
+   * harness's environment), by field name: they go to the office's secret store, never to the workshop.
+   */
+  'workshops.save': z.object({
+    workshopId: id,
+    secrets: z.record(z.string().max(200), z.string().max(10_000)).optional(),
+  }),
   'workshops.close': z.object({ workshopId: id }),
   'notices.markRead': z.object({ ids: z.array(id).max(200) }),
   'notices.markAllRead': z.object({}),
