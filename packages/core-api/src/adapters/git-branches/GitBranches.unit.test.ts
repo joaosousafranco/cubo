@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { TestModels } from '../../../test/TestModels';
+import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
 import { GitBranches } from './GitBranches';
@@ -96,17 +97,27 @@ describe('GitBranches', () => {
       const [, dirty] = await branches.merge(folder, 'office/ada', 'main');
       await git(folder, 'commit', '-q', '-am', 'Mine');
 
+      await branchWith(folder, 'office/rui', 'notes.md', 'notes\n');
+
       // Act
       const [, conflict] = await branches.merge(folder, 'office/ada', 'main');
+      await git(folder, 'checkout', '-q', '-b', 'elsewhere');
+      const [, apart] = await branches.merge(folder, 'office/ada', 'main');
+      await git(folder, 'checkout', '-q', 'main');
+      const [, clean] = await branches.merge(folder, 'office/rui', 'main');
 
-      // Assert
+      // Assert: the conflicting files are named, and nothing is left half merged.
       expect({
         dirty: dirty?.message,
-        conflict: conflict instanceof WorkspaceFailure,
+        conflict,
+        apart,
+        clean,
         status: await git(folder, 'status', '--porcelain'),
       }).toEqual({
         dirty: 'main has changes nobody committed; commit them first.',
-        conflict: true,
+        conflict: new MergeConflictFailure('main', ['README.md']),
+        apart: new MergeConflictFailure('main', ['README.md']),
+        clean: undefined,
         status: '',
       });
     });
@@ -118,12 +129,16 @@ describe('GitBranches', () => {
       // Act
       const [, outside] = await branches.merge(parent, 'office/ada', 'main');
       const [, unknown] = await branches.merge(folder, 'office/ada', 'nope');
+      const [, noBranch] = await branches.merge(folder, 'office/gone', 'main');
 
       // Assert
-      expect([outside, unknown].map((failure) => failure instanceof WorkspaceFailure)).toEqual([
-        true,
-        true,
-      ]);
+      expect({
+        failures: [outside, unknown].map((failure) => failure instanceof WorkspaceFailure),
+        noBranch: noBranch?.message,
+      }).toEqual({
+        failures: [true, true],
+        noBranch: expect.stringMatching(/^git merge --no-ff failed: .*office\/gone/),
+      });
     });
 
     it('fails for a branch that brings nothing the base does not have, here or in a checkout of its own', async () => {
@@ -273,7 +288,9 @@ describe('GitBranches', () => {
       expect({
         listed: [...(listed ?? [])].sort(),
         committed,
-        inCommit: (await git(folder, 'show', '--name-only', '--format=', 'HEAD')).split('\n').sort(),
+        inCommit: (await git(folder, 'show', '--name-only', '--format=', 'HEAD'))
+          .split('\n')
+          .sort(),
         untracked: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
       }).toEqual({
         listed: ['.cubo/apps/board/APP.md', '.cubo/skills/review.md', 'notes.md'],
