@@ -586,6 +586,92 @@ describe('GitBranches', () => {
       },
     );
 
+    it('keeps intent-to-add and skip-worktree entries in the index when the commit fails', async () => {
+      // Arrange: a file only intended to be added, one git is told to skip, and a hook that refuses every commit.
+      await writeFile(join(folder, 'later.md'), 'later\n');
+      await git(folder, 'add', '--intent-to-add', 'later.md');
+      await git(folder, 'update-index', '--skip-worktree', 'README.md');
+      await writeFile(join(folder, 'loose.md'), 'loose\n');
+      await writeFile(join(folder, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
+      });
+      const before = await git(folder, 'ls-files', '--stage', '-t');
+
+      // Act
+      const [, failure] = await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        failed: failure instanceof WorkspaceFailure,
+        entries: await git(folder, 'ls-files', '--stage', '-t'),
+        status: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ failed: true, entries: before, status: 'A later.md\n?? loose.md' });
+    });
+
+    it('leaves nothing staged when the commit fails in a repository that had no index yet', async () => {
+      // Arrange: a repository with no commit, whose index is gone by the time it is saved, and a hook that refuses.
+      class NoIndexYet extends GitCommand {
+        override async run(
+          folder: string,
+          args: readonly string[],
+        ): Promise<Result<string, WorkspaceFailure>> {
+          const result = await super.run(folder, args);
+          if (args.includes('--git-path')) await rm(join(folder, '.git', 'index'), { force: true });
+          return result;
+        }
+      }
+      const empty = join(parent, 'empty');
+      await mkdir(empty);
+      await git(empty, 'init', '-q', '-b', 'main');
+      await writeFile(join(empty, 'notes.md'), 'notes\n');
+      await writeFile(join(empty, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
+      });
+
+      // Act
+      const [, failure] = await new GitBranches(new NoIndexYet(), new TestModels().files).commitAll(
+        empty,
+        'First work',
+      );
+
+      // Assert
+      expect({
+        failed: failure instanceof WorkspaceFailure,
+        staged: await git(empty, 'ls-files'),
+        status: await git(empty, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ failed: true, staged: '', status: '?? notes.md' });
+    });
+
+    it('commits nothing when git cannot say where the index is', async () => {
+      // Arrange
+      class NoIndexPath extends GitCommand {
+        override run(
+          folder: string,
+          args: readonly string[],
+        ): Promise<Result<string, WorkspaceFailure>> {
+          if (args.includes('--git-path'))
+            return Promise.resolve(Fail(new WorkspaceFailure('no path')));
+          return super.run(folder, args);
+        }
+      }
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+      // Act
+      const [, failure] = await new GitBranches(
+        new NoIndexPath(),
+        new TestModels().files,
+      ).commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        failure: failure?.message,
+        log: await git(folder, 'log', '--format=%s', '-1'),
+      }).toEqual({
+        failure: 'no path',
+        log: 'First',
+      });
+    });
+
     it('commits as the office when nobody set who commits, and as the user when they did', async () => {
       // Arrange: no identity anywhere, and git may not make one up from the machine.
       vi.stubEnv('GIT_CONFIG_GLOBAL', join(parent, 'no-global-config'));
