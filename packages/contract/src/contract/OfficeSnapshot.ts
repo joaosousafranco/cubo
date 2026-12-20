@@ -52,7 +52,7 @@ import type { SourceSync } from '../kernel/SourceSync';
 import type { SpecCapabilityView, SpecChangeView } from '../kernel/Spec';
 import type { TeamworkMode } from '../kernel/Teamwork';
 import type { PromptCache } from '../kernel/Tokens';
-import type { WorkshopKind } from '../kernel/Workshops';
+import type { WorkshopKind, WorkshopSecretField } from '../kernel/Workshops';
 import type { FailureView } from './Commands';
 import type { Notice } from './Notices';
 
@@ -219,7 +219,7 @@ export type WorkshopView = {
   readonly startedAt: string;
   readonly working: boolean;
   readonly floorId?: string;
-  /** What it changes: an agent type's, a skill's or a playbook's id. */
+  /** What it changes: an agent type's, a skill's, a playbook's, a connection's or a harness's id. */
   readonly targetId?: string;
   /** The file it started from, when it changes something. */
   readonly base?: string;
@@ -232,6 +232,8 @@ export type WorkshopView = {
   readonly compacting?: true;
   /** The office's latest compactions of its context, the newest last. */
   readonly compactions?: readonly CompactionRecord[];
+  /** The values its draft needs the user to type when they save (never the values themselves). */
+  readonly secretFields?: readonly WorkshopSecretField[];
 };
 
 export type SkillView = {
