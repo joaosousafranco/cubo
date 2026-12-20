@@ -1254,9 +1254,18 @@ describe('ReviewDesk', () => {
           [intended('merged', [adding('merged')])],
         );
         built.branches.alreadyIn = true;
+        const { staffId: _nobody, ...unstaffed } = aTask({
+          id: 'unstaffed',
+          title: 'Nobody’s',
+          status: 'idle',
+          worktree: started,
+          review: PACKET,
+        });
+        built.journal.save(unstaffed);
 
         // Act
         const [, failure] = await built.review.ship('merged', 'merge');
+        await built.review.ship('unstaffed', 'merge');
 
         // Assert
         expect({
@@ -1272,7 +1281,10 @@ describe('ReviewDesk', () => {
           failure: undefined,
           outcome: 'delivered',
           titles: ['Pay by card', 'merged'],
-          calls: ['merge /work/orders-api office/ada main from abc123'],
+          calls: [
+            'merge /work/orders-api office/ada main from abc123',
+            'merge /work/orders-api office/ada main from abc123',
+          ],
           told: [
             {
               kind: 'alreadyMerged',
@@ -1281,6 +1293,7 @@ describe('ReviewDesk', () => {
               staffId: 'staff-1',
               into: 'main',
             },
+            { kind: 'alreadyMerged', taskId: 'unstaffed', title: 'Nobody’s', into: 'main' },
           ],
         });
       });
