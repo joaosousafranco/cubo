@@ -462,6 +462,39 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('reads the changes again when a merge or a keep is refused, so Changes shows what can be read now', async () => {
+    // Arrange: the changes could not be read when Review opened; then the worktree can be read, and has a file nobody
+    // committed, so the office refuses the merge and the keep.
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false, known: false };
+    const refused = Fail(new OfficeFailure({ name: 'UncommittedWorkFailure', count: 1 }));
+    client.commandResults['tasks.ship'] = refused;
+    client.commandResults['tasks.keep'] = refused;
+    const { user } = renderReview([aPacket()], { client });
+    await screen.findByText('The changes could not be read.');
+    client.artifacts['task-1'] = {
+      files: [{ path: 'src/vat.ts', change: 'changed' }],
+      truncated: false,
+    };
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Merge into main' }));
+    const afterMerge = await screen.findByText('src/vat.ts');
+    client.artifacts['task-1'] = {
+      files: [{ path: 'src/rates.ts', change: 'new' }],
+      truncated: false,
+    };
+    await user.click(screen.getByRole('button', { name: 'Keep as branch' }));
+    const afterKeep = await screen.findByText('src/rates.ts');
+
+    // Assert
+    expect({
+      afterMerge,
+      afterKeep,
+      unknown: screen.queryByText('The changes could not be read.'),
+    }).toEqual({ afterMerge: expect.anything(), afterKeep: expect.anything(), unknown: null });
+  });
+
   it('keeps every button of a race attempt that changed no file, to keep one attempt and ship it', async () => {
     // Arrange
     const client = new FakeOfficeClient();

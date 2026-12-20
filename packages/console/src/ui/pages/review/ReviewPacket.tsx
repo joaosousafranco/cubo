@@ -1,5 +1,6 @@
 import type { ReviewView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ShipWay } from '@cubo/contract/kernel/Review';
+import type { Result } from '@jsfsi-core/ts-crossplatform';
 import { useInjection } from '@jsfsi-core/ts-react';
 import {
   Archive,
@@ -16,6 +17,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import type { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { type LineComment, Review } from '../../../domain/models/Review';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
@@ -139,9 +141,17 @@ export function ReviewPacket({ task }: { task: TaskView }) {
     await action();
     setBusy(false);
   };
+  // A refused ship or keep may come from a worktree that changed since Review read it (it can be read now, or has files
+  // nobody committed): the changes are read again, which also renews the packet's note.
+  const [filesRead, setFilesRead] = useState(0);
+  const shipping = (action: () => Promise<Result<unknown, OfficeFailure>>) =>
+    act(async () => {
+      const [, failure] = await action();
+      if (failure) setFilesRead((now) => now + 1);
+    });
   const ship = (way: ShipWay) => {
     const outdatedPicks = reviews.outdatedPicks(change, specPicks);
-    return act(() =>
+    return shipping(() =>
       run('tasks.ship', {
         taskId: task.id,
         way,
@@ -267,6 +277,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
         </h3>
         <PacketChanges
           task={task}
+          read={filesRead}
           comments={comments}
           onComment={(comment) =>
             setComments((now) => ({
@@ -379,7 +390,7 @@ export function ReviewPacket({ task }: { task: TaskView }) {
                     variant={conflict ? 'default' : 'outline'}
                     disabled={busy}
                     onClick={() =>
-                      void act(() => run('tasks.keep', { taskId: task.id, ...commit }))
+                      void shipping(() => run('tasks.keep', { taskId: task.id, ...commit }))
                     }
                   >
                     <Archive />
