@@ -1,15 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { CommandResult } from '@cubo/contract/contract/Commands';
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
-import type { INestApplication, Type } from '@nestjs/common';
+import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
 import request from 'supertest';
 import type { z } from 'zod';
@@ -112,7 +112,7 @@ export class OfficeTesting {
   }
 
   /** A provider of the running office, to read it or spy on it. */
-  get<T>(type: Type<T>): T {
+  get<T>(type: Type<T> | Abstract<T>): T {
     return this.running().get(type);
   }
 
@@ -123,6 +123,17 @@ export class OfficeTesting {
       .send(body ?? {});
     expect(response.status).toBe(200);
     return response.body;
+  }
+
+  /** The files under the office's data folder whose text holds `text`, relative to it. */
+  async filesHolding(text: string): Promise<string[]> {
+    const entries = await readdir(this.dataDir, { recursive: true, withFileTypes: true });
+    const holding: string[] = [];
+    for (const entry of entries.filter((one) => one.isFile())) {
+      const path = join(entry.parentPath, entry.name);
+      if ((await readFile(path, 'utf8')).includes(text)) holding.push(relative(this.dataDir, path));
+    }
+    return holding.sort();
   }
 
   async snapshot(): Promise<OfficeSnapshot> {
