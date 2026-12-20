@@ -96,20 +96,22 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
   const merges = async () => Number(await git(office.project, 'rev-list', '--count', 'main'));
 
   describe('happy path', () => {
-    it('ships the work on its own once one check ran and passed', async () => {
-      // Arrange
+    it('closes an answer on its own once one check passed, merging nothing and never counting it delivered', async () => {
+      // Arrange: the fake agent changes no file, so its packet is an answer.
       const { floorId, staffId } = await gitFloor();
       await addCheck(floorId, 'node --version');
+      const before = await merges();
 
       // Act
       const taskId = await finishOnItsOwn(floorId, staffId);
 
-      // Assert: a shipped task lets its packet go.
+      // Assert
       const task = office.task(taskId);
-      expect({ status: task?.status, outcome: task?.outcome }).toEqual({
-        status: 'closed',
-        outcome: 'delivered',
-      });
+      expect({
+        status: task?.status,
+        outcome: task?.outcome,
+        merged: (await merges()) - before,
+      }).toEqual({ status: 'closed', outcome: undefined, merged: 0 });
     }, 40_000);
 
     it('closes an answer without counting it delivered', async () => {
