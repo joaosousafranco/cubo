@@ -15,6 +15,7 @@ import {
 import { stubMicrophone } from '../../../../test/microphone';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { PlanList } from './PlanList';
 import { RunModeSelect } from './RunModeSelect';
 import { TaskPanel } from './TaskPanel';
@@ -1110,7 +1111,7 @@ describe('RunModeSelect', () => {
       // Assert
       expect(
         [
-          'Given by You',
+          'Given by you',
           'Read the code',
           'With colleagues (2): Rui, Rui',
           'Your review',
@@ -1119,6 +1120,19 @@ describe('RunModeSelect', () => {
           'Now: Read the code',
         ].map((text) => screen.getAllByText(text).length > 0),
       ).toEqual([true, true, true, true, true, true, true]);
+    });
+
+    it('says who gave the task in formal Portuguese', async () => {
+      // Arrange
+      await i18n.changeLanguage('pt-PT');
+      const { user } = renderTree(LEAD, [LEAD]);
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Fluxo' }));
+
+      // Assert
+      expect(screen.getAllByText('Dada por si').length).toBeGreaterThan(0);
+      await i18n.changeLanguage('en');
     });
   });
 });

@@ -2267,7 +2267,7 @@ export const pt: Dictionary = {
   },
   flow: {
     label: 'Fluxo',
-    you: 'Você',
+    you: 'si',
     collapse: 'Esconder as subtarefas de {{name}}',
     expand: 'Mostrar as subtarefas de {{name}}',
     progress: 'Progresso',
