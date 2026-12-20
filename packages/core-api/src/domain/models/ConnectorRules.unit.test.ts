@@ -349,8 +349,7 @@ describe('ConnectorRules drafts', () => {
       });
     });
 
-    // BUG: fails today; drop `.fails` once drafts strip a byte order mark, as SkillFiles.parseSkill does.
-    it.fails('reads a CONNECTION.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
+    it('reads a CONNECTION.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
       // Act
       const [input, failure] = models.connectorRules.parseConnectionDraft(`﻿${DRAFT}`, TYPES);
 

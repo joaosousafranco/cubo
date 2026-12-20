@@ -34,7 +34,7 @@ export class HarnessRules {
    * Anything else is notes for the user.
    */
   parseHarnessDraft(text: string): Result<HarnessDraft, InvalidHarnessFailure> {
-    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const lines = this.skillFiles.fileText(text).split('\n');
     const end = lines.indexOf('---', 1);
     if (lines[0] !== '---' || end < 0) {
       return Fail(

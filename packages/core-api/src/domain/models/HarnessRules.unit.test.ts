@@ -496,8 +496,7 @@ describe('HarnessRules drafts', () => {
       expect(failure).toEqual(new InvalidHarnessFailure(SECRET_IN_COMMAND));
     });
 
-    // BUG: fails today; drop `.fails` once drafts strip a byte order mark, as SkillFiles.parseSkill does.
-    it.fails('reads a HARNESS.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
+    it('reads a HARNESS.md saved with a UTF-8 byte order mark, as Windows editors write it', () => {
       // Act
       const [draft, failure] = models.harnessRules.parseHarnessDraft(`﻿${DRAFT}`);
 

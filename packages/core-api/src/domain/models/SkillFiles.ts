@@ -65,9 +65,14 @@ export class SkillFiles {
     );
   }
 
+  /** A text file as it reads: without the byte order mark Windows editors write first, and with \n line endings. */
+  fileText(text: string): string {
+    return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  }
+
   /** Reads a SKILL.md: its id (`name`), what it is for (`description`), who runs it and its instructions. */
   parseSkill(text: string): Result<SkillManifest, InvalidSkillFailure> {
-    const source = text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    const source = this.fileText(text);
     if (source.length > MAX_SKILL_TEXT) {
       return Fail(new InvalidSkillFailure(`A skill has at most ${MAX_SKILL_TEXT} characters.`));
     }

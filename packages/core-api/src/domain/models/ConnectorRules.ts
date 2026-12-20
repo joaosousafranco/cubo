@@ -135,7 +135,7 @@ export class ConnectorRules {
     text: string,
     agentTypeIds: readonly string[],
   ): Result<ConnectorInput, InvalidConnectorFailure> {
-    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const lines = this.skillFiles.fileText(text).split('\n');
     const end = lines.indexOf('---', 1);
     if (lines[0] !== '---' || end < 0) {
       return Fail(
