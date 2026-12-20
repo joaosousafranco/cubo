@@ -136,6 +136,40 @@ describe('AttentionCenter', () => {
     }).toEqual({ label: 'Attention: 1 decision waiting', badge: '1', updates: 'Updates2' });
   });
 
+  it('shows a task’s went-ahead reports as one update with how many it holds, off the bell', async () => {
+    // Arrange
+    const merged = aNotice(
+      {
+        kind: 'told',
+        taskId: 'gone',
+        title: 'Ship',
+        staffId: 'staff-1',
+        action: 'git push',
+        actionKind: 'commit',
+        count: 3,
+      },
+      { id: 'n-told' },
+    );
+    const { user } = render({ notices: [merged] });
+    const bell = screen.getByRole('button', { name: /^Attention/ });
+
+    // Act
+    await user.click(bell);
+    const sheet = await screen.findByRole('dialog', { name: 'Attention' });
+    await user.click(within(sheet).getByRole('radio', { name: /^Updates/ }));
+
+    // Assert
+    expect({
+      label: bell.getAttribute('aria-label'),
+      updates: within(sheet).getByRole('radio', { name: /^Updates/ }).textContent,
+      shown: titles(within(sheet).getByRole('list', { name: 'Updates' })),
+    }).toEqual({
+      label: 'Attention: nothing waits for you',
+      updates: 'Updates1',
+      shown: ['Ada went ahead 3 times; latest: git push'],
+    });
+  });
+
   it('stays quiet with only unread notices', () => {
     // Act
     render({ notices: NOTICES });
