@@ -361,7 +361,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
   });
 
   describe('a branch that adds nothing to its base', () => {
-    it('is not recorded as delivered when its work already reached main', async () => {
+    it('is delivered as already in main when the user merged its work by hand, with no new merge commit', async () => {
       // Arrange: the work is committed, then the user merges it into main by hand before shipping the packet.
       const { floorId, staffId } = await gitFloor();
       const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
@@ -373,19 +373,16 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
 
       // Assert
+      const { notices } = await office.snapshot();
       expect({
         ok: shipped.ok,
-        message: shipped.ok ? '' : String(shipped.failure.message ?? ''),
         status: office.task(taskId)?.status,
         outcome: office.task(taskId)?.outcome,
         merged: (await merges()) - before,
-      }).toEqual({
-        ok: false,
-        message: expect.stringContaining('nothing to merge'),
-        status: 'idle',
-        outcome: undefined,
-        merged: 0,
-      });
+        told: notices
+          .filter((notice) => notice.kind === 'alreadyMerged')
+          .map((notice) => 'into' in notice && notice.into),
+      }).toEqual({ ok: true, status: 'closed', outcome: 'delivered', merged: 0, told: ['main'] });
     }, 40_000);
   });
 
