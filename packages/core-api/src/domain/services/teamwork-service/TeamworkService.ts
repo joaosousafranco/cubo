@@ -198,19 +198,6 @@ export class TeamworkService {
     })[0]!;
     this.journal.save(task);
     this.runner.pump();
-    this.events.publish({
-      type: 'notice',
-      notice: {
-        kind: 'delegated',
-        taskId: task.id,
-        parentTaskId: from.id,
-        title: task.title,
-        ...(by.name ? { byName: by.name } : {}),
-        staffId: taken.person.id,
-        toName: taken.person.name,
-        agentTypeId: target.id,
-      },
-    });
     const [floor] = await this.floors.get(from.floorId);
     const department = floor?.departments.find((d) => d.id === taken.person.departmentId)?.name;
     return Ok(

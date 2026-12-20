@@ -101,79 +101,48 @@ describe('AttentionCenter', () => {
     );
   });
 
-  it('counts the unread notices on the bell too, in the colour of the gravest', () => {
+  it('leaves unread notices off the bell, while the Updates tab still counts them', async () => {
     // Arrange
-    const read = (notice: Notice) => ({ ...notice, read: true });
-    const info = aNotice(
-      { kind: 'hired', staffId: 'staff-1', name: 'Ada', agentTypeId: 'software-engineer' },
-      { id: 'n-1' },
-    );
-    const warning = aNotice(
-      {
-        kind: 'playbook',
-        event: 'yourStep',
-        taskId: 'gone',
-        title: 'Ship',
-        playbook: 'Release',
-        step: 'Sign off',
-      },
-      { id: 'n-2' },
-    );
-    const error = aNotice(
-      { kind: 'taskFailed', taskId: 'gone', title: 'Fix', message: 'It broke.' },
-      { id: 'n-3' },
-    );
-    const looks = (notices: readonly Notice[]) => {
-      const { unmount } = render({ notices });
-      const bell = screen.getByRole('button', { name: /^Attention/ });
-      const badge = bell.querySelector('span');
-      const look = [
-        bell.getAttribute('aria-label'),
-        badge?.textContent,
-        badge?.className.split(' ').find((name) => name.startsWith('bg-')),
-      ];
-      unmount();
-      return look;
-    };
+    const updates = [
+      aNotice(
+        { kind: 'told', taskId: 'gone', title: 'Ship', action: 'push', actionKind: 'commit' },
+        { id: 'n-told' },
+      ),
+      aNotice(
+        {
+          kind: 'playbook',
+          event: 'yourStep',
+          taskId: 'gone',
+          title: 'Ship',
+          playbook: 'Release',
+          step: 'Sign off',
+        },
+        { id: 'n-step' },
+      ),
+    ];
+    const asking = aTask({ status: 'idle', needsReply: [{ text: 'Docs?', options: [] }] });
+    const { user } = render({ tasks: [asking], notices: updates });
+    const bell = screen.getByRole('button', { name: /^Attention/ });
 
     // Act
-    const seen = [
-      looks([info]),
-      looks([info, warning]),
-      looks([info, warning, error]),
-      looks([read(info)]),
-    ];
+    await user.click(bell);
+    const sheet = await screen.findByRole('dialog', { name: 'Attention' });
 
     // Assert
-    expect(seen).toEqual([
-      ['Attention: 1 unread notification', '1', 'bg-primary'],
-      ['Attention: 2 unread notifications', '2', 'bg-warning'],
-      ['Attention: 3 unread notifications', '3', 'bg-destructive'],
-      ['Attention: nothing waits for you', undefined, undefined],
-    ]);
+    expect({
+      label: bell.getAttribute('aria-label'),
+      badge: bell.querySelector('span')?.textContent,
+      updates: within(sheet).getByRole('radio', { name: /^Updates/ }).textContent,
+    }).toEqual({ label: 'Attention: 1 decision waiting', badge: '1', updates: 'Updates2' });
   });
 
-  it('counts a notice once when the decision it asks for still waits', () => {
-    // Arrange
-    const asking = aTask({ status: 'idle', needsReply: [{ text: 'Docs?', options: [] }] });
-    const notices = [
-      aNotice(
-        { kind: 'needsYou', taskId: 'task-1', title: 'Docs', question: 'Docs?' },
-        { id: 'n-asks' },
-      ),
-      aNotice(
-        { kind: 'needsYou', taskId: 'gone', title: 'Old', question: 'Old?' },
-        { id: 'n-old' },
-      ),
-    ];
-
+  it('stays quiet with only unread notices', () => {
     // Act
-    render({ tasks: [asking], notices });
+    render({ notices: NOTICES });
 
     // Assert
-    expect(screen.getByRole('button', { name: /^Attention/ }).getAttribute('aria-label')).toBe(
-      'Attention: 1 decision waiting, 1 unread notification',
-    );
+    const bell = screen.getByRole('button', { name: 'Attention: nothing waits for you' });
+    expect(bell.querySelector('span')).toBeNull();
   });
 
   it('opens on what to decide whenever something waits, with how much each section holds', async () => {

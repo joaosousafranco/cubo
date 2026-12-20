@@ -2376,7 +2376,8 @@ export const pt: Dictionary = {
     recovered_one: 'O escritório reiniciou: 1 tarefa ficou parada',
     recovered_other: 'O escritório reiniciou: {{count}} tarefas ficaram paradas',
     recoveredDetail: 'Cada uma manteve a conversa; retome-a na sua tarefa quando quiser.',
-    told: '{{name}} avançou: {{action}}',
+    told_one: '{{name}} avançou: {{action}}',
+    told_other: '{{name}} avançou {{count}} vezes; a última: {{action}}',
     assigned: 'Tarefa atribuída a {{name}}',
     hiredAuto: '{{name}} foi contratado automaticamente',
     hiredAutoDetail:
@@ -2574,8 +2575,6 @@ export const pt: Dictionary = {
     open: 'Atenção: {{what}}',
     decisions_one: '1 decisão à espera',
     decisions_other: '{{count}} decisões à espera',
-    unread_one: '1 notificação por ler',
-    unread_other: '{{count}} notificações por ler',
     openNone: 'Atenção: nada espera por si',
     about:
       'Uma fila para o que precisa de si. Decidir tem só o que bloqueia alguém; Novidades são para ler depois; Saúde é o escritório a tratar de si próprio. Teclas: J e K movem, A autoriza, D recusa, R responde, Esc fecha.',

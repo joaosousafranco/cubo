@@ -231,6 +231,70 @@ describe('NoticeBoard', () => {
       ]);
     });
 
+    it('keeps one unread went-ahead notice per task, counting each report and moving it to the top', () => {
+      // Arrange
+      const { board, hub, outlet } = aBoard();
+      const told = (taskId: string, action: string): NoticeBody => ({
+        kind: 'told',
+        taskId,
+        title: `Task ${taskId}`,
+        action,
+        actionKind: 'commit',
+      });
+
+      // Act
+      hub.publish({ type: 'notice', notice: told('t1', 'git commit') });
+      hub.publish({ type: 'notice', notice: told('t2', 'npm publish') });
+      hub.publish({ type: 'notice', notice: told('t1', 'git tag') });
+      hub.publish({ type: 'notice', notice: RELEASED });
+      hub.publish({ type: 'notice', notice: told('t1', 'git push') });
+
+      // Assert
+      expect({
+        list: board
+          .list()
+          .map((notice) => [
+            notice.id,
+            notice.kind,
+            notice.kind === 'told' ? [notice.taskId, notice.action, notice.count] : undefined,
+          ]),
+        sent: outlet.notices.at(-1),
+      }).toEqual({
+        list: [
+          ['notice-1', 'told', ['t1', 'git push', 3]],
+          ['notice-3', 'released', undefined],
+          ['notice-2', 'told', ['t2', 'npm publish', undefined]],
+        ],
+        sent: { ...told('t1', 'git push'), count: 3, id: 'notice-1', at: TEST_NOW, read: false },
+      });
+    });
+
+    it('starts a new went-ahead notice once the task’s last one is read', () => {
+      // Arrange
+      const { board, hub } = aBoard();
+      const told: NoticeBody = {
+        kind: 'told',
+        taskId: 't1',
+        title: 'Ship',
+        action: 'git push',
+        actionKind: 'commit',
+      };
+      hub.publish({ type: 'notice', notice: told });
+      hub.publish({ type: 'notice', notice: told });
+      board.markAllRead();
+
+      // Act
+      hub.publish({ type: 'notice', notice: told });
+
+      // Assert
+      expect(
+        board.list().map((notice) => [notice.id, notice.read, 'count' in notice && notice.count]),
+      ).toEqual([
+        ['notice-2', false, false],
+        ['notice-1', true, 2],
+      ]);
+    });
+
     it('marks notices read, all of them, and clears the read ones', async () => {
       // Arrange
       const { board, store } = aBoard([aNotice('a'), aNotice('b'), aNotice('c')]);

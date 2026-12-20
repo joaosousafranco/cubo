@@ -113,7 +113,7 @@ export function noticeView(
       };
     case 'told':
       return {
-        title: t('toast.told', { name, action: notice.action }),
+        title: t('toast.told', { name, action: notice.action, count: notice.count ?? 1 }),
         detail: notice.title,
         tone: 'info',
         ...about,

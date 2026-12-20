@@ -157,30 +157,6 @@ describe('Attention', () => {
     expect(standing).toEqual([true, true, false, true]);
   });
 
-  it('tells how much each notice asks of the user', () => {
-    // Arrange
-    const step = {
-      kind: 'playbook',
-      taskId: 't',
-      title: 'Ship',
-      playbook: 'Release',
-      step: 'Sign off',
-    } as const;
-    const notices = [
-      aNotice({ ...step, event: 'blocked' }),
-      aNotice({ ...step, event: 'yourStep' }),
-      aNotice({ ...step, event: 'done' }),
-      aNotice({ kind: 'needsYou', taskId: 't', title: 'Docs', question: 'Docs?' }),
-      aNotice({ kind: 'taskFailed', taskId: 't', title: 'Fix', message: 'It broke.' }),
-    ];
-
-    // Act
-    const tones = notices.map((value) => attention.noticeTone(value));
-
-    // Assert
-    expect(tones).toEqual(['error', 'warning', 'info', 'warning', 'error']);
-  });
-
   it('rings the bell for requests and proposed rules, counting a request’s notice once', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -204,7 +180,7 @@ describe('Attention', () => {
     const bell = attention.bellOf(snapshot);
 
     // Assert
-    expect(bell).toEqual({ decisions: 2, unread: 0, tone: 'warning' });
+    expect(bell).toEqual({ decisions: 2, tone: 'warning' });
   });
 
   it('leaves the bell quiet when nothing waits and everything is read', () => {
@@ -216,6 +192,51 @@ describe('Attention', () => {
     );
 
     // Assert
-    expect(bell).toEqual({ decisions: 0, unread: 0 });
+    expect(bell).toEqual({ decisions: 0 });
+  });
+
+  it('leaves unread updates off the bell: only decisions ring it', () => {
+    // Arrange
+    const updates = [
+      aNotice(
+        { kind: 'told', taskId: 't', title: 'Ship', action: 'push', actionKind: 'commit' },
+        { read: false },
+      ),
+      aNotice(
+        {
+          kind: 'playbook',
+          event: 'blocked',
+          taskId: 't',
+          title: 'Ship',
+          playbook: 'Release',
+          step: 'Sign off',
+        },
+        { read: false },
+      ),
+      aNotice(
+        { kind: 'taskFailed', taskId: 'gone', title: 'Fix', message: 'It broke.' },
+        { read: false },
+      ),
+    ];
+    const asking = aTask({
+      id: 't1',
+      status: 'idle',
+      needsReply: [{ text: 'Docs?', options: [] }],
+    });
+    const failed = aTask({ id: 't2', status: 'failed' });
+
+    // Act
+    const bells = [
+      attention.bellOf(aSnapshot({ notices: updates })),
+      attention.bellOf(aSnapshot({ tasks: [asking], notices: updates })),
+      attention.bellOf(aSnapshot({ tasks: [asking, failed], notices: updates })),
+    ];
+
+    // Assert
+    expect(bells).toEqual([
+      { decisions: 0 },
+      { decisions: 1, tone: 'warning' },
+      { decisions: 2, tone: 'error' },
+    ]);
   });
 });
