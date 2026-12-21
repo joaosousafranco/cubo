@@ -28,6 +28,7 @@ import type { InvalidChatMessageFailure } from '../../models/InvalidChatMessageF
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PermissionPolicy } from '../../models/PermissionPolicy';
 import type { StorageFailure } from '../../models/StorageFailure';
+import type { UsageRun } from '../../models/UsageEntry';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentRuntime, type AgentSession, type ConnectionFailure } from '../../ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -80,6 +81,7 @@ export class FloorChats {
   private readonly steers = new Map<string, string>();
   /** Agents that already answered once: their later turns could read the prompt cache. */
   private readonly warm = new WeakSet<AgentSession>();
+  private readonly harnessOf = new WeakMap<AgentSession, string>();
   /** The agent type of the person a session answers as, so a chat's tokens count for that type too. */
   private readonly answeringAs = new WeakMap<AgentSession, string>();
 
@@ -285,6 +287,7 @@ export class FloorChats {
       ...(chat.sessionId ? { resumeSessionId: chat.sessionId } : {}),
     });
     if (failure) return Fail(failure);
+    this.harnessOf.set(session, harness.id);
     if (person) this.answeringAs.set(session, person.agentTypeId);
     const plan = this.harnessRules.resolveModeId(harness, 'plan', session.controls.modes);
     if (plan && plan !== session.controls.currentModeId) await session.setMode(plan);
@@ -369,8 +372,18 @@ export class FloorChats {
       },
       tokens,
       warm: this.warm.has(session),
+      run: this.runOf(session),
     });
     this.warm.add(session);
+  }
+
+  /** The harness and model the session is on now, with the model's name when its harness gave one. */
+  private runOf(session: AgentSession): UsageRun {
+    const harnessId = this.harnessOf.get(session)!;
+    const { currentModelId, models } = session.controls;
+    if (!currentModelId) return { harnessId };
+    const name = models.find((model) => model.id === currentModelId)?.name;
+    return { harnessId, modelId: currentModelId, ...(name ? { modelName: name } : {}) };
   }
 
   /** A compaction of the chat's context, in the ledger under the chat. */

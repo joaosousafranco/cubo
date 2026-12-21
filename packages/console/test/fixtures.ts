@@ -298,6 +298,9 @@ export function aUsageReport(overrides: Partial<UsageReportView> = {}): UsageRep
     people: [],
     types: [],
     sources: [],
+    harnesses: [],
+    models: [],
+    filters: { harnesses: [], models: [] },
     ...overrides,
   };
 }

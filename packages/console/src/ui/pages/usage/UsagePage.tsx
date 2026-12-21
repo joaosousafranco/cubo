@@ -1,6 +1,7 @@
 import {
   USAGE_PERIODS,
   type UsageBucket,
+  type UsageFilterOptions,
   type UsagePeriod,
   type UsageQuery,
   type UsageReportView,
@@ -165,6 +166,7 @@ function Report({ report }: { report: UsageReportView }) {
   const change = tokenUsage.changeFrom(report.previousTotal, report.total);
   const input = report.input + report.cachedRead + report.cachedWrite;
   const someone = t('usage.someoneWhoLeft');
+  const notRecorded = t('usage.notRecorded');
 
   return (
     <div className="flex flex-col gap-4">
@@ -247,6 +249,35 @@ function Report({ report }: { report: UsageReportView }) {
             }))}
           />
           <BarList
+            title={t('usage.harnesses')}
+            rows={report.harnesses.map((each) => ({
+              key: each.harnessId ?? '',
+              tokens: each.tokens,
+              ...measured(each),
+              label: each.harnessId
+                ? (selectors.harnessById(snapshot, each.harnessId)?.name ?? each.harnessId)
+                : notRecorded,
+            }))}
+          />
+          <BarList
+            title={t('usage.models')}
+            rows={report.models.map((each) => {
+              const harness = each.harnessId
+                ? (selectors.harnessById(snapshot, each.harnessId)?.name ?? each.harnessId)
+                : undefined;
+              return {
+                key: `${each.harnessId ?? ''}|${each.modelId ?? ''}`,
+                tokens: each.tokens,
+                ...measured(each),
+                label: !harness
+                  ? notRecorded
+                  : !each.modelId
+                    ? t('usage.defaultModel', { harness })
+                    : t('usage.modelOn', { model: each.modelName ?? each.modelId, harness }),
+              };
+            })}
+          />
+          <BarList
             title={t('usage.sources')}
             rows={report.sources.map((source) => ({
               key: source.kind,
@@ -268,6 +299,7 @@ function Report({ report }: { report: UsageReportView }) {
 export function UsagePage() {
   const { t } = useTranslation();
   const store = useInjection(OfficeStore);
+  const selectors = useInjection(OfficeSelectors);
   const snapshot = useSnapshot();
   const [params, setParams] = useSearchParams();
   const requested = params.get('period');
@@ -275,19 +307,41 @@ export function UsagePage() {
   const buckets = BUCKETS_FOR[period];
   const by: UsageBucket = buckets.find((bucket) => bucket === params.get('by')) ?? buckets[0]!;
   const floorId = snapshot.floors.find((floor) => floor.id === params.get('floor'))?.id;
-  const key = [period, by, floorId].join('|');
+  const harnessId = params.get('harness') || undefined;
+  const modelId = params.get('model') || undefined;
+  const key = [period, by, floorId, harnessId, modelId].join('|');
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
+  // What the filters offer comes from the last report read, so they stay while a new one loads.
+  const [options, setOptions] = useState<UsageFilterOptions>({ harnesses: [], models: [] });
   useEffect(() => {
     let live = true;
-    const query: UsageQuery = { period, by, ...(floorId ? { floorId } : {}) };
+    const query: UsageQuery = {
+      period,
+      by,
+      ...(floorId ? { floorId } : {}),
+      ...(harnessId ? { harnessId } : {}),
+      ...(modelId ? { modelId } : {}),
+    };
     void store.usage.usage(query).then(([report]) => {
-      if (live)
-        setAnswer({ query: [period, by, floorId].join('|'), ...(report ? { report } : {}) });
+      if (!live) return;
+      setAnswer({
+        query: [period, by, floorId, harnessId, modelId].join('|'),
+        ...(report ? { report } : {}),
+      });
+      if (report) setOptions(report.filters);
     });
     return () => {
       live = false;
     };
-  }, [store, period, by, floorId]);
+  }, [store, period, by, floorId, harnessId, modelId]);
+  const harnessName = (id: string) => selectors.harnessById(snapshot, id)?.name ?? id;
+  const harnessChoices = options.harnesses.includes(harnessId ?? '')
+    ? options.harnesses
+    : [...options.harnesses, ...(harnessId ? [harnessId] : [])];
+  const modelChoices = options.models.filter((each) => !harnessId || each.harnessId === harnessId);
+  const modelValue = modelChoices.find(
+    (each) => each.harnessId === harnessId && each.modelId === modelId,
+  );
   const set = (changes: Record<string, string | undefined>) =>
     setParams((now) => {
       const next = new URLSearchParams(now);
@@ -348,6 +402,41 @@ export function UsagePage() {
           {snapshot.floors.map((floor) => (
             <option key={floor.id} value={floor.id}>
               {floor.name}
+            </option>
+          ))}
+        </NativeSelect>
+        <NativeSelect
+          aria-label={t('usage.harness')}
+          className="h-8 w-auto"
+          value={harnessId ?? ''}
+          onChange={(event) => set({ harness: event.target.value, model: undefined })}
+        >
+          <option value="">{t('usage.allHarnesses')}</option>
+          {harnessChoices.map((each) => (
+            <option key={each} value={each}>
+              {harnessName(each)}
+            </option>
+          ))}
+        </NativeSelect>
+        <NativeSelect
+          aria-label={t('usage.model')}
+          className="h-8 w-auto"
+          value={modelValue ? `${modelValue.harnessId}|${modelValue.modelId}` : ''}
+          onChange={(event) => {
+            const [chosenHarness, chosenModel] = event.target.value.split('|');
+            set({ harness: chosenHarness || harnessId, model: chosenModel });
+          }}
+        >
+          <option value="">{t('usage.allModels')}</option>
+          {modelChoices.map((each) => (
+            <option
+              key={`${each.harnessId}|${each.modelId}`}
+              value={`${each.harnessId}|${each.modelId}`}
+            >
+              {t('usage.modelOn', {
+                model: each.modelName ?? each.modelId,
+                harness: harnessName(each.harnessId),
+              })}
             </option>
           ))}
         </NativeSelect>

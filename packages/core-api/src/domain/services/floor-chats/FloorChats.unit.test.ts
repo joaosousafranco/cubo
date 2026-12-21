@@ -316,12 +316,14 @@ describe('FloorChats', () => {
           subject: { kind: 'chat', id: 'chat-1', title: 'Hi' },
           tokens,
           warm: false,
+          run: { harnessId: 'harness-1', modelId: 'opus', modelName: 'Opus' },
         },
         {
           floorId: 'floor-1',
           subject: { kind: 'chat', id: 'chat-1', title: 'Hi' },
           tokens,
           warm: true,
+          run: { harnessId: 'harness-1', modelId: 'opus', modelName: 'Opus' },
         },
       ]);
     });

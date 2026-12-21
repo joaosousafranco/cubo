@@ -37,7 +37,7 @@ import { CopyTooLargeFailure } from '../../models/TaskCopy';
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { STALLED_TURN, Teamwork } from '../../models/Teamwork';
-import type { UsageSubject } from '../../models/UsageEntry';
+import type { UsageRun, UsageSubject } from '../../models/UsageEntry';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { WorktreeNames } from '../../models/WorktreeNames';
@@ -108,6 +108,7 @@ export class TaskRunner {
   private readonly sessions = new Map<string, AgentSession>();
   /** Sessions that already had a turn: their later turns could read the prompt cache. */
   private readonly warm = new WeakSet<AgentSession>();
+  private readonly harnessOf = new WeakMap<AgentSession, string>();
   private readonly stopRequests = new Set<string>();
   /** Tasks whose session closes when the turn running now ends, because their person changed. */
   private readonly recycling = new Set<string>();
@@ -670,6 +671,7 @@ export class TaskRunner {
       if (browser) await this.testBrowsers.close(task.id);
       return Fail(failure);
     }
+    this.harnessOf.set(session, harness.id);
     if (modelId && modelId !== session.controls.currentModelId) {
       const [, unavailable] = this.modelChoice.checkModel(modelId, session.controls.models);
       if (unavailable) {
@@ -1019,8 +1021,18 @@ export class TaskRunner {
       subject: this.subjectOf(task),
       tokens,
       warm: this.warm.has(session),
+      run: this.runOf(session),
     });
     this.warm.add(session);
+  }
+
+  /** The harness and model the session is on now, with the model's name when its harness gave one. */
+  private runOf(session: AgentSession): UsageRun {
+    const harnessId = this.harnessOf.get(session)!;
+    const { currentModelId, models } = session.controls;
+    if (!currentModelId) return { harnessId };
+    const name = models.find((model) => model.id === currentModelId)?.name;
+    return { harnessId, modelId: currentModelId, ...(name ? { modelName: name } : {}) };
   }
 
   /** A compaction of the task's context, in the ledger under the task its tokens count for. */

@@ -1,5 +1,6 @@
 import type {
   UsageBucket,
+  UsageFilterOptions,
   UsagePeriod,
   UsageQuery,
   UsageReportView,
@@ -168,6 +169,49 @@ export class UsageReport {
     return [...totals].sort((a, b) => b[1].tokens - a[1].tokens).slice(0, TOP);
   }
 
+  private modelKey(entry: UsageEntry) {
+    return `${entry.harnessId ?? ''}\u0000${entry.modelId ?? ''}`;
+  }
+
+  /** Tokens per harness and model; the latest name the harness gave a model wins. */
+  private modelTallies(entries: readonly UsageEntry[]) {
+    const names = new Map<string, string>();
+    for (const entry of entries) {
+      if (entry.modelName) names.set(this.modelKey(entry), entry.modelName);
+    }
+    return this.rank(this.totalsBy(entries, (entry) => this.modelKey(entry))).map(
+      ([key, tally]) => {
+        const [harnessId, modelId] = key.split('\u0000') as [string, string];
+        const modelName = names.get(key);
+        return {
+          ...(harnessId ? { harnessId } : {}),
+          ...(modelId ? { modelId } : {}),
+          ...(modelName ? { modelName } : {}),
+          ...this.tokensOf(tally),
+        };
+      },
+    );
+  }
+
+  /** The harnesses and models that were used, for the filters to offer. */
+  private filterOptions(entries: readonly UsageEntry[]): UsageFilterOptions {
+    const harnesses = new Set<string>();
+    const models = new Map<string, UsageFilterOptions['models'][number]>();
+    for (const entry of entries) {
+      if (!entry.harnessId) continue;
+      harnesses.add(entry.harnessId);
+      if (!entry.modelId) continue;
+      const key = this.modelKey(entry);
+      const name = entry.modelName ?? models.get(key)?.modelName;
+      models.set(key, {
+        harnessId: entry.harnessId,
+        modelId: entry.modelId,
+        ...(name ? { modelName: name } : {}),
+      });
+    }
+    return { harnesses: [...harnesses].sort(), models: [...models.values()] };
+  }
+
   /**
    * Where the tokens of a period went: one floor or all; the period before it; tokens per delivered task; what the cache
    * read and what was sent again; history by bucket against the office's own average; and what used them.
@@ -182,7 +226,13 @@ export class UsageReport {
     const days = PERIOD_DAYS[query.period];
     const from = this.dayOf(this.dayNumber(today) - days + 1);
     const before = this.dayOf(this.dayNumber(from) - days);
-    const scoped = entries.filter((entry) => !query.floorId || entry.floorId === query.floorId);
+    const onFloor = entries.filter((entry) => !query.floorId || entry.floorId === query.floorId);
+    const filtered = Boolean(query.harnessId || query.modelId);
+    const scoped = onFloor.filter(
+      (entry) =>
+        (!query.harnessId || entry.harnessId === query.harnessId) &&
+        (!query.modelId || entry.modelId === query.modelId),
+    );
     const inPeriod = scoped.filter((entry) => entry.day >= from && entry.day <= today);
     const previous = scoped.filter((entry) => entry.day >= before && entry.day < from);
     const input = this.sum(inPeriod, (entry) => entry.input);
@@ -195,6 +245,7 @@ export class UsageReport {
       (task) =>
         task.outcome === 'delivered' &&
         task.closedAt !== undefined &&
+        (!filtered || totals.has(task.id)) &&
         this.usageEntries.localDay(task.closedAt) >= from &&
         (!query.floorId || task.floorId === query.floorId),
     );
@@ -272,6 +323,16 @@ export class UsageReport {
           agentTypeId,
           ...this.tokensOf(tally),
         }),
+      ),
+      harnesses: this.rank(this.totalsBy(inPeriod, (entry) => entry.harnessId ?? '')).map(
+        ([harnessId, tally]) => ({
+          ...(harnessId ? { harnessId } : {}),
+          ...this.tokensOf(tally),
+        }),
+      ),
+      models: this.modelTallies(inPeriod),
+      filters: this.filterOptions(
+        onFloor.filter((entry) => entry.day >= from && entry.day <= today),
       ),
       sources: this.rank(this.totalsBy<UsageSource>(inPeriod, (entry) => entry.subject.kind)).map(
         ([kind, tally]) => ({

@@ -87,6 +87,34 @@ export class ResponseSchemas {
         ...compacted,
       }),
     ),
+    harnesses: z.array(
+      z.object({
+        harnessId: z.string().optional(),
+        tokens: count,
+        cacheHitRate: cacheShare,
+        ...compacted,
+      }),
+    ),
+    models: z.array(
+      z.object({
+        harnessId: z.string().optional(),
+        modelId: z.string().optional(),
+        modelName: z.string().optional(),
+        tokens: count,
+        cacheHitRate: cacheShare,
+        ...compacted,
+      }),
+    ),
+    filters: z.object({
+      harnesses: z.array(z.string()),
+      models: z.array(
+        z.object({
+          harnessId: z.string(),
+          modelId: z.string(),
+          modelName: z.string().optional(),
+        }),
+      ),
+    }),
   });
 
   readonly slots: z.ZodType<SlotsView> = z.object({

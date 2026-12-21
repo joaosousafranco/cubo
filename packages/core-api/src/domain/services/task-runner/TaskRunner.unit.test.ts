@@ -424,6 +424,7 @@ describe('TaskRunner', () => {
         },
         tokens: TOKENS,
         warm: false,
+        run: { harnessId: 'harness-1', modelId: 'opus', modelName: 'Opus' },
       });
     });
 

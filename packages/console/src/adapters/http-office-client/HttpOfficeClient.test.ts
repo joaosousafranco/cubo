@@ -68,6 +68,9 @@ const REPORT = {
   people: [{ staffId: 's', tokens: 110 }],
   types: [{ agentTypeId: 'software-engineer', tokens: 110 }],
   sources: [{ kind: 'task', tokens: 110 }],
+  harnesses: [],
+  models: [],
+  filters: { harnesses: [], models: [] },
 };
 
 const SLOTS = {
@@ -426,6 +429,13 @@ describe('HttpOfficeClient', () => {
         (c: HttpOfficeClient) => c.usage({ period: 'year', by: 'month', floorId: 'floor 1' }),
         REPORT,
         '/api/usage?period=year&by=month&floorId=floor+1',
+      ],
+      [
+        'a harness’s and a model’s usage',
+        (c: HttpOfficeClient) =>
+          c.usage({ period: 'week', harnessId: 'claude-code', modelId: 'opus' }),
+        REPORT,
+        '/api/usage?period=week&harnessId=claude-code&modelId=opus',
       ],
       ['the slots', (c: HttpOfficeClient) => c.slots(), SLOTS, '/api/slots'],
     ] as const)('reads %s', async (_, ask, body, path) => {

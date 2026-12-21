@@ -603,6 +603,21 @@ describe('JSON persistence', () => {
       }).toEqual({ failure: undefined, folder: 'missing' });
     });
 
+    it('reads back the harness and model of a row, and a row saved before they were recorded', async () => {
+      // Arrange
+      const files = new FloorDataFiles(dataFolder(folder));
+      await aFloor(files, 'floor-1');
+      const store = new JsonUsageStore(dataFolder(folder), files);
+      const run = { ...entry, harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus' };
+
+      // Act
+      await store.save([entry, run]);
+      const [loaded] = await store.load();
+
+      // Assert
+      expect(loaded).toEqual([entry, run]);
+    });
+
     it('has no entries until they are saved, then reads them back', async () => {
       // Arrange
       const files = new FloorDataFiles(dataFolder(folder));
