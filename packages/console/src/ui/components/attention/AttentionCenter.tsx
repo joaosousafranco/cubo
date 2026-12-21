@@ -121,7 +121,7 @@ export function AttentionCenter() {
           >
             <SegmentedItem value="decide">
               {t('attention.decide')}
-              {waiting.length > 0 && <span className="tabular-nums">{waiting.length}</span>}
+              {count > 0 && <span className="tabular-nums">{count}</span>}
             </SegmentedItem>
             <SegmentedItem value="updates">
               {t('attention.updates')}

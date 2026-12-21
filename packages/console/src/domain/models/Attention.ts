@@ -161,12 +161,17 @@ export class Attention {
 
   /**
    * Counts only the decisions waiting (as `decisions` lists them): updates are read in their own tab and never ring the
-   * bell. A failed task makes it an error; anything else waiting on the user, a warning.
+   * bell. It counts tasks, as the floor's rail and wall do: identical requests share one row but each asking task counts.
+   * A failed task makes it an error; anything else waiting on the user, a warning.
    */
   bellOf(waiting: readonly Decision[]): Bell {
     if (waiting.length === 0) return { decisions: 0 };
     const tone: Tone = waiting.some((decision) => decision.kind === 'failed') ? 'error' : 'warning';
-    return { decisions: waiting.length, tone };
+    const decisions = waiting.reduce(
+      (sum, decision) => sum + (decision.kind === 'permission' ? decision.asks.length : 1),
+      0,
+    );
+    return { decisions, tone };
   }
 
   /** Whether a notice is of the office looking after itself, kept apart from the updates. */

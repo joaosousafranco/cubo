@@ -121,7 +121,7 @@ describe('FloorPage · the Needs-you rail', () => {
           .getAllByRole('button')
           .map((button) => button.textContent),
       }).toEqual({
-        heading: 'Needs you1',
+        heading: 'Needs you1 · 1 failed',
         cards: ['Failed', 'Needs you · approve Run npm test'],
         who: [
           expect.stringMatching(/^Grace on “Broken build” · /),
@@ -435,6 +435,101 @@ describe('FloorPage · the Needs-you rail', () => {
       },
     );
 
+    it.each([
+      {
+        language: 'en',
+        heading: 'Needs you2 · 1 failed',
+        button: 'Needs you · 2 · 1 failed',
+        counters: { needsYou: '2need you', failed: '1failed' },
+        floorList: ['2 need you', '1 failed'],
+        bell: 'Attention: 3 decisions waiting',
+      },
+      {
+        language: 'pt-PT',
+        heading: 'Precisa de si2 · 1 falhou',
+        button: 'Precisa de si · 2 · 1 falhou',
+        counters: { needsYou: '2precisam de si', failed: '1falhou' },
+        floorList: ['2 precisam de si', '1 falhou'],
+        bell: 'Atenção: 3 decisões à espera',
+      },
+    ])(
+      'gives the same total on the rail, the wall, the floor list and the bell: tasks, plus failures ($language)',
+      async ({ language, heading, button, counters, floorList, bell }) => {
+        // Arrange
+        const oneFloor = aSnapshot({
+          floors,
+          staff,
+          tasks: [
+            asking,
+            aTask({
+              id: 'ask-2',
+              staffId: 'staff-3',
+              title: 'Fix the cart',
+              status: 'waiting',
+              pendingPermission: aRequest(LATE),
+            }),
+            failing,
+          ],
+        });
+        await act(() => i18n.changeLanguage(language));
+
+        // Act
+        renderWithOffice(
+          <>
+            <Elevator />
+            <AttentionCenter />
+            <FloorPage />
+          </>,
+          { ...route, snapshot: oneFloor },
+        );
+
+        // Assert
+        expect({
+          cards: railCards().length,
+          heading: within(rail()).getByRole('heading').textContent,
+          button: screen.getByRole('button', { name: button }).textContent,
+          counters: { needsYou: counter('needsYou'), failed: counter('failed') },
+          floorList: floorList.map((words) => screen.getAllByText(words).length > 0),
+          bell: screen.getByRole('button', { name: bell }).textContent,
+        }).toEqual({
+          cards: 2,
+          heading,
+          button,
+          counters,
+          floorList: [true, true],
+          bell: '3',
+        });
+      },
+    );
+
+    it.each([
+      { language: 'en', button: 'Needs you · 1 failed', heading: 'Needs you · 1 failed' },
+      {
+        language: 'pt-PT',
+        button: 'Precisa de si · 1 falhou',
+        heading: 'Precisa de si · 1 falhou',
+      },
+    ])(
+      'reads only the failure on a floor where nothing else needs you, never "· 0" with a card in it ($language)',
+      async ({ language, button, heading }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+
+        // Act
+        renderWithOffice(<FloorPage />, {
+          ...route,
+          snapshot: aSnapshot({ floors, staff, tasks: [failing] }),
+        });
+
+        // Assert
+        expect({
+          cards: railCards().length,
+          heading: within(rail()).getByRole('heading').textContent,
+          warm: screen.getByRole('button', { name: button }).className.includes('border-warning'),
+        }).toEqual({ cards: 1, heading, warm: true });
+      },
+    );
+
     it('rings the picked person in the scene and opens their tab beside the floor, for a while', () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -507,12 +602,12 @@ describe('FloorPage · the Needs-you rail', () => {
       const folded = {
         rail: screen.queryByRole('complementary', { name: 'Needs you' }),
         kept: localStorage.getItem(RAIL_KEY),
-        button: screen.getByRole('button', { name: 'Needs you · 1' }).className,
+        button: screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }).className,
       };
       first.unmount();
       const second = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
       const remembered = screen.queryByRole('complementary', { name: 'Needs you' });
-      await second.user.click(screen.getByRole('button', { name: 'Needs you · 1' }));
+      await second.user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
 
       // Assert
       expect({
@@ -521,7 +616,7 @@ describe('FloorPage · the Needs-you rail', () => {
         remembered,
         reopened: rail().className.includes('absolute'),
         kept: localStorage.getItem(RAIL_KEY),
-        button: screen.queryByRole('button', { name: 'Needs you · 1' }),
+        button: screen.queryByRole('button', { name: 'Needs you · 1 · 1 failed' }),
       }).toEqual({
         docked: true,
         folded: { rail: null, kept: 'folded', button: false },
@@ -535,7 +630,7 @@ describe('FloorPage · the Needs-you rail', () => {
     it('on a narrow screen opens over the view from its button and closes again, staying unfolded', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-      const button = screen.getByRole('button', { name: 'Needs you · 1' });
+      const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
       const narrowOnly = button.className.includes('@4xl:hidden');
 
       // Act
@@ -555,7 +650,7 @@ describe('FloorPage · the Needs-you rail', () => {
     it('closes the rail over the view when a card is picked, so the person shows', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-      await user.click(screen.getByRole('button', { name: 'Needs you · 1' }));
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
 
       // Act
       fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));

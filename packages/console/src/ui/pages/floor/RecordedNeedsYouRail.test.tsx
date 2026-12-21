@@ -44,7 +44,7 @@ const cardOf = (name: string) =>
 const sent = (commands: readonly { readonly name: string }[]) =>
   commands.filter((command) => command.name !== 'visitors.look');
 
-/** What the user reads of what needs them on this floor: the rail, the floor list, the bell and the wall's counter. */
+/** What the user reads of what needs them on this floor: the rail (its failures too), the floor list, the bell and the wall's counter. */
 function counts() {
   return {
     cards: railCards().map((card) => within(card).getByText(/ on “/).textContent?.split(' ')[0]),
@@ -95,7 +95,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
         tags: railCards().map((card) => card.querySelector('[data-state-tag]')?.textContent),
       }).toEqual({
         cards: ['Dee', 'Cy', 'Ada', 'Bea'],
-        rail: 'Needs you3',
+        rail: 'Needs you3 · 1 failed',
         floorList: ['3 need you', '3 need you'],
         bell: 'Attention: 4 decisions waiting',
         counter: '3need you',
@@ -142,28 +142,28 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       expect(seen).toEqual([
         {
           cards: ['Dee', 'Cy', 'Ada', 'Bea'],
-          rail: 'Needs you3',
+          rail: 'Needs you3 · 1 failed',
           floorList: ['3 need you', '3 need you'],
           bell: 'Attention: 4 decisions waiting',
           counter: '3need you',
         },
         {
           cards: ['Dee', 'Cy', 'Ada'],
-          rail: 'Needs you2',
+          rail: 'Needs you2 · 1 failed',
           floorList: ['2 need you', '2 need you'],
           bell: 'Attention: 3 decisions waiting',
           counter: '2need you',
         },
         {
           cards: ['Dee', 'Cy'],
-          rail: 'Needs you1',
+          rail: 'Needs you1 · 1 failed',
           floorList: ['1 needs you', '1 needs you'],
           bell: 'Attention: 2 decisions waiting',
           counter: '1needs you',
         },
         {
           cards: ['Dee'],
-          rail: 'Needs you',
+          rail: 'Needs you · 1 failed',
           floorList: [],
           bell: 'Attention: 1 decision waiting',
           counter: '0need you',

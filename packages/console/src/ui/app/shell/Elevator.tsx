@@ -111,7 +111,7 @@ function FloorButton({
             )}
           >
             {level}
-            {collapsed && activity.needsYou > 0 && (
+            {collapsed && activity.needsYou + activity.failed > 0 && (
               <span
                 aria-hidden
                 className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-rail"
@@ -135,6 +135,15 @@ function FloorButton({
                 >
                   <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
                   {t('elevator.needsYou', { count: activity.needsYou })}
+                </span>
+              )}
+              {activity.failed > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  />
+                  {t('elevator.failed', { count: activity.failed })}
                 </span>
               )}
               {activity.queued > 0 && (
