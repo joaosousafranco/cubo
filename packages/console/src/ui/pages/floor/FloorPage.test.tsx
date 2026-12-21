@@ -60,6 +60,12 @@ const snapshot = aSnapshot({
   ],
 });
 
+/** The floor with someone in its second department too, so both are drawn: a department nobody sits in is not. */
+const inBoth = {
+  ...snapshot,
+  staff: [...snapshot.staff, aPerson({ id: 'staff-5', name: 'Margaret', departmentId: 'dep-2' })],
+};
+
 const led = {
   ...snapshot,
   floors: snapshot.floors.map((floor) => ({
@@ -266,6 +272,36 @@ describe('FloorPage', () => {
     expect(
       screen.getByText('This floor has no departments yet. Add one to start hiring.'),
     ).toBeInTheDocument();
+  });
+
+  it('keeps the floor once everyone has left, without the departments nobody sits in', async () => {
+    // Arrange
+    const left = { ...snapshot, staff: [], tasks: [] };
+    const someone = { ...snapshot, staff: [aPerson()], tasks: [] };
+    localStorage.setItem(LOOK_KEY, 'board');
+
+    // Act
+    const { unmount } = renderWithOffice(<FloorPage />, { ...route, snapshot: left });
+    const empty = {
+      noDepartments: screen.queryByText(
+        'This floor has no departments yet. Add one to start hiring.',
+      ),
+      card: screen.getByRole('heading', { name: 'Nobody works on orders-api yet' }).isConnected,
+      columns: screen.queryAllByRole('region', { name: /Engineering|Quality/ }).length,
+    };
+    unmount();
+    renderWithOffice(<FloorPage />, { ...route, snapshot: someone });
+
+    // Assert
+    expect({
+      empty,
+      columns: screen
+        .getAllByRole('region', { name: /Engineering|Quality/ })
+        .map((column) => column.getAttribute('aria-label')),
+    }).toEqual({
+      empty: { noDepartments: null, card: true, columns: 0 },
+      columns: ['Engineering'],
+    });
   });
 
   it('starts a new floor with its interview, reading the folder', async () => {
@@ -869,7 +905,6 @@ describe('FloorPage', () => {
           'Grace, Needs you, a question',
           'Linus, Failed',
           'Barbara, No task',
-          'Hire',
           'Hire',
         ],
         lounge: null,
@@ -1793,7 +1828,11 @@ describe('FloorPage', () => {
             departments: [...floor!.departments, { id: 'dep-3', name: 'Design', color: 'sky' }],
           },
         ],
-        staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
+        staff: [
+          aPerson(),
+          aPerson({ id: 'staff-2', name: 'Grace', departmentId: 'dep-2' }),
+          aPerson({ id: 'staff-3', name: 'Linus', departmentId: 'dep-3' }),
+        ],
         tasks: [aTask(), aTask({ id: 'task-2', staffId: 'staff-2' })],
       });
 
@@ -1810,7 +1849,7 @@ describe('FloorPage', () => {
 
     it('shortens long department names painted on their zone', () => {
       // Act
-      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      renderWithOffice(<FloorPage />, { ...route, snapshot: inBoth });
 
       // Assert
       expect([
@@ -1979,7 +2018,7 @@ describe('FloorPage', () => {
 
   describe('wall screens', () => {
     const hung = {
-      ...snapshot,
+      ...inBoth,
       apps: [
         anApp({
           id: 'notes',
@@ -2016,7 +2055,7 @@ describe('FloorPage', () => {
     it('cuts a long title to its screen, says when it has no state yet, and shows a failed run in red', () => {
       // Arrange
       const failing = {
-        ...snapshot,
+        ...inBoth,
         apps: [
           anApp({
             title: 'Flaky tests of the whole release train',
@@ -2459,16 +2498,32 @@ describe('FloorPage', () => {
       }).toEqual({ measured: true, columns: ['@lg:grid-cols-2'] });
     });
 
-    it('says when a department is empty', () => {
+    it("says when the director's office is empty, and draws no other department nobody sits in", () => {
+      // Arrange
+      const [floor] = snapshot.floors;
+      const office = {
+        id: 'lead',
+        name: "Director's office",
+        color: 'amber' as const,
+        director: true as const,
+      };
+
       // Act
-      renderWithOffice(<FloorPage />, { ...route, snapshot });
+      renderWithOffice(<FloorPage />, {
+        ...route,
+        snapshot: {
+          ...snapshot,
+          floors: [{ ...floor!, departments: [...floor!.departments, office] }],
+        },
+      });
 
       // Assert
-      expect(
-        within(screen.getByRole('region', { name: 'Quality and assurance team' })).getByText(
+      expect({
+        empty: within(screen.getByRole('region', { name: "Director's office" })).getByText(
           'Nobody here yet.',
-        ),
-      ).toBeInTheDocument();
+        ).isConnected,
+        quality: screen.queryByRole('region', { name: 'Quality and assurance team' }),
+      }).toEqual({ empty: true, quality: null });
     });
 
     it('shows a person whose agent type is gone', () => {
@@ -2517,7 +2572,7 @@ describe('FloorPage', () => {
 
     it('removes a department from its menu', async () => {
       // Arrange
-      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: inBoth });
 
       // Act
       await user.click(

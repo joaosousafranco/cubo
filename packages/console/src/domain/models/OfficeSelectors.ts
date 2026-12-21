@@ -155,15 +155,20 @@ export class OfficeSelectors {
     return a.length === b.length && a.every((item, index) => item === b[index]);
   }
 
-  /** Each department's people; the floor's lead first in theirs, at the head desk. */
+  /**
+   * Each department's people, the floor's lead first in theirs, at the head desk. A department nobody sits in stays on the
+   * floor for the next hire of its kind, but is not drawn; the director's office always is, for its head desk.
+   */
   departmentGroups(snapshot: OfficeSnapshot, floor: FloorView): DepartmentGroup[] {
     const leads = (person: StaffMemberView) => Number(person.id === floor.lead?.staffId);
-    return floor.departments.map((department) => ({
-      department,
-      staff: snapshot.staff
-        .filter((person) => person.floorId === floor.id && person.departmentId === department.id)
-        .sort((a, b) => leads(b) - leads(a)),
-    }));
+    return floor.departments
+      .map((department) => ({
+        department,
+        staff: snapshot.staff
+          .filter((person) => person.floorId === floor.id && person.departmentId === department.id)
+          .sort((a, b) => leads(b) - leads(a)),
+      }))
+      .filter(({ department, staff }) => department.director || staff.length > 0);
   }
 
   openTasks(snapshot: OfficeSnapshot, filter: (task: TaskView) => boolean): TaskView[] {

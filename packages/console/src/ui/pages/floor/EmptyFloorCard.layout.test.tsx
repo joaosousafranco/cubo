@@ -1,10 +1,17 @@
 import { screen, within } from '@testing-library/react';
 
-import { aSnapshot } from '../../../../test/fixtures';
+import { aFloor, aSnapshot } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { AppBar } from '../../app/shell/AppBar';
 import { Dock } from '../../components/dock/Dock';
 import { FloorPage } from './FloorPage';
+
+const FLOOR = aFloor({
+  departments: [
+    ...aFloor().departments,
+    { id: 'lead', name: "Director's office", color: 'amber', director: true },
+  ],
+});
 
 const renderEmptyFloor = () =>
   renderWithOffice(
@@ -13,7 +20,12 @@ const renderEmptyFloor = () =>
       <FloorPage />
       <Dock />
     </>,
-    { snapshot: aSnapshot({ staff: [] }), route: '/floors/floor-1', path: '/floors/:floorId' },
+    {
+      // Nobody works here, and only the director's office is drawn: a department nobody sits in is not.
+      snapshot: aSnapshot({ floors: [FLOOR], staff: [] }),
+      route: '/floors/floor-1',
+      path: '/floors/:floorId',
+    },
   );
 
 const card = () => screen.getByRole('region', { name: 'Nobody works on orders-api yet' });
