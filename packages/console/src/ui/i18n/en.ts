@@ -413,7 +413,7 @@ export const en = {
       leftOut_other:
         'Left out of this task’s copy, because Cubo may not read them: {{paths}}. They stay in the floor as they are.',
     },
-    queuedHint: 'It starts with the first {{type}} who is free.',
+    queuedHint: 'It starts as soon as a {{type}} has a slot.',
   },
   tasks: {
     about:
@@ -1450,7 +1450,7 @@ export const en = {
     queueLimit:
       '{{working}} of {{limit}} people are working at once, the office limit. The task waits in the queue.',
     queueWaitsFor: 'It starts when {{name}} is free.',
-    queueWaitsForType: 'It starts with the first {{type}} who is free.',
+    queueWaitsForType: 'It starts as soon as a {{type}} has a slot.',
     submitAssign: 'Give to {{name}}',
     submitHire: 'Hire {{name}} and give task',
     submitQueue: 'Queue task',

@@ -414,7 +414,7 @@ export const pt: Dictionary = {
       leftOut_other:
         'Deixados fora da cópia desta tarefa, porque o Cubo não os pode ler: {{paths}}. Ficam no piso como estão.',
     },
-    queuedHint: 'Começa com o primeiro {{type}} que ficar livre.',
+    queuedHint: 'Começa assim que houver lugar para {{type}}.',
   },
   tasks: {
     about:
@@ -1478,7 +1478,7 @@ export const pt: Dictionary = {
     queueLimit:
       '{{working}} de {{limit}} pessoas estão a trabalhar em simultâneo, o limite do escritório. A tarefa aguarda na fila.',
     queueWaitsFor: 'Começa quando {{name}} estiver livre.',
-    queueWaitsForType: 'Começa com o primeiro {{type}} que ficar livre.',
+    queueWaitsForType: 'Começa assim que houver lugar para {{type}}.',
     submitAssign: 'Dar a {{name}}',
     submitHire: 'Contratar {{name}} e dar tarefa',
     submitQueue: 'Pôr tarefa em fila',
