@@ -687,6 +687,41 @@ describe('FloorPage · the Needs-you rail', () => {
       }).toEqual({ closed: false, open: [true, true], after: false });
     });
 
+    it('opens the rail below its button on a floor too narrow to sit beside it, the counters stepping out', async () => {
+      // Arrange
+      const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const counters = () => container.querySelector('[data-counters-box]')?.className ?? '';
+      const closed = { counters: counters().includes('@max-2xl:hidden') };
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
+
+      // Assert
+      expect({
+        closed,
+        open: {
+          counters: counters().includes('@max-2xl:hidden'),
+          rail: rail().className.includes('@max-2xl:top-14'),
+        },
+      }).toEqual({ closed: { counters: false }, open: { counters: true, rail: true } });
+    });
+
+    it('moves the board left of the rail while it is open over the view, below the width it docks at', async () => {
+      // Arrange
+      localStorage.setItem('cubo.floorLook', 'board');
+      const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const box = () => container.querySelector('[data-board-box]')?.className ?? '';
+      const closed = box().includes('@2xl:pr-80');
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
+
+      // Assert
+      expect({ closed, open: [box().includes('@2xl:pr-80'), box().includes('@4xl:pr-0')] }).toEqual(
+        { closed: false, open: [true, true] },
+      );
+    });
+
     it('opens at the top of its list, not where it was last scrolled to', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });

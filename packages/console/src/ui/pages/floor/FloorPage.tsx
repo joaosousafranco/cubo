@@ -227,10 +227,15 @@ export function FloorPage() {
               />
             </section>
           ) : (
-            // A row is kept above the board for the Needs-you button wherever it shows, so it covers no card.
+            // A row is kept above the board for the Needs-you button wherever it shows, so it covers no card; while the rail
+            // is open over the view, below the width it docks at, the board moves left of it.
             <div
               data-board-box
-              className={cn('h-full overflow-auto pt-10', !folded && '@4xl:pt-0')}
+              className={cn(
+                'h-full overflow-auto pt-10',
+                !folded && '@4xl:pt-0',
+                railOver && '@2xl:pr-80 @4xl:pr-0',
+              )}
             >
               <BoardView
                 floor={floor}
@@ -292,7 +297,9 @@ export function FloorPage() {
             </div>
           </div>
           {(office || onBoard) && (
-            // The rail open over the view, below the width it docks at, would cover the counters: they move left of it.
+            // The rail open over the view, below the width it docks at, would cover the counters: they move left of it. On a
+            // floor too narrow for the rail and its button side by side, the rail opens below the button and the counters,
+            // which it would cover, step out while it is open.
             <div
               data-floor-signs
               className={cn(
@@ -301,7 +308,11 @@ export function FloorPage() {
                   '@2xl:right-[21rem] @2xl:max-w-[calc(100%-21.75rem)] @4xl:right-3 @4xl:max-w-[calc(100%-1.5rem)]',
               )}
             >
-              {office && <WallCounters floorId={floor.id} />}
+              {office && (
+                <div data-counters-box className={cn('contents', railOver && '@max-2xl:hidden')}>
+                  <WallCounters floorId={floor.id} />
+                </div>
+              )}
               <NeedsYouButton
                 ref={needsYouButton}
                 floorId={floor.id}
