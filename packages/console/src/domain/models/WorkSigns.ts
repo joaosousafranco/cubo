@@ -22,8 +22,7 @@ export class WorkSigns {
   workSign(snapshot: OfficeSnapshot, person: StaffMemberView): WorkSign {
     const state = this.signStateOf(this.nameCards.nameCard(snapshot, person));
     const pose = this.livingFloor.poseOf(snapshot, person);
-    const kind = this.signKindOf(state, pose);
-    return state === 'working' && pose !== undefined ? { kind, state, pose } : { kind, state };
+    return { kind: this.signKindOf(state, pose), state };
   }
 
   /** A person's state, from their name card; nobody without one has a task. */

@@ -209,7 +209,7 @@ function BoardPerson({
         >
           <span className="relative shrink-0">
             <Avatar look={person.look} name={person.name} size={40} />
-            <SignBadge sign={sign} className="absolute -top-1.5 -right-1.5" />
+            <SignBadge sign={sign} more={more} className="absolute -top-1.5 -right-1.5" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
