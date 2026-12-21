@@ -154,8 +154,8 @@ A **staff member** (a person) is an agent hired as an **agent type**.
    below), give a **Name** (left empty, you get a random one) and, if you like, a **Model**.
 3. Choose **Hire**.
 
-**You should see** the person at a desk in the department, with *No task*. Someone you hire by hand stays until they
-get a task or you fire them; after that, they leave the floor once their last task closes. The bell in the top bar has a notification under *Updates* that they joined.
+**You should see** the person at a desk in the department, with *No task*. Someone you hire by hand stays until you
+fire them, whatever their tasks; someone the office hires for a task leaves the floor once their last task closes. The bell in the top bar has a notification under *Updates* that they joined.
 
 You do not have to hire by hand: a task given to an agent type hires someone of that type when nobody is free.
 

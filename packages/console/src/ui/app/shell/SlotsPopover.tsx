@@ -96,7 +96,7 @@ function Suggestion({ view, slots }: { view: SlotsView; slots: number }) {
   );
 }
 
-/** Whether the floor hires on its own, or follows the office. People leave when their last task closes. */
+/** Whether the floor hires on its own, or follows the office. People the office hired leave when their last task closes. */
 function FloorStaffing({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);

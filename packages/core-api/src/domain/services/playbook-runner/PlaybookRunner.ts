@@ -155,8 +155,8 @@ export class PlaybookRunner {
       return Ok(undefined);
     }
     const handed = await this.runner.handOver(task.id, agentType);
-    // The person whose step ended no longer holds the task: they leave unless other work keeps them.
-    await this.leaving.sweep(task.floorId, task.staffId ? [task.staffId] : []);
+    // The person whose step ended no longer holds the task: one the office hired leaves unless other work keeps them.
+    await this.leaving.sweep(task.floorId);
     return handed;
   }
 

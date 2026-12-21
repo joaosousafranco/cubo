@@ -56,6 +56,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
     return { floorId: floor.id, departmentId: departments[0].id };
   }
 
+  /** Someone the user hires by hand: they stay until fired. */
   async function hire(floorId: string, departmentId: string, name: string, agentTypeId: string) {
     return valueIn(
       await office.run('staff.hire', { floorId, departmentId, agentTypeId, name }),
@@ -78,6 +79,35 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
     return task.id;
   }
 
+  /**
+   * The office hires `name` for a task given to their type, which runs one turn and waits idle: someone the office hired
+   * leaves once nothing holds them.
+   */
+  async function hiredForATask(
+    floorId: string,
+    name: string,
+    agentTypeId: string,
+    { prompt = 'Look at the README', playbookId }: { prompt?: string; playbookId?: string } = {},
+  ) {
+    const { task } = valueIn(
+      await office.run('tasks.create', {
+        floorId,
+        prompt,
+        target: { kind: 'agentType', agentTypeId },
+        hireName: name,
+        finishOnItsOwn: false,
+        ...(playbookId ? { playbookId } : {}),
+      }),
+      started,
+    );
+    await vi.waitFor(() => expect(office.task(task.id)?.staffId).toBeDefined(), WAIT);
+    return { staffId: office.task(task.id)!.staffId!, taskId: task.id };
+  }
+
+  async function idle(taskId: string): Promise<void> {
+    await vi.waitFor(() => expect(office.task(taskId)?.status).toBe('idle'), WAIT);
+  }
+
   async function names(): Promise<string[]> {
     const { staff } = await office.snapshot();
     return staff.map((member) => member.name).sort();
@@ -94,39 +124,50 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
     valueIn(await office.run('tasks.close', { taskId }), z.unknown());
   }
 
-  /** A lead (Grace) on a task who gave part of it to Ada; Ada's sub-task is done and Grace's turn has ended. */
+  /**
+   * A lead (Grace), whom the office hired for her task, gave part of it to a helper it hired for the part; the helper's
+   * sub-task is done and Grace's turn has ended.
+   */
   async function aLeadWithAHelper() {
     const { floorId, departmentId } = await aFloor({ listen: true });
-    const grace = await hire(floorId, departmentId, 'Grace', 'product-owner');
-    const ada = await hire(floorId, departmentId, 'Ada', 'automation-qa');
     const delegate = JSON.stringify({
       agentType: 'automation-qa',
       brief: 'Cover the cart',
-      to: 'Ada',
+      to: 'new',
     });
-    const leadTask = await aTaskFor(floorId, grace, `fake: call colleagues_delegate ${delegate}`);
+    const { staffId: grace, taskId: leadTask } = await hiredForATask(
+      floorId,
+      'Grace',
+      'product-owner',
+      { prompt: `fake: call colleagues_delegate ${delegate}` },
+    );
     await vi.waitFor(() => {
       const subTask = office.tasks().find((task) => task.parentTaskId === leadTask);
       expect(subTask?.status).toBe('closed');
       expect(office.task(leadTask)?.status).toBe('idle');
     }, WAIT);
-    return { floorId, departmentId, grace, ada, leadTask };
+    const helperId = office.tasks().find((task) => task.parentTaskId === leadTask)?.staffId;
+    const { staff } = await office.snapshot();
+    const helper = staff.find((member) => member.id === helperId)!.name;
+    return { floorId, departmentId, grace, helper, leadTask };
   }
 
   describe('who leaves and who stays', () => {
-    it('lets go only the person whose only task closed; another open task, a stopped task, queued work of their type and a hire by hand without a task keep theirs', async () => {
+    it('lets go only the person the office hired whose only task closed; another open task, a stopped task, queued work of their type and a hire by hand, after her task too, keep theirs', async () => {
       // Arrange
       const { floorId, departmentId } = await aFloor();
-      const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
-      const bea = await hire(floorId, departmentId, 'Bea', 'tech-lead');
-      const joana = await hire(floorId, departmentId, 'Joana', 'functional-qa');
-      const rui = await hire(floorId, departmentId, 'Rui', 'code-reviewer');
-      await hire(floorId, departmentId, 'Inês', 'automation-qa');
-      const anasTask = await aTaskFor(floorId, ana);
-      const beasFirst = await aTaskFor(floorId, bea);
+      const { taskId: anasTask } = await hiredForATask(floorId, 'Ana', 'software-engineer');
+      const { staffId: bea, taskId: beasFirst } = await hiredForATask(floorId, 'Bea', 'tech-lead');
+      const { taskId: joanasTask } = await hiredForATask(floorId, 'Joana', 'functional-qa');
+      const { staffId: rui, taskId: ruisTask } = await hiredForATask(
+        floorId,
+        'Rui',
+        'code-reviewer',
+      );
+      const ines = await hire(floorId, departmentId, 'Inês', 'automation-qa');
+      for (const task of [anasTask, beasFirst, joanasTask, ruisTask]) await idle(task);
       const beasSecond = await aTaskFor(floorId, bea);
-      const joanasTask = await aTaskFor(floorId, joana);
-      const ruisTask = await aTaskFor(floorId, rui);
+      const inesTask = await aTaskFor(floorId, ines);
       // Room for one at work, taken by Bea's long turn: a task for a code reviewer queues behind it.
       await office.run('settings.update', { maxWorking: 1 });
       await office.run('tasks.send', { taskId: beasSecond, text: 'fake: slow' });
@@ -147,6 +188,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
       await close(beasFirst);
       valueIn(await office.run('tasks.stop', { taskId: joanasTask }), z.unknown());
       await close(ruisTask);
+      await close(inesTask);
       const afterEndings = { staff: await names(), left: await leftNotices() };
       valueIn(await office.run('tasks.stop', { taskId: beasSecond }), z.unknown());
       await vi.waitFor(() => expect(office.task(queued)?.status).toBe('idle'), WAIT);
@@ -167,7 +209,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
 
     it('keeps a helper while their lead’s task is open, and lets lead and helper go in one notice when it closes', async () => {
       // Arrange
-      const { leadTask } = await aLeadWithAHelper();
+      const { leadTask, helper } = await aLeadWithAHelper();
       const whileOpen = await names();
 
       // Act
@@ -175,27 +217,27 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
 
       // Assert
       expect({ whileOpen, after: await names(), left: await leftNotices() }).toEqual({
-        whileOpen: ['Ada', 'Grace'],
+        whileOpen: [helper, 'Grace'].sort(),
         after: [],
-        left: [['Grace', 'Ada']],
+        left: [['Grace', helper]],
       });
     }, 90_000);
 
     it('lets a helper go when their lead dismisses them, while the lead stays on their open task', async () => {
       // Arrange
-      const { leadTask } = await aLeadWithAHelper();
+      const { leadTask, helper } = await aLeadWithAHelper();
 
       // Act
       await office.run('tasks.send', {
         taskId: leadTask,
-        text: `fake: call colleagues_dismiss ${JSON.stringify({ name: 'Ada' })}`,
+        text: `fake: call colleagues_dismiss ${JSON.stringify({ name: helper })}`,
       });
       // The dismissal runs in the lead's turn, and a sweep tells of everyone it let go once they have all gone: wait for both.
       await vi.waitFor(
         async () =>
           expect({ staff: await names(), left: await leftNotices() }).toEqual({
             staff: ['Grace'],
-            left: [['Ada']],
+            left: [[helper]],
           }),
         WAIT,
       );
@@ -206,7 +248,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
 
     it('lets the idle helper go when their lead is fired', async () => {
       // Arrange
-      const { grace, leadTask } = await aLeadWithAHelper();
+      const { grace, helper, leadTask } = await aLeadWithAHelper();
 
       // Act
       valueIn(await office.run('staff.fire', { staffId: grace }), z.unknown());
@@ -216,13 +258,12 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         staff: await names(),
         leadTask: office.task(leadTask)?.status,
         left: await leftNotices(),
-      }).toEqual({ staff: [], leadTask: 'closed', left: [['Ada']] });
+      }).toEqual({ staff: [], leadTask: 'closed', left: [[helper]] });
     }, 90_000);
 
     it('lets the person of a finished playbook step go when the task is handed to the next type, and the task goes on', async () => {
       // Arrange: a playbook of two steps, a software engineer's and then a code reviewer's.
-      const { floorId, departmentId } = await aFloor();
-      const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
+      const { floorId } = await aFloor();
       valueIn(
         await office.run('playbooks.add', {
           text: [
@@ -250,16 +291,11 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
       );
 
       // Act
-      const { task } = valueIn(
-        await office.run('tasks.create', {
-          floorId,
-          prompt: 'Build the parser',
-          target: { kind: 'person', staffId: ana },
-          playbookId: 'build-then-review',
-          finishOnItsOwn: false,
-        }),
-        started,
-      );
+      const { staffId: ana, taskId } = await hiredForATask(floorId, 'Ana', 'software-engineer', {
+        prompt: 'Build the parser',
+        playbookId: 'build-then-review',
+      });
+      const task = { id: taskId };
       // The hand-over starts the reviewer's turn, then sweeps: wait for the turn to end and the sweep to tell.
       await vi.waitFor(async () => {
         expect(office.task(task.id)?.agentTypeId).toBe('code-reviewer');
@@ -283,17 +319,17 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
   describe('notices', () => {
     it('folds people leaving within a minute of the first notice into it, and starts a new one after that minute even when the last fold was recent', async () => {
       // Arrange
-      const { floorId, departmentId } = await aFloor();
+      const { floorId } = await aFloor();
       const people = ['Ana', 'Rui', 'Eva'];
       const tasks: string[] = [];
       for (const [index, name] of people.entries()) {
-        const staffId = await hire(
+        const { taskId } = await hiredForATask(
           floorId,
-          departmentId,
           name,
           ['software-engineer', 'code-reviewer', 'tech-lead'][index]!,
         );
-        tasks.push(await aTaskFor(floorId, staffId));
+        await idle(taskId);
+        tasks.push(taskId);
       }
       const now = vi.spyOn(office.get(Clock), 'now');
 
@@ -315,11 +351,14 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
 
     it('takes names into a notice up to fifty, then starts a new one', async () => {
       // Arrange: 49 people an earlier office hired for tasks, with none left, and Ana and Rui at work.
-      const { floorId, departmentId } = await aFloor();
-      const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
-      const rui = await hire(floorId, departmentId, 'Rui', 'code-reviewer');
-      const anasTask = await aTaskFor(floorId, ana);
-      const ruisTask = await aTaskFor(floorId, rui);
+      const { floorId } = await aFloor();
+      const { staffId: ana, taskId: anasTask } = await hiredForATask(
+        floorId,
+        'Ana',
+        'software-engineer',
+      );
+      const { taskId: ruisTask } = await hiredForATask(floorId, 'Rui', 'code-reviewer');
+      for (const task of [anasTask, ruisTask]) await idle(task);
       await office.stop();
       const staffFile = join(office.dataDir, 'floors', floorId, 'staff.json');
       const stored = records.parse(JSON.parse(await readFile(staffFile, 'utf8')));
@@ -358,9 +397,14 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
   describe('departments', () => {
     it('keeps a department on the floor after its last person leaves, and the next hire of the type joins it again', async () => {
       // Arrange
-      const { floorId, departmentId } = await aFloor();
-      const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
-      const anasTask = await aTaskFor(floorId, ana);
+      const { floorId } = await aFloor();
+      const { staffId: ana, taskId: anasTask } = await hiredForATask(
+        floorId,
+        'Ana',
+        'software-engineer',
+      );
+      await idle(anasTask);
+      const departmentId = (await office.snapshot()).staff.find((m) => m.id === ana)!.departmentId;
 
       // Act
       await close(anasTask);

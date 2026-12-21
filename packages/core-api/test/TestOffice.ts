@@ -415,7 +415,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
     // People leaving and the staff each need the other: the staff reach it once it is built below.
     mock<PeopleLeaving>({
-      sweep: (floorId?: string, worked?: readonly string[]) => peopleLeaving.sweep(floorId, worked),
+      sweep: (floorId?: string) => peopleLeaving.sweep(floorId),
     }),
     reservations,
   );

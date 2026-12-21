@@ -7,10 +7,13 @@ import type { Task } from '../../models/Task';
 
 const STORAGE = new StorageFailure('disk full');
 
-const RITA = aStaffMember();
-const ANA = aStaffMember({ id: 'staff-2', name: 'Ana' });
-const RUI = aStaffMember({ id: 'staff-3', name: 'Rui' });
-const EVA = aStaffMember({ id: 'staff-4', name: 'Eva' });
+/** People the office hired for their tasks: they leave once nothing holds them. */
+const RITA = aStaffMember({ autoHired: true });
+const ANA = aStaffMember({ id: 'staff-2', name: 'Ana', autoHired: true });
+const RUI = aStaffMember({ id: 'staff-3', name: 'Rui', autoHired: true });
+const EVA = aStaffMember({ id: 'staff-4', name: 'Eva', autoHired: true });
+/** Someone the user hired by hand: they stay until fired. */
+const INES = aStaffMember({ id: 'staff-5', name: 'Inês' });
 
 async function officeWith(staff: StaffMember[], tasks: Task[], floor = aFloor()) {
   const office = testOffice({
@@ -171,9 +174,35 @@ describe('PeopleLeaving', () => {
       expect(floorsNow(office)).toEqual({ staff: [], left: [['Rita', 'Ana', 'Rui', 'Eva']] });
     });
 
+    it('keeps someone hired by hand until fired, after their own task or their part as a helper closes', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, INES, { ...ANA, autoHired: false }],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+          aTask({ id: 'task-5', staffId: 'staff-5', status: 'idle', turns: 1 }),
+        ],
+      );
+
+      // Act
+      await office.tasksService.close('task-5');
+      await office.tasksService.close('task-1');
+      const [ids] = await office.peopleLeaving.sweep();
+      const [, fired] = await office.staffService.fire('staff-5');
+
+      // Assert
+      expect({ ids, fired, ...floorsNow(office) }).toEqual({
+        ids: [],
+        fired: undefined,
+        staff: ['Ana'],
+        left: [['Rita']],
+      });
+    });
+
     it('keeps someone hired by hand who never had a task, and lets an auto-hire without one go', async () => {
       // Arrange
-      const office = await officeWith([RITA, { ...ANA, autoHired: true }], []);
+      const office = await officeWith([INES, ANA], []);
 
       // Act
       const [ids] = await office.peopleLeaving.sweep();
@@ -181,21 +210,9 @@ describe('PeopleLeaving', () => {
       // Assert
       expect({ ids, ...floorsNow(office) }).toEqual({
         ids: ['staff-2'],
-        staff: ['Rita'],
+        staff: ['Inês'],
         left: [['Ana']],
       });
-    });
-
-    it('counts a task a playbook handed on as work its person had', async () => {
-      // Arrange
-      const office = await officeWith([RITA], []);
-
-      // Act
-      const [kept] = await office.peopleLeaving.sweep('floor-1');
-      const [left] = await office.peopleLeaving.sweep('floor-1', ['staff-1']);
-
-      // Assert
-      expect({ kept, left }).toEqual({ kept: [], left: ['staff-1'] });
     });
 
     it('keeps the floor’s lead at the head desk without work', async () => {
