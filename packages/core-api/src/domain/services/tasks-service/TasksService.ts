@@ -66,6 +66,7 @@ import { TaskNotices } from '../task-notices/TaskNotices';
 import { TaskRunner } from '../task-runner/TaskRunner';
 import {
   type Assignment,
+  type Staffed,
   type StaffingFailure,
   type StaffingResult,
   type StaffingTarget,
@@ -565,6 +566,22 @@ export class TasksService {
       signal: start.signal,
     });
     if (staffingFailure) return Fail(staffingFailure);
+    // The person stays reserved until the task is in the journal, or never will be: no sweep lets them go meanwhile.
+    try {
+      return await this.startStaffed(floorId, input, plan, start, staffed, race);
+    } finally {
+      this.staffing.release(staffed);
+    }
+  }
+
+  private async startStaffed(
+    floorId: string,
+    input: StartInput,
+    plan: Plan,
+    start: Start,
+    staffed: Staffed,
+    race: TaskRace | undefined,
+  ): Promise<Result<StartedTask, CreateTaskFailure>> {
     if (start.signal.aborted) return Fail(start.cancelled);
     const { assignment, agentType } = staffed;
     const now = this.clock.now();

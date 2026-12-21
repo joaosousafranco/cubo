@@ -384,6 +384,89 @@ describe('PeopleLeaving', () => {
         }).toEqual({ ids: [], staff: ['Rita'], left: [], task: task.status });
       },
     );
+
+    it.each([
+      ['someone free it picked', [{ ...RITA, autoHired: true }], 'staff-1'],
+      ['someone it hired', [], 'hire-1'],
+    ])(
+      'keeps %s for a new task while the task is still on its way to the journal, and the task is theirs',
+      async (_, staff, staffId) => {
+        // Arrange
+        const office = await officeWith(staff, []);
+        const keep = office.attachments.keep.bind(office.attachments);
+        let letKeepGo = () => {};
+        const held = new Promise<void>((resolve) => {
+          letKeepGo = resolve;
+        });
+        let keeping = () => {};
+        const reached = new Promise<void>((resolve) => {
+          keeping = resolve;
+        });
+        vi.spyOn(office.attachments, 'keep').mockImplementationOnce(async (place, attachments) => {
+          keeping();
+          await held;
+          return keep(place, attachments);
+        });
+
+        // Act
+        const starting = office.tasksService.create({
+          floorId: 'floor-1',
+          prompt: 'Fix the bug',
+          target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+        });
+        await reached;
+        const [ids] = await office.peopleLeaving.sweep();
+        letKeepGo();
+        const [start] = await starting;
+
+        // Assert
+        expect({
+          ids,
+          onFloor: office.staff.all().map((member) => member.id),
+          taskOf: office.journal.get(start!.task.id)?.staffId,
+        }).toEqual({ ids: [], onFloor: [staffId], taskOf: staffId });
+      },
+    );
+
+    it('lets the person go once the task that picked them could not be saved', async () => {
+      // Arrange
+      const office = await officeWith([{ ...RITA, autoHired: true }], []);
+      office.attachments.failOn('keep');
+      await office.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Fix the bug',
+        target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+      });
+
+      // Act
+      const [ids] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect(ids).toEqual(['staff-1']);
+    });
+
+    it('keeps a person made director after the sweep looked, at the head desk', async () => {
+      // Arrange
+      const office = await officeWith([{ ...RITA, autoHired: true }], []);
+      const get = office.staff.get.bind(office.staff);
+      vi.spyOn(office.staff, 'get').mockImplementationOnce(async (id) => {
+        await office.floors.save({
+          ...office.floors.find('floor-1')!,
+          lead: { staffId: 'staff-1', since: TEST_NOW },
+        });
+        return get(id);
+      });
+
+      // Act
+      const [ids] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({
+        ids,
+        staff: office.staff.all().map((member) => member.id),
+        lead: office.floors.find('floor-1')?.lead?.staffId,
+      }).toEqual({ ids: [], staff: ['staff-1'], lead: 'staff-1' });
+    });
   });
 
   describe('error handling', () => {
@@ -407,6 +490,7 @@ describe('PeopleLeaving', () => {
 
     it.each([
       ['floors', 'list'],
+      ['floors', 'get'],
       ['staff', 'list'],
       ['staff', 'get'],
       ['staff', 'remove'],

@@ -536,6 +536,27 @@ describe('StaffService', () => {
       },
     );
 
+    it('lets go of the reservation of a hire for a task that could not be saved', async () => {
+      // Arrange
+      const office = testOffice();
+      office.staff.failOn('save', STORAGE);
+
+      // Act
+      const [, failure] = await office.staffService.hireForTask({
+        floorId: 'floor-1',
+        agentTypeId: 'software-engineer',
+        name: 'Zeno',
+        department: { kind: 'existing', department: aFloor().departments[0]! },
+        reserve: true,
+      });
+
+      // Assert
+      expect({ failure, reserved: office.reservations.isReserved('hire-1') }).toEqual({
+        failure: STORAGE,
+        reserved: false,
+      });
+    });
+
     it('refuses to hire for a task on a missing floor or into a department name already taken', async () => {
       // Arrange
       const office = testOffice();
@@ -604,7 +625,7 @@ describe('StaffService', () => {
       },
     );
 
-    it('reports a storage failure from the sweep after a person was fired, who is gone all the same', async () => {
+    it('fires the person all the same when the sweep after it fails, and reports no failure', async () => {
       // Arrange
       const office = testOffice();
       office.floors.failOn('list', STORAGE);
@@ -614,7 +635,22 @@ describe('StaffService', () => {
 
       // Assert
       expect({ failure, person: office.staff.find('staff-1') }).toEqual({
-        failure: STORAGE,
+        failure: undefined,
+        person: undefined,
+      });
+    });
+
+    it('fires the person all the same when the sweep after it breaks', async () => {
+      // Arrange
+      const office = testOffice();
+      vi.spyOn(office.peopleLeaving, 'sweep').mockRejectedValueOnce(new Error('broken'));
+
+      // Act
+      const [, failure] = await office.staffService.fire('staff-1');
+
+      // Assert
+      expect({ failure, person: office.staff.find('staff-1') }).toEqual({
+        failure: undefined,
         person: undefined,
       });
     });
