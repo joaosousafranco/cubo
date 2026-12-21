@@ -1,0 +1,96 @@
+import type { OfficeSnapshot, TaskView } from '../contract/OfficeSnapshot';
+import type { TaskOutcome } from './Review';
+
+/**
+ * The one name every view gives an open task, in the order the Tasks page groups them. A presentation of the server's
+ * statuses, which it never changes.
+ */
+export const TASK_STATES = [
+  'needsYou',
+  'failed',
+  'readyForReview',
+  'working',
+  'queued',
+  'delivered',
+  'stopped',
+] as const;
+
+export type TaskState = (typeof TASK_STATES)[number];
+
+/** What a task that needs the user waits for: a permission to approve, a question, a reply to read, or a playbook step. */
+export const TASK_NEEDS = ['approve', 'question', 'reply', 'step'] as const;
+
+export type TaskNeed = (typeof TASK_NEEDS)[number];
+
+/** Why a working task's own turn is not running: it waits for its colleagues, for its lead, or for its next round. */
+export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook';
+
+/** Where a task stands, as every view names it; closed work names its ending. */
+export type DisplayState =
+  | { readonly state: 'queued'; readonly starting?: true }
+  | { readonly state: 'working'; readonly on?: WorkingOn }
+  | { readonly state: 'needsYou'; readonly need: 'approve'; readonly title: string }
+  | { readonly state: 'needsYou'; readonly need: Exclude<TaskNeed, 'approve'> }
+  | { readonly state: 'readyForReview' | 'delivered' | 'failed' | 'stopped' }
+  | { readonly state: 'closed'; readonly ending: TaskOutcome };
+
+/** The state a task shows in every view, read from its status and what it holds. */
+export class TaskStates {
+  /**
+   * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
+   * needs you (and for what), ready for review, delivered (its pull request followed until it merges), failed or stopped.
+   * Closed work gives its ending: delivered, kept as a branch, or dropped; a sub-task that reported delivered its part.
+   */
+  displayStateOf(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
+    switch (task.status) {
+      case 'queued':
+        return { state: 'queued' };
+      case 'starting':
+        return { state: 'queued', starting: true };
+      case 'working':
+        return { state: 'working' };
+      case 'waiting':
+        return this.waitingState(task);
+      case 'failed':
+        return { state: 'failed' };
+      case 'stopped':
+        return { state: 'stopped' };
+      case 'closed':
+        return {
+          state: 'closed',
+          ending: task.outcome ?? (task.parentTaskId ? 'delivered' : 'dropped'),
+        };
+      case 'idle':
+        return this.idleState(task, snapshot);
+    }
+  }
+
+  /** The state's own name, with closed work named by its ending: what a label or a group says. */
+  labelOf(display: DisplayState): TaskState | TaskOutcome {
+    return display.state === 'closed' ? display.ending : display.state;
+  }
+
+  private waitingState(task: TaskView): DisplayState {
+    const request = task.pendingPermission;
+    return request && !request.question
+      ? { state: 'needsYou', need: 'approve', title: request.title }
+      : { state: 'needsYou', need: 'question' };
+  }
+
+  /** A turn that ended: its packet, its pull request, what it asks, or who or what it waits for; else a reply to read. */
+  private idleState(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
+    if (task.review) return { state: 'readyForReview' };
+    if (task.following) return { state: 'delivered' };
+    if ((task.needsReply?.length ?? 0) > 0) return { state: 'needsYou', need: 'question' };
+    const playbook = task.playbook?.state;
+    if (playbook === 'yourStep' || playbook === 'blocked')
+      return { state: 'needsYou', need: 'step' };
+    if (snapshot.tasks.some((sub) => sub.parentTaskId === task.id && sub.status !== 'closed'))
+      return { state: 'working', on: 'colleagues' };
+    if (task.parentTaskId) return { state: 'working', on: 'lead' };
+    if (task.repeat)
+      return task.repeat.paused ? { state: 'stopped' } : { state: 'working', on: 'nextRound' };
+    if (playbook === 'running') return { state: 'working', on: 'playbook' };
+    return { state: 'needsYou', need: 'reply' };
+  }
+}
