@@ -648,9 +648,7 @@ describe('FloorPage · the Needs-you rail', () => {
       const docked = {
         kept: localStorage.getItem(RAIL_KEY),
         rail: rail().className.includes('hidden @4xl:flex'),
-        focusedButton:
-          document.activeElement ===
-          screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }),
+        focused: document.activeElement === rail(),
       };
       first.unmount();
       renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
@@ -665,7 +663,7 @@ describe('FloorPage · the Needs-you rail', () => {
         },
       }).toEqual({
         offered: { fold: null, wideOnly: true },
-        docked: { kept: 'open', rail: true, focusedButton: false },
+        docked: { kept: 'open', rail: true, focused: true },
         reloaded: { rail: true, fold: 1 },
       });
     });

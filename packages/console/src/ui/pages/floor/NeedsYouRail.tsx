@@ -105,7 +105,11 @@ export function NeedsYouRail({
             aria-label={t('floor.rail.dock')}
             title={t('floor.rail.dock')}
             className="hidden @4xl:inline-flex"
-            onClick={onDock}
+            // Docked, the rail stays where the keyboard was: focus moves from the button that goes to the rail itself.
+            onClick={() => {
+              onDock?.();
+              panel.current?.focus();
+            }}
           >
             <PanelRightOpen />
           </Button>

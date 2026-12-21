@@ -140,7 +140,7 @@ export function FloorPage() {
     setRailOver(false);
     restoreFocus.current = true;
   };
-  /** The folded rail, opened over the view, docks beside it again for good; focus stays in the rail. */
+  /** The folded rail, opened over the view, docks beside it again for good; the rail keeps the focus. */
   const dock = () => {
     preferences.remember(RAIL, 'open');
     setFolded(false);
