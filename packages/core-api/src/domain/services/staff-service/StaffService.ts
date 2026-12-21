@@ -66,6 +66,9 @@ export type TaskHire = {
 export type TaskHireFailure =
   HireFailure | InvalidDepartmentNameFailure | DepartmentNameTakenFailure;
 
+/** How a person goes: fired, with the notice that says so, or leaving because nothing holds them, if that is still so. */
+type Departure = { readonly notice: NoticeBody } | { readonly stillFree: () => boolean };
+
 @Injectable()
 export class StaffService {
   /** The people being let go now: a firing and a sweep that meet let them go once. */
@@ -229,54 +232,66 @@ export class StaffService {
     if (getFailure) return Fail(getFailure);
     if (!member) return Fail(new StaffNotFoundFailure(staffId));
     const [, failure] = await this.remove(member, {
-      kind: 'released',
-      name: member.name,
-      agentTypeId: member.agentTypeId,
+      notice: { kind: 'released', name: member.name, agentTypeId: member.agentTypeId },
     });
     return failure ? Fail(failure) : Ok(undefined);
   }
 
   /**
-   * The person leaves the floor because nothing holds them any more; whoever lets them go tells the user. Whether they left:
-   * not when they are already leaving, or already gone.
+   * The person leaves the floor because nothing holds them any more; whoever lets them go tells the user. `stillFree` asks
+   * again, against the office as it is then, right before they go: work that reached them meanwhile keeps them, and no
+   * task of theirs is ever closed. Whether they left: not when they are already leaving, already gone, or held again.
    */
-  async leave(member: StaffMember): Promise<Result<boolean, StorageFailure>> {
-    return this.remove(member);
+  async leave(
+    member: StaffMember,
+    stillFree: () => boolean,
+  ): Promise<Result<boolean, StorageFailure>> {
+    return this.remove(member, { stillFree });
+  }
+
+  /** Whether the person is on their way out, so no new work goes to them. */
+  isLeaving(staffId: string): boolean {
+    return this.leaving.has(staffId);
   }
 
   /**
-   * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; their open tasks
-   * close and they go; their department stays on the floor, also when they were its last, so the next hire of its type
-   * joins it again. Someone already leaving, or already gone, is left alone. Whether they left.
+   * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; a fired person's
+   * open tasks close, and they go; their department stays on the floor, also when they were its last, so the next hire of
+   * its type joins it again. Someone already leaving, or already gone, is left alone. Whether they left.
    */
   private async remove(
     member: StaffMember,
-    notice?: NoticeBody,
+    departure: Departure,
   ): Promise<Result<boolean, StorageFailure>> {
     if (this.leaving.has(member.id)) return Ok(false);
     this.leaving.add(member.id);
-    const removed = await this.removing(member, notice);
+    const removed = await this.removing(member, departure);
     this.leaving.delete(member.id);
     return removed;
   }
 
   private async removing(
     member: StaffMember,
-    notice: NoticeBody | undefined,
+    departure: Departure,
   ): Promise<Result<boolean, StorageFailure>> {
     const [current, getFailure] = await this.staff.get(member.id);
     if (getFailure) return Fail(getFailure);
     if (!current) return Ok(false);
     const [, seatFailure] = await this.lead.leave(member);
     if (seatFailure) return Fail(seatFailure);
-    const openTasks = this.journal
-      .all()
-      .filter((task) => task.staffId === member.id && this.taskLifecycle.isOpen(task));
-    for (const task of openTasks) await this.runner.dismiss(task.id);
+    if ('notice' in departure) {
+      const openTasks = this.journal
+        .all()
+        .filter((task) => task.staffId === member.id && this.taskLifecycle.isOpen(task));
+      for (const task of openTasks) await this.runner.dismiss(task.id);
+    } else if (!departure.stillFree()) {
+      // Nothing is awaited between this check and the removal below, so no work can reach them in between unseen.
+      return Ok(false);
+    }
     const [, removeFailure] = await this.staff.remove(member.id);
     if (removeFailure) return Fail(removeFailure);
     this.events.publish({ type: 'office.changed' });
-    if (notice) this.events.publish({ type: 'notice', notice });
+    if ('notice' in departure) this.events.publish({ type: 'notice', notice: departure.notice });
     return Ok(true);
   }
 

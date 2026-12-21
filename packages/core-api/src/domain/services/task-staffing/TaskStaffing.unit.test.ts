@@ -314,6 +314,21 @@ describe('TaskStaffing', () => {
       }).toEqual({ joined: ['dep-1', 'dep-2'], departments: ['dep-1', 'dep-2'], questions: 0 });
     });
 
+    it('gives a new task to nobody who is leaving the floor', async () => {
+      // Arrange
+      const office = await loaded();
+      vi.spyOn(office.staffService, 'isLeaving').mockImplementation((id) => id === 'staff-1');
+
+      // Act
+      const [staffed] = await office.staffing.assign('floor-1', DEVELOPERS);
+
+      // Assert
+      expect([staffed?.assignment.kind, staffed?.assignment.staff?.id]).toEqual([
+        'hired',
+        'hire-1',
+      ]);
+    });
+
     it('asks nothing when hiring is off or the floor has no departments yet', async () => {
       // Arrange
       const off = await loaded({
