@@ -947,6 +947,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
       events,
       models.temporaryAgentType,
       models.taskLifecycle,
+      reservations,
     ),
     skillRecords,
     repeats,
