@@ -11,7 +11,10 @@ const records = z.array(z.record(z.string(), z.unknown()));
 const WAIT = { timeout: 20_000, interval: 50 };
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 
-/** A notice of a kind an office does not know, as a later build might write it: readers skip it and keep the rest. */
+/**
+ * A notice of a kind this build does not know, as a later build might have written to notices.json: this build skips it
+ * on load and keeps the rest. No earlier build runs here.
+ */
 const FROM_A_LATER_BUILD = {
   kind: 'fromALaterBuild',
   id: 'notice-later',
@@ -191,7 +194,9 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
         afterFirst: { staff: ['Inês', 'Joana'], left: [['Ana', 'Rui']] },
         afterSecond: { staff: ['Inês', 'Joana'], left: [['Ana', 'Rui']] },
       });
-      // Down: an earlier build skips a notice it does not know and reads the rest, and finds its release setting kept.
+      // This build, reading data a later build wrote, skips the notice kind it does not know and keeps the rest; it also
+      // leaves the floor's retired release setting in floor.json as it was, so an earlier build would still find it. No
+      // earlier build is run: it is the data a downgrade would read that is checked.
       expect({
         skipped: notices.some((notice: Notice) => notice.id === FROM_A_LATER_BUILD.id),
         hired: notices.filter((notice) => notice.kind === 'hired').length,
