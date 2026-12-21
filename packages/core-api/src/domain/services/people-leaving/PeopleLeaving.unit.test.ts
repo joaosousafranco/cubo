@@ -365,6 +365,24 @@ describe('PeopleLeaving', () => {
   });
 
   describe('error handling', () => {
+    it('runs the next sweep after one that broke, and tells the caller of the broken one', async () => {
+      // Arrange
+      const office = await officeWith([RITA], [aTask({ status: 'closed', turns: 1 })]);
+      vi.spyOn(office.staffService, 'leave').mockRejectedValueOnce(new Error('broken'));
+
+      // Act
+      const broken = await office.peopleLeaving.sweep().catch((error: Error) => error.message);
+      const [ids] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({ broken, ids, ...floorsNow(office) }).toEqual({
+        broken: 'broken',
+        ids: ['staff-1'],
+        staff: [],
+        left: [['Rita']],
+      });
+    });
+
     it.each([
       ['floors', 'list'],
       ['staff', 'list'],

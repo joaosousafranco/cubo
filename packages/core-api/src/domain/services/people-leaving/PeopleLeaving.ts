@@ -46,7 +46,8 @@ export class PeopleLeaving {
     worked: readonly string[] = [],
   ): Promise<Result<readonly string[], StorageFailure>> {
     const swept = this.queue.then(() => this.letGo(floorId, worked));
-    this.queue = swept;
+    // A sweep that breaks rejects for its own caller, who hears of it; the queue goes on, so the next sweep still runs.
+    this.queue = swept.catch(() => undefined);
     return swept;
   }
 
