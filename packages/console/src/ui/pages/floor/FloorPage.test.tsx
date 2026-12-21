@@ -770,7 +770,7 @@ describe('FloorPage', () => {
     it('moves the scene when dragged, and the click that ends the drag opens nobody', async () => {
       // Arrange
       renderWithOffice(<FloorPage />, { ...route, snapshot });
-      const grace = screen.getByRole('button', { name: 'Grace, Needs you, waiting' });
+      const grace = screen.getByRole('button', { name: 'Grace, Needs you, a question' });
       view().scrollLeft = 100;
       view().scrollTop = 100;
 
@@ -800,7 +800,7 @@ describe('FloorPage', () => {
     it('opens a person after a press that did not move', async () => {
       // Arrange
       renderWithOffice(<FloorPage />, { ...route, snapshot });
-      const grace = screen.getByRole('button', { name: 'Grace, Needs you, waiting' });
+      const grace = screen.getByRole('button', { name: 'Grace, Needs you, a question' });
 
       // Act
       fireEvent.pointerDown(grace, {
@@ -898,7 +898,7 @@ describe('FloorPage', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Act
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working' }), {
         key: '+',
       });
 
@@ -924,8 +924,8 @@ describe('FloorPage', () => {
         lounge: names(screen.getByRole('group', { name: 'Lounge' })),
       }).toEqual({
         scene: [
-          'Ada, Working, thinking',
-          'Grace, Needs you, waiting',
+          'Ada, Working',
+          'Grace, Needs you, a question',
           'Linus, Failed',
           'Hire',
           'Hire',
@@ -941,7 +941,7 @@ describe('FloorPage', () => {
 
       // Assert
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
-      const ada = within(scene).getByRole('button', { name: 'Ada, Working, thinking' });
+      const ada = within(scene).getByRole('button', { name: 'Ada, Working' });
       const ring = ada.querySelector(':scope > .focus-ring');
       expect({
         shows: ada
@@ -970,7 +970,7 @@ describe('FloorPage', () => {
       // Assert
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
       const lead = within(scene).getByRole('button', {
-        name: 'Grace, Floor director, Needs you, waiting',
+        name: 'Grace, Floor director, Needs you, a question',
       });
       const WALL = ['Wall clock', 'Open the whiteboard'];
       const firstPerson = within(scene)
@@ -980,7 +980,7 @@ describe('FloorPage', () => {
       expect({
         first: firstPerson,
         crown: lead.querySelectorAll('path[fill="var(--primary)"]').length,
-      }).toEqual({ first: 'Grace, Floor director, Needs you, waiting', crown: 1 });
+      }).toEqual({ first: 'Grace, Floor director, Needs you, a question', crown: 1 });
     });
 
     it('draws what people do: a sign by each, a light over a desk waiting for you, and huddles', () => {
@@ -1006,7 +1006,7 @@ describe('FloorPage', () => {
       // Assert
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
       expect({
-        ada: within(scene).getByRole('button', { name: 'Ada, Working, typing' }).isConnected,
+        ada: within(scene).getByRole('button', { name: 'Ada, Working' }).isConnected,
         signs: Array.from(scene.querySelectorAll('[data-sign-kind]')).map((sign) =>
           sign.getAttribute('data-sign-kind'),
         ),
@@ -1793,7 +1793,7 @@ describe('FloorPage', () => {
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Act
-      await user.click(screen.getByRole('button', { name: 'Grace, Needs you, waiting' }));
+      await user.click(screen.getByRole('button', { name: 'Grace, Needs you, a question' }));
 
       // Assert
       expect({
@@ -1812,7 +1812,7 @@ describe('FloorPage', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Act
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), { key });
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working' }), { key });
 
       // Assert
       expect(followed(snapshot)).toBe('Ada');
@@ -1821,7 +1821,7 @@ describe('FloorPage', () => {
     it('shows who someone is after the pointer rests on them a second, and follows them from there', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-      await user.hover(screen.getByRole('button', { name: 'Ada, Working, thinking' }));
+      await user.hover(screen.getByRole('button', { name: 'Ada, Working' }));
       const card = await screen.findByText(
         'Software Engineer · Engineering',
         {},
@@ -1843,7 +1843,7 @@ describe('FloorPage', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Act
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working, thinking' }), {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Ada, Working' }), {
         key: 'a',
       });
 

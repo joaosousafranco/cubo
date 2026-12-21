@@ -142,9 +142,9 @@ describe('FloorPage freshness', () => {
 
       // Assert
       expect(scenePeople()).toEqual([
-        'Ada, Working, thinking',
-        'Grace, Needs you, waiting',
-        'Linus, Working, thinking',
+        'Ada, Working',
+        'Grace, Needs you, a question',
+        'Linus, Working',
       ]);
     });
 
@@ -156,11 +156,7 @@ describe('FloorPage freshness', () => {
       sendTasks(client, [taskOf('task-3', { status: 'failed' })]);
 
       // Assert
-      expect(scenePeople()).toEqual([
-        'Ada, Working, thinking',
-        'Grace, Working, thinking',
-        'Linus, Failed',
-      ]);
+      expect(scenePeople()).toEqual(['Ada, Working', 'Grace, Working', 'Linus, Failed']);
     });
 
     it('changes a bubble when a tasks event changes what the person is doing', () => {
@@ -218,10 +214,10 @@ describe('FloorPage freshness', () => {
 
       // Assert
       expect(scenePeople()).toEqual([
-        'Ada, Working, thinking',
-        'Grace, Working, thinking',
-        'Linus, Working, thinking',
-        'Barbara, Working, thinking',
+        'Ada, Working',
+        'Grace, Working',
+        'Linus, Working',
+        'Barbara, Working',
       ]);
     });
 
@@ -246,7 +242,7 @@ describe('FloorPage freshness', () => {
         bubbles: bubbles(container).length,
         nameCard: container.querySelector('[data-name-card="Grace"]'),
       }).toEqual({
-        people: ['Ada, Working, thinking', 'Linus, Working, thinking'],
+        people: ['Ada, Working', 'Linus, Working'],
         cards: ['Working · Fix the VAT rounding', 'Working · Test the cart'],
         bubbles: 2,
         nameCard: null,
@@ -277,7 +273,7 @@ describe('FloorPage freshness', () => {
     it('shows the new tokens in the hover card of a person whose card is open', async () => {
       // Arrange
       const { client, user } = renderWithOffice(<FloorPage />, { ...route, snapshot: reference });
-      await user.hover(screen.getByRole('button', { name: 'Ada, Working, thinking' }));
+      await user.hover(screen.getByRole('button', { name: 'Ada, Working' }));
       await screen.findByText('1K tokens today', {}, { timeout: 2000 });
 
       // Act
@@ -459,7 +455,7 @@ describe('FloorPage freshness', () => {
       expect({
         before: screen.queryByRole('group', { name: 'The office on orders-api' }),
         people: scenePeople('billing-api'),
-      }).toEqual({ before: null, people: ['Hedy, Working, thinking'] });
+      }).toEqual({ before: null, people: ['Hedy, Working'] });
     });
 
     it('shows the new floor’s board at once, and its changes after', () => {
@@ -524,9 +520,9 @@ describe('FloorPage freshness', () => {
 
       // Assert
       expect(scenePeople()).toEqual([
-        'Ada, Needs you, waiting',
-        'Grace, Working, thinking',
-        'Linus, Working, thinking',
+        'Ada, Needs you, a question',
+        'Grace, Working',
+        'Linus, Working',
       ]);
     });
   });
@@ -554,7 +550,7 @@ describe('FloorPage freshness', () => {
         bubbles: bubbles(container),
       }).toEqual({
         // Linus is drawn once, in the lounge; Ada, fired, is nowhere.
-        people: ['Grace, Needs you, waiting', 'Barbara, Working, thinking', 'Linus, No task'],
+        people: ['Grace, Needs you, a question', 'Barbara, Working', 'Linus, No task'],
         lounge: ['Linus, No task'],
         cards: ['Needs you · Write the guide', 'Working · Review it'],
         bubbles: [
