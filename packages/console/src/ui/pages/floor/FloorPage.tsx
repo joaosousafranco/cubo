@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { useChatSuggestionActions } from '../../components/dock/ChatSuggestion';
@@ -38,7 +38,6 @@ const lookOf = (kept: string | null): Look => (isLook(kept) ? kept : 'office');
 export function FloorPage() {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const { change: changeDock } = useDock();
   const { openDialog } = useDialogs();
@@ -48,14 +47,11 @@ export function FloorPage() {
   const [zoom, setZoom] = useState(1);
   const view = useRef<HTMLElement>(null);
   const { zoomBy, ...navigation } = useSceneNavigation(view, { zoom, setZoom });
-  const groups = useMemo(
-    () => (floor ? selectors.departmentGroups(snapshot, floor) : []),
-    [snapshot, floor],
+  // Each the last one while its people are the same, so the layout below is worked out again only when they change.
+  const groups = useOfficeView((snapshot) =>
+    floor ? selectors.departmentGroups(snapshot, floor) : [],
   );
-  const lounge = useMemo(
-    () => (floor ? selectors.loungeOf(snapshot, floor.id) : []),
-    [snapshot, floor],
-  );
+  const lounge = useOfficeView((snapshot) => (floor ? selectors.loungeOf(snapshot, floor.id) : []));
   const layout = useMemo(() => layoutOffice(groups, lounge), [groups, lounge]);
   const { show: showSuggestion } = useChatSuggestionActions();
   /**
@@ -64,7 +60,10 @@ export function FloorPage() {
    */
   const furnished =
     floor !== undefined && floor.interview?.state !== 'pending' && floor.departments.length > 0;
-  const empty = furnished && selectors.staffOnFloor(snapshot, floor.id).length === 0;
+  const staffed = useOfficeView((snapshot) =>
+    floor ? selectors.staffOnFloor(snapshot, floor.id).length > 0 : false,
+  );
+  const empty = furnished && !staffed;
   const emptyOn = empty ? floor.id : undefined;
   useEffect(() => {
     showSuggestion(emptyOn);

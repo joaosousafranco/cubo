@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { OfficeSelectors } from '../../domain/models/OfficeSelectors';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
-import { useSnapshot } from './OfficeHooks';
+import { useOfficeView } from './OfficeHooks';
 
 /** The floor shown last (`kept`), while it is still open; otherwise the ground floor. */
 export function lastFloor(
@@ -23,10 +23,9 @@ export function RememberFloor(): null {
 
 function useRememberFloor(): void {
   const selectors = useInjection(OfficeSelectors);
-  const snapshot = useSnapshot();
   const { floorId } = useParams();
   const preferences = useInjection(PreferencesService);
-  const known = selectors.floorById(snapshot, floorId)?.id;
+  const known = useOfficeView((snapshot) => selectors.floorById(snapshot, floorId)?.id);
   useEffect(() => {
     if (known && preferences.kept('lastFloor') !== known) preferences.keep('lastFloor', known);
   }, [known, preferences]);
