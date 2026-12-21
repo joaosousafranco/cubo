@@ -212,10 +212,6 @@ export class StaffService {
     if (failure) return Fail(failure);
     const [stored, storeFailure] = await this.store(updated);
     if (storeFailure) return Fail(storeFailure);
-    if (updated.departmentId !== member.departmentId) {
-      const [, leftFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
-      if (leftFailure) return Fail(leftFailure);
-    }
     // Their sessions were opened as they were: the next turn opens one with the new type's instructions, model or effort.
     if (
       updated.agentTypeId !== member.agentTypeId ||
@@ -250,8 +246,8 @@ export class StaffService {
 
   /**
    * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; their open tasks
-   * close, they go, and so does their department when they were its last. Someone already leaving, or already gone, is
-   * left alone. Whether they left.
+   * close and they go; their department stays on the floor, also when they were its last, so the next hire of its type
+   * joins it again. Someone already leaving, or already gone, is left alone. Whether they left.
    */
   private async remove(
     member: StaffMember,
@@ -279,8 +275,6 @@ export class StaffService {
     for (const task of openTasks) await this.runner.dismiss(task.id);
     const [, removeFailure] = await this.staff.remove(member.id);
     if (removeFailure) return Fail(removeFailure);
-    const [, departmentFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
-    if (departmentFailure) return Fail(departmentFailure);
     this.events.publish({ type: 'office.changed' });
     if (notice) this.events.publish({ type: 'notice', notice });
     return Ok(true);
@@ -294,26 +288,6 @@ export class StaffService {
     const [floor, failure] = await this.floors.get(floorId);
     if (failure) return Fail(failure);
     return Ok(floor?.lead?.staffId === staffId);
-  }
-
-  /** A department goes away when its last person leaves it. */
-  private async removeIfEmpty(
-    floorId: string,
-    departmentId: string,
-  ): Promise<Result<void, StorageFailure>> {
-    const [everyone, listFailure] = await this.staff.list();
-    if (listFailure) return Fail(listFailure);
-    if (everyone.some((m) => m.departmentId === departmentId)) return Ok(undefined);
-    const [floor, floorFailure] = await this.floors.get(floorId);
-    if (floorFailure) return Fail(floorFailure);
-    const [without] = floor
-      ? this.floorRules.removeDepartment(floor, departmentId, 0)
-      : [undefined];
-    if (!without) return Ok(undefined);
-    const [, saveFailure] = await this.floors.save(without);
-    if (saveFailure) return Fail(saveFailure);
-    this.events.publish({ type: 'office.changed' });
-    return Ok(undefined);
   }
 
   private async store(member: StaffMember): Promise<Result<StaffMember, StorageFailure>> {

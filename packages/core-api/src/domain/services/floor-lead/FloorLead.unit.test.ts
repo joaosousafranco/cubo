@@ -277,7 +277,7 @@ describe('FloorLead', () => {
       expect(results.map(([, each]) => each)).toEqual([failure, failure, failure]);
     });
 
-    it('frees the desk when the director is fired: the log keeps that they left and their office goes away', async () => {
+    it('frees the desk when the director is fired: the log keeps that they left, and their office waits for the next one', async () => {
       // Arrange
       const built = office(null);
       const [hired] = await built.lead.hire('floor-1');
@@ -286,18 +286,25 @@ describe('FloorLead', () => {
       const [, failure] = await built.staffService.fire(hired!.id);
       const [floor] = await built.floors.get('floor-1');
       await flush();
+      const log = built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`);
+      const [next] = await built.lead.hire('floor-1');
+      const [after] = await built.floors.get('floor-1');
 
       // Assert
       expect({
         failure,
         lead: floor?.lead,
         departments: floor?.departments.map((d) => d.name),
-        log: built.lead.list().map(({ kind, leadId }) => `${kind} ${leadId}`),
+        log,
+        rejoined: next?.departmentId === hired?.departmentId,
+        departmentsAfter: after?.departments.length,
       }).toEqual({
         failure: undefined,
         lead: undefined,
-        departments: ['Engineering'],
+        departments: ['Engineering', DIRECTOR_DEPARTMENT],
         log: [`left ${hired!.id}`, `seated ${hired!.id}`],
+        rejoined: true,
+        departmentsAfter: 2,
       });
     });
 
