@@ -172,11 +172,19 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     );
   }
 
-  usage({ period, by, floorId }: UsageQuery): Promise<Result<UsageReportView, OfficeFailure>> {
+  usage({
+    period,
+    by,
+    floorId,
+    harnessId,
+    modelId,
+  }: UsageQuery): Promise<Result<UsageReportView, OfficeFailure>> {
     const query = new URLSearchParams({
       period,
       ...(by ? { by } : {}),
       ...(floorId ? { floorId } : {}),
+      ...(harnessId ? { harnessId } : {}),
+      ...(modelId ? { modelId } : {}),
     });
     return this.request(`/api/usage?${query.toString()}`, this.schemas.usageReport);
   }

@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageEntries } from '../../models/UsageEntries';
-import type { UsageCompaction, UsageEntry, UsageTurn } from '../../models/UsageEntry';
+import type { UsageCompaction, UsageEntry, UsageRun, UsageTurn } from '../../models/UsageEntry';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type DeliveredTask, UsageReport } from '../../models/UsageReport';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -38,6 +38,8 @@ export type TokenRecorder = {
 @Injectable()
 export class UsageLedger implements TokenRecorder {
   private readonly entries = new Map<string, UsageEntry>();
+  /** The harness and model each subject's latest turn ran on, for the compactions that come after it. */
+  private readonly lastRuns = new Map<string, UsageRun>();
 
   constructor(
     private readonly store: UsageStore,
@@ -56,14 +58,31 @@ export class UsageLedger implements TokenRecorder {
     );
     for (const entry of entries) {
       if (entry.day >= oldest)
-        this.entries.set(this.usageEntries.entryKey(entry.day, entry.subject), entry);
+        this.entries.set(
+          this.usageEntries.entryKey(entry.day, entry.subject, this.runOfEntry(entry)),
+          entry,
+        );
     }
     return Ok(undefined);
   }
 
+  private runOfEntry(entry: UsageEntry): UsageRun | undefined {
+    return entry.harnessId
+      ? {
+          harnessId: entry.harnessId,
+          ...(entry.modelId ? { modelId: entry.modelId } : {}),
+        }
+      : undefined;
+  }
+
+  private subjectKey(subject: UsageEntry['subject']) {
+    return `${subject.kind}|${subject.id}`;
+  }
+
   record(turn: Omit<UsageTurn, 'at'>): void {
     const at = this.clock.now();
-    const key = this.usageEntries.entryKey(this.usageEntries.localDay(at), turn.subject);
+    if (turn.run) this.lastRuns.set(this.subjectKey(turn.subject), turn.run);
+    const key = this.usageEntries.entryKey(this.usageEntries.localDay(at), turn.subject, turn.run);
     this.entries.set(key, this.usageEntries.addTurn(this.entries.get(key), { ...turn, at }));
     void this.store.save([...this.entries.values()]);
     this.events.publish({ type: 'office.changed' });
@@ -72,10 +91,15 @@ export class UsageLedger implements TokenRecorder {
   /** A compaction, on the day it ended, for the subject whose tokens the same day's row counts. */
   recordCompaction(compaction: Omit<UsageCompaction, 'at'>): void {
     const at = this.clock.now();
-    const key = this.usageEntries.entryKey(this.usageEntries.localDay(at), compaction.subject);
+    const run = this.lastRuns.get(this.subjectKey(compaction.subject));
+    const key = this.usageEntries.entryKey(this.usageEntries.localDay(at), compaction.subject, run);
     this.entries.set(
       key,
-      this.usageEntries.addCompaction(this.entries.get(key), { ...compaction, at }),
+      this.usageEntries.addCompaction(this.entries.get(key), {
+        ...compaction,
+        at,
+        ...(run ? { run } : {}),
+      }),
     );
     void this.store.save([...this.entries.values()]);
     this.events.publish({ type: 'office.changed' });

@@ -199,4 +199,67 @@ describe('UsageLedger', () => {
     expect(store.saved).toEqual([expect.objectContaining({ floorId: 'floor-2', turns: 2 })]);
     expect(ledger.today().floors.has('floor-1')).toBe(false);
   });
+
+  it('keeps a row per model, and files a compaction under the last run of its subject', () => {
+    // Arrange
+    const { ledger, store } = aLedger();
+    const opus = { harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus' };
+    const sonnet = { harnessId: 'claude-code', modelId: 'sonnet' };
+    const record = {
+      at: '2026-12-11T10:00:00.000Z',
+      reason: 'mid-turn' as const,
+      before: 100,
+      after: 40,
+    };
+
+    // Act
+    ledger.record(turn({ run: opus }));
+    ledger.record(turn({ run: sonnet }));
+    ledger.recordCompaction({ floorId: 'floor-1', subject: turn().subject, record });
+    ledger.recordCompaction({
+      floorId: 'floor-1',
+      subject: { ...turn().subject, id: 'other' },
+      record,
+    });
+
+    // Assert
+    expect(store.saved).toEqual([
+      expect.objectContaining({ modelId: 'opus', turns: 1 }),
+      expect.objectContaining({ modelId: 'sonnet', turns: 1, compactions: 1, freed: 60 }),
+      expect.objectContaining({
+        subject: expect.objectContaining({ id: 'other' }),
+        compactions: 1,
+        turns: 0,
+      }),
+    ]);
+  });
+
+  it('loads rows saved with no harness next to rows with one', async () => {
+    // Arrange
+    const { ledger, store, clock } = aLedger();
+    const day = models.usageEntries.localDay(clock.now());
+    const base = {
+      day,
+      floorId: 'floor-1',
+      subject: turn().subject,
+      turns: 1,
+      input: 1,
+      output: 1,
+      cachedRead: 0,
+      cachedWrite: 0,
+      total: 2,
+      resent: 0,
+    };
+    store.saved = [
+      base,
+      { ...base, harnessId: 'claude-code', modelId: 'opus' },
+      { ...base, harnessId: 'gemini' },
+    ];
+
+    // Act
+    await ledger.load();
+
+    // Assert
+    expect(ledger.report({ period: 'week' }, []).total).toBe(6);
+  });
 });

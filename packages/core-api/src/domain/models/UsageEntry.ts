@@ -11,12 +11,23 @@ export type UsageSubject = {
   readonly staffId?: string;
 };
 
-/** One subject's tokens on one day; turns add to it. */
+/** The harness and model a turn ran on; the model is left out when the harness ran its default. */
+export type UsageRun = {
+  readonly harnessId: string;
+  readonly modelId?: string;
+  readonly modelName?: string;
+};
+
+/** One subject's tokens on one day, on one harness and model; turns add to it. */
 export type UsageEntry = {
   /** The local day, as YYYY-MM-DD. */
   readonly day: string;
   readonly floorId: string;
   readonly subject: UsageSubject;
+  /** Left out on rows saved before the office recorded them. */
+  readonly harnessId?: string;
+  readonly modelId?: string;
+  readonly modelName?: string;
   readonly turns: number;
   readonly input: number;
   readonly output: number;
@@ -37,6 +48,7 @@ export type UsageTurn = {
   readonly subject: UsageSubject;
   readonly tokens: TurnTokens;
   readonly warm: boolean;
+  readonly run?: UsageRun;
 };
 /** A compaction the office ran, to add to the ledger. */
 export type UsageCompaction = {
