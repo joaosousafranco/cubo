@@ -474,6 +474,83 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       await office.run('tasks.stop', { taskId: leadTask });
     }, 60_000);
 
+    it('brings a playbook step for you to the floor as a need, and clears it when you move the work on', async () => {
+      // Arrange: a playbook whose first step is Ada's type and whose second is the user's.
+      const { floorId, ada } = await gitFloor();
+      const echoType = (await office.snapshot()).staff.find(
+        (person) => person.id === ada,
+      )!.agentTypeId;
+      await act('playbooks.add', {
+        text: [
+          '---',
+          'name: sign-off',
+          'title: Sign-off',
+          'description: Ada drafts it, then you sign it off.',
+          'floors: any',
+          'send-back: 0',
+          '---',
+          '',
+          '## Draft',
+          `Who: ${echoType}`,
+          '',
+          'Draft the notes.',
+          '',
+          '## Sign off',
+          'Who: you',
+          '',
+          'Read the notes and move the work on.',
+          '',
+        ].join('\n'),
+      });
+      const { task } = valueIn(
+        await office.run('tasks.create', {
+          floorId,
+          prompt: 'Draft the release notes',
+          target: { kind: 'person', staffId: ada },
+          playbookId: 'sign-off',
+          finishOnItsOwn: false,
+        }),
+        started,
+      );
+      const taskId = task.id;
+
+      // Act
+      await until(taskId, (task, snapshot) =>
+        expect(shown(task, snapshot)).toMatchObject({ state: 'needsYou', need: 'step' }),
+      );
+      const before = await office.snapshot();
+      await act('tasks.playbookMoveOn', { taskId });
+      await until(taskId, (task, snapshot) =>
+        expect(shown(task, snapshot).state).not.toBe('needsYou'),
+      );
+      const after = await office.snapshot();
+      recordings.step = {
+        before: recorded(before),
+        steps: [
+          { command: { name: 'tasks.playbookMoveOn', input: { taskId } }, after: recorded(after) },
+        ],
+      };
+
+      // Assert
+      const playbookOf = (snapshot: OfficeSnapshot) =>
+        snapshot.tasks.find((each) => each.id === taskId)?.playbook;
+      expect({
+        before: {
+          waiting: waiting(before, floorId),
+          state: playbookOf(before)?.state,
+          step: playbookOf(before)?.step,
+        },
+        after: {
+          waiting: waiting(after, floorId),
+          state: playbookOf(after)?.state,
+          shown: shown(after.tasks.find((each) => each.id === taskId)!, after).state,
+        },
+      }).toEqual({
+        before: { waiting: { needsYou: 1, failed: 0 }, state: 'yourStep', step: 1 },
+        after: { waiting: { needsYou: 0, failed: 0 }, state: 'done', shown: 'readyForReview' },
+      });
+    }, 60_000);
+
     it('sends a busy terminal’s output and its tab’s snapshots, and no notice, while someone waits on the user', async () => {
       // Arrange
       const { floorId, bea } = await gitFloor();
