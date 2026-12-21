@@ -78,6 +78,20 @@ describe('placeBubbles', () => {
     // Assert
     expect({ free: free?.shift, kept: kept?.shift }).toEqual({ free: [-60, 16], kept: [0, 64] });
   });
+
+  it('falls back to the first shift that clears the others when none keeps the card inside the scene', () => {
+    // Arrange
+    // A scene narrower than the card: no shift keeps it inside.
+    const area = { x: 0, y: 0, width: 100, height: 300 };
+    const card = { box: { x: 10, y: 100, width: 120, height: 30 } };
+    const there = { x: 80, y: 100, width: 80, height: 62 };
+
+    // Act
+    const [placed] = placeAll([card], [there], CARD_SHIFTS, area);
+
+    // Assert
+    expect(placed?.shift).toEqual([-60, 16]);
+  });
 });
 
 describe('bubbleLines', () => {
