@@ -473,6 +473,7 @@ function brief(task) {
       ? [`Design: ${task.designId} (read it with the office's design_read tool)`, '']
       : []),
     `First, take the card: ${command} start ${task.id} --by <your name>`,
+    'If `start` is refused, another lead has this card: stop and say so. Do not touch it.',
     '',
     'Then build it as a normal delivery. Mark each verification point when it is true, with evidence, and say who you are',
     'with --by. Points marked automatic are ones a tool can check (build, tests, a secret scan); still mark them.',
