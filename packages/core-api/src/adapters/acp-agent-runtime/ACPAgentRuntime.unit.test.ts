@@ -145,6 +145,27 @@ describe('ACPAgentRuntime', () => {
       ]);
     });
 
+    it('streams as many message chunks, tool calls and usage updates per prompt as FAKE_ACP_STREAM asks', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '5,3,2' }),
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+      await session.prompt([{ type: 'text', text: 'two' }]);
+
+      // Assert: each turn streams 5 chunks, 3 tools and 2 usages, then answers as always (one more message and usage).
+      const count = (type: string) =>
+        recorder.activities.filter((activity) => activity.type === type).length;
+      expect({ messages: count('message'), tools: count('tool'), usages: count('usage') }).toEqual({
+        messages: 12,
+        tools: 6,
+        usages: 6,
+      });
+    });
+
     it('puts the instructions before the first prompt when the agent takes no system prompt', async () => {
       const { session, recorder } = await opened(
         newRuntime(),

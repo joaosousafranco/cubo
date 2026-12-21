@@ -198,6 +198,49 @@ async function callOfficeTool(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** With FAKE_ACP_STREAM=<chunks>,<tools>,<usage>, every answered prompt streams that many updates first, mixed. */
+const [streamChunks = 0, streamTools = 0, streamUsage = 0] = (env.FAKE_ACP_STREAM ?? '')
+  .split(',')
+  .map((part) => Number(part) || 0);
+
+/** The updates FAKE_ACP_STREAM asks for, the tool calls and usage spread among the message chunks. */
+async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => Promise<void>) {
+  const total = streamChunks + streamTools + streamUsage;
+  let chunks = 0;
+  let tools = 0;
+  let usages = 0;
+  for (let step = 1; step <= total; step++) {
+    // Each kind takes its share of the steps: the one furthest behind its share goes next.
+    const behind = (done: number, of: number) => (of === 0 ? -1 : (step * of) / total - done);
+    const next = [
+      ['chunk', behind(chunks, streamChunks)],
+      ['tool', behind(tools, streamTools)],
+      ['usage', behind(usages, streamUsage)],
+    ] as const;
+    const kind = [...next].sort((a, b) => b[1] - a[1])[0]![0];
+    if (kind === 'chunk') {
+      chunks += 1;
+      await say({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: `Streamed chunk ${chunks} of turn ${turn}. ` },
+        messageId: `stream-${turn}`,
+      });
+    } else if (kind === 'tool') {
+      tools += 1;
+      await say({
+        sessionUpdate: 'tool_call',
+        toolCallId: `stream-${turn}-${tools}`,
+        title: `Read file ${tools}`,
+        kind: 'read',
+        status: 'completed',
+      });
+    } else {
+      usages += 1;
+      await say({ sessionUpdate: 'usage_update', used: 1000 * usages, size: CONTEXT_WINDOW });
+    }
+  }
+}
+
 acp
   .agent({ name: 'fake-acp-agent' })
   .onRequest(acp.methods.agent.initialize, () => ({
@@ -572,6 +615,7 @@ acp
       `system ${systemPrompts.get(sessionId) ?? '-'}`,
       `prompt ${text}`,
     ].join(' | ');
+    await streamUpdates(turn, say);
     await say({
       sessionUpdate: 'plan',
       entries: [{ content: 'Answer', status: 'completed', priority: 'medium' }],
