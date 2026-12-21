@@ -116,7 +116,7 @@ function FloorMenu({
 }
 
 /**
- * Who waits for you and who has no work, each shown only when there is someone. The chip of who has no work opens the
+ * Who waits for you, what is queued and who has no work, as the floor list counts them, each shown only when there is some. The chip of who has no work opens the
  * firing of everyone in the lounge, which asks before anyone goes.
  */
 function FloorChips({ floorId }: { readonly floorId: string }) {
@@ -124,7 +124,7 @@ function FloorChips({ floorId }: { readonly floorId: string }) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
   const activity = selectors.floorActivity(useSnapshot(), floorId);
-  if (activity.needsYou === 0 && activity.idle === 0) return null;
+  if (activity.needsYou === 0 && activity.queued === 0 && activity.idle === 0) return null;
   const chip = 'rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap';
   return (
     <ul
@@ -134,6 +134,11 @@ function FloorChips({ floorId }: { readonly floorId: string }) {
       {activity.needsYou > 0 && (
         <li className={cn(chip, 'bg-warning/20 text-foreground')}>
           {t('floor.counts.needsYou', { count: activity.needsYou })}
+        </li>
+      )}
+      {activity.queued > 0 && (
+        <li className={cn(chip, 'bg-muted text-muted-foreground')}>
+          {t('floor.counts.queued', { count: activity.queued })}
         </li>
       )}
       {activity.idle > 0 && (

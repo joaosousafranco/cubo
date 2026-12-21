@@ -4,26 +4,48 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
+import { cn } from '../../components/primitives/utils';
 import { StartingTaskRow, useStartingTasks } from '../work/StartingTasks';
 
-/** Tasks the office is still starting, and tasks waiting for someone to be free, oldest first. */
-export function QueueTray({ floorId }: { floorId: string }) {
+/**
+ * Tasks the office is still starting, and queued tasks, oldest first. Over the office view it floats in the corner; on the
+ * board it takes its place in the page, above the clock and the whiteboard, so it covers neither.
+ */
+export function QueueTray({
+  floorId,
+  inline = false,
+}: {
+  floorId: string;
+  /** Laid out with the page rather than floating over it. */
+  inline?: boolean;
+}) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
+  // Only what the tray shows, so it draws again when the queue changes, not on every change of the office.
+  const queued = useOfficeView((snapshot) =>
+    selectors.queuedOnFloor(snapshot, floorId).map((task) => ({
+      task,
+      person: task.staffId
+        ? (selectors.personById(snapshot, task.staffId)?.name ?? '…')
+        : undefined,
+      type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
+    })),
+  );
   const drawer = useDrawer();
   const { run } = useInjection(OfficeStore);
   const starting = useStartingTasks(floorId);
-  const queued = selectors.queuedOnFloor(snapshot, floorId);
   if (queued.length === 0 && starting.length === 0) return null;
   return (
     <aside
-      aria-label={t('floor.queue')}
-      className="absolute top-4 left-4 z-10 flex w-72 flex-col gap-2 rounded-xl border bg-card/95 p-3 shadow-md backdrop-blur"
+      aria-label={t('state.queued')}
+      className={cn(
+        'flex flex-col gap-2 rounded-xl border bg-card/95 p-3',
+        inline ? 'w-full sm:w-72' : 'absolute top-4 left-4 z-10 w-72 shadow-md backdrop-blur',
+      )}
     >
       {starting.length > 0 && (
         <section aria-label={t('tasks.starting')} className="flex flex-col gap-2">
@@ -37,8 +59,8 @@ export function QueueTray({ floorId }: { floorId: string }) {
       )}
       {queued.length > 0 && (
         <QueuedList
-          title={`${t('floor.queue')} · ${queued.length}`}
-          items={queued.map((task, index) => ({
+          title={`${t('state.queued')} · ${queued.length}`}
+          items={queued.map(({ task, person, type }, index) => ({
             id: task.id,
             title: task.title,
             next: task.prioritisedAt !== undefined,
@@ -47,14 +69,10 @@ export function QueueTray({ floorId }: { floorId: string }) {
               index === 0 && task.prioritisedAt
                 ? undefined
                 : () => void run('tasks.prioritise', { taskId: task.id }),
-            waiting: task.staffId
-              ? t('floor.queuedFor', {
-                  name: selectors.personById(snapshot, task.staffId)?.name ?? '…',
-                })
-              : t('tasks.queuedFor', {
-                  type:
-                    selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
-                }),
+            waiting:
+              person !== undefined
+                ? t('floor.queuedFor', { name: person })
+                : t('tasks.queuedFor', { type }),
             open: () => drawer.open({ staffId: task.staffId, taskId: task.id }),
           }))}
         />

@@ -470,10 +470,37 @@ describe('FloorPage', () => {
 
         // Assert
         expect({
-          tray: screen.queryByRole('complementary', { name: 'Queue' }) !== null,
+          tray: screen.queryByRole('complementary', { name: 'Queued' }) !== null,
           visitors: client.commands.some((command) => command.name === 'visitors.look'),
           wall: screen.queryByRole('region', { name: 'The wall' }) !== null,
         }).toEqual({ tray: true, visitors: true, wall });
+      },
+    );
+
+    it.each([
+      ['office', true, false],
+      ['board', false, true],
+    ])(
+      'floats the queue over the %s look, or lays it out in the page above the board’s clock',
+      (look, floats, aboveClock) => {
+        // Arrange
+        localStorage.setItem(LOOK_KEY, look);
+        const queued = {
+          ...snapshot,
+          tasks: [...snapshot.tasks, aTask({ id: 'task-queued', status: 'queued' })],
+        };
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+        const tray = screen.getByRole('complementary', { name: 'Queued' });
+        const board = screen.queryAllByRole('button', { name: 'Open the whiteboard' });
+
+        // Assert
+        expect({
+          floats: tray.classList.contains('absolute'),
+          aboveClock:
+            !floats && board.some((button) => tray.nextElementSibling?.contains(button) === true),
+        }).toEqual({ floats, aboveClock });
       },
     );
 
@@ -518,9 +545,15 @@ describe('FloorPage', () => {
     });
   });
 
-  it('sums up who waits for you and who has no work as chips', () => {
+  it('sums up who waits for you, what is queued and who has no work as chips, as the floor list does', () => {
     // Act
-    renderWithOffice(<FloorPage />, { ...route, snapshot });
+    renderWithOffice(<FloorPage />, {
+      ...route,
+      snapshot: {
+        ...snapshot,
+        tasks: [...snapshot.tasks, aTask({ id: 'task-queued', status: 'queued' })],
+      },
+    });
 
     // Assert
     const counts = screen.getByRole('list', { name: 'On this floor' });
@@ -528,7 +561,7 @@ describe('FloorPage', () => {
       within(counts)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['1 needs you', '1 without work']);
+    ).toEqual(['1 needs you', '1 queued', '1 without work']);
   });
 
   it('hides each chip when its count is nought', () => {
@@ -2552,10 +2585,10 @@ describe('FloorPage', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
 
       // Assert
-      const tray = screen.getByRole('complementary', { name: 'Queue' });
+      const tray = screen.getByRole('complementary', { name: 'Queued' });
       expect({
         toggle: within(tray)
-          .getByRole('button', { name: 'Queue · 2' })
+          .getByRole('button', { name: 'Queued · 2' })
           .getAttribute('aria-expanded'),
         buttons: within(tray).getAllByRole('button').length,
       }).toEqual({ toggle: 'false', buttons: 1 });
@@ -2564,19 +2597,19 @@ describe('FloorPage', () => {
     it('lists the tasks waiting for someone, oldest first, once opened, and folds them away again', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
-      const tray = screen.getByRole('complementary', { name: 'Queue' });
+      const tray = screen.getByRole('complementary', { name: 'Queued' });
 
       // Act
-      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+      await user.click(within(tray).getByRole('button', { name: 'Queued · 2' }));
       const opened = within(tray)
         .getAllByRole('button')
         .map((button) => button.textContent);
-      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+      await user.click(within(tray).getByRole('button', { name: 'Queued · 2' }));
 
       // Assert
       expect({ opened, closed: within(tray).getAllByRole('button').length }).toEqual({
         opened: [
-          'Queue · 2',
+          'Queued · 2',
           'OlderQueued · for …, after their current work',
           '',
           'NewerQueued · for Ada, after their current work',
@@ -2606,8 +2639,8 @@ describe('FloorPage', () => {
         ],
       });
       const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-      const tray = screen.getByRole('complementary', { name: 'Queue' });
-      await user.click(within(tray).getByRole('button', { name: 'Queue · 2' }));
+      const tray = screen.getByRole('complementary', { name: 'Queued' });
+      await user.click(within(tray).getByRole('button', { name: 'Queued · 2' }));
 
       // Act
       await user.click(within(tray).getByRole('button', { name: 'Make “Newer” next' }));
@@ -2632,7 +2665,7 @@ describe('FloorPage', () => {
     it('opens a queued task', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
-      await user.click(screen.getByRole('button', { name: 'Queue · 2' }));
+      await user.click(screen.getByRole('button', { name: 'Queued · 2' }));
 
       // Act
       await user.click(screen.getByRole('button', { name: /^Newer/ }));
@@ -2665,7 +2698,7 @@ describe('FloorPage', () => {
         }),
       });
 
-      await user.click(screen.getByRole('button', { name: 'Queue · 2' }));
+      await user.click(screen.getByRole('button', { name: 'Queued · 2' }));
 
       // Act
       await user.click(screen.getByRole('button', { name: /^Typed/ }));
@@ -2692,7 +2725,7 @@ describe('FloorPage', () => {
         prompt: 'Tidy the docs\nand more',
         target: { kind: 'auto' },
       });
-      const tray = await screen.findByRole('complementary', { name: 'Queue' });
+      const tray = await screen.findByRole('complementary', { name: 'Queued' });
 
       // Act
       await user.click(
@@ -2719,7 +2752,7 @@ describe('FloorPage', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Assert
-      expect(screen.queryByRole('complementary', { name: 'Queue' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: 'Queued' })).not.toBeInTheDocument();
     });
   });
 });

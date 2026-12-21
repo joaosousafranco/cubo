@@ -82,6 +82,8 @@ export function FloorPage() {
   /** The clock or the board, drawn in each view, opens the floor's whiteboard over the view. */
   const openBoard = () => setBoard(true);
   const office = look === 'office' && furnished;
+  const onBoard =
+    look === 'board' && floor.interview?.state !== 'pending' && floor.departments.length > 0;
 
   return (
     <div className="@container flex h-full flex-col">
@@ -103,7 +105,8 @@ export function FloorPage() {
         </Segmented>
       </FloorBar>
       <div className="relative min-h-0 flex-1">
-        <QueueTray floorId={floor.id} />
+        {/* The board lays the queue out in its own page, above its clock; elsewhere it floats in the corner. */}
+        {!onBoard && <QueueTray floorId={floor.id} />}
         {floor.interview?.state === 'pending' ? (
           <OnboardingInterview key={floor.id} floor={floor} />
         ) : floor.departments.length === 0 ? (
