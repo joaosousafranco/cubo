@@ -39,6 +39,9 @@ export type DisplayState =
 
 /** The state a task shows in every view, read from its status and what it holds. */
 export class TaskStates {
+  /** The tasks that have an open sub-task, worked out once per snapshot's task list. */
+  private readonly withOpenParts = new WeakMap<readonly TaskView[], ReadonlySet<string>>();
+
   /**
    * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
    * needs you (only when the user has something to do: a permission, a question or a playbook step), ready for review,
@@ -93,12 +96,25 @@ export class TaskStates {
     const playbook = task.playbook?.state;
     if (playbook === 'yourStep' || playbook === 'blocked')
       return { state: 'needsYou', need: 'step' };
-    if (snapshot.tasks.some((sub) => sub.parentTaskId === task.id && sub.status !== 'closed'))
+    if (this.openPartsOf(snapshot.tasks).has(task.id))
       return { state: 'working', on: 'colleagues' };
     if (task.parentTaskId) return { state: 'working', on: 'lead' };
     if (task.repeat)
       return task.repeat.paused ? { state: 'stopped' } : { state: 'working', on: 'nextRound' };
     if (playbook === 'running') return { state: 'working', on: 'playbook' };
     return { state: 'working', on: 'finishing' };
+  }
+
+  /** The ids of the tasks with an open sub-task in this list, worked out the first time it is asked. */
+  private openPartsOf(tasks: readonly TaskView[]): ReadonlySet<string> {
+    const known = this.withOpenParts.get(tasks);
+    if (known) return known;
+    const parents = new Set(
+      tasks.flatMap((sub) =>
+        sub.parentTaskId && sub.status !== 'closed' ? [sub.parentTaskId] : [],
+      ),
+    );
+    this.withOpenParts.set(tasks, parents);
+    return parents;
   }
 }
