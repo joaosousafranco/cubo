@@ -494,6 +494,11 @@ export const COMMANDS = {
   }),
   'tasks.cancelStart': z.object({ startId: id }),
   'tasks.send': z.object({ taskId: id, text: z.string().max(100000), attachments }),
+  'tasks.unqueue': z.object({
+    taskId: id,
+    index: z.number().int().min(0),
+    text: z.string().max(100000),
+  }),
   'tasks.answer': z.object({ taskId: id, optionId: id, note: z.string().max(4000).optional() }),
   'tasks.stop': z.object({ taskId: id }),
   'tasks.repeatPause': z.object({ taskId: id, paused: z.boolean() }),

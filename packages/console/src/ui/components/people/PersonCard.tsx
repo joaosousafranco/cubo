@@ -35,6 +35,7 @@ import { ChatComposer } from '../dock/ChatDock';
 import { Composer } from '../drawer/Composer';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { PermissionCard } from '../drawer/PermissionCard';
+import { QueuedMessages } from '../drawer/QueuedMessages';
 import { TranscriptEntryView } from '../drawer/TranscriptEntryView';
 import { tellStartFailures } from '../failures/startFailures';
 import { IconButton } from '../IconButton';
@@ -525,7 +526,10 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
       </div>
       {/* Talking to them here reaches their work: a message to the task (queued, or steering it), or a new task. */}
       {task ? (
-        <Composer key={task.id} task={task} personName={person.name} />
+        <>
+          <QueuedMessages task={task} personName={person.name} />
+          <Composer key={task.id} task={task} personName={person.name} />
+        </>
       ) : (
         <GiveWork person={person} director={director} />
       )}

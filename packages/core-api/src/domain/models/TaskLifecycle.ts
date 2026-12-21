@@ -11,6 +11,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { InvalidTaskFailure } from './InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from './InvalidTaskTransitionFailure';
+import { MessageAlreadySentFailure } from './MessageAlreadySentFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Naming } from './Naming';
 import {
@@ -368,6 +369,23 @@ export class TaskLifecycle {
       return Fail(new InvalidTaskFailure('A message needs some text.'));
     }
     return Ok({ ...task, queuedMessages: [...task.queuedMessages, message], updatedAt: now });
+  }
+
+  /** Takes back one queued message; it fails when that place no longer holds that text, as the queue was sent meanwhile. */
+  unqueueMessage(
+    task: Task,
+    index: number,
+    text: string,
+    now: string,
+  ): Result<Task, MessageAlreadySentFailure> {
+    if (task.queuedMessages[index] !== text) {
+      return Fail(new MessageAlreadySentFailure(task.id));
+    }
+    return Ok({
+      ...task,
+      queuedMessages: task.queuedMessages.filter((_, at) => at !== index),
+      updatedAt: now,
+    });
   }
 
   takeQueuedMessages(task: Task): { task: Task; messages: readonly string[] } {

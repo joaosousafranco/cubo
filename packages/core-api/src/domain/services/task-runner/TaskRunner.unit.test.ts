@@ -428,6 +428,27 @@ describe('TaskRunner', () => {
       });
     });
 
+    it.each([
+      ['no model picked', { currentModelId: undefined }, { harnessId: 'harness-1' }],
+      [
+        'a model its harness gave no name for',
+        { currentModelId: 'mystery' },
+        { harnessId: 'harness-1', modelId: 'mystery' },
+      ],
+    ])('counts a turn’s tokens with %s', async (_, controls, run) => {
+      // Arrange
+      const turns: Parameters<TokenRecorder['record']>[0][] = [];
+      const { runtime } = await started({ usage: { record: (turn) => turns.push(turn) } });
+      runtime.lastSession.controls = { ...runtime.lastSession.controls, ...controls };
+
+      // Act
+      runtime.lastSession.finishTurn('end_turn', TOKENS);
+      await flush();
+
+      // Assert
+      expect(turns.map((turn) => turn.run)).toEqual([run]);
+    });
+
     it('counts the office’s compactions of a task in the ledger, under the task its tokens count for', async () => {
       // Arrange
       const compactions: Parameters<NonNullable<TokenRecorder['recordCompaction']>>[0][] = [];
