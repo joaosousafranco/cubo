@@ -216,7 +216,7 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
             <SheetTitle className="truncate font-display text-lg font-semibold">
               {task.title}
             </SheetTitle>
-            <SheetDescription className="truncate text-sm text-muted-foreground">
+            <SheetDescription className="text-sm break-words text-muted-foreground">
               {queuedText(t, selectors.queuedForOf(snapshot, task))}
             </SheetDescription>
           </div>
