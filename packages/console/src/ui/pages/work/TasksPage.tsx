@@ -1,12 +1,12 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { type TaskFilter, TaskTree } from '../../../domain/models/TaskTree';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { TaskPanel } from '../../components/drawer/TaskPanel';
@@ -26,7 +26,8 @@ const FILTERS: readonly TaskFilter[] = ['all', 'open', 'closed'];
 
 const isFilter = (value: string): value is TaskFilter => FILTERS.some((filter) => filter === value);
 
-function TaskRow({
+/** Memoised, as each entry: a change to one task draws its row again, not the whole list. */
+const TaskRow = memo(function TaskRow({
   task,
   selected,
   onSelect,
@@ -39,8 +40,10 @@ function TaskRow({
 }) {
   const selectors = useInjection(OfficeSelectors);
   const taskTree = useInjection(TaskTree);
-  const snapshot = useSnapshot();
-  const person = selectors.personById(snapshot, task.staffId);
+  const { person, worker } = useOfficeView((snapshot) => ({
+    person: selectors.personById(snapshot, task.staffId),
+    worker: taskTree.workerName(snapshot, task),
+  }));
   return (
     <button
       type="button"
@@ -57,18 +60,16 @@ function TaskRow({
         <span className={cn('block truncate', nested ? 'text-xs' : 'text-sm font-medium')}>
           {task.title}
         </span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {taskTree.workerName(snapshot, task)}
-        </span>
+        <span className="block truncate text-xs text-muted-foreground">{worker}</span>
       </span>
       <RepeatTag task={task} />
       <TaskStatusBadge task={task} className="shrink-0" />
     </button>
   );
-}
+});
 
 /** A task the user gave and, under it, its sub-tasks, which fold away behind it. */
-function TaskEntry({
+const TaskEntry = memo(function TaskEntry({
   task,
   selected,
   onSelect,
@@ -79,9 +80,8 @@ function TaskEntry({
 }) {
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const [open, setOpen] = useState(true);
-  const subs = taskTree.subTasksListed(snapshot, task.id);
+  const subs = useOfficeView((snapshot) => taskTree.subTasksListed(snapshot, task.id));
   return (
     <div>
       <div className="flex items-center">
@@ -116,7 +116,7 @@ function TaskEntry({
         ))}
     </div>
   );
-}
+});
 
 /** One of who worked on a task, as a pill: status, face, name, and the lead's role or the agent type. */
 function WorkerPill({
@@ -133,8 +133,11 @@ function WorkerPill({
   const selectors = useInjection(OfficeSelectors);
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const person = selectors.personById(snapshot, task.staffId);
+  const { person, worker, type } = useOfficeView((snapshot) => ({
+    person: selectors.personById(snapshot, task.staffId),
+    worker: taskTree.workerName(snapshot, task),
+    type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title,
+  }));
   return (
     <button
       type="button"
@@ -150,10 +153,8 @@ function WorkerPill({
     >
       <StatusDot status={task.status} />
       {person && <Avatar look={person.look} name={person.name} size={18} />}
-      <span>{taskTree.workerName(snapshot, task)}</span>
-      <span className="text-muted-foreground">
-        {lead ? t('tasks.lead') : selectors.agentTypeById(snapshot, task.agentTypeId)?.title}
-      </span>
+      <span>{worker}</span>
+      <span className="text-muted-foreground">{lead ? t('tasks.lead') : type}</span>
     </button>
   );
 }
@@ -171,10 +172,11 @@ function DoneFace({
   const selectors = useInjection(OfficeSelectors);
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const person = selectors.personById(snapshot, task.staffId);
-  const name = taskTree.workerName(snapshot, task);
-  const type = selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId;
+  const { person, name, type } = useOfficeView((snapshot) => ({
+    person: selectors.personById(snapshot, task.staffId),
+    name: taskTree.workerName(snapshot, task),
+    type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
+  }));
   const chosen = task.id === selected;
   const face = useRef<HTMLButtonElement>(null);
 
@@ -232,8 +234,7 @@ function WhoWorked({
 }) {
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const { lead, working, done } = taskTree.taskTeam(snapshot, root);
+  const { lead, working, done } = useOfficeView((snapshot) => taskTree.taskTeam(snapshot, root));
   if (working.length + done.length === 0) return null;
   return (
     <section className="border-b px-5 py-3">
@@ -271,9 +272,11 @@ function TaskDetail({
 }) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const root = selectors.taskById(snapshot, task.parentTaskId) ?? task;
-  const person = selectors.personById(snapshot, task.staffId);
+  const { root, person, type } = useOfficeView((snapshot) => ({
+    root: selectors.taskById(snapshot, task.parentTaskId) ?? task,
+    person: selectors.personById(snapshot, task.staffId),
+    type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
+  }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b px-2 py-1 md:hidden">
@@ -288,11 +291,7 @@ function TaskDetail({
       ) : (
         <div className="flex flex-col gap-3 p-5">
           <h3 className="text-sm font-semibold">{task.title}</h3>
-          <p className="text-sm text-muted-foreground">
-            {t('tasks.waitingFor', {
-              type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
-            })}
-          </p>
+          <p className="text-sm text-muted-foreground">{t('tasks.waitingFor', { type })}</p>
           <p className="rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap">
             {task.prompt}
           </p>
@@ -307,24 +306,35 @@ export function TasksPage() {
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const { openDialog } = useDialogs();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<TaskFilter>('open');
   const [query, setQuery] = useState('');
-  if (!floor) return <Navigate to="/" replace />;
-  const groups = taskTree.tasksPageList(snapshot, floor.id, filter, query);
-  const counts = taskTree.taskFilterCounts(snapshot, floor.id, query);
-  const selected = selectors.taskById(snapshot, params.get('selected') ?? undefined);
+  // The floor's list as plain data: the page draws again when a task it lists changes, not on every change.
+  const listed = useOfficeView((snapshot) =>
+    floor
+      ? {
+          groups: taskTree.tasksPageList(snapshot, floor.id, filter, query),
+          counts: taskTree.taskFilterCounts(snapshot, floor.id, query),
+          selected: selectors.taskById(snapshot, params.get('selected') ?? undefined),
+        }
+      : undefined,
+  );
+  // The same between drawings, so the memoised rows draw again only for their own task.
+  const select = useCallback(
+    (task: TaskView) =>
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set('selected', task.id);
+        next.delete('view');
+        return next;
+      }),
+    [setParams],
+  );
+  if (!floor || !listed) return <Navigate to="/" replace />;
+  const { groups, counts, selected } = listed;
   const automations = params.get('view') === 'automations';
-  const select = (task: TaskView) =>
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('selected', task.id);
-      next.delete('view');
-      return next;
-    });
   const showView = (view: string) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
