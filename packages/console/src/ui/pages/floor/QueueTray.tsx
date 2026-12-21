@@ -118,15 +118,17 @@ function QueuedList({ title, items }: { title: string; items: readonly QueuedIte
               className="min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left hover:bg-accent"
               onClick={item.open}
             >
-              <span className="flex items-center gap-1.5">
-                <span className="truncate text-sm font-medium">{item.title}</span>
+              <span className="flex items-start gap-1.5">
+                <span className="min-w-0 text-sm font-medium break-words">{item.title}</span>
                 {item.next && (
                   <Badge variant="secondary" className="shrink-0">
                     {t('floor.next')}
                   </Badge>
                 )}
               </span>
-              <span className="block truncate text-xs text-muted-foreground">{item.waiting}</span>
+              <span className="block text-xs break-words text-muted-foreground">
+                {item.waiting}
+              </span>
             </button>
             {item.makeNext && (
               <Button
