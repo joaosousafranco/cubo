@@ -61,7 +61,9 @@ When all six pass, move the card to Done; `done` refuses while any point waits o
 
     node .cubo/apps/kanban/board.mjs done <id> --by <your name>
 
-Only the user starts a card, from the board, and clears Done. Do not edit `.cubo/kanban.json` by hand. The board file
+Only the user starts a card, from the board, and clears Done. The Start button runs `start` with the card's id and hands
+the brief to the app's lead when the user has switched the app's lead on in Library › Apps; with the lead off, the card
+still moves to In progress but no lead task starts, and the run says so. Do not edit `.cubo/kanban.json` by hand. The board file
 has a `version` (now 1; a board with none counts as 1); a copy of `board.mjs` that does not know a board's version
 still reads it but refuses to change it, and says to update the app.
 
@@ -74,3 +76,8 @@ State: yes
 
 Run: node .cubo/apps/kanban/board.mjs clear-done
 State: yes
+
+## Start
+
+Run: node .cubo/apps/kanban/board.mjs start
+Lead: yes
