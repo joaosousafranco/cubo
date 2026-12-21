@@ -160,7 +160,14 @@ export function NewTaskDialog({
       })
       .then(async (result) => {
         tellStartFailures(result, t);
-        if (replaced && !result[1]) await run('tasks.close', { taskId: replaced.id });
+        if (result[1]) return;
+        // Only a task still failed is closed: one retried, or closed, while the dialog was open is left as it is now. The
+        // office is read as it is now, not as the dialog drew it; a task was given from a loaded office.
+        const now = office.getState().snapshot!;
+        const still = selectors.taskById(now, replaces);
+        if (still && selectors.displayStateOf(now, still).state === 'failed') {
+          await run('tasks.close', { taskId: still.id });
+        }
       });
     return true;
   };
