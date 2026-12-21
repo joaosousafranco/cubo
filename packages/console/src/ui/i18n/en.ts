@@ -2214,6 +2214,7 @@ export const en = {
     recommended: '{{name}} recommended “{{answer}}”.',
     otherAnswer: 'Your own answer to: {{question}}',
     otherHint: 'Write your own answer',
+    sendNone: 'Send answers',
     send_one: 'Send this answer',
     send_other: 'Send these {{count}} answers',
   },

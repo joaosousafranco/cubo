@@ -2252,6 +2252,7 @@ export const pt: Dictionary = {
     recommended: '{{name}} recomendou «{{answer}}».',
     otherAnswer: 'A sua resposta a: {{question}}',
     otherHint: 'Escreva a sua resposta',
+    sendNone: 'Enviar respostas',
     send_one: 'Enviar esta resposta',
     send_other: 'Enviar estas {{count}} respostas',
   },
