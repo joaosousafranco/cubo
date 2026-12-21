@@ -138,10 +138,8 @@ export const en = {
     zoomOut: 'Zoom out',
     counts: {
       label: 'On this floor',
-      working: '{{count}} working',
       needsYou_one: '{{count}} needs you',
       needsYou_other: '{{count}} need you',
-      queued: '{{count}} queued',
       idle_one: '{{count}} without work',
       idle_other: '{{count}} without work',
       idleFire: 'Fire the people without work',
