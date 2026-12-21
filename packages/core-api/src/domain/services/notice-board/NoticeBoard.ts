@@ -10,8 +10,11 @@ import { type OfficeEvent, OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 
-/** People who leave within this long of the last who left are named in the same notice. */
+/** People who leave within this long of the first named in a leaving notice are named in it too. */
 export const LEFT_FOLD_MS = 60 * 1000;
+
+/** The most names a leaving notice takes in by folding; people leaving after that get a notice of their own. */
+export const LEFT_FOLD_MAX_NAMES = 50;
 
 /** A new notice taken into an earlier one, which keeps its place in the list's history by its id. */
 type Fold = { readonly into: Notice; readonly body: NoticeBody };
@@ -31,6 +34,8 @@ type Seen = {
 export class NoticeBoard {
   private notices: readonly Notice[] = [];
   private readonly seen = new Map<string, Seen>();
+  /** When the latest leaving notice was first posted: folding moves its time on, but not the start of its minute. */
+  private leftStarted?: { readonly id: string; readonly at: string };
 
   constructor(
     @Inject(forwardRef(() => OfficeEvents)) private readonly events: OfficeEvents,
@@ -90,6 +95,7 @@ export class NoticeBoard {
     const notice: Notice = fold
       ? { ...fold.body, id: fold.into.id, at, read: false }
       : { ...body, id: this.ids.newId('notice'), at, read: false };
+    if (notice.kind === 'left' && !fold) this.leftStarted = { id: notice.id, at };
     const others = this.notices.filter((each) => each !== fold?.into);
     this.change([notice, ...others].slice(0, MAX_NOTICES));
     return notice;
@@ -105,12 +111,20 @@ export class NoticeBoard {
     return into ? { into, body: { ...body, count: (into.count ?? 1) + 1 } } : undefined;
   }
 
-  /** The leaving notice not read yet and posted less than {@link LEFT_FOLD_MS} ago: people leaving now join it. */
+  /**
+   * The leaving notice not read yet, first posted less than {@link LEFT_FOLD_MS} ago, with room for the new names (at most
+   * {@link LEFT_FOLD_MAX_NAMES}): people leaving now join it.
+   */
   private leftFold(body: NoticeBody, at: string): Fold | undefined {
     if (body.kind !== 'left') return undefined;
+    const started = (notice: Notice) =>
+      this.leftStarted?.id === notice.id ? this.leftStarted.at : notice.at;
     const into = this.notices.find(
       (each): each is Extract<Notice, { kind: 'left' }> =>
-        each.kind === 'left' && !each.read && Date.parse(at) - Date.parse(each.at) < LEFT_FOLD_MS,
+        each.kind === 'left' &&
+        !each.read &&
+        Date.parse(at) - Date.parse(started(each)) < LEFT_FOLD_MS &&
+        each.names.length + body.names.length <= LEFT_FOLD_MAX_NAMES,
     );
     return into ? { into, body: { ...body, names: [...into.names, ...body.names] } } : undefined;
   }
