@@ -8,10 +8,12 @@ import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../test/builders';
 import { AgentRequestFailure } from '../../domain/models/AgentRequestFailure';
 import { AgentTurnFailure } from '../../domain/models/AgentTurnFailure';
+import { BUILT_IN_SKILLS } from '../../domain/models/BuiltInSkills';
 import type { Harness } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
@@ -109,6 +111,98 @@ afterEach(async () => {
 });
 
 describe('ACPAgentRuntime', () => {
+  describe('the fake agent obeys only a last-line `fake:` command', () => {
+    /** The skills section the office puts in a person's prompt, from the built-in skills: "a failing test", "slowness"… */
+    function officeSkillsSection(): string {
+      const skillFiles = new SkillFiles();
+      const skills = BUILT_IN_SKILLS.flatMap((builtIn) => {
+        const [skill] = skillFiles.skillFrom(builtIn.text, '2026-12-21T00:00:00.000Z');
+        return skill ? [skill] : [];
+      });
+      return skillFiles.skillsSection(skills) ?? '';
+    }
+
+    it('echoes a turn prompt that carries the office skills list, which says "a failing test"', async () => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness());
+      const skills = officeSkillsSection();
+      const prompt = `${skills}\n\nFix the cart total.`;
+
+      // Act
+      const [end, failure] = await session.prompt([{ type: 'text', text: prompt }]);
+
+      // Assert
+      expect(skills).toContain('a failing test');
+      expect({ failure, stopReason: end?.stopReason }).toEqual({
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+      expect(messages(recorder).join('')).toContain('prompt ## Your skills');
+    });
+
+    it.each([
+      [
+        'the old words in plain text',
+        'Please fail fast, slow down, ask permission, never crash, refuse stray late-update.',
+      ],
+      [
+        'a colleague report',
+        'Ada finished the sub-task "Tests" and reports:\n\nThe failing test now passes.',
+      ],
+      ['a command that is not on the last line', 'fake: fail\nThen tell me how it went.'],
+      ['a command not at the start of its line', 'Please run fake: fail'],
+      ['an old bare form', 'fail'],
+    ])('echoes %s without failing', async (_, text) => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [end, failure] = await session.prompt([{ type: 'text', text }]);
+
+      // Assert
+      expect({ failure, stopReason: end?.stopReason }).toEqual({
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+      expect(messages(recorder).join('')).toContain(`prompt ${text}`);
+    });
+
+    it('fails a turn whose last line is `fake: fail`, after the office text before it', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [, failure] = await session.prompt([
+        { type: 'text', text: `${officeSkillsSection()}\n\nfake: fail` },
+      ]);
+
+      // Assert
+      expect(failure).toEqual(new AgentTurnFailure('Internal error: The fake agent failed'));
+    });
+
+    it('ends a turn whose last line is `fake: refuse` as a refusal', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [end] = await session.prompt([{ type: 'text', text: 'fake: refuse' }]);
+
+      // Assert
+      expect(end?.stopReason).toBe('refusal');
+    });
+
+    it('fails a turn with a `fake:` command it does not know, rather than echo it', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: explode now' }]);
+
+      // Assert
+      expect(failure?.message).toContain('Unknown fake agent command: explode now');
+    });
+  });
+
   describe('happy path', () => {
     it('opens a session with the instructions as a system prompt and streams a turn', async () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
