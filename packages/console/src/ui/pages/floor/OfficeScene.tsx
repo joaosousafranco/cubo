@@ -1183,10 +1183,13 @@ function BubbleIcon({
 function SpeechBubble({
   seat,
   bubble,
+  width,
   shift: [dx, dy],
 }: {
   seat: Point;
   bubble: PersonBubble;
+  /** The width of the box it was placed by, so the pill and that box always match. */
+  width: number;
   shift: readonly [number, number];
 }) {
   const livingFloor = useInjection(LivingFloor);
@@ -1204,7 +1207,7 @@ function SpeechBubble({
         <g className="bubble-pop">
           <path d={`M${dx - 2},${dy - 1} L2,9 L${dx + 8},${dy - 1}Z`} fill={bg} />
           <g transform={`translate(${dx} ${dy})`}>
-            <rect x={-10} y={-22} width={bubbleWidth(text)} height={22} rx={11} fill={bg} />
+            <rect x={-10} y={-22} width={width} height={22} rx={11} fill={bg} />
             <BubbleIcon tone={tone} color={fg} thinking={thinking} />
             <text x={17} y={-6.5} fontSize={12} fontWeight={600} fill={fg}>
               {clip(text)}
@@ -1683,7 +1686,8 @@ export function OfficeScene({
   });
   const screens = office.screens;
   const geom = wallGeom(wallLength, screens.length);
-  // A countdown is laid out from the time of this drawing; its bubble ticks on its own.
+  // A countdown is laid out from the time of this drawing, at its longest: it only gets shorter as its bubble ticks on its
+  // own, so the pill keeps this box's width and the ticking text always fits inside it.
   const now = Date.now();
   const bubbles = desks.flatMap((desk, index) => {
     const bubble = office.bubbles[index];
@@ -1788,8 +1792,14 @@ export function OfficeScene({
         ))}
       </g>
       <g aria-hidden className="pointer-events-none">
-        {placed.map(({ person, seat, bubble, shift }) => (
-          <SpeechBubble key={person.id} seat={seat} bubble={bubble} shift={shift} />
+        {placed.map(({ person, seat, bubble, box, shift }) => (
+          <SpeechBubble
+            key={person.id}
+            seat={seat}
+            bubble={bubble}
+            width={box.width}
+            shift={shift}
+          />
         ))}
       </g>
     </svg>
