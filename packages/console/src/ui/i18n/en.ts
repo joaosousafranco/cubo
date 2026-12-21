@@ -180,6 +180,7 @@ export const en = {
     closed: 'Closed',
     noTask: 'No task',
     starting: 'starting',
+    finishing: 'finishing',
     with: 'with {{names}}',
   },
   ending: {
@@ -190,7 +191,6 @@ export const en = {
   need: {
     approve: 'approve {{title}}',
     question: 'a question',
-    reply: 'a reply',
     step: 'your playbook step',
   },
   runMode: {
@@ -2566,7 +2566,6 @@ export const en = {
     failed: '“{{task}}” failed',
     restart: 'Restart',
     openTask: 'Open task',
-    reply: '{{name}} replied on “{{task}}”',
     step: '“{{task}}” is at your step',
     openReview: 'Open in Review',
     rule: '{{name}} proposes a rule',

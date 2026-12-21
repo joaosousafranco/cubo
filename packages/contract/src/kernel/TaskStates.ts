@@ -17,13 +17,16 @@ export const TASK_STATES = [
 
 export type TaskState = (typeof TASK_STATES)[number];
 
-/** What a task that needs the user waits for: a permission to approve, a question, a reply to read, or a playbook step. */
-export const TASK_NEEDS = ['approve', 'question', 'reply', 'step'] as const;
+/** What a task that needs the user waits for: a permission to approve, a question to answer, or a playbook step. */
+export const TASK_NEEDS = ['approve', 'question', 'step'] as const;
 
 export type TaskNeed = (typeof TASK_NEEDS)[number];
 
-/** Why a working task's own turn is not running: it waits for its colleagues, for its lead, or for its next round. */
-export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook';
+/**
+ * Why a working task's own turn is not running: it waits for its colleagues, its lead, its next round or its playbook, or
+ * it is finishing (its turn ended and the office is making its review packet).
+ */
+export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'finishing';
 
 /** Where a task stands, as every view names it; closed work names its ending. */
 export type DisplayState =
@@ -38,10 +41,14 @@ export type DisplayState =
 export class TaskStates {
   /**
    * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
-   * needs you (and for what), ready for review, delivered (its pull request followed until it merges), failed or stopped.
-   * Closed work gives its ending: delivered, kept as a branch, or dropped; a sub-task that reported delivered its part.
+   * needs you (only when the user has something to do: a permission, a question or a playbook step), ready for review,
+   * delivered (its pull request followed until it merges), failed or stopped. The floor director's desk never needs you: it
+   * shows working until it fails or stops. Closed work gives its ending: delivered, kept as a branch, or dropped; a sub-task
+   * that reported delivered its part.
    */
   displayStateOf(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
+    if (task.desk && (task.status === 'waiting' || task.status === 'idle'))
+      return { state: 'working' };
     switch (task.status) {
       case 'queued':
         return { state: 'queued' };
@@ -79,7 +86,7 @@ export class TaskStates {
 
   /**
    * A turn that ended: its pull request, what it asks, its packet (as the Review page lists it), or who or what it waits
-   * for; else a reply to read.
+   * for; else it is finishing, until the office makes its packet.
    */
   private idleState(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
     if (task.following) return { state: 'delivered' };
@@ -94,6 +101,6 @@ export class TaskStates {
     if (task.repeat)
       return task.repeat.paused ? { state: 'stopped' } : { state: 'working', on: 'nextRound' };
     if (playbook === 'running') return { state: 'working', on: 'playbook' };
-    return { state: 'needsYou', need: 'reply' };
+    return { state: 'working', on: 'finishing' };
   }
 }

@@ -1114,6 +1114,7 @@ function bubbleText(
     case 'readyForReview':
     case 'delivered':
     case 'failed':
+    case 'finishing':
       return t(`state.${bubble.says}`);
     default:
       return t(`bubble.${bubble.says}`);

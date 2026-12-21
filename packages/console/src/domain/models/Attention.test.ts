@@ -184,6 +184,33 @@ describe('Attention', () => {
     expect(bell).toEqual({ decisions: 2, tone: 'warning' });
   });
 
+  it("leaves the director's desk and an idle task with nothing pending off the bell", () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          id: 'desk-asks',
+          desk: true,
+          status: 'waiting',
+          pendingPermission: request('Run tests?', '2026-12-12T10:00:00.000Z'),
+        }),
+        aTask({
+          id: 'desk-replied',
+          desk: true,
+          status: 'idle',
+          needsReply: [{ text: 'Which floor?', options: [] }],
+        }),
+        aTask({ id: 'finishing', status: 'idle' }),
+      ],
+    });
+
+    // Act
+    const shown = { decisions: attention.decisions(snapshot), bell: attention.bellOf(snapshot) };
+
+    // Assert
+    expect(shown).toEqual({ decisions: [], bell: { decisions: 0 } });
+  });
+
   it('leaves the bell quiet when nothing waits and everything is read', () => {
     // Act
     const bell = attention.bellOf(

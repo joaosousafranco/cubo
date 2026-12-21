@@ -193,7 +193,7 @@ describe('TaskTree', () => {
       ['waiting', 'needsYou'],
       ['failed', 'failed'],
       ['working', 'working'],
-      ['idle', 'needsYou'],
+      ['idle', 'working'],
       ['queued', 'queued'],
       ['stopped', 'stopped'],
       ['closed', 'closed'],

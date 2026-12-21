@@ -27,7 +27,7 @@ export type Decision =
       readonly kind: 'question';
       readonly key: string;
       readonly task: TaskView;
-      /** What the task needs: a question, a reply to read, or the user's playbook step. */
+      /** What the task needs: a question or the user's playbook step. */
       readonly display: Extract<DisplayState, { state: 'needsYou' }>;
       readonly since: string;
     }
@@ -70,13 +70,14 @@ export class Attention {
 
   /**
    * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), the other tasks that
-   * need you (a question, a reply to read, your playbook step), failed tasks and proposed rules. Closed tasks never block
-   * anyone.
+   * need you (a question, your playbook step), failed tasks and proposed rules. Closed tasks never block anyone, and the
+   * floor director's desk never needs you.
    */
   decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
+    const asking = open.filter((task) => !task.desk);
     const groups = new Map<string, Ask[]>();
-    for (const task of open) {
+    for (const task of asking) {
       const request = task.pendingPermission;
       if (!request) continue;
       const key = this.askKey(request);

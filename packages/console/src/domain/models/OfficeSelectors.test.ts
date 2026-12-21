@@ -217,7 +217,7 @@ describe('OfficeSelectors', () => {
     expect(task).toBeUndefined();
   });
 
-  it('counts the activity on a floor by state: starting is queued, a reply needs you, failed is never working', () => {
+  it('counts the activity on a floor by state: starting is queued, finishing is working, failed is never working', () => {
     // Arrange
     const snapshot = aSnapshot({
       staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
@@ -235,7 +235,28 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity).toEqual({ working: 1, needsYou: 2, queued: 2, idle: 1 });
+    expect(activity).toEqual({ working: 2, needsYou: 1, queued: 2, idle: 1 });
+  });
+
+  it("never counts the director's desk as needing you, whatever it waits for", () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'asks', desk: true, status: 'waiting' }),
+        aTask({
+          id: 'replied',
+          desk: true,
+          status: 'idle',
+          needsReply: [{ text: 'Which floor?', options: [] }],
+        }),
+      ],
+    });
+
+    // Act
+    const activity = selectors.floorActivity(snapshot, 'floor-1');
+
+    // Assert
+    expect(activity.needsYou).toBe(0);
   });
 
   it('sends to the lounge only the people whose main tasks are finished or whom the lead dismissed; the rest keep their desks', () => {
