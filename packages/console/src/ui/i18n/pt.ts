@@ -361,6 +361,8 @@ export const pt: Dictionary = {
     notice: {
       interrupted: 'O Cubo parou enquanto esta tarefa corria. Recomece-a para continuar.',
       turnInterrupted: 'Interrompido. A tarefa espera pela sua próxima mensagem.',
+      packetFailed:
+        'O Cubo não conseguiu preparar este trabalho para revisão depois de reiniciar. Envie uma mensagem à tarefa para continuar.',
       turnStalled:
         'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
       turnStalledStopped:

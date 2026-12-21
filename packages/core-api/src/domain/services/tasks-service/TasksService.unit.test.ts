@@ -1825,6 +1825,56 @@ Who: software-engineer
   });
 
   describe('error handling', () => {
+    it('keeps making the packets left open after one fails at start-up, and notes the one that failed', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', status: 'idle' })],
+      });
+      const turnEnded = office.review.turnEnded.bind(office.review);
+      vi.spyOn(office.review, 'turnEnded').mockImplementation(async (task) => {
+        if (task.id === 'task-1') throw new Error('the disk went away');
+        await turnEnded(task);
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-2')!.review).toBeDefined());
+      const [entries] = await office.tasksService.transcript('task-1');
+
+      // Assert
+      expect({ failure, review: office.journal.get('task-1')!.review, entries }).toEqual({
+        failure: undefined,
+        review: undefined,
+        entries: [
+          {
+            kind: 'notice',
+            id: expect.any(String),
+            severity: 'warning',
+            text: 'office:packet-failed',
+            at: TEST_NOW,
+          },
+        ],
+      });
+    });
+
+    it('lets no failure of the packets left open escape at start-up, even when noting it fails', async () => {
+      // Arrange
+      const office = testOffice({ reviews: true, tasks: [aTask({ status: 'idle' })] });
+      vi.spyOn(office.review, 'turnEnded').mockRejectedValue(new Error('the disk went away'));
+      const record = vi.spyOn(office.journal, 'record').mockImplementation(() => {
+        throw new Error('the disk is still away');
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.recover();
+      await vi.waitFor(() => expect(record).toHaveBeenCalled());
+      await flush();
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
     it.each([
       ['floor', { ...FOR_RITA, floorId: 'nope' }, new FloorNotFoundFailure('nope')],
       [

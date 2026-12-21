@@ -219,14 +219,15 @@ export class TasksService {
       });
     }
     this.runner.pump();
-    void this.endTurnsLeftOpen(tasks);
+    // In the background, and never able to bring the office down: a failure is noted on its task.
+    void this.endTurnsLeftOpen(tasks).catch(() => undefined);
     return Ok(undefined);
   }
 
   /**
    * The tasks of the user's own whose turn ended before the office went down, before their packet was made: each gets it
    * now, without holding up the office's start. One that follows a pull request, asks the user something, was rewound or
-   * was interrupted waits for something else.
+   * was interrupted waits for something else. A task whose packet fails gets a notice, and the others still get theirs.
    */
   private async endTurnsLeftOpen(tasks: readonly Task[]): Promise<void> {
     const open = tasks.filter(
@@ -239,7 +240,15 @@ export class TasksService {
         !task.recap &&
         !task.turnInterrupted,
     );
-    for (const task of open) await this.turns.endedBeforeRestart(task);
+    for (const task of open) {
+      await this.turns.endedBeforeRestart(task).catch(() => {
+        this.journal.record(task.id, {
+          type: 'notice',
+          severity: 'warning',
+          text: 'office:packet-failed',
+        });
+      });
+    }
   }
 
   list(): readonly Task[] {
