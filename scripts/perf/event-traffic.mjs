@@ -61,10 +61,11 @@ export async function measure(args = []) {
   const reference = await copyReferenceOffice();
   // A plain POSIX shell for the terminal: a person's shell setup (prompt themes that set window titles) changes the count.
   const shell = process.platform === 'win32' ? {} : { SHELL: '/bin/sh', ENV: '' };
-  const office = await bootOffice(reference.dataDir, {
-    env: { LOG_LEVELS: 'warn,error,fatal,debug', ...shell },
-  });
+  let office;
   try {
+    office = await bootOffice(reference.dataDir, {
+      env: { LOG_LEVELS: 'warn,error,fatal,debug', ...shell },
+    });
     const snapshot = await (await office.get('/api/snapshot')).json();
     const harness = snapshot.harnesses.find((each) => each.name === 'Fake agent');
     if (!harness)
@@ -152,7 +153,7 @@ export async function measure(args = []) {
       timings,
     };
   } finally {
-    await office.stop();
+    await office?.stop();
     await reference.dispose();
   }
 }
