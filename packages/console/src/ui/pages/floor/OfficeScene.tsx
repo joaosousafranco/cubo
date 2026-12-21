@@ -24,7 +24,7 @@ import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubb
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
 import { PersonContexts } from '../../../domain/models/PersonContexts';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
@@ -198,8 +198,10 @@ function wallRun(from: Point, to: Point): number {
 }
 
 /** A wall clock drawn flat on the back wall: its hands read the time now, the next round counting down beneath. */
-function WallClock({ now, round }: { now: number; round: NextRound | undefined }) {
+function WallClock({ round, counting }: { round: NextRound | undefined; counting: boolean }) {
   const livingFloor = useInjection(LivingFloor);
+  // Ticks every second while a repeating task counts down to its next round; the hands only need a fresh look otherwise.
+  const now = useNow(counting ? 1000 : 30_000);
   const date = new Date(now);
   const minute = date.getMinutes() * 6;
   const hour = ((date.getHours() % 12) + date.getMinutes() / 60) * 30;
@@ -443,7 +445,7 @@ function WallScreens({
 function WallFixtures({
   corner,
   geom,
-  now,
+  counting,
   round,
   lanes,
   screens,
@@ -453,7 +455,7 @@ function WallFixtures({
 }: {
   corner: Point;
   geom: WallGeom;
-  now: number;
+  counting: boolean;
   round: NextRound | undefined;
   lanes: readonly BoardLane[];
   screens: readonly AppView[];
@@ -475,7 +477,7 @@ function WallFixtures({
         transform={`translate(${geom.clockCx} ${geom.clockCy})`}
         className="cursor-pointer outline-none"
       >
-        <WallClock now={now} round={round} />
+        <WallClock round={round} counting={counting} />
       </g>
       {/* biome-ignore lint/a11y/useSemanticElements: SVG has no <button>; a focusable group with key handling is the accessible equivalent. */}
       <g
@@ -807,11 +809,12 @@ function PersonMark({
   const livingFloor = useInjection(LivingFloor);
   const workSigns = useInjection(WorkSigns);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const status = selectors.personChip(snapshot, person.id);
-  const leads = floorLeads.isLead(snapshot, person);
-  const pose = atDesk ? livingFloor.poseOf(snapshot, person) : undefined;
-  const sign = workSigns.workSign(snapshot, person);
+  const { status, leads, pose, sign } = useOfficeView((snapshot) => ({
+    status: selectors.personChip(snapshot, person.id),
+    leads: floorLeads.isLead(snapshot, person),
+    pose: atDesk ? livingFloor.poseOf(snapshot, person) : undefined,
+    sign: workSigns.workSign(snapshot, person),
+  }));
   const open = (anchor: Element) => onPerson(person, anchor);
   return (
     <PersonHover person={person}>
@@ -1179,17 +1182,20 @@ function BubbleIcon({
  */
 function SpeechBubble({
   seat,
-  text,
-  tone,
-  thinking,
+  bubble,
   shift: [dx, dy],
 }: {
   seat: Point;
-  text: string;
-  tone: BubbleTone;
-  thinking: boolean;
+  bubble: PersonBubble;
   shift: readonly [number, number];
 }) {
+  const livingFloor = useInjection(LivingFloor);
+  const { t } = useTranslation();
+  // Only a countdown ticks, here in the bubble, so the scene around it is not drawn again every second.
+  const now = useNow(1000, bubble.says === 'nextRound');
+  const text = bubbleText(livingFloor, bubble, t, now);
+  const tone = bubble.tone;
+  const thinking = bubble.says === 'thinking';
   const at = bubbleAt(seat);
   const { bg, fg } = TONES[tone];
   return (
@@ -1632,54 +1638,68 @@ export function OfficeScene({
   const livingFloor = useInjection(LivingFloor);
   const personBubbles = useInjection(PersonBubbles);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const { minX, minY, width, height } = layout.bounds;
   const wallCorner = project(layout.plate.x, layout.plate.y);
   const wallLength = wallRun(
     wallCorner,
     project(layout.plate.x + layout.plate.width, layout.plate.y),
   );
-  const screens = floorApps.wallAppsOn(snapshot, floor.id);
-  const geom = wallGeom(wallLength, screens.length);
-  const lanes = livingFloor.floorBoard(snapshot, floor.id);
-  const round = livingFloor.nextRound(snapshot, floor.id);
-  // Ticks every second while someone's repeating task counts down to its next round.
-  const counting = snapshot.tasks.some(
-    (task) =>
-      task.floorId === floor.id && task.repeat?.nextRunAt !== undefined && !task.repeat.paused,
-  );
-  const now = useNow(1000, counting);
   const desks = layout.rooms.flatMap((room) => room.desks);
-  const bubbles = desks.flatMap((desk) => {
-    const bubble = desk.person && personBubbles.personBubble(snapshot, desk.person, now);
-    if (!desk.person || !bubble) return [];
-    const seat = seatOf(desk);
-    const text = bubbleText(livingFloor, bubble, t, now);
-    return [{ person: desk.person, seat, bubble, text, box: bubbleBox(seat, text) }];
-  });
-  // Faces and "+ Hire" stay where they are; name cards move clear of them and of each other, then bubbles of all of those.
+  // The people sitting on the floor: at their desks, then in the lounge (the scene shows only with departments, so it
+  // always has one).
   const sitting = [
     ...desks.flatMap((desk) =>
       desk.person ? [{ person: desk.person, seat: seatOf(desk), at: cardPointOf(desk) }] : [],
     ),
-    // The scene shows only with departments, so it always has a lounge.
     ...layout.lounge!.spots.map((spot) => {
       const seat = project(spot.x, spot.y);
       return { person: spot.person, seat, at: underSeat(seat) };
     }),
   ];
+  // What the scene reads from the office, as plain data: it is drawn again only when this changes, not on every change.
+  const office = useOfficeView((snapshot) => {
+    const now = Date.now();
+    return {
+      screens: floorApps.wallAppsOn(snapshot, floor.id),
+      lanes: livingFloor.floorBoard(snapshot, floor.id),
+      round: livingFloor.nextRound(snapshot, floor.id),
+      counting: snapshot.tasks.some(
+        (task) =>
+          task.floorId === floor.id && task.repeat?.nextRunAt !== undefined && !task.repeat.paused,
+      ),
+      bubbles: desks.map((desk) =>
+        desk.person ? personBubbles.personBubble(snapshot, desk.person, now) : undefined,
+      ),
+      lit: desks.map(
+        (desk) => desk.person !== undefined && livingFloor.needsYou(snapshot, desk.person),
+      ),
+      cards: sitting.map((each) =>
+        cardContent({ personContexts, nameCards, selectors }, snapshot, each.person, t),
+      ),
+      huddled: livingFloor
+        .huddles(snapshot, floor.id)
+        .flatMap((group) => group.people.map((person) => person.id)),
+    };
+  });
+  const screens = office.screens;
+  const geom = wallGeom(wallLength, screens.length);
+  // A countdown is laid out from the time of this drawing; its bubble ticks on its own.
+  const now = Date.now();
+  const bubbles = desks.flatMap((desk, index) => {
+    const bubble = office.bubbles[index];
+    if (!desk.person || !bubble) return [];
+    const seat = seatOf(desk);
+    const text = bubbleText(livingFloor, bubble, t, now);
+    return [{ person: desk.person, seat, bubble, box: bubbleBox(seat, text) }];
+  });
+  // Faces and "+ Hire" stay where they are; name cards move clear of them and of each other, then bubbles of all of those.
   const faces = sitting.flatMap(({ seat }) => [faceBox(seat), signBox(seat)]);
   const hires = desks.flatMap((desk) =>
     desk.person ? [] : [labelBox(cardPointOf(desk), t('floor.hire').length * 7 + 16, 17)],
   );
   const cards = placeAll(
-    sitting.map((each) => {
-      const content = cardContent(
-        { personContexts, nameCards, selectors },
-        snapshot,
-        each.person,
-        t,
-      );
+    sitting.map((each, index) => {
+      const content = office.cards[index]!;
       return { ...each, content, box: cardBox(each.at, content) };
     }),
     [...hires, ...faces],
@@ -1694,11 +1714,7 @@ export function OfficeScene({
     desks.flatMap((desk) => (desk.person ? [[desk.person.id, seatOf(desk)] as const] : [])),
   );
   // People in a huddle are at work, so always at their desks.
-  const huddled = new Set(
-    livingFloor
-      .huddles(snapshot, floor.id)
-      .flatMap((group) => group.people.map((person) => person.id)),
-  );
+  const huddled = new Set(office.huddled);
   const gathered = [...seats]
     .filter(([id]) => huddled.has(id))
     .map(([key, seat]) => ({ key, seat }));
@@ -1722,9 +1738,9 @@ export function OfficeScene({
       <WallFixtures
         corner={wallCorner}
         geom={geom}
-        now={now}
-        round={round}
-        lanes={lanes}
+        counting={office.counting}
+        round={office.round}
+        lanes={office.lanes}
         screens={screens}
         onOpen={onOpenBoard}
         onOpenApp={onOpenApp}
@@ -1743,10 +1759,7 @@ export function OfficeScene({
               ) : (
                 <HireDesk desk={desk} departmentId={room.department.id} onHire={onHire} />
               )}
-              <DeskTop
-                desk={desk}
-                lit={desk.person !== undefined && livingFloor.needsYou(snapshot, desk.person)}
-              />
+              <DeskTop desk={desk} lit={office.lit[desks.indexOf(desk)]} />
             </g>
           ))}
           {dividers[index] && <Planter {...dividers[index]} />}
@@ -1775,15 +1788,8 @@ export function OfficeScene({
         ))}
       </g>
       <g aria-hidden className="pointer-events-none">
-        {placed.map(({ person, seat, bubble, text, shift }) => (
-          <SpeechBubble
-            key={person.id}
-            seat={seat}
-            text={text}
-            tone={bubble.tone}
-            thinking={bubble.says === 'thinking'}
-            shift={shift}
-          />
+        {placed.map(({ person, seat, bubble, shift }) => (
+          <SpeechBubble key={person.id} seat={seat} bubble={bubble} shift={shift} />
         ))}
       </g>
     </svg>
