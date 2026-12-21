@@ -211,6 +211,33 @@ describe('OfficeSelectors', () => {
     expect(queue).toEqual(['first', 'second']);
   });
 
+  it('says whom or what a queued task waits for: its person, or its type when it has none', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson({ id: 'staff-1', name: 'Grace' })],
+      agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+    });
+
+    // Act
+    const queuedFor = {
+      person: selectors.queuedForOf(snapshot, aTask({ staffId: 'staff-1' })),
+      gonePerson: selectors.queuedForOf(snapshot, aTask({ staffId: 'gone' })),
+      type: selectors.queuedForOf(
+        snapshot,
+        aTask({ staffId: undefined, agentTypeId: 'software-engineer' }),
+      ),
+      goneType: selectors.queuedForOf(snapshot, aTask({ staffId: undefined, agentTypeId: 'x' })),
+    };
+
+    // Assert
+    expect(queuedFor).toEqual({
+      person: { person: 'Grace' },
+      gonePerson: { person: '…' },
+      type: { type: 'Software Engineer' },
+      goneType: { type: 'x' },
+    });
+  });
+
   it('lists the tasks made next first in a floor’s queue, the latest made next first', () => {
     // Arrange
     const snapshot = aSnapshot({

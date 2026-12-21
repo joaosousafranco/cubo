@@ -11,7 +11,7 @@ import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { TaskPanel } from '../../components/drawer/TaskPanel';
 import { Avatar } from '../../components/people/Avatar';
-import { StatusDot, TaskStatusBadge } from '../../components/people/StatusBadge';
+import { queuedText, StatusDot, TaskStatusBadge } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
@@ -272,10 +272,10 @@ function TaskDetail({
 }) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const { root, person, type } = useOfficeView((snapshot) => ({
+  const { root, person, queuedFor } = useOfficeView((snapshot) => ({
     root: selectors.taskById(snapshot, task.parentTaskId) ?? task,
     person: selectors.personById(snapshot, task.staffId),
-    type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
+    queuedFor: selectors.queuedForOf(snapshot, task),
   }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -291,7 +291,7 @@ function TaskDetail({
       ) : (
         <div className="flex flex-col gap-3 p-5">
           <h3 className="text-sm font-semibold">{task.title}</h3>
-          <p className="text-sm text-muted-foreground">{t('tasks.queuedFor', { type })}</p>
+          <p className="text-sm text-muted-foreground">{queuedText(t, queuedFor)}</p>
           <p className="rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap">
             {task.prompt}
           </p>

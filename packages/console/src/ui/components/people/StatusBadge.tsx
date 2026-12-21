@@ -4,7 +4,11 @@ import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { OfficeSelectors, type PersonState } from '../../../domain/models/OfficeSelectors';
+import {
+  OfficeSelectors,
+  type PersonState,
+  type QueuedFor,
+} from '../../../domain/models/OfficeSelectors';
 import { type StateDetail, TaskTree } from '../../../domain/models/TaskTree';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { cn } from '../primitives/utils';
@@ -72,6 +76,21 @@ export function detailText(t: TFunction, detail: StateDetail): string {
     case 'merging':
       return t('state.merging');
   }
+}
+
+/** Whom a queued task waits for, in words: its person, after their current work, or its type, when a slot opens. */
+export function queuedDetail(t: TFunction, queuedFor: QueuedFor): string {
+  return 'person' in queuedFor
+    ? t('state.queuedPerson', { name: queuedFor.person })
+    : t('state.queuedType', { type: queuedFor.type });
+}
+
+/**
+ * A queued task in words, as every view says it: "Queued · for Grace, after their current work", or "Queued · goes to
+ * Software Engineer when a slot opens".
+ */
+export function queuedText(t: TFunction, queuedFor: QueuedFor): string {
+  return `${t('state.queued')} · ${queuedDetail(t, queuedFor)}`;
 }
 
 /** What follows a task's state in words: what a task that needs the user waits for, else its detail, when it has one. */
@@ -176,11 +195,16 @@ export function TaskStatusBadge({
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const { display, detail } = useOfficeView((snapshot) => ({
+  const { display, detail, queuedFor } = useOfficeView((snapshot) => ({
     display: selectors.displayStateOf(snapshot, task),
     detail: taskTree.stateDetailOf(snapshot, task),
+    queuedFor: selectors.queuedForOf(snapshot, task),
   }));
-  const words = moreText(t, display, detail);
+  // A queued task not yet starting says whom it waits for, as the queue on the board does.
+  const words =
+    display.state === 'queued' && !detail
+      ? queuedDetail(t, queuedFor)
+      : moreText(t, display, detail);
   return (
     <StatusBadge
       status={shownOf(display)}

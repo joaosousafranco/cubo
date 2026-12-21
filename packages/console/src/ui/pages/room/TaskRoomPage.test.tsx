@@ -112,6 +112,23 @@ describe('TaskRoomPage', () => {
     expect(line).toBe('Na fila · segue para Software Engineer quando abrir um lugar');
   });
 
+  it('names the person a queued task waits for, in English and pt-PT, as the queue on the board does', async () => {
+    // Arrange
+    renderRoom([aTask({ id: 'lead', staffId: 'staff-2', status: 'queued' })]);
+
+    // Act
+    const en = screen.getByText(/^Queued$/).parentElement?.textContent;
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const pt = screen.getByText(/^Na fila$/).parentElement?.textContent;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ en, pt }).toEqual({
+      en: 'Queued· for Rui, after their current work',
+      pt: 'Na fila· para Rui, depois do trabalho atual',
+    });
+  });
+
   it('names the type by its id when the type is gone', () => {
     // Arrange
     const tasks = [aTask({ id: 'lead', staffId: undefined, agentTypeId: 'scribe' })];

@@ -6,18 +6,19 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { TaskPanel } from '../../components/drawer/TaskPanel';
+import { queuedText } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 
-/** A task still waiting for someone: what it asks, and for which type. */
+/** A task still waiting for someone: what it asks, and whom it waits for. */
 function Waiting({ task }: { task: TaskView }) {
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const type = selectors.agentTypeById(useSnapshot(), task.agentTypeId)?.title ?? task.agentTypeId;
+  const queuedFor = selectors.queuedForOf(useSnapshot(), task);
   return (
     <div className="flex flex-col gap-3 p-6">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Clock className="size-4" />
-        {t('tasks.queuedFor', { type })}
+        {queuedText(t, queuedFor)}
       </p>
       <p className="rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap">{task.prompt}</p>
     </div>

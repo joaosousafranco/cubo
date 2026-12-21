@@ -51,6 +51,9 @@ export type FloorActivity = {
   readonly idle: number;
 };
 
+/** Whom a queued task waits for, by name, or, given to no one yet, which type, by title. */
+export type QueuedFor = { readonly person: string } | { readonly type: string };
+
 const HOUR_MS = 60 * 60 * 1000;
 
 const ACTIVE_STATUSES = new Set(['starting', 'working', 'waiting']);
@@ -177,6 +180,12 @@ export class OfficeSelectors {
 
   openTasksOnFloor(snapshot: OfficeSnapshot, floorId: string): TaskView[] {
     return this.openTasks(snapshot, (task) => task.floorId === floorId);
+  }
+
+  /** Whom or what a queued task waits for: its person by name, or, given to no one yet, its type by title. */
+  queuedForOf(snapshot: OfficeSnapshot, task: TaskView): QueuedFor {
+    if (task.staffId) return { person: this.personById(snapshot, task.staffId)?.name ?? '…' };
+    return { type: this.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId };
   }
 
   /** A floor's queue: the tasks made next first, the latest made next first, then the rest oldest first. */
