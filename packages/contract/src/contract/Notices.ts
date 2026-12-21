@@ -19,8 +19,20 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     kind: z.literal('released'),
     name: z.string(),
     agentTypeId: z.string(),
-    /** Set when the office let them go after this long without work; left out when the user fired them. */
+    /**
+     * Set when the office let them go after this long without work; left out when the user fired them.
+     * @deprecated People no longer wait to be let go: they leave when their last task closes (a `left` notice). Kept so
+     * notices stored by earlier offices still read; removed with the lounge's last fields.
+     */
     withoutWorkHours: z.number().optional(),
+  }),
+  /**
+   * People left the floor once nothing held them any more: their last task closed, the lead let them go, or a playbook
+   * handed their task on. Those who leave close together are named in one notice, as they were then.
+   */
+  z.object({
+    kind: z.literal('left'),
+    names: z.array(z.string()).min(1),
   }),
   z.object({
     kind: z.literal('taskOutcome'),

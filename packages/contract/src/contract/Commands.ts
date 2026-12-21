@@ -233,7 +233,9 @@ export const COMMANDS = {
   'floors.setStaffing': z.object({
     floorId: id,
     autoHire: z.boolean().nullable().optional(),
+    /** @deprecated Accepted and ignored: people leave when their last task closes. Removed in a later release. */
     release: z.boolean().optional(),
+    /** @deprecated Accepted and ignored: people leave when their last task closes. Removed in a later release. */
     releaseAfterHours: z.number().int().optional(),
   }),
   'floors.setLibraryInProject': z.object({ floorId: id, on: z.boolean() }),
@@ -286,6 +288,7 @@ export const COMMANDS = {
     notes: z.string().max(10000).optional(),
   }),
   'staff.fire': z.object({ staffId: id }),
+  /** @deprecated There is no lounge: accepted, fires nobody and keeps everyone named. Removed in a later release. */
   'staff.fireLounge': z.object({ floorId: id, staffIds: z.array(id).min(1).max(500) }),
   'agentTypes.create': z.object({ ...agentTypeInput, floorId: id.optional() }),
   'agentTypes.update': z.object({ agentTypeId: id, ...agentTypeInput }),

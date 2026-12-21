@@ -77,10 +77,12 @@ export type FloorView = {
   readonly createdAt: string;
   /** A git floor: each task works in a worktree of its own, from this branch. */
   readonly git?: { readonly baseBranch?: string };
-  /** The floor's own staffing; what it leaves out follows the office (auto-hire) or the defaults (release after 48 h). */
+  /** The floor's own staffing; what it leaves out follows the office. */
   readonly staffing?: {
     readonly autoHire?: boolean;
+    /** @deprecated Stored by earlier offices and no longer used: people leave when their last task closes. */
     readonly release?: boolean;
+    /** @deprecated Stored by earlier offices and no longer used: people leave when their last task closes. */
     readonly releaseAfterHours?: number;
   };
   /** The floor's autonomy dial; left out, the office's default run mode decides. */
@@ -111,7 +113,7 @@ export type StaffMemberView = {
   readonly notes: string;
   readonly hiredAt: string;
   readonly autoHired: boolean;
-  /** When the person leaves if they get no work before then; left out while they have work or release is off. */
+  /** @deprecated No longer sent: people leave when their last task closes. Removed in a later release. */
   readonly releaseAt?: string;
   /** Tokens their turns took today. */
   readonly tokensToday?: number;
