@@ -650,6 +650,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.intendedChanges,
     models.specChangeText,
     peopleLeaving,
+    reservations,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
@@ -1013,6 +1014,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     scratch,
     staffing,
     reservations,
+    names,
     teamwork,
     reader,
   };

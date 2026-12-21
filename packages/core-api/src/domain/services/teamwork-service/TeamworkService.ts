@@ -39,6 +39,8 @@ import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../spec-change-service/SpecChangeService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffReservations } from '../staff-reservations/StaffReservations';
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -107,6 +109,7 @@ export class TeamworkService {
     private readonly intendedChanges: IntendedChanges,
     private readonly specChangeText: SpecChangeText,
     @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
+    private readonly reservations: StaffReservations,
   ) {}
 
   /** Who works on the calling task's floor, oldest hire first. */
@@ -145,6 +148,8 @@ export class TeamworkService {
    * A person, mid-turn, gives part of their task to a colleague of an agent type as a sub-task, and decides who takes it:
    * anyone of the type (someone free, else the least busy), a colleague by name, or a new hire. The sub-task works in the
    * task's folder, in the task's run mode, and starts at once unless the office is at its limit. A sub-task cannot delegate.
+   * Whoever takes it is reserved from the moment they are picked or hired until the sub-task is saved, so no sweep lets
+   * them go with the sub-task on its way to them.
    */
   async delegate(taskId: string, input: DelegateInput): Promise<Result<string, TeamworkFailure>> {
     const brief = input.brief.trim();
@@ -179,26 +184,11 @@ export class TeamworkService {
 
     const [taken, takenFailure] = await this.take(plan, target, chosen);
     if (takenFailure) return Fail(takenFailure);
-    const by = this.by(plan, from);
-    // The brief is not empty, so the sub-task is valid.
-    const task = this.taskLifecycle.createTask({
-      id: this.ids.newId('sub'),
-      floorId: from.floorId,
-      staffId: taken.person.id,
-      agentTypeId: target.id,
-      harnessId: this.agentTypeRules.harnessIdOf(target, this.settings.current().officeHarnessId),
-      prompt: this.teamwork.subTaskPrompt(
-        brief,
-        by.who,
-        from.title,
-        this.specChangeText.briefBlock(owned),
-      ),
-      runMode: from.runMode,
-      ...(from.levels ? { levels: from.levels } : {}),
-      now: this.clock.now(),
-      parentTaskId: from.id,
-    })[0]!;
-    this.journal.save(task);
+    try {
+      this.saveSubTask(plan, from, target, taken.person, brief, owned);
+    } finally {
+      this.reservations.release(taken.person.id);
+    }
     this.runner.pump();
     const [floor] = await this.floors.get(from.floorId);
     const department = floor?.departments.find((d) => d.id === taken.person.departmentId)?.name;
@@ -213,6 +203,37 @@ export class TeamworkService {
         this.settings.current().teamwork === 'lean',
       ),
     );
+  }
+
+  /** The sub-task, in the journal, for the person who takes it. */
+  private saveSubTask(
+    plan: Floorplan,
+    from: Task,
+    target: AgentType,
+    person: StaffMember,
+    brief: string,
+    owned: readonly SpecScenario[],
+  ): void {
+    const by = this.by(plan, from);
+    // The brief is not empty, so the sub-task is valid.
+    const task = this.taskLifecycle.createTask({
+      id: this.ids.newId('sub'),
+      floorId: from.floorId,
+      staffId: person.id,
+      agentTypeId: target.id,
+      harnessId: this.agentTypeRules.harnessIdOf(target, this.settings.current().officeHarnessId),
+      prompt: this.teamwork.subTaskPrompt(
+        brief,
+        by.who,
+        from.title,
+        this.specChangeText.briefBlock(owned),
+      ),
+      runMode: from.runMode,
+      ...(from.levels ? { levels: from.levels } : {}),
+      now: this.clock.now(),
+      parentTaskId: from.id,
+    })[0]!;
+    this.journal.save(task);
   }
 
   /**
@@ -431,7 +452,10 @@ export class TeamworkService {
     return Ok({ kind: 'person', person: named });
   }
 
-  /** Whoever was chosen takes the sub-task: hired now, or there already, starting now or once the office has room. */
+  /**
+   * Whoever was chosen takes the sub-task: hired now, or there already, starting now or once the office has room. They come
+   * back reserved for it; the caller releases them once the sub-task is saved.
+   */
   private async take(
     plan: Floorplan,
     target: AgentType,
@@ -443,6 +467,8 @@ export class TeamworkService {
     >
   > {
     if (chosen.kind === 'person') {
+      const [, goneFailure] = await this.held(chosen.person);
+      if (goneFailure) return Fail(goneFailure);
       const { decision } = this.staffing.checkForPerson(
         chosen.person,
         plan.tasks,
@@ -458,9 +484,27 @@ export class TeamworkService {
       agentTypeId: target.id,
       name: await this.names.pick(plan.people.map((m) => m.name)),
       department: this.staffing.departmentFor(plan.floor, target, plan.people),
+      // Reserved by the staff service before they are on the floor.
+      reserve: true,
     });
     if (failure) return this.refuse(this.messageOf(failure, 'The office could not hire anyone.'));
     return Ok({ person: hired, outcome: 'hired' });
+  }
+
+  /**
+   * The person picked, reserved for the sub-task now. They were picked from the floor as read before, so one who has left
+   * since, or is on their way out, is let go of again and refused.
+   */
+  private async held(person: StaffMember): Promise<Result<void, TeamworkFailure>> {
+    this.reservations.reserve(person.id);
+    const leaving = this.staffService.isLeaving(person.id);
+    const [current, failure] = await this.staff.get(person.id);
+    if (!failure && current && !leaving) return Ok(undefined);
+    this.reservations.release(person.id);
+    if (failure) return Fail(failure);
+    return this.refuse(
+      `${person.name} has just left the floor. Delegate again: colleagues_list shows who works here now.`,
+    );
   }
 
   private async floorplan(floorId: string): Promise<Result<Floorplan, TeamworkFailure>> {
