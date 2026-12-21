@@ -424,11 +424,33 @@ describe('PersonDrawer', () => {
 
       // Assert
       const sheet = screen.getByRole('dialog', { name: 'Fix the VAT rounding' });
-      expect([
-        within(sheet).getByText('Queued · goes to Software Engineer when a slot opens'),
-        within(sheet).getByText('It starts with the first Software Engineer who is free.'),
-        within(sheet).getByText('Write the release notes'),
-      ]).toHaveLength(3);
+      const line = within(sheet).getByText('Queued · goes to Software Engineer when a slot opens');
+      expect({
+        found: [
+          line,
+          within(sheet).getByText('It starts as soon as a Software Engineer has a slot.'),
+          within(sheet).getByText('Write the release notes'),
+        ].length,
+        // The line under the title wraps, so its sentence reads in full.
+        wraps: !line.classList.contains('truncate'),
+      }).toEqual({ found: 3, wraps: true });
+    });
+
+    it('says what it waits for in Portuguese, without a word that depends on gender', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderWithOffice(<PersonDrawer />, {
+        route: '/?task=task-1',
+        snapshot: aSnapshot({ tasks: [waiting] }),
+      });
+
+      // Assert
+      expect(
+        screen.getByText('Começa assim que houver lugar para Software Engineer.'),
+      ).toBeInTheDocument();
+      await act(() => i18n.changeLanguage('en'));
     });
 
     it('names a type that is gone by its id', () => {
