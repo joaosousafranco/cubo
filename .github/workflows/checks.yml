@@ -3,13 +3,16 @@
 # scripts/perf/budgets.json. One Linux job: free on a public repository, and within the free minutes on a private one.
 name: Checks
 
+# Pushes to main, and every pull request: a branch's pushes are checked once, by its pull request.
 on:
   pull_request:
   push:
+    branches: [main]
 
 concurrency:
   group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request makes the older run moot; every run on main finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -21,6 +24,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
