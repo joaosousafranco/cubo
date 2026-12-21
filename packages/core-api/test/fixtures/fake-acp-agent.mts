@@ -202,6 +202,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const [streamChunks = 0, streamTools = 0, streamUsage = 0] = (env.FAKE_ACP_STREAM ?? '')
   .split(',')
   .map((part) => Number(part) || 0);
+/** With FAKE_ACP_STREAM_MS, the pause between streamed updates, as a real agent's tokens arrive over time. */
+const streamPauseMs = Number(env.FAKE_ACP_STREAM_MS ?? 0);
 
 /** The updates FAKE_ACP_STREAM asks for, the tool calls and usage spread among the message chunks. */
 async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => Promise<void>) {
@@ -238,6 +240,7 @@ async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => P
       usages += 1;
       await say({ sessionUpdate: 'usage_update', used: 1000 * usages, size: CONTEXT_WINDOW });
     }
+    if (streamPauseMs > 0) await sleep(streamPauseMs);
   }
 }
 
