@@ -6,7 +6,10 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
+import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
+
 import type { OfficeSelectors } from './OfficeSelectors';
+import type { Review } from './Review';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -25,6 +28,8 @@ export type Decision =
       readonly kind: 'question';
       readonly key: string;
       readonly task: TaskView;
+      /** What the task needs: a question or the user's playbook step. */
+      readonly display: Extract<DisplayState, { state: 'needsYou' }>;
       readonly since: string;
     }
   | {
@@ -57,7 +62,10 @@ export type Bell = { readonly decisions: number; readonly tone?: Tone };
 
 /** What waits on the user: decisions, notices and the bell. */
 export class Attention {
-  constructor(private readonly selectors: OfficeSelectors) {}
+  constructor(
+    private readonly selectors: OfficeSelectors,
+    private readonly review: Review,
+  ) {}
 
   /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
   askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
@@ -65,15 +73,16 @@ export class Attention {
   }
 
   /**
-   * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), questions to answer,
-   * failed tasks and proposed rules. Closed tasks never block anyone.
+   * Everything that blocks someone, the newest first, as the floor's rail lists it: permissions (identical ones as one row), the other tasks that
+   * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
+   * anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
     const groups = new Map<string, Ask[]>();
     for (const task of open) {
       const request = task.pendingPermission;
-      if (!request) continue;
+      if (!request || request.question) continue;
       const key = this.askKey(request);
       groups.set(key, [...(groups.get(key) ?? []), { task, request }]);
     }
@@ -82,23 +91,57 @@ export class Attention {
       const { title, detail } = asks[0]!.request;
       return { kind: 'permission', key, title, ...(detail ? { detail } : {}), asks, since };
     });
-    const questions: Decision[] = open
-      .filter((task) => !task.pendingPermission && this.selectors.needsReply(task))
-      .map((task) => ({
-        kind: 'question',
-        key: `question:${task.id}`,
-        task,
-        since: task.updatedAt,
-      }));
+    const questions: Decision[] = open.flatMap((task) => {
+      const display = this.selectors.displayStateOf(snapshot, task);
+      if (display.state !== 'needsYou' || display.need === 'approve') return [];
+      const since = task.pendingPermission?.requestedAt ?? task.updatedAt;
+      return [{ kind: 'question', key: `question:${task.id}`, task, display, since }];
+    });
     const failed: Decision[] = open
-      .filter((task) => task.status === 'failed')
+      .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'failed')
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
-    return [...permissions, ...questions, ...failed, ...rules].sort((a, b) =>
-      a.since.localeCompare(b.since),
+    return this.newestFirst([...permissions, ...questions, ...failed, ...rules]);
+  }
+
+  /**
+   * The work ready for your review, the packets the Review page lists but the newest first, as the bell lists its decisions:
+   * it blocks nobody, so the bell lists it without ringing.
+   */
+  readyForReview(snapshot: Pick<OfficeSnapshot, 'tasks'>): readonly TaskView[] {
+    // Every packet the Review page lists has a review; equal moments keep the office's order.
+    return [...this.review.waitingPackets(snapshot)].sort((a, b) =>
+      b.review!.since.localeCompare(a.review!.since),
     );
+  }
+
+  /**
+   * What waits on the user on one floor, the newest first, as the floor's Needs-you rail lists it: its tasks' permissions
+   * (only this floor's asks of a request several floors make), the rest of what its tasks need from you, and its failed
+   * tasks. Proposed rules wait in the bell alone.
+   */
+  floorDecisions(
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>,
+    floorId: string,
+  ): readonly Decision[] {
+    return this.newestFirst(
+      this.decisions(snapshot).flatMap((decision): Decision[] => {
+        if (decision.kind === 'rule') return [];
+        if (decision.kind !== 'permission')
+          return decision.task.floorId === floorId ? [decision] : [];
+        const asks = decision.asks.filter((ask) => ask.task.floorId === floorId);
+        if (asks.length === 0) return [];
+        const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
+        return [{ ...decision, asks, since }];
+      }),
+    );
+  }
+
+  /** The work ready for your review on one floor, the newest packet first, as the rail lists its decisions above it. */
+  floorReady(snapshot: Pick<OfficeSnapshot, 'tasks'>, floorId: string): readonly TaskView[] {
+    return this.readyForReview(snapshot).filter((task) => task.floorId === floorId);
   }
 
   /** How many people and tasks wait on a request: the same person can ask on more than one task. */
@@ -118,14 +161,18 @@ export class Attention {
   }
 
   /**
-   * Counts only the decisions waiting: updates are read in their own tab and never ring the bell. A failed task makes it
-   * an error; anything else waiting on the user, a warning.
+   * Counts only the decisions waiting (as `decisions` lists them): updates are read in their own tab and never ring the
+   * bell. It counts tasks, as the floor's rail and wall do: identical requests share one row but each asking task counts.
+   * A failed task makes it an error; anything else waiting on the user, a warning.
    */
-  bellOf(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): Bell {
-    const waiting = this.decisions(snapshot);
+  bellOf(waiting: readonly Decision[]): Bell {
     if (waiting.length === 0) return { decisions: 0 };
     const tone: Tone = waiting.some((decision) => decision.kind === 'failed') ? 'error' : 'warning';
-    return { decisions: waiting.length, tone };
+    const decisions = waiting.reduce(
+      (sum, decision) => sum + (decision.kind === 'permission' ? decision.asks.length : 1),
+      0,
+    );
+    return { decisions, tone };
   }
 
   /** Whether a notice is of the office looking after itself, kept apart from the updates. */
@@ -136,6 +183,11 @@ export class Attention {
   /** Whether a notice needs a decision: the toast shows only these. */
   isDecisionNotice(notice: Notice): boolean {
     return DECISION_KINDS.includes(notice.kind);
+  }
+
+  /** The one order the bell and the rail list decisions in: the newest first. */
+  private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
+    return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
   }
 
   private words(text: string): string {

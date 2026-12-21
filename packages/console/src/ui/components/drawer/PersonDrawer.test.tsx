@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import {
   aFloor,
@@ -10,6 +10,7 @@ import {
   NOW,
 } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { PersonDrawer } from './PersonDrawer';
 
 describe('PersonDrawer', () => {
@@ -96,7 +97,7 @@ describe('PersonDrawer', () => {
     });
   });
 
-  it('tags an auto-hired person and says when they leave without work', () => {
+  it('tags an auto-hired person, and shows no countdown even when an earlier office sent a time to leave', () => {
     // Arrange
     const releaseAt = new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString();
 
@@ -110,26 +111,8 @@ describe('PersonDrawer', () => {
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
     expect({
       tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 18 h') !== null,
-    }).toEqual({ tag: true, leaves: true });
-  });
-
-  it('says only when someone hired by the user leaves', () => {
-    // Arrange
-    const releaseAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-
-    // Act
-    renderWithOffice(<PersonDrawer />, {
-      route,
-      snapshot: aSnapshot({ staff: [aPerson({ releaseAt })] }),
-    });
-
-    // Assert
-    const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect({
-      tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 3 h') !== null,
-    }).toEqual({ tag: false, leaves: true });
+      leaves: within(drawer).queryByText(/leaves in/) !== null,
+    }).toEqual({ tag: true, leaves: false });
   });
 
   it('tags a person hired for one task', () => {
@@ -255,7 +238,12 @@ describe('PersonDrawer', () => {
     const snapshot = aSnapshot({
       tasks: [
         aTask({ updatedAt: '2026-12-11T11:00:00.000Z' }),
-        aTask({ id: 'task-2', title: 'Write the docs', status: 'idle' }),
+        aTask({
+          id: 'task-2',
+          title: 'Write the docs',
+          status: 'idle',
+          review: { since: '2026-12-11T10:00:00.000Z', summary: 'Done', checks: [] },
+        }),
       ],
     });
 
@@ -267,8 +255,31 @@ describe('PersonDrawer', () => {
       const tabs = within(screen.getByRole('navigation', { name: 'Tasks' })).getAllByRole('button');
       expect(tabs.map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
         ['WorkingFix the VAT rounding', 'true'],
-        ['DoneWrite the docs', null],
+        ['Ready for reviewWrite the docs', null],
       ]);
+    });
+
+    it('keeps a state of more than one word whole beside the title, in Portuguese too', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderWithOffice(<PersonDrawer />, { route, snapshot });
+
+      // Assert
+      const tabs = within(screen.getByRole('navigation', { name: 'Tarefas' })).getAllByRole(
+        'button',
+      );
+      expect(
+        tabs.map((tab) => [
+          tab.querySelector('[data-state]')?.textContent,
+          tab.querySelector('[data-state]')?.classList.contains('shrink-0'),
+        ]),
+      ).toEqual([
+        ['A trabalhar', true],
+        ['Pronto para revisão', true],
+      ]);
+      await act(() => i18n.changeLanguage('en'));
     });
 
     it('switches to another task', async () => {
@@ -395,11 +406,33 @@ describe('PersonDrawer', () => {
 
       // Assert
       const sheet = screen.getByRole('dialog', { name: 'Fix the VAT rounding' });
-      expect([
-        within(sheet).getByText('Queued task · Waiting for a Software Engineer'),
-        within(sheet).getByText('It starts with the first Software Engineer who is free.'),
-        within(sheet).getByText('Write the release notes'),
-      ]).toHaveLength(3);
+      const line = within(sheet).getByText('Queued · goes to Software Engineer when a slot opens');
+      expect({
+        found: [
+          line,
+          within(sheet).getByText('It starts as soon as a Software Engineer has a slot.'),
+          within(sheet).getByText('Write the release notes'),
+        ].length,
+        // The line under the title wraps, so its sentence reads in full.
+        wraps: !line.classList.contains('truncate'),
+      }).toEqual({ found: 3, wraps: true });
+    });
+
+    it('says what it waits for in Portuguese, without a word that depends on gender', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderWithOffice(<PersonDrawer />, {
+        route: '/?task=task-1',
+        snapshot: aSnapshot({ tasks: [waiting] }),
+      });
+
+      // Assert
+      expect(
+        screen.getByText('Começa assim que houver lugar para Software Engineer.'),
+      ).toBeInTheDocument();
+      await act(() => i18n.changeLanguage('en'));
     });
 
     it('names a type that is gone by its id', () => {
@@ -410,7 +443,7 @@ describe('PersonDrawer', () => {
       });
 
       // Assert
-      expect(screen.getByText('Queued task · Waiting for a gone')).toBeInTheDocument();
+      expect(screen.getByText('Queued · goes to gone when a slot opens')).toBeInTheDocument();
     });
 
     it('closes the task', async () => {

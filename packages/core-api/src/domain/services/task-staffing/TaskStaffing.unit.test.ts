@@ -288,6 +288,47 @@ describe('TaskStaffing', () => {
       ]);
     });
 
+    it('hires into the department its last person of the type left', async () => {
+      // Arrange
+      const quality = { id: 'dep-2', name: 'Quality', color: 'teal' as const };
+      const office = await loaded({
+        agentTypes: [anAgentType(), tester],
+        floors: [aFloor({ departments: [engineering, quality] })],
+        staff: [
+          aStaffMember(),
+          aStaffMember({ id: 'staff-2', agentTypeId: 'automation-qa', departmentId: 'dep-2' }),
+        ],
+      });
+      await office.staffService.fire('staff-1');
+      await office.staffService.fire('staff-2');
+
+      // Act
+      const [developer] = await office.staffing.assign('floor-1', DEVELOPERS);
+      const [testerHire] = await office.staffing.assign('floor-1', TESTERS);
+
+      // Assert
+      expect({
+        joined: [developer, testerHire].map((s) => s?.assignment.staff?.departmentId),
+        departments: office.floors.find('floor-1')?.departments.map((d) => d.id),
+        questions: office.oracleRuntime.sessions.length,
+      }).toEqual({ joined: ['dep-1', 'dep-2'], departments: ['dep-1', 'dep-2'], questions: 0 });
+    });
+
+    it('gives a new task to nobody who is leaving the floor', async () => {
+      // Arrange
+      const office = await loaded();
+      vi.spyOn(office.staffService, 'isLeaving').mockImplementation((id) => id === 'staff-1');
+
+      // Act
+      const [staffed] = await office.staffing.assign('floor-1', DEVELOPERS);
+
+      // Assert
+      expect([staffed?.assignment.kind, staffed?.assignment.staff?.id]).toEqual([
+        'hired',
+        'hire-1',
+      ]);
+    });
+
     it('asks nothing when hiring is off or the floor has no departments yet', async () => {
       // Arrange
       const off = await loaded({
@@ -476,7 +517,150 @@ describe('TaskStaffing', () => {
       );
 
       // Assert
-      expect(results).toEqual([false, false, false]);
+      expect({
+        results,
+        reserved: [left, taken].map((office) => office.reservations.isReserved('staff-1')),
+      }).toEqual({ results: [false, false, false], reserved: [false, false] });
+    });
+
+    it('lets go of the person once the waiting task is theirs', async () => {
+      // Arrange
+      const office = await loaded({ tasks: [aTask({ staffId: undefined })] });
+
+      // Act
+      const staffed = await office.staffing.staffWaiting(office.journal.get('task-1')!);
+
+      // Assert
+      expect({ staffed, reserved: office.reservations.isReserved('staff-1') }).toEqual({
+        staffed: true,
+        reserved: false,
+      });
+    });
+  });
+
+  describe('someone who leaves while a task picks them', () => {
+    /** Rita leaves the floor while staffing awaits, after it read who is on the floor. */
+    function ritaLeavesWhileItLooks(office: Awaited<ReturnType<typeof loaded>>) {
+      const get = office.agentTypes.get.bind(office.agentTypes);
+      vi.spyOn(office.agentTypes, 'get').mockImplementationOnce(async (id) => {
+        await office.staff.remove('staff-1');
+        return get(id);
+      });
+    }
+
+    it('reserves whoever it picks until they are released', async () => {
+      // Arrange
+      const office = await loaded();
+
+      // Act
+      const [staffed] = await office.staffing.assign('floor-1', DEVELOPERS);
+      const held = office.reservations.isReserved('staff-1');
+      office.staffing.release(staffed!);
+
+      // Assert
+      expect({ held, after: office.reservations.isReserved('staff-1') }).toEqual({
+        held: true,
+        after: false,
+      });
+    });
+
+    it('picks again for a type when the person it picked left before it held them', async () => {
+      // Arrange
+      const office = await loaded();
+      ritaLeavesWhileItLooks(office);
+
+      // Act
+      const [staffed] = await office.staffing.assign('floor-1', DEVELOPERS);
+
+      // Assert
+      expect({
+        assignment: [staffed?.assignment.kind, staffed?.assignment.staff?.id],
+        onFloor: office.staff.all().map((member) => member.id),
+        reserved: ['staff-1', 'hire-1'].map((id) => office.reservations.isReserved(id)),
+      }).toEqual({
+        assignment: ['hired', 'hire-1'],
+        onFloor: ['hire-1'],
+        reserved: [false, true],
+      });
+    });
+
+    it('refuses a task by name when the person left before it held them', async () => {
+      // Arrange
+      const office = await loaded();
+      const get = office.staff.get.bind(office.staff);
+      vi.spyOn(office.staff, 'get').mockImplementationOnce(async (id) => {
+        await office.staff.remove('staff-1');
+        return get(id);
+      });
+
+      // Act
+      const [, failure] = await office.staffing.assign('floor-1', RITA);
+
+      // Assert
+      expect({ failure, reserved: office.reservations.isReserved('staff-1') }).toEqual({
+        failure: new StaffNotFoundFailure('staff-1'),
+        reserved: false,
+      });
+    });
+
+    it.each([
+      ['a check', 'check'],
+      ['an assignment', 'assign'],
+    ] as const)('refuses %s by name for someone on their way out', async (_, operation) => {
+      // Arrange
+      const office = await loaded();
+      vi.spyOn(office.staffService, 'isLeaving').mockImplementation((id) => id === 'staff-1');
+
+      // Act
+      const [, failure] = await office.staffing[operation]('floor-1', RITA);
+
+      // Assert
+      expect(failure).toEqual(new StaffNotFoundFailure('staff-1'));
+    });
+
+    it('refuses a task by name for someone who began to leave after it picked them', async () => {
+      // Arrange
+      const office = await loaded();
+      vi.spyOn(office.staffService, 'isLeaving').mockReturnValueOnce(false).mockReturnValue(true);
+
+      // Act
+      const [, failure] = await office.staffing.assign('floor-1', RITA);
+
+      // Assert
+      expect({ failure, reserved: office.reservations.isReserved('staff-1') }).toEqual({
+        failure: new StaffNotFoundFailure('staff-1'),
+        reserved: false,
+      });
+    });
+
+    it('gives up after picking twice someone who has gone', async () => {
+      // Arrange
+      const office = await loaded({ settings: { autoHire: false } });
+      vi.spyOn(office.staff, 'get').mockResolvedValue([undefined, undefined]);
+
+      // Act
+      const [, failure] = await office.staffing.assign('floor-1', DEVELOPERS);
+
+      // Assert
+      expect({ failure, reserved: office.reservations.isReserved('staff-1') }).toEqual({
+        failure: new StaffNotFoundFailure('staff-1'),
+        reserved: false,
+      });
+    });
+
+    it('reports a storage failure reading the person it picked, and lets go of them', async () => {
+      // Arrange
+      const office = await loaded();
+      office.staff.failOn('get', STORAGE);
+
+      // Act
+      const [, failure] = await office.staffing.assign('floor-1', DEVELOPERS);
+
+      // Assert
+      expect({ failure, reserved: office.reservations.isReserved('staff-1') }).toEqual({
+        failure: STORAGE,
+        reserved: false,
+      });
     });
   });
 });

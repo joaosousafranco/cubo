@@ -155,7 +155,7 @@ describe('PeopleDock', () => {
     renderPeople({ people: ['staff-1'] }, aSnapshot({ tasks: [task] }), client);
 
     // Assert
-    expect(await screen.findByRole('region', { name: 'Ada needs your reply' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Ada needs you' })).toBeInTheDocument();
   });
 
   it('picks which of someone’s open tasks to show', async () => {
@@ -206,7 +206,7 @@ describe('PeopleDock', () => {
         tabs: tabs(),
         shown: screen.getByRole('article').getAttribute('aria-label'),
         onNow: screen.queryByRole('region', { name: 'On now' }),
-        free: within(screen.getByRole('article')).getByText('Free') instanceof HTMLElement,
+        free: within(screen.getByRole('article')).getByText('No task') instanceof HTMLElement,
       }).toEqual({
         sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
         tabs: [['Ada', 'true']],

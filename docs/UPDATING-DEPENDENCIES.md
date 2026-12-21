@@ -138,6 +138,12 @@ gh api repos/joaosousafranco/cubo/actions/jobs/<job id>/logs | grep -E '##\[erro
 
 A failure in one Package job stops the release for every OS: fix it, push, and watch the next run.
 
+Each Package job then checks its packages' sizes against `scripts/perf/budgets.json` (`desktop.*`). That step never
+blocks the release: a package over its budget shows as a warning on the run's summary, naming the package, its size and
+its budget. A dependency update often grows the packages; when one does, say so in the pull request, and record the
+budgets again from that run's packages: `gh run download <run id> --dir <folder>`, then
+`node scripts/perf/check-budgets.mjs --only desktop --desktop <folder>/packages-<os> --record` for each OS.
+
 The macOS arm64 job (`macos-latest`) often waits a long time for a runner: GitHub's Apple-silicon pool is short of
 machines, and a free account gets no priority. If GitHub gives up ("The job was not acquired by Runner of type hosted
 even after multiple attempts"), the job shows as cancelled, and the cause is not in the code. Run it again with

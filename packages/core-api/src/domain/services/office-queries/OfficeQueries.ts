@@ -7,11 +7,9 @@ import { AppRules } from '../../models/AppRules';
 import { DesignRules } from '../../models/DesignRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookRules } from '../../models/PlaybookRules';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Staffing } from '../../models/Staffing';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { StaffingPolicies } from '../../models/StaffingPolicies';
 import type { StorageFailure } from '../../models/StorageFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConsoleBuild } from '../../ports/ConsoleBuild';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ActingLog } from '../acting-log/ActingLog';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -92,14 +90,13 @@ export class OfficeQueries {
     private readonly visitors: VisitorsService,
     private readonly workshops: Workshops,
     private readonly designs: DesignStudio,
-    private readonly staffing: Staffing,
-    private readonly staffingPolicies: StaffingPolicies,
     private readonly playbookRules: PlaybookRules,
     private readonly appRules: AppRules,
     private readonly designRules: DesignRules,
     private readonly scripts: KeptScriptsService,
     private readonly spec: SpecService,
     private readonly specChanges: SpecChangeService,
+    private readonly consoleBuild: ConsoleBuild,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -122,19 +119,7 @@ export class OfficeQueries {
     };
     return Ok({
       floors: floors.map((floor) => ({ ...floor, ...tokens(today.floors, floor.id) })),
-      staff: staff.map((member) => {
-        const floor = floors.find((f) => f.id === member.floorId);
-        const since = this.staffing.withoutWorkSince(member, tasks);
-        const releaseAt =
-          floor && since
-            ? this.staffingPolicies.releaseDue(this.staffingPolicies.staffingPolicy(floor), since)
-            : undefined;
-        return {
-          ...member,
-          ...(releaseAt ? { releaseAt } : {}),
-          ...tokens(today.staff, member.id),
-        };
-      }),
+      staff: staff.map((member) => ({ ...member, ...tokens(today.staff, member.id) })),
       agentTypes: agentTypes.map((type) =>
         type.harnessId
           ? { ...type, harnessId: type.harnessId }
@@ -150,6 +135,7 @@ export class OfficeQueries {
       rules: this.rules.list(),
       acting: this.acting.list(),
       leadLog: this.lead.list(),
+      ...this.buildOf(this.consoleBuild.id()),
       connectors,
       skills: this.skills
         .list()
@@ -193,5 +179,9 @@ export class OfficeQueries {
   private workshopViews(): { workshops?: readonly WorkshopView[] } {
     const workshops = this.workshops.list().map(({ folder: _folder, ...workshop }) => workshop);
     return workshops.length > 0 ? { workshops } : {};
+  }
+
+  private buildOf(buildId: string | undefined): Pick<OfficeSnapshot, 'buildId'> {
+    return buildId ? { buildId } : {};
   }
 }

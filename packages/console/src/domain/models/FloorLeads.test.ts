@@ -1,10 +1,11 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aFloor, aPerson, aSnapshot } from '../../../test/fixtures';
 import { FloorLeads, SEAT_HISTORY } from './FloorLeads';
 import { OfficeSelectors } from './OfficeSelectors';
 
-const selectors = new OfficeSelectors();
+const selectors = new OfficeSelectors(new TaskStates());
 const floorLeads = new FloorLeads(selectors);
 
 const SEAT = { staffId: 'staff-2', since: '2026-12-01T10:00:00.000Z' };
@@ -67,18 +68,11 @@ describe('FloorLeads', () => {
     expect(history.map((each) => each.id)).toEqual(['e-1', 'e-2', 'e-3', 'e-4', 'e-5', 'e-6']);
   });
 
-  it('seats the lead first in their department, and keeps them out of the lounge', () => {
+  it('seats the lead first in their department', () => {
     // Act
     const [group] = selectors.departmentGroups(SNAPSHOT, SNAPSHOT.floors[0]!);
-    const lounge = selectors.loungeOf(SNAPSHOT, 'floor-1');
 
     // Assert
-    expect({
-      desks: group?.staff.map((each) => each.name),
-      lounge: lounge.map((each) => each.name),
-    }).toEqual({
-      desks: ['Rui', 'Ada', 'Eva'],
-      lounge: ['Ada', 'Eva'],
-    });
+    expect(group?.staff.map((each) => each.name)).toEqual(['Rui', 'Ada', 'Eva']);
   });
 });

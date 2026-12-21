@@ -11,11 +11,13 @@ import { HarnessesService } from '../../domain/services/harnesses-service/Harnes
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
 import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
+import { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
 import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../../domain/services/spec-service/SpecService';
+import { StaffReservations } from '../../domain/services/staff-reservations/StaffReservations';
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
@@ -39,9 +41,11 @@ export const peopleProviders: Provider[] = [
   SpecChangeService,
   SpecService,
   OfficeSessions,
+  PeopleLeaving,
   PlaybookLibrary,
   PlaybookRunner,
   RulesService,
+  StaffReservations,
   StaffService,
   TaskRepeats,
   TeamworkService,

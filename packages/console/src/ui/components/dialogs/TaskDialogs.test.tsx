@@ -1,20 +1,24 @@
 import type { PlaybookView, StaffingCheckView } from '@cubo/contract/contract/OfficeSnapshot';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
   aHarness,
   anAgentType,
   aPerson,
+  aRule,
   aSnapshot,
   aTask,
 } from '../../../../test/fixtures';
 import { stubMicrophone } from '../../../../test/microphone';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { type DialogRequest, useDialogs } from './DialogsContext';
 
 function Open({ request }: { request: DialogRequest }) {
@@ -106,6 +110,160 @@ describe('NewTaskDialog', () => {
         },
       ],
       starting: ['Fix the build'],
+    });
+  });
+
+  describe('taking over a failed task', () => {
+    const failed = aTask({ id: 'broken', title: 'Broken build', status: 'failed' });
+    const withFailed = { ...snapshot, tasks: [failed] };
+    const takeOver: DialogRequest = {
+      kind: 'newTask',
+      floorId: 'floor-1',
+      prompt: 'Fix the build',
+      replaces: 'broken',
+    };
+
+    it.each([
+      {
+        language: 'en',
+        says: 'Once this task starts, “Broken build” is closed and its card goes.',
+      },
+      {
+        language: 'pt-PT',
+        says: 'Quando esta tarefa começar, “Broken build” é fechada e o seu cartão desaparece.',
+      },
+    ])('says it closes the failed task once it starts ($language)', async ({ language, says }) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderWithOffice(<Open request={takeOver} />, { snapshot: withFailed });
+
+      // Assert
+      expect((await screen.findByRole('dialog')).textContent).toContain(says);
+      await act(() => i18n.changeLanguage('en'));
+    });
+
+    it.each([
+      {
+        language: 'en',
+        says: '“Broken build” is working again, so it stays open once this task starts.',
+      },
+      {
+        language: 'pt-PT',
+        says: '“Broken build” voltou a trabalhar, por isso fica aberta quando esta tarefa começar.',
+      },
+    ])(
+      'says the task stays open once it works again while the dialog is open ($language)',
+      async ({ language, says }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { client } = renderWithOffice(<Open request={takeOver} />, {
+          snapshot: withFailed,
+        });
+        const dialog = await screen.findByRole('dialog');
+
+        // Act
+        act(() =>
+          client.emit({
+            type: 'snapshot',
+            snapshot: { ...snapshot, tasks: [{ ...failed, status: 'working' }] },
+          }),
+        );
+
+        // Assert
+        expect(dialog.textContent).toContain(says);
+        await act(() => i18n.changeLanguage('en'));
+      },
+    );
+
+    it('closes the failed task once the new task starts, so its card goes', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.startResult = Ok({
+        task: aTask({ id: 'new' }),
+        outcome: 'assigned',
+        also: [],
+        notStarted: [],
+      });
+      const { user } = renderWithOffice(<Open request={takeOver} />, {
+        snapshot: withFailed,
+        client,
+      });
+      await screen.findByRole('dialog', { name: 'New task' });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Give task' }));
+
+      // Assert
+      await waitFor(() =>
+        expect(client.commands.map((command) => command.name)).toEqual([
+          'tasks.create',
+          'tasks.close',
+        ]),
+      );
+      expect(client.commands[1]).toEqual({ name: 'tasks.close', input: { taskId: 'broken' } });
+    });
+
+    it.each([
+      {
+        change: 'retried',
+        tasks: [{ ...failed, status: 'working' as const }],
+        told: [['“Broken build” was left open: it is working again.']],
+      },
+      { change: 'closed', tasks: [], told: [] },
+    ])(
+      'closes nothing when the task was $change while the dialog was open, and says why it stays',
+      async ({ tasks, told }) => {
+        // Arrange
+        const info = vi.spyOn(toast, 'info').mockImplementation(() => 0);
+        const client = new FakeOfficeClient();
+        client.startResult = Ok({
+          task: aTask({ id: 'new' }),
+          outcome: 'assigned',
+          also: [],
+          notStarted: [],
+        });
+        const { user } = renderWithOffice(<Open request={takeOver} />, {
+          snapshot: withFailed,
+          client,
+        });
+        await screen.findByRole('dialog', { name: 'New task' });
+        client.hold('starts');
+        await user.click(screen.getByRole('button', { name: 'Give task' }));
+
+        // Act
+        act(() =>
+          client.emit({
+            type: 'snapshot',
+            snapshot: { ...snapshot, tasks },
+          }),
+        );
+        act(() => client.release('starts'));
+        await settle();
+
+        // Assert
+        expect({
+          commands: client.commands.map((command) => command.name),
+          told: info.mock.calls,
+        }).toEqual({ commands: ['tasks.create'], told });
+        info.mockRestore();
+      },
+    );
+
+    it('leaves the failed task open when the new task does not start', async () => {
+      // Arrange
+      const { user, client } = renderWithOffice(<Open request={takeOver} />, {
+        snapshot: withFailed,
+      });
+      await screen.findByRole('dialog', { name: 'New task' });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Give task' }));
+      await settle();
+
+      // Assert
+      expect(client.commands.map((command) => command.name)).toEqual(['tasks.create']);
     });
   });
 
@@ -420,7 +578,7 @@ describe('NewTaskDialog', () => {
     // Assert
     expect({
       prompt: await screen.findByLabelText('What should be done?'),
-      usual: screen.getByText('A Reviewer task usually takes 300K–700K tokens.'),
+      usual: screen.getByText('Reviewer tasks usually take 300K–700K tokens.'),
     }).toEqual({
       prompt: expect.objectContaining({ value: 'You: Why?\n\nGrace: Because.' }),
       usual: expect.anything(),
@@ -657,6 +815,50 @@ describe('NewTaskDialog', () => {
 
     // Assert
     expect(await screen.findByRole('button', { name: 'Give task' })).toBeDisabled();
+  });
+});
+
+describe('NewTaskDialog checks', () => {
+  it('says the work will wait while the floor has no checks, and not once it has one or the switch is off', async () => {
+    // Arrange
+    const { user, unmount } = renderWithOffice(
+      <Open request={{ kind: 'newTask', floorId: 'floor-1' }} />,
+    );
+    await screen.findByRole('dialog', { name: 'New task' });
+    const noChecks = screen.getByRole('link', { name: 'Add checks' }).getAttribute('href');
+
+    // Act
+    await user.click(screen.getByRole('switch', { name: 'Finish on its own' }));
+    const switchedOff = screen.queryByText('This floor has no checks yet.');
+    unmount();
+    renderWithOffice(<Open request={{ kind: 'newTask', floorId: 'floor-1' }} />, {
+      snapshot: aSnapshot({ rules: [aRule()] }),
+    });
+    await screen.findByRole('dialog', { name: 'New task' });
+    const withCheck = screen.queryByText('This floor has no checks yet.');
+
+    // Assert
+    expect({ noChecks, switchedOff, withCheck }).toEqual({
+      noChecks: '/floors/floor-1/rules?section=check',
+      switchedOff: null,
+      withCheck: null,
+    });
+  });
+
+  it('still says the floor has no checks when its only checks wait for the user’s OK or are for another agent type', async () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'newTask', floorId: 'floor-1' }} />, {
+      snapshot: aSnapshot({
+        rules: [
+          aRule({ id: 'suggested', suggested: true }),
+          aRule({ id: 'other', agentTypeId: 'elsewhere' }),
+        ],
+      }),
+    });
+    await screen.findByRole('dialog', { name: 'New task' });
+
+    // Assert
+    expect(screen.getByText('This floor has no checks yet.')).toBeInTheDocument();
   });
 });
 

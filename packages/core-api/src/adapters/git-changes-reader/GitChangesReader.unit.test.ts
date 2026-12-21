@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TestModels } from '../../../test/TestModels';
@@ -6,6 +6,7 @@ import { TestModels } from '../../../test/TestModels';
 import { MAX_READ_BYTES } from '../../domain/models/Files';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { GitChangesReader } from './GitChangesReader';
 
 const models = new TestModels();
@@ -42,7 +43,11 @@ async function repository(parent: string) {
 describe('GitChangesReader', () => {
   let parent: string;
   let folder: string;
-  const reader = new GitChangesReader(new GitCommand(), models.files);
+  const reader = new GitChangesReader(
+    new GitCommand(),
+    models.files,
+    new OfficeIgnoreFile(new GitCommand()),
+  );
 
   beforeEach(async () => {
     parent = await mkdtemp(join(tmpdir(), 'xp-changes-'));
@@ -130,10 +135,11 @@ describe('GitChangesReader', () => {
 
       // Act
       const [, outside] = await reader.original(parent, 'README.md');
-      const [, noCommit] = await new GitChangesReader(new GitCommand(), models.files).original(
-        empty,
-        'README.md',
-      );
+      const [, noCommit] = await new GitChangesReader(
+        new GitCommand(),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).original(empty, 'README.md');
 
       // Assert
       expect([outside, noCommit].map((failure) => failure instanceof WorkspaceFailure)).toEqual([
@@ -144,7 +150,11 @@ describe('GitChangesReader', () => {
 
     it('fails when git cannot show a file it listed', async () => {
       // Arrange
-      const reading = new GitChangesReader(new ProgramGit(join(parent, 'fake-git')), models.files);
+      const reading = new GitChangesReader(
+        new ProgramGit(join(parent, 'fake-git')),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      );
       await writeFile(
         join(parent, 'fake-git'),
         '#!/bin/sh\nif [ "$1" = "ls-tree" ]; then printf "100644 blob abc 9\\tREADME.md\\n"; exit 0; fi\nexit 1\n',
@@ -183,6 +193,25 @@ describe('GitChangesReader', () => {
         { path: 'renamed.ts', change: 'new' },
         { path: 'notes.md', change: 'new' },
       ]);
+    });
+
+    it('replaces an old ignore file of only * before it lists, so the apps it hid are listed', async () => {
+      // Arrange: a checkout from before, whose untracked `.cubo/.gitignore` of `*` hides an app built there.
+      await mkdir(join(folder, '.cubo', 'apps', 'board'), { recursive: true });
+      await writeFile(join(folder, '.cubo', '.gitignore'), '*\n');
+      await writeFile(join(folder, '.cubo', 'apps', 'board', 'APP.md'), 'app\n');
+
+      // Act
+      const [artifacts] = await reader.sinceBase(folder, 'main');
+
+      // Assert
+      expect({
+        artifacts,
+        ignore: await readFile(join(folder, '.cubo', '.gitignore'), 'utf8'),
+      }).toEqual({
+        artifacts: [{ path: '.cubo/apps/board/APP.md', change: 'new' }],
+        ignore: 'attachments/\nscripts/\n.gitignore\n',
+      });
     });
 
     it('lists what a branch committed since the base, read from the repository', async () => {
@@ -224,10 +253,11 @@ describe('GitChangesReader', () => {
       });
 
       // Act
-      const [, failure] = await new GitChangesReader(new ProgramGit(fake), models.files).sinceBase(
-        folder,
-        'main',
-      );
+      const [, failure] = await new GitChangesReader(
+        new ProgramGit(fake),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).sinceBase(folder, 'main');
 
       // Assert
       expect(failure).toBeInstanceOf(WorkspaceFailure);

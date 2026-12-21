@@ -20,6 +20,7 @@ import {
   TriangleAlert,
   Wrench,
 } from 'lucide-react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ColleagueMessages } from '../../../domain/models/ColleagueMessages';
 import { LineDiff } from '../../../domain/models/LineDiff';
@@ -46,6 +47,7 @@ const NOTICE_KEYS = {
   'office:turn-interrupted': 'drawer.notice.turnInterrupted',
   'office:turn-stalled': 'drawer.notice.turnStalled',
   'office:turn-stalled-stopped': 'drawer.notice.turnStalledStopped',
+  'office:packet-failed': 'drawer.notice.packetFailed',
   'office:rewound': 'drawer.notice.rewound',
   'office:chat-stopped': 'drawer.notice.chatStopped',
   'office:chat-not-resumed': 'drawer.notice.chatNotResumed',
@@ -223,7 +225,12 @@ function CompactionLine({ entry }: { entry: Extract<TranscriptEntry, { kind: 'co
   );
 }
 
-export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
+/** Memoised: a transcript that grows draws only its new entries; an entry kept from before is the same object. */
+export const TranscriptEntryView = memo(function TranscriptEntryView({
+  entry,
+}: {
+  entry: TranscriptEntry;
+}) {
   const repeats = useInjection(Repeats);
   const { t } = useTranslation();
   const noticeText = useNoticeText();
@@ -283,4 +290,4 @@ export function TranscriptEntryView({ entry }: { entry: TranscriptEntry }) {
         </p>
       );
   }
-}
+});

@@ -1,11 +1,12 @@
-import type { StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { OfficeSnapshot, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
 import { useInjection } from '@jsfsi-core/ts-react';
+import type { TFunction } from 'i18next';
 import { Crown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { cn } from '../primitives/utils';
 
 /** The mark of the person at the floor's head desk. */
@@ -25,10 +26,11 @@ export function LeadBadge({ className }: { className?: string }) {
 }
 
 /** One line of the seat's history, in the reader's words. */
-function useEntryText() {
-  const selectors = useInjection(OfficeSelectors);
-  const { t } = useTranslation();
-  const snapshot = useSnapshot();
+function entryText(
+  selectors: OfficeSelectors,
+  snapshot: OfficeSnapshot,
+  t: TFunction,
+): (entry: LeadEntry) => string {
   return (entry: LeadEntry) => {
     // A task given out keeps the name of who got it; other entries keep what was said.
     const kept = entry.kind === 'gave' ? entry.text : undefined;
@@ -46,10 +48,17 @@ function useEntryText() {
 export function LeadSeat({ person }: { person: StaffMemberView }) {
   const floorLeads = useInjection(FloorLeads);
   const { t, i18n } = useTranslation();
-  const snapshot = useSnapshot();
-  const text = useEntryText();
-  const seat = floorLeads.seatOf(snapshot, person);
-  const history = floorLeads.seatHistory(snapshot, person.floorId);
+  const selectors = useInjection(OfficeSelectors);
+  // The seat and its history in the reader's words, as plain data: drawn again only when they change.
+  const { seat, history } = useOfficeView((snapshot) => {
+    const text = entryText(selectors, snapshot, t);
+    return {
+      seat: floorLeads.seatOf(snapshot, person),
+      history: floorLeads
+        .seatHistory(snapshot, person.floorId)
+        .map((entry) => ({ id: entry.id, text: text(entry) })),
+    };
+  });
   return (
     <section aria-label={t('lead.title')} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -68,7 +77,7 @@ export function LeadSeat({ person }: { person: StaffMemberView }) {
         <ul aria-label={t('lead.history')} className="flex flex-col gap-1 border-l pl-3">
           {history.map((entry) => (
             <li key={entry.id} className="text-xs text-muted-foreground">
-              {text(entry)}
+              {entry.text}
             </li>
           ))}
         </ul>

@@ -50,7 +50,7 @@ function Choice({
 /**
  * What the bar has no room for on smaller screens: the floors and the dock's panes (below 1024px), on phones the pages,
  * the language and the theme and, below 640px, the search, the slots and the settings. It closes when the user goes to
- * another page.
+ * another page, and when a dialog opens.
  */
 export function MenuSheet({
   theme,
@@ -64,7 +64,7 @@ export function MenuSheet({
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n } = useTranslation();
-  const { openDialog } = useDialogs();
+  const { openDialog, dialog } = useDialogs();
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const { change } = useDock();
@@ -75,6 +75,10 @@ export function MenuSheet({
   const suggested = useChatSuggested();
 
   useEffect(() => setOpen(false), [pathname]);
+  // A dialog opened from the menu (a floor's settings, renaming it…) is the user's next step: the sheet gets out of its way.
+  useEffect(() => {
+    if (dialog) setOpen(false);
+  }, [dialog]);
 
   const language = currentLanguage(i18n.language);
   return (

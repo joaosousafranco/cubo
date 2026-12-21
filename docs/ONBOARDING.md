@@ -154,8 +154,8 @@ A **staff member** (a person) is an agent hired as an **agent type**.
    below), give a **Name** (left empty, you get a random one) and, if you like, a **Model**.
 3. Choose **Hire**.
 
-**You should see** the person in the **Lounge**, *Without work*, and the floor counting *1 free*. People take a desk
-when they get a task. The bell in the top bar has a notification under *Updates* that they joined.
+**You should see** the person at a desk in the department, with *No task*. Someone you hire by hand stays until you
+fire them, whatever their tasks; someone the office hires for a task leaves the floor once their last task closes. The bell in the top bar has a notification under *Updates* that they joined.
 
 You do not have to hire by hand: a task given to an agent type hires someone of that type when nobody is free.
 
@@ -206,7 +206,7 @@ You now have a running office. The [README](../README.md#using-the-office) descr
 | --- | --- |
 | **Floor** | A project folder opened in the office. It holds departments and their people. On a git repository, each task works in a worktree of its own. |
 | **Department** | A group of desks on a floor, such as *Engineering* or *Product*. People are hired into a department, which can hire a default agent type. |
-| **Staff member (person)** | An agent hired into a department as one agent type. It takes tasks and shows what it is doing. People without work wait in the lounge and leave after a while. |
+| **Staff member (person)** | An agent hired into a department as one agent type. It takes tasks and shows what it is doing. People leave the floor once their last task closes. |
 | **Agent type** | A role you can hire: instructions, the harness that runs it, the skills it reads and how freely it may act. Cubo comes with ten, from Unit Director to Documentation Producer. |
 | **Task** | A piece of work given to a person, with its own conversation, files and review. A person can give part of a task to a colleague as a sub-task. |
 | **Harness** | The program that runs an agent and speaks the Agent Client Protocol, such as Claude Code. The office starts it and talks to it over stdio. |

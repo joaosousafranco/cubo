@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TestModels } from '../../../test/TestModels';
@@ -8,6 +8,7 @@ import { FolderAccessFailure } from '../../domain/models/FolderAccessFailure';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 import { GitCommand } from '../git-command/GitCommand';
 import { NodeFolderInspector } from '../node-folder-inspector/NodeFolderInspector';
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { GitWorktrees } from './GitWorktrees';
 
 const models = new TestModels();
@@ -125,6 +126,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [made] = await worktrees.create(
         folder,
@@ -148,6 +150,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [made] = await worktrees.create(
         folder,
@@ -173,6 +176,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [worktree] = await worktrees.create(
         folder,
@@ -180,6 +184,9 @@ describe('git workspaces', () => {
         'main',
       );
       const created = existsSync(join(worktree!.path, 'README.md'));
+      const sameStart =
+        (await git(worktree!.path, 'rev-parse', 'HEAD')) ===
+        (await git(folder, 'rev-parse', 'main'));
 
       // Act
       const [, failure] = await worktrees.remove(worktree!);
@@ -187,6 +194,7 @@ describe('git workspaces', () => {
       // Assert
       expect({
         worktree,
+        sameStart,
         created,
         failure,
         gone: existsSync(worktree!.path),
@@ -197,12 +205,109 @@ describe('git workspaces', () => {
           path: join(parent, 'orders-api.worktrees', 'ada-1'),
           branch: 'office/ada-1',
         },
+        sameStart: true,
         created: true,
         failure: undefined,
         gone: false,
         branches: 'office/ada-1',
       });
     });
+
+    it('ignores the office’s scratch in .cubo in a new worktree, not its apps, unless the repository has its own ignore file there', async () => {
+      // Arrange
+      const folder = await repository(parent);
+      await mkdir(join(parent, 'tracked'));
+      const tracked = await repository(join(parent, 'tracked'));
+      await mkdir(join(tracked, '.cubo'));
+      await writeFile(join(tracked, '.cubo', '.gitignore'), 'attachments/\n');
+      await git(tracked, 'add', '.');
+      await git(tracked, 'commit', '-q', '-m', 'Ignore attachments');
+      const worktrees = new GitWorktrees(
+        new GitCommand(),
+        new FileSystemErrors(),
+        models.accessRefusalCheck,
+        models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
+      );
+
+      // Act
+      const [made] = await worktrees.create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
+      const [own] = await worktrees.create(tracked, { slug: 'rui', branch: 'office/rui' }, 'main');
+      for (const worktree of [made!, own!]) {
+        for (const [where, name] of [
+          ['scripts', 'count.sh'],
+          ['attachments', 'notes.txt'],
+          ['apps/board', 'APP.md'],
+        ] as const) {
+          await mkdir(join(worktree.path, '.cubo', where), { recursive: true });
+          await writeFile(join(worktree.path, '.cubo', where, name), 'text\n');
+        }
+      }
+
+      // Assert
+      expect({
+        ignore: await readFile(join(made!.path, '.cubo', '.gitignore'), 'utf8'),
+        status: (await git(made!.path, 'status', '--porcelain', '--untracked-files=all')).trim(),
+        kept: await readFile(join(own!.path, '.cubo', '.gitignore'), 'utf8'),
+      }).toEqual({
+        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        status: '?? .cubo/apps/board/APP.md',
+        kept: 'attachments/\n',
+      });
+    });
+
+    it('leaves an old ignore file of only * that the repository tracks in a new worktree: it is the repository’s choice', async () => {
+      // Arrange
+      const folder = await repository(parent);
+      await mkdir(join(folder, '.cubo'));
+      await writeFile(join(folder, '.cubo', '.gitignore'), '*\n\n');
+      await git(folder, 'add', '--force', '.cubo/.gitignore');
+      await git(folder, 'commit', '-q', '-m', 'Old office ignore');
+      const worktrees = new GitWorktrees(
+        new GitCommand(),
+        new FileSystemErrors(),
+        models.accessRefusalCheck,
+        models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
+      );
+
+      // Act
+      const [made] = await worktrees.create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
+
+      // Assert: the worktree is as the repository keeps it, with nothing to commit.
+      expect({
+        ignore: await readFile(join(made!.path, '.cubo', '.gitignore'), 'utf8'),
+        status: await git(made!.path, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ ignore: '*\n\n', status: '' });
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'writes nothing through a .cubo the repository keeps as a link',
+      async () => {
+        // Arrange
+        const folder = await repository(parent);
+        const elsewhere = join(parent, 'elsewhere');
+        await mkdir(elsewhere);
+        await symlink(elsewhere, join(folder, '.cubo'));
+        await git(folder, 'add', '.');
+        await git(folder, 'commit', '-q', '-m', 'Link');
+
+        // Act
+        const [worktree] = await new GitWorktrees(
+          new GitCommand(),
+          new FileSystemErrors(),
+          models.accessRefusalCheck,
+          models.folderAccess,
+          new OfficeIgnoreFile(new GitCommand()),
+        ).create(folder, { slug: 'ada', branch: 'office/ada' }, 'main');
+
+        // Assert
+        expect({
+          made: worktree?.branch,
+          written: existsSync(join(elsewhere, '.gitignore')),
+        }).toEqual({ made: 'office/ada', written: false });
+      },
+    );
 
     it('starts from the repository’s HEAD without a base branch', async () => {
       // Arrange
@@ -214,10 +319,14 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       ).create(folder, { slug: 'ada-2', branch: 'office/ada-2' }, undefined);
 
       // Assert
-      expect(existsSync(join(worktree!.path, 'README.md'))).toBe(true);
+      expect({
+        made: existsSync(join(worktree!.path, 'README.md')),
+        start: await git(worktree!.path, 'rev-parse', 'HEAD'),
+      }).toEqual({ made: true, start: await git(folder, 'rev-parse', 'HEAD') });
     });
 
     it('refuses a worktree that is already there, and one git cannot make', async () => {
@@ -228,6 +337,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       );
       await worktrees.create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
 
@@ -237,8 +347,15 @@ describe('git workspaces', () => {
         worktrees.create(folder, { slug: 'ada-3', branch: 'office/ada-1' }, undefined),
       ]);
 
+      const [, noBase] = await worktrees.create(
+        folder,
+        { slug: 'ada-4', branch: 'office/ada-4' },
+        'no-such-branch',
+      );
+
       // Assert
-      expect({ there: there?.message, taken: taken?.message }).toEqual({
+      expect({ there: there?.message, taken: taken?.message, noBase: noBase?.message }).toEqual({
+        noBase: expect.stringMatching(/^git worktree add failed: /),
         there: `A worktree already exists at ${join(parent, 'orders-api.worktrees', 'ada-1')}.`,
         taken: expect.stringMatching(/^git worktree add failed: .*office\/ada-1/),
       });
@@ -256,6 +373,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
+          new OfficeIgnoreFile(new GitCommand()),
         );
         const beside = join(holder, 'orders-api.worktrees');
         await chmod(holder, 0o555);
@@ -317,6 +435,7 @@ describe('git workspaces', () => {
           new FileSystemErrors(),
           models.accessRefusalCheck,
           models.folderAccess,
+          new OfficeIgnoreFile(new GitCommand()),
         ).create(folder, { slug: 'ada-1', branch: 'office/ada-1' }, undefined);
 
         // Assert
@@ -334,6 +453,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       );
       const [worktree] = await worktrees.create(
         folder,
@@ -352,6 +472,38 @@ describe('git workspaces', () => {
       });
     });
 
+    it.skipIf(process.platform === 'win32' || asRoot)(
+      'keeps a worktree it cannot read, whose changes are not known',
+      async () => {
+        // Arrange
+        const folder = await repository(parent);
+        const worktrees = new GitWorktrees(
+          new GitCommand(),
+          new FileSystemErrors(),
+          models.accessRefusalCheck,
+          models.folderAccess,
+          new OfficeIgnoreFile(new GitCommand()),
+        );
+        const [worktree] = await worktrees.create(
+          folder,
+          { slug: 'ada-1', branch: 'office/ada-1' },
+          undefined,
+        );
+        await writeFile(join(worktree!.path, 'new.txt'), 'work in progress');
+        await chmod(worktree!.path, 0o000);
+
+        // Act
+        const [, failure] = await worktrees.remove(worktree!);
+        await chmod(worktree!.path, 0o755);
+
+        // Assert
+        expect({
+          failed: failure !== undefined,
+          kept: existsSync(join(worktree!.path, 'new.txt')),
+        }).toEqual({ failed: true, kept: true });
+      },
+    );
+
     it('says so when git cannot run', async () => {
       // Arrange
       const folder = await repository(parent);
@@ -362,6 +514,7 @@ describe('git workspaces', () => {
         new FileSystemErrors(),
         models.accessRefusalCheck,
         models.folderAccess,
+        new OfficeIgnoreFile(new GitCommand()),
       ).create(folder, { slug: 'x', branch: 'office/x' }, undefined);
 
       // Assert

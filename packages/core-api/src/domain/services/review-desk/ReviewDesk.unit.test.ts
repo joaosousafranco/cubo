@@ -1,19 +1,28 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { SpecDelta } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, aTask } from '../../../../test/builders';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
+import { GitCommand } from '../../../adapters/git-command/GitCommand';
+import { CommitFailure } from '../../models/CommitFailure';
 import { CopyBlockedFailure } from '../../models/CopyBlockedFailure';
 import { DeskTaskFailure } from '../../models/DeskTaskFailure';
+import { MergeConflictFailure } from '../../models/MergeConflictFailure';
 import { NoBranchFailure } from '../../models/NoBranchFailure';
-import { MAX_CHECK_OUTPUT } from '../../models/Review';
+import { MAX_CHECK_OUTPUT, MAX_UNCOMMITTED_LISTED } from '../../models/Review';
 import type { SpecCapability } from '../../models/SpecCapability';
 import type { SpecChange } from '../../models/SpecChange';
 import { SpecPicksNeededFailure } from '../../models/SpecPicksNeededFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+import { UncommittedWorkFailure } from '../../models/UncommittedWorkFailure';
 import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { CHECK_TIMEOUT_MS } from './ReviewDesk';
 
@@ -183,6 +192,31 @@ describe('ReviewDesk', () => {
       expect(built.journal.get('task-1')!.review).toBeUndefined();
     });
 
+    it('leaves a task the user rewound while its checks ran waiting for their message', async () => {
+      // Arrange
+      const built = await office([aTask({ status: 'idle', turns: 1 })]);
+      await built.rules.add({ kind: 'check', title: 'Build', text: 'npm run build' });
+      built.checks.hold();
+      built.checks.prints('ok');
+
+      // Act
+      const ending = built.review.turnEnded(built.journal.get('task-1')!);
+      await Promise.resolve();
+      built.journal.save({
+        ...built.journal.get('task-1')!,
+        recap: 'The conversation up to there',
+      });
+      built.checks.release();
+      await ending;
+
+      // Assert
+      const tasks = built.journal.all();
+      expect({
+        review: built.journal.get('task-1')!.review,
+        shown: new TaskStates().displayStateOf(tasks[0]!, { tasks }),
+      }).toEqual({ review: undefined, shown: { state: 'needsYou', need: 'message' } });
+    });
+
     it('follows a pull request a reply names instead of making a packet, and stays on it', async () => {
       // Arrange
       const built = await office([
@@ -320,6 +354,307 @@ describe('ReviewDesk', () => {
       });
     });
 
+    describe('work nobody committed', () => {
+      const DIRTY = ['src/new.ts', 'README.md'];
+      const dirtyOffice = async () => {
+        const built = await office([
+          aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+        ]);
+        built.branches.dirty.set(WORKTREE.path, DIRTY);
+        return built;
+      };
+
+      it('lists the files nobody committed on the packet', async () => {
+        // Arrange
+        const built = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        const many = Array.from({ length: MAX_UNCOMMITTED_LISTED + 1 }, (_, i) => `f${i}.ts`);
+        built.branches.dirty.set(WORKTREE.path, many);
+        const clean = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        const unread = await office([aTask({ status: 'idle', turns: 1, worktree: WORKTREE })]);
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        for (const one of [built, clean, unread])
+          await one.review.turnEnded(one.journal.get('task-1')!);
+
+        // Assert
+        expect(
+          [built, clean, unread].map((one) => one.journal.get('task-1')?.review?.uncommitted),
+        ).toEqual([
+          { paths: many.slice(0, MAX_UNCOMMITTED_LISTED), count: MAX_UNCOMMITTED_LISTED + 1 },
+          undefined,
+          undefined,
+        ]);
+      });
+
+      it('writes no note onto a packet dropped while a keep read the files nobody committed', async () => {
+        // Arrange: the keep's read of git waits while the user drops the packet.
+        const built = await dirtyOffice();
+        let dropped = (): void => undefined;
+        built.branches.pause = new Promise((resume) => {
+          dropped = resume;
+        });
+        const keeping = built.review.keep('task-1');
+        await vi.waitFor(() => expect(built.branches.pause).toBeUndefined());
+
+        // Act
+        await built.review.drop('task-1');
+        dropped();
+        const [, failure] = await keeping;
+
+        // Assert
+        expect({ failure, task: built.journal.get('task-1') }).toEqual({
+          failure: new UncommittedWorkFailure(2),
+          task: expect.objectContaining({ outcome: 'dropped' }),
+        });
+        expect(built.journal.get('task-1')).not.toHaveProperty('review');
+      });
+
+      it('lists the files nobody committed again each time Review reads the packet’s files', async () => {
+        // Arrange: a packet built while its worktree could not be read, so it noted no files; now it can be read.
+        const readable = await dirtyOffice();
+        const committed = await office([
+          aTask({
+            status: 'idle',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        const unread = await office([
+          aTask({
+            status: 'idle',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        const [files, failure] = await readable.review.taskFiles('task-1');
+        for (const one of [committed, unread]) await one.review.taskFiles('task-1');
+
+        // Assert: what Review reads is the files service's list; the note follows the worktree, or stays when unread.
+        expect({
+          files,
+          failure,
+          notes: [readable, committed, unread].map(
+            (one) => one.journal.get('task-1')?.review?.uncommitted,
+          ),
+        }).toEqual({
+          files: (await readable.filesService.taskFiles('task-1'))[0],
+          failure: undefined,
+          notes: [{ paths: DIRTY, count: 2 }, undefined, { paths: DIRTY, count: 2 }],
+        });
+      });
+
+      it('keeps what a ship found while Review was reading the packet’s files', async () => {
+        // Arrange: each read of the files waits while a ship runs; one ship conflicts, one commits then fails to merge,
+        // one delivers.
+        const conflicted = await office([
+          aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+        ]);
+        conflicted.branches.conflicts = ['a.ts'];
+        const emptied = await dirtyOffice();
+        emptied.journal.save({
+          ...emptied.journal.get('task-1')!,
+          review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+        });
+        emptied.branches.mergeFails = 'It conflicts.';
+        const delivered = await dirtyOffice();
+        const reads = [conflicted, emptied, delivered].map((one) => {
+          let shipped = (): void => undefined;
+          one.branches.pause = new Promise((resume) => {
+            shipped = resume;
+          });
+          return { read: one.review.taskFiles('task-1'), shipped };
+        });
+        // Each read has reached git before its ship starts.
+        await vi.waitFor(() =>
+          expect([conflicted, emptied, delivered].map((one) => one.branches.pause)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+          ]),
+        );
+
+        // Act
+        await conflicted.review.ship('task-1', 'merge');
+        await emptied.review.ship('task-1', 'merge', {}, {}, true);
+        await delivered.review.ship('task-1', 'merge', {}, {}, true);
+        for (const { read, shipped } of reads) {
+          shipped();
+          await read;
+        }
+
+        // Assert: the stale read wrote nothing over the ship's result.
+        expect(delivered.journal.get('task-1')?.outcome).toBe('delivered');
+        expect([conflicted, emptied, delivered].map((one) => one.journal.get('task-1'))).toEqual([
+          expect.objectContaining({
+            review: { ...PACKET, mergeConflict: { into: 'main', files: ['a.ts'] } },
+          }),
+          expect.objectContaining({ review: PACKET }),
+          // A delivered task has no packet any more: nothing is written onto it.
+          expect.not.objectContaining({ review: expect.anything() }),
+        ]);
+      });
+
+      it('saves the packet only when the files nobody committed changed', async () => {
+        // Arrange
+        const listed = await dirtyOffice();
+        listed.journal.save({
+          ...listed.journal.get('task-1')!,
+          review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+        });
+        const clean = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+        const before = [listed, clean].map((one) => one.events.ofType('task.changed').length);
+
+        // Act
+        for (const one of [listed, clean]) await one.review.taskFiles('task-1');
+
+        // Assert
+        expect(
+          [listed, clean].map((one, i) => one.events.ofType('task.changed').length - before[i]!),
+        ).toEqual([0, 0]);
+      });
+
+      it('reads the files of a task that is not an open packet without touching its note', async () => {
+        // Arrange
+        const working = await office([aTask({ status: 'working', worktree: WORKTREE })]);
+        const ended = await office([
+          aTask({ status: 'closed', worktree: WORKTREE, review: PACKET, outcome: 'kept' }),
+        ]);
+        const plain = await office([aTask({ status: 'idle', review: PACKET })]);
+        for (const one of [working, ended, plain]) one.branches.dirty.set(WORKTREE.path, DIRTY);
+
+        // Act
+        const [, missing] = await working.review.taskFiles('nope');
+        for (const one of [working, ended, plain]) await one.review.taskFiles('task-1');
+
+        // Assert
+        expect({
+          missing: missing instanceof TaskNotFoundFailure,
+          reviews: [working, ended, plain].map((one) => one.journal.get('task-1')?.review),
+        }).toEqual({ missing: true, reviews: [undefined, PACKET, PACKET] });
+      });
+
+      it('merges, asks for a pull request or keeps nothing while files are not committed, and lists them on the packet', async () => {
+        // Arrange
+        const built = await dirtyOffice();
+
+        // Act
+        const failures = [
+          (await built.review.ship('task-1', 'merge'))[1],
+          (await built.review.ship('task-1', 'pullRequest'))[1],
+          (await built.review.keep('task-1'))[1],
+        ];
+
+        // Assert
+        expect({
+          failures,
+          task: built.journal.get('task-1'),
+          calls: built.branches.calls,
+        }).toEqual({
+          failures: Array.from({ length: 3 }, () => new UncommittedWorkFailure(2)),
+          // The packet was built clean (or git could not be read then): it now shows the "Commit and …" buttons.
+          task: expect.objectContaining({
+            status: 'idle',
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+          calls: [],
+        });
+      });
+
+      it('commits them first when the user asks, then merges, asks for a pull request or keeps', async () => {
+        // Arrange
+        const merged = await dirtyOffice();
+        const asked = await dirtyOffice();
+        const kept = await dirtyOffice();
+        const commit = `commit ${WORKTREE.path} Uncommitted work from Fix it`;
+
+        // Act
+        await merged.review.ship('task-1', 'merge', {}, {}, true);
+        await asked.review.ship('task-1', 'pullRequest', {}, {}, true);
+        await kept.review.keep('task-1', true);
+
+        // Assert
+        expect({
+          merged: [merged.branches.calls, merged.journal.get('task-1')?.outcome],
+          asked: [asked.branches.calls, asked.journal.get('task-1')?.following !== undefined],
+          kept: [kept.branches.calls, kept.journal.get('task-1')?.outcome],
+        }).toEqual({
+          merged: [[commit, 'merge /work/orders-api office/ada main'], 'delivered'],
+          asked: [[commit], true],
+          kept: [[commit], 'kept'],
+        });
+      });
+
+      it('stops listing the files once they are committed, even when the merge after fails', async () => {
+        // Arrange: the packet lists the files, as after a refused ship.
+        const built = await office([
+          aTask({
+            status: 'idle',
+            title: 'Fix it',
+            worktree: WORKTREE,
+            review: { ...PACKET, uncommitted: { paths: DIRTY, count: 2 } },
+          }),
+        ]);
+        built.branches.dirty.set(WORKTREE.path, DIRTY);
+        built.branches.mergeFails = 'It conflicts.';
+
+        // Act
+        const [, failure] = await built.review.ship('task-1', 'merge', {}, {}, true);
+
+        // Assert: the packet shows the plain Merge, pull request and Keep again.
+        expect({
+          failure: failure instanceof WorkspaceFailure && failure.message,
+          task: built.journal.get('task-1'),
+        }).toEqual({
+          failure: 'It conflicts.',
+          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+        });
+      });
+
+      it('keeps a packet with no worktree without asking git about commits', async () => {
+        // Arrange
+        const built = await office([aTask({ status: 'idle', review: PACKET })]);
+
+        // Act
+        const [, failure] = await built.review.keep('task-1');
+
+        // Assert
+        expect({
+          failure,
+          outcome: built.journal.get('task-1')?.outcome,
+          calls: built.branches.calls,
+        }).toEqual({ failure: undefined, outcome: 'kept', calls: [] });
+      });
+
+      it('ships as before when nothing is left to commit, and stops when the commit or the reading fails', async () => {
+        // Arrange
+        const clean = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+        const commitFails = await dirtyOffice();
+        commitFails.branches.commitFails = 'no identity';
+        const unread = await dirtyOffice();
+        unread.branches.uncommittedFails = 'not a repository';
+
+        // Act
+        const [, cleanFailure] = await clean.review.ship('task-1', 'merge', {}, {}, true);
+        const [, commitFailure] = await commitFails.review.ship('task-1', 'merge', {}, {}, true);
+        const [, unreadFailure] = await unread.review.keep('task-1', true);
+
+        // Assert
+        expect({
+          clean: [cleanFailure, clean.branches.calls],
+          commit: [commitFailure, commitFails.journal.get('task-1')?.outcome],
+          unread: [unreadFailure, unread.journal.get('task-1')?.outcome],
+        }).toEqual({
+          clean: [undefined, ['merge /work/orders-api office/ada main']],
+          commit: [new CommitFailure('no identity'), undefined],
+          unread: [new WorkspaceFailure('not a repository'), undefined],
+        });
+      });
+    });
+
     it('keeps the packet when its branch does not merge', async () => {
       // Arrange
       const built = await office(
@@ -340,6 +675,52 @@ describe('ReviewDesk', () => {
         failure: 'It conflicts.',
         task: expect.objectContaining({ status: 'idle', review: PACKET }),
         calls: ['merge /work/orders-api office/ada -'],
+      });
+    });
+
+    it('keeps the packet with the files that conflict, so the user can send it back to resolve', async () => {
+      // Arrange
+      const built = await office([aTask({ status: 'idle', worktree: WORKTREE, review: PACKET })]);
+      built.branches.conflicts = ['CHANGELOG.md'];
+
+      // Act
+      const [, failure] = await built.review.ship('task-1', 'merge');
+
+      // Assert
+      expect({ failure, task: built.journal.get('task-1') }).toEqual({
+        failure: new MergeConflictFailure('main', ['CHANGELOG.md']),
+        task: expect.objectContaining({
+          status: 'idle',
+          review: { ...PACKET, mergeConflict: { into: 'main', files: ['CHANGELOG.md'] } },
+        }),
+      });
+    });
+
+    it('replaces the conflict note at every later merge: a new conflict, another failure, or a merge that goes through', async () => {
+      // Arrange
+      const noted = { ...PACKET, mergeConflict: { into: 'main', files: ['CHANGELOG.md'] } };
+      const reconflicts = await office([
+        aTask({ status: 'idle', worktree: WORKTREE, review: noted }),
+      ]);
+      reconflicts.branches.conflicts = ['src/a.ts'];
+      const fails = await office([aTask({ status: 'idle', worktree: WORKTREE, review: noted })]);
+      fails.branches.mergeFails = 'main is locked.';
+      const merges = await office([aTask({ status: 'idle', worktree: WORKTREE, review: noted })]);
+
+      // Act
+      await reconflicts.review.ship('task-1', 'merge');
+      await fails.review.ship('task-1', 'merge');
+      await merges.review.ship('task-1', 'merge');
+
+      // Assert
+      expect({
+        reconflicts: reconflicts.journal.get('task-1')?.review?.mergeConflict,
+        fails: fails.journal.get('task-1')?.review,
+        merges: merges.journal.get('task-1')?.review?.mergeConflict,
+      }).toEqual({
+        reconflicts: { into: 'main', files: ['src/a.ts'] },
+        fails: PACKET,
+        merges: undefined,
       });
     });
 
@@ -404,6 +785,100 @@ describe('ReviewDesk', () => {
           ['scratch', 'closed', 'dropped'],
         ],
         calls: ['remove /work/orders-api office/ada'],
+      });
+    });
+
+    it('tells the user the work was kept when a packet whose changes could not be read is dropped', async () => {
+      // Arrange: one worktree git cannot read, one it can, and a packet with no worktree.
+      const folder = await mkdtemp(join(tmpdir(), 'xp-review-drop-'));
+      const git = (...args: string[]) => new GitCommand().run(folder, args);
+      await git('init', '-q', '-b', 'main');
+      await writeFile(join(folder, 'README.md'), '# Orders\n');
+      await git('add', '.');
+      await git(
+        '-c',
+        'user.name=Office',
+        '-c',
+        'user.email=office@example.com',
+        'commit',
+        '-q',
+        '-m',
+        'First',
+      );
+      const readable = { repository: folder, path: folder, branch: 'main' };
+      const built = await office([
+        aTask({
+          id: 'unread',
+          status: 'idle',
+          title: 'Fix it',
+          worktree: WORKTREE,
+          review: PACKET,
+        }),
+        aTask({ id: 'read', status: 'idle', worktree: readable, review: PACKET }),
+        aTask({ id: 'scratch', status: 'idle', review: PACKET }),
+      ]);
+      const { staffId: _nobody, ...alone } = aTask({
+        id: 'alone',
+        status: 'idle',
+        title: 'Alone',
+        worktree: WORKTREE,
+        review: PACKET,
+      });
+      built.journal.save(alone);
+      // Git refuses to delete a branch whose worktree is still there.
+      built.branches.removeFails = 'checked out at the worktree';
+
+      // Act
+      for (const taskId of ['unread', 'read', 'scratch', 'alone']) await built.review.drop(taskId);
+      await rm(folder, { recursive: true, force: true });
+
+      // Assert
+      expect({
+        outcomes: built.journal.all().map((task) => task.outcome),
+        notices: built.events
+          .ofType('notice')
+          .filter((event) => event.notice.kind === 'workKept')
+          .map((event) => event.notice),
+      }).toEqual({
+        outcomes: ['dropped', 'dropped', 'dropped', 'dropped'],
+        notices: [
+          {
+            kind: 'workKept',
+            taskId: 'unread',
+            title: 'Fix it',
+            staffId: expect.any(String),
+            branch: WORKTREE.branch,
+            folder: WORKTREE.path,
+          },
+          {
+            kind: 'workKept',
+            taskId: 'alone',
+            title: 'Alone',
+            branch: WORKTREE.branch,
+            folder: WORKTREE.path,
+          },
+        ],
+      });
+    });
+
+    it('says nothing was kept when work whose changes could not be read is removed all the same', async () => {
+      // Arrange: the base cannot be found, so the changes cannot be read, but the worktree is clean and goes.
+      const built = await office([
+        aTask({ status: 'idle', title: 'Fix it', worktree: WORKTREE, review: PACKET }),
+      ]);
+
+      // Act
+      await built.review.drop('task-1');
+
+      // Assert
+      expect({
+        outcome: built.journal.get('task-1')?.outcome,
+        calls: built.branches.calls,
+        kept: built.events.ofType('notice').filter((event) => event.notice.kind === 'workKept'),
+      }).toEqual({
+        outcome: 'dropped',
+        calls: ['remove /work/orders-api office/ada'],
+        kept: [],
       });
     });
 
@@ -488,6 +963,24 @@ describe('ReviewDesk', () => {
 
       // Assert
       expect(built.checks.calls[0]?.cwd).toBe(COPY.path);
+    });
+
+    it('makes a packet that changed no file and no spec an answer, and one whose changes could not be read not', async () => {
+      // Arrange
+      const answered = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      const unread = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      const changed = await office([aTask({ status: 'idle', turns: 1, copy: COPY })], aFloor());
+      unread.copies.failOn('changes', 'The copy could not be read.');
+      changed.copies.changed = [{ path: 'README.md', change: 'changed' }];
+
+      // Act
+      for (const built of [answered, unread, changed])
+        await built.review.turnEnded(built.journal.get('task-1')!);
+
+      // Assert
+      expect(
+        [answered, unread, changed].map((built) => built.journal.get('task-1')?.review?.answer),
+      ).toEqual([true, undefined, undefined]);
     });
 
     it('writes the copy back to the floor, with the user’s picks, before it delivers the work', async () => {
@@ -596,6 +1089,8 @@ describe('ReviewDesk', () => {
 
   describe('finishing on its own', () => {
     const PASSED = { title: 'Build', command: 'npm run build', passed: true, output: 'built' };
+    /** A packet whose checks all passed: the only kind that may ship without the user. */
+    const CHECKED = { ...PACKET, checks: [PASSED] };
 
     it('accepts a done packet of a task that finishes on its own, and merges one with a branch', async () => {
       // Arrange
@@ -612,7 +1107,7 @@ describe('ReviewDesk', () => {
           turns: 1,
           finishOnItsOwn: true,
           worktree: WORKTREE,
-          review: PACKET,
+          review: CHECKED,
         }),
       ]);
 
@@ -639,6 +1134,7 @@ describe('ReviewDesk', () => {
     it.each([
       ['the user decides', { finishOnItsOwn: undefined }],
       ['no packet was made', { review: undefined }],
+      ['the floor has no checks', { review: PACKET }],
       ['a check failed', { review: { ...PACKET, checks: [{ ...PASSED, passed: false }] } }],
       [
         'its person asks the user something',
@@ -658,12 +1154,16 @@ describe('ReviewDesk', () => {
       ],
       ['a pull request is followed', { following: { since: PACKET.since } }],
       ['it is one attempt of a race', { race: { id: 'race-1', attempt: 1, of: 2 } }],
+      [
+        'files were not committed',
+        { review: { ...CHECKED, uncommitted: { paths: ['a.ts'], count: 1 } } },
+      ],
       ['it is working again', { status: 'working' as const }],
       ['it moved on to another turn', { turns: 2 }],
     ])('leaves a packet for the user when %s', async (_, changes) => {
       // Arrange
       const built = await office([
-        aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET, ...changes }),
+        aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: CHECKED, ...changes }),
       ]);
 
       // Act
@@ -673,10 +1173,33 @@ describe('ReviewDesk', () => {
       expect(built.journal.get('task-1')?.outcome).toBeUndefined();
     });
 
+    it('closes an answer instead of shipping it, and does not count it delivered', async () => {
+      // Arrange
+      const built = await office([
+        aTask({
+          status: 'idle',
+          turns: 1,
+          finishOnItsOwn: true,
+          worktree: WORKTREE,
+          review: { ...CHECKED, answer: true },
+        }),
+      ]);
+
+      // Act
+      await built.review.finishOnItsOwn(built.journal.get('task-1')!);
+
+      // Assert
+      expect({
+        status: built.journal.get('task-1')?.status,
+        outcome: built.journal.get('task-1')?.outcome,
+        calls: built.branches.calls,
+      }).toEqual({ status: 'closed', outcome: undefined, calls: [] });
+    });
+
     it('leaves a packet for the user when its branch does not merge, and a task that is gone', async () => {
       // Arrange
       const built = await office([
-        aTask({ status: 'idle', finishOnItsOwn: true, worktree: WORKTREE, review: PACKET }),
+        aTask({ status: 'idle', finishOnItsOwn: true, worktree: WORKTREE, review: CHECKED }),
       ]);
       built.branches.mergeFails = 'It conflicts.';
 
@@ -686,7 +1209,7 @@ describe('ReviewDesk', () => {
 
       // Assert
       expect(built.journal.get('task-1')).toEqual(
-        expect.objectContaining({ status: 'idle', review: PACKET }),
+        expect.objectContaining({ status: 'idle', review: CHECKED }),
       );
     });
   });
@@ -1063,6 +1586,66 @@ describe('ReviewDesk', () => {
         }).toEqual({ titles: ['Pay by card', 'merged', 'accepted'], left: [], notices: [] });
       });
 
+      it('a branch the user already merged by hand is delivered with its change, and the user told it is already in', async () => {
+        // Arrange
+        const built = await withSpec(
+          [
+            aTask({
+              id: 'merged',
+              title: 'Pay by card',
+              staffId: 'staff-1',
+              status: 'idle',
+              worktree: WORKTREE,
+              review: PACKET,
+            }),
+          ],
+          [intended('merged', [adding('merged')])],
+        );
+        built.branches.alreadyIn = true;
+        const { staffId: _nobody, ...unstaffed } = aTask({
+          id: 'unstaffed',
+          title: 'Nobody’s',
+          status: 'idle',
+          worktree: WORKTREE,
+          review: PACKET,
+        });
+        built.journal.save(unstaffed);
+
+        // Act
+        const [, failure] = await built.review.ship('merged', 'merge');
+        await built.review.ship('unstaffed', 'merge');
+
+        // Assert
+        expect({
+          failure,
+          outcome: built.journal.get('merged')?.outcome,
+          titles: titles(built),
+          calls: built.branches.calls,
+          told: built.events
+            .ofType('notice')
+            .filter((event) => event.notice.kind === 'alreadyMerged')
+            .map((event) => event.notice),
+        }).toEqual({
+          failure: undefined,
+          outcome: 'delivered',
+          titles: ['Pay by card', 'merged'],
+          calls: [
+            'merge /work/orders-api office/ada main',
+            'merge /work/orders-api office/ada main',
+          ],
+          told: [
+            {
+              kind: 'alreadyMerged',
+              taskId: 'merged',
+              title: 'Pay by card',
+              staffId: 'staff-1',
+              into: 'main',
+            },
+            { kind: 'alreadyMerged', taskId: 'unstaffed', title: 'Nobody’s', into: 'main' },
+          ],
+        });
+      });
+
       it('a pull request waits, then writes its change once when both the report and a look see it merged', async () => {
         // Arrange
         const built = await withSpec(
@@ -1173,10 +1756,41 @@ describe('ReviewDesk', () => {
         });
       });
 
+      it('a packet that changed no file but intends a spec change is not an answer', async () => {
+        // Arrange
+        const copy = {
+          taskId: 'task-1',
+          source: '/work/orders-api',
+          path: '/office/floors/floor-1/tasks/task-1/copy/files',
+        };
+        const built = await withSpec(
+          [aTask({ status: 'idle', turns: 1, copy })],
+          [intended('task-1', [adding('Receipt')])],
+        );
+
+        // Act
+        await built.review.turnEnded(built.journal.get('task-1')!);
+
+        // Assert
+        expect(built.journal.get('task-1')?.review).toEqual(
+          expect.not.objectContaining({ answer: true }),
+        );
+      });
+
       it('finishing on its own writes the change and tells the user', async () => {
         // Arrange
         const built = await withSpec(
-          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [
+            aTask({
+              status: 'idle',
+              turns: 1,
+              finishOnItsOwn: true,
+              review: {
+                ...PACKET,
+                checks: [{ title: 'Build', command: 'npm run build', passed: true, output: '' }],
+              },
+            }),
+          ],
           [intended('task-1', [adding('Receipt')])],
         );
 
@@ -1235,8 +1849,12 @@ describe('ReviewDesk', () => {
 
       it('finishing on its own leaves a packet for the user while an out-of-date delta has no pick', async () => {
         // Arrange
+        const checked = {
+          ...PACKET,
+          checks: [{ title: 'Build', command: 'npm run build', passed: true, output: '' }],
+        };
         const built = await withSpec(
-          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: PACKET })],
+          [aTask({ status: 'idle', turns: 1, finishOnItsOwn: true, review: checked })],
           [intended('task-1', [OUTDATED])],
         );
 
@@ -1250,7 +1868,7 @@ describe('ReviewDesk', () => {
           change: built.specChanges.of('task-1')?.id,
           notices: specNotices(built),
         }).toEqual({
-          task: expect.objectContaining({ status: 'idle', review: PACKET }),
+          task: expect.objectContaining({ status: 'idle', review: checked }),
           titles: ['Pay by card'],
           change: 'task-1',
           notices: [],

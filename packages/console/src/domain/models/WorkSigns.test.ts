@@ -1,4 +1,5 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { LivingFloor } from './LivingFloor';
@@ -9,8 +10,11 @@ import { SIGN_STATES, WORK_POSES } from './WorkSign';
 import { WorkSigns } from './WorkSigns';
 
 const workSigns = new WorkSigns(
-  new LivingFloor(new OfficeSelectors(), new TaskTree(new OfficeSelectors())),
-  new NameCards(new OfficeSelectors(), new TaskTree(new OfficeSelectors())),
+  new LivingFloor(new OfficeSelectors(new TaskStates())),
+  new NameCards(
+    new OfficeSelectors(new TaskStates()),
+    new TaskTree(new OfficeSelectors(new TaskStates())),
+  ),
 );
 
 const ADA = aPerson();
@@ -24,7 +28,17 @@ describe('WorkSigns', () => {
 
     // Assert
     expect(lists).toEqual({
-      states: ['work', 'hand', 'done', 'failed', 'quiet', 'free'],
+      states: [
+        'needsYou',
+        'failed',
+        'readyForReview',
+        'working',
+        'queued',
+        'delivered',
+        'stopped',
+        'closed',
+        'noTask',
+      ],
       poses: ['typing', 'reading', 'running', 'browsing'],
     });
   });
@@ -32,23 +46,23 @@ describe('WorkSigns', () => {
   it('reads a state from a name card, and no task without one', () => {
     // Act
     const states = [
-      workSigns.signStateOf({ tone: 'hand', title: 'Fix VAT' }),
+      workSigns.signStateOf({ state: 'needsYou', title: 'Fix VAT' }),
       workSigns.signStateOf(undefined),
     ];
 
     // Assert
-    expect(states).toEqual(['hand', 'free']);
+    expect(states).toEqual(['needsYou', 'noTask']);
   });
 
   it.each([
-    ['work', 'typing', 'typing'],
-    ['work', 'browsing', 'browsing'],
-    ['work', 'thinking', 'work'],
-    ['work', undefined, 'work'],
-    ['work', 'waiting', 'work'],
-    ['hand', 'waiting', 'hand'],
-    ['done', 'waiting', 'done'],
-    ['free', undefined, 'free'],
+    ['working', 'typing', 'typing'],
+    ['working', 'browsing', 'browsing'],
+    ['working', 'thinking', 'working'],
+    ['working', undefined, 'working'],
+    ['working', 'waiting', 'working'],
+    ['needsYou', 'waiting', 'needsYou'],
+    ['readyForReview', 'waiting', 'readyForReview'],
+    ['noTask', undefined, 'noTask'],
   ] as const)('shows %s while %s as %s', (state, pose, kind) => {
     // Act
     const shown = workSigns.signKindOf(state, pose);
@@ -61,26 +75,55 @@ describe('WorkSigns', () => {
     [
       'what someone at work does',
       [aTask({ status: 'working', doing: 'reading' })],
-      {
-        kind: 'reading',
-        state: 'work',
-        pose: 'reading',
-      },
+      { kind: 'reading', state: 'working' },
     ],
     [
       'plain work while thinking',
-      [aTask({ status: 'starting' })],
-      { kind: 'work', state: 'work', pose: 'thinking' },
+      [aTask({ status: 'working' })],
+      { kind: 'working', state: 'working' },
     ],
     [
       'a raised hand while waiting on the user',
       [aTask({ status: 'waiting' })],
-      { kind: 'hand', state: 'hand' },
+      { kind: 'needsYou', state: 'needsYou' },
     ],
-    ['a tick once done', [aTask({ status: 'idle' })], { kind: 'done', state: 'done' }],
+    [
+      'an eye on work ready for review',
+      [aTask({ status: 'idle', review: { since: '', summary: '', checks: [] } })],
+      { kind: 'readyForReview', state: 'readyForReview' },
+    ],
+    [
+      'a tick once their part is delivered',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main', outcome: 'delivered' }),
+      ],
+      { kind: 'delivered', state: 'delivered' },
+    ],
+    [
+      'a box once their part closed without an ending',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main' }),
+      ],
+      { kind: 'closed', state: 'closed' },
+    ],
+    [
+      'never a tick for a part closed without an ending',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main', outcome: 'dropped' }),
+      ],
+      { kind: 'closed', state: 'closed' },
+    ],
+    ['a pause once stopped', [aTask({ status: 'stopped' })], { kind: 'stopped', state: 'stopped' }],
     ['a cross on failure', [aTask({ status: 'failed' })], { kind: 'failed', state: 'failed' }],
-    ['a pause while queued', [aTask({ status: 'queued' })], { kind: 'quiet', state: 'quiet' }],
-    ['a cup without a task', [], { kind: 'free', state: 'free' }],
+    [
+      'an hourglass while queued',
+      [aTask({ status: 'queued' })],
+      { kind: 'queued', state: 'queued' },
+    ],
+    ['a cup without a task', [], { kind: 'noTask', state: 'noTask' }],
   ] as const)('signs %s', (_case, tasks, sign) => {
     // Act
     const shown = signWith([...tasks]);

@@ -44,6 +44,19 @@ describe('failureMessage', () => {
       { name: 'InvalidKeptScriptFailure', why: 'unheard of', message: 'Server words.' },
       'Server words.',
     ],
+    [
+      {
+        name: 'MergeConflictFailure',
+        into: 'main',
+        files: ['CHANGELOG.md', 'src/a.ts'],
+        message: 'x',
+      },
+      'This branch conflicts with main in CHANGELOG.md and src/a.ts. Keep it as a branch, or send it back to resolve, in Review.',
+    ],
+    [
+      { name: 'CommitFailure', reason: 'git commit failed: Lint failed: notes.md' },
+      'The files could not be committed, so nothing was shipped and they stay as they were. Git said: git commit failed: Lint failed: notes.md',
+    ],
     [{ name: 'KeptScriptNotFoundFailure', scriptId: 's-1' }, 'That script was removed.'],
     [
       { name: 'HiddenAgentTypeFailure', agentTypeId: 'floor-director', message: 'x' },
@@ -81,6 +94,73 @@ describe('failureMessage', () => {
       '1 alteração à especificação do piso está desatualizada: escolha se a aplica ou não e entregue de novo.',
       '2 alterações à especificação do piso estão desatualizadas: escolha se aplica ou não cada uma e entregue de novo.',
     ]);
+  });
+
+  it('explains a failure whose words depend on a count, in English and in Portuguese', async () => {
+    // Arrange: only the plural forms of these words exist, none without a count.
+    const one = { name: 'UncommittedWorkFailure', count: 1 };
+    const two = { name: 'UncommittedWorkFailure', count: 2 };
+
+    // Act
+    const english = [failureMessage(one, i18n.t), failureMessage(two, i18n.t)];
+    await i18n.changeLanguage('pt-PT');
+    const portuguese = [failureMessage(one, i18n.t), failureMessage(two, i18n.t)];
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: [
+        '1 file in the task’s worktree was not committed: use the “Commit and …” buttons in Review.',
+        '2 files in the task’s worktree were not committed: use the “Commit and …” buttons in Review.',
+      ],
+      portuguese: [
+        '1 ficheiro na worktree da tarefa não tem commit: use os botões “Fazer commit e …” na Revisão.',
+        '2 ficheiros na worktree da tarefa não têm commit: use os botões “Fazer commit e …” na Revisão.',
+      ],
+    });
+  });
+
+  it('explains a merge with nothing to merge, or over a base with uncommitted changes, in both languages', async () => {
+    // Arrange
+    const nothing = {
+      name: 'NothingToMergeFailure',
+      branch: 'office/ada',
+      into: 'main',
+      message: 'Server words.',
+    };
+    const dirty = { name: 'BaseUncommittedFailure', into: 'main', message: 'Server words.' };
+
+    // Act
+    const english = [failureMessage(nothing, i18n.t), failureMessage(dirty, i18n.t)];
+    await i18n.changeLanguage('pt-PT');
+    const portuguese = [failureMessage(nothing, i18n.t), failureMessage(dirty, i18n.t)];
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: [
+        'This branch brings nothing main does not have yet, so there is nothing to merge. Keep it as a branch, or drop it.',
+        'main has changes nobody committed. Commit them first, then merge again.',
+      ],
+      portuguese: [
+        'Este ramo não traz nada que main ainda não tenha, por isso não há nada para integrar. Guarde-o como ramo ou descarte-o.',
+        'main tem alterações sem commit. Faça commit delas primeiro e integre de novo.',
+      ],
+    });
+  });
+
+  it('explains a commit git refused in Portuguese', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+
+    // Act
+    const message = failureMessage({ name: 'CommitFailure', reason: 'hook <failed>' }, i18n.t);
+    await i18n.changeLanguage('en');
+
+    // Assert
+    expect(message).toBe(
+      'Não foi possível fazer commit dos ficheiros: nada foi entregue e eles ficam como estavam. O git disse: hook <failed>',
+    );
   });
 
   it('explains a kept script refusal in Portuguese', async () => {

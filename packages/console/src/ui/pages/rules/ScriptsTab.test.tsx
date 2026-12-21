@@ -1,4 +1,5 @@
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, aKeptScript, aSnapshot } from '../../../../test/fixtures';
@@ -44,7 +45,7 @@ function renderScripts(overrides: Partial<OfficeSnapshot> = {}, client = new Fak
     scripts: [KEPT, GLOBAL, PROPOSAL, VERSION, ELSEWHERE],
     ...overrides,
   });
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return {
     ...renderWithOffice(<RulesSection floor={floor} />, {
       client,

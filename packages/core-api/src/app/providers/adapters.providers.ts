@@ -19,6 +19,7 @@ import { ProfileHolders } from '../../adapters/chrome-process/ProfileHolders';
 import { ChromeTestBrowsers } from '../../adapters/chrome-test-browsers/ChromeTestBrowsers';
 import { PlaywrightRun } from '../../adapters/chrome-test-browsers/PlaywrightRun';
 import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind/ConnectorClientsByKind';
+import { ConsoleBundle } from '../../adapters/console-bundle/ConsoleBundle';
 import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
 import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
 import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
@@ -48,6 +49,7 @@ import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
+import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
@@ -67,6 +69,7 @@ import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
+import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
@@ -177,6 +180,7 @@ export const adaptersProviders: Provider[] = [
   DeckScratch,
   PlaywrightRun,
   FileSystemErrors,
+  OfficeIgnoreFile,
   GitCommand,
   FolderSnapshot,
   GitCheckpoints,
@@ -194,6 +198,7 @@ export const adaptersProviders: Provider[] = [
   { provide: Checkpoints, useClass: FolderCheckpoints },
   { provide: Clock, useClass: SystemClock },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
+  { provide: ConsoleBuild, useClass: ConsoleBundle },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
   { provide: FileOpener, useClass: SystemFileOpener },
   { provide: FileStamps, useClass: NodeFileStamps },

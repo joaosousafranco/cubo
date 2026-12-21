@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LocalStore } from '../src/adapters/local-store/LocalStore';
 import { OfficeStateChanges } from '../src/domain/models/OfficeStateChanges';
+import { SnapshotSharing } from '../src/domain/models/SnapshotSharing';
 import { OfficeStore } from '../src/domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../src/domain/services/preferences-service/PreferencesService';
 import { AppProviders } from '../src/ui/app/AppProviders';
@@ -50,7 +51,12 @@ export function renderWithOffice(ui: ReactNode, options: RenderOptions = {}) {
   const client = options.client ?? new FakeOfficeClient();
   const streams = options.streams ?? new FakeBrowserStreams();
   const painter = options.painter ?? new FakeFramePainter();
-  const store = new OfficeStore(client, new OfficeStateChanges(), streams, painter);
+  const store = new OfficeStore(
+    client,
+    new OfficeStateChanges(new SnapshotSharing()),
+    streams,
+    painter,
+  );
   store.connect();
   if (options.snapshot !== null) {
     client.status('online');

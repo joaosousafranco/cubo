@@ -49,6 +49,8 @@ export const taskArtifactsSchema = z.object({
   workspaceId: z.string().optional(),
   files: z.array(z.object({ path: z.string(), change: z.enum(ARTIFACT_CHANGES) })),
   truncated: z.boolean(),
+  /** The list could not be read: it is empty, and says nothing about what the work changed. */
+  known: z.literal(false).optional(),
 });
 
 export type WorkspaceView = z.infer<typeof workspaceSchema>;

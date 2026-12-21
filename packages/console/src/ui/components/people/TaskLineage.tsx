@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Designs } from '../../../domain/models/Designs';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { TaskTree } from '../../../domain/models/TaskTree';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useDock } from '../dock/DockControl';
 import { withDesign } from '../dock/DockState';
 import { TaskFlowView } from '../drawer/TaskFlowView';
@@ -23,8 +23,14 @@ export function TaskLineage({ task }: { task: TaskView }) {
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const chain = taskTree.lineageOf(snapshot, task);
+  // Each part with who has it, as plain data: the lineage draws again only when one of them changes.
+  const chain = useOfficeView((snapshot) =>
+    taskTree.lineageOf(snapshot, task).map((each) => ({
+      task: each,
+      person: selectors.personById(snapshot, each.staffId),
+      worker: taskTree.workerName(snapshot, each),
+    })),
+  );
   if (chain.length === 1) return null;
   const role = (index: number) =>
     index === 0
@@ -36,8 +42,7 @@ export function TaskLineage({ task }: { task: TaskView }) {
     <nav aria-label={t('card.lineage.title')} className="flex flex-col gap-1.5">
       <h3 className="text-xs font-medium text-muted-foreground">{t('card.lineage.title')}</h3>
       <ol className="flex flex-col gap-1">
-        {chain.map((each, index) => {
-          const person = selectors.personById(snapshot, each.staffId);
+        {chain.map(({ task: each, person, worker }, index) => {
           const current = each.id === task.id;
           return (
             <li
@@ -53,9 +58,7 @@ export function TaskLineage({ task }: { task: TaskView }) {
                   <Avatar look={person.look} name={person.name} size={18} />
                 </span>
               )}
-              <span className="shrink-0 text-xs font-medium">
-                {taskTree.workerName(snapshot, each)}
-              </span>
+              <span className="shrink-0 text-xs font-medium">{worker}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{role(index)}</span>
               <Link
                 to={taskPath(each)}
@@ -83,9 +86,8 @@ export function TaskLineage({ task }: { task: TaskView }) {
 export function PersonFlow({ task }: { task: TaskView }) {
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const navigate = useNavigate();
-  const root = taskTree.lineageOf(snapshot, task)[0]!;
+  const root = useOfficeView((snapshot) => taskTree.lineageOf(snapshot, task)[0]!);
   return (
     <details aria-label={t('flow.label')} className="group rounded-lg border">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
@@ -112,7 +114,7 @@ export function PersonFlow({ task }: { task: TaskView }) {
 export function TaskDesigns({ task }: { task: TaskView }) {
   const designModel = useInjection(Designs);
   const { t } = useTranslation();
-  const designs = designModel.designsOfTask(useSnapshot(), task.id);
+  const designs = useOfficeView((snapshot) => designModel.designsOfTask(snapshot, task.id));
   const { change } = useDock();
   if (designs.length === 0) return null;
   return (

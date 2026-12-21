@@ -77,10 +77,12 @@ export type FloorView = {
   readonly createdAt: string;
   /** A git floor: each task works in a worktree of its own, from this branch. */
   readonly git?: { readonly baseBranch?: string };
-  /** The floor's own staffing; what it leaves out follows the office (auto-hire) or the defaults (release after 48 h). */
+  /** The floor's own staffing; what it leaves out follows the office. */
   readonly staffing?: {
     readonly autoHire?: boolean;
+    /** @deprecated Stored by earlier offices and no longer used: people leave when their last task closes. */
     readonly release?: boolean;
+    /** @deprecated Stored by earlier offices and no longer used: people leave when their last task closes. */
     readonly releaseAfterHours?: number;
   };
   /** The floor's autonomy dial; left out, the office's default run mode decides. */
@@ -94,6 +96,8 @@ export type FloorView = {
   /** The office-wide agent types and skills the user removed from this floor's library. */
   readonly hiddenTypes?: readonly string[];
   readonly hiddenSkills?: readonly string[];
+  /** The office also writes the floor's library into the project, for agents run outside it; left out, it does not. */
+  readonly libraryInProject?: true;
 };
 
 export type StaffMemberView = {
@@ -109,7 +113,7 @@ export type StaffMemberView = {
   readonly notes: string;
   readonly hiredAt: string;
   readonly autoHired: boolean;
-  /** When the person leaves if they get no work before then; left out while they have work or release is off. */
+  /** @deprecated No longer sent: people leave when their last task closes. Removed in a later release. */
   readonly releaseAt?: string;
   /** Tokens their turns took today. */
   readonly tokensToday?: number;
@@ -406,6 +410,8 @@ export type TaskView = {
   readonly race?: TaskRace;
   /** What happened before a rewind, for the next session. */
   readonly recap?: string;
+  /** The user interrupted its last turn and sent nothing after: it waits for their message. Gone once a turn starts. */
+  readonly turnInterrupted?: true;
   /** How often the user stepped in: a message, a steer, an answer, an interrupt, a rewind or a playbook gate. */
   readonly touches?: number;
   /** How often the user sent the work back from review. */
@@ -435,6 +441,12 @@ export type ReviewView = {
   readonly locked?: readonly string[];
   /** Files the person's account may not write, with the fix for them. */
   readonly refused?: FolderAccessQuestion;
+  /** The work changed no file and no spec, as the office read it: there is nothing to ship, only to read and close. */
+  readonly answer?: true;
+  /** Files nobody committed in the task's worktree: some named, `count` in all. Shipping commits them first, when asked. */
+  readonly uncommitted?: { readonly paths: readonly string[]; readonly count: number };
+  /** Merging the branch conflicted with the base (`into`) in `files`: it stays, to keep or to send back to resolve. */
+  readonly mergeConflict?: { readonly into: string; readonly files: readonly string[] };
 };
 
 /** A task that repeats itself, as its person decided; the user can pause it, run it now or end it. */
@@ -575,6 +587,11 @@ export type OfficeSnapshot = {
   readonly acting: readonly ActingView[];
   /** What the floors' leads did, newest first. */
   readonly leadLog: readonly LeadEntry[];
+  /**
+   * The build of the console the office serves; left out when it serves none. A tab that loaded another build reloads
+   * itself, or offers to.
+   */
+  readonly buildId?: string;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   readonly skills: readonly SkillView[];

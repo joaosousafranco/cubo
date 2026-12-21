@@ -1,0 +1,18 @@
+{
+  "maxWorking": 4,
+  "autoHire": true,
+  "defaultRunMode": "manual",
+  "officeHarnessId": "f3cb6276-b834-40aa-af49-c16842d316ba",
+  "teamwork": "share",
+  "finishOnItsOwn": true,
+  "compaction": {
+    "betweenTurns": {
+      "enabled": true,
+      "tokens": 150000
+    },
+    "midTurn": {
+      "enabled": true,
+      "tokens": 200000
+    }
+  }
+}

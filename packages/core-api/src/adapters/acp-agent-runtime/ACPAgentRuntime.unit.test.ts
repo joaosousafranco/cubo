@@ -8,10 +8,12 @@ import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../test/builders';
 import { AgentRequestFailure } from '../../domain/models/AgentRequestFailure';
 import { AgentTurnFailure } from '../../domain/models/AgentTurnFailure';
+import { BUILT_IN_SKILLS } from '../../domain/models/BuiltInSkills';
 import type { Harness } from '../../domain/models/Harness';
 import { HarnessAuthenticationFailure } from '../../domain/models/HarnessAuthenticationFailure';
 import { HarnessUnavailableFailure } from '../../domain/models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
+import { SkillFiles } from '../../domain/models/SkillFiles';
 import type { PermissionRequest } from '../../domain/models/Task';
 import { TerminalFailure } from '../../domain/models/TerminalFailure';
 import { TerminalNotFoundFailure } from '../../domain/models/TerminalNotFoundFailure';
@@ -109,6 +111,98 @@ afterEach(async () => {
 });
 
 describe('ACPAgentRuntime', () => {
+  describe('the fake agent obeys only a last-line `fake:` command', () => {
+    /** The skills section the office puts in a person's prompt, from the built-in skills: "a failing test", "slowness"… */
+    function officeSkillsSection(): string {
+      const skillFiles = new SkillFiles();
+      const skills = BUILT_IN_SKILLS.flatMap((builtIn) => {
+        const [skill] = skillFiles.skillFrom(builtIn.text, '2026-12-21T00:00:00.000Z');
+        return skill ? [skill] : [];
+      });
+      return skillFiles.skillsSection(skills) ?? '';
+    }
+
+    it('echoes a turn prompt that carries the office skills list, which says "a failing test"', async () => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness());
+      const skills = officeSkillsSection();
+      const prompt = `${skills}\n\nFix the cart total.`;
+
+      // Act
+      const [end, failure] = await session.prompt([{ type: 'text', text: prompt }]);
+
+      // Assert
+      expect(skills).toContain('a failing test');
+      expect({ failure, stopReason: end?.stopReason }).toEqual({
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+      expect(messages(recorder).join('')).toContain('prompt ## Your skills');
+    });
+
+    it.each([
+      [
+        'the old words in plain text',
+        'Please fail fast, slow down, ask permission, never crash, refuse stray late-update.',
+      ],
+      [
+        'a colleague report',
+        'Ada finished the sub-task "Tests" and reports:\n\nThe failing test now passes.',
+      ],
+      ['a command that is not on the last line', 'fake: fail\nThen tell me how it went.'],
+      ['a command not at the start of its line', 'Please run fake: fail'],
+      ['an old bare form', 'fail'],
+    ])('echoes %s without failing', async (_, text) => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [end, failure] = await session.prompt([{ type: 'text', text }]);
+
+      // Assert
+      expect({ failure, stopReason: end?.stopReason }).toEqual({
+        failure: undefined,
+        stopReason: 'end_turn',
+      });
+      expect(messages(recorder).join('')).toContain(`prompt ${text}`);
+    });
+
+    it('fails a turn whose last line is `fake: fail`, after the office text before it', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [, failure] = await session.prompt([
+        { type: 'text', text: `${officeSkillsSection()}\n\nfake: fail` },
+      ]);
+
+      // Assert
+      expect(failure).toEqual(new AgentTurnFailure('Internal error: The fake agent failed'));
+    });
+
+    it('ends a turn whose last line is `fake: refuse` as a refusal', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [end] = await session.prompt([{ type: 'text', text: 'fake: refuse' }]);
+
+      // Assert
+      expect(end?.stopReason).toBe('refusal');
+    });
+
+    it('fails a turn with a `fake:` command it does not know, rather than echo it', async () => {
+      // Arrange
+      const { session } = await opened(newRuntime(), fakeHarness());
+
+      // Act
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: explode now' }]);
+
+      // Assert
+      expect(failure?.message).toContain('Unknown fake agent command: explode now');
+    });
+  });
+
   describe('happy path', () => {
     it('opens a session with the instructions as a system prompt and streams a turn', async () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
@@ -145,6 +239,62 @@ describe('ACPAgentRuntime', () => {
       ]);
     });
 
+    it('streams as many message chunks, tool calls and usage updates per prompt as FAKE_ACP_STREAM asks', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '5,3,2' }),
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+      await session.prompt([{ type: 'text', text: 'two' }]);
+
+      // Assert: each turn streams 5 chunks, 3 tools and 2 usages, then answers as always (one more message and usage).
+      const count = (type: string) =>
+        recorder.activities.filter((activity) => activity.type === type).length;
+      expect({ messages: count('message'), tools: count('tool'), usages: count('usage') }).toEqual({
+        messages: 12,
+        tools: 6,
+        usages: 6,
+      });
+    });
+
+    it('pauses FAKE_ACP_STREAM_MS between the streamed updates', async () => {
+      // Arrange
+      const { session } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '3,0,0', FAKE_ACP_STREAM_MS: '40' }),
+      );
+      const started = performance.now();
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert: three pauses of 40 ms, give or take a timer's early millisecond.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(110);
+    });
+
+    it('streams nothing for negative FAKE_ACP_STREAM counts and does not pause for a negative FAKE_ACP_STREAM_MS', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '-4,1,-2', FAKE_ACP_STREAM_MS: '-50' }),
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert: only the one tool call streams, then the usual answer (one message and one usage).
+      const count = (type: string) =>
+        recorder.activities.filter((activity) => activity.type === type).length;
+      expect({ messages: count('message'), tools: count('tool'), usages: count('usage') }).toEqual({
+        messages: 1,
+        tools: 1,
+        usages: 1,
+      });
+    });
+
     it('puts the instructions before the first prompt when the agent takes no system prompt', async () => {
       const { session, recorder } = await opened(
         newRuntime(),
@@ -171,7 +321,7 @@ describe('ACPAgentRuntime', () => {
         { outcome: 'selected', optionId: 'allow' },
       );
 
-      await session.prompt([{ type: 'text', text: 'permission' }]);
+      await session.prompt([{ type: 'text', text: 'fake: permission' }]);
 
       expect(recorder.permissions).toEqual([
         {
@@ -195,7 +345,7 @@ describe('ACPAgentRuntime', () => {
         { outcome: 'selected', optionId: 'choice:1' },
       );
 
-      await session.prompt([{ type: 'text', text: 'elicit one' }]);
+      await session.prompt([{ type: 'text', text: 'fake: elicit one' }]);
 
       expect(recorder.permissions).toEqual([
         {
@@ -223,7 +373,7 @@ describe('ACPAgentRuntime', () => {
       );
 
       // Act
-      await session.prompt([{ type: 'text', text: 'elicit default' }]);
+      await session.prompt([{ type: 'text', text: 'fake: elicit default' }]);
 
       // Assert
       expect(recorder.permissions.map((request) => request.options)).toEqual([
@@ -237,9 +387,9 @@ describe('ACPAgentRuntime', () => {
     });
 
     it.each([
-      ['a form it cannot show', 'elicit two'],
-      ['a session it does not know', 'elicit stray'],
-      ['no session at all', 'elicit request'],
+      ['a form it cannot show', 'fake: elicit two'],
+      ['a session it does not know', 'fake: elicit stray'],
+      ['no session at all', 'fake: elicit request'],
     ])('declines a question from %s without asking', async (_, text) => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
 
@@ -284,7 +434,7 @@ describe('ACPAgentRuntime', () => {
         const { calls, terminals } = terminalsThat();
         const { session, recorder } = await opened(newRuntime(), fakeHarness(), { terminals });
 
-        await session.prompt([{ type: 'text', text: 'term build' }]);
+        await session.prompt([{ type: 'text', text: 'fake: term build' }]);
 
         expect({ calls, said: messages(recorder) }).toEqual({
           calls: [
@@ -320,7 +470,7 @@ describe('ACPAgentRuntime', () => {
           failing === undefined ? {} : { terminals },
         );
 
-        await session.prompt([{ type: 'text', text: 'term build' }]);
+        await session.prompt([{ type: 'text', text: 'fake: term build' }]);
 
         expect(messages(recorder)[0]).toMatch(/^refused: /);
       });
@@ -381,7 +531,7 @@ describe('ACPAgentRuntime', () => {
     it('cancels a running turn', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
 
-      const turn = session.prompt([{ type: 'text', text: 'slow' }]);
+      const turn = session.prompt([{ type: 'text', text: 'fake: slow' }]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       await session.cancel();
 
@@ -532,7 +682,7 @@ describe('ACPAgentRuntime', () => {
       // Another session keeps the agent's process, so the resumed one opens on the same connection.
       await opened(runtime, fakeHarness());
       const { session } = await opened(runtime, fakeHarness());
-      await session.prompt([{ type: 'text', text: 'late-update' }]);
+      await session.prompt([{ type: 'text', text: 'fake: late-update' }]);
       await session.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
 
@@ -615,7 +765,7 @@ describe('ACPAgentRuntime', () => {
     it('cancels permission requests for sessions the office does not know', async () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
 
-      await session.prompt([{ type: 'text', text: 'stray' }]);
+      await session.prompt([{ type: 'text', text: 'fake: stray' }]);
 
       expect(messages(recorder)).toEqual(['cancelled']);
     });
@@ -640,7 +790,7 @@ describe('ACPAgentRuntime', () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness(), { tools });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
       await new Promise((resolve) => server.close(resolve));
 
       // Assert
@@ -653,7 +803,7 @@ describe('ACPAgentRuntime', () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness(), { servers });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
 
       // Assert
       expect(messages(recorder)).toEqual(['no http tools (stdio browser)']);
@@ -690,7 +840,7 @@ describe('ACPAgentRuntime', () => {
       });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
 
       // Assert
       expect(messages(recorder)).toEqual(['no http tools (stdio cubo)']);
@@ -1028,7 +1178,7 @@ describe('ACPAgentRuntime', () => {
 
     it('closes a session quietly after its agent process died', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
-      await session.prompt([{ type: 'text', text: 'crash' }]);
+      await session.prompt([{ type: 'text', text: 'fake: crash' }]);
 
       await expect(session.close()).resolves.toBeUndefined();
     });
@@ -1036,7 +1186,7 @@ describe('ACPAgentRuntime', () => {
     it('fails the turn when the agent reports an error', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
 
-      const [, failure] = await session.prompt([{ type: 'text', text: 'fail' }]);
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: fail' }]);
 
       expect(failure).toEqual(new AgentTurnFailure('Internal error: The fake agent failed'));
     });
@@ -1045,7 +1195,7 @@ describe('ACPAgentRuntime', () => {
       const runtime = newRuntime();
       const { session } = await opened(runtime, fakeHarness());
 
-      const [, failure] = await session.prompt([{ type: 'text', text: 'crash' }]);
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: crash' }]);
       const next = await opened(runtime, fakeHarness());
 
       expect(failure).toEqual(new AgentTurnFailure('The agent stopped (exit code 7).'));

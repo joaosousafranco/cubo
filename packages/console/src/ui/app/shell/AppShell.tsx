@@ -12,12 +12,13 @@ import { NoticeToasts } from '../../components/notices/NoticeToasts';
 import { Toaster } from '../../components/primitives/sonner';
 import { restoreLanguage } from '../../i18n/i18n';
 import { RememberFloor } from '../LastFloor';
-import { useOfficeState } from '../OfficeHooks';
+import { useOfficeSelector } from '../OfficeHooks';
 import { useRememberLeaving } from '../useRememberLeaving';
 import { AppBar } from './AppBar';
 import { Elevator } from './Elevator';
 import { FloorDoors, FloorDoorsProvider } from './FloorDoors';
 import { InterruptedTasks } from './InterruptedTasks';
+import { UpdateBar } from './UpdateBar';
 
 export function CenteredMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -30,10 +31,14 @@ export function CenteredMessage({ children }: { children: React.ReactNode }) {
 /** The frame around every page; it waits for the first snapshot before showing the office. */
 export function AppShell() {
   const { t } = useTranslation();
-  const { snapshot, connection } = useOfficeState();
+  // Only what the frame shows: it draws again when the office loads, goes offline, gets its first floor or new preferences.
+  const loaded = useOfficeSelector((state) => state.snapshot !== undefined);
+  const connection = useOfficeSelector((state) => state.connection);
+  const hasFloors = useOfficeSelector((state) => (state.snapshot?.floors.length ?? 0) > 0);
+  const kept = useOfficeSelector((state) => state.snapshot?.settings.preferences);
   const preferences = useInjection(PreferencesService);
   useRememberLeaving();
-  if (!snapshot) {
+  if (!loaded) {
     return (
       <CenteredMessage>
         <p role="status" className="flex items-center gap-2">
@@ -47,7 +52,7 @@ export function AppShell() {
       </CenteredMessage>
     );
   }
-  const filled = preferences.seed(snapshot.settings.preferences);
+  const filled = preferences.seed(kept);
   if (filled.includes('language')) restoreLanguage(preferences.kept('language'));
   return (
     <AttentionProvider>
@@ -64,13 +69,14 @@ export function AppShell() {
               {t('app.offline')}
             </p>
           )}
+          <UpdateBar />
           <div className="relative flex min-h-0 flex-1">
-            {snapshot.floors.length > 0 && <Elevator collapsible className="hidden lg:flex" />}
+            {hasFloors && <Elevator collapsible className="hidden lg:flex" />}
             <div className="relative flex min-w-0 flex-1 overflow-hidden">
               <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <Outlet />
               </main>
-              {snapshot.floors.length > 0 && <Dock />}
+              {hasFloors && <Dock />}
               <FloorDoors />
             </div>
           </div>

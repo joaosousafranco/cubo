@@ -708,7 +708,7 @@ describe('TaskRunner', () => {
         expect.objectContaining({
           cwd: '/work/orders-api',
           instructions: expect.stringContaining(
-            'You are Rita, a Software Engineer working in the Engineering department',
+            '## Who you are\nYou are Rita, of the agent type Software Engineer, in the Engineering department.',
           ),
         }),
       );

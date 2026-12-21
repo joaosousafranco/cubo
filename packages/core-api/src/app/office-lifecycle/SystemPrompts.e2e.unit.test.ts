@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
+
+const created = z.object({ id: z.string() });
+const started = z.object({ task: z.object({ id: z.string() }) });
+const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
+
+const WHO_YOU_ARE = '## Who you are';
+
+describe('System prompts (end to end with a real ACP agent process)', () => {
+  let office: OfficeTesting;
+
+  beforeEach(async () => {
+    office = await OfficeTesting.create();
+  });
+
+  afterEach(async () => {
+    await office.dispose();
+  });
+
+  /** The system prompt the fake agent received for a task, which it echoes in its first reply. */
+  async function systemPromptOf(taskId: string): Promise<string> {
+    let prompt = '';
+    await vi.waitFor(
+      async () => {
+        const reply = (await office.transcript(taskId)).find((entry) => entry.kind === 'agent');
+        const text = reply && 'text' in reply ? reply.text : '';
+        prompt = /\| system ([\s\S]*) \| prompt /.exec(text)?.[1] ?? '';
+        expect(prompt).not.toBe('');
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    return prompt;
+  }
+
+  describe('happy path', () => {
+    it('gives two people of one type the same prompt up to who they are, and names each one after it', async () => {
+      // Arrange
+      await office.start();
+      const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
+      await office.run('settings.update', { officeHarnessId: harness.id });
+      const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+      const { departments } = valueIn(
+        await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
+        floorWithDepartment,
+      );
+      const hire = async (name: string) =>
+        valueIn(
+          await office.run('staff.hire', {
+            floorId: floor.id,
+            departmentId: departments[0].id,
+            agentTypeId: 'software-engineer',
+            name,
+          }),
+          created,
+        ).id;
+      const ada = await hire('Ada');
+      const rui = await hire('Rui');
+      const start = async (staffId: string) =>
+        valueIn(
+          await office.run('tasks.create', {
+            floorId: floor.id,
+            prompt: 'hello there',
+            target: { kind: 'person', staffId },
+            finishOnItsOwn: false,
+          }),
+          started,
+        ).task.id;
+
+      // Act
+      const adaPrompt = await systemPromptOf(await start(ada));
+      const ruiPrompt = await systemPromptOf(await start(rui));
+
+      // Assert
+      const split = (prompt: string) => {
+        const at = prompt.indexOf(WHO_YOU_ARE);
+        return { shared: prompt.slice(0, at), own: prompt.slice(at) };
+      };
+      expect({
+        bothHaveIt: [adaPrompt, ruiPrompt].map((prompt) => prompt.includes(WHO_YOU_ARE)),
+        samePrefix: split(adaPrompt).shared === split(ruiPrompt).shared,
+        sharedNamesNobody: ['Ada', 'Rui'].some((name) => split(adaPrompt).shared.includes(name)),
+        adaIs: split(adaPrompt).own.includes('You are Ada,'),
+        ruiIs: split(ruiPrompt).own.includes('You are Rui,'),
+        adaNotRui: split(adaPrompt).own.includes('Rui'),
+      }).toEqual({
+        bothHaveIt: [true, true],
+        samePrefix: true,
+        sharedNamesNobody: false,
+        adaIs: true,
+        ruiIs: true,
+        adaNotRui: false,
+      });
+    }, 60_000);
+  });
+});

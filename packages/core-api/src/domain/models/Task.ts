@@ -113,8 +113,8 @@ export type Task = {
   /** A sub-task: part of this task, given to a colleague. It works in that task's folder and reports back to it. */
   readonly parentTaskId?: string;
   /**
-   * A sub-task whose person the task's lead dismissed: they no longer belong to the task and go to the lounge. Until then a
-   * helper keeps their desk while the task is open, even after their part reported.
+   * A sub-task whose person the task's lead dismissed: they no longer belong to the task, and leave the floor unless other
+   * work holds them. Until then a helper keeps their desk while the task is open, even after their part reported.
    */
   readonly dismissedAt?: string;
   /** When the user made the queued task the next to start, whatever its floor; gone once it starts. */
@@ -156,6 +156,8 @@ export type Task = {
   readonly race?: TaskRace;
   /** What happened before a rewind, for the next session to start from: the old one heard more. */
   readonly recap?: string;
+  /** The user interrupted its last turn and sent nothing after: it waits for their message. Gone once a turn starts. */
+  readonly turnInterrupted?: true;
   /** How often the user stepped in: a message, a steer, an answer, an interrupt, a rewind or a playbook gate. */
   readonly touches?: number;
   /** How often the user sent the work back from review. */

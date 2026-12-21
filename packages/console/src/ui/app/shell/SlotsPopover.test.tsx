@@ -34,7 +34,7 @@ async function openSlots(options: Parameters<typeof renderWithOffice>[1] = {}) {
     path: '/floors/:floorId',
     ...options,
   });
-  await rendered.user.click(screen.getByRole('button', { name: /working/ }));
+  await rendered.user.click(screen.getByRole('button', { name: /slots in use/ }));
   return { ...rendered, panel: await screen.findByRole('region', { name: 'Slots' }) };
 }
 
@@ -187,7 +187,7 @@ describe('SlotsPopover', () => {
     });
   });
 
-  it('switches hiring for the office and for the floor, and the floor’s release', async () => {
+  it('switches hiring for the office and for the floor', async () => {
     // Arrange
     const snapshot = aSnapshot({ floors: [aFloor({ staffing: { autoHire: true } })] });
     const { user, client, panel } = await openSlots({ snapshot });
@@ -198,7 +198,6 @@ describe('SlotsPopover', () => {
     await user.click(within(panel).getByRole('switch', { name: 'Hire when everyone is busy' }));
     fireEvent.change(hiring, { target: { value: 'nope' } });
     await user.selectOptions(hiring, 'As the office');
-    await user.click(within(panel).getByRole('switch', { name: 'Release people without work' }));
 
     // Assert
     expect({ before, commands: client.commands }).toEqual({
@@ -206,56 +205,25 @@ describe('SlotsPopover', () => {
       commands: [
         { name: 'settings.update', input: { autoHire: false } },
         { name: 'floors.setStaffing', input: { floorId: 'floor-1', autoHire: null } },
-        { name: 'floors.setStaffing', input: { floorId: 'floor-1', release: false } },
       ],
     });
   });
 
-  it('shows a floor that never hires as such, and one that keeps everyone with the hours held', async () => {
+  it('shows a floor that never hires as such, and offers no release of people without work, even for a floor stored with one', async () => {
     // Act
     const { panel } = await openSlots({
-      snapshot: aSnapshot({ floors: [aFloor({ staffing: { autoHire: false, release: false } })] }),
+      snapshot: aSnapshot({
+        floors: [aFloor({ staffing: { autoHire: false, release: true, releaseAfterHours: 12 } })],
+      }),
     });
 
     // Assert
     expect({
       hiring: (within(panel).getByRole('combobox', { name: 'Hire here' }) as HTMLSelectElement)
         .value,
-      hours: within(panel)
-        .getByRole('spinbutton', { name: /Keep people/ })
-        .hasAttribute('disabled'),
-    }).toEqual({ hiring: 'off', hours: true });
-  });
-
-  it('keeps people for the hours typed, never fewer than two, saved on Enter or on leaving the field', async () => {
-    // Arrange
-    const snapshot = aSnapshot({ floors: [aFloor({ staffing: { releaseAfterHours: 12 } })] });
-    const { user, client, panel } = await openSlots({ snapshot });
-    const hours = within(panel).getByRole('spinbutton', { name: /Keep people/ });
-
-    // Act
-    await user.clear(hours);
-    await user.type(hours, '1{Enter}');
-    const clamped = (hours as HTMLInputElement).value;
-    await user.clear(hours);
-    await user.type(hours, '9000');
-    await user.tab();
-    await user.clear(hours);
-    await user.tab();
-
-    // Assert
-    expect({
-      clamped,
-      emptied: (hours as HTMLInputElement).value,
-      commands: client.commands,
-    }).toEqual({
-      clamped: '2',
-      emptied: '12',
-      commands: [
-        { name: 'floors.setStaffing', input: { floorId: 'floor-1', releaseAfterHours: 2 } },
-        { name: 'floors.setStaffing', input: { floorId: 'floor-1', releaseAfterHours: 2160 } },
-      ],
-    });
+      release: within(panel).queryByRole('switch', { name: /Release/ }),
+      hours: within(panel).queryByRole('spinbutton'),
+    }).toEqual({ hiring: 'off', release: null, hours: null });
   });
 
   it('lists the queue with who goes next and why', async () => {

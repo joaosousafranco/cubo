@@ -3,6 +3,7 @@ import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { GitChangesReader } from '../src/adapters/git-changes-reader/GitChangesReader';
 import { GitCommand } from '../src/adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../src/adapters/node-workspace-files/NodeWorkspaceFiles';
+import { OfficeIgnoreFile } from '../src/adapters/office-ignore-file/OfficeIgnoreFile';
 import type { OfficeDataFolder } from '../src/app/office-data-folder/OfficeDataFolder';
 import type { AgentType } from '../src/domain/models/AgentType';
 import type { App } from '../src/domain/models/App';
@@ -58,6 +59,7 @@ import { NotebookService } from '../src/domain/services/notebook-service/Noteboo
 import { OfficeBootstrap } from '../src/domain/services/office-bootstrap/OfficeBootstrap';
 import { OfficeOracle } from '../src/domain/services/office-oracle/OfficeOracle';
 import { OfficeWorkshopLibrary } from '../src/domain/services/office-workshop-library/OfficeWorkshopLibrary';
+import { PeopleLeaving } from '../src/domain/services/people-leaving/PeopleLeaving';
 import { PermissionDesk } from '../src/domain/services/permission-desk/PermissionDesk';
 import { PlaybookLibrary } from '../src/domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../src/domain/services/playbook-runner/PlaybookRunner';
@@ -74,6 +76,7 @@ import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
 import { SpecChangeService } from '../src/domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../src/domain/services/spec-service/SpecService';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
+import { StaffReservations } from '../src/domain/services/staff-reservations/StaffReservations';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
 import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
@@ -86,6 +89,7 @@ import { TaskRewind } from '../src/domain/services/task-rewind/TaskRewind';
 import { TaskStaffing } from '../src/domain/services/task-staffing/TaskStaffing';
 import { TaskTerminalAccess } from '../src/domain/services/task-terminal-access/TaskTerminalAccess';
 import { TaskTerminals } from '../src/domain/services/task-terminals/TaskTerminals';
+import { TaskTurns } from '../src/domain/services/task-turns/TaskTurns';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { TeamworkService } from '../src/domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../src/domain/services/temporary-staff/TemporaryStaff';
@@ -313,6 +317,31 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const ptys = new FakePseudoTerminals();
   const terminals = new FloorTerminals(floors, ptys, events, ids, clock, models.terminal);
+  /** The floors whose library the office was asked to take back out of the project. */
+  const clearedLibraries: string[] = [];
+  const harnessFolders = mock<HarnessFolderSync>({
+    sync: async () => Ok(undefined),
+    clear: async (floor: Pick<Floor, 'id'>) => {
+      clearedLibraries.push(floor.id);
+      return Ok(undefined);
+    },
+  });
+  const turns = new TestTaskTurns({
+    staffWaiting: (task) => staffing.staffWaiting(task),
+    turnEnded: async (task) => {
+      await teamwork.turnEnded(task);
+      await playbooks.turnEnded(task);
+      if (options.reviews) await review.turnEnded(task);
+      void reader.read(task);
+    },
+    // The office's own order after a restart: only the review desk and the reader hear of the turn.
+    endedBeforeRestart: async (task) => {
+      if (options.reviews)
+        await new TaskTurns(mock(), mock(), mock(), review, reader, mock()).endedBeforeRestart(
+          task,
+        );
+    },
+  });
   const runner = new TestTaskRunner(
     options.copies ?? false,
     journal,
@@ -321,15 +350,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     permissions,
     settingsProvider,
     clock,
-    new TestTaskTurns({
-      staffWaiting: (task) => staffing.staffWaiting(task),
-      turnEnded: async (task) => {
-        await teamwork.turnEnded(task);
-        await playbooks.turnEnded(task);
-        if (options.reviews) await review.turnEnded(task);
-        void reader.read(task);
-      },
-    }),
+    turns,
     grants,
     worktrees,
     attachments,
@@ -345,7 +366,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     checkpoints,
     new TaskTerminals(terminals),
     copies,
-    mock<HarnessFolderSync>({ sync: async () => Ok(undefined) }),
+    harnessFolders,
     new TaskPrompts(models.playbookRules),
     models.staffing,
     models.taskLifecycle,
@@ -375,6 +396,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns, models.hireNames);
+  const reservations = new StaffReservations();
   const staffService = new StaffService(
     staff,
     floors,
@@ -388,22 +410,35 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.floorRules,
     models.staffMemberRules,
     models.hireNames,
-    models.staffing,
-    models.staffingPolicies,
     models.taskLifecycle,
     // The lead and the staff each need the other: the staff reach the lead once it is built below.
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
+    // People leaving and the staff each need the other: the staff reach it once it is built below.
+    mock<PeopleLeaving>({
+      sweep: (floorId?: string) => peopleLeaving.sweep(floorId),
+    }),
+    reservations,
+  );
+  const peopleLeaving = new PeopleLeaving(
+    floors,
+    staff,
+    journal,
+    staffService,
+    models.staffing,
+    notices,
+    reservations,
   );
   const opened: { root: string; path: string }[] = [];
   const filesService = new FilesService(
     floors,
     journal,
     new NodeWorkspaceFiles(models.files),
-    new GitChangesReader(new GitCommand(), models.files),
+    new GitChangesReader(new GitCommand(), models.files, new OfficeIgnoreFile(new GitCommand())),
     { open: (root, path) => void opened.push({ root, path }) },
     copies,
     models.taskLifecycle,
     models.files,
+    folderInspector,
   );
   const taskCardBoard = new TaskCardBoard(
     journal,
@@ -456,6 +491,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffingPolicies,
     models.departmentFit,
     models.oracleText,
+    reservations,
   );
   const playbookRecords = new InMemoryRepository<Playbook>();
   const playbookLibrary = new PlaybookLibrary(
@@ -491,6 +527,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     models.autonomy,
     specChanges,
+    turns,
+    peopleLeaving,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
@@ -561,6 +599,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.turnReading,
     models.review,
     specChanges,
+    filesService,
+    events,
   );
   const reader = new TurnReader(
     journal,
@@ -586,6 +626,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.turnReading,
     models.taskLifecycle,
     models.review,
+    peopleLeaving,
   );
   const teamwork = new TeamworkService(
     journal,
@@ -608,6 +649,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     specChanges,
     models.intendedChanges,
     models.specChangeText,
+    peopleLeaving,
+    reservations,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
@@ -670,6 +713,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     floorLibrary,
     usage,
     lead,
+    harnessFolders,
   );
   const interview = new FloorInterview(
     floors,
@@ -903,6 +947,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
       events,
       models.temporaryAgentType,
       models.taskLifecycle,
+      reservations,
     ),
     skillRecords,
     repeats,
@@ -937,6 +982,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     copies,
     rewind,
     floorsService,
+    clearedLibraries,
+    harnessFolders,
     floorData,
     folderInspector,
     folderRemover,
@@ -961,11 +1008,14 @@ export function testOffice(options: TestOfficeOptions = {}) {
     permissions,
     runner,
     staffService,
+    peopleLeaving,
     tasksService,
     oracleRuntime,
     oracle,
     scratch,
     staffing,
+    reservations,
+    names,
     teamwork,
     reader,
   };

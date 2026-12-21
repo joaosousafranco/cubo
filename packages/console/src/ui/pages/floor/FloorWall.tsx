@@ -97,7 +97,7 @@ function Legend() {
                   style={{ color: SIGN_HUE[state] }}
                   aria-hidden
                 />
-                {t(`workSign.state.${state}`)}
+                {t(`state.${state}`)}
               </li>
             );
           })}
@@ -105,7 +105,11 @@ function Legend() {
             const Icon = SIGN_ICON[pose];
             return (
               <li key={pose} data-legend={pose} className="flex items-center gap-1.5">
-                <Icon className="size-3.5 shrink-0" style={{ color: SIGN_HUE.work }} aria-hidden />
+                <Icon
+                  className="size-3.5 shrink-0"
+                  style={{ color: SIGN_HUE.working }}
+                  aria-hidden
+                />
                 {t(`living.pose.${pose}`)}
               </li>
             );

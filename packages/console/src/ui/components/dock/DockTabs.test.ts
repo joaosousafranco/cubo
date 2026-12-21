@@ -4,6 +4,7 @@ import type {
   TerminalTabView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aDeck, aMockup, anApp, aPerson, aSnapshot } from '../../../../test/fixtures';
 import { Apps } from '../../../domain/models/Apps';
@@ -23,7 +24,7 @@ import {
 const NOW = '2026-12-11T10:00:00.000Z';
 
 const MODELS = {
-  selectors: new OfficeSelectors(),
+  selectors: new OfficeSelectors(new TaskStates()),
   apps: new Apps(),
   designs: new Designs(new PageDocument()),
 };

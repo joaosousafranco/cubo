@@ -4,10 +4,16 @@ import { NOTICE_REQUIREMENTS_MAX } from '@cubo/contract/kernel/Spec';
 import type { TFunction } from 'i18next';
 import type { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { DrawerTarget } from '../../app/useDrawer';
-import { formatHours } from '../people/ReleaseCountdown';
 import { everyText } from '../repeat/repeatText';
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
+
+/** A stretch of time as a person reads it: hours up to two days, then days. */
+function formatHours(hours: number, t: TFunction): string {
+  return hours < 48
+    ? t('time.hours', { count: hours })
+    : t('time.days', { count: Math.round(hours / 24) });
+}
 
 /** What a notice says, as its toast and the notifications list show it: the text, its tone, who it is about and where it opens. */
 export type NoticeView = {
@@ -54,6 +60,12 @@ export function noticeView(
             : t('toast.releasedAfter', { name, time: formatHours(notice.withoutWorkHours, t) }),
         detail: t('toast.releasedDetail'),
         tone: 'warning',
+      };
+    case 'left':
+      return {
+        title: t('toast.left', { count: notice.names.length, name: notice.names[0] }),
+        ...(notice.names.length > 1 ? { detail: notice.names.join(', ') } : {}),
+        tone: 'info',
       };
     case 'taskOutcome':
       if (notice.outcome === 'assigned')
@@ -152,6 +164,36 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'alreadyMerged':
+      return {
+        title: t('toast.alreadyMerged', { base: notice.into }),
+        detail: notice.title,
+        tone: 'success',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'workKept':
+      return {
+        title: t('toast.workKept'),
+        detail: t('toast.workKeptAt', {
+          task: notice.title,
+          branch: notice.branch,
+          folder: notice.folder,
+        }),
+        tone: 'warning',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'libraryCleaned':
+      return {
+        title:
+          notice.removed === 0
+            ? t('toast.libraryKeptOnly', { count: notice.kept, floor: notice.floorName })
+            : `${t('toast.libraryCleaned', { count: notice.removed, floor: notice.floorName })}${
+                notice.kept > 0 ? t('toast.libraryKept', { count: notice.kept }) : ''
+              }`,
+        tone: 'info',
+      };
     case 'specApplied': {
       // Each list names at most NOTICE_REQUIREMENTS_MAX; an intended change has too few deltas for both to run over, so
       // the ones not named are written ones only when the written list is full.
@@ -175,5 +217,8 @@ export function noticeView(
         link: `/floors/${notice.floorId}/rules?rules=spec`,
       };
     }
+    default:
+      // A newer office may send a kind this page does not know yet: it reads as a neutral update, never as an error.
+      return { title: t('toast.unknownKind'), tone: 'info' };
   }
 }

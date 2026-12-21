@@ -5,6 +5,7 @@ import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { Sparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { TrackRecord } from '../../../domain/models/TrackRecord';
@@ -18,6 +19,7 @@ import { RunModeSelect } from '../drawer/RunModeSelect';
 import { FinishSwitch } from '../FinishSwitch';
 import { tellStartFailures } from '../failures/startFailures';
 import { InfoTip } from '../InfoTip';
+import { NoChecksNote } from '../NoChecksNote';
 import { Button } from '../primitives/button';
 import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
@@ -44,16 +46,20 @@ export const MAX_TASK_SKILLS = 10;
 /**
  * Gives a task: to whoever the office picks after reading it, to someone of an agent type, or to a chosen person. For a type
  * or a person it shows, before you start, who takes the task: someone free, a new hire or the queue. It closes at once; the
- * task shows among the starting ones until the office has found its person.
+ * task shows among the starting ones until the office has found its person. Given a failed task to take over (`replaces`),
+ * it says so and closes that task once the new one starts, so its card goes; a task that works again meanwhile, retried,
+ * stays open, and the dialog, or a toast once it has closed, says why.
  */
 export function NewTaskDialog({
   floorId,
   staffId,
   prompt: brief,
+  replaces,
 }: {
   floorId: string;
   staffId?: string | undefined;
   prompt?: string | undefined;
+  replaces?: string | undefined;
 }) {
   const selectors = useInjection(OfficeSelectors);
   const trackRecords = useInjection(TrackRecord);
@@ -154,9 +160,24 @@ export function NewTaskDialog({
         ...(racing ? { attempts } : {}),
         finishOnItsOwn,
       })
-      .then((result) => tellStartFailures(result, t));
+      .then(async (result) => {
+        tellStartFailures(result, t);
+        if (result[1]) return;
+        // Only a task still failed is closed: one retried, or closed, while the dialog was open is left as it is now. The
+        // office is read as it is now, not as the dialog drew it; a task was given from a loaded office.
+        const now = office.getState().snapshot!;
+        const still = selectors.taskById(now, replaces);
+        if (!still) return;
+        if (selectors.displayStateOf(now, still).state === 'failed') {
+          await run('tasks.close', { taskId: still.id });
+          return;
+        }
+        toast.info(t('dialogs.newTask.leftOpen', { title: still.title }));
+      });
     return true;
   };
+  const replaced = selectors.taskById(snapshot, replaces);
+  const replacedWorks = replaced && selectors.displayStateOf(snapshot, replaced).state !== 'failed';
 
   const canSubmit =
     prompt.trim().length > 0 &&
@@ -176,6 +197,14 @@ export function NewTaskDialog({
           ? t(ready.submit.key, ready.submit.params)
           : t('dialogs.newTask.submit')
       }
+      {...(replaced
+        ? {
+            description: t(
+              replacedWorks ? 'dialogs.newTask.staysOpen' : 'dialogs.newTask.replaces',
+              { title: replaced.title },
+            ),
+          }
+        : {})}
       canSubmit={canSubmit}
       onSubmit={start}
       wide
@@ -424,6 +453,7 @@ export function NewTaskDialog({
         </div>
       </Field>
       <FinishSwitch id="task-finish" checked={finishOnItsOwn} onCheckedChange={setFinishOnItsOwn} />
+      {finishOnItsOwn && <NoChecksNote floorId={floorId} agentTypeId={chosenType?.id} />}
     </FormDialog>
   );
 }

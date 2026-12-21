@@ -62,7 +62,7 @@ describe('Notices (end to end with a real ACP agent process)', () => {
     const { task } = valueIn(
       await office.run('tasks.create', {
         floorId: floor.id,
-        prompt: 'permission',
+        prompt: 'fake: permission',
         target: { kind: 'person', staffId: person.id },
         finishOnItsOwn: false,
       }),
@@ -84,7 +84,7 @@ describe('Notices (end to end with a real ACP agent process)', () => {
   }
 
   async function goAheadAgain(taskId: string, turns: number): Promise<void> {
-    await office.run('tasks.send', { taskId, text: 'permission' });
+    await office.run('tasks.send', { taskId, text: 'fake: permission' });
     await turnsDone(taskId, turns);
   }
 

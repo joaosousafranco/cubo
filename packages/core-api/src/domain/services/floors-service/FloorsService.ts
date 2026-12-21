@@ -43,6 +43,8 @@ import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorLibraryService } from '../floor-library-service/FloorLibraryService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { HarnessFolderSync } from '../harness-folder-sync/HarnessFolderSync';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { KeptScriptsService } from '../kept-scripts-service/KeptScriptsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NoticeBoard } from '../notice-board/NoticeBoard';
@@ -103,6 +105,8 @@ export class FloorsService {
     private readonly library: FloorLibraryService,
     private readonly usage: UsageLedger,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
+    /** Takes what the office wrote into the project back out when the floor no longer wants it there. */
+    private readonly harnessFolders: HarnessFolderSync,
   ) {}
 
   /** The floors as the lift shows them, ground floor first. */
@@ -192,6 +196,25 @@ export class FloorsService {
 
   setStaffing(floorId: string, changes: StaffingChanges) {
     return this.edit(floorId, (floor) => this.staffingPolicies.setStaffing(floor, changes));
+  }
+
+  /**
+   * Whether the floor's library is also written into the project, for agents run outside the office; tasks started
+   * afterwards follow it. Switched off, the office removes the files it wrote there and leaves the user's own.
+   */
+  async setLibraryInProject(
+    floorId: string,
+    on: boolean,
+  ): Promise<Result<Floor, FloorNotFoundFailure | StorageFailure>> {
+    const [floor, failure] = await this.edit<StorageFailure>(
+      floorId,
+      ({ libraryInProject, ...rest }) =>
+        Ok(on ? { ...rest, libraryInProject: true as const } : rest),
+    );
+    if (failure) return Fail(failure);
+    if (on) return Ok(floor);
+    const [, clearFailure] = await this.harnessFolders.clear(floor);
+    return clearFailure ? Fail(clearFailure) : Ok(floor);
   }
 
   /** Sets the floor's autonomy dial; tasks started afterwards follow it. */

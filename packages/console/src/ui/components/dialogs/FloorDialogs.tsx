@@ -3,8 +3,10 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
+import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { DEPARTMENT_HEX } from '../../pages/floor/DepartmentPalette';
 import { Input } from '../primitives/input';
@@ -35,6 +37,45 @@ export function RenameFloorDialog({ floorId }: { floorId: string }) {
           autoFocus
         />
       </Field>
+    </FormDialog>
+  );
+}
+
+/**
+ * A floor's own settings: for now, whether the office also writes the floor's library into the project for agents run
+ * outside it. Off by default; switching it off takes back out only what the office wrote.
+ */
+export function FloorSettingsDialog({ floorId }: { floorId: string }) {
+  const selectors = useInjection(OfficeSelectors);
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const floor = selectors.floorById(useSnapshot(), floorId);
+  const [libraryInProject, setLibraryInProject] = useState(floor?.libraryInProject === true);
+  if (!floor) return null;
+  return (
+    <FormDialog
+      title={t('dialogs.floorSettings.title', { name: floor.name })}
+      submitLabel={t('dialogs.save')}
+      onSubmit={async () =>
+        !(await run('floors.setLibraryInProject', { floorId, on: libraryInProject }))[1]
+      }
+    >
+      <div className="flex items-start gap-2">
+        <Switch
+          id="floor-library-in-project"
+          checked={libraryInProject}
+          onCheckedChange={setLibraryInProject}
+          aria-describedby="floor-library-in-project-hint"
+        />
+        <div className="grid gap-1">
+          <label htmlFor="floor-library-in-project" className="text-sm font-medium">
+            {t('dialogs.floorSettings.libraryInProject')}
+          </label>
+          <p id="floor-library-in-project-hint" className="text-xs text-muted-foreground">
+            {t('dialogs.floorSettings.libraryInProjectHint')}
+          </p>
+        </div>
+      </div>
     </FormDialog>
   );
 }
@@ -115,6 +156,7 @@ export function DepartmentDialog({
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const preferences = useInjection(PreferencesService);
   const snapshot = useSnapshot();
   const department = selectors
     .floorById(snapshot, floorId)
@@ -141,6 +183,9 @@ export function DepartmentDialog({
           ...picked,
           ...(defaultAgentTypeId ? { defaultAgentTypeId } : {}),
         });
+    // The scene draws no room for a department nobody sits in yet: the board shows it at once.
+    if (!failure && !department && preferences.kept('floorLook') !== 'board')
+      toast.success(t('dialogs.department.addedSeeBoard'));
     return !failure;
   };
 

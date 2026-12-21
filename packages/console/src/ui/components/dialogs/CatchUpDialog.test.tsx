@@ -131,10 +131,10 @@ describe('CatchUpDialog', () => {
     }).toEqual({
       title: 'What happened since you left',
       waiting: [
+        'Run npm test: 2 people ask',
         'Pick a name asks you a question',
         'Rule proposed: Keep it small',
         'Rule proposed: Finance tone',
-        'Run npm test: 2 people ask',
         'VAT fix is ready for review',
         'Login bug is at your step of Bug fix',
         'Build is stuck at a gate of Bug fix',

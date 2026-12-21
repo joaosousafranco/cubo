@@ -1,5 +1,6 @@
 import type { ActingView, OfficeSnapshot, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -45,7 +46,7 @@ function renderSection(
   client = new FakeOfficeClient(),
 ) {
   const snapshot = aSnapshot(overrides);
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return renderWithOffice(<RulesSection floor={floor} />, {
     client,
     snapshot,
@@ -59,6 +60,27 @@ const sent = (client: FakeOfficeClient) =>
 
 describe('RulesSection', () => {
   describe('rules', () => {
+    it('scrolls to the section a link asks for, such as the checks', () => {
+      // Arrange
+      const scrolled: Element[] = [];
+      const scrollIntoView = vi.fn(function (this: Element) {
+        scrolled.push(this);
+      });
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        value: scrollIntoView,
+        configurable: true,
+      });
+
+      // Act
+      renderSection({}, '/library?tab=rules&section=check');
+
+      // Assert
+      expect(scrolled.map((element) => element.getAttribute('aria-labelledby'))).toEqual([
+        'rules-check',
+      ]);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
     it('shows the rules that reach the floor in four kinds, built-in ones in your language', () => {
       // Act
       renderSection({

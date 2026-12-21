@@ -16,6 +16,8 @@ import type { Worktrees } from '../../domain/ports/Worktrees';
 import { FileSystemErrors } from '../file-system-errors/FileSystemErrors';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
 /** Worktrees next to the repository, in `<repo>.worktrees/<slug>`, each on its own branch. */
 @Injectable()
@@ -27,6 +29,7 @@ export class GitWorktrees implements Worktrees {
     private readonly errors: FileSystemErrors,
     private readonly accessRefusalCheck: AccessRefusalCheck,
     private readonly folderAccess: FolderAccess,
+    private readonly ignoreFile: OfficeIgnoreFile,
   ) {}
 
   async create(
@@ -43,7 +46,11 @@ export class GitWorktrees implements Worktrees {
     if (refused) return Fail(refused);
     const args = ['worktree', 'add', '-b', name.branch, path, ...(baseBranch ? [baseBranch] : [])];
     const [, failure] = await this.git.run(root, args);
-    return failure ? Fail(failure) : Ok({ repository: root, path, branch: name.branch });
+    if (failure) return Fail(failure);
+    // The office keeps its scratch in the worktree's `.cubo` (attachments, agents' scripts): those folders are ignored,
+    // so they never stop a task from finishing nor go into the branch. Apps there are project work and stay in.
+    await this.ignoreFile.ignoreScratch(path);
+    return Ok({ repository: root, path, branch: name.branch });
   }
 
   /**

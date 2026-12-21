@@ -1,4 +1,4 @@
-import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import {
   aDesign,
   aFloor,
@@ -16,12 +16,17 @@ import type { KeptScript } from '../../models/KeptScript';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { Skill } from '../../models/Skill';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { ConsoleBuild } from '../../ports/ConsoleBuild';
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 import { OfficeQueries } from './OfficeQueries';
 
 const models = new TestModels();
 
-function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
+function queriesFor(
+  office: ReturnType<typeof testOffice>,
+  usage = false,
+  buildId: string | undefined = undefined,
+) {
   return new OfficeQueries(
     office.floorsService,
     office.staffService,
@@ -54,14 +59,13 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     office.visitors,
     office.workshops,
     office.designs,
-    models.staffing,
-    models.staffingPolicies,
     models.playbookRules,
     models.appRules,
     models.designRules,
     office.scripts,
     office.spec,
     office.specChanges,
+    mock<ConsoleBuild>({ id: () => buildId }),
   );
 }
 
@@ -187,6 +191,21 @@ describe('OfficeQueries', () => {
     });
   });
 
+  it('names the console build it serves, and leaves the name out when it serves none', async () => {
+    // Arrange
+    const office = testOffice();
+
+    // Act
+    const [built] = await queriesFor(office, false, 'b1d5e7a0c3f92468').snapshot();
+    const [unbuilt] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({ built: built?.buildId, unbuilt: unbuilt && 'buildId' in unbuilt }).toEqual({
+      built: 'b1d5e7a0c3f92468',
+      unbuilt: false,
+    });
+  });
+
   it('lists the workshops without their folder, and leaves them out when there are none', async () => {
     // Arrange
     const office = testOffice();
@@ -255,7 +274,7 @@ describe('OfficeQueries', () => {
     expect(snapshot?.floorChats).toEqual([{ ...chat, working: false }]);
   });
 
-  it('says when each person without work leaves', async () => {
+  it('sends no time to leave for anyone: people leave when their last task closes', async () => {
     // Arrange
     const office = testOffice({
       staff: [
@@ -271,10 +290,10 @@ describe('OfficeQueries', () => {
     const [snapshot] = await queriesFor(office).snapshot();
 
     // Assert
-    expect(snapshot?.staff.map((member) => [member.id, member.releaseAt])).toEqual([
-      ['staff-1', '2026-12-13T10:00:00.000Z'],
-      ['busy', undefined],
-      ['lost', undefined],
+    expect(snapshot?.staff.map((member) => [member.id, 'releaseAt' in member])).toEqual([
+      ['staff-1', false],
+      ['busy', false],
+      ['lost', false],
     ]);
   });
 
