@@ -2312,6 +2312,7 @@ export const en = {
     scheduledRun: 'Scheduled round {{n}}',
   },
   toast: {
+    unknownKind: 'The office has news this page cannot show yet.',
     specApplied_one: '1 requirement of “{{task}}” changed in the floor’s spec',
     specApplied_other: '{{count}} requirements of “{{task}}” changed in the floor’s spec',
     specSkipped: 'Skipped: {{titles}}',

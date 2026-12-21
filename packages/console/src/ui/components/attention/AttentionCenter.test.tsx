@@ -139,6 +139,24 @@ describe('AttentionCenter', () => {
     }).toEqual({ label: 'Attention: 1 decision waiting', badge: '1', updates: 'Updates2' });
   });
 
+  it('lists a notice of a kind this console does not know, instead of breaking', async () => {
+    // Arrange
+    const future: Notice = JSON.parse(
+      `{"kind":"fromANewerOffice","id":"n-new","at":"${EARLIER}","read":false}`,
+    );
+    const { user } = render({ notices: [future] });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^Attention/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Attention' });
+    await user.click(within(sheet).getByRole('radio', { name: /^Updates/ }));
+
+    // Assert
+    expect(titles(within(sheet).getByRole('list', { name: 'Updates' }))).toEqual([
+      'The office has news this page cannot show yet.',
+    ]);
+  });
+
   it('shows a task’s went-ahead reports as one update with how many it holds, off the bell', async () => {
     // Arrange
     const merged = aNotice(
