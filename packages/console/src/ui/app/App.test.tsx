@@ -5,6 +5,7 @@ import { FakeThemeEnvironment } from '../../../test/FakeThemeEnvironment';
 import { aSnapshot } from '../../../test/fixtures';
 import { LANGUAGE_KEY, THEME_KEY } from '../../../test/kept-keys';
 import { OfficeStateChanges } from '../../domain/models/OfficeStateChanges';
+import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
 import { OfficeStore } from '../../domain/services/office-store/OfficeStore';
 import i18n from '../i18n/i18n';
 import { App } from './App';
@@ -12,7 +13,12 @@ import { AppProviders } from './AppProviders';
 
 function renderApp(client: FakeOfficeClient, theme = new FakeThemeEnvironment()) {
   const bindings = AppBindingsOverrides({
-    overrides: [{ type: OfficeStore, instance: new OfficeStore(client, new OfficeStateChanges()) }],
+    overrides: [
+      {
+        type: OfficeStore,
+        instance: new OfficeStore(client, new OfficeStateChanges(new SnapshotSharing())),
+      },
+    ],
   });
   return render(
     <AppProviders bindings={bindings} theme={theme}>

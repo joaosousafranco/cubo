@@ -3,13 +3,14 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aNotice, anAgentEntry, aSnapshot } from '../../../../test/fixtures';
 import { OfficeFailure } from '../../models/OfficeFailure';
 import { OfficeStateChanges } from '../../models/OfficeStateChanges';
+import { SnapshotSharing } from '../../models/SnapshotSharing';
 import { OfficeStore } from './OfficeStore';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function connectedStore() {
   const client = new FakeOfficeClient();
-  const store = new OfficeStore(client, new OfficeStateChanges());
+  const store = new OfficeStore(client, new OfficeStateChanges(new SnapshotSharing()));
   const disconnect = store.connect();
   return { client, store, disconnect };
 }
@@ -101,7 +102,7 @@ describe('OfficeStore', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.scriptTexts = { 'script-1': 'echo 1' };
-    const store = new OfficeStore(client, new OfficeStateChanges());
+    const store = new OfficeStore(client, new OfficeStateChanges(new SnapshotSharing()));
 
     // Act
     const texts = [await store.scriptText('script-1'), await store.scriptText('gone')];

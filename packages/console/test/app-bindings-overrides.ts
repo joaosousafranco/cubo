@@ -1,6 +1,7 @@
 import { type BindingType, createBindingsOverrides } from '@jsfsi-core/ts-react';
 import { LocalStore } from '../src/adapters/local-store/LocalStore';
 import { OfficeStateChanges } from '../src/domain/models/OfficeStateChanges';
+import { SnapshotSharing } from '../src/domain/models/SnapshotSharing';
 import { OfficeStore } from '../src/domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../src/domain/services/preferences-service/PreferencesService';
 import { AppBindings } from '../src/ui/app/AppBindings';
@@ -12,7 +13,8 @@ const overridesOf = createBindingsOverrides(AppBindings);
 // with nothing, so no test reaches the network.
 const QUIET_OFFICE: BindingType<unknown> = {
   type: OfficeStore,
-  dynamicValue: () => new OfficeStore(new FakeOfficeClient(), new OfficeStateChanges()),
+  dynamicValue: () =>
+    new OfficeStore(new FakeOfficeClient(), new OfficeStateChanges(new SnapshotSharing())),
 };
 
 const QUIET_PREFERENCES: BindingType<unknown> = {

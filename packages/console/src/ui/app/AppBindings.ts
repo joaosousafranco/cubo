@@ -44,6 +44,7 @@ import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
+import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
 import { StartedTasks } from '../../domain/models/StartedTasks';
 import { TaskRoom } from '../../domain/models/TaskRoom';
 import { TaskTree } from '../../domain/models/TaskTree';
@@ -142,7 +143,11 @@ export const AppBindings: BindingType<unknown>[] = [
   { type: Tokens, dynamicValue: once(() => new Tokens()) },
   // Domain models
   { type: OfficeSelectors, dynamicValue: once(() => new OfficeSelectors()) },
-  { type: OfficeStateChanges, dynamicValue: once(() => new OfficeStateChanges()) },
+  { type: SnapshotSharing, dynamicValue: once(() => new SnapshotSharing()) },
+  {
+    type: OfficeStateChanges,
+    dynamicValue: once((context) => new OfficeStateChanges(context.get(SnapshotSharing))),
+  },
   { type: Answers, dynamicValue: once(() => new Answers()) },
   { type: Apps, dynamicValue: once(() => new Apps()) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },
