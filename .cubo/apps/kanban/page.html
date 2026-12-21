@@ -170,7 +170,8 @@
       aLead: 'a lead',
       start: 'Start',
       startLabel: 'Start "{title}"',
-      startAsked: 'Asked to start "{title}". Its lead starts only while the app may hand work to its lead (Library › Apps); if that is off, no lead task starts, and the Start run shows why.',
+      startAsked: 'Asked to start "{title}". A lead starts it only while both switches are on in Library › Apps: the Start command itself, and handing work to the lead.',
+      startNoLead: 'No lead started: the card is still in Todo. Check both switches in Library › Apps.',
       startDrop: 'To start a card, use its Start button.',
       onlyTodoToDoing: 'Cards only move from Todo to In progress.',
       clearDone: 'Clear done',
@@ -244,7 +245,8 @@
       aLead: 'um líder',
       start: 'Iniciar',
       startLabel: 'Iniciar "{title}"',
-      startAsked: 'Pedido para iniciar "{title}". O responsável só começa enquanto a aplicação puder entregar trabalho ao seu responsável (Biblioteca › Aplicações); se estiver desligado, nenhuma tarefa começa, e a execução de Iniciar mostra porquê.',
+      startAsked: 'Pedido para iniciar "{title}". Um líder só o inicia com os dois interruptores ligados em Biblioteca › Aplicações: o próprio comando Iniciar e a entrega de trabalho ao líder.',
+      startNoLead: 'Nenhum líder iniciou: o cartão continua em Todo. Verifique os dois interruptores em Biblioteca › Aplicações.',
       startDrop: 'Para iniciar um cartão, use o botão Iniciar.',
       onlyTodoToDoing: 'Os cartões só passam de Por fazer para Em curso.',
       clearDone: 'Limpar feitos',
@@ -317,6 +319,8 @@
   }
 
   const REFRESH_MS = 10000;
+  /** How long a lead has to move the card after the Start run ends, before the page says none did. */
+  const FOLLOW_UP_MS = 20000;
   const COLUMNS = ['todo', 'in-progress', 'done'];
   const SECTION_KEYS = ['what', 'why', 'how', 'acceptanceCriteria', 'assumptions', 'risks', 'tradeoffs', 'dependencies', 'estimate', 'security'];
   const AUTO = [false, true, true, false, false, true];
@@ -328,6 +332,9 @@
   let confirming = false;
   let focusConfirm = false;
   let dragged = null;
+  /** The card the user asked to start, until its Start run ends; then the card to check once the board is read. */
+  let startingId = null;
+  let checkingId = null;
   let notice = { text: '', error: false };
   /** The card whose details are open, and the button to give focus back to when they close. */
   let openId = null;
@@ -469,8 +476,10 @@
       start.setAttribute('aria-label', t('startLabel', { title: task.title }));
       start.addEventListener('click', () => {
         if (running.includes('start')) return;
-        post('start', task.id);
+        startingId = task.id;
+        // The notice first, so the user reads both switches before the run: either one off means no lead starts.
         say(t('startAsked', { title: task.title }));
+        post('start', task.id);
       });
       item.append(start);
       item.draggable = true;
@@ -749,7 +758,18 @@
     const wasStarting = running.includes('start');
     running = Array.isArray(data.running) ? data.running : [];
     // Start prints the lead's brief, not the board: read the board again when it ends.
-    if (wasStarting && !running.includes('start')) refresh();
+    if (wasStarting && !running.includes('start')) {
+      refresh();
+      // The lead moves the card itself, a moment after the run: look again once it has had time to.
+      const id = startingId;
+      startingId = null;
+      if (id) {
+        setTimeout(() => {
+          checkingId = id;
+          refresh();
+        }, FOLLOW_UP_MS);
+      }
+    }
     if (typeof data.state === 'string') {
       try {
         const next = JSON.parse(data.state);
@@ -757,6 +777,14 @@
           board = next;
           loaded = true;
           syncedAt = new Date();
+          if (checkingId) {
+            const asked = find(checkingId);
+            checkingId = null;
+            if (asked && asked.status === 'todo') {
+              say(t('startNoLead'), true);
+              return;
+            }
+          }
         }
       } catch {
         // Not a board: keep the last one.
