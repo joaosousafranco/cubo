@@ -9,6 +9,8 @@ import { DesignRules } from '../../models/DesignRules';
 import { PlaybookRules } from '../../models/PlaybookRules';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConsoleBuild } from '../../ports/ConsoleBuild';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ActingLog } from '../acting-log/ActingLog';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesService } from '../agent-types-service/AgentTypesService';
@@ -94,6 +96,7 @@ export class OfficeQueries {
     private readonly scripts: KeptScriptsService,
     private readonly spec: SpecService,
     private readonly specChanges: SpecChangeService,
+    private readonly consoleBuild: ConsoleBuild,
   ) {}
 
   async snapshot(): Promise<Result<OfficeSnapshot, StorageFailure>> {
@@ -132,6 +135,7 @@ export class OfficeQueries {
       rules: this.rules.list(),
       acting: this.acting.list(),
       leadLog: this.lead.list(),
+      ...this.buildOf(this.consoleBuild.id()),
       connectors,
       skills: this.skills
         .list()
@@ -175,5 +179,9 @@ export class OfficeQueries {
   private workshopViews(): { workshops?: readonly WorkshopView[] } {
     const workshops = this.workshops.list().map(({ folder: _folder, ...workshop }) => workshop);
     return workshops.length > 0 ? { workshops } : {};
+  }
+
+  private buildOf(buildId: string | undefined): Pick<OfficeSnapshot, 'buildId'> {
+    return buildId ? { buildId } : {};
   }
 }

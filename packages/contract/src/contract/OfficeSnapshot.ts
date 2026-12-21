@@ -587,6 +587,11 @@ export type OfficeSnapshot = {
   readonly acting: readonly ActingView[];
   /** What the floors' leads did, newest first. */
   readonly leadLog: readonly LeadEntry[];
+  /**
+   * The build of the console the office serves; left out when it serves none. A tab that loaded another build reloads
+   * itself, or offers to.
+   */
+  readonly buildId?: string;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   readonly skills: readonly SkillView[];

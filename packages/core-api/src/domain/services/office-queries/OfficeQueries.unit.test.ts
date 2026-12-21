@@ -1,4 +1,4 @@
-import { Ok } from '@jsfsi-core/ts-crossplatform';
+import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import {
   aDesign,
   aFloor,
@@ -16,12 +16,17 @@ import type { KeptScript } from '../../models/KeptScript';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { Skill } from '../../models/Skill';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { ConsoleBuild } from '../../ports/ConsoleBuild';
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 import { OfficeQueries } from './OfficeQueries';
 
 const models = new TestModels();
 
-function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
+function queriesFor(
+  office: ReturnType<typeof testOffice>,
+  usage = false,
+  buildId: string | undefined = undefined,
+) {
   return new OfficeQueries(
     office.floorsService,
     office.staffService,
@@ -60,6 +65,7 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     office.scripts,
     office.spec,
     office.specChanges,
+    mock<ConsoleBuild>({ id: () => buildId }),
   );
 }
 
@@ -182,6 +188,21 @@ describe('OfficeQueries', () => {
     }).toEqual({
       floors: [2, undefined],
       staff: 2,
+    });
+  });
+
+  it('names the console build it serves, and leaves the name out when it serves none', async () => {
+    // Arrange
+    const office = testOffice();
+
+    // Act
+    const [built] = await queriesFor(office, false, 'b1d5e7a0c3f92468').snapshot();
+    const [unbuilt] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({ built: built?.buildId, unbuilt: unbuilt && 'buildId' in unbuilt }).toEqual({
+      built: 'b1d5e7a0c3f92468',
+      unbuilt: false,
     });
   });
 
