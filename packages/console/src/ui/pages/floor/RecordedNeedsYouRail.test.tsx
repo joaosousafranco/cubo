@@ -15,6 +15,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Elevator } from '../../app/shell/Elevator';
 import { AttentionCenter } from '../../components/attention/AttentionCenter';
 import { readDock } from '../../components/dock/DockState';
+import { PersonDrawer } from '../../components/drawer/PersonDrawer';
 import { FloorPage } from './FloorPage';
 import { NeedsYouButton, NeedsYouRail } from './NeedsYouRail';
 import { layoutOffice } from './OfficeLayout';
@@ -287,6 +288,79 @@ describe('The Needs-you rail on recorded office snapshots', () => {
             .map((button) => button.textContent),
         ),
       }).toEqual({ before: { empty: true, packets: [[], ['Merge']] }, after: [[]] });
+    });
+
+    it('lists a playbook step for you as a card counted once on the rail, the floor list, the bell and the wall, and Move on clears it everywhere', async () => {
+      // Arrange
+      const run = railRuns.step;
+      // The task opens in the person's drawer, as the app's shell mounts it beside the floor.
+      const { user, client } = renderWithOffice(
+        <>
+          <Elevator />
+          <AttentionCenter />
+          <FloorPage />
+          <PersonDrawer />
+        </>,
+        {
+          route: `/floors/${floorIdOf(run)}`,
+          path: '/floors/:floorId',
+          snapshot: snapshotOf(run.before),
+        },
+      );
+      const shown = () => ({
+        tags: railCards().map((card) => card.querySelector('[data-state-tag]')?.textContent),
+        // What it asks, without how long it has waited: that follows the clock.
+        asked: railCards().map(
+          (card) =>
+            within(card)
+              .queryByText(/is at your step/)
+              ?.textContent?.split(' · ')[0],
+        ),
+        rail: rail().querySelector('header h2')?.textContent,
+        floorList: screen.queryAllByText(/^\d+ needs? you$/).map((each) => each.textContent),
+        bell: screen.getByRole('button', { name: /^Attention/ }).getAttribute('aria-label'),
+        counter: document.querySelector('[data-counter="needsYou"]')?.textContent,
+      });
+      const before = shown();
+
+      // Act: the card opens its task, whose playbook offers Move on.
+      await user.click(within(railCards()[0]!).getByRole('button', { name: 'Open task' }));
+      await user.click(await screen.findByRole('button', { name: 'Move on' }));
+      await waitFor(() => expect(sent(client.commands)).toEqual([run.steps[0]!.command]));
+      act(() => client.emit({ type: 'snapshot', snapshot: snapshotOf(run.steps[0]!.after) }));
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect({ before, after: shown() }).toEqual({
+        before: {
+          tags: ['Needs you · your playbook step'],
+          asked: ['“Background named task” is at your step'],
+          rail: 'Needs you1',
+          floorList: ['1 needs you', '1 needs you'],
+          bell: 'Attention: 1 decision waiting',
+          counter: '1needs you',
+        },
+        after: {
+          tags: [],
+          asked: [],
+          rail: 'Needs you',
+          floorList: [],
+          bell: 'Attention: nothing waits for you',
+          counter: '0need you',
+        },
+      });
+    });
+
+    // D3 asks for each card's action inline; a step card offers only "Open task", and Move on lives in the task's drawer.
+    it.fails('offers Move on inline on a playbook step card, as every other card offers its action', () => {
+      // Arrange
+      renderRun(railRuns.step);
+
+      // Act
+      const card = railCards()[0]!;
+
+      // Assert
+      expect(within(card).getByRole('button', { name: 'Move on' })).toBeInTheDocument();
     });
 
     it('rings the picked card’s person in the scene and opens their tab in the side pane', () => {
