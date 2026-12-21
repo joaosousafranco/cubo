@@ -323,6 +323,18 @@ export function testOffice(options: TestOfficeOptions = {}) {
       return Ok(undefined);
     },
   });
+  const turns = new TestTaskTurns({
+    staffWaiting: (task) => staffing.staffWaiting(task),
+    turnEnded: async (task) => {
+      await teamwork.turnEnded(task);
+      await playbooks.turnEnded(task);
+      if (options.reviews) await review.turnEnded(task);
+      void reader.read(task);
+    },
+    endedBeforeRestart: async (task) => {
+      if (options.reviews) await review.turnEnded(task);
+    },
+  });
   const runner = new TestTaskRunner(
     options.copies ?? false,
     journal,
@@ -331,15 +343,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     permissions,
     settingsProvider,
     clock,
-    new TestTaskTurns({
-      staffWaiting: (task) => staffing.staffWaiting(task),
-      turnEnded: async (task) => {
-        await teamwork.turnEnded(task);
-        await playbooks.turnEnded(task);
-        if (options.reviews) await review.turnEnded(task);
-        void reader.read(task);
-      },
-    }),
+    turns,
     grants,
     worktrees,
     attachments,
@@ -502,6 +506,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.attachments,
     models.autonomy,
     specChanges,
+    turns,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);

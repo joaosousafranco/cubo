@@ -159,7 +159,7 @@ describe('TaskStates', () => {
       expect(shown).toEqual({ state: 'working', on: 'finishing' });
     });
 
-    it('names a rewound task Needs you: it waits for the user to send it a message, never finishing', () => {
+    it('names a rewound or interrupted task Needs you: it waits for the user to send it a message, never finishing', () => {
       // Arrange
       const lead = task({ id: 'lead', recap: 'The conversation up to there' });
       const snapshot = {
@@ -167,18 +167,20 @@ describe('TaskStates', () => {
           lead,
           task({ id: 'part', parentTaskId: 'elsewhere', recap: 'The conversation up to there' }),
           task({ id: 'busy', recap: 'The conversation up to there' }),
+          task({ id: 'interrupted', turnInterrupted: true }),
           task({ id: 'sub', parentTaskId: 'busy', status: 'working' }),
         ],
       };
 
       // Act
-      const shown = snapshot.tasks.slice(0, 3).map((one) => states.displayStateOf(one, snapshot));
+      const shown = snapshot.tasks.slice(0, 4).map((one) => states.displayStateOf(one, snapshot));
 
       // Assert
       expect(shown).toEqual([
         { state: 'needsYou', need: 'message' },
         { state: 'needsYou', need: 'message' },
         { state: 'working', on: 'colleagues' },
+        { state: 'needsYou', need: 'message' },
       ]);
     });
 

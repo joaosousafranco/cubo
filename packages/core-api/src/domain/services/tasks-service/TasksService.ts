@@ -70,6 +70,7 @@ import {
   type StaffingTarget,
   TaskStaffing,
 } from '../task-staffing/TaskStaffing';
+import { TaskTurns } from '../task-turns/TaskTurns';
 
 export type TaskTarget =
   | { readonly kind: 'auto' }
@@ -192,6 +193,7 @@ export class TasksService {
     private readonly attachmentRules: Attachments,
     private readonly autonomy: Autonomy,
     private readonly specChanges: SpecChangeService,
+    @Inject(forwardRef(() => TaskTurns)) private readonly turns: TaskTurns,
   ) {}
 
   async recover(): Promise<Result<void, StorageFailure>> {
@@ -217,7 +219,27 @@ export class TasksService {
       });
     }
     this.runner.pump();
+    void this.endTurnsLeftOpen(tasks);
     return Ok(undefined);
+  }
+
+  /**
+   * The tasks of the user's own whose turn ended before the office went down, before their packet was made: each gets it
+   * now, without holding up the office's start. One that follows a pull request, asks the user something, was rewound or
+   * was interrupted waits for something else.
+   */
+  private async endTurnsLeftOpen(tasks: readonly Task[]): Promise<void> {
+    const open = tasks.filter(
+      (task) =>
+        task.status === 'idle' &&
+        !this.taskLifecycle.isSubTask(task) &&
+        !task.review &&
+        !task.following &&
+        !task.needsReply?.length &&
+        !task.recap &&
+        !task.turnInterrupted,
+    );
+    for (const task of open) await this.turns.endedBeforeRestart(task);
   }
 
   list(): readonly Task[] {

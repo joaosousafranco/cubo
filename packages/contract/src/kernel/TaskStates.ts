@@ -93,8 +93,9 @@ export class TaskStates {
 
   /**
    * A turn that ended: its pull request, what it asks, its packet (as the Review page lists it), or who or what it waits
-   * for. A rewound task (it holds the recap its next session starts from) waits for the user's message, unless its
-   * colleagues still work for it. Else it is finishing, until the office makes its packet.
+   * for. A rewound task (it holds the recap its next session starts from) or one whose turn the user interrupted without
+   * a follow-up waits for the user's message, unless its colleagues still work for it. Else it is finishing, until the
+   * office makes its packet.
    */
   private idleState(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
     if (task.following) return { state: 'working', on: 'merge' };
@@ -105,7 +106,7 @@ export class TaskStates {
       return { state: 'needsYou', need: 'step' };
     if (this.openPartsOf(snapshot.tasks).has(task.id))
       return { state: 'working', on: 'colleagues' };
-    if (task.recap) return { state: 'needsYou', need: 'message' };
+    if (task.recap || task.turnInterrupted) return { state: 'needsYou', need: 'message' };
     if (task.parentTaskId) return { state: 'working', on: 'lead' };
     if (task.repeat)
       return task.repeat.paused ? { state: 'stopped' } : { state: 'working', on: 'nextRound' };

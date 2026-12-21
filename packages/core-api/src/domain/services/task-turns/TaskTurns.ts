@@ -51,6 +51,14 @@ export class TaskTurns {
     this.readings.add(reading);
   }
 
+  /**
+   * A turn that ended before the office went down, with its packet not yet made: the review desk makes it now, so the task
+   * does not stay finishing for good.
+   */
+  async endedBeforeRestart(task: Task): Promise<void> {
+    await this.review.turnEnded(task);
+  }
+
   /** Waits for the turns still being read, and for what follows their reading, to end. */
   async settle(): Promise<void> {
     await Promise.all([...this.readings]);
