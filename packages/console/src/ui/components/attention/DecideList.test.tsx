@@ -927,6 +927,84 @@ describe('DecideList', () => {
     expect(picked).toEqual(['task-1', 'task-1']);
   });
 
+  describe('a playbook step for you', () => {
+    const step = (state: 'yourStep' | 'blocked') =>
+      aTask({
+        id: 'task-1',
+        status: 'idle',
+        playbook: {
+          playbookId: 'bug-fix',
+          title: 'Bug fix',
+          steps: [
+            {
+              title: 'Fix',
+              who: { kind: 'agentType', agentTypeId: 'software-engineer' },
+              gate: 'checks',
+              instructions: '',
+            },
+            { title: 'Approve', who: { kind: 'you' }, instructions: '' },
+          ],
+          step: state === 'yourStep' ? 1 : 0,
+          sentBack: 0,
+          maxSendBacks: 2,
+          state,
+          ...(state === 'blocked' ? { blockedBy: '✗ Tests' } : {}),
+          done: [],
+          touches: 0,
+        },
+      });
+
+    it.each([
+      {
+        state: 'yourStep' as const,
+        language: 'en',
+        says: ['Move on'],
+        sent: [['tasks.playbookMoveOn', { taskId: 'task-1' }]],
+      },
+      {
+        state: 'blocked' as const,
+        language: 'en',
+        says: ['Move on anyway', 'Send back'],
+        sent: [
+          ['tasks.playbookMoveOn', { taskId: 'task-1' }],
+          ['tasks.playbookSendBack', { taskId: 'task-1' }],
+        ],
+      },
+      {
+        state: 'blocked' as const,
+        language: 'pt-PT',
+        says: ['Avançar mesmo assim', 'Devolver'],
+        sent: [
+          ['tasks.playbookMoveOn', { taskId: 'task-1' }],
+          ['tasks.playbookSendBack', { taskId: 'task-1' }],
+        ],
+      },
+    ])(
+      'offers the drawer’s own actions for a $state step on its card, and each moves the playbook ($language)',
+      async ({ state, language, says, sent }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { user, client } = render({ tasks: [step(state)] });
+        const row = screen.getByRole('listitem');
+        const actions = within(row)
+          .getAllByRole('button')
+          .filter((button) => button.hasAttribute('data-step-action'));
+
+        const labels = actions.map((action) => action.textContent);
+
+        // Act
+        for (const action of actions) await user.click(action);
+        await act(() => i18n.changeLanguage('en'));
+
+        // Assert
+        expect({
+          says: labels,
+          sent: client.commands.map((command) => [command.name, command.input]),
+        }).toEqual({ says, sent });
+      },
+    );
+  });
+
   it('says what the list asks when it has nothing to decide', () => {
     // Arrange
     const snapshot = aSnapshot();

@@ -351,8 +351,8 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       });
     });
 
-    // D3 asks for each card's action inline; a step card offers only "Open task", and Move on lives in the task's drawer.
-    it.fails('offers Move on inline on a playbook step card, as every other card offers its action', () => {
+    // D3 asks for each card's action inline: a step card offers the drawer's Move on beside "Open task".
+    it('offers Move on inline on a playbook step card, as every other card offers its action', () => {
       // Arrange
       renderRun(railRuns.step);
 
