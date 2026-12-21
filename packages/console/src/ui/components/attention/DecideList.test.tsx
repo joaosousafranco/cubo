@@ -4,14 +4,16 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
+import i18n from '../../i18n/i18n';
 import { DecideList } from './DecideList';
 
 const EARLIER = '2026-12-11T09:55:00.000Z';
@@ -353,6 +355,43 @@ describe('DecideList', () => {
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
         input: { taskId: 't-q', optionId: 'blue' },
+      }),
+    );
+  });
+
+  it('names the office’s own Decline on a question in Portuguese, and answers with its id', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-q', 'staff-1', {
+          pendingPermission: aRequest({
+            title: 'Que cor?',
+            detail: undefined,
+            question: true,
+            options: [
+              { id: 'choice:0', name: 'vermelho', kind: 'allow_once' },
+              { id: QUESTION_DECLINE, name: 'Decline', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const buttons = within(row)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    await user.click(within(row).getByRole('button', { name: 'Recusar' }));
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(buttons).toEqual(['vermelho', 'Recusar', 'Abrir tarefa']);
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-q', optionId: QUESTION_DECLINE },
       }),
     );
   });

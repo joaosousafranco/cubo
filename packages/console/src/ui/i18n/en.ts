@@ -222,6 +222,7 @@ export const en = {
     tooLargeTogether: 'A message’s attachments can be at most {{maxMb}} MB together.',
   },
   drawer: {
+    decline: 'Decline',
     compaction: {
       sized: 'Cubo compacted the context: {{before}} → {{after}}',
       done: 'Cubo compacted the context',

@@ -224,6 +224,7 @@ export const pt: Dictionary = {
     tooLargeTogether: 'Os anexos de uma mensagem podem ter no máximo {{maxMb}} MB no total.',
   },
   drawer: {
+    decline: 'Recusar',
     compaction: {
       sized: 'O Cubo compactou o contexto: {{before}} → {{after}}',
       done: 'O Cubo compactou o contexto',
