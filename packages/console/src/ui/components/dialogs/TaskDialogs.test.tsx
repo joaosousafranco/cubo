@@ -171,6 +171,40 @@ describe('NewTaskDialog', () => {
       expect(client.commands[1]).toEqual({ name: 'tasks.close', input: { taskId: 'broken' } });
     });
 
+    it.each([
+      { change: 'retried', tasks: [{ ...failed, status: 'working' as const }] },
+      { change: 'closed', tasks: [] },
+    ])('closes nothing when the task was $change while the dialog was open', async ({ tasks }) => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.startResult = Ok({
+        task: aTask({ id: 'new' }),
+        outcome: 'assigned',
+        also: [],
+        notStarted: [],
+      });
+      const { user } = renderWithOffice(<Open request={takeOver} />, {
+        snapshot: withFailed,
+        client,
+      });
+      await screen.findByRole('dialog', { name: 'New task' });
+      client.hold('starts');
+      await user.click(screen.getByRole('button', { name: 'Give task' }));
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: { ...snapshot, tasks },
+        }),
+      );
+      act(() => client.release('starts'));
+      await settle();
+
+      // Assert
+      expect(client.commands.map((command) => command.name)).toEqual(['tasks.create']);
+    });
+
     it('leaves the failed task open when the new task does not start', async () => {
       // Arrange
       const { user, client } = renderWithOffice(<Open request={takeOver} />, {
