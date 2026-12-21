@@ -1129,9 +1129,28 @@ function bubbleText(
   }
 }
 
-const MAX_BUBBLE = 30;
+/** The most characters a line of a bubble holds; a bubble has two lines at most. */
+const MAX_LINE = 30;
 const clip = (text: string) =>
-  text.length > MAX_BUBBLE ? `${text.slice(0, MAX_BUBBLE - 1)}…` : text;
+  text.length > MAX_LINE ? `${text.slice(0, MAX_LINE - 1).trimEnd()}…` : text;
+
+/** A bubble's height on one line, and what each further line adds. */
+const BUBBLE_LINE = 22;
+const NEXT_LINE = 14;
+
+/**
+ * A bubble's words on one line, or on two so a state's detail ("with Rui +1", what is needed) reads in full: after the
+ * state's " · " when the rest fits a line, else at the last space that fits; only a second line too long is cut off.
+ */
+export function bubbleLines(text: string): readonly string[] {
+  if (text.length <= MAX_LINE) return [text];
+  const dot = text.indexOf(' · ');
+  if (dot > 0 && dot + 2 <= MAX_LINE && text.length - dot - 3 <= MAX_LINE)
+    return [text.slice(0, dot + 2), text.slice(dot + 3)];
+  const space = text.lastIndexOf(' ', MAX_LINE);
+  const at = space > 0 ? space : MAX_LINE;
+  return [text.slice(0, at), clip(text.slice(at).trimStart())];
+}
 
 const TONES: Record<BubbleTone, { bg: string; fg: string }> = {
   work: { bg: 'var(--foreground)', fg: 'var(--background)' },
@@ -1144,12 +1163,17 @@ const TONES: Record<BubbleTone, { bg: string; fg: string }> = {
 /** Where a person's bubble starts: just above their head, at their desk. */
 const bubbleAt = (seat: Point): Point => ({ x: seat.x + 4, y: seat.y - 46 });
 
-const bubbleWidth = (text: string) => clip(text).length * 6.6 + 22 + 16;
+const bubbleWidth = (lines: readonly string[]) =>
+  Math.max(...lines.map((line) => line.length)) * 6.6 + 22 + 16;
 
-/** The bubble's box before it moves, for keeping bubbles clear of each other. */
+const bubbleHeight = (lines: readonly string[]) => BUBBLE_LINE + (lines.length - 1) * NEXT_LINE;
+
+/** The bubble's box before it moves, as wide and tall as its lines, for keeping bubbles clear of each other. */
 export function bubbleBox(seat: Point, text: string): BubbleBox {
   const at = bubbleAt(seat);
-  return { x: at.x - 10, y: at.y - 22, width: bubbleWidth(text), height: 22 };
+  const lines = bubbleLines(text);
+  const height = bubbleHeight(lines);
+  return { x: at.x - 10, y: at.y - height, width: bubbleWidth(lines), height };
 }
 
 function BubbleIcon({
@@ -1216,7 +1240,8 @@ function SpeechBubble({
   const { t } = useTranslation();
   // Only a countdown ticks, here in the bubble, so the scene around it is not drawn again every second.
   const now = useNow(1000, bubble.says === 'nextRound');
-  const text = bubbleText(livingFloor, bubble, t, now);
+  const lines = bubbleLines(bubbleText(livingFloor, bubble, t, now));
+  const height = bubbleHeight(lines);
   const tone = bubble.tone;
   const thinking = bubble.says === 'thinking';
   const at = bubbleAt(seat);
@@ -1227,10 +1252,17 @@ function SpeechBubble({
         <g className="bubble-pop">
           <path d={`M${dx - 2},${dy - 1} L2,9 L${dx + 8},${dy - 1}Z`} fill={bg} />
           <g transform={`translate(${dx} ${dy})`}>
-            <rect x={-10} y={-22} width={width} height={22} rx={11} fill={bg} />
-            <BubbleIcon tone={tone} color={fg} thinking={thinking} />
-            <text x={17} y={-6.5} fontSize={12} fontWeight={600} fill={fg}>
-              {clip(text)}
+            <rect x={-10} y={-height} width={width} height={height} rx={11} fill={bg} />
+            {/* The icon stays level with the first line; the lines grow the bubble upward, its tail where it was. */}
+            <g transform={`translate(0 ${BUBBLE_LINE - height})`}>
+              <BubbleIcon tone={tone} color={fg} thinking={thinking} />
+            </g>
+            <text fontSize={12} fontWeight={600} fill={fg}>
+              {lines.map((line, index) => (
+                <tspan key={line} x={17} y={BUBBLE_LINE - height - 6.5 + index * NEXT_LINE}>
+                  {line}
+                </tspan>
+              ))}
             </text>
           </g>
         </g>
