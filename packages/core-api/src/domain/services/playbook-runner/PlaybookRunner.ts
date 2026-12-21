@@ -22,6 +22,7 @@ import { CheckCommands } from '../../ports/CheckCommands';
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
+import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 import { CHECK_TIMEOUT_MS, ReviewDesk } from '../review-desk/ReviewDesk';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
@@ -59,6 +60,7 @@ export class PlaybookRunner {
     private readonly turnReading: TurnReading,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly reviewRules: Review,
+    @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
   ) {}
 
   /**
@@ -152,7 +154,10 @@ export class PlaybookRunner {
       );
       return Ok(undefined);
     }
-    return this.runner.handOver(task.id, agentType);
+    const handed = await this.runner.handOver(task.id, agentType);
+    // The person whose step ended no longer holds the task: they leave unless other work keeps them.
+    await this.leaving.sweep(task.floorId, task.staffId ? [task.staffId] : []);
+    return handed;
   }
 
   private block(task: Task, playbook: TaskPlaybook): void {

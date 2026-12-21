@@ -19,9 +19,13 @@ function aNotice(id: string, read = false): Notice {
 }
 
 function aBoard(saved: readonly Notice[] = []) {
+  return aBoardOn(new FixedClock(), saved);
+}
+
+function aBoardOn(clock: FixedClock, saved: readonly Notice[] = []) {
   const outlet = new RecordingEvents();
   const store = new InMemoryNoticeStore(saved);
-  const board = new TestNoticeBoard(outlet, new SequentialIds(), new FixedClock(), store);
+  const board = new TestNoticeBoard(outlet, new SequentialIds(), clock, store);
   return { outlet, store, board, hub: board };
 }
 
@@ -292,6 +296,60 @@ describe('NoticeBoard', () => {
       ).toEqual([
         ['notice-2', false, false],
         ['notice-1', true, 2],
+      ]);
+    });
+
+    it('folds people leaving close together into one unread notice, naming each, and moves it to the top', () => {
+      // Arrange
+      const clock = new FixedClock('2026-12-11T10:00:00.000Z');
+      const { board, hub, outlet } = aBoardOn(clock);
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Ana'] } });
+      hub.publish({ type: 'notice', notice: RELEASED });
+
+      // Act
+      clock.set('2026-12-11T10:00:40.000Z');
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Rui', 'Eva'] } });
+
+      // Assert
+      const folded = {
+        kind: 'left',
+        names: ['Ana', 'Rui', 'Eva'],
+        id: 'notice-1',
+        at: '2026-12-11T10:00:40.000Z',
+        read: false,
+      };
+      expect({
+        list: board.list().map((notice) => [notice.id, notice.kind]),
+        sent: outlet.notices.at(-1),
+      }).toEqual({
+        list: [
+          ['notice-1', 'left'],
+          ['notice-2', 'released'],
+        ],
+        sent: folded,
+      });
+    });
+
+    it.each([
+      ['a minute or more after the last', '2026-12-11T10:01:00.000Z', false],
+      ['after the last was read', '2026-12-11T10:00:10.000Z', true],
+    ])('starts a new leaving notice %s', (_, later, readFirst) => {
+      // Arrange
+      const clock = new FixedClock('2026-12-11T10:00:00.000Z');
+      const { board, hub } = aBoardOn(clock);
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Ana'] } });
+      if (readFirst) board.markAllRead();
+
+      // Act
+      clock.set(later);
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Rui'] } });
+
+      // Assert
+      expect(
+        board.list().map((notice) => [notice.id, notice.kind === 'left' ? notice.names : []]),
+      ).toEqual([
+        ['notice-2', ['Rui']],
+        ['notice-1', ['Ana']],
       ]);
     });
 

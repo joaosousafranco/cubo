@@ -10,6 +10,12 @@ import { type OfficeEvent, OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
 
+/** People who leave within this long of the last who left are named in the same notice. */
+export const LEFT_FOLD_MS = 60 * 1000;
+
+/** A new notice taken into an earlier one, which keeps its place in the list's history by its id. */
+type Fold = { readonly into: Notice; readonly body: NoticeBody };
+
 type Seen = {
   readonly status: Task['status'];
   readonly permissionId?: string;
@@ -80,22 +86,33 @@ export class NoticeBoard {
 
   private post(body: NoticeBody): Notice {
     const at = this.clock.now();
-    const earlier = this.unreadToldOf(body);
-    const notice: Notice =
-      body.kind === 'told' && earlier
-        ? { ...body, count: (earlier.count ?? 1) + 1, id: earlier.id, at, read: false }
-        : { ...body, id: this.ids.newId('notice'), at, read: false };
-    const others = this.notices.filter((each) => each !== earlier);
+    const fold = this.toldFold(body) ?? this.leftFold(body, at);
+    const notice: Notice = fold
+      ? { ...fold.body, id: fold.into.id, at, read: false }
+      : { ...body, id: this.ids.newId('notice'), at, read: false };
+    const others = this.notices.filter((each) => each !== fold?.into);
     this.change([notice, ...others].slice(0, MAX_NOTICES));
     return notice;
   }
 
   /** The task's went-ahead notice not read yet: a new report counts into it instead of adding another. */
-  private unreadToldOf(body: NoticeBody): Extract<Notice, { kind: 'told' }> | undefined {
-    return this.notices.find(
+  private toldFold(body: NoticeBody): Fold | undefined {
+    if (body.kind !== 'told') return undefined;
+    const into = this.notices.find(
       (each): each is Extract<Notice, { kind: 'told' }> =>
-        body.kind === 'told' && each.kind === 'told' && !each.read && each.taskId === body.taskId,
+        each.kind === 'told' && !each.read && each.taskId === body.taskId,
     );
+    return into ? { into, body: { ...body, count: (into.count ?? 1) + 1 } } : undefined;
+  }
+
+  /** The leaving notice not read yet and posted less than {@link LEFT_FOLD_MS} ago: people leaving now join it. */
+  private leftFold(body: NoticeBody, at: string): Fold | undefined {
+    if (body.kind !== 'left') return undefined;
+    const into = this.notices.find(
+      (each): each is Extract<Notice, { kind: 'left' }> =>
+        each.kind === 'left' && !each.read && Date.parse(at) - Date.parse(each.at) < LEFT_FOLD_MS,
+    );
+    return into ? { into, body: { ...body, names: [...into.names, ...body.names] } } : undefined;
   }
 
   /** A task raised its hand, or failed, since the board last saw it. */

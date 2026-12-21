@@ -36,6 +36,7 @@ import { HarnessesService } from '../../domain/services/harnesses-service/Harnes
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
 import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
+import { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
@@ -97,6 +98,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   NotebookService,
   NoticeStore,
   OfficeEvents,
+  PeopleLeaving,
   PlaybookLibrary,
   PlaybookRunner,
   PlaybooksRepository,

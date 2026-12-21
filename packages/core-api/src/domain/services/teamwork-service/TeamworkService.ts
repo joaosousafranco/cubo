@@ -34,6 +34,7 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HireNamer } from '../hire-namer/HireNamer';
+import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -105,6 +106,7 @@ export class TeamworkService {
     private readonly specChanges: SpecChangeService,
     private readonly intendedChanges: IntendedChanges,
     private readonly specChangeText: SpecChangeText,
+    @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
   ) {}
 
   /** Who works on the calling task's floor, oldest hire first. */
@@ -283,7 +285,8 @@ export class TeamworkService {
 
   /**
    * The lead of a task lets a colleague go from it: their part stops and closes without a report, and they no longer belong
-   * to the task, so they go to the lounge. Delegating to them by name brings them back.
+   * to the task, so they leave the floor once nothing else holds them. Delegating to them by name while they are still
+   * here brings them back.
    */
   async dismiss(taskId: string, name: string): Promise<Result<string, TeamworkFailure>> {
     const from = this.journal.get(taskId);
@@ -312,6 +315,7 @@ export class TeamworkService {
       this.journal.save({ ...this.journal.get(subTask.id)!, dismissedAt: this.clock.now() });
     }
     this.events.publish({ type: 'office.changed' });
+    await this.leaving.sweep(from.floorId);
     return Ok(this.teamwork.describeDismissal(person.name));
   }
 

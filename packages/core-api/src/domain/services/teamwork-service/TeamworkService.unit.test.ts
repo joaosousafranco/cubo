@@ -784,7 +784,7 @@ describe('TeamworkService', () => {
       });
     }
 
-    it('closes the colleague’s parts of the task and lets them go from it, telling the lead how to bring them back', async () => {
+    it('closes the colleague’s parts of the task and lets them go from it, telling the lead they leave unless other work holds them', async () => {
       // Arrange
       const office = await helped();
 
@@ -801,8 +801,8 @@ describe('TeamworkService', () => {
         changed: office.events.events.at(-1),
       }).toEqual({
         text:
-          'Dismissed Bruno: they no longer work on this task and went to the lounge; their unfinished part was dropped. ' +
-          'If you need them again, delegate to "Bruno" by name.',
+          'Dismissed Bruno: they no longer work on this task and leave the floor unless other work holds them; their ' +
+          'unfinished part was dropped. If you need this kind of help again, delegate it.',
         parts: [
           ['closed', '2026-12-11T10:00:00.000Z'],
           ['closed', '2026-12-11T10:00:00.000Z'],
@@ -1189,5 +1189,6 @@ function withTasks(
     office.specChanges,
     models.intendedChanges,
     models.specChangeText,
+    office.peopleLeaving,
   );
 }

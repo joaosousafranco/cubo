@@ -134,6 +134,35 @@ describe('PlaybookRunner', () => {
       });
     });
 
+    it('lets the person whose step ended leave when nothing else holds them, and keeps one with other work', async () => {
+      // Arrange
+      const handedOver = async (other: Task[]) => {
+        const built = await office([
+          idleWith(
+            playbookOf([step('Build', by('software-engineer')), step('Test', by('tester'))]),
+          ),
+          ...other,
+        ]);
+        replied(built, 'Built it.');
+        await built.playbooks.turnEnded(built.journal.get('task-1')!);
+        await flush();
+        return {
+          staff: built.staff.all().map((member) => member.name),
+          left: built.notices.list().flatMap((n) => (n.kind === 'left' ? [n.names] : [])),
+        };
+      };
+
+      // Act
+      const alone = await handedOver([]);
+      const busy = await handedOver([aTask({ id: 'task-2', status: 'idle' })]);
+
+      // Assert: Tess stays for the step queued for her type.
+      expect({ alone, busy }).toEqual({
+        alone: { staff: ['Tess'], left: [['Rita']] },
+        busy: { staff: ['Rita', 'Tess'], left: [] },
+      });
+    });
+
     it('sends the work back to the same person while the gate fails and it may', async () => {
       // Arrange
       const built = await office([
@@ -485,6 +514,7 @@ describe('PlaybookRunner', () => {
         models.turnReading,
         models.taskLifecycle,
         models.review,
+        built.peopleLeaving,
       );
 
       // Act

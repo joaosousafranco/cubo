@@ -70,12 +70,12 @@ export class FloorsController {
 
   @Command('floors.setStaffing')
   async setStaffing(
-    @CommandInput('floors.setStaffing') {
-      floorId,
-      ...changes
-    }: ParsedCommand<'floors.setStaffing'>,
+    @CommandInput('floors.setStaffing') { floorId, autoHire }: ParsedCommand<'floors.setStaffing'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.floors.setStaffing(floorId, changes));
+    // An open tab of an earlier console may still send `release` and `releaseAfterHours`: they no longer do anything.
+    return commandResult(
+      await this.floors.setStaffing(floorId, autoHire === undefined ? {} : { autoHire }),
+    );
   }
 
   @Command('floors.setLibraryInProject')

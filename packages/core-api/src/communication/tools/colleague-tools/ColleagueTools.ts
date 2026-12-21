@@ -86,8 +86,8 @@ export class ColleagueTools extends ToolFamily {
         name: 'colleagues_dismiss',
         description:
           'Let a colleague go from your task when you no longer need them: their unfinished part is dropped without a ' +
-          'report, they stop belonging to your task and go to the lounge. Until you dismiss them, a colleague whose part ' +
-          'reported stays at their desk for as long as your task is open. To bring them back, delegate to them by name. ' +
+          'report, they stop belonging to your task and leave the floor unless other work holds them. Until you dismiss ' +
+          'them, a colleague whose part reported stays at their desk for as long as your task is open. ' +
           'Only an answer that starts with "Dismissed" let them go.',
         input: z.object({
           name: z.string().describe("The colleague's name, as colleagues_list shows it."),

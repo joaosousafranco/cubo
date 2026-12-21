@@ -113,8 +113,8 @@ export type Task = {
   /** A sub-task: part of this task, given to a colleague. It works in that task's folder and reports back to it. */
   readonly parentTaskId?: string;
   /**
-   * A sub-task whose person the task's lead dismissed: they no longer belong to the task and go to the lounge. Until then a
-   * helper keeps their desk while the task is open, even after their part reported.
+   * A sub-task whose person the task's lead dismissed: they no longer belong to the task, and leave the floor unless other
+   * work holds them. Until then a helper keeps their desk while the task is open, even after their part reported.
    */
   readonly dismissedAt?: string;
   /** When the user made the queued task the next to start, whatever its floor; gone once it starts. */

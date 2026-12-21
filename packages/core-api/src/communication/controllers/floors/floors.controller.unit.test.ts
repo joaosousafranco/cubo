@@ -98,6 +98,12 @@ describe('FloorsController', () => {
         ['floor-1', { autoHire: true }],
       ],
       [
+        'floors.setStaffing',
+        { floorId: 'floor-1', release: false, releaseAfterHours: 4 },
+        () => floors.setStaffing,
+        ['floor-1', {}],
+      ],
+      [
         'floors.setLibraryInProject',
         { floorId: 'floor-1', on: true },
         () => floors.setLibraryInProject,

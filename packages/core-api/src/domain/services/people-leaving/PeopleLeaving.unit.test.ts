@@ -1,0 +1,358 @@
+import { aFloor, anAgentType, aStaffMember, aTask } from '../../../../test/builders';
+import { flush, testOffice } from '../../../../test/TestOffice';
+import { TEST_NOW } from '../../../../test/TestSystem';
+import type { StaffMember } from '../../models/StaffMember';
+import { StorageFailure } from '../../models/StorageFailure';
+import type { Task } from '../../models/Task';
+
+const STORAGE = new StorageFailure('disk full');
+
+const RITA = aStaffMember();
+const ANA = aStaffMember({ id: 'staff-2', name: 'Ana' });
+const RUI = aStaffMember({ id: 'staff-3', name: 'Rui' });
+const EVA = aStaffMember({ id: 'staff-4', name: 'Eva' });
+
+async function officeWith(staff: StaffMember[], tasks: Task[], floor = aFloor()) {
+  const office = testOffice({
+    floors: [floor, aFloor({ id: 'floor-2', name: 'billing' })],
+    agentTypes: [anAgentType(), anAgentType({ id: 'tester', title: 'Tester' })],
+    staff,
+    tasks,
+  });
+  await office.journal.load();
+  return office;
+}
+
+type Office = Awaited<ReturnType<typeof officeWith>>;
+
+/** Who is still on the floors, and the leaving notices, each with the names it holds. */
+function floorsNow(office: Office) {
+  return {
+    staff: office.staff.all().map((member) => member.name),
+    left: office.notices.list().flatMap((notice) => (notice.kind === 'left' ? [notice.names] : [])),
+  };
+}
+
+describe('PeopleLeaving', () => {
+  describe('happy path', () => {
+    it('lets a person go at once when their only task closes, and names them in one notice', async () => {
+      // Arrange
+      const office = await officeWith([RITA], [aTask({ status: 'idle', turns: 1 })]);
+
+      // Act
+      const [, failure] = await office.tasksService.close('task-1');
+
+      // Assert
+      expect({ failure, ...floorsNow(office) }).toEqual({
+        failure: undefined,
+        staff: [],
+        left: [['Rita']],
+      });
+    });
+
+    it('keeps a person while another task of theirs is open', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA],
+        [aTask({ status: 'idle', turns: 1 }), aTask({ id: 'task-2', status: 'idle', turns: 1 })],
+      );
+
+      // Act
+      await office.tasksService.close('task-1');
+
+      // Assert
+      expect(floorsNow(office)).toEqual({ staff: ['Rita'], left: [] });
+    });
+
+    it('keeps the person of a stopped task, when it stops and after', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, ANA],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', status: 'stopped' }),
+        ],
+      );
+
+      // Act
+      await office.tasksService.stop('task-1');
+      const [ids] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({ ids, task: office.journal.get('task-1')?.status, ...floorsNow(office) }).toEqual({
+        ids: [],
+        task: 'stopped',
+        staff: ['Rita', 'Ana'],
+        left: [],
+      });
+    });
+
+    it('keeps a helper whose part is done while the lead’s task is open, and lets them go when it closes', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, ANA],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', parentTaskId: 'task-1', status: 'closed' }),
+        ],
+      );
+
+      // Act
+      const [whileOpen] = await office.peopleLeaving.sweep();
+      await office.tasksService.close('task-1');
+
+      // Assert
+      expect({ whileOpen, ...floorsNow(office) }).toEqual({
+        whileOpen: [],
+        staff: [],
+        left: [['Rita', 'Ana']],
+      });
+    });
+
+    it('lets a helper go once the lead dismisses them, while the lead stays on their open task', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, ANA],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+        ],
+      );
+
+      // Act
+      const [said] = await office.teamwork.dismiss('task-1', 'Ana');
+
+      // Assert
+      expect({ said: said?.startsWith('Dismissed Ana'), ...floorsNow(office) }).toEqual({
+        said: true,
+        staff: ['Rita'],
+        left: [['Ana']],
+      });
+    });
+
+    it('names the lead and their three helpers in one notice when the lead’s task closes', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, ANA, RUI, EVA],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+          aTask({ id: 'task-3', staffId: 'staff-3', parentTaskId: 'task-1', status: 'closed' }),
+          aTask({ id: 'task-4', staffId: 'staff-4', parentTaskId: 'task-1', status: 'queued' }),
+        ],
+      );
+
+      // Act
+      await office.tasksService.close('task-1');
+
+      // Assert
+      expect(floorsNow(office)).toEqual({ staff: [], left: [['Rita', 'Ana', 'Rui', 'Eva']] });
+    });
+
+    it('keeps someone hired by hand who never had a task, and lets an auto-hire without one go', async () => {
+      // Arrange
+      const office = await officeWith([RITA, { ...ANA, autoHired: true }], []);
+
+      // Act
+      const [ids] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({ ids, ...floorsNow(office) }).toEqual({
+        ids: ['staff-2'],
+        staff: ['Rita'],
+        left: [['Ana']],
+      });
+    });
+
+    it('counts a task a playbook handed on as work its person had', async () => {
+      // Arrange
+      const office = await officeWith([RITA], []);
+
+      // Act
+      const [kept] = await office.peopleLeaving.sweep('floor-1');
+      const [left] = await office.peopleLeaving.sweep('floor-1', ['staff-1']);
+
+      // Assert
+      expect({ kept, left }).toEqual({ kept: [], left: ['staff-1'] });
+    });
+
+    it('keeps the floor’s lead at the head desk without work', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA],
+        [aTask({ status: 'closed' })],
+        aFloor({ lead: { staffId: 'staff-1', since: TEST_NOW } }),
+      );
+
+      // Act
+      const [left] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect(left).toEqual([]);
+    });
+
+    it('keeps a person while queued work on their floor waits for their type, and lets them go once it is gone', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA],
+        [
+          aTask({ id: 'done', status: 'closed' }),
+          aTask({ id: 'fits', staffId: undefined, status: 'queued' }),
+          aTask({ id: 'other-type', staffId: undefined, status: 'queued', agentTypeId: 'tester' }),
+          aTask({ id: 'other-floor', staffId: undefined, status: 'queued', floorId: 'floor-2' }),
+          aTask({ id: 'someone-elses', staffId: 'someone-else', status: 'queued' }),
+        ],
+      );
+
+      // Act
+      const [kept] = await office.peopleLeaving.sweep();
+      office.journal.save({ ...office.journal.get('fits')!, status: 'closed' });
+      const [left] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({ kept, left }).toEqual({ kept: [], left: ['staff-1'] });
+    });
+
+    it('sweeps only the floor it is given, and leaves alone a person whose floor is gone', async () => {
+      // Arrange
+      const office = await officeWith(
+        [
+          { ...RITA, autoHired: true },
+          { ...ANA, floorId: 'floor-2', autoHired: true },
+          { ...RUI, floorId: 'gone', autoHired: true },
+        ],
+        [],
+      );
+
+      // Act
+      const [onFloor2] = await office.peopleLeaving.sweep('floor-2');
+      const [everywhere] = await office.peopleLeaving.sweep();
+
+      // Assert
+      expect({ onFloor2, everywhere, ...floorsNow(office) }).toEqual({
+        onFloor2: ['staff-2'],
+        everywhere: ['staff-1'],
+        staff: ['Rui'],
+        left: [['Ana', 'Rita']],
+      });
+    });
+
+    it('lets a person go once when a firing and a sweep meet, told as fired', async () => {
+      // Arrange
+      const office = await officeWith([{ ...RITA, autoHired: true }], []);
+
+      // Act
+      const firing = office.staffService.fire('staff-1');
+      const [left] = await office.peopleLeaving.sweep();
+      const [, fireFailure] = await firing;
+      await flush();
+
+      // Assert
+      expect({
+        left,
+        fireFailure,
+        notices: office.notices.list().map((notice) => notice.kind),
+        staff: office.staff.all(),
+      }).toEqual({ left: [], fireFailure: undefined, notices: ['released'], staff: [] });
+    });
+
+    it('runs sweeps that meet one after the other, so each person leaves once', async () => {
+      // Arrange
+      const office = await officeWith([{ ...RITA, autoHired: true }], []);
+
+      // Act
+      const [first, second] = await Promise.all([
+        office.peopleLeaving.sweep(),
+        office.peopleLeaving.sweep(),
+      ]);
+
+      // Assert
+      expect({ first: first[0], second: second[0], ...floorsNow(office) }).toEqual({
+        first: ['staff-1'],
+        second: [],
+        staff: [],
+        left: [['Rita']],
+      });
+    });
+  });
+
+  describe('must not change', () => {
+    it('still hires for a task of a type once its only person has left', async () => {
+      // Arrange
+      const office = await officeWith([RITA], [aTask({ status: 'idle', turns: 1 })]);
+      await office.tasksService.close('task-1');
+
+      // Act
+      const [start] = await office.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Fix the next bug',
+        target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+      });
+
+      // Assert
+      expect({ outcome: start?.outcome, left: floorsNow(office).left }).toEqual({
+        outcome: 'hired',
+        left: [['Rita']],
+      });
+    });
+
+    it('keeps the limit of people working at once when someone leaves: a new task still queues at it', async () => {
+      // Arrange
+      const office = testOffice({
+        settings: { maxWorking: 1 },
+        staff: [RITA, ANA],
+        tasks: [aTask({ id: 'task-ana', staffId: 'staff-2', status: 'idle', turns: 1 })],
+      });
+      await office.tasksService.recover();
+      await office.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Fix the bug',
+        target: { kind: 'person', staffId: 'staff-1' },
+      });
+      await flush();
+
+      // Act
+      await office.tasksService.close('task-ana');
+      const [start] = await office.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Fix the next bug',
+        target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+      });
+
+      // Assert
+      expect({ outcome: start?.outcome, ...floorsNow(office) }).toEqual({
+        outcome: 'queued',
+        staff: ['Rita'],
+        left: [['Ana']],
+      });
+    });
+  });
+
+  describe('error handling', () => {
+    it.each([
+      ['floors', 'list'],
+      ['staff', 'list'],
+      ['staff', 'get'],
+      ['staff', 'remove'],
+    ] as const)(
+      'stops and reports a storage failure from %s.%s, letting nobody go',
+      async (repository, operation) => {
+        // Arrange
+        const office = await officeWith(
+          [
+            { ...RITA, autoHired: true },
+            { ...ANA, autoHired: true },
+          ],
+          [],
+        );
+        office[repository].failOn(operation, STORAGE);
+
+        // Act
+        const [, failure] = await office.peopleLeaving.sweep();
+
+        // Assert
+        expect({ failure, left: floorsNow(office).left }).toEqual({ failure: STORAGE, left: [] });
+      },
+    );
+  });
+});
