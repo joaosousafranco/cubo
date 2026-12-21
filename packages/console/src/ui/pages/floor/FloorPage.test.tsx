@@ -1404,12 +1404,15 @@ describe('FloorPage', () => {
           .map((button) => button.getAttribute('aria-label')),
         ada: card('Ada'),
         linus: card('Linus'),
-        lines: container.querySelectorAll('[data-handoff], [data-card-leader]').length,
+        leaders: container.querySelectorAll('[data-card-leader]').length,
+        handoffs: container.querySelectorAll('[data-handoff]').length,
       }).toEqual({
         lounge: ['Grace, No task', 'Barbara, No task'],
         ada: 'AdaStopped · Ship the cart',
         linus: 'LinusWorking · with Ada',
-        lines: 0,
+        leaders: 0,
+        // Linus's part is still open, so the line from Ada's desk to his stays until it reports.
+        handoffs: 1,
       });
     });
 

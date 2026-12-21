@@ -1,16 +1,25 @@
 import type { PermissionRequestView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { TaskNeed } from '@cubo/contract/kernel/TaskStates';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { AlertTriangle, Eye, Lightbulb, MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useState } from 'react';
+import {
+  AlertTriangle,
+  Eye,
+  Lightbulb,
+  MessageCircleQuestion,
+  Send,
+  ShieldQuestion,
+} from 'lucide-react';
+import { createContext, type KeyboardEvent, type ReactNode, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { type Ask, Attention, type Decision } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
+import { useDialogs } from '../dialogs/DialogsContext';
 import { answerLabel } from '../drawer/answerLabel';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
@@ -45,23 +54,52 @@ function optionFor(request: PermissionRequestView, answer: Answer): string | und
   return undefined;
 }
 
-/** A row in the queue: focusable, so J and K move between rows and A, D and R act on the one in focus. */
+/** What picking a row does, where the list offers it: the floor's rail shows the row's person and opens its task. */
+const PickContext = createContext<((task: TaskView) => void) | undefined>(undefined);
+
+/** What a click lands on that acts by itself, so it does not pick the row as well. */
+const OWN_ACTION = 'button, a, input, textarea, select, label, pre, [role="button"]';
+
+/**
+ * A row in the queue: focusable, so J and K move between rows and A, D and R act on the one in focus. Where the list
+ * picks rows, a click on the row (not on one of its own controls) or Enter on it picks its task.
+ */
 function Row({
   icon,
   children,
   tone,
+  task,
 }: {
   icon: ReactNode;
   children: ReactNode;
   tone: 'warning' | 'error' | 'info';
+  task?: TaskView;
 }) {
+  const onPick = useContext(PickContext);
+  const pick = onPick && task ? () => onPick(task) : undefined;
   return (
     <li
       data-row
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a row takes focus so the keyboard can act on it
       tabIndex={0}
+      onClick={
+        pick &&
+        ((event) => {
+          if (event.target instanceof Element && event.target.closest(OWN_ACTION)) return;
+          pick();
+        })
+      }
+      onKeyDown={
+        pick &&
+        ((event) => {
+          if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+          event.preventDefault();
+          pick();
+        })
+      }
       className={cn(
         'flex gap-3 border-b px-4 py-3 outline-none last:border-b-0 focus-visible:bg-accent/60',
+        pick && 'cursor-pointer hover:bg-accent/40',
         tone === 'error' && 'border-l-2 border-l-destructive',
         tone === 'warning' && 'border-l-2 border-l-warning',
       )}
@@ -143,7 +181,7 @@ function PermissionRow({
   };
 
   return (
-    <Row icon={<ShieldQuestion />} tone="warning">
+    <Row icon={<ShieldQuestion />} tone="warning" task={first.task}>
       <StateTag tone="warning">
         {t('state.needsYou')} · {t('need.approve', { title: decision.title })}
       </StateTag>
@@ -248,6 +286,74 @@ function OpenTask({ task }: { task: TaskView }) {
   );
 }
 
+/** A message to a task that waits for one (it was rewound, and its next session starts from your words). */
+function MessageBox({ task, name }: { task: TaskView; name: string }) {
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const [text, setText] = useState('');
+  const words = text.trim();
+  const send = async () => {
+    const [, failure] = await run('tasks.send', { taskId: task.id, text: words });
+    if (!failure) setText('');
+  };
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (words) void send();
+      }}
+    >
+      <Input
+        data-action="reply"
+        aria-label={t('attention.messageFor', { name })}
+        placeholder={t('attention.messageHint')}
+        value={text}
+        maxLength={100000}
+        onChange={(event) => setText(event.target.value)}
+        className="h-8 text-sm"
+      />
+      <Button type="submit" size="sm" disabled={!words}>
+        <Send />
+        {t('attention.send')}
+      </Button>
+    </form>
+  );
+}
+
+/** A failed task: try it again, read what went wrong in the task, or give the same work to someone else. */
+function FailedActions({ task }: { task: TaskView }) {
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const { open } = useDrawer();
+  const { openDialog } = useDialogs();
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        size="sm"
+        data-action="allow"
+        onClick={() => void run('tasks.restart', { taskId: task.id })}
+      >
+        {t('attention.retry')}
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => open({ staffId: task.staffId, taskId: task.id })}
+      >
+        {t('attention.readError')}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => openDialog({ kind: 'newTask', floorId: task.floorId, prompt: task.prompt })}
+      >
+        {t('attention.giveElse')}
+      </Button>
+    </div>
+  );
+}
+
 function DecisionRow({
   decision,
   onStanding,
@@ -266,7 +372,7 @@ function DecisionRow({
       const name =
         selectors.personById(snapshot, decision.task.staffId)?.name ?? t('toast.someone');
       return (
-        <Row icon={<MessageCircleQuestion />} tone="warning">
+        <Row icon={<MessageCircleQuestion />} tone="warning" task={decision.task}>
           <StateTag tone="warning">{stateText(t, decision.display)}</StateTag>
           <p className="text-xs text-muted-foreground">
             {t(ASKED[decision.display.need], { name, task: decision.task.title })} ·{' '}
@@ -283,34 +389,33 @@ function DecisionRow({
             />
           )}
           <NeedsQuestions task={decision.task} personName={name} />
+          {decision.display.need === 'message' && <MessageBox task={decision.task} name={name} />}
           <div>
             <OpenTask task={decision.task} />
           </div>
         </Row>
       );
     }
-    case 'failed':
+    case 'failed': {
+      const name =
+        selectors.personById(snapshot, decision.task.staffId)?.name ?? t('toast.someone');
       return (
-        <Row icon={<AlertTriangle />} tone="error">
+        <Row icon={<AlertTriangle />} tone="error" task={decision.task}>
           <StateTag tone="error">{t('state.failed')}</StateTag>
           <p className="font-medium">{t('attention.failed', { task: decision.task.title })}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('attention.asks', { name, task: decision.task.title })} ·{' '}
+            <Waiting since={decision.since} />
+          </p>
           {decision.task.failure && (
             <p className="text-sm break-words text-muted-foreground">
               {decision.task.failure.message}
             </p>
           )}
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              data-action="allow"
-              onClick={() => void run('tasks.restart', { taskId: decision.task.id })}
-            >
-              {t('attention.restart')}
-            </Button>
-            <OpenTask task={decision.task} />
-          </div>
+          <FailedActions task={decision.task} />
         </Row>
       );
+    }
     case 'rule':
       return (
         <Row icon={<Lightbulb />} tone="info">
@@ -369,6 +474,10 @@ function onQueueKey(event: KeyboardEvent<HTMLUListElement>) {
 /** Work ready for your review, under the decisions: it blocks nobody, and opens its packet in Review. */
 function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpened: () => void }) {
   const { t } = useTranslation();
+  const review = useInjection(Review);
+  const selectors = useInjection(OfficeSelectors);
+  const snapshot = useSnapshot();
+  const { run } = useInjection(OfficeStore);
   return (
     <section aria-labelledby="decide-ready" className="border-t">
       <h3 id="decide-ready" className="px-4 pt-3 text-xs font-medium text-muted-foreground">
@@ -376,10 +485,23 @@ function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpe
       </h3>
       <ul>
         {tasks.map((task) => (
-          <Row key={task.id} icon={<Eye />} tone="info">
+          <Row key={task.id} icon={<Eye />} tone="info" task={task}>
             <p className="text-xs font-semibold text-success">{t('state.readyForReview')}</p>
             <p className="font-medium break-words">{task.title}</p>
-            <div>
+            {task.staffId && (
+              <p className="text-xs text-muted-foreground">
+                {selectors.personById(snapshot, task.staffId)?.name}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {review.mergesInOneClick(task) && (
+                <Button
+                  size="sm"
+                  onClick={() => void run('tasks.ship', { taskId: task.id, way: 'merge' })}
+                >
+                  {t('attention.merge')}
+                </Button>
+              )}
               <Button size="sm" variant="outline" asChild>
                 <Link to={`/review?packet=${task.id}`} onClick={onOpened}>
                   {t('attention.openReview')}
@@ -401,55 +523,69 @@ export function DecideList({
   decisions,
   ready,
   onOpened,
+  empty,
+  label,
+  onPick,
 }: {
   decisions: readonly Decision[];
   ready: readonly TaskView[];
   onOpened: () => void;
+  /** What the list says with nothing to decide; the bell's own words by default. */
+  empty?: string;
+  /** The list's name for screen readers; the bell's own by default. */
+  label?: string;
+  /** Picking a row: its task, for a list that shows where it is (the floor's rail). */
+  onPick?: (task: TaskView) => void;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const [offer, setOffer] = useState<{ text: string; floorId: string } | undefined>(undefined);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {offer && (
-        <div role="status" className="flex flex-col gap-2 border-b bg-primary/5 px-4 py-3 text-sm">
-          <p>{t('attention.standing')}</p>
-          <p className="text-muted-foreground italic">“{offer.text}”</p>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                void run('rules.add', {
-                  kind: 'instruction',
-                  title: offer.text.slice(0, 80),
-                  text: offer.text,
-                  floorId: offer.floorId,
-                });
-                setOffer(undefined);
-              }}
-            >
-              {t('attention.makeRule')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setOffer(undefined)}>
-              {t('attention.notNow')}
-            </Button>
+    <PickContext.Provider value={onPick}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {offer && (
+          <div
+            role="status"
+            className="flex flex-col gap-2 border-b bg-primary/5 px-4 py-3 text-sm"
+          >
+            <p>{t('attention.standing')}</p>
+            <p className="text-muted-foreground italic">“{offer.text}”</p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  void run('rules.add', {
+                    kind: 'instruction',
+                    title: offer.text.slice(0, 80),
+                    text: offer.text,
+                    floorId: offer.floorId,
+                  });
+                  setOffer(undefined);
+                }}
+              >
+                {t('attention.makeRule')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setOffer(undefined)}>
+                {t('attention.notNow')}
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-      {decisions.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">{t('attention.decideEmpty')}</p>
-      ) : (
-        <ul aria-label={t('attention.decisions')} onKeyDown={onQueueKey}>
-          {decisions.map((decision) => (
-            <DecisionRow
-              key={decision.key}
-              decision={decision}
-              onStanding={(text, floorId) => setOffer({ text, floorId })}
-            />
-          ))}
-        </ul>
-      )}
-      {ready.length > 0 && <ReadyForReview tasks={ready} onOpened={onOpened} />}
-    </div>
+        )}
+        {decisions.length === 0 ? (
+          <p className="p-4 text-sm text-muted-foreground">{empty ?? t('attention.decideEmpty')}</p>
+        ) : (
+          <ul aria-label={label ?? t('attention.decisions')} onKeyDown={onQueueKey}>
+            {decisions.map((decision) => (
+              <DecisionRow
+                key={decision.key}
+                decision={decision}
+                onStanding={(text, floorId) => setOffer({ text, floorId })}
+              />
+            ))}
+          </ul>
+        )}
+        {ready.length > 0 && <ReadyForReview tasks={ready} onOpened={onOpened} />}
+      </div>
+    </PickContext.Provider>
   );
 }

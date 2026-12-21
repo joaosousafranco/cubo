@@ -1,0 +1,591 @@
+import type {
+  OfficeSnapshot,
+  PermissionRequestView,
+  TaskView,
+} from '@cubo/contract/contract/OfficeSnapshot';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { DOCK_KEY } from '../../../../test/kept-keys';
+import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { Elevator } from '../../app/shell/Elevator';
+import { AttentionCenter } from '../../components/attention/AttentionCenter';
+import { readDock } from '../../components/dock/DockState';
+import i18n from '../../i18n/i18n';
+import { FloorPage } from './FloorPage';
+
+const route = { route: '/floors/floor-1', path: '/floors/:floorId' };
+
+const RAIL_KEY = 'cubo.floorRail';
+
+const EARLY = '2026-12-11T09:00:00.000Z';
+const LATE = '2026-12-11T09:30:00.000Z';
+
+function aRequest(requestedAt: string): PermissionRequestView {
+  return {
+    id: `perm-${requestedAt}`,
+    title: 'Run npm test',
+    options: [
+      { id: 'yes', name: 'Allow once', kind: 'allow_once' },
+      { id: 'no', name: 'Reject', kind: 'reject_once' },
+    ],
+    requestedAt,
+  };
+}
+
+const floors = [
+  aFloor({ departments: [{ id: 'dep-1', name: 'Engineering', color: 'violet' }] }),
+  aFloor({ id: 'floor-2', name: 'Elsewhere' }),
+];
+
+const staff = [
+  aPerson(),
+  aPerson({ id: 'staff-2', name: 'Grace' }),
+  aPerson({ id: 'staff-3', name: 'Linus' }),
+  aPerson({ id: 'staff-9', name: 'Far', floorId: 'floor-2' }),
+];
+
+const asking = aTask({
+  id: 'ask',
+  title: 'Add the cart',
+  status: 'waiting',
+  pendingPermission: aRequest(EARLY),
+});
+
+const failing = aTask({
+  id: 'broken',
+  staffId: 'staff-2',
+  title: 'Broken build',
+  status: 'failed',
+  updatedAt: LATE,
+  failure: { reason: 'turn', message: 'The tests did not run.' },
+});
+
+/** Ada asks for a permission, Grace's task failed later, Linus works; someone on another floor fails too. */
+const busy = aSnapshot({
+  floors,
+  staff,
+  tasks: [
+    asking,
+    failing,
+    aTask({ id: 'work', staffId: 'staff-3', title: 'Write docs' }),
+    aTask({
+      id: 'far',
+      floorId: 'floor-2',
+      staffId: 'staff-9',
+      title: 'Far away',
+      status: 'failed',
+    }),
+  ],
+});
+
+const rail = () => screen.getByRole('complementary', { name: /^(Needs you|Precisa de si)$/ });
+
+const railCards = () =>
+  within(within(rail()).getByRole('list', { name: /What needs you/ })).getAllByRole('listitem');
+
+const counter = (column: string) =>
+  document.querySelector(`[data-counter="${column}"]`)?.textContent;
+
+const answered = (snapshot: OfficeSnapshot, change: (task: TaskView) => TaskView, id: string) =>
+  structuredClone({
+    ...snapshot,
+    tasks: snapshot.tasks.map((task) => (task.id === id ? change(task) : task)),
+  });
+
+describe('FloorPage · the Needs-you rail', () => {
+  afterEach(async () => {
+    localStorage.clear();
+    vi.useRealTimers();
+    await act(() => i18n.changeLanguage('en'));
+  });
+
+  describe('Render', () => {
+    it('lists this floor’s needs and failures, the newest first, each with who, which task and its actions', () => {
+      // Arrange
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      const cards = railCards();
+
+      // Assert
+      expect({
+        heading: within(rail()).getByRole('heading').textContent,
+        cards: cards.map((card) => card.querySelector('[data-state-tag]')?.textContent),
+        who: cards.map((card) => within(card).queryByText(/ on “/)?.textContent),
+        failed: within(cards[0]!)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+        asked: within(cards[1]!)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      }).toEqual({
+        heading: 'Needs you2',
+        cards: ['Failed', 'Needs you · approve Run npm test'],
+        who: [
+          expect.stringMatching(/^Grace on “Broken build” · /),
+          expect.stringMatching(/^Ada on “Add the cart” · /),
+        ],
+        failed: ['Retry', 'Read the error', 'Give to someone else'],
+        asked: ['Allow', 'Always on this floor', 'Deny'],
+      });
+    });
+
+    it('says nothing needs you, and lists the floor’s work ready for review with Merge when its checks passed', () => {
+      // Arrange
+      const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+      const calm = aSnapshot({
+        floors,
+        staff,
+        tasks: [
+          aTask({
+            id: 'packet',
+            title: 'Ship the cart',
+            status: 'idle',
+            worktree: { repository: '/r', path: '/w', branch: 'task/cart' },
+            review: { since: NOW, summary: 'Done', checks: [passed] },
+          }),
+          aTask({
+            id: 'far-packet',
+            floorId: 'floor-2',
+            staffId: 'staff-9',
+            status: 'idle',
+            review: { since: NOW, summary: 'Done', checks: [] },
+          }),
+        ],
+      });
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: calm });
+
+      // Assert
+      const ready = within(rail()).getAllByRole('listitem');
+      expect({
+        empty: within(rail()).getByText('Nothing needs you').textContent,
+        ready: ready.map((card) => card.querySelector('.font-medium')?.textContent),
+        actions: [
+          ...within(ready[0]!).getAllByRole('button'),
+          ...within(ready[0]!).getAllByRole('link'),
+        ].map((each) => each.textContent),
+      }).toEqual({
+        empty: 'Nothing needs you',
+        ready: ['Ship the cart'],
+        actions: ['Merge', 'Open in Review'],
+      });
+    });
+
+    it('labels each wall counter in words, with plurals, and the next round', () => {
+      // Arrange
+      const rounds = aSnapshot({
+        floors,
+        staff,
+        tasks: [
+          ...busy.tasks,
+          aTask({
+            id: 'round',
+            staffId: 'staff-3',
+            status: 'idle',
+            title: 'Nightly',
+            repeat: {
+              instruction: 'Run the nightly checks',
+              everySeconds: 3600,
+              nextRunAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+              paused: false,
+              runs: 1,
+            },
+          }),
+        ],
+      });
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: rounds });
+      const english = screen
+        .getAllByRole('listitem')
+        .filter((item) => item.closest('[aria-label="The floor at a glance"]'))
+        .map((item) => item.textContent);
+
+      // Assert
+      expect(english).toEqual([
+        '1working',
+        '1needs you',
+        '0to review',
+        '0queued',
+        '1failed',
+        '5 minnext round',
+      ]);
+    });
+
+    it('says the counters and the rail in Portuguese', async () => {
+      // Arrange
+      const two = aSnapshot({
+        floors,
+        staff,
+        tasks: [
+          asking,
+          aTask({
+            id: 'ask-2',
+            staffId: 'staff-2',
+            status: 'waiting',
+            pendingPermission: { ...aRequest(LATE), title: 'Edit a.ts' },
+          }),
+        ],
+      });
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: two });
+
+      // Assert
+      expect({
+        rail: within(rail()).getByRole('heading').textContent,
+        needsYou: counter('needsYou'),
+        working: counter('working'),
+        button: screen.getByRole('button', { name: 'Precisa de si · 2' }).textContent,
+        fold: within(rail()).getByRole('button', { name: 'Recolher a lista do que precisa de si' })
+          .tagName,
+      }).toEqual({
+        rail: 'Precisa de si2',
+        needsYou: '2precisam de si',
+        working: '0a trabalhar',
+        button: 'Precisa de si · 2',
+        fold: 'BUTTON',
+      });
+    });
+
+    it('stays beside the board too, without the scene’s counters', async () => {
+      // Arrange
+      localStorage.setItem('cubo.floorLook', 'board');
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Assert
+      expect({
+        rail: railCards().length,
+        counters: screen.queryByRole('list', { name: 'The floor at a glance' }),
+      }).toEqual({ rail: 2, counters: null });
+    });
+  });
+
+  describe('Behavior', () => {
+    it('answers from the rail, and the rail, the floor list, the bell, the counter and the lamp drop together', async () => {
+      // Arrange
+      const { user, client, container } = renderWithOffice(
+        <>
+          <Elevator />
+          <AttentionCenter />
+          <FloorPage />
+        </>,
+        { ...route, snapshot: busy },
+      );
+      const before = {
+        rail: railCards().length,
+        bell: screen.getByRole('button', { name: /^Attention:/ }).getAttribute('aria-label'),
+        floorList: screen.getAllByText('1 needs you').length,
+        counter: counter('needsYou'),
+        lamps: container.querySelectorAll('[data-light]').length,
+      };
+
+      // Act
+      await user.click(within(railCards()[1]!).getByRole('button', { name: 'Allow' }));
+      await waitFor(() =>
+        expect(client.commands).toContainEqual({
+          name: 'tasks.answer',
+          input: { taskId: 'ask', optionId: 'yes' },
+        }),
+      );
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: answered(
+            busy,
+            ({ pendingPermission: _, ...task }) => ({ ...task, status: 'working' }),
+            'ask',
+          ),
+        }),
+      );
+
+      // Assert
+      expect({
+        before,
+        after: {
+          rail: railCards().length,
+          bell: screen.getByRole('button', { name: /^Attention:/ }).getAttribute('aria-label'),
+          floorList: screen.queryAllByText('1 needs you').length,
+          counter: counter('needsYou'),
+          lamps: container.querySelectorAll('[data-light]').length,
+        },
+      }).toEqual({
+        before: {
+          rail: 2,
+          bell: 'Attention: 3 decisions waiting',
+          floorList: 2,
+          counter: '1needs you',
+          lamps: 1,
+        },
+        after: {
+          rail: 1,
+          bell: 'Attention: 2 decisions waiting',
+          floorList: 0,
+          counter: '0need you',
+          lamps: 0,
+        },
+      });
+    });
+
+    it('rings the picked person in the scene and opens their tab beside the floor, for a while', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+      const ringed = container.querySelectorAll('[data-highlight]').length;
+      const dock = readDock(localStorage.getItem(DOCK_KEY));
+      act(() => vi.advanceTimersByTime(6000));
+
+      // Assert
+      expect({
+        ringed,
+        dock: { open: dock.open, pane: dock.pane, person: dock.person },
+        drawer: locationSpy.current,
+        after: container.querySelectorAll('[data-highlight]').length,
+      }).toEqual({
+        ringed: 1,
+        dock: { open: true, pane: 'people', person: 'staff-2' },
+        drawer: '/floors/floor-1',
+        after: 0,
+      });
+    });
+
+    it('rings the picked person’s card on the board', () => {
+      // Arrange
+      localStorage.setItem('cubo.floorLook', 'board');
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      fireEvent.click(within(railCards()[1]!).getByText(/^Ada on/));
+
+      // Assert
+      expect(
+        [...document.querySelectorAll('[data-highlighted]')].map((card) =>
+          card.textContent?.slice(0, 3),
+        ),
+      ).toEqual(['Ada']);
+    });
+
+    it('picks a task waiting for nobody in particular without ringing anyone', () => {
+      // Arrange
+      const queued = aSnapshot({
+        floors,
+        staff,
+        tasks: [aTask({ id: 'lost', staffId: undefined, status: 'failed', title: 'Lost' })],
+      });
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+
+      // Act
+      fireEvent.click(within(railCards()[0]!).getByText('“Lost” failed'));
+
+      // Assert
+      expect({
+        ringed: container.querySelectorAll('[data-highlight]').length,
+        opened: locationSpy.current,
+      }).toEqual({ ringed: 0, opened: '/floors/floor-1?task=lost' });
+    });
+
+    it('folds the rail into its button, remembers it, and opens it again from the button', async () => {
+      // Arrange
+      const first = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const docked = rail().className;
+
+      // Act
+      await first.user.click(
+        within(rail()).getByRole('button', { name: 'Fold the Needs-you list' }),
+      );
+      const folded = {
+        rail: screen.queryByRole('complementary', { name: 'Needs you' }),
+        kept: localStorage.getItem(RAIL_KEY),
+        button: screen.getByRole('button', { name: 'Needs you · 2' }).className,
+      };
+      first.unmount();
+      const second = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const remembered = screen.queryByRole('complementary', { name: 'Needs you' });
+      await second.user.click(screen.getByRole('button', { name: 'Needs you · 2' }));
+
+      // Assert
+      expect({
+        docked: docked.includes('hidden @4xl:flex'),
+        folded: { ...folded, button: folded.button.includes('@4xl:hidden') },
+        remembered,
+        reopened: rail().className.includes('absolute'),
+        kept: localStorage.getItem(RAIL_KEY),
+        button: screen.queryByRole('button', { name: 'Needs you · 2' }),
+      }).toEqual({
+        docked: true,
+        folded: { rail: null, kept: 'folded', button: false },
+        remembered: null,
+        reopened: true,
+        kept: 'open',
+        button: null,
+      });
+    });
+
+    it('on a narrow screen opens over the view from its button and closes again, staying unfolded', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const button = screen.getByRole('button', { name: 'Needs you · 2' });
+      const narrowOnly = button.className.includes('@4xl:hidden');
+
+      // Act
+      await user.click(button);
+      const over = rail().className.includes('absolute');
+      await user.click(within(rail()).getByRole('button', { name: 'Close the Needs-you list' }));
+
+      // Assert
+      expect({
+        narrowOnly,
+        over,
+        after: rail().className.includes('absolute'),
+        kept: localStorage.getItem(RAIL_KEY),
+      }).toEqual({ narrowOnly: true, over: true, after: false, kept: 'open' });
+    });
+
+    it('closes the rail over the view when a card is picked, so the person shows', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      await user.click(screen.getByRole('button', { name: 'Needs you · 2' }));
+
+      // Act
+      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+
+      // Assert
+      expect(rail().className.includes('absolute')).toBe(false);
+    });
+
+    it('draws a hand-over line between two desks while the part is open, and takes it away when it reports', () => {
+      // Arrange
+      const handing = aSnapshot({
+        floors,
+        staff,
+        tasks: [
+          aTask({ id: 'lead', title: 'Ship the cart' }),
+          aTask({ id: 'part', staffId: 'staff-2', parentTaskId: 'lead', title: 'Test the cart' }),
+        ],
+      });
+      const { client, container } = renderWithOffice(<FloorPage />, {
+        ...route,
+        snapshot: handing,
+      });
+      const open = container.querySelectorAll('[data-handoff].handoff-flow').length;
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: answered(handing, (task) => ({ ...task, status: 'closed' }), 'part'),
+        }),
+      );
+
+      // Assert
+      expect({ open, reported: container.querySelectorAll('[data-handoff]').length }).toEqual({
+        open: 1,
+        reported: 0,
+      });
+    });
+  });
+
+  describe('Render of a due round and a hand-over off the desks', () => {
+    it('says a round that is due now', () => {
+      // Arrange
+      const due = aSnapshot({
+        floors,
+        staff,
+        tasks: [
+          aTask({
+            status: 'idle',
+            repeat: {
+              instruction: 'Run the nightly checks',
+              everySeconds: 3600,
+              nextRunAt: new Date(Date.now() - 60_000).toISOString(),
+              paused: false,
+              runs: 1,
+            },
+          }),
+        ],
+      });
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: due });
+
+      // Assert
+      expect(screen.getByText('now').closest('li')?.textContent).toBe('nownext round');
+    });
+
+    it('draws no line to someone who is not at a desk on the floor', () => {
+      // Arrange
+      const away = aSnapshot({
+        floors,
+        staff: [...staff, aPerson({ id: 'staff-5', name: 'Nowhere', departmentId: 'gone' })],
+        tasks: [
+          aTask({ id: 'lead', title: 'Ship the cart' }),
+          aTask({ id: 'part', staffId: 'staff-5', parentTaskId: 'lead', title: 'Test it' }),
+        ],
+      });
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: away });
+
+      // Assert
+      expect(container.querySelectorAll('[data-handoff]').length).toBe(0);
+    });
+  });
+
+  describe('The scene on a narrow screen', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('keeps the scene at a readable smallest size on a phone, opens on its middle, and lets it pan and zoom', () => {
+      // Arrange
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1000);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(700);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const view = screen.getByRole('region', { name: 'Office view' });
+      const scene = view.querySelector('svg')!;
+      const [, , width, height] = scene.getAttribute('viewBox')!.split(' ').map(Number);
+
+      // Assert
+      expect({
+        minWidth: Math.round(Number.parseFloat(scene.style.getPropertyValue('--scene-min-w'))),
+        minHeight: Math.round(Number.parseFloat(scene.style.getPropertyValue('--scene-min-h'))),
+        phoneOnly: scene.getAttribute('class')?.includes('max-sm:min-w-(--scene-min-w)'),
+        scrolled: [view.scrollLeft, view.scrollTop],
+        pans: view.getAttribute('aria-keyshortcuts'),
+      }).toEqual({
+        minWidth: Math.round(width! * 0.8),
+        minHeight: Math.round(height! * 0.8),
+        phoneOnly: true,
+        scrolled: [320, 100],
+        pans: 'ArrowLeft ArrowRight ArrowUp ArrowDown + - 0',
+      });
+    });
+  });
+
+  describe('Behavior of the board card', () => {
+    it('brings the picked person’s card into view where the browser can', () => {
+      // Arrange
+      localStorage.setItem('cubo.floorLook', 'board');
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+
+      // Assert
+      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+  });
+});

@@ -9,8 +9,10 @@ import { PersonCard } from '../../components/people/PersonCard';
 import { TasksPage } from '../work/TasksPage';
 import { BoardView } from './BoardView';
 import { FloorPage } from './FloorPage';
+import { NeedsYouButton, NeedsYouRail } from './NeedsYouRail';
 import { layoutOffice } from './OfficeLayout';
 import { OfficeScene } from './OfficeScene';
+import { WallCounters } from './WallCounters';
 
 const route = { route: '/floors/floor-1', path: '/floors/:floorId' };
 
@@ -163,6 +165,94 @@ describe('FloorPage render budget', () => {
 
       // Assert
       expect(cards()).toEqual({ ...noCards, 'staff-5': 1 });
+    });
+  });
+
+  describe('Behavior of the Needs-you rail and the wall counters', () => {
+    /** Renders the floor page (its rail inside) and beside it the rail, its button and the counters, each counted. */
+    function renderRail() {
+      const commits = new Map<string, number>([
+        ['scene', 0],
+        ['rail', 0],
+        ['button', 0],
+        ['counters', 0],
+      ]);
+      const counted = (id: string) => commits.set(id, (commits.get(id) ?? 0) + 1);
+      const rendered = renderWithOffice(
+        <>
+          <FloorPage />
+          <Profiler id="scene" onRender={counted}>
+            <OfficeScene
+              floor={floor}
+              layout={layout}
+              zoom={1}
+              onPerson={nothing}
+              onHire={nothing}
+              onOpenBoard={nothing}
+              onOpenApp={nothing}
+            />
+          </Profiler>
+          <Profiler id="rail" onRender={counted}>
+            <NeedsYouRail
+              floorId={floor.id}
+              over={false}
+              onPick={nothing}
+              onFold={nothing}
+              onClose={nothing}
+            />
+          </Profiler>
+          <Profiler id="button" onRender={counted}>
+            <NeedsYouButton floorId={floor.id} folded onOpen={nothing} />
+          </Profiler>
+          <Profiler id="counters" onRender={counted}>
+            <WallCounters floorId={floor.id} />
+          </Profiler>
+        </>,
+        { ...route, snapshot: reference },
+      );
+      for (const id of commits.keys()) commits.set(id, 0);
+      return { ...rendered, counts: () => Object.fromEntries(commits) };
+    }
+
+    it(`draws none of them, nor the scene, after ${UPDATES} updates that change only the terminals`, () => {
+      // Arrange
+      const { client, counts } = renderRail();
+
+      // Act
+      for (let count = 0; count < UPDATES; count++)
+        act(() => client.emit({ type: 'snapshot', snapshot: withTerminals(count) }));
+
+      // Assert
+      expect(counts()).toEqual({ scene: 0, rail: 0, button: 0, counters: 0 });
+    });
+
+    it('draws each when a task starts to need the user', () => {
+      // Arrange
+      const { client, counts } = renderRail();
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: withTask(
+            (task) => ({
+              ...task,
+              status: 'waiting',
+              pendingPermission: {
+                id: 'perm-1',
+                title: 'Run npm test',
+                options: [{ id: 'yes', name: 'Allow', kind: 'allow_once' }],
+                requestedAt: task.updatedAt,
+              },
+            }),
+            'task-3',
+          ),
+        }),
+      );
+
+      // Assert
+      // The rail's second commit is the new card's own "waiting" clock reading the time as it mounts, in that card alone.
+      expect(counts()).toEqual({ scene: 1, rail: 2, button: 1, counters: 1 });
     });
   });
 

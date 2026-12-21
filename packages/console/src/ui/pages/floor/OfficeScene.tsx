@@ -63,6 +63,8 @@ type SceneProps = {
   readonly onOpenBoard: () => void;
   /** An app's screen on the wall was picked; the app's screen opens. */
   readonly onOpenApp: (appId: string) => void;
+  /** The person picked from the Needs-you rail, ringed at their desk so the eye finds them. */
+  readonly highlight?: string | undefined;
 };
 
 const points = (...corners: { x: number; y: number }[]) =>
@@ -1658,6 +1660,12 @@ function LoungeRoom({ lounge, onPerson }: { lounge: Lounge; onPerson: SceneProps
 /** How far the scene grows past its natural size when it fits the window at 100%. */
 const MAX_SCALE = 2.2;
 
+/**
+ * The smallest the scene draws at 100% on a phone, of its natural size: it stays readable and overflows the view, which
+ * pans by dragging and zooms by pinching (zooming out still shows the whole floor). Wider screens fit it to the view.
+ */
+export const MIN_SCALE = 0.8;
+
 /** The walkway planters between zones side by side on one row: in the middle of each gap, as deep as the shallower. */
 function planters(layout: OfficeLayout): ({ x: number; y: number; length: number } | undefined)[] {
   const areas = [...layout.rooms, layout.lounge];
@@ -1694,6 +1702,7 @@ export function OfficeScene({
   onHire,
   onOpenBoard,
   onOpenApp,
+  highlight,
 }: SceneProps) {
   const selectors = useInjection(OfficeSelectors);
   const nameCards = useInjection(NameCards);
@@ -1740,6 +1749,9 @@ export function OfficeScene({
       cards: sitting.map((each) =>
         cardContent({ personContexts, nameCards, selectors }, snapshot, each.person, t),
       ),
+      handoffs: livingFloor
+        .handoffs(snapshot, floor.id)
+        .map((handoff) => ({ from: handoff.from.id, to: handoff.to.id })),
       huddled: livingFloor
         .huddles(snapshot, floor.id)
         .flatMap((group) => group.people.map((person) => person.id)),
@@ -1789,7 +1801,19 @@ export function OfficeScene({
   const gathered = [...seats]
     .filter(([id]) => huddled.has(id))
     .map(([key, seat]) => ({ key, seat }));
+  // A hand-over runs from the desk of whoever gave the work to the desk of whoever does it, while both sit at theirs.
+  const handoffs = office.handoffs.flatMap((handoff) => {
+    const from = seats.get(handoff.from);
+    const to = seats.get(handoff.to);
+    return from && to ? [{ key: `${handoff.from}>${handoff.to}`, from, to }] : [];
+  });
+  const ringed = highlight === undefined ? undefined : seats.get(highlight);
   const dividers = planters(layout);
+  // The phone's smallest size, read by the `max-sm:` classes below; wider screens leave it unused.
+  const sceneMinimum: Record<'--scene-min-w' | '--scene-min-h', string> = {
+    '--scene-min-w': `${width * MIN_SCALE * zoom}px`,
+    '--scene-min-h': `${height * MIN_SCALE * zoom}px`,
+  };
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <svg> drawing cannot be a <fieldset>; role="group" names the scene for screen readers.
     <svg
@@ -1801,8 +1825,9 @@ export function OfficeScene({
         height: `${zoom * 100}%`,
         maxWidth: width * MAX_SCALE * zoom,
         maxHeight: height * MAX_SCALE * zoom,
+        ...sceneMinimum,
       }}
-      className="m-auto block shrink-0 select-none"
+      className="m-auto block shrink-0 select-none max-sm:min-h-(--scene-min-h) max-sm:min-w-(--scene-min-w)"
     >
       <FloorPlate plate={layout.plate} reserve={geom.reserve} />
       {/* Hung on the wall right after it is drawn, so the people and their bubbles always sit in front of it. */}
@@ -1841,6 +1866,37 @@ export function OfficeScene({
         {cards.map((card) => (
           <NameLabel key={card.person.id} at={card.at} content={card.content} shift={card.shift} />
         ))}
+      </g>
+      <g aria-hidden className="pointer-events-none">
+        {handoffs.map(({ key, from, to }) => (
+          <line
+            key={key}
+            data-handoff
+            x1={from.x}
+            y1={from.y - 14}
+            x2={to.x}
+            y2={to.y - 14}
+            stroke="var(--primary)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeDasharray="6 5"
+            strokeOpacity={0.85}
+            className="handoff-flow"
+          />
+        ))}
+        {ringed && (
+          <ellipse
+            data-highlight
+            cx={ringed.x}
+            cy={ringed.y + 2}
+            rx={36}
+            ry={18}
+            fill="none"
+            stroke="var(--warning)"
+            strokeWidth={3}
+            className="desk-light"
+          />
+        )}
       </g>
       <g aria-hidden className="pointer-events-none">
         {gathered.map(({ key, seat }) => (
