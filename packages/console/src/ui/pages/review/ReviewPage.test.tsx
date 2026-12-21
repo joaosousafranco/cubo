@@ -783,6 +783,19 @@ describe('ReviewPacket race', () => {
     // Assert
     expect(screen.queryByRole('button', { name: 'Keep this one' })).toBeNull();
   });
+
+  it('offers no choice when the only other attempt failed: a failed attempt is not still working', async () => {
+    // Act
+    renderReview([
+      aPacket({ race: race(1, 2) }),
+      aTask({ id: 'b', status: 'failed', race: race(2, 2) }),
+    ]);
+
+    await settle();
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'Keep this one' })).toBeNull();
+  });
 });
 
 describe('ReviewPacket changes', () => {

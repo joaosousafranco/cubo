@@ -16,7 +16,10 @@ import { DecideList } from './DecideList';
 
 const EARLIER = '2026-12-11T09:55:00.000Z';
 
-const ATTENTION = new Attention(new OfficeSelectors(new TaskStates()), new Review());
+const ATTENTION = new Attention(
+  new OfficeSelectors(new TaskStates()),
+  new Review(new TaskStates()),
+);
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
   return {
