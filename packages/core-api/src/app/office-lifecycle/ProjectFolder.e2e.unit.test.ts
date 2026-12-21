@@ -327,11 +327,11 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
       const { taskId } = await runTask(floorId, staffId);
 
       // Act
-      await office.run('tasks.send', { taskId, text: 'call skills_list', attachments: [] });
+      await office.run('tasks.send', { taskId, text: 'fake: call skills_list', attachments: [] });
       const listed = await reply(taskId, 2);
       await office.run('tasks.send', {
         taskId,
-        text: 'call skills_read {"id":"test-first-change"}',
+        text: 'fake: call skills_read {"id":"test-first-change"}',
         attachments: [],
       });
       const read = await reply(taskId, 3);

@@ -1,3 +1,31 @@
+/**
+ * The fake ACP agent every test and local check runs, never a real agent or this computer's credentials.
+ *
+ * A prompt does something special only when its LAST LINE is a command, `fake: <name> <args>`; anything else is echoed back
+ * as `turn <n> | mode <mode> | system <system prompt> | prompt <text>`. The office starts every prompt with its own text
+ * (rules, skills, briefs, a colleague's report), and none of it is read as a command: only the last line counts, and a
+ * report cannot end with one, because the fake agent echoes only prompts whose last line was not a command.
+ *
+ *   fake: call <tool> [<json args>]       calls one of the office's MCP tools over HTTP and answers with its reply
+ *   fake: write-file <path>               writes the file in the session's folder
+ *   fake: write-file <path> and commit    … and commits it
+ *   fake: write-file <path> and lock      … and takes every permission off the folder, until a test gives them back
+ *   fake: elicit <one|default|two|stray|request>   asks the office a form question and answers with what came back
+ *   fake: term <npm script>               runs `npm run <script>` in an office terminal, kills it, answers with the result
+ *   fake: grow-context [<steps>]          works in steps (10 by default), each a tool call that fills 10% of the context
+ *   fake: crash                           the agent process exits
+ *   fake: stray                           asks permission for a session the office does not know
+ *   fake: late-update                     ends the turn, then reports usage once more a little later
+ *   fake: fail                            the turn fails with "The fake agent failed"
+ *   fake: slow                            the turn runs until it is cancelled
+ *   fake: permission                      asks permission to run tests; answers "Tests pass." or "Skipped."
+ *   fake: refuse                          echoes, and ends the turn as a refusal
+ * Any other `fake:` command fails the turn, so a typo is never mistaken for plain text.
+ *
+ * Besides those, by design and matched exactly: `/compact` (the whole prompt) compacts the context, as the harness's own
+ * command does, and the office's own questions to its model (which type fits, a task's name, a new floor's interview…)
+ * are recognised by how the office begins them. Environment variables (FAKE_ACP_*) shape the agent itself.
+ */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -116,6 +144,17 @@ const MODES = (current: string): acp.SessionModeState => ({
 
 function textOf(prompt: readonly acp.ContentBlock[]): string {
   return prompt.map((block) => (block.type === 'text' ? block.text : `[${block.type}]`)).join('');
+}
+
+/**
+ * The command a prompt gives the fake agent: its last line, when that line is `fake: <name> <args>`. Only the last line
+ * counts, so nothing the office writes before or around a message (rules, skills, briefs, a colleague's report) is read as
+ * one. A report cannot end with a command either: the fake agent echoes only prompts whose last line was not one.
+ */
+function commandOf(text: string): { name: string; args: string } | undefined {
+  const lastLine = text.trim().split('\n').at(-1) ?? '';
+  const command = /^fake: (\S+)(?: (.*))?$/.exec(lastLine);
+  return command ? { name: command[1]!, args: command[2] ?? '' } : undefined;
 }
 
 function rememberSystemPrompt(
@@ -427,8 +466,8 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    // The office starts every turn with its rules: the call is the prompt's last paragraph.
-    const toolCall = /(?:^|\n\n)call (\w+)(?: (\{.*\}))?$/s.exec(text.trim());
+    const command = commandOf(text);
+    const toolCall = command?.name === 'call' ? /^(\w+)(?: (\{.*\}))?$/.exec(command.args) : null;
     if (toolCall) {
       const reply = await callOfficeTool(
         sessionId,
@@ -438,9 +477,8 @@ acp
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
       return { stopReason: 'end_turn' };
     }
-    // Changes a file where it works, as a coding agent does: `write-file <path>`, and `… and commit` commits it too.
-    // `… and lock` then takes every permission off the folder it works in, so nobody can read it until a test gives them back.
-    const write = /(?:^|\n\n)write-file (\S+)( and commit| and lock)?$/s.exec(text.trim());
+    const write =
+      command?.name === 'write-file' ? /^(\S+)( and commit| and lock)?$/.exec(command.args) : null;
     if (write) {
       const folder = sessionFolders.get(sessionId) ?? process.cwd();
       const path = write[1]!;
@@ -473,7 +511,7 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    const elicit = /^elicit (\w+)$/.exec(text.trim());
+    const elicit = command?.name === 'elicit' ? /^(\w+)$/.exec(command.args) : null;
     if (elicit) {
       const colour = {
         type: 'string' as const,
@@ -500,7 +538,7 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    const term = /^term (\w+)$/.exec(text.trim());
+    const term = command?.name === 'term' ? /^(\w+)$/.exec(command.args) : null;
     if (term) {
       const reply = await (async () => {
         try {
@@ -534,8 +572,7 @@ acp
       await say({ sessionUpdate: 'usage_update', used: 50_000, size: CONTEXT_WINDOW });
       return { stopReason: 'end_turn' };
     }
-    // Works in steps, each a tool call that adds to the context, and stops between steps once cancelled.
-    const grow = /grow-context(?: (\d+))?/.exec(text);
+    const grow = command?.name === 'grow-context' ? /^(\d+)?$/.exec(command.args) : null;
     if (grow) {
       cancelled.delete(sessionId);
       for (let step = 1; step <= Number(grow[1] ?? 10); step++) {
@@ -560,8 +597,8 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    if (text.includes('crash')) process.exit(7);
-    if (text.includes('stray')) {
+    if (command?.name === 'crash') process.exit(7);
+    if (command?.name === 'stray') {
       const answer = await client.request(acp.methods.client.session.requestPermission, {
         sessionId: 'nobody',
         toolCall: { toolCallId: 'stray' },
@@ -573,18 +610,17 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
-    // Ends the turn, then reports usage once more a little later, as an agent may after the office stopped listening.
-    if (text.includes('late-update')) {
+    if (command?.name === 'late-update') {
       setTimeout(() => void say({ sessionUpdate: 'usage_update', used: 777, size: 1000 }), 100);
       return { stopReason: 'end_turn' };
     }
-    if (text.includes('fail')) throw acp.RequestError.internalError({}, 'The fake agent failed');
-    if (text.includes('slow')) {
+    if (command?.name === 'fail') throw acp.RequestError.internalError({}, 'The fake agent failed');
+    if (command?.name === 'slow') {
       cancelled.delete(sessionId);
       while (!cancelled.has(sessionId)) await sleep(10);
       return { stopReason: 'cancelled' };
     }
-    if (text.includes('permission')) {
+    if (command?.name === 'permission') {
       await say({
         sessionUpdate: 'tool_call',
         toolCallId: 'tool-1',
@@ -612,6 +648,13 @@ acp
       });
       return { stopReason: 'end_turn' };
     }
+    // A command it does not know, or one written wrong, fails loudly rather than being echoed as plain text.
+    if (command && command.name !== 'refuse') {
+      throw acp.RequestError.invalidParams(
+        {},
+        `Unknown fake agent command: ${command.name} ${command.args}`,
+      );
+    }
     const echo = [
       `turn ${turn}`,
       `mode ${sessionModes.get(sessionId)}`,
@@ -636,7 +679,7 @@ acp
       cachedReadTokens: turn === 1 ? 0 : 100 * (turn - 1),
       cachedWriteTokens: 50,
     };
-    const stopReason: acp.StopReason = text.includes('refuse') ? 'refusal' : 'end_turn';
+    const stopReason: acp.StopReason = command?.name === 'refuse' ? 'refusal' : 'end_turn';
     const response = { stopReason, usage };
     return response;
   })

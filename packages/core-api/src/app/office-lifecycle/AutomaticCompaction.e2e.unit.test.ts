@@ -88,7 +88,7 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
 
   it('stops a turn that grows past the mid-turn limit, compacts, and lets the agent continue', async () => {
     // Act
-    const transcript = await runTask('grow-context');
+    const transcript = await runTask('fake: grow-context');
 
     // Assert
     const compactions = transcript.filter((entry) => entry.kind === 'compaction');
@@ -103,7 +103,7 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
 
   it('compacts before the next prompt when a turn ended over the between-turns limit', async () => {
     // Act
-    const transcript = await runTask('grow-context 3');
+    const transcript = await runTask('fake: grow-context 3');
 
     // Assert
     expect({

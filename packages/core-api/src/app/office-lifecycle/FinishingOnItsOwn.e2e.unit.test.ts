@@ -194,7 +194,11 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       const before = await merges();
 
       // Act
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await finishOnItsOwn(
+        floorId,
+        staffId,
+        'fake: write-file notes.txt and commit',
+      );
       // The packet rests in Review for a moment while its merge runs, and the task closes before its outcome is saved:
       // wait for the outcome.
       await vi.waitFor(() => expect(office.task(taskId)?.outcome).toBeDefined(), {
@@ -218,7 +222,11 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       const before = await merges();
 
       // Act
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await finishOnItsOwn(
+        floorId,
+        staffId,
+        'fake: write-file notes.txt and commit',
+      );
 
       // Assert
       const task = office.task(taskId);
@@ -246,7 +254,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       const before = await merges();
 
       // Act
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'fake: write-file notes.txt');
 
       // Assert
       const task = office.task(taskId);
@@ -273,7 +281,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       await addCheck(floorId, 'node --version');
 
       // Act
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file README.md');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'fake: write-file README.md');
 
       // Assert
       const task = office.task(taskId);
@@ -287,7 +295,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       // Arrange
       const { floorId, staffId } = await gitFloor();
       await addCheck(floorId, 'node --version');
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'fake: write-file notes.txt');
       const before = await merges();
 
       // Act
@@ -314,7 +322,11 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
     it('lists on the packet a file left in the worktree after the packet was built, when Merge is refused', async () => {
       // Arrange: the packet is built clean; a file then appears in the worktree before the user ships it.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await finishOnItsOwn(
+        floorId,
+        staffId,
+        'fake: write-file notes.txt and commit',
+      );
       const built = office.task(taskId)?.review?.uncommitted;
       await writeFile(join(office.task(taskId)?.worktree?.path ?? '', 'later.txt'), 'Later.\n');
 
@@ -339,7 +351,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       // Arrange
       const { floorId, staffId } = await gitFloor();
       await addCheck(floorId, 'node --version');
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt');
+      const taskId = await finishOnItsOwn(floorId, staffId, 'fake: write-file notes.txt');
 
       // Act
       const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
@@ -365,7 +377,11 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
     it('is delivered as already in main when the user merged its work by hand, with no new merge commit', async () => {
       // Arrange: the work is committed, then the user merges it into main by hand before shipping the packet.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await finishOnItsOwn(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await finishOnItsOwn(
+        floorId,
+        staffId,
+        'fake: write-file notes.txt and commit',
+      );
       const branch = office.task(taskId)?.worktree?.branch ?? 'no branch';
       await git(office.project, 'merge', '--no-ff', '--no-edit', branch);
       const before = await merges();
