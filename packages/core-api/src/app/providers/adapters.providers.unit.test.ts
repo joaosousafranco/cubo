@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Provider } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ACPAgentRuntime } from '../../adapters/acp-agent-runtime/ACPAgentRuntime';
 import { AppCheckCommands } from '../../adapters/app-check-commands/AppCheckCommands';
@@ -17,6 +18,7 @@ import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorD
 import { InMemoryTranscripts } from '../../repositories/in-memory-transcripts/InMemoryTranscripts';
 import { JsonChatTranscriptStore } from '../../repositories/json-chat-transcript-store/JsonChatTranscriptStore';
 import { JsonTaskTranscriptStore } from '../../repositories/json-task-transcript-store/JsonTaskTranscriptStore';
+import { OFFICE_CONFIG_TOKEN } from '../office-configuration.service';
 import { OfficeDataFolder } from '../office-data-folder/OfficeDataFolder';
 import { adaptersProviders } from './adapters.providers';
 import { modelsProviders } from './models.providers';
@@ -32,13 +34,14 @@ async function compiled() {
       ...adaptersProviders,
       ...modelsProviders,
       { provide: OfficeDataFolder, useValue: folder },
+      { provide: ConfigService, useValue: new ConfigService({ [OFFICE_CONFIG_TOKEN]: {} }) },
     ],
   }).compile();
 }
 
 describe('adapters providers', () => {
   describe('happy path', () => {
-    it('resolves every adapter, repository and port binding from the data folder and the model classes alone', async () => {
+    it('resolves every adapter, repository and port binding from the data folder, the configuration and the model classes alone', async () => {
       // Arrange
       const module = await compiled();
 
