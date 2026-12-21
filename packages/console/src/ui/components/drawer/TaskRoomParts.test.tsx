@@ -316,8 +316,8 @@ describe('FinishButton', () => {
 
 describe('HowItEnds', () => {
   it.each([
-    ['how it ended', aTask({ outcome: 'kept' }), 'How it ends: kept as a branch.'],
-    ['a packet in review', aTask({ review: REVIEW }), 'How it ends: its packet waits in Review.'],
+    ['how it ended', aTask({ outcome: 'kept' }), 'How it ends: Kept as branch'],
+    ['a packet in review', aTask({ review: REVIEW }), 'How it ends: Ready for review'],
     ['what comes', aTask(), 'How it ends: when Ada finishes, the work comes to Review.'],
     [
       'what comes when it finishes on its own',
@@ -399,7 +399,7 @@ describe('HowItEnds', () => {
       line: screen.getByText('How it ends:').parentElement?.textContent,
       note: screen.queryByText('This floor has no checks yet.'),
     }).toEqual({
-      line: 'How it ends: its packet waits in Review.',
+      line: 'How it ends: Ready for review',
       note: expect.anything(),
     });
   });

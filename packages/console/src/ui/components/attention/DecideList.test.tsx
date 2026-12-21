@@ -4,6 +4,8 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
@@ -13,7 +15,7 @@ import { DecideList } from './DecideList';
 
 const EARLIER = '2026-12-11T09:55:00.000Z';
 
-const ATTENTION = new Attention(new OfficeSelectors());
+const ATTENTION = new Attention(new OfficeSelectors(new TaskStates()));
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
   return {
@@ -62,7 +64,14 @@ const GRACE = aPerson({ id: 'staff-2', name: 'Grace' });
 
 function render(overrides: Partial<OfficeSnapshot>) {
   const snapshot = aSnapshot({ staff: [aPerson(), GRACE], ...overrides });
-  return renderWithOffice(<DecideList decisions={ATTENTION.decisions(snapshot)} />, { snapshot });
+  return renderWithOffice(
+    <DecideList
+      decisions={ATTENTION.decisions(snapshot)}
+      ready={ATTENTION.readyForReview(snapshot)}
+      onOpened={() => undefined}
+    />,
+    { snapshot },
+  );
 }
 
 describe('DecideList', () => {
@@ -283,20 +292,21 @@ describe('DecideList', () => {
 
     // Act
     const rows = screen.getAllByRole('listitem').filter((item) => item.hasAttribute('data-row'));
-    const asks = rows.map(
-      (row) => row.firstElementChild?.nextElementSibling?.firstElementChild?.textContent,
-    );
+    const asks = rows.map((row) => {
+      const tag = row.querySelector('[data-state-tag]');
+      return [tag?.textContent, tag?.nextElementSibling?.textContent];
+    });
     await user.click(within(rows[0]!).getByRole('button', { name: 'Open task' }));
 
     // Assert
     expect({
       asks,
-      box: within(rows[0]!).getByRole('region', { name: 'Ada needs your reply' }),
+      box: within(rows[0]!).getByRole('region', { name: 'Ada needs you' }),
       location: locationSpy.current,
     }).toEqual({
       asks: [
-        'Ada asks on “Fix the VAT rounding” · just now',
-        'someone asks on “Fix the VAT rounding” · just now',
+        ['Needs you · a question', 'Ada asks on “Fix the VAT rounding” · just now'],
+        ['Needs you · a question', 'someone asks on “Fix the VAT rounding” · just now'],
       ],
       box: expect.anything(),
       location: '/?person=staff-1&task=task-1',
@@ -335,6 +345,53 @@ describe('DecideList', () => {
       pressed: ['★Per invoice'],
       note: '★ Ada recommends this one. Pick another answer to change it.',
       send: false,
+    });
+  });
+
+  it('lists the work ready for review under the decisions, and opens its packet in Review', () => {
+    // Arrange
+    const review = { since: NOW, summary: 'Done', checks: [] };
+    const snapshot = aSnapshot({
+      staff: [aPerson(), GRACE],
+      tasks: [
+        aTask({
+          id: 'task-1',
+          title: 'Fix the VAT rounding',
+          status: 'idle',
+          review,
+          updatedAt: NOW,
+        }),
+        aTask({
+          id: 'task-2',
+          title: 'Write the guide',
+          status: 'idle',
+          review,
+          updatedAt: EARLIER,
+        }),
+      ],
+    });
+    const onOpened = vi.fn();
+    renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={ATTENTION.readyForReview(snapshot)}
+        onOpened={onOpened}
+      />,
+      { snapshot },
+    );
+    const ready = screen.getByRole('region', { name: 'Ready for review · 2' });
+    const titles = within(ready)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('.font-medium')?.textContent);
+
+    // Act
+    fireEvent.click(within(ready).getAllByRole('link', { name: 'Open in Review' })[0]!);
+
+    // Assert
+    expect({ titles, opened: onOpened.mock.calls.length, location: locationSpy.current }).toEqual({
+      titles: ['Write the guide', 'Fix the VAT rounding'],
+      opened: 1,
+      location: '/review?packet=task-2',
     });
   });
 

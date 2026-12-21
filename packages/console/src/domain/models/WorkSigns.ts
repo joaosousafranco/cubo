@@ -23,17 +23,17 @@ export class WorkSigns {
     const state = this.signStateOf(this.nameCards.nameCard(snapshot, person));
     const pose = this.livingFloor.poseOf(snapshot, person);
     const kind = this.signKindOf(state, pose);
-    return state === 'work' && pose !== undefined ? { kind, state, pose } : { kind, state };
+    return state === 'working' && pose !== undefined ? { kind, state, pose } : { kind, state };
   }
 
   /** A person's state, from their name card; nobody without one has a task. */
   signStateOf(card: NameCard | undefined): SignState {
-    return card?.tone ?? 'free';
+    return card?.state ?? 'noTask';
   }
 
   /** The sign's kind: at work, what they are seen doing; otherwise, and while they think, their state's own sign. */
   signKindOf(state: SignState, pose: Pose | undefined): WorkSignKind {
-    return state === 'work' && this.isWorkPose(pose) ? pose : state;
+    return state === 'working' && this.isWorkPose(pose) ? pose : state;
   }
 
   private isWorkPose(pose: Pose | undefined): pose is WorkPose {

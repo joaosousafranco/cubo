@@ -1,18 +1,11 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { PlanItem } from '@cubo/contract/kernel/AgentActivity';
+import { TASK_STATES } from '@cubo/contract/kernel/TaskStates';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 
-/** The groups of the Tasks page, in the order it shows them. */
-export const TASK_GROUPS = [
-  'starting',
-  'needsYou',
-  'working',
-  'waitingReply',
-  'queued',
-  'stopped',
-  'closed',
-] as const;
+/** The groups of the Tasks page, in the order it shows them: the seven states, then closed work. */
+export const TASK_GROUPS = [...TASK_STATES, 'closed'] as const;
 
 export type TaskGroup = (typeof TASK_GROUPS)[number];
 
@@ -112,26 +105,9 @@ export class TaskTree {
     return [...new Set(names)];
   }
 
-  /** Where the Tasks page lists a task. A task whose colleagues still work on its sub-tasks counts as working. */
+  /** Where the Tasks page lists a task: under its state, or under Closed. */
   taskGroup(snapshot: OfficeSnapshot, task: TaskView): TaskGroup {
-    switch (task.status) {
-      case 'starting':
-        return 'starting';
-      case 'waiting':
-      case 'failed':
-        return 'needsYou';
-      case 'working':
-        return 'working';
-      case 'idle':
-        if (this.selectors.needsReply(task)) return 'needsYou';
-        return this.colleaguesAwaited(snapshot, task).length > 0 ? 'working' : 'waitingReply';
-      case 'queued':
-        return 'queued';
-      case 'stopped':
-        return 'stopped';
-      case 'closed':
-        return 'closed';
-    }
+    return this.selectors.displayStateOf(snapshot, task).state;
   }
 
   /**

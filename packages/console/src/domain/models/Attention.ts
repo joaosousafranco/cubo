@@ -6,6 +6,8 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
+import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
+
 import type { OfficeSelectors } from './OfficeSelectors';
 
 /** One person's request inside a group of identical ones. */
@@ -25,6 +27,8 @@ export type Decision =
       readonly kind: 'question';
       readonly key: string;
       readonly task: TaskView;
+      /** What the task needs: a question, a reply to read, or the user's playbook step. */
+      readonly display: Extract<DisplayState, { state: 'needsYou' }>;
       readonly since: string;
     }
   | {
@@ -65,8 +69,9 @@ export class Attention {
   }
 
   /**
-   * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), questions to answer,
-   * failed tasks and proposed rules. Closed tasks never block anyone.
+   * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), the other tasks that
+   * need you (a question, a reply to read, your playbook step), failed tasks and proposed rules. Closed tasks never block
+   * anyone.
    */
   decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
@@ -82,16 +87,14 @@ export class Attention {
       const { title, detail } = asks[0]!.request;
       return { kind: 'permission', key, title, ...(detail ? { detail } : {}), asks, since };
     });
-    const questions: Decision[] = open
-      .filter((task) => !task.pendingPermission && this.selectors.needsReply(task))
-      .map((task) => ({
-        kind: 'question',
-        key: `question:${task.id}`,
-        task,
-        since: task.updatedAt,
-      }));
+    const questions: Decision[] = open.flatMap((task) => {
+      const display = this.selectors.displayStateOf(snapshot, task);
+      return !task.pendingPermission && display.state === 'needsYou'
+        ? [{ kind: 'question', key: `question:${task.id}`, task, display, since: task.updatedAt }]
+        : [];
+    });
     const failed: Decision[] = open
-      .filter((task) => task.status === 'failed')
+      .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'failed')
       .map((task) => ({ kind: 'failed', key: `failed:${task.id}`, task, since: task.updatedAt }));
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
@@ -99,6 +102,13 @@ export class Attention {
     return [...permissions, ...questions, ...failed, ...rules].sort((a, b) =>
       a.since.localeCompare(b.since),
     );
+  }
+
+  /** The work ready for your review, the oldest first: it blocks nobody, so the bell lists it without ringing. */
+  readyForReview(snapshot: Pick<OfficeSnapshot, 'tasks'>): readonly TaskView[] {
+    return snapshot.tasks
+      .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'readyForReview')
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   }
 
   /** How many people and tasks wait on a request: the same person can ask on more than one task. */

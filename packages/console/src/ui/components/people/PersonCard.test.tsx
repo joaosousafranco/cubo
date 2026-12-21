@@ -651,8 +651,8 @@ describe('PersonAsk', () => {
 
 describe('PersonMiniCard', () => {
   it.each([
-    [{ cancelledAt: minutesAgo(1) }, 'Cancelled', 'Done'],
-    [{}, 'Done', 'Cancelled'],
+    [{ cancelledAt: minutesAgo(1) }, 'Stopped', 'Cancelled'],
+    [{}, 'Stopped', 'Done'],
   ])('says a person whose task stopped %j is %s, never %s', (fields, said, notSaid) => {
     // Arrange
     const snapshot = aSnapshot({ tasks: [aTask({ status: 'stopped', ...fields })] });
@@ -751,6 +751,6 @@ describe('PersonMiniCard', () => {
     });
 
     // Assert
-    expect(container.textContent).toBe('AdaFreesoftware-engineer · Engineering');
+    expect(container.textContent).toBe('AdaNo tasksoftware-engineer · Engineering');
   });
 });

@@ -1,10 +1,11 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { anAgentType, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
 import { type FlowLine, RECENT_CLOSED, TaskTree } from './TaskTree';
 
-const taskTree = new TaskTree(new OfficeSelectors());
+const taskTree = new TaskTree(new OfficeSelectors(new TaskStates()));
 
 const ADA = aPerson();
 const RUI = aPerson({ id: 'staff-2', name: 'Rui', agentTypeId: 'tester' });
@@ -188,11 +189,11 @@ describe('TaskTree', () => {
 
   describe('taskGroup', () => {
     it.each([
-      ['starting', 'starting'],
+      ['starting', 'queued'],
       ['waiting', 'needsYou'],
-      ['failed', 'needsYou'],
+      ['failed', 'failed'],
       ['working', 'working'],
-      ['idle', 'waitingReply'],
+      ['idle', 'needsYou'],
       ['queued', 'queued'],
       ['stopped', 'stopped'],
       ['closed', 'closed'],

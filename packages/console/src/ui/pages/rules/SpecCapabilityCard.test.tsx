@@ -7,6 +7,7 @@ import {
   SCENARIO_PART_MAX,
   type SpecRequirement,
 } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -42,7 +43,7 @@ const REFUNDS = aCapability({
 
 function renderSpec(overrides: Partial<OfficeSnapshot> = {}, client = new FakeOfficeClient()) {
   const snapshot = aSnapshot({ spec: [REFUNDS, CHECKOUT], ...overrides });
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return {
     ...renderWithOffice(<RulesSection floor={floor} />, {
       client,

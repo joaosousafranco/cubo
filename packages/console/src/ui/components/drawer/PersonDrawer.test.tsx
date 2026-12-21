@@ -255,7 +255,12 @@ describe('PersonDrawer', () => {
     const snapshot = aSnapshot({
       tasks: [
         aTask({ updatedAt: '2026-12-11T11:00:00.000Z' }),
-        aTask({ id: 'task-2', title: 'Write the docs', status: 'idle' }),
+        aTask({
+          id: 'task-2',
+          title: 'Write the docs',
+          status: 'idle',
+          review: { since: '2026-12-11T10:00:00.000Z', summary: 'Done', checks: [] },
+        }),
       ],
     });
 
@@ -267,7 +272,7 @@ describe('PersonDrawer', () => {
       const tabs = within(screen.getByRole('navigation', { name: 'Tasks' })).getAllByRole('button');
       expect(tabs.map((tab) => [tab.textContent, tab.getAttribute('aria-current')])).toEqual([
         ['WorkingFix the VAT rounding', 'true'],
-        ['DoneWrite the docs', null],
+        ['Ready for reviewWrite the docs', null],
       ]);
     });
 

@@ -528,7 +528,7 @@ describe('FloorPage', () => {
       within(counts)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['1 waiting for you', '1 without work']);
+    ).toEqual(['1 need you', '1 without work']);
   });
 
   it('hides each chip when its count is nought', () => {
@@ -548,7 +548,7 @@ describe('FloorPage', () => {
 
     // Assert
     expect([waiting, screen.queryByRole('list', { name: 'On this floor' })]).toEqual([
-      '1 waiting for you',
+      '1 need you',
       null,
     ]);
   });
@@ -929,9 +929,9 @@ describe('FloorPage', () => {
           'Linus, Failed',
           'Hire',
           'Hire',
-          'Barbara, Free',
+          'Barbara, No task',
         ],
-        lounge: ['Barbara, Free'],
+        lounge: ['Barbara, No task'],
       });
     });
 
@@ -1015,7 +1015,7 @@ describe('FloorPage', () => {
         wall: screen.getByRole('region', { name: 'The wall' }).isConnected,
       }).toEqual({
         ada: true,
-        signs: ['typing', 'hand', 'browsing', 'free'],
+        signs: ['typing', 'needsYou', 'browsing', 'noTask'],
         lights: 1,
         huddles: 2,
         wall: true,
@@ -1224,26 +1224,34 @@ describe('FloorPage', () => {
         })),
       ).toEqual([
         {
-          kind: 'work',
+          kind: 'working',
           name: 'Working, thinking',
           tooltip: 'Working, thinking',
           ring: 'var(--sign-work)',
         },
-        { kind: 'hand', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        { kind: 'needsYou', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
         { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
-        { kind: 'free', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
+        { kind: 'noTask', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
       ]);
     });
 
     it('fills the sign of finished work with its colour', () => {
       // Arrange
-      const finished = { ...snapshot, tasks: [aTask({ status: 'idle' })] };
+      const finished = {
+        ...snapshot,
+        tasks: [
+          aTask({
+            status: 'idle',
+            review: { since: '2026-12-11T10:00:00.000Z', summary: 'Done', checks: [] },
+          }),
+        ],
+      };
 
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot: finished });
 
       // Assert
-      const done = screen.getByRole('img', { name: 'Done, to review' });
+      const done = screen.getByRole('img', { name: 'Ready for review' });
       expect({
         fill: done.querySelector('circle')?.getAttribute('fill'),
         ink: done.getAttribute('color'),
@@ -1352,9 +1360,9 @@ describe('FloorPage', () => {
         linus: card('Linus'),
         lines: container.querySelectorAll('[data-handoff], [data-card-leader]').length,
       }).toEqual({
-        lounge: ['Grace, Free', 'Barbara, Free'],
-        ada: 'AdaShip the cart',
-        linus: 'LinusAda',
+        lounge: ['Grace, No task', 'Barbara, No task'],
+        ada: 'AdaStopped · Ship the cart',
+        linus: 'LinusWorking · Ada',
         lines: 0,
       });
     });
@@ -1412,8 +1420,8 @@ describe('FloorPage', () => {
         ]),
       ).toEqual([
         ['work', 'thinking…'],
-        ['hand', 'has a question'],
-        ['failed', 'failed'],
+        ['hand', 'Needs you · a question'],
+        ['failed', 'Failed'],
       ]);
     });
 
@@ -1490,7 +1498,12 @@ describe('FloorPage', () => {
             },
           }),
           aTask({ id: 'task-3', staffId: 'staff-3', status: 'idle', parentTaskId: 'task-1' }),
-          aTask({ id: 'task-4', staffId: 'staff-4', status: 'idle' }),
+          aTask({
+            id: 'task-4',
+            staffId: 'staff-4',
+            status: 'idle',
+            review: { since: '2026-12-11T10:00:00.000Z', summary: 'Done', checks: [] },
+          }),
           aTask({
             id: 'task-5',
             staffId: 'staff-5',
@@ -1516,9 +1529,9 @@ describe('FloorPage', () => {
         ]),
       ).toEqual([
         ['new', 'just hired'],
-        ['hand', 'approve: Run tests'],
+        ['hand', 'Needs you · approve Run tests'],
         ['work', 'waiting for Ada'],
-        ['done', 'done'],
+        ['done', 'Ready for review'],
         ['work', 'Writing the tests for the VAT…'],
       ]);
     });
@@ -1643,10 +1656,11 @@ describe('FloorPage', () => {
         first: ['Edit src/cart.ts', 'next round in 1:35'],
         later: ['Edit src/cart.ts', 'next round in 1:30'],
         cards: [
-          ['work', 'Fix the VAT rounding in the…'],
-          ['done', 'Watch issues'],
+          ['working', 'Working · Fix the VAT rounding in the c…'],
+          ['working', 'Working · Watch issues'],
+          ['queued', 'Queued · Ada'],
         ],
-        helper: 'LinusAda',
+        helper: 'LinusQueued · Ada',
       });
     });
 
@@ -2121,9 +2135,9 @@ describe('FloorPage', () => {
           tooltip: 'Working, running a command',
           ring: 'var(--sign-work)',
         },
-        { kind: 'hand', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        { kind: 'needsYou', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
         { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
-        { kind: 'free', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
+        { kind: 'noTask', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
       ]);
     });
 
@@ -2170,8 +2184,8 @@ describe('FloorPage', () => {
         }),
       ).toEqual([
         {
-          sign: 'Queued or stopped',
-          pill: 'Queued or stopped',
+          sign: 'Stopped',
+          pill: 'Stopped',
           dot: 'var(--sign-quiet)',
           beating: false,
         },
@@ -2182,13 +2196,21 @@ describe('FloorPage', () => {
 
     it('fills the sign of finished work on its card with its colour', () => {
       // Arrange
-      const finished = { ...snapshot, tasks: [aTask({ status: 'idle' })] };
+      const finished = {
+        ...snapshot,
+        tasks: [
+          aTask({
+            status: 'idle',
+            review: { since: '2026-12-11T10:00:00.000Z', summary: 'Done', checks: [] },
+          }),
+        ],
+      };
 
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot: finished });
 
       // Assert
-      const done = screen.getByRole('img', { name: 'Done, to review' });
+      const done = screen.getByRole('img', { name: 'Ready for review' });
       expect({ fill: done.style.background, ink: done.style.color }).toEqual({
         fill: 'var(--sign-done)',
         ink: 'var(--card)',
@@ -2422,7 +2444,7 @@ describe('FloorPage', () => {
         opened,
         reopened: screen.getByRole('dialog', { name: 'Whiteboard' }).isConnected,
       }).toEqual({
-        columns: 5,
+        columns: 6,
         opened: true,
         reopened: true,
       });

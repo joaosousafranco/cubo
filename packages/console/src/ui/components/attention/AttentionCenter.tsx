@@ -114,7 +114,13 @@ export function AttentionCenter() {
             </SegmentedItem>
           </Segmented>
         </div>
-        {tab === 'decide' && <DecideList decisions={waiting} />}
+        {tab === 'decide' && (
+          <DecideList
+            decisions={waiting}
+            ready={attention.readyForReview(snapshot)}
+            onOpened={close}
+          />
+        )}
         {tab === 'updates' && (
           <NoticeList
             notices={updates}

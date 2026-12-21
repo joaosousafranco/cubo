@@ -1,3 +1,4 @@
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import {
   aCapability,
   aFloor,
@@ -8,10 +9,11 @@ import {
   aSpecChange,
   aTask,
 } from '../../../test/fixtures';
+
 import { OfficeSelectors } from './OfficeSelectors';
 
 describe('OfficeSelectors', () => {
-  const selectors = new OfficeSelectors();
+  const selectors = new OfficeSelectors(new TaskStates());
 
   it.each([
     ['the same items', true, (item: object) => [item], (item: object) => [item]],
@@ -141,13 +143,14 @@ describe('OfficeSelectors', () => {
   });
 
   it.each([
-    [['idle', 'waiting', 'working'], 'waiting'],
-    [['idle', 'starting'], 'working'],
+    [['idle', 'waiting', 'working'], 'needsYou'],
+    [['idle', 'starting'], 'queued'],
+    [['working', 'queued'], 'working'],
     [['failed', 'queued'], 'failed'],
     [['queued', 'stopped'], 'queued'],
-    [['stopped'], 'idle'],
-    [['closed'], 'free'],
-    [[], 'free'],
+    [['stopped'], 'stopped'],
+    [['closed'], 'noTask'],
+    [[], 'noTask'],
   ] as const)('a person with tasks %j is %s', (statuses, expected) => {
     // Arrange
     const snapshot = aSnapshot({
@@ -155,57 +158,39 @@ describe('OfficeSelectors', () => {
     });
 
     // Act
-    const status = selectors.personStatus(snapshot, 'staff-1');
+    const state = selectors.personState(snapshot, 'staff-1');
 
     // Assert
-    expect(status).toBe(expected);
+    expect(state).toBe(expected);
   });
 
-  it.each([
-    [{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }, 'cancelled'],
-    [{ status: 'stopped' }, 'stopped'],
-    [{ status: 'idle' }, 'idle'],
-  ] as const)('a task %j shows %s on its chip', (fields, expected) => {
-    // Arrange
-    const task = aTask(fields);
-
-    // Act
-    const chip = selectors.taskChip(task);
-
-    // Assert
-    expect(chip).toBe(expected);
-  });
-
-  it.each([
-    [[{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }], 'cancelled'],
-    [[{ status: 'stopped' }], 'idle'],
-    [
-      [
-        { status: 'idle', updatedAt: '2026-12-11T12:00:00.000Z' },
-        {
-          status: 'stopped',
-          cancelledAt: '2026-12-11T09:00:00.000Z',
-          updatedAt: '2026-12-11T09:00:00.000Z',
-        },
-      ],
-      'idle',
-    ],
-    [
-      [{ status: 'working' }, { status: 'stopped', cancelledAt: '2026-12-11T09:00:00.000Z' }],
-      'working',
-    ],
-    [[], 'free'],
-  ] as const)('a person with tasks %j shows %s on their chip', (tasks, expected) => {
+  it('shows a helper whose part reported, on a main task still open, as having delivered it', () => {
     // Arrange
     const snapshot = aSnapshot({
-      tasks: tasks.map((fields, index) => aTask({ id: `t${index}`, ...fields })),
+      tasks: [
+        aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
+        aTask({ id: 'part', status: 'closed', parentTaskId: 'lead' }),
+      ],
     });
 
     // Act
-    const chip = selectors.personChip(snapshot, 'staff-1');
+    const state = selectors.personState(snapshot, 'staff-1');
 
     // Assert
-    expect(chip).toBe(expected);
+    expect(state).toBe('delivered');
+  });
+
+  it('names where a task stands as every view does, a cancelled one as stopped', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask({ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' })],
+    });
+
+    // Act
+    const display = selectors.displayStateOf(snapshot, snapshot.tasks[0]!);
+
+    // Assert
+    expect(display).toEqual({ state: 'stopped' });
   });
 
   it('picks the task that needs the person most', () => {
@@ -232,7 +217,7 @@ describe('OfficeSelectors', () => {
     expect(task).toBeUndefined();
   });
 
-  it('counts the activity on a floor', () => {
+  it('counts the activity on a floor by state: starting is queued, a reply needs you, failed is never working', () => {
     // Arrange
     const snapshot = aSnapshot({
       staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
@@ -242,6 +227,7 @@ describe('OfficeSelectors', () => {
         aTask({ id: 'c', status: 'waiting' }),
         aTask({ id: 'd', status: 'queued' }),
         aTask({ id: 'e', status: 'idle' }),
+        aTask({ id: 'f', status: 'failed' }),
       ],
     });
 
@@ -249,7 +235,7 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity).toEqual({ working: 2, waiting: 1, queued: 1, idle: 1 });
+    expect(activity).toEqual({ working: 1, needsYou: 2, queued: 2, idle: 1 });
   });
 
   it('sends to the lounge only the people whose main tasks are finished or whom the lead dismissed; the rest keep their desks', () => {

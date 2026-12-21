@@ -1,4 +1,5 @@
 import type { NoticeBody } from '@cubo/contract/contract/Notices';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aNotice, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -9,7 +10,7 @@ const t = i18n.getFixedT('en');
 const SNAPSHOT = aSnapshot({ tasks: [aTask()] });
 
 function viewOf(body: NoticeBody, snapshot = SNAPSHOT) {
-  return noticeView(new OfficeSelectors(), aNotice(body), snapshot, t);
+  return noticeView(new OfficeSelectors(new TaskStates()), aNotice(body), snapshot, t);
 }
 
 const outcome = (
@@ -89,7 +90,7 @@ describe('noticeView', () => {
     });
     const pt = i18n.getFixedT('pt-PT');
     const view = (notice: NoticeBody) =>
-      noticeView(new OfficeSelectors(), aNotice(notice), snapshot, pt);
+      noticeView(new OfficeSelectors(new TaskStates()), aNotice(notice), snapshot, pt);
 
     // Act
     const user = view({
@@ -214,7 +215,7 @@ describe('noticeView', () => {
     // Assert
     expect({ asks, failed }).toEqual({
       asks: {
-        title: 'Ada needs your reply',
+        title: 'Ada needs you',
         detail: 'Run tests?',
         tone: 'warning',
         person: aPerson(),
@@ -290,7 +291,8 @@ describe('noticeView', () => {
       count: 3,
     });
     const view = (language: string) =>
-      noticeView(new OfficeSelectors(), notice, SNAPSHOT, i18n.getFixedT(language)).title;
+      noticeView(new OfficeSelectors(new TaskStates()), notice, SNAPSHOT, i18n.getFixedT(language))
+        .title;
 
     // Act
     const titles = [view('en'), view('pt-PT')];
@@ -392,7 +394,7 @@ describe('noticeView', () => {
       into: 'main',
     });
     const pt = noticeView(
-      new OfficeSelectors(),
+      new OfficeSelectors(new TaskStates()),
       aNotice({ kind: 'alreadyMerged', taskId: 'task-1', title: 'Fix', into: 'main' }),
       SNAPSHOT,
       i18n.getFixedT('pt-PT'),
@@ -422,7 +424,7 @@ describe('noticeView', () => {
       folder: '/work/orders.worktrees/ada',
     });
     const pt = noticeView(
-      new OfficeSelectors(),
+      new OfficeSelectors(new TaskStates()),
       aNotice({
         kind: 'workKept',
         taskId: 'task-1',
@@ -555,7 +557,7 @@ describe('noticeView', () => {
       it('tells it in European Portuguese', () => {
         // Act
         const view = noticeView(
-          new OfficeSelectors(),
+          new OfficeSelectors(new TaskStates()),
           aNotice(applied({ skipped: ['Pagar'] })),
           SNAPSHOT,
           i18n.getFixedT('pt-PT'),

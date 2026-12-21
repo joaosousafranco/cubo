@@ -1,10 +1,11 @@
 import type { LeadEntry } from '@cubo/contract/kernel/Lead';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aFloor, aPerson, aSnapshot } from '../../../test/fixtures';
 import { FloorLeads, SEAT_HISTORY } from './FloorLeads';
 import { OfficeSelectors } from './OfficeSelectors';
 
-const selectors = new OfficeSelectors();
+const selectors = new OfficeSelectors(new TaskStates());
 const floorLeads = new FloorLeads(selectors);
 
 const SEAT = { staffId: 'staff-2', since: '2026-12-01T10:00:00.000Z' };

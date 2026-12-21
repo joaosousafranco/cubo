@@ -505,7 +505,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
             </>
           ) : (
             <div className="flex items-center justify-between gap-2">
-              <StatusBadge status="free" />
+              <StatusBadge status="noTask" />
               <Button
                 size="sm"
                 variant="outline"
@@ -549,7 +549,7 @@ export function PersonMiniCard({ person }: { person: StaffMemberView }) {
     task: selectors.currentTaskOf(snapshot, person.id),
     context: personContexts.personContext(snapshot, person),
     leads: floorLeads.isLead(snapshot, person),
-    status: selectors.personChip(snapshot, person.id),
+    status: selectors.personState(snapshot, person.id),
     oneTask: selectors.hereForOneTask(snapshot, person),
   }));
   const step = task ? personCards.currentStep(task) : undefined;

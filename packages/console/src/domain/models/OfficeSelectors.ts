@@ -11,23 +11,28 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { SpecCapabilityView, SpecChangeView } from '@cubo/contract/kernel/Spec';
+import type { DisplayState, TaskState, TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-export type PersonStatus = 'waiting' | 'working' | 'failed' | 'queued' | 'idle' | 'free';
+/** Which of a person's open tasks comes first: the one asking for attention, then the one at work, and so on. */
+type Priority = 'waiting' | 'working' | 'failed' | 'queued' | 'idle' | 'free';
 
 export type DepartmentGroup = {
   readonly department: DepartmentView;
   readonly staff: readonly StaffMemberView[];
 };
 
-/** A floor's counts: tasks working, waiting for you and queued, and people without work (the lounge). */
+/** Where a person stands: the state of the task they are busy with, or no task. */
+export type PersonState = TaskState | 'noTask';
+
+/** A floor's counts: tasks working, needing you and queued, and people without work (the lounge). */
 export type FloorActivity = {
   readonly working: number;
-  readonly waiting: number;
+  readonly needsYou: number;
   readonly queued: number;
   readonly idle: number;
 };
 
-const STATUS_PRIORITY: readonly [PersonStatus, readonly TaskStatusView[]][] = [
+const STATUS_PRIORITY: readonly [Priority, readonly TaskStatusView[]][] = [
   ['waiting', ['waiting']],
   ['working', ['starting', 'working']],
   ['failed', ['failed']],
@@ -41,6 +46,8 @@ const ACTIVE_STATUSES = new Set(['starting', 'working', 'waiting']);
 
 /** What the office snapshot says about its floors, people and tasks, read the same way everywhere. */
 export class OfficeSelectors {
+  constructor(private readonly taskStates: TaskStates) {}
+
   floorById(snapshot: OfficeSnapshot, floorId: string | undefined): FloorView | undefined {
     return snapshot.floors.find((floor) => floor.id === floorId);
   }
@@ -174,7 +181,7 @@ export class OfficeSelectors {
     return [...next, ...queued.filter((task) => !task.prioritisedAt)];
   }
 
-  personStatus(snapshot: OfficeSnapshot, staffId: string): PersonStatus {
+  private priorityOf(snapshot: OfficeSnapshot, staffId: string): Priority {
     const statuses = new Set(this.openTasksOf(snapshot, staffId).map((task) => task.status));
     const match = STATUS_PRIORITY.find(([, taskStatuses]) =>
       taskStatuses.some((status) => statuses.has(status)),
@@ -182,39 +189,49 @@ export class OfficeSelectors {
     return match?.[0] ?? 'free';
   }
 
-  /** A task's status as its chip says it: a stopped task the person cancelled says so, not that it stopped. */
-  taskChip(task: Pick<TaskView, 'status' | 'cancelledAt'>): TaskStatusView | 'cancelled' {
-    return task.status === 'stopped' && task.cancelledAt !== undefined ? 'cancelled' : task.status;
+  /** Where a task stands, as every view names it: one of the office's states, or closed work's ending. */
+  displayStateOf(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): DisplayState {
+    return this.taskStates.displayStateOf(task, snapshot);
   }
 
-  /** A person's status as their chip says it: done, unless the task they stand by is one the person cancelled. */
-  personChip(snapshot: OfficeSnapshot, staffId: string): PersonStatus | 'cancelled' {
-    const status = this.personStatus(snapshot, staffId);
-    const task = this.currentTaskOf(snapshot, staffId);
-    return task && status === 'idle' && this.taskChip(task) === 'cancelled' ? 'cancelled' : status;
+  /** The task a person's card and sign stand for: their most pressing open task, else the one they still help on. */
+  cardTaskOf(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
+    return this.currentTaskOf(snapshot, staffId) ?? this.helpingOn(snapshot, staffId);
+  }
+
+  /**
+   * A person's state: that of the task their card stands for. A helper whose part reported and closed delivered it; nobody
+   * without a task has one.
+   */
+  personState(snapshot: OfficeSnapshot, staffId: string): PersonState {
+    const task = this.cardTaskOf(snapshot, staffId);
+    return task ? this.cardStateOf(snapshot, task) : 'noTask';
+  }
+
+  /** The state a person's card shows for a task: its own, or, for a part that reported and closed, delivered. */
+  cardStateOf(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): TaskState {
+    const display = this.displayStateOf(snapshot, task);
+    return display.state === 'closed' ? 'delivered' : display.state;
   }
 
   /** The task a person is busy with: the one asking for attention first, then the latest. */
   currentTaskOf(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
     const tasks = this.openTasksOf(snapshot, staffId);
-    const status = this.personStatus(snapshot, staffId);
+    const status = this.priorityOf(snapshot, staffId);
     const statuses = STATUS_PRIORITY.find(([name]) => name === status)?.[1] ?? [];
     return tasks.find((task) => statuses.includes(task.status)) ?? tasks[0];
   }
 
-  /** Whether the turn that ended asks the user something. */
-  needsReply(task: TaskView): boolean {
-    return task.status === 'idle' && (task.needsReply?.length ?? 0) > 0;
-  }
-
+  /** A floor's counts, by the state every view names: a failed task is never counted as working. */
   floorActivity(snapshot: OfficeSnapshot, floorId: string): FloorActivity {
-    const tasks = this.openTasksOnFloor(snapshot, floorId);
-    const count = (statuses: readonly TaskStatusView[]) =>
-      tasks.filter((task) => statuses.includes(task.status)).length;
+    const states = this.openTasksOnFloor(snapshot, floorId).map(
+      (task) => this.displayStateOf(snapshot, task).state,
+    );
+    const count = (state: TaskState) => states.filter((each) => each === state).length;
     return {
-      working: count(['starting', 'working']),
-      waiting: count(['waiting']),
-      queued: count(['queued']),
+      working: count('working'),
+      needsYou: count('needsYou'),
+      queued: count('queued'),
       idle: this.loungeOf(snapshot, floorId).length,
     };
   }

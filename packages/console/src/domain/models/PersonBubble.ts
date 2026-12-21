@@ -1,7 +1,12 @@
+import type { TaskNeed } from '@cubo/contract/kernel/TaskStates';
+
 /** How a bubble looks: at work, asking for the user's hand, done, failed, or just hired. */
 export type BubbleTone = 'work' | 'hand' | 'done' | 'failed' | 'new';
 
-/** What a person's bubble says, as a text key and its values; the drawing words it in the user's language. */
+/**
+ * What a person's bubble says, as a text key and its values; the drawing words it in the user's language. At work it
+ * gives a live detail; otherwise the task's state, and, when it needs the user, what for.
+ */
 export type PersonBubble =
   | { readonly tone: 'work'; readonly says: 'thinking' }
   | { readonly tone: 'work'; readonly says: 'compacting' }
@@ -9,9 +14,18 @@ export type PersonBubble =
   | { readonly tone: 'work'; readonly says: 'operation'; readonly operation: string }
   | { readonly tone: 'work'; readonly says: 'nextRound'; readonly at: string }
   | { readonly tone: 'work'; readonly says: 'waitingFor'; readonly who: string }
-  | { readonly tone: 'hand'; readonly says: 'approve'; readonly title: string }
-  | { readonly tone: 'hand'; readonly says: 'question' | 'needsYou' }
-  | { readonly tone: 'done'; readonly says: 'done' }
+  | {
+      readonly tone: 'hand';
+      readonly says: 'needsYou';
+      readonly need: 'approve';
+      readonly title: string;
+    }
+  | {
+      readonly tone: 'hand';
+      readonly says: 'needsYou';
+      readonly need: Exclude<TaskNeed, 'approve'>;
+    }
+  | { readonly tone: 'done'; readonly says: 'readyForReview' | 'delivered' }
   | { readonly tone: 'failed'; readonly says: 'failed' }
   | { readonly tone: 'new'; readonly says: 'new' };
 

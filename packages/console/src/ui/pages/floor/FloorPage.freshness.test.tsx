@@ -193,9 +193,9 @@ describe('FloorPage freshness', () => {
 
       // Assert
       expect(cards(container)).toEqual([
-        'Fix the VAT rounding',
-        'Write the guide',
-        'Test the cart',
+        'Working · Fix the VAT rounding',
+        'Working · Write the guide',
+        'Working · Test the cart',
       ]);
     });
 
@@ -247,7 +247,7 @@ describe('FloorPage freshness', () => {
         nameCard: container.querySelector('[data-name-card="Grace"]'),
       }).toEqual({
         people: ['Ada, Working, thinking', 'Linus, Working, thinking'],
-        cards: ['Fix the VAT rounding', 'Test the cart'],
+        cards: ['Working · Fix the VAT rounding', 'Working · Test the cart'],
         bubbles: 2,
         nameCard: null,
       });
@@ -271,7 +271,7 @@ describe('FloorPage freshness', () => {
           .getAllByRole('button')
           .map((button) => button.getAttribute('aria-label')),
         bubbles: bubbles(container).length,
-      }).toEqual({ lounge: ['Ada, Free'], bubbles: 2 });
+      }).toEqual({ lounge: ['Ada, No task'], bubbles: 2 });
     });
 
     it('shows the new tokens in the hover card of a person whose card is open', async () => {
@@ -335,7 +335,7 @@ describe('FloorPage freshness', () => {
       // Assert
       expect({
         onNow: screen.queryByRole('region', { name: 'On now' }),
-        free: screen.getByRole('article', { name: 'Ada' }).textContent?.includes('Free'),
+        free: screen.getByRole('article', { name: 'Ada' }).textContent?.includes('No task'),
       }).toEqual({ onNow: null, free: true });
     });
 
@@ -376,14 +376,16 @@ describe('FloorPage freshness', () => {
         before: {
           Queued: '0',
           Working: '3',
-          'Waiting for you': '0',
+          'Needs you': '0',
+          Failed: '0',
           'Ready for review': '0',
           'Next round': '0',
         },
         after: {
           Queued: '0',
           Working: '2',
-          'Waiting for you': '1',
+          'Needs you': '1',
+          Failed: '0',
           'Ready for review': '0',
           'Next round': '0',
         },
@@ -486,7 +488,8 @@ describe('FloorPage freshness', () => {
           lanes: {
             Queued: '0',
             Working: '1',
-            'Waiting for you': '0',
+            'Needs you': '0',
+            Failed: '0',
             'Ready for review': '0',
             'Next round': '0',
           },
@@ -496,7 +499,8 @@ describe('FloorPage freshness', () => {
         changed: {
           Queued: '0',
           Working: '0',
-          'Waiting for you': '1',
+          'Needs you': '1',
+          Failed: '0',
           'Ready for review': '0',
           'Next round': '0',
         },
@@ -550,11 +554,11 @@ describe('FloorPage freshness', () => {
         bubbles: bubbles(container),
       }).toEqual({
         // Linus is drawn once, in the lounge; Ada, fired, is nowhere.
-        people: ['Grace, Needs you, waiting', 'Barbara, Working, thinking', 'Linus, Free'],
-        lounge: ['Linus, Free'],
-        cards: ['Write the guide', 'Review it'],
+        people: ['Grace, Needs you, waiting', 'Barbara, Working, thinking', 'Linus, No task'],
+        lounge: ['Linus, No task'],
+        cards: ['Needs you · Write the guide', 'Working · Review it'],
         bubbles: [
-          ['hand', 'has a question'],
+          ['hand', 'Needs you · a question'],
           ['work', 'thinking…'],
         ],
       });
@@ -575,7 +579,8 @@ describe('FloorPage freshness', () => {
         lanes: {
           Queued: '0',
           Working: '1',
-          'Waiting for you': '1',
+          'Needs you': '1',
+          Failed: '0',
           'Ready for review': '0',
           'Next round': '0',
         },

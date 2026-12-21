@@ -58,7 +58,7 @@ describe('NeedsQuestions', () => {
   it('offers the answers the reply names and sends the picked ones as one message', async () => {
     // Arrange
     const { user, client } = render(ASKS);
-    const box = screen.getByRole('region', { name: 'Ada needs your reply' });
+    const box = screen.getByRole('region', { name: 'Ada needs you' });
 
     // Act
     const disabled = send().hasAttribute('disabled');

@@ -45,7 +45,7 @@ describe('NoticeToasts', () => {
     // Assert
     expect({ call, commands: client.commands, location: locationSpy.current }).toEqual({
       call: [
-        'Ada needs your reply',
+        'Ada needs you',
         expect.objectContaining({
           id: 'n-1',
           description: 'Which rate?',
