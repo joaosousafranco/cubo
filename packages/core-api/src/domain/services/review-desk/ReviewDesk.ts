@@ -260,7 +260,7 @@ export class ReviewDesk {
     if (!commit) {
       // The packet may have been built clean (or before git could be read): it lists the files now, so the user sees
       // the buttons that commit them first.
-      this.listUncommitted(task, dirty);
+      this.listUncommittedNow(task.id, dirty);
       return Fail(new UncommittedWorkFailure(dirty.length));
     }
     const [, commitFailure] = await this.branches.commitAll(
@@ -269,7 +269,7 @@ export class ReviewDesk {
     );
     if (commitFailure) return Fail(new CommitFailure(commitFailure.message));
     // Every file is committed now, whatever the merge after does: the packet shows the plain ways to ship again.
-    this.listUncommitted(task, []);
+    this.listUncommittedNow(task.id, []);
     return Ok(undefined);
   }
 
@@ -286,19 +286,25 @@ export class ReviewDesk {
     const [task] = this.inReview(taskId, 'read');
     if (task?.worktree && !task.outcome) {
       const [dirty] = await this.branches.uncommitted(task.worktree.path);
-      const now = this.journal.get(taskId);
-      if (dirty && !now?.outcome && now?.review === task.review) this.listUncommitted(task, dirty);
+      const [now] = this.inReview(taskId, 'read');
+      if (dirty && now && !now.outcome && now.review === task.review)
+        this.listUncommitted(now, dirty);
     }
     return files;
   }
 
+  /** Lists the files nobody committed over the packet as it is now; a packet ended meanwhile is left as it is. */
+  private listUncommittedNow(taskId: string, paths: readonly string[]): void {
+    const [current] = this.inReview(taskId, 'read');
+    if (current) this.listUncommitted(current, paths);
+  }
+
   /**
-   * Lists on the packet the files nobody committed in the task's worktree, or none, over the packet as it is now: what
-   * a ship noted meanwhile stays. A list that did not change is not saved again.
+   * Lists on the packet the files nobody committed in the task's worktree, or none, over the packet as it is now
+   * (`current`, read after any wait): what a ship noted meanwhile stays. A list that did not change is not saved again.
    */
-  private listUncommitted(task: InReview, paths: readonly string[]): void {
-    const current = this.journal.get(task.id)!;
-    const { uncommitted: listed, ...review } = current.review!;
+  private listUncommitted(current: InReview, paths: readonly string[]): void {
+    const { uncommitted: listed, ...review } = current.review;
     const uncommitted = this.review.uncommittedOf(paths);
     if (this.review.sameUncommitted(listed, uncommitted)) return;
     this.journal.save({

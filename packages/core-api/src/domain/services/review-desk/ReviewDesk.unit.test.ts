@@ -361,6 +361,29 @@ describe('ReviewDesk', () => {
         ]);
       });
 
+      it('writes no note onto a packet dropped while a keep read the files nobody committed', async () => {
+        // Arrange: the keep's read of git waits while the user drops the packet.
+        const built = await dirtyOffice();
+        let dropped = (): void => undefined;
+        built.branches.pause = new Promise((resume) => {
+          dropped = resume;
+        });
+        const keeping = built.review.keep('task-1');
+        await vi.waitFor(() => expect(built.branches.pause).toBeUndefined());
+
+        // Act
+        await built.review.drop('task-1');
+        dropped();
+        const [, failure] = await keeping;
+
+        // Assert
+        expect({ failure, task: built.journal.get('task-1') }).toEqual({
+          failure: new UncommittedWorkFailure(2),
+          task: expect.objectContaining({ outcome: 'dropped' }),
+        });
+        expect(built.journal.get('task-1')).not.toHaveProperty('review');
+      });
+
       it('lists the files nobody committed again each time Review reads the packet’s files', async () => {
         // Arrange: a packet built while its worktree could not be read, so it noted no files; now it can be read.
         const readable = await dirtyOffice();
