@@ -157,6 +157,24 @@ describe('TasksPage', () => {
     });
   });
 
+  it('keeps a readable line for a title beside a wide badge, wrapping it rather than cutting it', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({ tasks: [aTask({ title: 'Background named task' })] }),
+    });
+
+    // Assert
+    const title = screen.getByText('Background named task');
+    const row = title.closest('button');
+    expect({
+      cut: title.classList.contains('truncate'),
+      lines: title.classList.contains('line-clamp-2'),
+      room: title.parentElement?.classList.contains('min-w-40'),
+      badgeGoesBelow: row?.classList.contains('flex-wrap'),
+    }).toEqual({ cut: false, lines: true, room: true, badgeGoesBelow: true });
+  });
+
   it('searches the tasks, and says when nothing matches', async () => {
     // Arrange
     const { user } = renderWithOffice(<TasksPage />, { ...route, snapshot });
