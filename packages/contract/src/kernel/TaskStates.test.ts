@@ -81,7 +81,7 @@ describe('TaskStates', () => {
       ]);
     });
 
-    it('reads an idle task by what it holds, the packet first', () => {
+    it('reads an idle task by what it holds: a followed pull request, then its questions, then its packet', () => {
       // Arrange
       const open = task({ id: 'lead' });
       const sub = task({ id: 'sub', parentTaskId: 'lead' });
@@ -89,8 +89,9 @@ describe('TaskStates', () => {
         tasks: [open, sub, task({ id: 'done', parentTaskId: 'x', status: 'closed' })],
       };
       const idle = [
+        task({ review }),
+        task({ review, following: { since: review.since } }),
         task({ review, needsReply: [{ text: 'Which?', options: [] }] }),
-        task({ following: { since: review.since } }),
         task({ needsReply: [{ text: 'Which?', options: [] }] }),
         task({ playbook: playbook('yourStep') }),
         task({ playbook: playbook('blocked') }),
@@ -109,6 +110,7 @@ describe('TaskStates', () => {
       expect(shown).toEqual([
         { state: 'readyForReview' },
         { state: 'delivered' },
+        { state: 'needsYou', need: 'question' },
         { state: 'needsYou', need: 'question' },
         { state: 'needsYou', need: 'step' },
         { state: 'needsYou', need: 'step' },

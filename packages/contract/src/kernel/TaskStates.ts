@@ -77,11 +77,14 @@ export class TaskStates {
       : { state: 'needsYou', need: 'question' };
   }
 
-  /** A turn that ended: its packet, its pull request, what it asks, or who or what it waits for; else a reply to read. */
+  /**
+   * A turn that ended: its pull request, what it asks, its packet (as the Review page lists it), or who or what it waits
+   * for; else a reply to read.
+   */
   private idleState(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
-    if (task.review) return { state: 'readyForReview' };
     if (task.following) return { state: 'delivered' };
     if ((task.needsReply?.length ?? 0) > 0) return { state: 'needsYou', need: 'question' };
+    if (task.review) return { state: 'readyForReview' };
     const playbook = task.playbook?.state;
     if (playbook === 'yourStep' || playbook === 'blocked')
       return { state: 'needsYou', need: 'step' };
