@@ -39,6 +39,40 @@ describe('WindowTab', () => {
     });
   });
 
+  it('reads the build the page names, and none when it names none', () => {
+    // Arrange
+    const meta = document.createElement('meta');
+    meta.name = 'cubo-build';
+    const tab = new WindowTab(document, { reload: () => {} });
+
+    // Act
+    const none = tab.loadedBuild();
+    document.head.append(meta);
+    const empty = tab.loadedBuild();
+    meta.content = 'build-1';
+    const named = tab.loadedBuild();
+    meta.remove();
+
+    // Assert
+    expect({ none, empty, named }).toEqual({ none: undefined, empty: undefined, named: 'build-1' });
+  });
+
+  it('tells when a dialog is open', () => {
+    // Arrange
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const tab = new WindowTab(document, { reload: () => {} });
+
+    // Act
+    const closed = tab.dialogOpen();
+    document.body.append(dialog);
+    const open = tab.dialogOpen();
+    dialog.remove();
+
+    // Assert
+    expect({ closed, open }).toEqual({ closed: false, open: true });
+  });
+
   it('reloads the page', () => {
     // Arrange
     const location = { reload: vi.fn() };

@@ -1,13 +1,19 @@
 import type { BrowserTab } from '../../ports/BrowserTab';
 import { BuildWatch } from './BuildWatch';
 
-function aTab(typing = false) {
-  const tab = { typing: vi.fn(() => typing), reload: vi.fn() } satisfies BrowserTab;
+/** A tab whose page names `build-1`, or the build given (none, with an empty name). */
+function aTab({ loaded = 'build-1', typing = false, dialogOpen = false } = {}) {
+  const tab = {
+    loadedBuild: () => loaded || undefined,
+    typing: () => typing,
+    dialogOpen: () => dialogOpen,
+    reload: vi.fn(),
+  } satisfies BrowserTab;
   return { tab, watch: new BuildWatch(tab) };
 }
 
 describe('BuildWatch', () => {
-  it('takes the first build it sees as the one the tab loaded, and stays while the office serves it', () => {
+  it('stays while the office serves the build the page names, whatever snapshot came first', () => {
     // Arrange
     const { tab, watch } = aTab();
 
@@ -21,10 +27,9 @@ describe('BuildWatch', () => {
     });
   });
 
-  it('reloads the tab once the office serves another build', () => {
+  it('reloads the tab when the office serves another build than the page names, also on the first snapshot', () => {
     // Arrange
     const { tab, watch } = aTab();
-    watch.see('build-1');
 
     // Act
     const change = watch.see('build-2');
@@ -36,10 +41,12 @@ describe('BuildWatch', () => {
     });
   });
 
-  it('offers to reload instead while the person writes in a box, and reloads when they ask', () => {
+  it.each([
+    ['writes in a box', { typing: true }],
+    ['has a dialog open', { dialogOpen: true }],
+  ])('offers to reload instead while the person %s, and reloads when they ask', (_, busy) => {
     // Arrange
-    const { tab, watch } = aTab(true);
-    watch.see('build-1');
+    const { tab, watch } = aTab(busy);
 
     // Act
     const change = watch.see('build-2');
@@ -54,12 +61,12 @@ describe('BuildWatch', () => {
     });
   });
 
-  it('never reloads an office that serves no build, as in dev', () => {
+  it('never reloads a page that names no build, as in dev', () => {
     // Arrange
-    const { tab, watch } = aTab();
+    const { tab, watch } = aTab({ loaded: '' });
 
     // Act
-    const seen = [watch.see(undefined), watch.see(undefined)];
+    const seen = [watch.see(undefined), watch.see('build-2')];
 
     // Assert
     expect({ seen, reloads: tab.reload.mock.calls.length }).toEqual({
