@@ -267,10 +267,18 @@ export function BoardView({ floor, groups, onPerson, onOpenBoard, highlight }: B
       <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
         {groups.map(({ department, staff }) => {
           return (
+            // A department nobody sits in is a slim, dashed column: it stays here, with its controls, until the Team editor
+            // holds them.
             <section
               key={department.id}
               aria-label={department.name}
-              className="flex flex-col gap-3 rounded-xl bg-muted/60 p-3"
+              data-empty={staff.length === 0 ? '' : undefined}
+              className={cn(
+                'flex flex-col rounded-xl',
+                staff.length === 0
+                  ? 'gap-1 self-start border border-dashed px-3 py-2'
+                  : 'gap-3 bg-muted/60 p-3',
+              )}
             >
               <header className="flex items-center gap-2">
                 <span

@@ -156,19 +156,27 @@ export class OfficeSelectors {
   }
 
   /**
-   * Each department's people, the floor's lead first in theirs, at the head desk. A department nobody sits in stays on the
-   * floor for the next hire of its kind, but is not drawn; the director's office always is, for its head desk.
+   * Each department's people, the floor's lead first in theirs, at the head desk; a department nobody sits in too, as the
+   * board shows it, with its controls, until the Team editor holds them.
    */
   departmentGroups(snapshot: OfficeSnapshot, floor: FloorView): DepartmentGroup[] {
     const leads = (person: StaffMemberView) => Number(person.id === floor.lead?.staffId);
-    return floor.departments
-      .map((department) => ({
-        department,
-        staff: snapshot.staff
-          .filter((person) => person.floorId === floor.id && person.departmentId === department.id)
-          .sort((a, b) => leads(b) - leads(a)),
-      }))
-      .filter(({ department, staff }) => department.director || staff.length > 0);
+    return floor.departments.map((department) => ({
+      department,
+      staff: snapshot.staff
+        .filter((person) => person.floorId === floor.id && person.departmentId === department.id)
+        .sort((a, b) => leads(b) - leads(a)),
+    }));
+  }
+
+  /**
+   * The departments the scene draws: a department nobody sits in stays on the floor for the next hire of its kind, but
+   * has no room; the director's office always has one, for its head desk.
+   */
+  sceneGroups(snapshot: OfficeSnapshot, floor: FloorView): DepartmentGroup[] {
+    return this.departmentGroups(snapshot, floor).filter(
+      ({ department, staff }) => department.director || staff.length > 0,
+    );
   }
 
   openTasks(snapshot: OfficeSnapshot, filter: (task: TaskView) => boolean): TaskView[] {

@@ -274,33 +274,38 @@ describe('FloorPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps the floor once everyone has left, without the departments nobody sits in', async () => {
+  it('keeps the floor once everyone has left: its rooms leave the scene, and its board keeps a slim column for each', async () => {
     // Arrange
     const left = { ...snapshot, staff: [], tasks: [] };
-    const someone = { ...snapshot, staff: [aPerson()], tasks: [] };
-    localStorage.setItem(LOOK_KEY, 'board');
 
     // Act
     const { unmount } = renderWithOffice(<FloorPage />, { ...route, snapshot: left });
-    const empty = {
+    const scene = {
       noDepartments: screen.queryByText(
         'This floor has no departments yet. Add one to start hiring.',
       ),
       card: screen.getByRole('heading', { name: 'Nobody works on orders-api yet' }).isConnected,
-      columns: screen.queryAllByRole('region', { name: /Engineering|Quality/ }).length,
+      rooms: screen.queryAllByText(/^(Engineering|Quality)/).length,
     };
     unmount();
-    renderWithOffice(<FloorPage />, { ...route, snapshot: someone });
+    localStorage.setItem(LOOK_KEY, 'board');
+    renderWithOffice(<FloorPage />, { ...route, snapshot: left });
 
     // Assert
+    const columns = screen.getAllByRole('region', { name: /Engineering|Quality/ });
     expect({
-      empty,
-      columns: screen
-        .getAllByRole('region', { name: /Engineering|Quality/ })
-        .map((column) => column.getAttribute('aria-label')),
+      scene,
+      board: columns.map((column) => [
+        column.getAttribute('aria-label'),
+        column.hasAttribute('data-empty'),
+        within(column).getAllByRole('button').length,
+      ]),
     }).toEqual({
-      empty: { noDepartments: null, card: true, columns: 0 },
-      columns: ['Engineering'],
+      scene: { noDepartments: null, card: true, rooms: 0 },
+      board: [
+        ['Engineering', true, 2],
+        ['Quality and assurance team', true, 2],
+      ],
     });
   });
 
@@ -2498,32 +2503,28 @@ describe('FloorPage', () => {
       }).toEqual({ measured: true, columns: ['@lg:grid-cols-2'] });
     });
 
-    it("says when the director's office is empty, and draws no other department nobody sits in", () => {
-      // Arrange
-      const [floor] = snapshot.floors;
-      const office = {
-        id: 'lead',
-        name: "Director's office",
-        color: 'amber' as const,
-        director: true as const,
-      };
-
+    it('says when a department is empty, in a slim column that keeps its controls, until the Team editor holds them', () => {
       // Act
-      renderWithOffice(<FloorPage />, {
-        ...route,
-        snapshot: {
-          ...snapshot,
-          floors: [{ ...floor!, departments: [...floor!.departments, office] }],
-        },
-      });
+      renderWithOffice(<FloorPage />, { ...route, snapshot });
 
       // Assert
+      const quality = screen.getByRole('region', { name: 'Quality and assurance team' });
       expect({
-        empty: within(screen.getByRole('region', { name: "Director's office" })).getByText(
-          'Nobody here yet.',
-        ).isConnected,
-        quality: screen.queryByRole('region', { name: 'Quality and assurance team' }),
-      }).toEqual({ empty: true, quality: null });
+        text: within(quality).getByText('Nobody here yet.').isConnected,
+        slim: quality.hasAttribute('data-empty'),
+        staffed: screen.getByRole('region', { name: 'Engineering' }).hasAttribute('data-empty'),
+        controls: within(quality)
+          .getAllByRole('button')
+          .map((button) => button.getAttribute('aria-label')),
+      }).toEqual({
+        text: true,
+        slim: true,
+        staffed: false,
+        controls: [
+          'Hire: Quality and assurance team',
+          'Department options: Quality and assurance team',
+        ],
+      });
     });
 
     it('shows a person whose agent type is gone', () => {

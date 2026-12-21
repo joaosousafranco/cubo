@@ -1308,6 +1308,7 @@ export const en = {
     },
     department: {
       addTitle: 'Add a department',
+      addedSeeBoard: 'Added · see it on Board',
       editTitle: 'Edit department',
       name: 'Name',
       color: 'Colour',

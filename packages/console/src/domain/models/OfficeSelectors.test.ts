@@ -142,7 +142,7 @@ describe('OfficeSelectors', () => {
     });
   });
 
-  it('leaves out the departments nobody sits in, but never the director office', () => {
+  it('leaves the departments nobody sits in out of the scene, but never the director office, and keeps them all for the board', () => {
     // Arrange
     const floor = aFloor({
       departments: [
@@ -157,13 +157,20 @@ describe('OfficeSelectors', () => {
     });
 
     // Act
-    const groups = selectors.departmentGroups(snapshot, floor);
+    const scene = selectors.sceneGroups(snapshot, floor);
+    const board = selectors.departmentGroups(snapshot, floor);
 
     // Assert
-    expect(groups.map(({ department, staff }) => [department.id, staff.length])).toEqual([
-      ['dep-1', 1],
-      ['lead', 0],
-    ]);
+    expect({
+      scene: scene.map(({ department, staff }) => [department.id, staff.length]),
+      board: board.map(({ department }) => department.id),
+    }).toEqual({
+      scene: [
+        ['dep-1', 1],
+        ['lead', 0],
+      ],
+      board: ['dep-1', 'dep-2', 'lead'],
+    });
   });
 
   it('groups the staff of a floor by department', () => {

@@ -1331,6 +1331,7 @@ export const pt: Dictionary = {
       andWorktrees: ' e as worktrees ao lado',
     },
     department: {
+      addedSeeBoard: 'Adicionado · veja-o no Quadro',
       addTitle: 'Adicionar um departamento',
       editTitle: 'Editar departamento',
       name: 'Nome',
