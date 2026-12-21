@@ -1343,8 +1343,7 @@ export const pt: Dictionary = {
     },
     removeDepartment: {
       title: 'Remover {{name}}?',
-      description:
-        'O departamento desaparece. Um departamento também desaparece sozinho quando a última pessoa sai.',
+      description: 'O departamento desaparece. Um departamento vazio fica no piso até o remover.',
       moveTo_one: 'Mudar a sua pessoa para',
       moveTo_other: 'Mudar as suas {{count}} pessoas para',
       moveToHint: 'Mantêm as suas tarefas.',
