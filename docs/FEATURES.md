@@ -263,6 +263,7 @@ Skills-only tasks (temporary types) are in L16, guard rails in New task in M2, t
 - **Model per task**, switched live from the session's ACP config options.
 - **A fuller transcript.** Tool calls with status, output and line diffs; thoughts; permission outcomes; context size and cost.
 - **A secured local web server.** Bearer token, loopback `Host` check, `--host` for remote use; runs anywhere Node runs.
+- **Open tabs follow an update.** The snapshot names the console build the office serves (`buildId`, a hash of the built page; none in dev). A tab that sees it change reloads itself once; while the person is writing in a box it shows “Cubo was updated · Reload” instead. A notice of a kind the tab does not know reads as a neutral update. Tabs opened before this release get neither: reload them after updating.
 - **Departments can be edited** (name, colour, default type).
 
 ---

@@ -8,6 +8,8 @@ export const en = {
     name: 'Cubo',
     loading: 'Opening the office…',
     offline: 'Reconnecting to the office…',
+    updated: 'Cubo was updated',
+    reload: 'Reload',
     online: 'Connected',
     working: '{{working}} of {{limit}} slots in use',
     workingHint_one: 'Slots in use: {{count}} of the {{limit}} allowed',
