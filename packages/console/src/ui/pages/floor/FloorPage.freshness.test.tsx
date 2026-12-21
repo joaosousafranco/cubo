@@ -92,7 +92,7 @@ const lanes = () =>
     within(screen.getByRole('button', { name: /^Open the whiteboard/ }))
       .getAllByRole('listitem')
       .map((lane) => [
-        lane.querySelector('.sr-only')?.textContent,
+        lane.querySelector('[data-lane-label]')?.textContent,
         lane.firstChild?.nextSibling?.textContent,
       ]),
   );

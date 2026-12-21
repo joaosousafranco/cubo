@@ -2524,6 +2524,49 @@ describe('FloorPage', () => {
       expect(screen.getByText('Without work · leaves in 20 h')).toBeInTheDocument();
     });
 
+    it.each([
+      {
+        language: 'en',
+        board: 'Board',
+        labels: ['Queued', 'Working', 'Needs you', 'Failed', 'Ready for review', 'Next round'],
+      },
+      {
+        language: 'pt-PT',
+        board: 'Quadro',
+        labels: [
+          'Na fila',
+          'A trabalhar',
+          'Precisa de si',
+          'Falhou',
+          'Pronto para revisão',
+          'Próxima ronda',
+        ],
+      },
+    ])(
+      'labels each whiteboard counter in words a sighted user reads, not only for screen readers ($language)',
+      async ({ language, board, labels }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+        // Act
+        await user.click(screen.getByRole('radio', { name: board }));
+
+        // Assert
+        const shown = within(screen.getByRole('button', { name: i18n.t('living.board.open') }))
+          .getAllByRole('listitem')
+          .map((lane) => lane.querySelector('[data-lane-label]'));
+        expect({
+          labels: shown.map((label) => label?.textContent),
+          hidden: shown.filter((label) => label?.className.includes('sr-only')).length,
+        }).toEqual({
+          labels,
+          hidden: 0,
+        });
+        await act(() => i18n.changeLanguage('en'));
+      },
+    );
+
     it('says when a department is empty', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });

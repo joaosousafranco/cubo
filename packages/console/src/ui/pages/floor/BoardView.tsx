@@ -157,17 +157,23 @@ function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: (
             {t('living.board.hint')}
           </span>
         </span>
-        <ul className="flex gap-1.5">
+        {/* Each counter says its column in words, as the Office view's counters do; three to a row, so the words fit. */}
+        <ul className="grid grid-cols-3 gap-1.5">
           {lanes.map((lane) => {
             const Icon = COLUMN_ICONS[lane.column];
             return (
               <li
                 key={lane.column}
-                className="flex flex-1 flex-col items-center gap-1 rounded-md bg-muted/60 py-2"
+                className="flex min-w-0 flex-col items-center gap-1 rounded-md bg-muted/60 px-1 py-2"
               >
                 <Icon className="size-3.5 text-muted-foreground" aria-hidden />
                 <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
-                <span className="sr-only">{t(columnKey(lane.column))}</span>
+                <span
+                  data-lane-label
+                  className="text-center text-[11px] leading-tight break-words text-muted-foreground"
+                >
+                  {t(columnKey(lane.column))}
+                </span>
               </li>
             );
           })}
