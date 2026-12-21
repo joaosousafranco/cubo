@@ -1,3 +1,4 @@
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { Attachments } from '@cubo/contract/kernel/Attachments';
 import { Autonomy } from '@cubo/contract/kernel/Autonomy';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
@@ -164,7 +165,8 @@ export const AppBindings: BindingType<unknown>[] = [
     dynamicValue: once((context) => new OfficeStateChanges(context.get(SnapshotSharing))),
   },
   { type: Answers, dynamicValue: once(() => new Answers()) },
-  { type: Apps, dynamicValue: once(() => new Apps()) },
+  { type: AppInput, dynamicValue: once(() => new AppInput()) },
+  { type: Apps, dynamicValue: once((context) => new Apps(context.get(AppInput))) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },
   { type: Designs, dynamicValue: once((context) => new Designs(context.get(PageDocument))) },
   { type: FileKinds, dynamicValue: once(() => new FileKinds()) },

@@ -103,6 +103,7 @@ import { Workshops } from '../src/domain/services/workshops/Workshops';
 import { aFloor, aHarness, anAgentType, aStaffMember } from './builders';
 import { CountingToolGrants } from './CountingToolGrants';
 import { FakeAgentRuntime } from './FakeAgentRuntime';
+import { FakeAppCommands } from './FakeAppCommands';
 import { FakeAppFolders } from './FakeAppFolders';
 import { FakeBranches } from './FakeBranches';
 import { FakeBrowserEngines } from './FakeBrowserEngines';
@@ -533,7 +534,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
   const appFolders = new FakeAppFolders();
-  const appCommands = new FakeCheckCommands();
+  const appCommands = new FakeAppCommands();
   const dataFolder = mock<OfficeDataFolder>({
     globalPath: (...segments: string[]) => ['/data/global', ...segments].join('/'),
   });

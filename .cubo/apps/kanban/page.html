@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanban</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f8;
+    --column: #ececef;
+    --card: #ffffff;
+    --ink: #18181b;
+    --muted: #63636b;
+    --line: #e0e0e4;
+    --accent: #2457d6;
+    --accent-ink: #ffffff;
+    --ok: #15803d;
+    --warn: #b45309;
+    --err: #c62828;
+    --drop: #dfe7fb;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e0e10;
+      --column: #19191c;
+      --card: #222226;
+      --ink: #f4f4f5;
+      --muted: #a1a1aa;
+      --line: #34343a;
+      --accent: #8fb0ff;
+      --accent-ink: #10131c;
+      --ok: #5fd08a;
+      --warn: #f0b45a;
+      --err: #ff8a80;
+      --drop: #26324d;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button {
+    font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--card);
+    color: var(--ink); padding: 4px 10px; cursor: pointer; min-height: 28px;
+  }
+  button:hover { border-color: var(--accent); }
+  button[aria-disabled="true"], button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.danger { color: var(--err); border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 16px; margin: 0; }
+  .spacer { flex: 1; }
+  .confirm { display: flex; align-items: center; gap: 6px; }
+  .message { margin: 10px 14px 0; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); }
+  .message.error { border-color: var(--err); color: var(--err); }
+  .message[hidden] { display: none; }
+
+  .strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px 0; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .tile.waiting { border-left-color: var(--warn); }
+  .tile.working { border-left-color: var(--accent); }
+  .tile.failed { border-left-color: var(--err); }
+  .tile .count { display: block; font-size: 22px; font-weight: 650; line-height: 1.2; }
+  .tile .list { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+  .tile .list button { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; font-size: 12px; }
+
+  .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 14px 14px; }
+  @media (max-width: 640px) { .board, .strip { grid-template-columns: 1fr; } }
+  .column { background: var(--column); border-radius: 8px; padding: 8px; min-height: 160px; min-width: 0; border: 2px solid transparent; }
+  .column.over { background: var(--drop); border-color: var(--accent); border-style: dashed; }
+  .column h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 4px 8px; display: flex; gap: 6px; }
+  .column h2 .count { color: var(--muted); font-weight: 500; }
+  ol.cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; box-shadow: var(--shadow); cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .card[draggable="true"] { cursor: grab; }
+  .card.dragging { opacity: 0.5; }
+  .card .open { all: unset; display: block; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; border-radius: 3px; }
+  .card .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .badge { font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+  .badge.design { color: var(--accent); border-color: currentColor; }
+  .badge.lead { color: var(--warn); border-color: currentColor; }
+  .badge.by { max-width: 100%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+  .badge.ask { color: var(--warn); border-color: currentColor; font-weight: 600; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  .bar i.fail { background: var(--err); }
+  .card .start { margin-top: 8px; min-height: 24px; padding: 2px 10px; font-size: 12px; }
+  .empty { color: var(--muted); font-size: 12px; padding: 14px 4px; text-align: center; }
+
+  dialog { width: min(960px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 12px 36px rgb(0 0 0 / 0.3); overflow: auto; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+  .detail { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  @media (max-width: 720px) { .detail { grid-template-columns: 1fr; } .detail aside { border-left: 0; border-top: 1px solid var(--line); } }
+  .detail main { padding: 16px 18px 18px; min-width: 0; }
+  .detail aside { padding: 16px; border-left: 1px solid var(--line); }
+  .detail h2 { font-size: 18px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+  .detail h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 16px 0 4px; }
+  .detail .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .people { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; font-size: 12px; }
+  .people dt { color: var(--muted); }
+  .people dd { margin: 0; overflow-wrap: anywhere; }
+  .aside-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .aside-head h3 { margin: 0; }
+  .points { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .points li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; font-size: 13px; }
+  .points .icon { text-align: center; font-weight: 700; color: var(--muted); }
+  .points li.ok .icon { color: var(--ok); }
+  .points .kind { display: inline-block; margin-left: 4px; font-size: 11px; color: var(--muted); }
+  .points .reason { display: block; font-size: 12px; overflow-wrap: anywhere; }
+  .points li.fail .icon, .points li.fail .reason { color: var(--err); }
+  .design-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; overflow-wrap: anywhere; }
+  .added-by { overflow-wrap: anywhere; min-width: 0; }
+  .no-checklist { margin: 8px 0 0; font-size: 13px; }
+  .question { margin-top: 16px; padding: 10px; border-radius: 8px; border: 1px solid var(--warn); }
+  .question h3 { margin-top: 0; color: var(--warn); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="heading">Kanban</h1>
+  <span class="muted" id="sync"></span>
+  <span class="spacer"></span>
+  <span id="clear-area"></span>
+</header>
+<p class="message" id="message" role="status" hidden></p>
+<div class="strip">
+  <section class="tile waiting" aria-labelledby="waiting-label"><span class="muted" id="waiting-label"></span><span class="count" id="waiting-count"></span><span class="list" id="waiting-list"></span></section>
+  <section class="tile working" aria-labelledby="working-label"><span class="muted" id="working-label"></span><span class="count" id="working-count"></span><span class="list" id="working-list"></span></section>
+  <section class="tile failed" aria-labelledby="failed-label"><span class="muted" id="failed-label"></span><span class="count" id="failed-count"></span><span class="list" id="failed-list"></span></section>
+</div>
+<div class="board">
+  <section class="column" id="todo" aria-labelledby="todo-heading"><h2 id="todo-heading">Todo</h2><ol class="cards"></ol></section>
+  <section class="column" id="in-progress" aria-labelledby="in-progress-heading"><h2 id="in-progress-heading">In progress</h2><ol class="cards"></ol></section>
+  <section class="column" id="done" aria-labelledby="done-heading"><h2 id="done-heading" tabindex="-1">Done</h2><ol class="cards"></ol></section>
+</div>
+<dialog id="panel" aria-labelledby="panel-title">
+  <div class="detail">
+    <main id="panel-main"><h2 id="panel-title">Kanban</h2></main>
+    <aside id="panel-side"></aside>
+  </div>
+</dialog>
+<script>
+  'use strict';
+  // Every text of the page, in English and Portuguese (pt-PT). Card data is always set with textContent, never as markup.
+  const TEXT = {
+    en: {
+      title: 'Kanban',
+      todo: 'Todo',
+      'in-progress': 'In progress',
+      done: 'Done',
+      empty: 'Nothing here.',
+      emptyTodo: 'No cards yet. Agents add them with board.mjs add.',
+      loading: 'Loading…',
+      synced: 'Updated {time} · refreshes every 10 s',
+      waiting: 'Waiting for you',
+      waitingNone: 'Nothing needs you',
+      working: 'Leads working',
+      workingNone: 'Idle',
+      failed: 'Verification failed',
+      failedNone: 'All green',
+      aLead: 'a lead',
+      start: 'Start',
+      startLabel: 'Start "{title}"',
+      startNotYet: 'Starting a card from the board comes with the Start command; it is not switched on yet.',
+      onlyTodoToDoing: 'Cards only move from Todo to In progress.',
+      clearDone: 'Clear done',
+      confirmClear: 'Delete {count} done cards?',
+      confirmClearOne: 'Delete the done card?',
+      confirmYes: 'Clear',
+      confirmNo: 'Cancel',
+      openDetails: 'Open the details of "{title}"',
+      designBadge: '◇ Design',
+      needsYou: '? needs you',
+      progress: '{ok} of {total} verification points passed',
+      close: 'Close',
+      addedBy: 'added by {name}',
+      by: 'by {name}',
+      unknownAgent: 'unknown agent',
+      people: 'People and times',
+      createdBy: 'Made by',
+      createdAt: 'Made',
+      lead: 'Lead',
+      startedAt: 'Started',
+      doneAt: 'Done',
+      notYet: 'Not yet',
+      design: 'Design',
+      openDesign: '◇ Open design',
+      designLinked: '{id} · opens once enabled',
+      points: 'Verification points',
+      passed: '{ok}/{total} passed',
+      noChecklist: 'This card was done before the board kept a checklist.',
+      automatic: 'automatic',
+      agent: 'agent',
+      state: { wait: 'waiting', ok: 'passed', fail: 'failed' },
+      question: 'Waiting for you',
+      askedAt: 'Asked {time}',
+      answerInTask: 'Answer it in the lead’s task.',
+      sections: {
+        what: 'What',
+        why: 'Why',
+        how: 'How',
+        acceptanceCriteria: 'Acceptance criteria',
+        assumptions: 'Assumptions',
+        risks: 'Risks / Alternatives',
+        tradeoffs: 'Tradeoffs',
+        dependencies: 'Dependencies',
+        estimate: 'Estimate',
+        security: 'Security',
+      },
+      dod: [
+        'Every acceptance criterion is met, with evidence.',
+        'Builds, lint and typecheck pass with no new warnings.',
+        'A test that fails without the change and passes with it; the suite passes.',
+        'Reviewed for correctness, simplicity, naming, security (OWASP Top 10), performance and architecture.',
+        'Docs updated where behaviour or setup changed.',
+        'No secrets, credentials or personal data committed.',
+      ],
+    },
+    pt: {
+      title: 'Kanban',
+      todo: 'Por fazer',
+      'in-progress': 'Em curso',
+      done: 'Feito',
+      empty: 'Nada aqui.',
+      emptyTodo: 'Ainda sem cartões. Os agentes adicionam-nos com board.mjs add.',
+      loading: 'A carregar…',
+      synced: 'Atualizado às {time} · atualiza a cada 10 s',
+      waiting: 'À sua espera',
+      waitingNone: 'Nada precisa de si',
+      working: 'Líderes a trabalhar',
+      workingNone: 'Sem atividade',
+      failed: 'Verificação falhada',
+      failedNone: 'Tudo verde',
+      aLead: 'um líder',
+      start: 'Iniciar',
+      startLabel: 'Iniciar "{title}"',
+      startNotYet: 'Iniciar um cartão a partir do quadro chega com o comando Iniciar; ainda não está ativo.',
+      onlyTodoToDoing: 'Os cartões só passam de Por fazer para Em curso.',
+      clearDone: 'Limpar feitos',
+      confirmClear: 'Apagar {count} cartões feitos?',
+      confirmClearOne: 'Apagar o cartão feito?',
+      confirmYes: 'Limpar',
+      confirmNo: 'Cancelar',
+      openDetails: 'Abrir os detalhes de "{title}"',
+      designBadge: '◇ Design',
+      needsYou: '? precisa de si',
+      progress: '{ok} de {total} pontos de verificação passaram',
+      close: 'Fechar',
+      addedBy: 'criado por {name}',
+      by: 'por {name}',
+      unknownAgent: 'agente desconhecido',
+      people: 'Pessoas e datas',
+      createdBy: 'Criado por',
+      createdAt: 'Criado',
+      lead: 'Líder',
+      startedAt: 'Iniciado',
+      doneAt: 'Feito',
+      notYet: 'Ainda não',
+      design: 'Design',
+      openDesign: '◇ Abrir design',
+      designLinked: '{id} · abre quando estiver ativo',
+      points: 'Pontos de verificação',
+      passed: '{ok}/{total} passaram',
+      noChecklist: 'Este cartão foi concluído antes de o quadro guardar uma lista de verificação.',
+      automatic: 'automático',
+      agent: 'agente',
+      state: { wait: 'em espera', ok: 'passou', fail: 'falhou' },
+      question: 'À sua espera',
+      askedAt: 'Perguntado {time}',
+      answerInTask: 'Responda na tarefa do líder.',
+      sections: {
+        what: 'O quê',
+        why: 'Porquê',
+        how: 'Como',
+        acceptanceCriteria: 'Critérios de aceitação',
+        assumptions: 'Pressupostos',
+        risks: 'Riscos / Alternativas',
+        tradeoffs: 'Compromissos',
+        dependencies: 'Dependências',
+        estimate: 'Estimativa',
+        security: 'Segurança',
+      },
+      dod: [
+        'Todos os critérios de aceitação são cumpridos, com evidência.',
+        'Build, lint e verificação de tipos passam sem avisos novos.',
+        'Um teste que falha sem a alteração e passa com ela; a suite passa.',
+        'Revisto quanto a correção, simplicidade, nomes, segurança (OWASP Top 10), desempenho e arquitetura.',
+        'Documentação atualizada onde o comportamento ou a configuração mudaram.',
+        'Sem segredos, credenciais ou dados pessoais no commit.',
+      ],
+    },
+  };
+  const LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
+  const LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
+  document.documentElement.lang = LOCALE;
+  function t(key, values) {
+    const text = TEXT[LANG][key];
+    if (typeof text !== 'string') return text;
+    return text.replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
+  }
+  const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
+  const TIME = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
+  function when(iso) {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? '' : DATE.format(date);
+  }
+
+  const REFRESH_MS = 10000;
+  const COLUMNS = ['todo', 'in-progress', 'done'];
+  const SECTION_KEYS = ['what', 'why', 'how', 'acceptanceCriteria', 'assumptions', 'risks', 'tradeoffs', 'dependencies', 'estimate', 'security'];
+  const AUTO = [false, true, true, false, false, true];
+
+  let board = { tasks: [] };
+  let loaded = false;
+  let syncedAt = null;
+  let running = [];
+  let confirming = false;
+  let focusConfirm = false;
+  let dragged = null;
+  let notice = { text: '', error: false };
+  /** The card whose details are open, and the button to give focus back to when they close. */
+  let openId = null;
+  let returnFocus = null;
+
+  function post(command) {
+    parent.postMessage({ type: 'cubo:run', command }, '*');
+  }
+  function refresh() {
+    if (!running.includes('state')) post('state');
+  }
+  function find(id) {
+    return board.tasks.find((task) => task.id === id);
+  }
+  function say(text, error = false) {
+    notice = { text, error };
+    render();
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function text(value) {
+    return typeof value === 'string' ? value : '';
+  }
+
+  /**
+   * A card's six verification points, read as board.mjs's checklist() reads them, so the page and `done` agree: a
+   * missing or broken point is waiting with the master text, a tick from before points had states (done: true) has
+   * passed, and point n is numbered by its place, the number check <id> <n> uses.
+   */
+  function pointsOf(task) {
+    const saved = Array.isArray(task.dod) ? task.dod : [];
+    return TEXT.en.dod.map((master, index) => {
+      const item = saved[index] && typeof saved[index] === 'object' ? saved[index] : {};
+      const state = ['wait', 'ok', 'fail'].includes(item.state) ? item.state : item.done === true ? 'ok' : 'wait';
+      return {
+        n: index + 1,
+        text: typeof item.text === 'string' ? item.text : master,
+        state,
+        reason: state === 'fail' ? text(item.reason) : '',
+        auto: AUTO[index],
+      };
+    });
+  }
+  /** A point's text in the page's language when it is one of the six every card gets. */
+  function pointText(item, index) {
+    return item.text === TEXT.en.dod[index] ? TEXT[LANG].dod[index] : item.text;
+  }
+  function questionOf(task) {
+    return task.status !== 'done' && task.question && typeof task.question.text === 'string' && task.question.text
+      ? task.question
+      : null;
+  }
+  function failed(task) {
+    return task.status !== 'done' && pointsOf(task).some((item) => item.state === 'fail');
+  }
+  function designOf(task) {
+    return text(task.designId);
+  }
+  function leadOf(task) {
+    return text(task.lead) || t('aLead');
+  }
+  /** Who added the card; a card from before `add` needed --by says "unknown" (or nothing): a translated placeholder. */
+  function authorOf(task) {
+    const name = text(task.createdBy).trim();
+    return name && name !== 'unknown' ? name : t('unknownAgent');
+  }
+  /** A Done card from an old board may have no saved checklist: then it has no progress to show, not "0 of 6". */
+  function hasChecklist(task) {
+    return task.status !== 'done' || Array.isArray(task.dod);
+  }
+
+  function openDetails(id, from) {
+    openId = id;
+    returnFocus = from ?? null;
+    renderDetails();
+    const panel = document.getElementById('panel');
+    if (!panel.open) panel.showModal();
+    document.getElementById('panel-close')?.focus();
+  }
+  function closeDetails() {
+    const panel = document.getElementById('panel');
+    if (panel.open) panel.close();
+  }
+
+  function card(task) {
+    const item = element('li', 'card');
+    item.dataset.id = task.id;
+    const open = element('button', 'open', task.title);
+    open.type = 'button';
+    open.dataset.role = 'open';
+    open.setAttribute('aria-label', t('openDetails', { title: task.title }));
+    open.setAttribute('aria-haspopup', 'dialog');
+    open.addEventListener('click', () => openDetails(task.id, open));
+    item.append(open);
+    item.addEventListener('click', (event) => {
+      if (!event.target.closest('button')) openDetails(task.id, open);
+    });
+
+    const row = element('div', 'row');
+    row.append(element('span', 'id', `#${task.id}`));
+    const by = element('span', 'badge by', t('by', { name: authorOf(task) }));
+    by.title = by.textContent;
+    row.append(by);
+    if (designOf(task)) row.append(element('span', 'badge design', t('designBadge')));
+    if (task.status === 'in-progress') row.append(element('span', 'badge lead', `● ${leadOf(task)}`));
+    if (questionOf(task)) row.append(element('span', 'badge ask', t('needsYou')));
+    item.append(row);
+
+    if (hasChecklist(task)) {
+      const points = pointsOf(task);
+      const ok = points.filter((each) => each.state === 'ok').length;
+      const bad = points.filter((each) => each.state === 'fail').length;
+      const bar = element('div', 'bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', String(points.length));
+      bar.setAttribute('aria-valuenow', String(ok));
+      bar.setAttribute('aria-label', t('progress', { ok, total: points.length }));
+      bar.title = t('progress', { ok, total: points.length });
+      const passed = element('i');
+      passed.style.width = `${(ok / points.length) * 100}%`;
+      const failing = element('i', 'fail');
+      failing.style.width = `${(bad / points.length) * 100}%`;
+      bar.append(passed, failing);
+      item.append(bar);
+    }
+
+    if (task.status === 'todo') {
+      // Start stays inert until the board can start a lead (the Start command): it explains instead.
+      const start = element('button', 'start', t('start'));
+      start.type = 'button';
+      start.dataset.role = 'start';
+      start.setAttribute('aria-disabled', 'true');
+      start.setAttribute('aria-label', t('startLabel', { title: task.title }));
+      start.addEventListener('click', () => say(t('startNotYet')));
+      item.append(start);
+      item.draggable = true;
+      item.addEventListener('dragstart', (event) => {
+        dragged = task.id;
+        item.classList.add('dragging');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', task.id);
+      });
+      item.addEventListener('dragend', () => {
+        dragged = null;
+        item.classList.remove('dragging');
+        for (const column of COLUMNS) document.getElementById(column).classList.remove('over');
+      });
+    }
+    return item;
+  }
+
+  function renderTile(name, cards, label, none) {
+    document.getElementById(`${name}-label`).textContent = t(name);
+    document.getElementById(`${name}-count`).textContent = loaded ? String(cards.length) : '–';
+    const list = document.getElementById(`${name}-list`);
+    list.replaceChildren();
+    if (!loaded) return;
+    if (cards.length === 0) {
+      list.append(element('span', '', t(none)));
+      return;
+    }
+    for (const task of cards) {
+      const link = element('button', '', label(task));
+      link.type = 'button';
+      link.dataset.focus = `${name}:${task.id}`;
+      link.setAttribute('aria-label', t('openDetails', { title: task.title }));
+      link.addEventListener('click', () => openDetails(task.id, link));
+      list.append(link);
+    }
+  }
+
+  /** Closes the Clear done confirmation without clearing anything; focus goes back to Clear done. */
+  function cancelClear() {
+    confirming = false;
+    render();
+    document.getElementById('clear')?.focus();
+  }
+
+  function renderClear(doneCount) {
+    const area = document.getElementById('clear-area');
+    area.replaceChildren();
+    const busy = running.includes('clear-done');
+    if (confirming && doneCount > 0 && !busy) {
+      const box = element('span', 'confirm');
+      box.append(element('span', '', doneCount === 1 ? t('confirmClearOne') : t('confirmClear', { count: doneCount })));
+      const yes = element('button', 'danger', t('confirmYes'));
+      yes.type = 'button';
+      yes.dataset.focus = 'clear-yes';
+      // Clear removes the buttons focus was on: focus goes to the Done column's heading, where the cards were.
+      yes.addEventListener('click', () => {
+        confirming = false;
+        post('clear-done');
+        render();
+        document.getElementById('done-heading').focus();
+      });
+      const no = element('button', '', t('confirmNo'));
+      no.type = 'button';
+      no.dataset.focus = 'clear-no';
+      no.addEventListener('click', cancelClear);
+      box.append(yes, no);
+      area.append(box);
+      if (focusConfirm) no.focus();
+      focusConfirm = false;
+      return;
+    }
+    confirming = false;
+    const clear = element('button', '', t('clearDone'));
+    clear.id = 'clear';
+    clear.type = 'button';
+    clear.dataset.focus = 'clear';
+    clear.disabled = doneCount === 0 || busy;
+    clear.addEventListener('click', () => {
+      confirming = true;
+      focusConfirm = true;
+      render();
+    });
+    area.append(clear);
+  }
+
+  /**
+   * Where focus is, as a selector that finds the same control after a redraw: a card's button by the card id and its
+   * data-role, any other redrawn control by its data-focus.
+   */
+  function focusSelector() {
+    const active = document.activeElement;
+    const cardId = active?.closest?.('.card')?.dataset.id;
+    if (cardId) {
+      return `.card[data-id="${CSS.escape(cardId)}"] button[data-role="${CSS.escape(active.dataset.role ?? 'open')}"]`;
+    }
+    return active?.dataset?.focus ? `[data-focus="${CSS.escape(active.dataset.focus)}"]` : null;
+  }
+
+  /** Redraws the board. Every redrawn control the keyboard was on gets focus back, so a refresh never drops it. */
+  function render() {
+    const focused = focusSelector();
+    draw();
+    const active = document.activeElement;
+    const dropped = !active || active === document.body || active.id === 'panel';
+    if (focused && dropped) document.querySelector(focused)?.focus();
+  }
+
+  function draw() {
+    document.getElementById('sync').textContent = syncedAt ? t('synced', { time: TIME.format(syncedAt) }) : t('loading');
+
+    renderTile('waiting', board.tasks.filter(questionOf), (task) => `#${task.id}`, 'waitingNone');
+    renderTile('working', board.tasks.filter((task) => task.status === 'in-progress'), (task) => `#${task.id} · ${leadOf(task)}`, 'workingNone');
+    renderTile('failed', board.tasks.filter(failed), (task) => `#${task.id}`, 'failedNone');
+
+    for (const column of COLUMNS) {
+      const section = document.getElementById(column);
+      const cards = board.tasks.filter((task) => task.status === column);
+      const heading = section.querySelector('h2');
+      heading.replaceChildren(element('span', '', t(column)), element('span', 'count', loaded ? String(cards.length) : ''));
+      const list = section.querySelector('ol');
+      list.replaceChildren(...cards.map(card));
+      if (cards.length === 0) {
+        list.append(element('li', 'empty', !loaded ? t('loading') : column === 'todo' ? t('emptyTodo') : t('empty')));
+      }
+    }
+    renderClear(board.tasks.filter((task) => task.status === 'done').length);
+    const message = document.getElementById('message');
+    message.textContent = notice.text;
+    message.className = notice.error ? 'message error' : 'message';
+    message.hidden = !notice.text;
+    renderDetails();
+  }
+
+  function row(list, label, value) {
+    list.append(element('dt', '', label), element('dd', '', value));
+  }
+  function stamp(iso) {
+    return iso ? when(iso) || String(iso) : t('notYet');
+  }
+
+  /** Draws the open card's details: its sections on the left, its verification points and question on the right. */
+  function renderDetails() {
+    if (!openId) return;
+    const task = find(openId);
+    if (!task) {
+      closeDetails();
+      return;
+    }
+    const panel = document.getElementById('panel');
+    const scroll = panel.scrollTop;
+
+    const main = document.getElementById('panel-main');
+    const head = element('div', 'row');
+    head.append(element('span', 'id', `#${task.id}`));
+    head.append(element('span', 'added-by', t('addedBy', { name: authorOf(task) })));
+    const title = element('h2', '', task.title);
+    title.id = 'panel-title';
+    const parts = [head, title];
+    const people = element('dl', 'people');
+    row(people, t('createdBy'), authorOf(task));
+    row(people, t('createdAt'), stamp(task.createdAt));
+    if (task.status !== 'todo') row(people, t('lead'), leadOf(task));
+    row(people, t('startedAt'), stamp(task.startedAt));
+    row(people, t('doneAt'), stamp(task.doneAt));
+    parts.push(element('h3', '', t('people')), people);
+    if (designOf(task)) {
+      // Open design stays inert until the board can open designs: it shows the id instead.
+      const design = element('p', 'design-line');
+      const openDesign = element('button', '', t('openDesign'));
+      openDesign.type = 'button';
+      openDesign.dataset.focus = 'open-design';
+      openDesign.setAttribute('aria-disabled', 'true');
+      openDesign.setAttribute('aria-describedby', 'panel-design-note');
+      const note = element('span', 'muted', t('designLinked', { id: designOf(task) }));
+      note.id = 'panel-design-note';
+      design.append(openDesign, note);
+      parts.push(element('h3', '', t('design')), design);
+    }
+    for (const key of SECTION_KEYS) {
+      if (!text(task[key])) continue;
+      parts.push(element('h3', '', t('sections')[key]), element('p', 'text', task[key]));
+    }
+    main.replaceChildren(...parts);
+
+    const side = document.getElementById('panel-side');
+    const top = element('div', 'aside-head');
+    const points = pointsOf(task);
+    const ok = points.filter((each) => each.state === 'ok').length;
+    top.append(
+      element('h3', '', hasChecklist(task) ? `${t('points')} · ${t('passed', { ok, total: points.length })}` : t('points')),
+    );
+    const close = element('button', '', t('close'));
+    close.type = 'button';
+    close.id = 'panel-close';
+    close.dataset.focus = 'panel-close';
+    close.addEventListener('click', closeDetails);
+    top.append(close);
+    // A Done card from before the board kept a checklist has no points to show: one line says so instead.
+    const list = hasChecklist(task) ? element('ol', 'points') : element('p', 'muted no-checklist', t('noChecklist'));
+    const shown = hasChecklist(task) ? points : [];
+    for (const item of shown) {
+      const entry = element('li', item.state);
+      const icon = element('span', 'icon', item.state === 'ok' ? '✓' : item.state === 'fail' ? '✕' : '○');
+      icon.setAttribute('aria-hidden', 'true');
+      const body = element('span');
+      body.append(
+        element('span', '', `${item.n}. ${pointText(item, item.n - 1)}`),
+        element('span', 'kind', ` · ${t(item.auto ? 'automatic' : 'agent')}`),
+        element('span', 'sr-only', ` (${t('state')[item.state]})`),
+      );
+      if (item.state === 'fail' && item.reason) body.append(element('span', 'reason', item.reason));
+      entry.append(icon, body);
+      list.append(entry);
+    }
+    const sideParts = [top, list];
+    const question = questionOf(task);
+    if (question) {
+      const box = element('div', 'question');
+      box.append(element('h3', '', t('question')), element('p', 'text', question.text));
+      if (question.askedAt) box.append(element('p', 'muted', t('askedAt', { time: stamp(question.askedAt) })));
+      box.append(element('p', '', t('answerInTask')));
+      sideParts.push(box);
+    }
+    side.replaceChildren(...sideParts);
+    panel.scrollTop = scroll;
+  }
+
+  for (const column of COLUMNS) {
+    const target = document.getElementById(column);
+    target.addEventListener('dragover', (event) => {
+      if (!dragged || column === 'todo') return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      target.classList.add('over');
+    });
+    target.addEventListener('dragleave', (event) => {
+      if (!target.contains(event.relatedTarget)) target.classList.remove('over');
+    });
+    target.addEventListener('drop', (event) => {
+      event.preventDefault();
+      target.classList.remove('over');
+      if (!dragged) return;
+      dragged = null;
+      say(column === 'in-progress' ? t('startNotYet') : t('onlyTodoToDoing'));
+    });
+  }
+
+  const panel = document.getElementById('panel');
+  panel.addEventListener('close', () => {
+    const id = openId;
+    openId = null;
+    // The button that opened the details may have been redrawn while they were open: find its copy by data-focus.
+    const redrawn = returnFocus?.dataset.focus
+      ? document.querySelector(`[data-focus="${CSS.escape(returnFocus.dataset.focus)}"]`)
+      : null;
+    const back = returnFocus?.isConnected
+      ? returnFocus
+      : (redrawn ?? document.querySelector(`.card[data-id="${CSS.escape(id ?? '')}"] button[data-role="open"]`));
+    returnFocus = null;
+    back?.focus();
+  });
+  panel.addEventListener('click', (event) => {
+    if (event.target === panel) closeDetails();
+  });
+  // Esc cancels the Clear done confirmation, as Cancel does. While the details are open, Esc closes them instead.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !confirming || panel.open) return;
+    event.preventDefault();
+    cancelClear();
+  });
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (event.source !== parent || !data || data.type !== 'cubo:state') return;
+    running = Array.isArray(data.running) ? data.running : [];
+    if (typeof data.state === 'string') {
+      try {
+        const next = JSON.parse(data.state);
+        if (next && Array.isArray(next.tasks)) {
+          board = next;
+          loaded = true;
+          syncedAt = new Date();
+        }
+      } catch {
+        // Not a board: keep the last one.
+      }
+    }
+    render();
+  });
+
+  document.getElementById('heading').textContent = t('title');
+  render();
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+</script>
+</body>
+</html>

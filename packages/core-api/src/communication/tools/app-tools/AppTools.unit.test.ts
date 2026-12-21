@@ -99,6 +99,58 @@ describe('AppTools', () => {
     ]);
   });
 
+  it('gives the command the input a person passes, and refuses one with a control character', async () => {
+    // Arrange
+    const { built, run } = await setup();
+    built.appCommands.prints('moved');
+
+    // Act
+    const replies = [
+      await run.call({ taskId: 'task-1' }, { app: 'notes', command: 'refresh', input: 'card-7' }),
+      await run.call(
+        { taskId: 'task-1' },
+        { app: 'notes', command: 'refresh', input: 'card\u00007' },
+      ),
+    ];
+
+    // Assert
+    expect({ replies, inputs: built.appCommands.inputs }).toEqual({
+      replies: [
+        { text: 'moved', isError: false },
+        { text: 'A command’s input has no control characters.', isError: true },
+      ],
+      inputs: ['card-7'],
+    });
+  });
+
+  it('gives back what a command that starts its lead noted, after what it printed', async () => {
+    // Arrange
+    const { built, run } = await setup();
+    built.appFolders.write(
+      '/apps/notes',
+      'APP.md',
+      APP_MD.replace('Run: npm run notes\nState: yes', 'Run: npm run notes\nLead: yes'),
+    );
+    const [app] = await built.apps.reinstall((await built.apps.list())[0]!.id);
+    await built.apps.grant(app!.id, GRANTS);
+    built.appCommands.prints('brief', '');
+
+    // Act
+    const replies = [
+      await run.call({ taskId: 'task-1' }, { app: 'notes', command: 'refresh' }),
+      await run.call({ taskId: 'task-1' }, { app: 'notes', command: 'refresh' }),
+    ];
+
+    // Assert
+    expect(replies).toEqual([
+      { text: 'brief\n\nNotes has no lead, so no lead started.', isError: false },
+      {
+        text: 'It printed nothing.\n\nIt printed nothing, so its lead did not start.',
+        isError: false,
+      },
+    ]);
+  });
+
   it('says when the office could not run it', async () => {
     // Arrange
     const { built, run } = await setup();

@@ -1,4 +1,4 @@
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, anAgentType, aStaffMember } from '../../../../test/builders';
 import { answerOracle, flush, testOffice } from '../../../../test/TestOffice';
@@ -1027,5 +1027,511 @@ describe('AppsService', () => {
 
     // Assert
     expect(failure).toEqual(broken);
+  });
+
+  it('gives an automation’s step its input, and keeps the run’s note in what it looks at', async () => {
+    // Arrange
+    const made = office();
+    made.appFolders.write(
+      '/apps/ask',
+      'APP.md',
+      '---\nname: ask\ndescription: d\nlead: writer\n---\n## Ask\nRun: node ask.mjs\nLead: yes',
+    );
+    const [app] = await made.apps.install('floor-1', '/apps/ask', {
+      ...ALL,
+      commands: ['ask'],
+    });
+    made.appCommands.prints('Write the notes');
+
+    // Act
+    const [looked] = await made.apps.step(app!.id, 'ask', undefined, 'card-7');
+    await flush();
+    const task = made.journal.all().find((each) => each.startedByApp === app!.id);
+
+    // Assert
+    expect({ looked, inputs: made.appCommands.inputs }).toEqual({
+      looked: `Write the notes\n\nStarted its lead: task ${task?.id}.`,
+      inputs: ['card-7'],
+    });
+  });
+
+  describe('a page’s input and a command that starts its lead', () => {
+    const BOARD = '/apps/board';
+    const BOARD_MD = [
+      '---',
+      'name: board',
+      'title: Board',
+      'description: A board of cards.',
+      'lead: writer',
+      'leads: software-engineer',
+      '---',
+      'Lead each card as a delivery.',
+      '## State',
+      'Run: node board.mjs state',
+      'State: yes',
+      '## Start',
+      'Run: node board.mjs start',
+      'Lead: yes',
+    ].join('\n');
+
+    async function board(grants = { ...ALL, commands: ['state', 'start'] }, text = BOARD_MD) {
+      const made = office();
+      made.appFolders.write(BOARD, 'APP.md', text);
+      const [app] = await made.apps.install('floor-1', BOARD, grants);
+      return { ...made, appId: app!.id };
+    }
+
+    describe('happy path', () => {
+      it('gives the command the input, and no input to a run without one', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+        appCommands.prints('a', 'b');
+
+        // Act
+        await apps.run(appId, 'refresh', 'you', undefined, '1; rm -rf ~');
+        await apps.run(appId, 'refresh', 'you');
+
+        // Assert
+        expect({
+          inputs: appCommands.inputs,
+          commands: appCommands.calls.map((call) => call.command),
+        }).toEqual({
+          inputs: ['1; rm -rf ~', undefined],
+          commands: ['npm run notes', 'npm run notes'],
+        });
+      });
+
+      it('starts exactly one lead task with what the command printed, and notes it', async () => {
+        // Arrange
+        const { apps, appCommands, appId, journal } = await board();
+        appCommands.prints('Lead kanban card abc123: X\nD');
+
+        // Act
+        const [run] = await apps.run(appId, 'start', 'you', undefined, 'abc123');
+        await flush();
+        const tasks = journal.all().filter((task) => task.startedByApp === appId);
+
+        // Assert
+        expect({ run, inputs: appCommands.inputs, tasks: tasks.length }).toEqual({
+          run: {
+            command: 'start',
+            at: TEST_NOW,
+            by: 'you',
+            ok: true,
+            output: 'Lead kanban card abc123: X\nD',
+            note: `Started its lead: task ${tasks[0]?.id}.`,
+          },
+          inputs: ['abc123'],
+          tasks: 1,
+        });
+        expect({ type: tasks[0]?.agentTypeId, prompt: tasks[0]?.prompt }).toEqual({
+          type: 'writer',
+          prompt: expect.stringMatching(/The user asks:\nLead kanban card abc123: X\nD$/),
+        });
+        expect(
+          apps
+            .list()
+            .find((app) => app.id === appId)
+            ?.runs.at(-1)?.note,
+        ).toBe(run?.note);
+      });
+
+      it('gives the command an input of exactly 200 characters, and an empty one as empty', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+        appCommands.prints('a', 'b');
+        const longest = 'x'.repeat(200);
+
+        // Act
+        const [atLimit] = await apps.run(appId, 'refresh', 'you', undefined, longest);
+        const [empty] = await apps.run(appId, 'refresh', 'you', undefined, '');
+
+        // Assert
+        expect({ ok: [atLimit?.ok, empty?.ok], inputs: appCommands.inputs }).toEqual({
+          ok: [true, true],
+          inputs: [longest, ''],
+        });
+      });
+
+      it('starts its lead whoever ran the command, as far as the user let them', async () => {
+        // Arrange
+        const { apps, appCommands, appId, journal } = await board({
+          ...ALL,
+          commands: ['state', 'start'],
+        });
+        appCommands.prints('by a tool', 'by an automation');
+
+        // Act
+        await apps.run(appId, 'start', 'tool');
+        await apps.run(appId, 'start', 'automation');
+        await flush();
+
+        // Assert
+        expect(journal.all().filter((task) => task.startedByApp === appId)).toHaveLength(2);
+      });
+    });
+
+    describe('error handling', () => {
+      it('refuses an input over 200 characters and does not run the command', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+
+        // Act
+        const [, failure] = await apps.run(appId, 'refresh', 'you', undefined, 'x'.repeat(201));
+
+        // Assert
+        expect({ failure, calls: appCommands.calls }).toEqual({
+          failure: new InvalidAppFailure('A command’s input has at most 200 characters.'),
+          calls: [],
+        });
+      });
+
+      it('refuses an input with a NUL or another control character and does not run the command', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+
+        // Act
+        const failures = [
+          (await apps.run(appId, 'refresh', 'you', undefined, 'card\u00007'))[1],
+          (await apps.run(appId, 'refresh', 'you', undefined, 'card\u001b[2J'))[1],
+        ];
+
+        // Assert
+        expect({ failures, calls: appCommands.calls, running: apps.runningOf(appId) }).toEqual({
+          failures: [
+            new InvalidAppFailure('A command’s input has no control characters.'),
+            new InvalidAppFailure('A command’s input has no control characters.'),
+          ],
+          calls: [],
+          running: [],
+        });
+      });
+
+      it('keeps a run whose command could not start as failed, and does not leave it running', async () => {
+        // Arrange
+        const { apps, appCommands, appId } = await installed();
+        appCommands.throws();
+        appCommands.prints('again');
+
+        // Act
+        const [failed] = await apps.run(appId, 'refresh', 'you');
+        const running = apps.runningOf(appId);
+        const [again] = await apps.run(appId, 'refresh', 'you');
+
+        // Assert
+        expect({ failed, running, again: again?.output }).toEqual({
+          failed: {
+            command: 'refresh',
+            at: TEST_NOW,
+            by: 'you',
+            ok: false,
+            output: 'The command could not start.',
+          },
+          running: [],
+          again: 'again',
+        });
+      });
+
+      it('starts no lead when the command fails', async () => {
+        // Arrange
+        const { apps, appId, journal } = await board();
+
+        // Act
+        const [run] = await apps.run(appId, 'start', 'you', undefined, 'abc123');
+        await flush();
+
+        // Assert
+        expect({
+          ok: run?.ok,
+          note: run?.note,
+          tasks: journal.all().filter((task) => task.startedByApp === appId),
+        }).toEqual({ ok: false, note: undefined, tasks: [] });
+      });
+
+      it('succeeds and notes why no lead started: nothing printed, no grant, no lead', async () => {
+        // Arrange
+        const empty = await board();
+        empty.appCommands.prints('   ');
+        const ungranted = await board({ ...ALL, lead: false, commands: ['state', 'start'] });
+        ungranted.appCommands.prints('brief');
+        const leaderless = await board(
+          { ...ALL, commands: ['state', 'start'] },
+          BOARD_MD.replace('lead: writer\nleads: software-engineer\n', ''),
+        );
+        leaderless.appCommands.prints('brief');
+
+        // Act
+        const runs = [
+          (await empty.apps.run(empty.appId, 'start', 'you'))[0],
+          (await ungranted.apps.run(ungranted.appId, 'start', 'you'))[0],
+          (await leaderless.apps.run(leaderless.appId, 'start', 'you'))[0],
+        ];
+        await flush();
+
+        // Assert
+        expect({
+          runs: runs.map((run) => [run?.ok, run?.note]),
+          tasks: [empty, ungranted, leaderless].map(
+            ({ journal }) => journal.all().filter((task) => task.startedByApp).length,
+          ),
+        }).toEqual({
+          runs: [
+            [true, 'It printed nothing, so its lead did not start.'],
+            [true, 'Board may not hand work to its lead, so its lead did not start.'],
+            [true, 'Board has no lead, so no lead started.'],
+          ],
+          tasks: [0, 0, 0],
+        });
+      });
+
+      it('notes why the lead task did not start, and when the app went while the command ran', async () => {
+        // Arrange
+        const refused = await board();
+        refused.appCommands.prints('brief');
+        vi.spyOn(refused.tasksService, 'create').mockResolvedValueOnce(
+          Fail(new InvalidAppFailure('No one can lead it.')),
+        );
+        const broken = await board();
+        broken.appCommands.prints('brief');
+        vi.spyOn(broken.tasksService, 'create').mockResolvedValueOnce(
+          Fail(new FloorNotFoundFailure('floor-1')),
+        );
+        const removed = await board();
+        removed.appCommands.prints('brief');
+        removed.appCommands.hold();
+
+        // Act
+        const notes = [
+          (await refused.apps.run(refused.appId, 'start', 'you'))[0]?.note,
+          (await broken.apps.run(broken.appId, 'start', 'you'))[0]?.note,
+        ];
+        const running = removed.apps.run(removed.appId, 'start', 'you');
+        await flush();
+        await removed.apps.remove(removed.appId);
+        removed.appCommands.release();
+        notes.push((await running)[0]?.note);
+
+        // Assert
+        expect(notes).toEqual([
+          'Its lead did not start: No one can lead it.',
+          'Its lead did not start: the office could not start its task.',
+          'The app was removed while its command ran, so its lead did not start.',
+        ]);
+      });
+    });
+
+    describe('the lead a command names', () => {
+      describe('happy path', () => {
+        it('starts a task for the agent type its first `Lead:` line names, without that line', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead: software-engineer\nBuild card abc123');
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you', undefined, 'abc123');
+          await flush();
+          const tasks = journal.all().filter((task) => task.startedByApp === appId);
+
+          // Assert
+          expect({
+            note: run?.note,
+            types: tasks.map((task) => task.agentTypeId),
+            prompt: tasks[0]?.prompt,
+          }).toEqual({
+            note: `Started its lead: task ${tasks[0]?.id}.`,
+            types: ['software-engineer'],
+            prompt: expect.stringMatching(/The user asks:\nBuild card abc123$/),
+          });
+        });
+
+        it('starts a task for its own lead when the first `Lead:` line names it', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead: writer\nWrite it up');
+
+          // Act
+          await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect(
+            journal
+              .all()
+              .filter((task) => task.startedByApp === appId)
+              .map((task) => task.agentTypeId),
+          ).toEqual(['writer']);
+        });
+
+        it('hands all it printed to its own lead when a first `Lead:` line names no one agent type', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board();
+          appCommands.prints('Lead:\nGo', 'Lead: Product Owner');
+
+          // Act
+          await apps.run(appId, 'start', 'you');
+          await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect(
+            journal
+              .all()
+              .filter((task) => task.startedByApp === appId)
+              .map((task) => ({
+                type: task.agentTypeId,
+                asks: task.prompt.split('The user asks:\n')[1],
+              })),
+          ).toEqual([
+            { type: 'writer', asks: 'Lead:\nGo' },
+            { type: 'writer', asks: 'Lead: Product Owner' },
+          ]);
+        });
+      });
+
+      describe('error handling', () => {
+        it.each([
+          [
+            'an unknown type',
+            'Lead: ghost\nGo',
+            BOARD_MD,
+            '"ghost" is not one of the agent types Board may hand work to.',
+          ],
+          [
+            'a temporary type',
+            'Lead: tmp\nGo',
+            BOARD_MD,
+            '"tmp" is not one of the agent types Board may hand work to.',
+          ],
+          [
+            'a type of the office its leads do not list',
+            'Lead: software-engineer\nGo',
+            BOARD_MD.replace('leads: software-engineer\n', ''),
+            '"software-engineer" is not one of the agent types Board may hand work to.',
+          ],
+        ])('refuses %s with a clear note and starts no task', async (_, printed, text, why) => {
+          // Arrange
+          const { apps, appCommands, appId, journal } = await board(
+            { ...ALL, commands: ['state', 'start'] },
+            text,
+          );
+          appCommands.prints(printed);
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            ok: run?.ok,
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({ ok: true, note: `Its lead did not start: ${why}`, tasks: 0 });
+        });
+
+        it('refuses a type its leads list that the office no longer has', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal, agentTypes } = await board();
+          appCommands.prints('Lead: software-engineer\nGo');
+          vi.spyOn(agentTypes, 'list').mockResolvedValueOnce(
+            Ok([anAgentType({ id: 'writer', title: 'Writer' })]),
+          );
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({
+            note: 'Its lead did not start: "software-engineer" is not an agent type of the office.',
+            tasks: 0,
+          });
+        });
+
+        it('switches off handing work to its lead when it is installed again with other leads', async () => {
+          // Arrange
+          const { apps, appFolders, appId } = await board();
+          appFolders.write(
+            BOARD,
+            'APP.md',
+            BOARD_MD.replace('leads: software-engineer', 'leads: writer'),
+          );
+
+          // Act
+          const [again] = await apps.reinstall(appId);
+
+          // Assert
+          expect({ lead: again?.grants.lead, leads: again?.leads }).toEqual({
+            lead: false,
+            leads: ['writer'],
+          });
+        });
+
+        it('switches off handing work to its lead when it is installed again with another lead of its own', async () => {
+          // Arrange
+          const { apps, appFolders, appId, appCommands, journal } = await board();
+          appFolders.write(
+            BOARD,
+            'APP.md',
+            BOARD_MD.replace('lead: writer', 'lead: software-engineer'),
+          );
+          appCommands.prints('Go');
+
+          // Act
+          const [again] = await apps.reinstall(appId);
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            lead: again?.grants.lead,
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({
+            lead: false,
+            note: 'Board may not hand work to its lead, so its lead did not start.',
+            tasks: 0,
+          });
+        });
+
+        it('notes why when it names a type but nothing to do, no lead is allowed, or the types cannot be read', async () => {
+          // Arrange
+          const bare = await board();
+          bare.appCommands.prints('Lead: writer');
+          const ungranted = await board({ ...ALL, lead: false, commands: ['state', 'start'] });
+          ungranted.appCommands.prints('Lead: writer\nGo');
+          const unread = await board();
+          unread.appCommands.prints('Lead: writer\nGo');
+          vi.spyOn(unread.agentTypes, 'list').mockResolvedValueOnce(
+            Fail(new StorageFailure('disk')),
+          );
+
+          // Act
+          const notes = [
+            (await bare.apps.run(bare.appId, 'start', 'you'))[0]?.note,
+            (await ungranted.apps.run(ungranted.appId, 'start', 'you'))[0]?.note,
+            (await unread.apps.run(unread.appId, 'start', 'you'))[0]?.note,
+          ];
+          await flush();
+
+          // Assert
+          expect({
+            notes,
+            tasks: [bare, ungranted, unread].map(
+              ({ journal }) => journal.all().filter((task) => task.startedByApp).length,
+            ),
+          }).toEqual({
+            notes: [
+              'It printed nothing, so its lead did not start.',
+              'Board may not hand work to its lead, so its lead did not start.',
+              'Its lead did not start: the office could not read its agent types.',
+            ],
+            tasks: [0, 0, 0],
+          });
+        });
+      });
+    });
   });
 });

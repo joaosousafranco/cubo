@@ -4,7 +4,7 @@ import {
   type AppRunner,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
-import { Fail, type Failure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
@@ -19,6 +19,7 @@ import type { AppFolderFailure } from '../../models/AppFolderFailure';
 import { AppNotFoundFailure } from '../../models/AppNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AppRules } from '../../models/AppRules';
+import { CheckFailure } from '../../models/CheckFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidAppFailure } from '../../models/InvalidAppFailure';
 import type { StorageFailure } from '../../models/StorageFailure';
@@ -326,13 +327,17 @@ export class AppsService {
 
   /**
    * Runs one of the app's commands in its floor's folder, with no model: by the user, by a person's tool or by an
-   * automation, each only as far as the user let it. What a state command printed becomes the app's state.
+   * automation, each only as far as the user let it. What a state command printed becomes the app's state. A page's
+   * `input` reaches the command only as the env var `CUBO_INPUT`. When a command that starts its lead succeeds and prints
+   * something, a task for its lead starts with what it printed, if the user lets the app hand work to its lead; the run
+   * notes whether it started and why not.
    */
   async run(
     appId: string,
     commandName: string,
     by: AppRunner,
     on?: string,
+    input?: string,
   ): Promise<
     Result<AppRun, AppNotFoundFailure | InvalidAppFailure | FloorNotFoundFailure | StorageFailure>
   > {
@@ -343,6 +348,8 @@ export class AppsService {
       return Fail(new InvalidAppFailure(`${app.title} is not on that floor.`));
     const command = app.commands.find((each) => each.name === commandName);
     if (!command) return Fail(new InvalidAppFailure(`${app.title} has no command ${commandName}.`));
+    const badInput = this.appRules.inputProblem(input);
+    if (badInput !== undefined) return Fail(new InvalidAppFailure(badInput));
     if (!app.grants.commands.includes(command.name)) {
       return Fail(new InvalidAppFailure(`${command.title} of ${app.title} is switched off.`));
     }
@@ -360,18 +367,15 @@ export class AppsService {
     if (!floor) return Fail(new FloorNotFoundFailure(floorId));
     this.running.add(key);
     this.events.publish({ type: 'office.changed' });
-    const [printed, failed] = await this.commands.run(
-      command.run,
-      floor.path,
-      APP_COMMAND_TIMEOUT_MS,
-    );
-    this.running.delete(key);
+    const [printed, failed] = await this.runCommand(key, command.run, floor.path, input);
+    const note = command.lead && !failed ? await this.handOff(app.id, printed, floorId) : undefined;
     const run: AppRun = {
       command: command.name,
       at: this.clock.now(),
       by,
       ok: !failed,
       output: failed ? failed.message : printed,
+      ...(note === undefined ? {} : { note }),
     };
     // The app may have been removed or changed while the command ran.
     const latest = this.apps.get(app.id);
@@ -386,15 +390,39 @@ export class AppsService {
     return Ok(run);
   }
 
-  /** What an automation's round on a floor looks at: what the app's command printed, or why it did not succeed. */
+  /**
+   * Runs the command in the folder; however it ends, even when its process cannot start (a NUL in its environment), it
+   * is no longer running, and a run that could not start is one that failed.
+   */
+  private async runCommand(
+    key: string,
+    run: string,
+    cwd: string,
+    input: string | undefined,
+  ): Promise<Result<string, CheckFailure>> {
+    try {
+      return await this.commands.run(run, cwd, APP_COMMAND_TIMEOUT_MS, input);
+    } catch {
+      return Fail(new CheckFailure('The command could not start.'));
+    } finally {
+      this.running.delete(key);
+    }
+  }
+
+  /**
+   * What an automation's round on a floor looks at: what the app's command printed, or why it did not succeed, and what
+   * came of handing it to its lead.
+   */
   async step(
     appId: string,
     commandName: string,
     floorId?: string,
+    input?: string,
   ): Promise<Result<string, Failure>> {
-    const [run, failure] = await this.run(appId, commandName, 'automation', floorId);
+    const [run, failure] = await this.run(appId, commandName, 'automation', floorId, input);
     if (failure) return Fail(failure);
-    return Ok(run.ok ? run.output : `The command did not succeed:\n${run.output}`);
+    const looked = run.ok ? run.output : `The command did not succeed:\n${run.output}`;
+    return Ok(run.note ? `${looked}\n\n${run.note}` : looked);
   }
 
   /** Whether an automation on a floor may run the command: the app is there, has it, and lets automations run it. */
@@ -426,15 +454,57 @@ export class AppsService {
     if (!app.lead || !app.grants.lead)
       return Fail(new InvalidAppFailure(`${app.title} has no lead to ask.`));
     if (!request.trim()) return Fail(new InvalidAppFailure('Say what the lead should do.'));
+    return this.startLead(app, request.trim(), floorId, app.lead);
+  }
+
+  /** A task on the floor for a person of the lead's agent type, who reads the app first. */
+  private async startLead(
+    app: App,
+    request: string,
+    floorId: string,
+    agentTypeId: string,
+  ): Promise<Result<{ readonly taskId: string }, Failure>> {
     const [started, failure] = await this.tasks.create({
       floorId,
-      prompt: this.appRules.leadBrief(app, request.trim(), floorId),
-      target: { kind: 'agentType', agentTypeId: app.lead },
+      prompt: this.appRules.leadBrief(app, request, floorId),
+      target: { kind: 'agentType', agentTypeId },
       maySplit: false,
       startedByApp: app.id,
     });
     if (failure) return Fail(failure);
     return Ok({ taskId: started.task.id });
+  }
+
+  /**
+   * Hands what a command that starts its lead printed to a lead, as the app is now: what came of it, for its run. The
+   * lead is the agent type a first `Lead: <type>` line names, which must be the app's own lead or one of its leads and
+   * still one of the office's, or else the app's own.
+   * Either way the user must have let the app hand work to its lead, which an app without its own lead cannot be.
+   */
+  private async handOff(appId: string, printed: string, floorId: string): Promise<string> {
+    const app = this.apps.get(appId);
+    if (!app) return 'The app was removed while its command ran, so its lead did not start.';
+    const { request, agentTypeId } = this.appRules.leadRequest(printed);
+    if (!request) return 'It printed nothing, so its lead did not start.';
+    if (!app.lead) return `${app.title} has no lead, so no lead started.`;
+    if (!app.grants.lead)
+      return `${app.title} may not hand work to its lead, so its lead did not start.`;
+    if (agentTypeId !== undefined && !this.appRules.mayLead(app, agentTypeId))
+      return `Its lead did not start: "${agentTypeId}" is not one of the agent types ${app.title} may hand work to.`;
+    if (agentTypeId !== undefined) {
+      const [types, unread] = await this.agentTypes.list();
+      if (unread) return 'Its lead did not start: the office could not read its agent types.';
+      if (!types.some((type) => !type.temporary && type.id === agentTypeId))
+        return `Its lead did not start: "${agentTypeId}" is not an agent type of the office.`;
+    }
+    const [started, failure] = await this.startLead(app, request, floorId, agentTypeId ?? app.lead);
+    if (failure) {
+      const why = isFailure(InvalidAppFailure)(failure)
+        ? failure.message
+        : 'the office could not start its task.';
+      return `Its lead did not start: ${why}`;
+    }
+    return `Started its lead: task ${started.taskId}.`;
   }
 
   /** The app on every floor, or only on its own floor again; on every floor only when no other app has its name. */
