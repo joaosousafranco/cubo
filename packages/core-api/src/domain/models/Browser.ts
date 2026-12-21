@@ -30,6 +30,15 @@ export type BrowserFrame = {
   readonly source?: 'browser' | 'testRun';
 };
 
+/** Who gets the pictures of a page: its pictures as they come, and a call when the page can no longer be watched. */
+export type FrameWatcher = {
+  frame(frame: BrowserFrame): void;
+  ended(): void;
+};
+
+/** Stops one watcher of a page; the page's pictures stop with the last. */
+export type Unwatch = () => Promise<void>;
+
 export type MouseButton = 'none' | 'left' | 'middle' | 'right';
 
 /** What the reader does on the page's picture, as the page should feel it. */

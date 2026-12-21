@@ -7,12 +7,17 @@ import type {
   TaskStartView,
   TerminalHistoryView,
 } from '@cubo/contract/contract/OfficeSnapshot';
-import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeFailure } from '../../models/OfficeFailure';
 import { INITIAL_STATE, type OfficeState, type StartTarget } from '../../models/OfficeState';
 import type { OfficeStateChanges } from '../../models/OfficeStateChanges';
+import type {
+  BrowserStreamHandle,
+  BrowserStreamHandlers,
+  BrowserStreams,
+} from '../../ports/BrowserStreams';
+import type { FramePainter } from '../../ports/FramePainter';
 import type { OfficeClient } from '../../ports/OfficeClient';
 
 export type NewTask = Omit<CommandInput<'tasks.create'>, 'startId' | 'target'> & {
@@ -43,11 +48,6 @@ export type TerminalOutput = { readonly seq: number; readonly data: string };
 
 type TerminalListener = (output: TerminalOutput) => void;
 
-/** A picture of a browser tab, JPEG in base64, and the size of the page it shows. */
-export type BrowserFrameView = Extract<ServerEvent, { type: 'browser' }>['frame'];
-
-type BrowserListener = (frame: BrowserFrameView) => void;
-
 type RefusalListener = (failure: OfficeFailure) => void;
 
 /** The office as this page knows it, kept current from the server's events. */
@@ -56,7 +56,6 @@ export class OfficeStore {
   private readonly listeners = new Set<Listener>();
   private readonly noticeListeners = new Set<NoticeListener>();
   private readonly terminalListeners = new Map<string, Set<TerminalListener>>();
-  private readonly browserListeners = new Map<string, Set<BrowserListener>>();
   private readonly refusalListeners = new Set<RefusalListener>();
 
   /** A floor's files: the workspaces, their folders and files, and what changed. */
@@ -67,6 +66,8 @@ export class OfficeStore {
   constructor(
     private readonly client: OfficeClient,
     private readonly changes: OfficeStateChanges,
+    private readonly browsers: BrowserStreams,
+    private readonly painter: FramePainter,
   ) {
     this.files = client;
     this.usage = client;
@@ -101,16 +102,15 @@ export class OfficeStore {
     };
   };
 
-  /** A browser tab's pictures as they arrive, while a pane watches it. */
-  readonly subscribeBrowser = (tabId: string, listener: BrowserListener): (() => void) => {
-    const listeners = this.browserListeners.get(tabId) ?? new Set();
-    listeners.add(listener);
-    this.browserListeners.set(tabId, listeners);
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0) this.browserListeners.delete(tabId);
-    };
-  };
+  /** Opens a browser tab's live view, on a connection of its own; the pane closes it when it stops showing the tab. */
+  openBrowser(tabId: string, handlers: BrowserStreamHandlers): BrowserStreamHandle {
+    return this.browsers.open(tabId, handlers);
+  }
+
+  /** Draws a picture of a browser tab on the canvas of the pane showing it. */
+  paintBrowser(canvas: HTMLCanvasElement, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    return this.painter.paint(canvas, bytes);
+  }
 
   terminalHistory(tabId: string): Promise<Result<TerminalHistoryView, OfficeFailure>> {
     return this.client.terminalHistory(tabId);
@@ -128,9 +128,6 @@ export class OfficeStore {
           for (const listener of this.noticeListeners) listener(event.notice);
         if (event.type === 'terminal')
           for (const listener of this.terminalListeners.get(event.tabId) ?? []) listener(event);
-        if (event.type === 'browser')
-          for (const listener of this.browserListeners.get(event.tabId) ?? [])
-            listener(event.frame);
       },
       onStatus: (status) => {
         this.update(this.changes.withConnection(this.state, status));

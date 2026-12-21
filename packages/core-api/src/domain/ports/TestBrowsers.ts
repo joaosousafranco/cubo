@@ -20,11 +20,12 @@ export type TestRunReport = { readonly exitCode: number; readonly output: string
 export abstract class TestBrowsers {
   abstract open(place: TaskPlace): Promise<Result<TestBrowser, BrowserFailure>>;
   abstract close(taskId: string): Promise<void>;
-  /** Sends pictures of the task's browser's newest page, about the size given, until unwatched. */
+  /** Sends pictures of the task's browser's newest page, about the size given (CSS pixels, drawn at `scale`), until unwatched. */
   abstract watch(
     taskId: string,
     width: number,
     height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ): Promise<Result<void, BrowserFailure>>;
   abstract unwatch(taskId: string): Promise<void>;

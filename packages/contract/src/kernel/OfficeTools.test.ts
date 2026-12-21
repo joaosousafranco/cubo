@@ -53,4 +53,22 @@ describe('OfficeTools', () => {
       expect(name).toBe('task:task-9');
     });
   });
+
+  describe('taskOfTestBrowserTabId', () => {
+    it('gives back the task a test browser’s name belongs to', () => {
+      // Act
+      const task = officeTools.taskOfTestBrowserTabId(officeTools.testBrowserTabId('task-9'));
+
+      // Assert
+      expect(task).toBe('task-9');
+    });
+
+    it.each(['web-1', 'task:', ''])('knows %j is not a test browser’s name', (tabId) => {
+      // Act
+      const task = officeTools.taskOfTestBrowserTabId(tabId);
+
+      // Assert
+      expect(task).toBeUndefined();
+    });
+  });
 });

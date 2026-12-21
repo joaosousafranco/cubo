@@ -1,5 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { AppBindingsOverrides } from '../../../test/app-bindings-overrides';
+import { FakeBrowserStreams } from '../../../test/FakeBrowserStreams';
+import { FakeFramePainter } from '../../../test/FakeFramePainter';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { FakeThemeEnvironment } from '../../../test/FakeThemeEnvironment';
 import { aSnapshot } from '../../../test/fixtures';
@@ -12,7 +14,17 @@ import { AppProviders } from './AppProviders';
 
 function renderApp(client: FakeOfficeClient, theme = new FakeThemeEnvironment()) {
   const bindings = AppBindingsOverrides({
-    overrides: [{ type: OfficeStore, instance: new OfficeStore(client, new OfficeStateChanges()) }],
+    overrides: [
+      {
+        type: OfficeStore,
+        instance: new OfficeStore(
+          client,
+          new OfficeStateChanges(),
+          new FakeBrowserStreams(),
+          new FakeFramePainter(),
+        ),
+      },
+    ],
   });
   return render(
     <AppProviders bindings={bindings} theme={theme}>

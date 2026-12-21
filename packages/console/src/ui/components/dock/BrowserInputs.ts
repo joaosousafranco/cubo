@@ -1,6 +1,6 @@
-import type { CommandInput } from '@cubo/contract/contract/Commands';
+import type { BrowserInput } from '@cubo/contract/contract/BrowserStream';
 
-export type BrowserInput = CommandInput<'browser.input'>['input'];
+export type { BrowserInput };
 
 type Modifiers = {
   readonly altKey: boolean;

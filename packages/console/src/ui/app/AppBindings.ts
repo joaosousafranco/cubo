@@ -12,6 +12,8 @@ import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
 
 import { AccessToken } from '../../adapters/access-token/AccessToken';
+import { BrowserStreamSocket } from '../../adapters/browser-stream-socket/BrowserStreamSocket';
+import { CanvasFramePainter } from '../../adapters/canvas-frame-painter/CanvasFramePainter';
 import { FileDownload } from '../../adapters/file-download/FileDownload';
 import { HttpOfficeClient } from '../../adapters/http-office-client/HttpOfficeClient';
 import { LocalStore } from '../../adapters/local-store/LocalStore';
@@ -81,6 +83,11 @@ export const AppBindings: BindingType<unknown>[] = [
       (context) => new AccessToken(window.location, window.history, context.get(LocalStore)),
     ),
   },
+  {
+    type: BrowserStreamSocket,
+    dynamicValue: once((context) => new BrowserStreamSocket(context.get(AccessToken))),
+  },
+  { type: CanvasFramePainter, dynamicValue: once(() => new CanvasFramePainter()) },
   {
     type: ServerEventStream,
     dynamicValue: once((context) => new ServerEventStream(context.get(ResponseSchemas))),
@@ -220,7 +227,13 @@ export const AppBindings: BindingType<unknown>[] = [
   {
     type: OfficeStore,
     dynamicValue: once(
-      (context) => new OfficeStore(context.get(HttpOfficeClient), context.get(OfficeStateChanges)),
+      (context) =>
+        new OfficeStore(
+          context.get(HttpOfficeClient),
+          context.get(OfficeStateChanges),
+          context.get(BrowserStreamSocket),
+          context.get(CanvasFramePainter),
+        ),
     ),
   },
   {

@@ -1,93 +1,88 @@
 import type { BrowserTabView } from '@cubo/contract/contract/OfficeSnapshot';
-import { useInjection } from '@jsfsi-core/ts-react';
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  useEffect,
-  useRef,
-  useState,
-  type WheelEvent,
-} from 'react';
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef, type WheelEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { BrowserFrameView } from '../../../domain/services/office-store/OfficeStore';
-import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeState } from '../../app/OfficeHooks';
 import { type BrowserInput, buttonOf, keyInput, modifiersOf, pointOn } from './BrowserInputs';
+import { useLiveBrowser } from './useLiveBrowser';
 
-/** The least time between two mouse moves sent to the page. */
-const MOVE_INTERVAL_MS = 50;
+type Wheel = Extract<BrowserInput, { kind: 'wheel' }>;
+
+/** What waits for the next screen refresh: the newest mouse move, and the wheel turns added up. */
+type Queued = { move?: BrowserInput; wheel?: Wheel; frame?: number };
 
 /**
- * A browser tab, live: pictures of the page sized to the pane, and the reader's mouse, wheel and keys passed on to it.
- * The page is watched only while the pane shows it.
+ * A browser tab, live: pictures of the page drawn on a canvas as they come, sized to the pane and to the screen's pixel
+ * density, and the reader's mouse, wheel and keys passed on to it on the same connection. The page is watched only
+ * while the pane shows it. Mouse moves and wheel turns are sent once per screen refresh, so a fast mouse never queues.
  */
 export function BrowserView({ tab }: { tab: BrowserTabView }) {
   const { t } = useTranslation();
-  const store = useInjection(OfficeStore);
-  const online = useOfficeState().connection === 'online';
   const box = useRef<HTMLDivElement>(null);
-  const picture = useRef<HTMLImageElement>(null);
-  const lastMove = useRef(0);
-  const [frame, setFrame] = useState<BrowserFrameView>();
-  const tabId = tab.id;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const queued = useRef<Queued>({});
+  const { stream, picture } = useLiveBrowser(tab.id, box, canvas);
 
-  useEffect(() => {
-    const element = box.current;
-    if (!element || !online) return;
-    const stop = store.subscribeBrowser(tabId, setFrame);
-    let size = '';
-    const watch = () => {
-      const width = Math.max(320, Math.round(element.clientWidth));
-      const height = Math.max(240, Math.round(element.clientHeight));
-      if (`${width}x${height}` === size) return;
-      if (size) void store.command('browser.unwatch', { tabId });
-      size = `${width}x${height}`;
-      void store.command('browser.watch', { tabId, width, height });
-    };
-    const observer = new ResizeObserver(watch);
-    observer.observe(element);
-    watch();
-    return () => {
-      stop();
-      observer.disconnect();
-      void store.command('browser.unwatch', { tabId });
-    };
-  }, [store, tabId, online]);
+  const flush = () => {
+    const { move, wheel, frame } = queued.current;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    queued.current = {};
+    if (move) stream.current?.send(move);
+    if (wheel) stream.current?.send(wheel);
+  };
 
-  const send = (input: BrowserInput) => void store.command('browser.input', { tabId, input });
+  useEffect(
+    () => () => {
+      const { frame } = queued.current;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    },
+    [],
+  );
+
+  /** Sends at once what is not a move or a turn, after the moves and turns that came before it. */
+  const send = (input: BrowserInput) => {
+    flush();
+    stream.current?.send(input);
+  };
+
+  const later = (change: Omit<Queued, 'frame'>) => {
+    const next = { ...queued.current, ...change };
+    next.frame ??= requestAnimationFrame(flush);
+    queued.current = next;
+  };
 
   const at = (event: { clientX: number; clientY: number }) => {
-    const rect = picture.current?.getBoundingClientRect();
-    return rect && frame ? pointOn(rect, frame, event.clientX, event.clientY) : undefined;
+    const rect = canvas.current?.getBoundingClientRect();
+    return rect && picture ? pointOn(rect, picture, event.clientX, event.clientY) : undefined;
   };
 
   const mouse = (event: MouseEvent, type: 'mousePressed' | 'mouseReleased' | 'mouseMoved') => {
     const point = at(event);
     if (!point) return;
-    if (type === 'mouseMoved') {
-      if (event.timeStamp - lastMove.current < MOVE_INTERVAL_MS) return;
-      lastMove.current = event.timeStamp;
-    } else box.current?.focus();
-    send({
+    if (type !== 'mouseMoved') box.current?.focus();
+    const input: BrowserInput = {
       kind: 'mouse',
       type,
       ...point,
       button: type === 'mouseMoved' && event.buttons === 0 ? 'none' : buttonOf(event.button),
       clickCount: type === 'mouseMoved' ? 0 : Math.max(1, event.detail),
       modifiers: modifiersOf(event),
-    });
+    };
+    if (type === 'mouseMoved') later({ move: input });
+    else send(input);
   };
 
   const wheel = (event: WheelEvent) => {
     const point = at(event);
-    if (point)
-      send({
+    if (!point) return;
+    const before = queued.current.wheel;
+    later({
+      wheel: {
         kind: 'wheel',
         ...point,
-        deltaX: event.deltaX,
-        deltaY: event.deltaY,
+        deltaX: (before?.deltaX ?? 0) + event.deltaX,
+        deltaY: (before?.deltaY ?? 0) + event.deltaY,
         modifiers: modifiersOf(event),
-      });
+      },
+    });
   };
 
   const key = (event: KeyboardEvent, type: 'keyDown' | 'keyUp') => {
@@ -117,15 +112,12 @@ export function BrowserView({ tab }: { tab: BrowserTabView }) {
       }}
       className="relative min-h-0 flex-1 overflow-hidden bg-white outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      {frame ? (
-        <img
-          ref={picture}
-          alt=""
-          draggable={false}
-          src={`data:image/jpeg;base64,${frame.data}`}
-          className="size-full select-none object-contain"
-        />
-      ) : (
+      <canvas
+        ref={canvas}
+        aria-hidden
+        className={picture ? 'size-full select-none object-contain' : 'hidden'}
+      />
+      {picture ? null : (
         <p className="grid size-full place-items-center text-sm text-muted-foreground">
           {t('dock.browser.loading')}
         </p>

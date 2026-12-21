@@ -10,10 +10,11 @@ export abstract class BrowserPage {
   abstract back(): Promise<Result<void, BrowserFailure>>;
   abstract forward(): Promise<Result<void, BrowserFailure>>;
   abstract reload(): Promise<Result<void, BrowserFailure>>;
-  /** Pictures of the page as it changes, sized to fit `width` by `height`. */
+  /** Pictures of the page as it changes, sized to fit `width` by `height` (CSS pixels) drawn at `scale` pixels each. */
   abstract watch(
     width: number,
     height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ): Promise<Result<void, BrowserFailure>>;
   abstract unwatch(): Promise<void>;

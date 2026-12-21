@@ -50,25 +50,4 @@ export class BrowserController {
   ): Promise<CommandResult> {
     return commandResult(await this.browsers.close(tabId));
   }
-
-  @Command('browser.input')
-  async input(
-    @CommandInput('browser.input') { tabId, input }: ParsedCommand<'browser.input'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.browsers.input(tabId, input));
-  }
-
-  @Command('browser.watch')
-  async watch(
-    @CommandInput('browser.watch') { tabId, width, height }: ParsedCommand<'browser.watch'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.browsers.watch(tabId, width, height));
-  }
-
-  @Command('browser.unwatch')
-  async unwatch(
-    @CommandInput('browser.unwatch') { tabId }: ParsedCommand<'browser.unwatch'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.browsers.unwatch(tabId));
-  }
 }

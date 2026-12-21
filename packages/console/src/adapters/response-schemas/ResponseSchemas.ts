@@ -17,7 +17,7 @@ import {
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { z } from 'zod';
 
-const SERVER_EVENT_TYPES = new Set(['snapshot', 'tasks', 'transcript', 'terminal', 'browser']);
+const SERVER_EVENT_TYPES = new Set(['snapshot', 'tasks', 'transcript', 'terminal']);
 
 const count = z.number().nonnegative();
 const cacheShare = z.number().min(0).max(1).optional();

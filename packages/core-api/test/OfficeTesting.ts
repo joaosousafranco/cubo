@@ -12,6 +12,7 @@ import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
 import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
 import request from 'supertest';
+import { WebSocket } from 'ws';
 import type { z } from 'zod';
 
 import { AccessTokenFile } from '../src/adapters/access-token-file/AccessTokenFile';
@@ -53,6 +54,7 @@ export function valueIn<T>(result: CommandResult, schema: z.ZodType<T>): T {
 export class OfficeTesting {
   private app: INestApplication | undefined;
   private token = '';
+  private port = 0;
   private started = false;
 
   private constructor(
@@ -88,7 +90,8 @@ export class OfficeTesting {
     if (listen) {
       await app.listen(0, '127.0.0.1');
       const server: Server = app.getHttpServer();
-      lifecycle.listening({ host: '127.0.0.1', port: portOf(server.address()) });
+      this.port = portOf(server.address());
+      lifecycle.listening({ host: '127.0.0.1', port: this.port });
     } else {
       await app.init();
     }
@@ -134,6 +137,22 @@ export class OfficeTesting {
       if ((await readFile(path, 'utf8')).includes(text)) holding.push(relative(this.dataDir, path));
     }
     return holding.sort();
+  }
+
+  /**
+   * Opens a WebSocket of the listening office (`start({ listen: true })`) on `path`, with its token unless `withToken` is
+   * false, sends `first` once open, and gives how the office closed it.
+   */
+  socketClosed(
+    path: string,
+    { withToken = true, first }: { withToken?: boolean; first?: object } = {},
+  ): Promise<{ readonly code: number; readonly reason: string }> {
+    const url = `ws://127.0.0.1:${this.port}${path}${withToken ? `&token=${this.token}` : ''}`;
+    const socket = new WebSocket(url);
+    socket.on('open', () => first && socket.send(JSON.stringify(first)));
+    return new Promise((resolve) =>
+      socket.on('close', (code, reason) => resolve({ code, reason: String(reason) })),
+    );
   }
 
   async snapshot(): Promise<OfficeSnapshot> {

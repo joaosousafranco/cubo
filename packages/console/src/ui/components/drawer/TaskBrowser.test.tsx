@@ -1,18 +1,11 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
-import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, screen } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
-import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { TaskBrowser } from './TaskBrowser';
 import { TaskPanel } from './TaskPanel';
-
-const FRAME = { data: 'anBn', width: 1280, height: 800 };
-
-const sent = (client: FakeOfficeClient) =>
-  client.commands.map((command) => [command.name, command.input]);
 
 function renderBrowser(client = new FakeOfficeClient()) {
   const task = aTask();
@@ -33,52 +26,57 @@ function renderPanel(task: TaskView, tools?: ('browser' | 'terminal' | 'web')[])
   });
 }
 
+const NAME = 'task:task-1';
+
 describe('TaskBrowser', () => {
   it('watches the task’s test browser at the pane’s size, saying it is watch only', () => {
     // Act
-    const { client } = renderBrowser();
+    const { streams } = renderBrowser();
 
     // Assert
     expect({
-      sent: sent(client),
+      sizes: streams.of(NAME).sizes,
       watchOnly: screen.getByText('Watch only: the agent drives this browser while it tests.')
         .textContent,
       waiting: screen.getByText(/Waiting for the test browser/).textContent,
+      inputs: streams.of(NAME).inputs,
     }).toEqual({
-      sent: [['tasks.watchBrowser', { taskId: 'task-1', width: 320, height: 240 }]],
+      sizes: [[320, 240, 1]],
       watchOnly: expect.any(String),
       waiting: expect.any(String),
+      inputs: [],
     });
   });
 
-  it('shows the test browser’s pictures as they come', async () => {
+  it('draws the test browser’s pictures as they come', async () => {
     // Arrange
-    const { client } = renderBrowser();
+    const { streams, painter } = renderBrowser();
+    const bytes = new Uint8Array([5, 6]);
 
     // Act
-    act(() => client.emit({ type: 'browser', tabId: 'task:task-1', frame: FRAME }));
-
+    act(() => streams.of(NAME).frame(bytes, 1280, 800));
     await settle();
 
     // Assert
-    expect(screen.getByRole('img', { name: 'The task’s test browser' }).getAttribute('src')).toBe(
-      'data:image/jpeg;base64,anBn',
-    );
+    expect({
+      picture: screen.getByRole('img', { name: 'The task’s test browser' }).tagName,
+      painted: painter.painted.map((one) => one.bytes),
+      shown: streams.of(NAME).shown,
+    }).toEqual({ picture: 'CANVAS', painted: [bytes], shown: 1 });
   });
 
   it('says which browser it shows and the address of its page', async () => {
     // Arrange
-    const { client } = renderBrowser();
+    const { streams } = renderBrowser();
 
     // Act
-    act(() => client.emit({ type: 'browser', tabId: 'task:task-1', frame: FRAME }));
+    act(() => streams.of(NAME).frame());
     const before = screen.getByTitle('The agent’s own test browser.').textContent;
     act(() =>
-      client.emit({
-        type: 'browser',
-        tabId: 'task:task-1',
-        frame: { ...FRAME, url: 'http://localhost:5173/cart', source: 'testRun' },
-      }),
+      streams.of(NAME).handlers.onPage?.({ url: 'http://localhost:5173/cart', source: 'testRun' }),
+    );
+    act(() =>
+      streams.of(NAME).handlers.onPage?.({ url: 'http://localhost:5173/cart', source: 'testRun' }),
     );
 
     await settle();
@@ -93,13 +91,10 @@ describe('TaskBrowser', () => {
 
   it('says so when the task has no test browser now', async () => {
     // Arrange
-    const client = new FakeOfficeClient();
-    client.commandResults['tasks.watchBrowser'] = Fail(
-      new OfficeFailure({ name: 'TestBrowserNotFoundFailure' }),
-    );
+    const { streams } = renderBrowser();
 
     // Act
-    renderBrowser(client);
+    act(() => streams.of(NAME).handlers.onEnded?.());
 
     // Assert
     expect(await screen.findByText(/There is no test browser for this task now/)).toBeTruthy();
@@ -107,21 +102,18 @@ describe('TaskBrowser', () => {
 
   it('stops watching when it is no longer shown', () => {
     // Arrange
-    const { client, unmount } = renderBrowser();
+    const { streams, unmount } = renderBrowser();
 
     // Act
     unmount();
 
     // Assert
-    expect(sent(client)).toEqual([
-      ['tasks.watchBrowser', { taskId: 'task-1', width: 320, height: 240 }],
-      ['tasks.unwatchBrowser', { taskId: 'task-1' }],
-    ]);
+    expect(streams.of(NAME).closed).toBe(true);
   });
 
   it('stops watching while the office is out of reach and watches again when it is back', async () => {
     // Arrange
-    const { client } = renderBrowser();
+    const { client, streams } = renderBrowser();
 
     // Act
     act(() => client.status('offline'));
@@ -130,10 +122,9 @@ describe('TaskBrowser', () => {
     await settle();
 
     // Assert
-    expect(sent(client).map(([name]) => name)).toEqual([
-      'tasks.watchBrowser',
-      'tasks.unwatchBrowser',
-      'tasks.watchBrowser',
+    expect(streams.opened.map((stream) => [stream.tabId, stream.closed])).toEqual([
+      [NAME, true],
+      [NAME, false],
     ]);
   });
 

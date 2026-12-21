@@ -39,7 +39,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const frames: BrowserFrame[] = [];
     const framed = new Promise<void>(
       (resolve) =>
-        void page.watch(640, 480, (frame) => {
+        void page.watch(640, 480, 1, (frame) => {
           frames.push(frame);
           resolve();
         }),

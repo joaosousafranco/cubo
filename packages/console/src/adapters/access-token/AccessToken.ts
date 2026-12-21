@@ -1,3 +1,4 @@
+import { BROWSER_STREAM_PATH } from '@cubo/contract/contract/BrowserStream';
 import type { LocalStore } from '../local-store/LocalStore';
 
 const TOKEN = 'token';
@@ -27,6 +28,15 @@ export class AccessToken {
     const url = new URL('/api/events', this.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('token', token);
+    return url.toString();
+  }
+
+  /** Where a browser tab's live view listens for a token. */
+  browserUrl(token: string, tabId: string): string {
+    const url = new URL(BROWSER_STREAM_PATH, this.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('token', token);
+    url.searchParams.set('tabId', tabId);
     return url.toString();
   }
 
