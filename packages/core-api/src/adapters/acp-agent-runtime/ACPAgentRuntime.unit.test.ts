@@ -166,6 +166,41 @@ describe('ACPAgentRuntime', () => {
       });
     });
 
+    it('pauses FAKE_ACP_STREAM_MS between the streamed updates', async () => {
+      // Arrange
+      const { session } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '3,0,0', FAKE_ACP_STREAM_MS: '40' }),
+      );
+      const started = performance.now();
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert: three pauses of 40 ms, give or take a timer's early millisecond.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(110);
+    });
+
+    it('streams nothing for negative FAKE_ACP_STREAM counts and does not pause for a negative FAKE_ACP_STREAM_MS', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_STREAM: '-4,1,-2', FAKE_ACP_STREAM_MS: '-50' }),
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert: only the one tool call streams, then the usual answer (one message and one usage).
+      const count = (type: string) =>
+        recorder.activities.filter((activity) => activity.type === type).length;
+      expect({ messages: count('message'), tools: count('tool'), usages: count('usage') }).toEqual({
+        messages: 1,
+        tools: 1,
+        usages: 1,
+      });
+    });
+
     it('puts the instructions before the first prompt when the agent takes no system prompt', async () => {
       const { session, recorder } = await opened(
         newRuntime(),
