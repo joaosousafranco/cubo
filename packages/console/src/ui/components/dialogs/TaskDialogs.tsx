@@ -5,6 +5,7 @@ import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { Sparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { TrackRecord } from '../../../domain/models/TrackRecord';
@@ -46,7 +47,8 @@ export const MAX_TASK_SKILLS = 10;
  * Gives a task: to whoever the office picks after reading it, to someone of an agent type, or to a chosen person. For a type
  * or a person it shows, before you start, who takes the task: someone free, a new hire or the queue. It closes at once; the
  * task shows among the starting ones until the office has found its person. Given a failed task to take over (`replaces`),
- * it says so and closes that task once the new one starts, so its card goes.
+ * it says so and closes that task once the new one starts, so its card goes; a task that works again meanwhile, retried,
+ * stays open, and the dialog, or a toast once it has closed, says why.
  */
 export function NewTaskDialog({
   floorId,
@@ -165,13 +167,17 @@ export function NewTaskDialog({
         // office is read as it is now, not as the dialog drew it; a task was given from a loaded office.
         const now = office.getState().snapshot!;
         const still = selectors.taskById(now, replaces);
-        if (still && selectors.displayStateOf(now, still).state === 'failed') {
+        if (!still) return;
+        if (selectors.displayStateOf(now, still).state === 'failed') {
           await run('tasks.close', { taskId: still.id });
+          return;
         }
+        toast.info(t('dialogs.newTask.leftOpen', { title: still.title }));
       });
     return true;
   };
   const replaced = selectors.taskById(snapshot, replaces);
+  const replacedWorks = replaced && selectors.displayStateOf(snapshot, replaced).state !== 'failed';
 
   const canSubmit =
     prompt.trim().length > 0 &&
@@ -192,7 +198,12 @@ export function NewTaskDialog({
           : t('dialogs.newTask.submit')
       }
       {...(replaced
-        ? { description: t('dialogs.newTask.replaces', { title: replaced.title }) }
+        ? {
+            description: t(
+              replacedWorks ? 'dialogs.newTask.staysOpen' : 'dialogs.newTask.replaces',
+              { title: replaced.title },
+            ),
+          }
         : {})}
       canSubmit={canSubmit}
       onSubmit={start}

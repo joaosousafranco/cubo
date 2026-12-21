@@ -3,6 +3,7 @@ import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -143,6 +144,39 @@ describe('NewTaskDialog', () => {
       await act(() => i18n.changeLanguage('en'));
     });
 
+    it.each([
+      {
+        language: 'en',
+        says: '“Broken build” is working again, so it stays open once this task starts.',
+      },
+      {
+        language: 'pt-PT',
+        says: '“Broken build” voltou a trabalhar, por isso fica aberta quando esta tarefa começar.',
+      },
+    ])(
+      'says the task stays open once it works again while the dialog is open ($language)',
+      async ({ language, says }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { client } = renderWithOffice(<Open request={takeOver} />, {
+          snapshot: withFailed,
+        });
+        const dialog = await screen.findByRole('dialog');
+
+        // Act
+        act(() =>
+          client.emit({
+            type: 'snapshot',
+            snapshot: { ...snapshot, tasks: [{ ...failed, status: 'working' }] },
+          }),
+        );
+
+        // Assert
+        expect(dialog.textContent).toContain(says);
+        await act(() => i18n.changeLanguage('en'));
+      },
+    );
+
     it('closes the failed task once the new task starts, so its card goes', async () => {
       // Arrange
       const client = new FakeOfficeClient();
@@ -172,38 +206,50 @@ describe('NewTaskDialog', () => {
     });
 
     it.each([
-      { change: 'retried', tasks: [{ ...failed, status: 'working' as const }] },
-      { change: 'closed', tasks: [] },
-    ])('closes nothing when the task was $change while the dialog was open', async ({ tasks }) => {
-      // Arrange
-      const client = new FakeOfficeClient();
-      client.startResult = Ok({
-        task: aTask({ id: 'new' }),
-        outcome: 'assigned',
-        also: [],
-        notStarted: [],
-      });
-      const { user } = renderWithOffice(<Open request={takeOver} />, {
-        snapshot: withFailed,
-        client,
-      });
-      await screen.findByRole('dialog', { name: 'New task' });
-      client.hold('starts');
-      await user.click(screen.getByRole('button', { name: 'Give task' }));
+      {
+        change: 'retried',
+        tasks: [{ ...failed, status: 'working' as const }],
+        told: [['“Broken build” was left open: it is working again.']],
+      },
+      { change: 'closed', tasks: [], told: [] },
+    ])(
+      'closes nothing when the task was $change while the dialog was open, and says why it stays',
+      async ({ tasks, told }) => {
+        // Arrange
+        const info = vi.spyOn(toast, 'info').mockImplementation(() => 0);
+        const client = new FakeOfficeClient();
+        client.startResult = Ok({
+          task: aTask({ id: 'new' }),
+          outcome: 'assigned',
+          also: [],
+          notStarted: [],
+        });
+        const { user } = renderWithOffice(<Open request={takeOver} />, {
+          snapshot: withFailed,
+          client,
+        });
+        await screen.findByRole('dialog', { name: 'New task' });
+        client.hold('starts');
+        await user.click(screen.getByRole('button', { name: 'Give task' }));
 
-      // Act
-      act(() =>
-        client.emit({
-          type: 'snapshot',
-          snapshot: { ...snapshot, tasks },
-        }),
-      );
-      act(() => client.release('starts'));
-      await settle();
+        // Act
+        act(() =>
+          client.emit({
+            type: 'snapshot',
+            snapshot: { ...snapshot, tasks },
+          }),
+        );
+        act(() => client.release('starts'));
+        await settle();
 
-      // Assert
-      expect(client.commands.map((command) => command.name)).toEqual(['tasks.create']);
-    });
+        // Assert
+        expect({
+          commands: client.commands.map((command) => command.name),
+          told: info.mock.calls,
+        }).toEqual({ commands: ['tasks.create'], told });
+        info.mockRestore();
+      },
+    );
 
     it('leaves the failed task open when the new task does not start', async () => {
       // Arrange

@@ -1406,6 +1406,8 @@ export const en = {
       title: 'New task',
       titleFor: 'Give {{name}} a task',
       replaces: 'Once this task starts, “{{title}}” is closed and its card goes.',
+      staysOpen: '“{{title}}” is working again, so it stays open once this task starts.',
+      leftOpen: '“{{title}}” was left open: it is working again.',
       prompt: 'What should be done?',
       usually: '{{type}} tasks usually take {{low}}–{{high}} tokens.',
       promptPlaceholder: 'Describe the task as you would to a colleague…',
