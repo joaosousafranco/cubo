@@ -141,44 +141,48 @@ function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: (
   }));
   const counting = lanes.some((lane) => lane.column === 'next' && lane.cards.length > 0);
   const card = SUMMARY_CARD;
+  // Side by side only where the board itself is wide enough, measured on its own width rather than the window's: with
+  // the side pane open the column is narrow, and two cards there leave the whiteboard's counter words no room.
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <BoardClock round={round} counting={counting} onOpenBoard={onOpenBoard} />
-      <button
-        type="button"
-        aria-label={t('living.board.open')}
-        onClick={onOpenBoard}
-        className={`flex flex-col gap-2 ${card}`}
-      >
-        <span className="flex items-center gap-2">
-          <NotebookPen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex-1 font-medium">{t('living.board.title')}</span>
-          <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-            {t('living.board.hint')}
+    <div className="@container">
+      <div className="grid gap-4 @lg:grid-cols-2">
+        <BoardClock round={round} counting={counting} onOpenBoard={onOpenBoard} />
+        <button
+          type="button"
+          aria-label={t('living.board.open')}
+          onClick={onOpenBoard}
+          className={`flex flex-col gap-2 ${card}`}
+        >
+          <span className="flex items-center gap-2">
+            <NotebookPen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex-1 font-medium">{t('living.board.title')}</span>
+            <span className="hidden truncate text-xs text-muted-foreground @lg:inline">
+              {t('living.board.hint')}
+            </span>
           </span>
-        </span>
-        {/* Each counter says its column in words, as the Office view's counters do; three to a row, so the words fit. */}
-        <ul className="grid grid-cols-3 gap-1.5">
-          {lanes.map((lane) => {
-            const Icon = COLUMN_ICONS[lane.column];
-            return (
-              <li
-                key={lane.column}
-                className="flex min-w-0 flex-col items-center gap-1 rounded-md bg-muted/60 px-1 py-2"
-              >
-                <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-                <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
-                <span
-                  data-lane-label
-                  className="text-center text-[11px] leading-tight break-words text-muted-foreground"
+          {/* Each counter says its column in words, as the Office view's counters do; three to a row, so the words fit. */}
+          <ul className="grid grid-cols-3 gap-1.5">
+            {lanes.map((lane) => {
+              const Icon = COLUMN_ICONS[lane.column];
+              return (
+                <li
+                  key={lane.column}
+                  className="flex min-w-0 flex-col items-center gap-1 rounded-md bg-muted/60 px-1 py-2"
                 >
-                  {t(columnKey(lane.column))}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </button>
+                  <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                  <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
+                  <span
+                    data-lane-label
+                    className="text-center text-[11px] leading-tight break-words text-muted-foreground"
+                  >
+                    {t(columnKey(lane.column))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </button>
+      </div>
     </div>
   );
 }

@@ -2683,6 +2683,22 @@ describe('FloorPage', () => {
       },
     );
 
+    it('sets the clock and the whiteboard side by side only where the board itself is wide enough, so a narrow column with the side pane open stacks them', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Board' }));
+
+      // Assert
+      const cards = screen.getByRole('button', { name: i18n.t('living.board.open') })
+        .parentElement!;
+      expect({
+        measured: cards.parentElement?.classList.contains('@container'),
+        columns: [...cards.classList].filter((name) => name.includes('grid-cols')),
+      }).toEqual({ measured: true, columns: ['@lg:grid-cols-2'] });
+    });
+
     it('says when a department is empty', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
