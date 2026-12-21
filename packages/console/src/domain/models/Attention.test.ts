@@ -188,34 +188,41 @@ describe('Attention', () => {
     expect(bell).toEqual({ decisions: 2, tone: 'warning' });
   });
 
-  it("leaves the director's desk and an idle task with nothing pending off the bell", () => {
+  it("rings the bell for what the director's desk asks, and leaves a desk or task with nothing pending off it", () => {
     // Arrange
+    const asks = aTask({
+      id: 'desk-asks',
+      desk: true,
+      status: 'waiting',
+      pendingPermission: request('Run tests?', '2026-12-12T10:00:00.000Z'),
+    });
+    const replied = aTask({
+      id: 'desk-replied',
+      desk: true,
+      status: 'idle',
+      needsReply: [{ text: 'Which floor?', options: [] }],
+    });
     const snapshot = aSnapshot({
       tasks: [
-        aTask({
-          id: 'desk-asks',
-          desk: true,
-          status: 'waiting',
-          pendingPermission: request('Run tests?', '2026-12-12T10:00:00.000Z'),
-        }),
-        aTask({
-          id: 'desk-replied',
-          desk: true,
-          status: 'idle',
-          needsReply: [{ text: 'Which floor?', options: [] }],
-        }),
+        asks,
+        replied,
+        aTask({ id: 'desk-quiet', desk: true, status: 'idle' }),
         aTask({ id: 'finishing', status: 'idle' }),
       ],
     });
 
     // Act
+    const decisions = attention.decisions(snapshot);
     const shown = {
-      decisions: attention.decisions(snapshot),
-      bell: attention.bellOf(attention.decisions(snapshot)),
+      keys: decisions.map((decision) => decision.key),
+      bell: attention.bellOf(decisions),
     };
 
     // Assert
-    expect(shown).toEqual({ decisions: [], bell: { decisions: 0 } });
+    expect(shown).toEqual({
+      keys: ['question:desk-replied', 'permission:run tests?\n'],
+      bell: { decisions: 2, tone: 'warning' },
+    });
   });
 
   it('rings the bell for a rewound task: it waits for the user to send it a message', () => {

@@ -48,14 +48,16 @@ export class TaskStates {
 
   /**
    * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
-   * needs you (only when the user has something to do: a permission, a question or a playbook step), ready for review,
-   * failed or stopped; a pull request the office follows keeps it working until it merges and the task closes delivered. The floor director's desk never needs you: it
-   * shows working until it fails or stops. Closed work gives the ending its outcome records (delivered, kept as a branch,
-   * or dropped), and none when the office closed it without one: a sub-task that reported, failed work closed by hand, a
-   * fired person's task.
+   * needs you (only when the user has something to do: a permission, a question, a playbook step or a message), ready for
+   * review, failed or stopped; a pull request the office follows keeps it working until it merges and the task closes
+   * delivered. The floor director's desk needs you only while it asks for a permission or a reply; else it shows working
+   * until it fails or stops. Closed work gives the ending its outcome records (delivered, kept as a branch, or dropped),
+   * and none when the office closed it without one: a sub-task that reported, failed work closed by hand, a fired
+   * person's task.
    */
   displayStateOf(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
-    if (task.desk && (task.status === 'waiting' || task.status === 'idle'))
+    const deskAsks = task.pendingPermission !== undefined || (task.needsReply?.length ?? 0) > 0;
+    if (task.desk && !deskAsks && (task.status === 'waiting' || task.status === 'idle'))
       return { state: 'working' };
     switch (task.status) {
       case 'queued':

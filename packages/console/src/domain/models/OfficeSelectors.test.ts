@@ -271,17 +271,28 @@ describe('OfficeSelectors', () => {
     expect(activity).toEqual({ working: 2, needsYou: 1, queued: 2, idle: 1 });
   });
 
-  it("never counts the director's desk as needing you, whatever it waits for", () => {
+  it("counts the director's desk as needing you only while it asks for a permission or a reply", () => {
     // Arrange
     const snapshot = aSnapshot({
       tasks: [
-        aTask({ id: 'asks', desk: true, status: 'waiting' }),
+        aTask({
+          id: 'asks',
+          desk: true,
+          status: 'waiting',
+          pendingPermission: {
+            id: 'p1',
+            title: 'Run tests?',
+            options: [],
+            requestedAt: '2026-12-12T10:00:00.000Z',
+          },
+        }),
         aTask({
           id: 'replied',
           desk: true,
           status: 'idle',
           needsReply: [{ text: 'Which floor?', options: [] }],
         }),
+        aTask({ id: 'quiet', desk: true, status: 'idle' }),
       ],
     });
 
@@ -289,7 +300,7 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity.needsYou).toBe(0);
+    expect(activity.needsYou).toBe(2);
   });
 
   it('sends to the lounge only the people whose main tasks are finished or whom the lead dismissed; the rest keep their desks', () => {

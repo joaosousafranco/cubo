@@ -74,14 +74,13 @@ export class Attention {
 
   /**
    * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), the other tasks that
-   * need you (a question, your playbook step), failed tasks and proposed rules. Closed tasks never block anyone, and the
-   * floor director's desk never needs you.
+   * need you (a question, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
+   * anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
     const open = snapshot.tasks.filter((task) => task.status !== 'closed');
-    const asking = open.filter((task) => !task.desk);
     const groups = new Map<string, Ask[]>();
-    for (const task of asking) {
+    for (const task of open) {
       const request = task.pendingPermission;
       if (!request) continue;
       const key = this.askKey(request);
