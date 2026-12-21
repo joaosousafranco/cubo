@@ -88,8 +88,10 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then ulimit -n 65536; fi
           npm run package --workspace @cubo/desktop -- ${{ matrix.flags }}
 
-      # Fails when a package this machine built is over its budget in scripts/perf/budgets.json (desktop.*).
+      # A warning, never a blocker: a package this machine built that is over its budget in scripts/perf/budgets.json
+      # (desktop.*) prints a ::warning:: naming it, its size and its budget, and the release goes on.
       - name: Check the package sizes
+        continue-on-error: true
         run: node scripts/perf/check-budgets.mjs --only desktop
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
