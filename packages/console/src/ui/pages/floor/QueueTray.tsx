@@ -6,6 +6,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { queuedText } from '../../components/people/StatusBadge';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
 import { cn } from '../../components/primitives/utils';
@@ -29,10 +30,7 @@ export function QueueTray({
   const queued = useOfficeView((snapshot) =>
     selectors.queuedOnFloor(snapshot, floorId).map((task) => ({
       task,
-      person: task.staffId
-        ? (selectors.personById(snapshot, task.staffId)?.name ?? '…')
-        : undefined,
-      type: selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
+      queuedFor: selectors.queuedForOf(snapshot, task),
     })),
   );
   const drawer = useDrawer();
@@ -60,7 +58,7 @@ export function QueueTray({
       {queued.length > 0 && (
         <QueuedList
           title={`${t('state.queued')} · ${queued.length}`}
-          items={queued.map(({ task, person, type }, index) => ({
+          items={queued.map(({ task, queuedFor }, index) => ({
             id: task.id,
             title: task.title,
             next: task.prioritisedAt !== undefined,
@@ -69,10 +67,7 @@ export function QueueTray({
               index === 0 && task.prioritisedAt
                 ? undefined
                 : () => void run('tasks.prioritise', { taskId: task.id }),
-            waiting:
-              person !== undefined
-                ? t('floor.queuedFor', { name: person })
-                : t('tasks.queuedFor', { type }),
+            waiting: queuedText(t, queuedFor),
             open: () => drawer.open({ staffId: task.staffId, taskId: task.id }),
           }))}
         />

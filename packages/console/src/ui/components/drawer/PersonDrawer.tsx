@@ -15,7 +15,7 @@ import { ContextSummary } from '../people/ContextSummary';
 import { LeadBadge, LeadSeat } from '../people/LeadSeat';
 import { PersonAsk, PersonRecord } from '../people/PersonCard';
 import { leavesIn } from '../people/ReleaseCountdown';
-import { TaskStatusBadge } from '../people/StatusBadge';
+import { queuedText, TaskStatusBadge } from '../people/StatusBadge';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../primitives/sheet';
@@ -217,7 +217,7 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
               {task.title}
             </SheetTitle>
             <SheetDescription className="truncate text-sm text-muted-foreground">
-              {t('tasks.queuedFor', { type })}
+              {queuedText(t, selectors.queuedForOf(snapshot, task))}
             </SheetDescription>
           </div>
           <Button
