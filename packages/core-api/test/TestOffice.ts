@@ -85,6 +85,7 @@ import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
 import { TaskRepeats } from '../src/domain/services/task-repeats/TaskRepeats';
 import { TaskRewind } from '../src/domain/services/task-rewind/TaskRewind';
 import { TaskStaffing } from '../src/domain/services/task-staffing/TaskStaffing';
+import { TaskTurns } from '../src/domain/services/task-turns/TaskTurns';
 import { TaskTerminalAccess } from '../src/domain/services/task-terminal-access/TaskTerminalAccess';
 import { TaskTerminals } from '../src/domain/services/task-terminals/TaskTerminals';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
@@ -331,8 +332,12 @@ export function testOffice(options: TestOfficeOptions = {}) {
       if (options.reviews) await review.turnEnded(task);
       void reader.read(task);
     },
+    // The office's own order after a restart: only the review desk and the reader hear of the turn.
     endedBeforeRestart: async (task) => {
-      if (options.reviews) await review.turnEnded(task);
+      if (options.reviews)
+        await new TaskTurns(mock(), mock(), mock(), review, reader, mock()).endedBeforeRestart(
+          task,
+        );
     },
   });
   const runner = new TestTaskRunner(

@@ -53,10 +53,13 @@ export class TaskTurns {
 
   /**
    * A turn that ended before the office went down, with its packet not yet made: the review desk makes it now, so the task
-   * does not stay finishing for good.
+   * does not stay finishing for good, and its reply is read before it may finish on its own, as at the end of any turn.
+   * Its colleagues and its playbook are not told again.
    */
   async endedBeforeRestart(task: Task): Promise<void> {
     await this.review.turnEnded(task);
+    await this.reader.read(task);
+    await this.review.finishOnItsOwn(task);
   }
 
   /** Waits for the turns still being read, and for what follows their reading, to end. */
