@@ -40,7 +40,7 @@ const STATE_TONE: Record<StationState, string> = {
 };
 
 /**
- * Where a station stands, in the words every view uses: closed once done, working while under way, still to come; one that
+ * Where a station stands, in the words every view uses: finished once done, working while under way, still to come; one that
  * waits on the user or stopped says where its line's task stands ("Needs you · send it a message", "Failed").
  */
 function useStationWords(station: Station, task: TaskView): string {
@@ -53,7 +53,7 @@ function useStationWords(station: Station, task: TaskView): string {
   }));
   switch (station.state) {
     case 'done':
-      return t('state.closed');
+      return t('flow.state.done');
     case 'current':
       return t('state.working');
     case 'todo':

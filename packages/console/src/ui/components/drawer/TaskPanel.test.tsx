@@ -1204,21 +1204,21 @@ describe('RunModeSelect', () => {
       // Assert
       expect({ titles, names }).toEqual({
         titles: [
-          'Given by you · Closed',
-          'Read · Closed',
+          'Given by you · Finished',
+          'Read · Finished',
           'Fix · Working',
           'With a colleague: Rui · Working',
           'Your review · Still to come',
-          'Given by Ada · Closed',
+          'Given by Ada · Finished',
           'Report to Ada · Still to come',
         ],
         names: [
-          'Closed',
-          'Closed',
+          'Finished',
+          'Finished',
           'Working',
           'Working',
           'Still to come',
-          'Closed',
+          'Finished',
           'Still to come',
         ],
       });
@@ -1248,7 +1248,7 @@ describe('RunModeSelect', () => {
       // Assert
       expect({ review, failedTitles }).toEqual({
         review: 'Your review · Needs you · send it a message',
-        failedTitles: ['Given by you · Closed', 'Fix · Failed', 'Your review · Failed'],
+        failedTitles: ['Given by you · Finished', 'Fix · Failed', 'Your review · Failed'],
       });
     });
 
@@ -1260,8 +1260,11 @@ describe('RunModeSelect', () => {
       // Act
       await user.click(screen.getByRole('radio', { name: 'Fluxo' }));
 
+      const finished = document.querySelector('li[title]')?.getAttribute('title');
+
       // Assert
       expect(screen.getAllByText('Dada por si').length).toBeGreaterThan(0);
+      expect(finished).toBe('Dada por si · Concluído');
       await i18n.changeLanguage('en');
     });
   });

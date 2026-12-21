@@ -2211,6 +2211,7 @@ export const en = {
       report: 'Report to {{name}}',
     },
     state: {
+      done: 'Finished',
       todo: 'Still to come',
     },
   },
