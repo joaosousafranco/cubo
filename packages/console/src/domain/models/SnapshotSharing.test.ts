@@ -115,6 +115,57 @@ describe('SnapshotSharing', () => {
       // Assert
       expect(kept.workshops).toBeUndefined();
     });
+
+    it('carries every field of the next snapshot, the optional ones and any it does not name', () => {
+      // Arrange
+      const previous = aSnapshot();
+      const next = Object.assign(structuredClone(previous), {
+        workshops: [],
+        tasks: [aTask()],
+        tomorrow: [{ id: 'later-1' }],
+        motto: 'Ship it',
+      });
+
+      // Act
+      const kept = sharing.keepSnapshot(previous, next);
+
+      // Assert
+      expect(Object.keys(kept).sort()).toEqual(Object.keys(next).sort());
+      expect(kept).toEqual(next);
+    });
+
+    it('keeps every unchanged field by reference, whatever its name', () => {
+      // Arrange
+      const previous = Object.assign(aSnapshot({ workshops: [] }), {
+        tomorrow: [{ id: 'later-1' }],
+        motto: { text: 'Ship it' },
+      });
+      const next = structuredClone({ ...previous, tasks: [aTask()] });
+
+      // Act
+      const kept = sharing.keepSnapshot(previous, next);
+
+      // Assert
+      const before = new Map(Object.entries(previous));
+      const shared = Object.entries(kept).filter(([key, value]) => before.get(key) === value);
+      expect(shared.map(([key]) => key).sort()).toEqual(
+        Object.keys(previous)
+          .filter((key) => key !== 'tasks')
+          .sort(),
+      );
+    });
+
+    it('leaves the workshops out when the next snapshot has none', () => {
+      // Arrange
+      const previous = aSnapshot({ workshops: [] });
+      const { workshops: _gone, ...next } = structuredClone(previous);
+
+      // Act
+      const kept = sharing.keepSnapshot(previous, next);
+
+      // Assert
+      expect('workshops' in kept).toBe(false);
+    });
   });
 
   describe('keepList', () => {

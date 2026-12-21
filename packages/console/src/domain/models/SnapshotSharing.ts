@@ -50,34 +50,21 @@ export class SnapshotSharing {
   /** The next snapshot, sharing every slice and entity that did not change with the previous one. */
   keepSnapshot(previous: OfficeSnapshot | undefined, next: OfficeSnapshot): OfficeSnapshot {
     if (!previous) return next;
-    const kept: OfficeSnapshot = {
-      floors: this.keepList(previous.floors, next.floors),
-      staff: this.keepList(previous.staff, next.staff),
-      agentTypes: this.keepList(previous.agentTypes, next.agentTypes),
-      harnesses: this.keepList(previous.harnesses, next.harnesses),
-      tasks: this.keepList(previous.tasks, next.tasks),
-      settings: this.keepValue(previous.settings, next.settings),
-      notices: this.keepList(previous.notices, next.notices),
-      terminals: this.keepList(previous.terminals, next.terminals),
-      browserTabs: this.keepList(previous.browserTabs, next.browserTabs),
-      floorChats: this.keepList(previous.floorChats, next.floorChats),
-      rules: this.keepList(previous.rules, next.rules),
-      acting: this.keepList(previous.acting, next.acting),
-      leadLog: this.keepList(previous.leadLog, next.leadLog),
-      connectors: this.keepList(previous.connectors, next.connectors),
-      skills: this.keepList(previous.skills, next.skills),
-      ...(next.workshops ? { workshops: this.keepList(previous.workshops, next.workshops) } : {}),
-      playbooks: this.keepList(previous.playbooks, next.playbooks),
-      notebook: this.keepList(previous.notebook, next.notebook),
-      spec: this.keepList(previous.spec, next.spec),
-      specChanges: this.keepList(previous.specChanges, next.specChanges),
-      scripts: this.keepList(previous.scripts, next.scripts),
-      skillSources: this.keepList(previous.skillSources, next.skillSources),
-      apps: this.keepList(previous.apps, next.apps),
-      visitors: this.keepList(previous.visitors, next.visitors),
-      designs: this.keepList(previous.designs, next.designs),
-    };
+    const before = new Map<string, unknown>(Object.entries(previous));
+    // Every field of the next snapshot, so a slice added to the contract is kept without naming it here.
+    const slices = Object.entries(next).map(([key, value]: [string, unknown]) => [
+      key,
+      this.keepSlice(before.get(key), value),
+    ]);
+    // Each kept slice holds the same data as next's, so it stands in for it.
+    const kept: OfficeSnapshot = Object.assign({}, next, Object.fromEntries(slices));
     // Every slice kept is the previous one by reference, so this compares references only.
     return this.keepValue(previous, kept);
+  }
+
+  /** A list kept item by item; any other value kept whole. */
+  private keepSlice(previous: unknown, next: unknown): unknown {
+    if (!Array.isArray(next)) return this.keepValue(previous, next);
+    return this.keepList(Array.isArray(previous) ? previous : undefined, next);
   }
 }
