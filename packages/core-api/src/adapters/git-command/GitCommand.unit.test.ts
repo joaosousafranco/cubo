@@ -2,7 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { isFailure } from '@jsfsi-core/ts-crossplatform';
+
 import { GitCommand } from './GitCommand';
+import { GitFailure } from './GitFailure';
 
 describe('GitCommand', () => {
   let folder: string;
@@ -47,6 +50,23 @@ describe('GitCommand', () => {
         stderr: 'git rev-parse --verify failed: fatal: Needed a single revision',
         withInput: 'git rev-parse --verify failed: fatal: Needed a single revision',
       });
+    });
+
+    it('tells the code git exited with, and none when git could not run at all', async () => {
+      // Arrange
+      class Missing extends GitCommand {
+        protected override readonly program = 'no-such-git-program';
+      }
+
+      // Act
+      const [, exited] = await git.run(folder, ['rev-parse', '--verify', 'nope']);
+      const [, missing] = await new Missing().run(folder, ['status']);
+
+      // Assert
+      expect({
+        exited: isFailure(GitFailure)(exited) && exited.exitCode,
+        missing: isFailure(GitFailure)(missing),
+      }).toEqual({ exited: 128, missing: false });
     });
   });
 });

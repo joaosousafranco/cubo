@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { BaseUncommittedFailure } from '../../domain/models/BaseUncommittedFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -13,6 +13,7 @@ import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import type { Branches, MergeFailure, MergeOutcome } from '../../domain/ports/Branches';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
+import { GitFailure } from '../git-command/GitFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 
@@ -21,6 +22,9 @@ const OFFICE_IDENTITY = [
   ['user.name', 'Cubo'],
   ['user.email', 'office@localhost'],
 ] as const;
+
+/** The code git merge-tree exits with when the merge conflicts; any other failure means it could not tell. */
+const MERGE_TREE_CONFLICTS = 1;
 
 /** Who the throw-away commit of a squash check is by; it is never kept on any branch. */
 const SQUASH_AUTHOR = OFFICE_IDENTITY.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
@@ -247,13 +251,32 @@ export class GitBranches implements Branches {
   /**
    * Whether merging the branch would leave the checkout here as it is: the base took its changes some other way, by
    * cherry-pick (a host's "rebase and merge") or squashed (its "squash and merge"). Asked of the trees, not of the
-   * commits: a base that took a copy and then reverted it lacks the changes again. A merge that conflicts, or a git
-   * that cannot tell, would change something.
+   * commits: a base that took a copy and then reverted it lacks the changes again. A merge that conflicts would change
+   * something. A git that cannot merge trees alone (older than 2.38) is asked of the commits instead.
    */
   private async changesNothing(folder: string, branch: string): Promise<boolean> {
-    const [merged] = await this.git.run(folder, ['merge-tree', '--write-tree', 'HEAD', branch]);
+    const [merged, failure] = await this.git.run(folder, [
+      'merge-tree',
+      '--write-tree',
+      'HEAD',
+      branch,
+    ]);
+    if (failure) {
+      if (isFailure(GitFailure)(failure) && failure.exitCode === MERGE_TREE_CONFLICTS) return false;
+      return (await this.noNetChange(folder, branch)) || (await this.everyChangeIn(folder, branch));
+    }
     const [here] = await this.git.run(folder, ['rev-parse', 'HEAD^{tree}']);
-    return merged !== undefined && merged.trim() === here?.trim();
+    return merged.trim() === here?.trim();
+  }
+
+  /**
+   * Whether every commit the branch has that the checkout here lacks has its changes here in another commit, as git
+   * cherry tells: the base took them by cherry-pick. Unlike the trees, it cannot see a copy the base later reverted.
+   */
+  private async everyChangeIn(folder: string, branch: string): Promise<boolean> {
+    const [cherry] = await this.git.run(folder, ['cherry', 'HEAD', branch]);
+    const lines = (cherry ?? '').split('\n').filter(Boolean);
+    return lines.length > 0 && lines.every((line) => line.startsWith('- '));
   }
 
   /**
