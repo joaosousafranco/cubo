@@ -142,6 +142,30 @@ describe('OfficeSelectors', () => {
     });
   });
 
+  it('leaves out the departments nobody sits in, but never the director office', () => {
+    // Arrange
+    const floor = aFloor({
+      departments: [
+        { id: 'dep-1', name: 'Engineering', color: 'violet' },
+        { id: 'dep-2', name: 'Design', color: 'emerald' },
+        { id: 'lead', name: "Director's office", color: 'amber', director: true },
+      ],
+    });
+    const snapshot = aSnapshot({
+      floors: [floor],
+      staff: [aPerson({ id: 'a' }), aPerson({ id: 'b', floorId: 'other', departmentId: 'dep-2' })],
+    });
+
+    // Act
+    const groups = selectors.departmentGroups(snapshot, floor);
+
+    // Assert
+    expect(groups.map(({ department, staff }) => [department.id, staff.length])).toEqual([
+      ['dep-1', 1],
+      ['lead', 0],
+    ]);
+  });
+
   it('groups the staff of a floor by department', () => {
     // Arrange
     const floor = aFloor({
