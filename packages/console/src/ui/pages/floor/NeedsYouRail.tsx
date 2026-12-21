@@ -2,6 +2,7 @@ import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { BellRing, PanelRightClose, X } from 'lucide-react';
+import { type Ref, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -32,12 +33,15 @@ function failedText(t: TFunction, failed: number): string {
  * its packets change.
  */
 export function NeedsYouRail({
+  id,
   floorId,
   over,
   onPick,
   onFold,
   onClose,
 }: {
+  /** The id its button names as what it controls. */
+  id?: string;
   floorId: string;
   /** Shown over the view (a narrow screen, or opened from its button), not docked beside it. */
   over: boolean;
@@ -50,11 +54,28 @@ export function NeedsYouRail({
   const decisions = useOfficeView((snapshot) => attention.floorDecisions(snapshot, floorId));
   const { needsYou, failed } = useRailCount(floorId);
   const ready = useOfficeView((snapshot) => attention.floorReady(snapshot, floorId));
+  const panel = useRef<HTMLElement>(null);
+  // Opened over the view, the rail takes focus, so the keyboard lands in it; Escape closes it again.
+  useEffect(() => {
+    if (over) panel.current?.focus();
+  }, [over]);
   return (
     <aside
+      ref={panel}
+      id={id}
+      tabIndex={-1}
+      onKeyDown={
+        over
+          ? (event) => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              onClose();
+            }
+          : undefined
+      }
       aria-label={t('floor.rail.title')}
       className={cn(
-        'w-80 max-w-full shrink-0 flex-col border-l bg-card',
+        'w-80 max-w-full shrink-0 flex-col border-l bg-card outline-none',
         over
           ? 'absolute inset-y-0 right-0 z-30 flex shadow-xl @4xl:static @4xl:z-auto @4xl:shadow-none'
           : 'hidden @4xl:flex',
@@ -110,13 +131,21 @@ export function NeedsYouRail({
  * something failed (a floor with only a failure reads "Needs you · 1 failed"); opening the rail.
  */
 export function NeedsYouButton({
+  ref,
   floorId,
   folded,
+  expanded = false,
+  controls,
   onOpen,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   floorId: string;
   /** Folded by the user: shown at every width; else only where the floor is too narrow for the rail. */
   folded: boolean;
+  /** Whether the rail it opens is open over the view. */
+  expanded?: boolean;
+  /** The rail's id, while it is on the page. */
+  controls?: string | undefined;
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
@@ -128,8 +157,11 @@ export function NeedsYouButton({
       : t('floor.rail.title');
   return (
     <Button
+      ref={ref}
       variant="outline"
       size="sm"
+      aria-expanded={expanded}
+      aria-controls={controls}
       onClick={onOpen}
       className={cn(
         'pointer-events-auto shadow-sm',

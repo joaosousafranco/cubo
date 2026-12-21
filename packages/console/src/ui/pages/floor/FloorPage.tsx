@@ -1,7 +1,7 @@
 import type { StaffMemberView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Building2, LayoutGrid, Maximize, Minus, Plus } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -71,6 +71,15 @@ export function FloorPage() {
   const { highlighted, highlight } = useHighlight();
   const drawer = useDrawer();
   const view = useRef<HTMLElement>(null);
+  const needsYouButton = useRef<HTMLButtonElement>(null);
+  const railId = useId();
+  // Folding the rail or closing it over the view hands focus back to its button, once the page has drawn it.
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    needsYouButton.current?.focus();
+  });
   const { zoomBy, ...navigation } = useSceneNavigation(view, { zoom, setZoom });
   // Each the last one while its people are the same, so the layout below is worked out again only when they change.
   const groups = useOfficeView((snapshot) =>
@@ -114,14 +123,18 @@ export function FloorPage() {
   const openPerson = (person: StaffMemberView) => changeDock((now) => withPerson(now, person.id));
   /** The clock or the board, drawn in each view, opens the floor's whiteboard over the view. */
   const openBoard = () => setBoard(true);
-  const fold = (now: boolean) => {
-    preferences.remember(RAIL, now ? 'folded' : 'open');
-    setFolded(now);
+  /** Only the fold button folds the rail, and only it changes the fold kept in this browser. */
+  const fold = () => {
+    preferences.remember(RAIL, 'folded');
+    setFolded(true);
     setRailOver(false);
+    restoreFocus.current = true;
   };
-  const openRail = () => {
-    fold(false);
-    setRailOver(true);
+  /** The button opens the rail over the view; the fold the user chose stays as it was. */
+  const openRail = () => setRailOver(true);
+  const closeRail = () => {
+    setRailOver(false);
+    restoreFocus.current = true;
   };
   /**
    * A card picked in the rail rings its person where the view draws them and opens their tab in the side pane, which shows
@@ -140,6 +153,7 @@ export function FloorPage() {
   const office = look === 'office' && furnished;
   const onBoard =
     look === 'board' && floor.interview?.state !== 'pending' && floor.departments.length > 0;
+  const railShown = (office || onBoard) && (!folded || railOver);
 
   return (
     <div className="@container flex h-full flex-col">
@@ -260,18 +274,26 @@ export function FloorPage() {
           {(office || onBoard) && (
             <div className="pointer-events-none absolute top-3 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
               {office && <WallCounters floorId={floor.id} />}
-              {!railOver && <NeedsYouButton floorId={floor.id} folded={folded} onOpen={openRail} />}
+              <NeedsYouButton
+                ref={needsYouButton}
+                floorId={floor.id}
+                folded={folded}
+                expanded={railOver}
+                controls={railShown ? railId : undefined}
+                onOpen={openRail}
+              />
             </div>
           )}
           {board && <FloorWhiteboard floor={floor} onClose={() => setBoard(false)} />}
         </div>
-        {(office || onBoard) && !folded && (
+        {railShown && (
           <NeedsYouRail
+            id={railId}
             floorId={floor.id}
             over={railOver}
             onPick={pick}
-            onFold={() => fold(true)}
-            onClose={() => setRailOver(false)}
+            onFold={fold}
+            onClose={closeRail}
           />
         )}
       </div>

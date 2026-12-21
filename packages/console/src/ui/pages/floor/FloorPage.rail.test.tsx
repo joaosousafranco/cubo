@@ -616,18 +616,93 @@ describe('FloorPage · the Needs-you rail', () => {
         remembered,
         reopened: rail().className.includes('absolute'),
         kept: localStorage.getItem(RAIL_KEY),
-        button: screen.queryByRole('button', { name: 'Needs you · 1 · 1 failed' }),
+        expanded: screen
+          .getByRole('button', { name: 'Needs you · 1 · 1 failed' })
+          .getAttribute('aria-expanded'),
       }).toEqual({
         docked: true,
         folded: { rail: null, kept: 'folded', button: false },
         remembered: null,
         reopened: true,
-        kept: 'open',
-        button: null,
+        kept: 'folded',
+        expanded: 'true',
       });
     });
 
-    it('on a narrow screen opens over the view from its button and closes again, staying unfolded', async () => {
+    it('takes focus into the rail it opens, closes it on Escape, and gives focus back to its button', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
+      const closed = {
+        expanded: button.getAttribute('aria-expanded'),
+        controls: button.getAttribute('aria-controls') === rail().id,
+      };
+
+      // Act
+      await user.click(button);
+      const opened = {
+        expanded: button.getAttribute('aria-expanded'),
+        focused: document.activeElement === rail(),
+      };
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect({
+        closed,
+        opened,
+        after: {
+          over: rail().className.includes('absolute'),
+          expanded: button.getAttribute('aria-expanded'),
+          focused: document.activeElement === button,
+        },
+      }).toEqual({
+        closed: { expanded: 'false', controls: true },
+        opened: { expanded: 'true', focused: true },
+        after: { over: false, expanded: 'false', focused: true },
+      });
+    });
+
+    it('gives focus back to the button when the rail folds, and names no rail while there is none', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      await user.click(within(rail()).getByRole('button', { name: 'Fold the Needs-you list' }));
+
+      // Assert
+      const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
+      expect({
+        focused: document.activeElement === button,
+        controls: button.getAttribute('aria-controls'),
+      }).toEqual({ focused: true, controls: null });
+    });
+
+    it('closes the rail opened over the view with its close button, giving focus back to the button', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
+      await user.click(button);
+
+      // Act
+      await user.click(within(rail()).getByRole('button', { name: 'Close the Needs-you list' }));
+
+      // Assert
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('leaves the docked rail open on Escape: it is part of the page', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      rail().focus();
+
+      // Act
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect(rail().className.includes('hidden @4xl:flex')).toBe(true);
+    });
+
+    it('on a narrow screen opens over the view from its button and closes again, saving no fold', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
       const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
@@ -644,7 +719,7 @@ describe('FloorPage · the Needs-you rail', () => {
         over,
         after: rail().className.includes('absolute'),
         kept: localStorage.getItem(RAIL_KEY),
-      }).toEqual({ narrowOnly: true, over: true, after: false, kept: 'open' });
+      }).toEqual({ narrowOnly: true, over: true, after: false, kept: null });
     });
 
     it('closes the rail over the view when a card is picked, so the person shows', async () => {
