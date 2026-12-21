@@ -16,7 +16,7 @@ import { type Ask, Attention, type Decision } from '../../../domain/models/Atten
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
@@ -59,6 +59,12 @@ const PickContext = createContext<((task: TaskView) => void) | undefined>(undefi
 
 /** What a click lands on that acts by itself, so it does not pick the row as well. */
 const OWN_ACTION = 'button, a, input, textarea, select, label, pre, [role="button"]';
+
+/** The name of whoever holds a task, read alone, so a row draws again only when that name changes. */
+function useNameOf(staffId: string | undefined): string | undefined {
+  const selectors = useInjection(OfficeSelectors);
+  return useOfficeView((snapshot) => selectors.personById(snapshot, staffId)?.name);
+}
 
 /**
  * A row in the queue: focusable, so J and K move between rows and A, D and R act on the one in focus. Where the list
@@ -144,14 +150,16 @@ function PermissionRow({
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const snapshot = useSnapshot();
+  // Only the askers' names: the row draws again when one changes, not on every snapshot.
+  const names = useOfficeView((snapshot) =>
+    decision.asks.map((ask) => selectors.personById(snapshot, ask.task.staffId)?.name),
+  );
   const [note, setNote] = useState('');
   const [oneByOne, setOneByOne] = useState(false);
   const { people, tasks } = attention.askers(decision.asks);
   const single = decision.asks.length === 1;
   const first = decision.asks[0]!;
-  const nameOf = (ask: Ask) =>
-    selectors.personById(snapshot, ask.task.staffId)?.name ?? t('toast.someone');
+  const nameOf = (ask: Ask) => names[decision.asks.indexOf(ask)] ?? t('toast.someone');
 
   const answer = async (asks: readonly Ask[], reply: Answer) => {
     const words = note.trim();
@@ -361,16 +369,14 @@ function DecisionRow({
   decision: Decision;
   onStanding: (text: string, floorId: string) => void;
 }) {
-  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const snapshot = useSnapshot();
+  const held = useNameOf('task' in decision ? decision.task.staffId : undefined);
+  const name = held ?? t('toast.someone');
   switch (decision.kind) {
     case 'permission':
       return <PermissionRow decision={decision} onStanding={onStanding} />;
     case 'question': {
-      const name =
-        selectors.personById(snapshot, decision.task.staffId)?.name ?? t('toast.someone');
       return (
         <Row icon={<MessageCircleQuestion />} tone="warning" task={decision.task}>
           <StateTag tone="warning">{stateText(t, decision.display)}</StateTag>
@@ -397,8 +403,6 @@ function DecisionRow({
       );
     }
     case 'failed': {
-      const name =
-        selectors.personById(snapshot, decision.task.staffId)?.name ?? t('toast.someone');
       return (
         <Row icon={<AlertTriangle />} tone="error" task={decision.task}>
           <StateTag tone="error">{t('state.failed')}</StateTag>
@@ -471,13 +475,39 @@ function onQueueKey(event: KeyboardEvent<HTMLUListElement>) {
   event.preventDefault();
 }
 
+/** One packet ready for your review: merge it in one click where it is safe to, or open it in Review. */
+function ReadyRow({ task, onOpened }: { task: TaskView; onOpened: () => void }) {
+  const { t } = useTranslation();
+  const review = useInjection(Review);
+  const { run } = useInjection(OfficeStore);
+  const name = useNameOf(task.staffId);
+  return (
+    <Row icon={<Eye />} tone="info" task={task}>
+      <p className="text-xs font-semibold text-success">{t('state.readyForReview')}</p>
+      <p className="font-medium break-words">{task.title}</p>
+      {task.staffId && <p className="text-xs text-muted-foreground">{name}</p>}
+      <div className="flex flex-wrap gap-2">
+        {review.mergesInOneClick(task) && (
+          <Button
+            size="sm"
+            onClick={() => void run('tasks.ship', { taskId: task.id, way: 'merge' })}
+          >
+            {t('attention.merge')}
+          </Button>
+        )}
+        <Button size="sm" variant="outline" asChild>
+          <Link to={`/review?packet=${task.id}`} onClick={onOpened}>
+            {t('attention.openReview')}
+          </Link>
+        </Button>
+      </div>
+    </Row>
+  );
+}
+
 /** Work ready for your review, under the decisions: it blocks nobody, and opens its packet in Review. */
 function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpened: () => void }) {
   const { t } = useTranslation();
-  const review = useInjection(Review);
-  const selectors = useInjection(OfficeSelectors);
-  const snapshot = useSnapshot();
-  const { run } = useInjection(OfficeStore);
   return (
     <section aria-labelledby="decide-ready" className="border-t">
       <h3 id="decide-ready" className="px-4 pt-3 text-xs font-medium text-muted-foreground">
@@ -485,30 +515,7 @@ function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpe
       </h3>
       <ul>
         {tasks.map((task) => (
-          <Row key={task.id} icon={<Eye />} tone="info" task={task}>
-            <p className="text-xs font-semibold text-success">{t('state.readyForReview')}</p>
-            <p className="font-medium break-words">{task.title}</p>
-            {task.staffId && (
-              <p className="text-xs text-muted-foreground">
-                {selectors.personById(snapshot, task.staffId)?.name}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {review.mergesInOneClick(task) && (
-                <Button
-                  size="sm"
-                  onClick={() => void run('tasks.ship', { taskId: task.id, way: 'merge' })}
-                >
-                  {t('attention.merge')}
-                </Button>
-              )}
-              <Button size="sm" variant="outline" asChild>
-                <Link to={`/review?packet=${task.id}`} onClick={onOpened}>
-                  {t('attention.openReview')}
-                </Link>
-              </Button>
-            </div>
-          </Row>
+          <ReadyRow key={task.id} task={task} onOpened={onOpened} />
         ))}
       </ul>
     </section>
