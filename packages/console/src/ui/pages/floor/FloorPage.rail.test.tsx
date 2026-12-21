@@ -687,6 +687,19 @@ describe('FloorPage · the Needs-you rail', () => {
       }).toEqual({ closed: false, open: [true, true], after: false });
     });
 
+    it('opens at the top of its list, not where it was last scrolled to', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const list = rail().querySelector<HTMLElement>('[data-decide-list]')!;
+      list.scrollTop = 240;
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
+
+      // Assert
+      expect(list.scrollTop).toBe(0);
+    });
+
     it('keeps a row above the board for the Needs-you button wherever it shows, so it covers no card', async () => {
       // Arrange
       localStorage.setItem('cubo.floorLook', 'board');
