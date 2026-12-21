@@ -199,7 +199,11 @@ export class OfficeSelectors {
 
   /** Whether the turn that ended asks the user something. */
   needsReply(task: TaskView): boolean {
-    return task.status === 'idle' && (task.needsReply?.length ?? 0) > 0;
+    return (
+      task.status === 'idle' &&
+      (task.needsReply?.length ?? 0) > 0 &&
+      task.queuedMessages.length === 0
+    );
   }
 
   floorActivity(snapshot: OfficeSnapshot, floorId: string): FloorActivity {

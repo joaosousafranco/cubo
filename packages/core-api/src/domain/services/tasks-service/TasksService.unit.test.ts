@@ -14,6 +14,7 @@ import { DeskTaskFailure } from '../../models/DeskTaskFailure';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
+import { MessageAlreadySentFailure } from '../../models/MessageAlreadySentFailure';
 import { NoAssigneeFailure } from '../../models/NoAssigneeFailure';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 import { PlaybookNotFoundFailure } from '../../models/PlaybookNotFoundFailure';
@@ -997,6 +998,32 @@ Who: software-engineer
       },
     );
 
+    it('takes back a message held at the limit, so no turn starts when there is room', async () => {
+      // Arrange
+      const office = await loaded({
+        settings: { maxWorking: 1 },
+        staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Joan' })],
+        tasks: [aTask({ id: 'held', staffId: 'staff-2', status: 'idle', sessionId: 'old' })],
+      });
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      await office.tasksService.send('held', 'and the docs');
+
+      // Act
+      const [, failure] = office.tasksService.unqueue('held', 0, 'and the docs');
+      office.runtime.sessions[0]!.finishTurn();
+      await flush();
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        held: office.journal.get('held')!.queuedMessages,
+        status: office.journal.get('held')!.status,
+        sessions: office.runtime.sessions.length,
+      }).toEqual({ failure: undefined, held: [], status: 'idle', sessions: 1 });
+    });
+
     it('sends a message at the limit at once when the task’s person already works', async () => {
       // Arrange
       const office = await loaded({
@@ -1065,6 +1092,41 @@ Who: software-engineer
       await office.tasksService.send('task-1', 'and the docs');
 
       expect(office.journal.get('task-1')!.queuedMessages).toEqual(['and the docs']);
+    });
+
+    it('takes back a queued message, so it never goes', async () => {
+      // Arrange
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      await office.tasksService.send('task-1', 'and the docs');
+
+      // Act
+      const [, failure] = office.tasksService.unqueue('task-1', 0, 'and the docs');
+
+      // Assert
+      expect({ failure, queued: office.journal.get('task-1')!.queuedMessages }).toEqual({
+        failure: undefined,
+        queued: [],
+      });
+    });
+
+    it('refuses to take back a message that was already sent', async () => {
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+
+      const [, failure] = office.tasksService.unqueue('task-1', 0, 'gone');
+
+      expect(failure).toEqual(new MessageAlreadySentFailure('task-1'));
+    });
+
+    it('refuses to take back a message of an unknown task', async () => {
+      const office = await loaded();
+
+      const [, failure] = office.tasksService.unqueue('nope', 0, 'x');
+
+      expect(failure).toEqual(new TaskNotFoundFailure('nope'));
     });
 
     it('answers a raised hand', async () => {

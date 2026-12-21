@@ -13,6 +13,22 @@ import { OfficeSelectors } from './OfficeSelectors';
 describe('OfficeSelectors', () => {
   const selectors = new OfficeSelectors();
 
+  it('needs a reply only while the task is idle, asks, and has no answer queued', () => {
+    // Arrange
+    const asks = { status: 'idle', needsReply: [{ text: 'Which?', options: [] }] } as const;
+
+    // Act
+    const needs = {
+      asking: selectors.needsReply(aTask(asks)),
+      answered: selectors.needsReply(aTask({ ...asks, queuedMessages: ['the answer'] })),
+      working: selectors.needsReply(aTask({ ...asks, status: 'working' })),
+      silent: selectors.needsReply(aTask({ status: 'idle' })),
+    };
+
+    // Assert
+    expect(needs).toEqual({ asking: true, answered: false, working: false, silent: false });
+  });
+
   it('finds things by id', () => {
     // Arrange
     const snapshot = aSnapshot({ tasks: [aTask()] });

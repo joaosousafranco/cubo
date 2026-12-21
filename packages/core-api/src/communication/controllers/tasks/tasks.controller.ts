@@ -75,6 +75,15 @@ export class TasksController {
     );
   }
 
+  @Command('tasks.unqueue')
+  async unqueue(
+    @CommandInput('tasks.unqueue') { taskId, index, text }: ParsedCommand<'tasks.unqueue'>,
+  ): Promise<CommandResult> {
+    return commandResult(
+      await this.tasks.byYou(taskId, async () => this.tasks.unqueue(taskId, index, text)),
+    );
+  }
+
   @Command('tasks.answer')
   async answer(
     @CommandInput('tasks.answer') { taskId, optionId, note }: ParsedCommand<'tasks.answer'>,

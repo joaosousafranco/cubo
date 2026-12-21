@@ -58,6 +58,23 @@ describe('PersonCard', () => {
     }).toEqual({ header: 2, everywhere: 3 });
   });
 
+  it('lists the messages waiting in their task’s queue above the box to write in', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask({ status: 'working', queuedMessages: ['and the docs'] })],
+    });
+
+    // Act
+    renderCard(snapshot);
+
+    // Assert
+    const card = within(screen.getByRole('article', { name: 'Ada' }));
+    const list = card.getByRole('list', { name: 'Queued messages' });
+    expect(
+      list.compareDocumentPosition(card.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('shows how full the context of their work is, even before the office compacted it', () => {
     // Arrange
     const snapshot = aSnapshot({ tasks: [aTask({ usage: { used: 197_700, size: 1_000_000 } })] });
