@@ -369,7 +369,7 @@ describe('Attention', () => {
     ]);
   });
 
-  it('lists the work ready for review as the Review page does, the oldest packet first, and nothing else', () => {
+  it('lists the work the Review page lists as ready, the newest packet first as the bell lists it, and nothing else', () => {
     // Arrange
     const review = (since: string) => ({ since, summary: 'Done', checks: [] });
     const snapshot = aSnapshot({
@@ -401,7 +401,7 @@ describe('Attention', () => {
     const ready = attention.readyForReview(snapshot);
 
     // Assert
-    expect(ready.map((task) => task.id)).toEqual(['older-packet', 'newer-packet']);
+    expect(ready.map((task) => task.id)).toEqual(['newer-packet', 'older-packet']);
   });
 
   it('lists one floor’s permissions, needs and failures, the newest first, without rules or other floors', () => {
