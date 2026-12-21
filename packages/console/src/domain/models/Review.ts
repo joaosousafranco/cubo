@@ -44,6 +44,18 @@ export class Review {
       .sort((a, b) => a.review!.since.localeCompare(b.review!.since));
   }
 
+  /**
+   * Whether a packet merges in one click, with nothing to read or pick first: it has checks and every one passed, its
+   * branch has no conflict, no locked or uncommitted file and no files the person may not write, and it changed something.
+   */
+  mergesInOneClick(task: TaskView): boolean {
+    const review = task.review;
+    if (!review || !task.worktree || review.answer || review.uncommitted || review.refused)
+      return false;
+    if (review.mergeConflict || review.conflicts?.length || review.locked?.length) return false;
+    return review.checks.length > 0 && review.checks.every((check) => check.passed);
+  }
+
   /** Pull requests the office follows until their branch reaches the base, the newest first. */
   followedPullRequests(snapshot: Pick<OfficeSnapshot, 'tasks'>): readonly TaskView[] {
     return snapshot.tasks

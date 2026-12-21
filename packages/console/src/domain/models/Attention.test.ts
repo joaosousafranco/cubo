@@ -373,4 +373,76 @@ describe('Attention', () => {
     // Assert
     expect(ready.map((task) => task.id)).toEqual(['older-packet', 'newer-packet']);
   });
+
+  it('lists one floor’s permissions, needs and failures, the newest first, without rules or other floors', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          id: 'here-ask',
+          status: 'waiting',
+          pendingPermission: request('Run npm test', '2026-12-12T10:04:00.000Z'),
+        }),
+        aTask({
+          id: 'there-ask',
+          floorId: 'floor-2',
+          status: 'waiting',
+          pendingPermission: request('Run npm test', '2026-12-12T10:00:00.000Z'),
+        }),
+        aTask({
+          id: 'there-only',
+          floorId: 'floor-2',
+          status: 'waiting',
+          pendingPermission: request('Edit b.ts', '2026-12-12T10:00:00.000Z'),
+        }),
+        aTask({ id: 'here-failed', status: 'failed', updatedAt: '2026-12-12T10:01:00.000Z' }),
+        aTask({
+          id: 'here-question',
+          status: 'idle',
+          updatedAt: '2026-12-12T10:06:00.000Z',
+          needsReply: [{ text: 'Which one?', options: [] }],
+        }),
+        aTask({
+          id: 'there-failed',
+          floorId: 'floor-2',
+          status: 'failed',
+          updatedAt: '2026-12-12T10:09:00.000Z',
+        }),
+      ],
+      rules: [aRule({ id: 'r1', suggested: true })],
+    });
+
+    // Act
+    const decisions = attention.floorDecisions(snapshot, 'floor-1');
+
+    // Assert
+    expect(
+      decisions.map((decision) =>
+        decision.kind === 'permission'
+          ? `${decision.key}:${decision.asks.map((ask) => ask.task.id).join(',')}@${decision.since}`
+          : decision.key,
+      ),
+    ).toEqual([
+      'question:here-question',
+      'permission:run npm test\n:here-ask@2026-12-12T10:04:00.000Z',
+      'failed:here-failed',
+    ]);
+  });
+
+  it('lists only one floor’s work ready for review', () => {
+    // Arrange
+    const review = { since: '2026-12-12T10:00:00.000Z', summary: 'Done', checks: [] };
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'here', status: 'idle', review }),
+        aTask({ id: 'there', floorId: 'floor-2', status: 'idle', review }),
+      ],
+    });
+
+    // Act
+    const ready = attention.floorReady(snapshot, 'floor-1');
+
+    // Assert
+    expect(ready.map((task) => task.id)).toEqual(['here']);
+  });
 });
