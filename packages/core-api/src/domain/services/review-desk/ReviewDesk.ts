@@ -128,7 +128,9 @@ export class ReviewDesk {
       this.specChanges.of(task.id)?.deltas.length ?? 0,
     );
     const current = this.journal.get(task.id)!;
-    if (current.turns !== task.turns || current.status !== 'idle') return;
+    // A task rewound while its checks ran waits for the user's message, not for a packet.
+    if (current.turns !== task.turns || current.status !== 'idle' || current.recap !== undefined)
+      return;
     this.journal.save({
       ...current,
       review: {
