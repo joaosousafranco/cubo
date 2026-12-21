@@ -114,7 +114,7 @@ describe('FloorWhiteboard', () => {
         createdAt: '2026-12-11T10:01:00.000Z',
       }),
     ]);
-    const working = screen.getByRole('region', { name: 'Working, 2' });
+    const working = screen.getByRole('region', { name: 'Working, 4' });
 
     // Assert
     expect({

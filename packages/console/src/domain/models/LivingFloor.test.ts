@@ -278,7 +278,7 @@ describe('LivingFloor', () => {
     });
   });
 
-  it('lays out the whiteboard columns left to right, the main work in each, the soonest round first', () => {
+  it('lays out the whiteboard columns left to right, every open task in each, sub-tasks too, the soonest round first', () => {
     // Arrange
     const plan = [{ content: 'Fix', status: 'in_progress', priority: 'medium' }] as const;
     const snapshot = snapshotWith([
@@ -302,7 +302,7 @@ describe('LivingFloor', () => {
         parentTaskId: 'w',
         staffId: 'staff-2',
         status: 'working',
-        title: 'Hidden sub-task',
+        title: 'Sub-task',
       }),
       aTask({ id: 'idle', status: 'idle', title: 'Idle, finishing' }),
       aTask({
@@ -321,12 +321,58 @@ describe('LivingFloor', () => {
     // Assert
     expect(lanes.map((lane) => [lane.column, lane.cards.map((card) => card.task.title)])).toEqual([
       ['queued', ['Queued']],
-      ['working', ['Working', 'Working two', 'Idle, finishing']],
+      ['working', ['Working', 'Working two', 'Sub-task', 'Idle, finishing']],
       ['needsYou', ['Asks a question']],
       ['failed', ['Failed']],
       ['readyForReview', []],
       ['next', ['Soon', 'Later']],
     ]);
+  });
+
+  it('counts Working, Needs you and Queued on the floor list as the whiteboard does, on one snapshot', () => {
+    // Arrange
+    const snapshot = snapshotWith([
+      aTask({ id: 'lead', status: 'idle', title: 'Lead with a helper' }),
+      aTask({ id: 'helper', parentTaskId: 'lead', staffId: 'staff-2', status: 'working' }),
+      aTask({
+        id: 'asking-helper',
+        parentTaskId: 'lead',
+        staffId: 'staff-2',
+        status: 'waiting',
+        pendingPermission: { id: 'p', title: 'Run tests', options: [], requestedAt: NOW },
+      }),
+      aTask({ id: 'question', status: 'idle', needsReply: [{ text: 'Q?', options: [] }] }),
+      aTask({ id: 'rewound', status: 'idle', recap: 'Up to there' }),
+      aTask({ id: 'working', status: 'working' }),
+      aTask({ id: 'finishing', status: 'idle' }),
+      aTask({
+        id: 'between-rounds',
+        status: 'idle',
+        repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' },
+      }),
+      aTask({ id: 'starting', status: 'starting' }),
+      aTask({ id: 'queued', status: 'queued', staffId: undefined }),
+      aTask({ id: 'broke', status: 'failed' }),
+      aTask({ id: 'stopped', status: 'stopped' }),
+    ]);
+
+    // Act
+    const activity = selectors.floorActivity(snapshot, 'floor-1');
+    const lanes = livingFloor.floorBoard(snapshot, 'floor-1');
+    const column = (name: string) => lanes.find((lane) => lane.column === name)?.cards.length;
+
+    // Assert
+    expect({
+      list: { working: activity.working, needsYou: activity.needsYou, queued: activity.queued },
+      whiteboard: {
+        working: column('working'),
+        needsYou: column('needsYou'),
+        queued: column('queued'),
+      },
+    }).toEqual({
+      list: { working: 4, needsYou: 3, queued: 2 },
+      whiteboard: { working: 4, needsYou: 3, queued: 2 },
+    });
   });
 
   it('puts the lead, step and next round on each whiteboard card', () => {

@@ -211,13 +211,12 @@ export class LivingFloor {
   }
 
   /**
-   * The floor's whiteboard as a board: every main piece of work in the column where it stands, the columns left to right,
-   * the soonest round first in the "next" column and the latest-touched first in the others. Sub-tasks are left to the
-   * hand-over lines; idle work with nothing pending is left off.
+   * The floor's whiteboard as a board: every open task, sub-tasks too, in the column where it stands, the columns left to
+   * right, the soonest round first in the "next" column and the latest-touched first in the others; stopped work is left
+   * off. Its Working, Needs you and Queued columns count what the floor list counts (`floorActivity`).
    */
   floorBoard(snapshot: OfficeSnapshot, floorId: string): BoardLane[] {
     const cards = this.selectors.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
-      if (task.parentTaskId !== undefined) return [];
       const column = this.boardColumnOf(snapshot, task);
       return column ? [{ column, card: this.cardOf(snapshot, task) }] : [];
     });
