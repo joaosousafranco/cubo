@@ -22,13 +22,14 @@ import { type CardState, OfficeSelectors } from '../../../domain/models/OfficeSe
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
 import { PersonContexts } from '../../../domain/models/PersonContexts';
+import { TaskTree } from '../../../domain/models/TaskTree';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
 import { leavesIn } from '../../components/people/ReleaseCountdown';
-import { detailText } from '../../components/people/StatusBadge';
+import { detailText, moreText } from '../../components/people/StatusBadge';
 import { type BubbleBox, CARD_SHIFTS, moved, placeAll } from './BubblePlacement';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS } from './FloorWhiteboard';
@@ -794,7 +795,6 @@ function PersonMark({
   onPerson,
   sway = false,
   mirror = false,
-  atDesk = true,
 }: {
   seat: Point;
   person: StaffMemberView;
@@ -802,20 +802,23 @@ function PersonMark({
   /** Whether they stand and move a little, as at a game. */
   sway?: boolean;
   mirror?: boolean;
-  /** Whether they sit at a desk, where they take a pose; the lounge is for people without work. */
-  atDesk?: boolean;
 }) {
   const selectors = useInjection(OfficeSelectors);
+  const taskTree = useInjection(TaskTree);
   const floorLeads = useInjection(FloorLeads);
-  const livingFloor = useInjection(LivingFloor);
   const workSigns = useInjection(WorkSigns);
   const { t } = useTranslation();
-  const { status, leads, pose, sign } = useOfficeView((snapshot) => ({
-    status: selectors.personState(snapshot, person.id),
-    leads: floorLeads.isLead(snapshot, person),
-    pose: atDesk ? livingFloor.poseOf(snapshot, person) : undefined,
-    sign: workSigns.workSign(snapshot, person),
-  }));
+  const { status, leads, sign, display, detail } = useOfficeView((snapshot) => {
+    const task = selectors.cardTaskOf(snapshot, person.id);
+    return {
+      status: selectors.personState(snapshot, person.id),
+      leads: floorLeads.isLead(snapshot, person),
+      sign: workSigns.workSign(snapshot, person),
+      display: task && selectors.displayStateOf(snapshot, task),
+      detail: task && taskTree.stateDetailOf(snapshot, task),
+    };
+  });
+  const more = display && moreText(t, display, detail);
   const open = (anchor: Element) => onPerson(person, anchor);
   return (
     <PersonHover person={person}>
@@ -827,7 +830,7 @@ function PersonMark({
           person.name,
           ...(leads ? [t('lead.badge')] : []),
           t(`state.${status}`),
-          ...(pose ? [t(`living.pose.${pose}`)] : []),
+          ...(more ? [more] : []),
         ].join(', ')}
         onClick={(event) => open(event.currentTarget)}
         onKeyDown={activate(open)}
@@ -1577,7 +1580,6 @@ function LoungeRoom({ lounge, onPerson }: { lounge: Lounge; onPerson: SceneProps
         onPerson={onPerson}
         sway={spot.activity === 'paddle' || spot.activity === 'arcade' || spot.activity === 'chat'}
         mirror={spot.mirror}
-        atDesk={false}
       />
     ),
   }));
