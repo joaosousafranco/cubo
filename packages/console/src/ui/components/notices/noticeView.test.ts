@@ -27,6 +27,17 @@ const outcome = (
 });
 
 describe('noticeView', () => {
+  it('reads a notice of a kind this console does not know as a neutral update, from a newer office', () => {
+    // Arrange
+    const future: NoticeBody = JSON.parse('{"kind":"fromANewerOffice","staffId":"staff-1"}');
+
+    // Act
+    const view = viewOf(future);
+
+    // Assert
+    expect(view).toEqual({ title: 'The office has news this page cannot show yet.', tone: 'info' });
+  });
+
   it('tells of a hire and opens the person, while they are here', () => {
     // Act
     const here = viewOf({

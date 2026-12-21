@@ -217,5 +217,8 @@ export function noticeView(
         link: `/floors/${notice.floorId}/rules?rules=spec`,
       };
     }
+    default:
+      // A newer office may send a kind this page does not know yet: it reads as a neutral update, never as an error.
+      return { title: t('toast.unknownKind'), tone: 'info' };
   }
 }

@@ -2351,6 +2351,7 @@ export const pt: Dictionary = {
     scheduledRun: 'Ronda agendada {{n}}',
   },
   toast: {
+    unknownKind: 'O escritório tem novidades que esta página ainda não consegue mostrar.',
     specApplied_one: '1 requisito de “{{task}}” mudou na especificação do piso',
     specApplied_other: '{{count}} requisitos de “{{task}}” mudaram na especificação do piso',
     specSkipped: 'Não aplicados: {{titles}}',
