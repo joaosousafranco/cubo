@@ -1546,10 +1546,15 @@ export const en = {
       commandHint: 'Runs {{run}} in the floor’s folder, with no model.',
       commandStateHint:
         'Runs {{run}} in the floor’s folder, with no model; what it prints becomes the app’s state.',
+      commandLeadHint: 'What it prints starts its lead.',
       page: 'Show its page',
       pageHint: 'In the app’s screen. The page cannot reach the network.',
       lead: 'Ask its lead',
       leadHint: 'Work that needs judgment becomes a task for its lead ({{type}}).',
+      leadsHint:
+        'Work that needs judgment becomes a task for its lead ({{type}}). A command that starts its lead may also hand work to: {{types}}.',
+      leadStartsHint:
+        'Commands marked to start the lead start a task with what they print, without asking.',
       tools: 'Let people use it',
       toolsHint: 'People on the floor can run the commands switched on through their tools.',
       automations: 'Let automations run it',
@@ -1585,6 +1590,10 @@ export const en = {
     resize: 'Resize the app',
     resizeHint: 'Drag, or use the arrow keys, to resize the app; double-click for its usual height',
     loadingPage: 'Opening the page…',
+    inputRefused: {
+      tooLong: '“{{title}}” did not run: the page gave it more than {{max}} characters.',
+      control: '“{{title}}” did not run: the page gave it control characters.',
+    },
     inDock: 'Open in the side pane',
     manage: 'Manage in Library',
     screens: 'Screens',
