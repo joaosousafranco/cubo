@@ -335,6 +335,8 @@ export class TeamworkService {
       // The sub-task is in the journal: it was just read from it, and closing keeps it.
       this.journal.save({ ...this.journal.get(subTask.id)!, dismissedAt: this.clock.now() });
     }
+    // The dismissal happened: a storage failure letting people go is not its failure, the hourly check goes on.
+    const [released] = await this.staffService.releaseFree(from.floorId);
     this.events.publish({ type: 'office.changed' });
     await this.leaving.sweep(from.floorId);
     return Ok(this.teamwork.describeDismissal(person.name));

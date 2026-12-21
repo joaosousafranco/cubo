@@ -16,7 +16,7 @@ export class StaffingPolicies {
     const { autoHire, ...rest } = { ...floor.staffing, ...staffing };
     return Ok({
       ...floor,
-      staffing: { ...rest, ...(autoHire === null || autoHire === undefined ? {} : { autoHire }) },
+      staffing: autoHire === null || autoHire === undefined ? {} : { autoHire },
     });
   }
 }

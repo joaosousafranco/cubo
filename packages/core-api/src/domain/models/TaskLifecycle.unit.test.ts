@@ -348,11 +348,27 @@ describe('TaskLifecycle', () => {
       expect(queued).toEqual({
         ...newTask(),
         staffId: undefined,
+        handedOverFrom: ['staff-1'],
         agentTypeId: 'tester',
         harnessId: 'gemini',
         status: 'queued',
         updatedAt: LATER,
       });
+    });
+
+    it('remembers everyone who handed a task over', () => {
+      // Arrange
+      const idle = newTask({ status: 'idle', staffId: 'staff-2', handedOverFrom: ['staff-1'] });
+
+      // Act
+      const [queued] = models.taskLifecycle.handTaskOver(
+        idle,
+        { id: 'tester', harnessId: 'gemini' },
+        LATER,
+      );
+
+      // Assert
+      expect(queued!.handedOverFrom).toEqual(['staff-1', 'staff-2']);
     });
 
     it('closes a task that is not running', () => {

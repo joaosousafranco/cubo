@@ -2430,7 +2430,6 @@ export const pt: Dictionary = {
     autoHiredTag: 'contratação automática',
     hiredUser: '{{name}} entrou como {{type}}',
     released: '{{name}} saiu do escritório',
-    releasedAfter: '{{name}} saiu após {{time}} sem trabalho',
     releasedDetail: 'A secretária e a pasta desapareceram.',
     left_one: '{{name}} saiu depois da sua tarefa',
     left_other: '{{count}} pessoas saíram depois das suas tarefas',

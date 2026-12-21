@@ -59,7 +59,7 @@ import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../spec-change-service/SpecChangeService';
-import type { TaskHireFailure } from '../staff-service/StaffService';
+import { StaffService, type TaskHireFailure } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -183,6 +183,7 @@ export class TasksService {
     private readonly attachments: AttachmentStore,
     private readonly events: OfficeEvents,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
+    @Inject(forwardRef(() => StaffService)) private readonly staffService: StaffService,
     @Inject(forwardRef(() => PlaybookLibrary)) private readonly playbooks: PlaybookLibrary,
     private readonly settings: SettingsService,
     private readonly notices: TaskNotices,

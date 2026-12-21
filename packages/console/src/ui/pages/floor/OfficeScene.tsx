@@ -913,14 +913,12 @@ const fillText = (fill: NonNullable<CardContent['fill']>) => ` · ${fill.percent
 type CardModels = {
   readonly personContexts: PersonContexts;
   readonly nameCards: NameCards;
-  readonly selectors: OfficeSelectors;
 };
 
 function cardContent(
   models: CardModels,
   snapshot: OfficeSnapshot,
   person: StaffMemberView,
-  t: TFunction,
 ): CardContent {
   const context = models.personContexts.personContext(snapshot, person);
   const named = {
@@ -1345,7 +1343,6 @@ export function OfficeScene({
   onOpenApp,
   highlight,
 }: SceneProps) {
-  const selectors = useInjection(OfficeSelectors);
   const nameCards = useInjection(NameCards);
   const personContexts = useInjection(PersonContexts);
   const floorApps = useInjection(Apps);

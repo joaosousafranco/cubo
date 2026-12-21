@@ -70,6 +70,8 @@ export type Task = {
   readonly floorId: string;
   /** Nobody yet: the task waits in the queue for the first person of its agent type to be free, or for a hire. */
   readonly staffId?: string;
+  /** Who gave the task up at a playbook hand-over: they had work, though no task names them any more. */
+  readonly handedOverFrom?: readonly string[];
   readonly agentTypeId: string;
   readonly harnessId: string;
   readonly title: string;

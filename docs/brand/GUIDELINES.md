@@ -130,5 +130,5 @@ so `cn('bg-warning/15', late && 'text-warning')` is caught) and pins those ratio
 - Plain, specific and active: say what happens ("New task", "Hire an agent"), and keep an action's name the same
   through the whole flow.
 - Errors say what went wrong and what to do next. Empty states invite the next step.
-- The office vocabulary is shared by the UI and the code: floors, departments, desks, the lounge, tasks, review,
+- The office vocabulary is shared by the UI and the code: floors, departments, desks, tasks, review,
   hiring.

@@ -515,6 +515,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     attachments,
     notices,
     lead,
+    staffService,
     playbookLibrary,
     settingsProvider,
     new TaskNotices(),
