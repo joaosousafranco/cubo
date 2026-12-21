@@ -43,7 +43,9 @@ describe('EmptyFloorCard and the floor’s controls', () => {
   it('takes its own row below the floor, so it covers none of the floor’s controls at any size', () => {
     // Arrange
     renderEmptyFloor();
-    const floorBox = screen.getByRole('region', { name: 'Office view' }).parentElement;
+    const floorBox = screen
+      .getByRole('region', { name: 'Office view' })
+      .closest('[data-floor-box]');
     const page = floorBox?.parentElement;
     const controls = [
       ...screen.getAllByRole('button', { name: 'Hire' }),

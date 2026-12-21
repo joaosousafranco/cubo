@@ -1,6 +1,7 @@
 import type { FloorView, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { EllipsisVertical, NotebookPen, Sofa, UserPlus, UserX } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
@@ -22,6 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../components/primitives/dropdown-menu';
+import { cn } from '../../components/primitives/utils';
 import { RepeatStatus } from '../../components/repeat/RepeatBar';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS, columnKey } from './FloorWhiteboard';
@@ -36,6 +38,8 @@ type BoardProps = {
   readonly onPerson: (person: StaffMemberView, anchor: Element) => void;
   /** The clock or the whiteboard card was picked; the floor's whiteboard opens over the view. */
   readonly onOpenBoard: () => void;
+  /** The person picked from the Needs-you rail, whose card is ringed and brought into view. */
+  readonly highlight?: string | undefined;
 };
 
 /** The time now as the card reads it, "HH:MM" on a 24-hour face. */
@@ -176,10 +180,16 @@ function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: (
 function BoardPerson({
   person,
   onPerson,
+  highlighted = false,
 }: {
   person: StaffMemberView;
   onPerson: BoardProps['onPerson'];
+  highlighted?: boolean;
 }) {
+  const card = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (highlighted) card.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [highlighted]);
   const workSigns = useInjection(WorkSigns);
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
@@ -203,9 +213,14 @@ function BoardPerson({
     <li>
       <PersonHover person={person}>
         <button
+          ref={card}
           type="button"
+          data-highlighted={highlighted || undefined}
           onClick={(event) => onPerson(person, event.currentTarget)}
-          className="flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm"
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm',
+            highlighted && 'border-warning ring-2 ring-warning',
+          )}
         >
           <span className="relative shrink-0">
             <Avatar look={person.look} name={person.name} size={40} />
@@ -241,7 +256,14 @@ function BoardPerson({
 }
 
 /** The floor as a board: a column per department, a card per person at work, and the lounge for whoever has none. */
-export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }: BoardProps) {
+export function BoardView({
+  floor,
+  groups,
+  lounge = [],
+  onPerson,
+  onOpenBoard,
+  highlight,
+}: BoardProps) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
   const away = new Set(lounge.map((person) => person.id));
@@ -319,7 +341,12 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
               ) : (
                 <ul className="flex flex-col gap-2">
                   {staff.map((person) => (
-                    <BoardPerson key={person.id} person={person} onPerson={onPerson} />
+                    <BoardPerson
+                      key={person.id}
+                      person={person}
+                      onPerson={onPerson}
+                      highlighted={person.id === highlight}
+                    />
                   ))}
                 </ul>
               )}
@@ -352,7 +379,12 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
             ) : (
               <ul className="flex flex-col gap-2">
                 {lounge.map((person) => (
-                  <BoardPerson key={person.id} person={person} onPerson={onPerson} />
+                  <BoardPerson
+                    key={person.id}
+                    person={person}
+                    onPerson={onPerson}
+                    highlighted={person.id === highlight}
+                  />
                 ))}
               </ul>
             )}

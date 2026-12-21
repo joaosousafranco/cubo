@@ -8,10 +8,12 @@ import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
 import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
+import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Attention } from '../../../domain/models/Attention';
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
 import i18n from '../../i18n/i18n';
@@ -594,7 +596,7 @@ describe('DecideList', () => {
     });
 
     // Act
-    await user.click(screen.getAllByRole('button', { name: 'Restart' })[1]!);
+    await user.click(screen.getAllByRole('button', { name: 'Retry' })[1]!);
 
     // Assert
     expect({
@@ -606,6 +608,165 @@ describe('DecideList', () => {
       why: expect.anything(),
       commands: [{ name: 'tasks.restart', input: { taskId: 'task-2' } }],
     });
+  });
+
+  it('opens a failed task to read its error, or gives its work to someone else', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [aTask({ status: 'failed', prompt: 'Round VAT to cents' })],
+    });
+    const row = screen.getByRole('listitem');
+
+    // Act
+    await user.click(within(row).getByRole('button', { name: 'Read the error' }));
+    const opened = locationSpy.current;
+    await user.click(within(row).getByRole('button', { name: 'Give to someone else' }));
+
+    // Assert
+    expect({
+      who: within(row).getByText(/^Ada on/).textContent,
+      opened,
+      prompt: (await screen.findByRole('dialog')).querySelector('textarea')?.value,
+    }).toEqual({
+      who: 'Ada on “Fix the VAT rounding” · just now',
+      opened: '/?person=staff-1&task=task-1',
+      prompt: 'Round VAT to cents',
+    });
+  });
+
+  it('sends a message to a task that waits for one, and keeps the box empty until there are words', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+    const send = screen.getByRole('button', { name: 'Send' });
+    const idle = send.hasAttribute('disabled');
+
+    // Act
+    await user.type(box, '  Use the new rate{Enter}');
+
+    // Assert
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.send',
+        input: { taskId: 'task-1', text: 'Use the new rate' },
+      }),
+    );
+    expect({ idle, box: (box as HTMLInputElement).value }).toEqual({ idle: true, box: '' });
+  });
+
+  it('sends nothing when the message box is submitted empty', () => {
+    // Arrange
+    const { client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+
+    // Act
+    fireEvent.submit(box.closest('form')!);
+
+    // Assert
+    expect(client.commands).toEqual([]);
+  });
+
+  it('keeps the message when the office refuses it', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    client.commandResults['tasks.send'] = Fail(new OfficeFailure({ name: 'Refused' }));
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+
+    // Act
+    await user.type(box, 'Carry on');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    await waitFor(() => expect(client.commands).toHaveLength(1));
+    expect((box as HTMLInputElement).value).toBe('Carry on');
+  });
+
+  it('merges a packet in one click when its checks passed, and only then', async () => {
+    // Arrange
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const packet = (checks: (typeof passed)[]) => ({
+      since: NOW,
+      summary: 'Done',
+      checks,
+    });
+    const worktree = { repository: '/r', path: '/w', branch: 'task/a' };
+    const { user, client } = render({
+      tasks: [
+        aTask({ id: 'green', title: 'Green', status: 'idle', worktree, review: packet([passed]) }),
+        aTask({
+          id: 'red',
+          title: 'Red',
+          status: 'idle',
+          worktree,
+          review: packet([{ ...passed, passed: false }]),
+        }),
+      ],
+    });
+    const [green, red] = screen.getAllByRole('listitem');
+
+    // Act
+    await user.click(within(green!).getByRole('button', { name: 'Merge' }));
+
+    // Assert
+    expect({
+      who: within(green!).getByText('Ada').textContent,
+      red: within(red!).queryByRole('button', { name: 'Merge' }),
+      commands: client.commands,
+    }).toEqual({
+      who: 'Ada',
+      red: null,
+      commands: [{ name: 'tasks.ship', input: { taskId: 'green', way: 'merge' } }],
+    });
+  });
+
+  it('picks a row by a click on it or Enter, but not by a click on its own controls', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'failed' })],
+    });
+    const picked: string[] = [];
+    const { user } = renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={[]}
+        onOpened={() => undefined}
+        onPick={(task) => picked.push(task.id)}
+      />,
+      { snapshot },
+    );
+    const row = screen.getByRole('listitem');
+
+    // Act
+    await user.click(within(row).getByText('“Fix the VAT rounding” failed'));
+    await user.click(within(row).getByRole('button', { name: 'Retry' }));
+    row.focus();
+    await user.keyboard('{Enter}');
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Retry' }), { key: 'Enter' });
+    fireEvent.keyDown(row, { key: 'x' });
+
+    // Assert
+    expect(picked).toEqual(['task-1', 'task-1']);
+  });
+
+  it('says what the list asks when it has nothing to decide', () => {
+    // Arrange
+    const snapshot = aSnapshot();
+
+    // Act
+    renderWithOffice(
+      <DecideList decisions={[]} ready={[]} onOpened={() => undefined} empty="Nothing needs you" />,
+      { snapshot },
+    );
+
+    // Assert
+    expect(screen.getByText('Nothing needs you')).toBeTruthy();
   });
 
   it('accepts or dismisses a proposed rule', async () => {
