@@ -8,10 +8,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { writeClosedTranscripts } from './transcripts.mjs';
+
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const MAIN = join(ROOT, 'packages/core-api/dist/src/main.js');
 export const FAKE_AGENT = join(ROOT, 'packages/core-api/test/fixtures/fake-acp-agent.mts');
 export const REFERENCE_OFFICE = join(ROOT, 'scripts/perf/fixtures/reference-office');
+/** The closed tasks' transcripts the reference office holds once copied, written then: see lib/transcripts.mjs. */
+export const CLOSED_TRANSCRIPTS = join(ROOT, 'scripts/perf/fixtures/closed-transcripts.json');
 export const PROJECT_NAMES = ['atlas', 'harbour', 'meadow'];
 
 const require = createRequire(join(ROOT, 'packages/core-api/package.json'));
@@ -75,25 +79,30 @@ export async function swapInJsonFiles(folder, swaps) {
   }
 }
 
-/** A fresh copy of the reference office, with its projects made and this computer's paths filled in. */
+/** A fresh copy of the reference office, with its closed transcripts written, its projects made and this computer's
+ * paths filled in. Nothing is left in the temp folder when a step fails. */
 export async function copyReferenceOffice() {
   const root = await mkdtemp(join(tmpdir(), 'cubo-perf-'));
   const dataDir = join(root, 'data');
-  await cp(REFERENCE_OFFICE, dataDir, { recursive: true });
-  const swaps = Object.fromEntries(
-    Object.entries(PLACEHOLDERS()).map(([key, value]) => [key, inJson(value)]),
-  );
-  for (const name of PROJECT_NAMES) {
-    const project = join(root, 'projects', name);
-    await makeProject(project);
-    swaps[`@@PERF_PROJECT_${name}@@`] = inJson(project);
+  const dispose = () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  let copied = false;
+  try {
+    await cp(REFERENCE_OFFICE, dataDir, { recursive: true });
+    await writeClosedTranscripts(dataDir, CLOSED_TRANSCRIPTS);
+    const swaps = Object.fromEntries(
+      Object.entries(PLACEHOLDERS()).map(([key, value]) => [key, inJson(value)]),
+    );
+    for (const name of PROJECT_NAMES) {
+      const project = join(root, 'projects', name);
+      await makeProject(project);
+      swaps[`@@PERF_PROJECT_${name}@@`] = inJson(project);
+    }
+    await swapInJsonFiles(dataDir, swaps);
+    copied = true;
+    return { root, dataDir, dispose };
+  } finally {
+    if (!copied) await dispose();
   }
-  await swapInJsonFiles(dataDir, swaps);
-  return {
-    root,
-    dataDir,
-    dispose: () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
-  };
 }
 
 /** The placeholders to put back in place of this computer's paths, longest first. */
