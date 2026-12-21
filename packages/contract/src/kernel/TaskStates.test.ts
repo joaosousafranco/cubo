@@ -182,12 +182,13 @@ describe('TaskStates', () => {
       ]);
     });
 
-    it("never names the director's desk Needs you, whatever it waits for", () => {
+    it("names the director's desk Needs you only while it asks the user something, else working", () => {
       // Arrange
       const desks = [
         task({ desk: true, status: 'waiting', pendingPermission: permission() }),
         task({ desk: true, status: 'waiting', pendingPermission: permission(true) }),
         task({ desk: true, needsReply: [{ text: 'Which floor?', options: [] }] }),
+        task({ desk: true, needsReply: [] }),
         task({ desk: true }),
         task({ desk: true, status: 'working' }),
       ];
@@ -197,8 +198,9 @@ describe('TaskStates', () => {
 
       // Assert
       expect(shown).toEqual([
-        { state: 'working' },
-        { state: 'working' },
+        { state: 'needsYou', need: 'approve', title: 'npm test' },
+        { state: 'needsYou', need: 'question' },
+        { state: 'needsYou', need: 'question' },
         { state: 'working' },
         { state: 'working' },
         { state: 'working' },
