@@ -69,10 +69,7 @@ const withTask = (change: (task: TaskView) => TaskView, taskId: string): OfficeS
 
 const selectors = new OfficeSelectors(new TaskStates());
 const floor = reference.floors[0]!;
-const layout = layoutOffice(
-  selectors.departmentGroups(reference, floor),
-  selectors.loungeOf(reference, floor.id),
-);
+const layout = layoutOffice(selectors.departmentGroups(reference, floor));
 const nothing = () => {};
 
 /**

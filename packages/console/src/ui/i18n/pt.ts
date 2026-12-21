@@ -84,8 +84,6 @@ export const pt: Dictionary = {
     failed_other: '{{count}} falharam',
     queued_one: '{{count}} na fila',
     queued_other: '{{count}} na fila',
-    idle_one: '{{count}} sem trabalho',
-    idle_other: '{{count}} sem trabalho',
     collapse: 'Recolher os pisos',
     expand: 'Expandir os pisos',
     moveUp: 'Subir',
@@ -113,7 +111,7 @@ export const pt: Dictionary = {
   },
   floor: {
     about:
-      'Um piso é uma pasta de projeto. Os seus departamentos têm as pessoas que contratou; dê uma tarefa e a pessoa certa pega nela. Num piso git, cada tarefa trabalha numa worktree própria. Quem fica sem trabalho espera na sala de descanso e sai passado algum tempo.',
+      'Um piso é uma pasta de projeto. Os seus departamentos têm as pessoas que contratou; dê uma tarefa e a pessoa certa pega nela. Num piso git, cada tarefa trabalha numa worktree própria. Cada pessoa sai do piso quando a sua última tarefa é fechada.',
     look: 'Vista do piso',
     git: 'git',
     gitBranch: 'git · {{branch}}',
@@ -145,9 +143,6 @@ export const pt: Dictionary = {
       needsYou_other: '{{count}} precisam de si',
       queued_one: '{{count}} na fila',
       queued_other: '{{count}} na fila',
-      idle_one: '{{count}} sem trabalho',
-      idle_other: '{{count}} sem trabalho',
-      idleFire: 'Despedir quem está sem trabalho',
     },
     rail: {
       title: 'Precisa de si',
@@ -186,13 +181,6 @@ export const pt: Dictionary = {
     editDepartment: 'Editar departamento',
     removeDepartment: 'Remover departamento',
     emptyDepartment: 'Ainda ninguém aqui.',
-    lounge: 'Sala de descanso',
-    loungeEmpty: 'Todos têm trabalho.',
-    fireLounge: 'Despedir todos os que estão na sala de descanso',
-    fireLoungeHint_one: '{{count}} pessoa sem trabalho',
-    fireLoungeHint_other: '{{count}} pessoas sem trabalho',
-    withoutWork: 'Sem trabalho · sai em {{time}}',
-    leavesIn: 'sai em {{time}}',
     sceneLabel: 'O escritório em {{name}}',
   },
 
@@ -1021,10 +1009,6 @@ export const pt: Dictionary = {
     autoHireOffice: 'Como no escritório',
     autoHireOn: 'Sim',
     autoHireOff: 'Não',
-    release: 'Dispensar pessoas sem trabalho',
-    keepHours: 'Manter as pessoas durante horas após a última tarefa',
-    releaseHint:
-      'Ninguém sai enquanto houver trabalho em fila que saiba fazer. Uma tarefa parada continua a prender a sua pessoa.',
     queue: 'À espera de lugar',
     next: 'A seguir',
     why: {
@@ -1281,7 +1265,6 @@ export const pt: Dictionary = {
       agentTypes: 'Abrir tipos de agente',
       harnesses: 'Abrir harnesses',
       addDepartment: 'Adicionar um departamento',
-      fireLounge: 'Despedir todos os que estão na sala de descanso',
       addFloor: 'Adicionar um piso',
       settings: 'Definições do escritório',
       themeLight: 'Usar o tema claro',
@@ -1404,19 +1387,6 @@ export const pt: Dictionary = {
       shuffle: 'Novo aspeto',
       modelHint:
         'Vale a partir da próxima tarefa. Um turno já a decorrer termina com o modelo atual.',
-    },
-    fireLounge: {
-      title_one: 'Despedir a pessoa da sala de descanso?',
-      title_other: 'Despedir as {{count}} pessoas da sala de descanso?',
-      lead: 'Todos os que estão na sala de descanso saem do escritório agora. Não é possível anular.',
-      who: 'Quem sai: {{names}}.',
-      stopped_one: 'Uma destas pessoas tem tarefas paradas: são fechadas e as worktrees removidas.',
-      stopped_other:
-        '{{count}} destas pessoas têm tarefas paradas: são fechadas e as worktrees removidas.',
-      stays: 'Quem receber trabalho antes de confirmar fica.',
-      submit_one: 'Despedir 1 pessoa',
-      submit_other: 'Despedir {{count}} pessoas',
-      kept: 'Estas pessoas receberam trabalho entretanto e não foram despedidas: {{names}}.',
     },
     fire: {
       title: 'Despedir {{name}}?',
@@ -2421,6 +2391,8 @@ export const pt: Dictionary = {
     released: '{{name}} saiu do escritório',
     releasedAfter: '{{name}} saiu após {{time}} sem trabalho',
     releasedDetail: 'A secretária e a pasta desapareceram.',
+    left_one: '{{name}} saiu depois da sua tarefa',
+    left_other: '{{count}} pessoas saíram depois das suas tarefas',
     needsYou: '{{name}} precisa de si',
     playbook: {
       yourStep: '“{{playbook}}” chegou ao seu passo: {{step}}',

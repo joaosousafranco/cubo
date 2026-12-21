@@ -100,7 +100,7 @@ const lanes = () =>
 /** The people each section of the board lists, by the section's name. */
 const boardSections = () =>
   Object.fromEntries(
-    ['Engineering', 'Quality', 'Lounge'].map((name) => [
+    ['Engineering', 'Quality'].map((name) => [
       name,
       within(screen.getByRole('region', { name }))
         .queryAllByRole('listitem')
@@ -249,7 +249,7 @@ describe('FloorPage freshness', () => {
       });
     });
 
-    it('sends a person whose task closed to the lounge, and no bubble stays over their desk', () => {
+    it('keeps a person whose task closed at their desk until the office lets them go, with no bubble over it', () => {
       // Arrange
       const { client, container } = renderWithOffice(<FloorPage />, {
         ...route,
@@ -260,14 +260,23 @@ describe('FloorPage freshness', () => {
       sendTasks(client, [
         taskOf('task-1', { status: 'closed', closedAt: reference.tasks[0]!.createdAt }),
       ]);
+      const closed = { people: scenePeople(), bubbles: bubbles(container).length };
+      send(client, {
+        ...reference,
+        staff: reference.staff.filter((person) => person.id !== 'staff-1'),
+        tasks: reference.tasks.filter((task) => task.id !== 'task-1'),
+      });
 
       // Assert
       expect({
-        lounge: within(screen.getByRole('group', { name: 'Lounge' }))
-          .getAllByRole('button')
-          .map((button) => button.getAttribute('aria-label')),
-        bubbles: bubbles(container).length,
-      }).toEqual({ lounge: ['Ada, No task'], bubbles: 2 });
+        closed,
+        left: scenePeople(),
+        lounge: screen.queryByRole('group', { name: 'Lounge' }),
+      }).toEqual({
+        closed: { people: ['Ada, No task', 'Grace, Working', 'Linus, Working'], bubbles: 2 },
+        left: ['Grace, Working', 'Linus, Working'],
+        lounge: null,
+      });
     });
 
     it('shows the new tokens in the hover card of a person whose card is open', async () => {
@@ -388,7 +397,7 @@ describe('FloorPage freshness', () => {
       });
     });
 
-    it('moves a person whose task closed from their department to the lounge, and back when they get work', () => {
+    it('keeps a person whose task closed in their department, with no Lounge column, until the office lets them go', () => {
       // Arrange
       const { client } = renderWithOffice(<FloorPage />, { ...route, snapshot: reference });
       const closed = changeTask(reference, 'task-3', {
@@ -398,16 +407,18 @@ describe('FloorPage freshness', () => {
 
       // Act
       send(client, closed);
-      const inLounge = boardSections();
-      send(client, {
-        ...closed,
-        tasks: [...closed.tasks, aTask({ id: 'task-4', staffId: 'staff-3', title: 'Test again' })],
-      });
+      const before = names(boardSections());
+      send(client, { ...closed, staff: closed.staff.filter((person) => person.id !== 'staff-3') });
 
       // Assert
-      expect({ inLounge: names(inLounge), back: names(boardSections()) }).toEqual({
-        inLounge: { Engineering: ['Ada', 'Grace'], Quality: [], Lounge: ['Linus'] },
-        back: { Engineering: ['Ada', 'Grace'], Quality: ['Linus'], Lounge: [] },
+      expect({
+        before,
+        left: names(boardSections()),
+        lounge: screen.queryByRole('region', { name: 'Lounge' }),
+      }).toEqual({
+        before: { Engineering: ['Ada', 'Grace'], Quality: ['Linus'] },
+        left: { Engineering: ['Ada', 'Grace'], Quality: [] },
+        lounge: null,
       });
     });
 
@@ -432,7 +443,6 @@ describe('FloorPage freshness', () => {
       expect(names(boardSections())).toEqual({
         Engineering: ['Grace', 'Barbara'],
         Quality: ['Linus'],
-        Lounge: [],
       });
     });
   });
@@ -543,15 +553,13 @@ describe('FloorPage freshness', () => {
       // Assert
       expect({
         people: scenePeople(),
-        lounge: within(screen.getByRole('group', { name: 'Lounge' }))
-          .queryAllByRole('button')
-          .map((button) => button.getAttribute('aria-label')),
+        lounge: screen.queryByRole('group', { name: 'Lounge' }),
         cards: cards(container),
         bubbles: bubbles(container),
       }).toEqual({
-        // Linus is drawn once, in the lounge; Ada, fired, is nowhere.
-        people: ['Grace, Needs you, a question', 'Barbara, Working', 'Linus, No task'],
-        lounge: ['Linus, No task'],
+        // Linus is drawn once, at his desk; Ada, fired, is nowhere.
+        people: ['Grace, Needs you, a question', 'Linus, No task', 'Barbara, Working'],
+        lounge: null,
         cards: ['Needs you · Write the guide', 'Working · Review it'],
         bubbles: [
           ['hand', 'Needs you · a question'],
@@ -580,7 +588,7 @@ describe('FloorPage freshness', () => {
           'Ready for review': '0',
           'Next round': '0',
         },
-        sections: { Engineering: ['Grace'], Quality: ['Barbara'], Lounge: ['Linus'] },
+        sections: { Engineering: ['Grace'], Quality: ['Linus', 'Barbara'] },
       });
     });
 

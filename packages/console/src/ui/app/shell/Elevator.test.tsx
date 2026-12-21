@@ -30,12 +30,12 @@ describe('Elevator', () => {
       'link',
     );
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
-      ['2billing1 without work', null],
+      ['2billing', null],
       ['1orders-api2 working1 needs you1 queued', 'page'],
     ]);
   });
 
-  it('names people without work as the floor header does, in Portuguese too', async () => {
+  it('counts no one without work, since people leave once their tasks close, in Portuguese too', async () => {
     // Arrange
     renderWithOffice(<Elevator />, { ...route, snapshot });
 
@@ -43,7 +43,10 @@ describe('Elevator', () => {
     await act(() => i18n.changeLanguage('pt-PT'));
 
     // Assert
-    expect(screen.getByText('1 sem trabalho')).toBeInTheDocument();
+    expect({
+      working: screen.getByText('2 a trabalhar'),
+      withoutWork: screen.queryByText(/sem trabalho/),
+    }).toEqual({ working: expect.anything(), withoutWork: null });
   });
 
   it('writes its title and the floor counts in the rail text at 80%, the strength that reads on the rail', () => {

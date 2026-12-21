@@ -380,7 +380,7 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity).toEqual({ working: 2, needsYou: 1, failed: 1, queued: 2, idle: 1 });
+    expect(activity).toEqual({ working: 2, needsYou: 1, failed: 1, queued: 2 });
   });
 
   it("counts the director's desk as needing you only while it asks for a permission or a reply", () => {
@@ -415,22 +415,26 @@ describe('OfficeSelectors', () => {
     expect(activity.needsYou).toBe(2);
   });
 
-  it('sends to the lounge only the people whose main tasks are finished or whom the lead dismissed; the rest keep their desks', () => {
+  it('finds the latest part a helper did on a main task still open, but none the lead dismissed or whose main task closed', () => {
     // Arrange
     const snapshot = aSnapshot({
-      staff: [
-        aPerson(),
-        aPerson({ id: 'staff-2', name: 'Grace' }),
-        aPerson({ id: 'staff-3', name: 'Linus' }),
-        aPerson({ id: 'staff-4', name: 'Rui' }),
-        aPerson({ id: 'staff-5', name: 'Mia' }),
-        aPerson({ id: 'staff-6', name: 'Elsewhere', floorId: 'floor-2' }),
-        aPerson({ id: 'staff-7', name: 'Ines' }),
-        aPerson({ id: 'staff-8', name: 'Tomas' }),
-      ],
       tasks: [
-        aTask({ id: 'reported', staffId: 'staff-7', status: 'closed', parentTaskId: 'lead' }),
-        aTask({ id: 'reported-again', staffId: 'staff-7', status: 'closed', parentTaskId: 'lead' }),
+        aTask({ id: 'lead', staffId: 'staff-3', status: 'working' }),
+        aTask({ id: 'done', staffId: 'staff-3', status: 'closed' }),
+        aTask({
+          id: 'reported',
+          staffId: 'staff-7',
+          status: 'closed',
+          parentTaskId: 'lead',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+        aTask({
+          id: 'reported-again',
+          staffId: 'staff-7',
+          status: 'closed',
+          parentTaskId: 'lead',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+        }),
         aTask({
           id: 'dismissed',
           staffId: 'staff-8',
@@ -438,19 +442,17 @@ describe('OfficeSelectors', () => {
           parentTaskId: 'lead',
           dismissedAt: '2026-12-11T10:00:00.000Z',
         }),
-        aTask({ id: 'stopped', staffId: 'staff-2', status: 'stopped' }),
-        aTask({ id: 'lead', staffId: 'staff-3', status: 'working' }),
-        aTask({ id: 'helping', staffId: 'staff-4', status: 'idle', parentTaskId: 'lead' }),
-        aTask({ id: 'done', staffId: 'staff-3', status: 'closed' }),
-        aTask({ id: 'left', staffId: 'staff-5', status: 'idle', parentTaskId: 'done' }),
+        aTask({ id: 'finished', staffId: 'staff-5', status: 'closed', parentTaskId: 'done' }),
       ],
     });
 
     // Act
-    const lounge = selectors.loungeOf(snapshot, 'floor-1').map((person) => person.name);
+    const parts = ['staff-7', 'staff-8', 'staff-5'].map(
+      (staffId) => selectors.helpingOn(snapshot, staffId)?.id,
+    );
 
     // Assert
-    expect(lounge).toEqual(['Ada', 'Mia', 'Tomas']);
+    expect(parts).toEqual(['reported-again', undefined, undefined]);
   });
 
   it('finds the main task of a sub-task, and stops at a loop', () => {
@@ -473,21 +475,6 @@ describe('OfficeSelectors', () => {
 
     // Assert
     expect(mains).toEqual(['main', 'main', 'b']);
-  });
-
-  it('counts whole hours until a person leaves, one at the least', () => {
-    // Arrange
-    const now = Date.parse('2026-12-11T10:00:00.000Z');
-
-    // Act
-    const hours = [
-      selectors.hoursUntil('2026-12-11T12:30:00.000Z', now),
-      selectors.hoursUntil('2026-12-11T10:00:00.000Z', now),
-      selectors.hoursUntil('2026-12-11T08:00:00.000Z', now),
-    ];
-
-    // Assert
-    expect(hours).toEqual([3, 1, 1]);
   });
 
   describe('playbooksFor', () => {

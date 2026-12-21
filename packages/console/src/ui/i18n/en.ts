@@ -82,8 +82,6 @@ export const en = {
     failed_other: '{{count}} failed',
     queued_one: '{{count}} queued',
     queued_other: '{{count}} queued',
-    idle_one: '{{count}} without work',
-    idle_other: '{{count}} without work',
     collapse: 'Collapse the floors',
     expand: 'Expand the floors',
     moveUp: 'Move up',
@@ -111,7 +109,7 @@ export const en = {
   },
   floor: {
     about:
-      'A floor is a project folder. Its departments hold the people you hired; give a task and the right person picks it up. On a git floor each task works in a worktree of its own. People left without work wait in the lounge and leave after a while.',
+      'A floor is a project folder. Its departments hold the people you hired; give a task and the right person picks it up. On a git floor each task works in a worktree of its own. People leave the floor once their last task closes.',
     look: 'Floor look',
     git: 'git',
     gitBranch: 'git · {{branch}}',
@@ -143,9 +141,6 @@ export const en = {
       needsYou_other: '{{count}} need you',
       queued_one: '{{count}} queued',
       queued_other: '{{count}} queued',
-      idle_one: '{{count}} without work',
-      idle_other: '{{count}} without work',
-      idleFire: 'Fire the people without work',
     },
     rail: {
       title: 'Needs you',
@@ -185,13 +180,6 @@ export const en = {
     removeDepartment: 'Remove department',
     emptyDepartment: 'Nobody here yet.',
     sceneLabel: 'The office on {{name}}',
-    lounge: 'Lounge',
-    loungeEmpty: 'Everyone has work.',
-    fireLounge: 'Fire everyone in the lounge',
-    fireLoungeHint_one: '{{count}} person has no work',
-    fireLoungeHint_other: '{{count}} people have no work',
-    withoutWork: 'Without work · leaves in {{time}}',
-    leavesIn: 'leaves in {{time}}',
   },
 
   time: {
@@ -1003,10 +991,6 @@ export const en = {
     autoHireOffice: 'As the office',
     autoHireOn: 'Yes',
     autoHireOff: 'No',
-    release: 'Release people without work',
-    keepHours: 'Keep people for hours after their last task',
-    releaseHint:
-      'Nobody leaves while queued work fits what they know. A stopped task still holds its person.',
     queue: 'Waiting for a slot',
     next: 'Next',
     why: {
@@ -1256,7 +1240,6 @@ export const en = {
       agentTypes: 'Open agent types',
       harnesses: 'Open harnesses',
       addDepartment: 'Add a department',
-      fireLounge: 'Fire everyone in the lounge',
       addFloor: 'Add a floor',
       settings: 'Office settings',
       themeLight: 'Use the light theme',
@@ -1379,19 +1362,6 @@ export const en = {
       shuffle: 'New look',
       modelHint:
         'Takes effect on their next task. A turn already running finishes on the current model.',
-    },
-    fireLounge: {
-      title_one: 'Fire the person in the lounge?',
-      title_other: 'Fire the {{count}} people in the lounge?',
-      lead: 'Everyone in the lounge leaves the office now. This cannot be undone.',
-      who: 'Who goes: {{names}}.',
-      stopped_one: 'One of them has stopped tasks: those close, and their worktrees are removed.',
-      stopped_other:
-        '{{count}} of them have stopped tasks: those close, and their worktrees are removed.',
-      stays: 'Anyone who gets work before you confirm stays.',
-      submit_one: 'Fire 1 person',
-      submit_other: 'Fire {{count}} people',
-      kept: 'These people got work in the meantime and were not fired: {{names}}.',
     },
     fire: {
       title: 'Fire {{name}}?',
@@ -2380,6 +2350,8 @@ export const en = {
     released: '{{name}} left the office',
     releasedAfter: '{{name}} left after {{time}} without work',
     releasedDetail: 'Their desk and folder are gone.',
+    left_one: '{{name}} left after their task',
+    left_other: '{{count}} people left after their tasks',
     needsYou: '{{name}} needs you',
     playbook: {
       yourStep: '“{{playbook}}” is at your step: {{step}}',

@@ -40,14 +40,12 @@ describe('formatting', () => {
     ['en', 'floor.counts.needsYou', 2, '2 need you'],
     ['en', 'elevator.working', 1, '1 working'],
     ['en', 'elevator.queued', 2, '2 queued'],
-    ['en', 'floor.counts.idle', 1, '1 without work'],
     ['pt-PT', 'elevator.needsYou', 1, '1 precisa de si'],
     ['pt-PT', 'elevator.needsYou', 2, '2 precisam de si'],
     ['pt-PT', 'floor.counts.needsYou', 1, '1 precisa de si'],
     ['pt-PT', 'floor.counts.needsYou', 2, '2 precisam de si'],
     ['pt-PT', 'elevator.working', 2, '2 a trabalhar'],
     ['pt-PT', 'elevator.queued', 1, '1 na fila'],
-    ['pt-PT', 'floor.counts.idle', 2, '2 sem trabalho'],
   ] as const)(
     'agrees a count with its state in %s: %s, %i',
     async (language, key, count, expected) => {
