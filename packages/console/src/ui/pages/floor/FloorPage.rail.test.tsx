@@ -668,6 +668,23 @@ describe('FloorPage · the Needs-you rail', () => {
       });
     });
 
+    it('offers to dock the folded rail in Portuguese too', async () => {
+      // Arrange
+      localStorage.setItem(RAIL_KEY, 'folded');
+      await act(() => i18n.changeLanguage('pt-PT'));
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Precisa de si · 1 · 1 falhou' }));
+      const dock = within(rail()).queryByRole('button', {
+        name: 'Fixar a lista do que precisa de si',
+      });
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(dock).not.toBeNull();
+    });
+
     it('moves the wall counters left of the rail while it is open over the view, below the width it docks at', async () => {
       // Arrange
       const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
