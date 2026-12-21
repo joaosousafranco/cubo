@@ -20,12 +20,9 @@ import { cn } from '../primitives/utils';
 type Answer = 'allow' | 'deny';
 
 /** Who asks what, by what the task needs from you. */
-const ASKED: Readonly<
-  Record<TaskNeed, 'attention.question' | 'attention.reply' | 'attention.step'>
-> = {
+const ASKED: Readonly<Record<TaskNeed, 'attention.question' | 'attention.step'>> = {
   approve: 'attention.question',
   question: 'attention.question',
-  reply: 'attention.reply',
   step: 'attention.step',
 };
 

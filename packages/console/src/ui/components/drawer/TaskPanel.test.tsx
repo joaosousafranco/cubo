@@ -1081,6 +1081,21 @@ describe('RunModeSelect', () => {
       });
     });
 
+    it('shows a task between its turn and its packet as working, finishing, never as needing you', () => {
+      // Act
+      renderTree(LEAD, [LEAD]);
+
+      // Assert
+      const badge = screen.getByText('· finishing').closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'finishing',
+      });
+    });
+
     it('shows the task’s flow as a tree, folds a branch and opens a line', async () => {
       // Arrange
       const onOpenTask = vi.fn();

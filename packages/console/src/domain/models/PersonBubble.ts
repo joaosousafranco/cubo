@@ -14,6 +14,7 @@ export type PersonBubble =
   | { readonly tone: 'work'; readonly says: 'operation'; readonly operation: string }
   | { readonly tone: 'work'; readonly says: 'nextRound'; readonly at: string }
   | { readonly tone: 'work'; readonly says: 'waitingFor'; readonly who: string }
+  | { readonly tone: 'work'; readonly says: 'finishing' }
   | {
       readonly tone: 'hand';
       readonly says: 'needsYou';

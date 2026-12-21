@@ -31,7 +31,7 @@ describe('LivingFloor', () => {
         ],
         'waiting',
       ],
-      [[aTask({ status: 'idle' })], 'waiting'],
+      [[aTask({ status: 'idle' })], undefined],
       [[aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [] } })], undefined],
       [[aTask({ status: 'idle', repeat: REPEAT })], undefined],
       [[aTask({ status: 'failed' })], undefined],
@@ -227,7 +227,7 @@ describe('LivingFloor', () => {
       [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } }), 'needsYou'],
       [aTask({ status: 'idle', playbook: PLAYBOOK }), 'working'],
       [aTask({ status: 'idle', following: { since: NOW } }), undefined],
-      [aTask({ status: 'idle' }), 'needsYou'],
+      [aTask({ status: 'idle' }), 'working'],
       [aTask({ status: 'stopped' }), undefined],
       [aTask({ status: 'failed' }), 'failed'],
       [aTask({ status: 'failed', playbook: PLAYBOOK }), 'failed'],
@@ -281,7 +281,13 @@ describe('LivingFloor', () => {
         status: 'working',
         title: 'Hidden sub-task',
       }),
-      aTask({ id: 'idle', status: 'idle', title: 'Idle, a reply to read' }),
+      aTask({ id: 'idle', status: 'idle', title: 'Idle, finishing' }),
+      aTask({
+        id: 'asks',
+        status: 'idle',
+        needsReply: [{ text: 'Q?', options: [] }],
+        title: 'Asks a question',
+      }),
       aTask({ id: 'broke', status: 'failed', title: 'Failed' }),
       aTask({ id: 'elsewhere', floorId: 'floor-2', status: 'working', title: 'Away' }),
     ]);
@@ -292,8 +298,8 @@ describe('LivingFloor', () => {
     // Assert
     expect(lanes.map((lane) => [lane.column, lane.cards.map((card) => card.task.title)])).toEqual([
       ['queued', ['Queued']],
-      ['working', ['Working', 'Working two']],
-      ['needsYou', ['Idle, a reply to read']],
+      ['working', ['Working', 'Working two', 'Idle, finishing']],
+      ['needsYou', ['Asks a question']],
       ['failed', ['Failed']],
       ['readyForReview', []],
       ['next', ['Soon', 'Later']],

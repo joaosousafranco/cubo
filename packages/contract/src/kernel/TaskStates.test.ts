@@ -119,7 +119,41 @@ describe('TaskStates', () => {
         { state: 'working', on: 'nextRound' },
         { state: 'stopped' },
         { state: 'working', on: 'playbook' },
-        { state: 'needsYou', need: 'reply' },
+        { state: 'working', on: 'finishing' },
+      ]);
+    });
+
+    it('never names an idle task with nothing pending Needs you: between its turn and its packet it is finishing', () => {
+      // Arrange
+      const finished = task({ status: 'idle', needsReply: [] });
+
+      // Act
+      const shown = states.displayStateOf(finished, none);
+
+      // Assert
+      expect(shown).toEqual({ state: 'working', on: 'finishing' });
+    });
+
+    it("never names the director's desk Needs you, whatever it waits for", () => {
+      // Arrange
+      const desks = [
+        task({ desk: true, status: 'waiting', pendingPermission: permission() }),
+        task({ desk: true, status: 'waiting', pendingPermission: permission(true) }),
+        task({ desk: true, needsReply: [{ text: 'Which floor?', options: [] }] }),
+        task({ desk: true }),
+        task({ desk: true, status: 'working' }),
+      ];
+
+      // Act
+      const shown = desks.map((one) => states.displayStateOf(one, none));
+
+      // Assert
+      expect(shown).toEqual([
+        { state: 'working' },
+        { state: 'working' },
+        { state: 'working' },
+        { state: 'working' },
+        { state: 'working' },
       ]);
     });
 

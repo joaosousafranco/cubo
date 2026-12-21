@@ -182,6 +182,7 @@ export const pt: Dictionary = {
     closed: 'Fechado',
     noTask: 'Sem tarefa',
     starting: 'a arrancar',
+    finishing: 'a terminar',
     with: 'com {{names}}',
   },
   ending: {
@@ -192,7 +193,6 @@ export const pt: Dictionary = {
   need: {
     approve: 'aprovar {{title}}',
     question: 'uma pergunta',
-    reply: 'uma resposta',
     step: 'o seu passo do playbook',
   },
   runMode: {
@@ -2616,7 +2616,6 @@ export const pt: Dictionary = {
     failed: '“{{task}}” falhou',
     restart: 'Retomar',
     openTask: 'Abrir tarefa',
-    reply: '{{name}} respondeu em “{{task}}”',
     step: '“{{task}}” está no seu passo',
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',

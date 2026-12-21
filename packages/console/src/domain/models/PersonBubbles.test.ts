@@ -108,9 +108,9 @@ describe('PersonBubbles', () => {
         { tone: 'hand', says: 'needsYou', need: 'question' },
       ],
       [
-        'needs the user to read its reply',
+        'is finishing between its turn and its packet, never needing the user',
         [aTask({ status: 'idle' })],
-        { tone: 'hand', says: 'needsYou', need: 'reply' },
+        { tone: 'work', says: 'finishing' },
       ],
       [
         'needs the user for their playbook step',

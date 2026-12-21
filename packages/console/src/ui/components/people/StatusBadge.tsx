@@ -46,7 +46,7 @@ export function stateWords(display: DisplayState): StateKey {
   return keyOf(shownOf(display));
 }
 
-/** What a task that needs the user waits for, in words: approve a command, a question, a reply, or their playbook step. */
+/** What a task that needs the user waits for, in words: approve a command, a question, or their playbook step. */
 export function needText(
   t: TFunction,
   display: Extract<DisplayState, { state: 'needsYou' }>,
@@ -122,7 +122,8 @@ export function StatusDot({ task }: { task: TaskView }) {
 
 /**
  * A task's state, or closed work's ending, as every view names it. A working task that waits for its colleagues or its
- * lead says with whom: as a tooltip, or, `detailed` (the task view), in the badge; so does a queued task that is starting.
+ * lead says with whom: as a tooltip, or, `detailed` (the task view), in the badge; so does a queued task that is starting,
+ * and a working one that is finishing.
  */
 export function TaskStatusBadge({
   task,
@@ -136,7 +137,7 @@ export function TaskStatusBadge({
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const { shown, names, starting } = useOfficeView((snapshot) => {
+  const { shown, names, starting, finishing } = useOfficeView((snapshot) => {
     const display = selectors.displayStateOf(snapshot, task);
     const parent = selectors.taskById(snapshot, task.parentTaskId);
     const on = display.state === 'working' ? display.on : undefined;
@@ -149,6 +150,7 @@ export function TaskStatusBadge({
             ? [taskTree.workerName(snapshot, parent)]
             : [],
       starting: display.state === 'queued' && display.starting === true,
+      finishing: on === 'finishing',
     };
   });
   const words =
@@ -156,7 +158,9 @@ export function TaskStatusBadge({
       ? t('state.with', { names: names.join(', ') })
       : starting
         ? t('state.starting')
-        : undefined;
+        : finishing
+          ? t('state.finishing')
+          : undefined;
   return (
     <StatusBadge
       status={shown}
