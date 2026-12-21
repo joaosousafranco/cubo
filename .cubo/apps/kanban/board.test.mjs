@@ -74,7 +74,7 @@ function added(title = 'X', extra = []) {
 
 function started(title = 'X') {
   const task = added(title);
-  board(['start', task.id]);
+  board(['start', task.id, '--by', 'Ada']);
   return task;
 }
 
@@ -166,12 +166,13 @@ describe('happy path', () => {
     assert.equal(tasks()[0].risks, SECTIONS['Risks / Alternatives']);
   });
 
-  test('start moves a Todo card to In progress and prints the brief with the description, the checklist and its commands', () => {
+  test('brief prints the lead\'s brief with the description, the checklist and its commands, and changes nothing', () => {
     // Arrange
     const task = added('X', ['--design', 'mock-1']);
+    const before = readFileSync(file, 'utf8');
 
     // Act
-    const run = board(['start', task.id]);
+    const run = board(['brief', task.id]);
 
     // Assert
     assert.equal(run.code, 0);
@@ -194,20 +195,105 @@ describe('happy path', () => {
     assert.ok(run.out.includes(`${cmd} ask ${task.id} "<question>" --by <your name>`));
     assert.ok(run.out.includes(`${cmd} answered ${task.id} --by <your name>`));
     assert.ok(run.out.endsWith(`When all six pass, run: ${cmd} done ${task.id} --by <your name>`));
-    assert.equal(tasks()[0].status, 'in-progress');
-    assert.ok(Date.parse(tasks()[0].startedAt));
+    assert.ok(
+      run.out.includes(`First, take the card: ${cmd} start ${task.id} --by <your name>`),
+    );
+    assert.equal(readFileSync(file, 'utf8'), before);
+    assert.equal(tasks()[0].status, 'todo');
+    assert.equal(tasks()[0].startedAt, null);
   });
 
-  test('start with no id reads CUBO_INPUT', () => {
+  test('brief with no id reads CUBO_INPUT', () => {
     // Arrange
     const task = added();
 
     // Act
-    const run = board(['start'], { CUBO_INPUT: task.id });
+    const run = board(['brief'], { CUBO_INPUT: task.id });
 
     // Assert
     assert.equal(run.code, 0);
-    assert.equal(tasks()[0].status, 'in-progress');
+    assert.ok(run.out.startsWith(`Lead kanban card ${task.id}:`));
+    assert.equal(tasks()[0].status, 'todo');
+  });
+
+  test('brief on a card In progress or Done, or an unknown card, fails and changes nothing', () => {
+    // Arrange
+    const doing = started('doing');
+    const done = started('done');
+    checkAll(done.id);
+    board(['done', done.id, '--by', 'Grace']);
+    const before = readFileSync(file, 'utf8');
+
+    // Act
+    const inProgress = board(['brief', doing.id]);
+    const finished = board(['brief', done.id]);
+    const unknown = board(['brief', 'zzzzzz']);
+
+    // Assert
+    assert.equal(inProgress.code, 1);
+    assert.match(inProgress.err, /in-progress; only a card in Todo can be briefed/);
+    assert.equal(finished.code, 1);
+    assert.match(finished.err, /done; only a card in Todo can be briefed/);
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.err, /No card has the id zzzzzz/);
+    assert.equal(inProgress.out + finished.out + unknown.out, '');
+    assert.equal(readFileSync(file, 'utf8'), before);
+  });
+
+  test('brief on a missing board fails and creates no board', () => {
+    // Act
+    const run = board(['brief', 'abcdef']);
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.equal(existsSync(file), false);
+  });
+
+  test('start moves a Todo card to In progress with the lead named by --by and prints the board', () => {
+    // Arrange
+    const task = added();
+
+    // Act
+    const run = board(['start', task.id, '--by', 'Grace']);
+
+    // Assert
+    assert.equal(run.code, 0);
+    const card = JSON.parse(run.out).tasks[0];
+    assert.equal(card.status, 'in-progress');
+    assert.equal(card.lead, 'Grace');
+    assert.ok(Date.parse(card.startedAt));
+    assert.equal(tasks()[0].lead, 'Grace');
+  });
+
+  test('start without --by, or with a bad name, fails and leaves the card in Todo', () => {
+    // Arrange
+    const task = added();
+
+    // Act
+    const runs = [
+      board(['start', task.id]),
+      board(['start', task.id, '--by']),
+      board(['start', task.id, '--by', 'unknown']),
+      board(['start', task.id, '--by', '--design']),
+    ];
+
+    // Assert
+    for (const run of runs) assert.equal(run.code, 1);
+    assert.match(runs[0].err, /start needs --by/);
+    assert.equal(tasks()[0].status, 'todo');
+    assert.equal(tasks()[0].startedAt, null);
+  });
+
+  test('start reads no CUBO_INPUT: the lead names the card', () => {
+    // Arrange
+    const task = added();
+
+    // Act
+    const run = board(['start', '--by', 'Grace'], { CUBO_INPUT: task.id });
+
+    // Assert
+    assert.equal(run.code, 1);
+    assert.equal(tasks()[0].status, 'todo');
   });
 
   test('check passes an item, uncheck sets it back to waiting, and --by records the lead', () => {
@@ -552,10 +638,10 @@ describe('error handling', () => {
     const task = started();
 
     // Act
-    const doing = board(['start', task.id]);
+    const doing = board(['start', task.id, '--by', 'Ada']);
     checkAll(task.id);
     board(['done', task.id, '--by', 'Grace']);
-    const done = board(['start', task.id]);
+    const done = board(['start', task.id, '--by', 'Ada']);
 
     // Assert
     assert.equal(doing.code, 1);
@@ -563,22 +649,22 @@ describe('error handling', () => {
     assert.equal(done.code, 1);
   });
 
-  test('start with no id and no CUBO_INPUT fails', () => {
+  test('brief with no id and no CUBO_INPUT fails', () => {
     // Act
-    const run = board(['start']);
+    const run = board(['brief']);
 
     // Assert
     assert.equal(run.code, 1);
     assert.match(run.err, /Say which card/);
   });
 
-  test('start with shell characters in CUBO_INPUT fails without running them', () => {
+  test('brief with shell characters in CUBO_INPUT fails without running them', () => {
     // Arrange
     added();
     const pwned = join(folder, 'pwned');
 
     // Act
-    const run = board(['start'], { CUBO_INPUT: `$(touch ${pwned}); rm -rf ~` });
+    const run = board(['brief'], { CUBO_INPUT: `$(touch ${pwned}); rm -rf ~` });
 
     // Assert
     assert.equal(run.code, 1);
@@ -633,7 +719,7 @@ describe('error paths of every verb', () => {
 
     // Act
     const runs = [
-      board(['start', 'zzzzzz']),
+      board(['start', 'zzzzzz', '--by', 'Ada']),
       board(['check', 'zzzzzz', '1', '--by', 'Grace']),
       board(['uncheck', 'zzzzzz', '1', '--by', 'Grace']),
       board(['fail', 'zzzzzz', '1', 'why', '--by', 'Grace']),
@@ -657,7 +743,7 @@ describe('error paths of every verb', () => {
 
     // Act
     const runs = [
-      board(['start', 'ABCDEF']),
+      board(['start', 'ABCDEF', '--by', 'Ada']),
       board(['check', 'abc', '1', '--by', 'Grace']),
       board(['uncheck', 'abcdefg', '1', '--by', 'Grace']),
       board(['fail', '../x', '1', 'why', '--by', 'Grace']),
@@ -676,7 +762,7 @@ describe('error paths of every verb', () => {
   test('every verb that takes an id fails without one', () => {
     // Act
     const runs = [
-      board(['start', '']),
+      board(['start', '', '--by', 'Ada']),
       board(['check', '--by', 'Grace']),
       board(['uncheck', '--by', 'Grace']),
       board(['fail', '--by', 'Grace']),
@@ -792,7 +878,7 @@ describe('error paths of every verb', () => {
     const first = tasks()[0].startedAt;
 
     // Act
-    const again = board(['start', task.id]);
+    const again = board(['start', task.id, '--by', 'Ada']);
 
     // Assert
     assert.equal(again.code, 1);
@@ -1071,12 +1157,12 @@ describe('boards in the old format', () => {
     );
   });
 
-  test('an old Todo card with no dod starts and its brief lists the six points', () => {
+  test('an old Todo card with no dod has a brief that lists the six points', () => {
     // Arrange
     const task = oldBoard(undefined, 'todo');
 
     // Act
-    const run = board(['start', task.id]);
+    const run = board(['brief', task.id]);
 
     // Assert
     assert.equal(run.code, 0);
@@ -1100,7 +1186,7 @@ describe('a missing or corrupt board file', () => {
   test('a verb on a card of a missing board fails with no card and creates no board', () => {
     // Act
     const runs = [
-      board(['start', 'abcdef']),
+      board(['start', 'abcdef', '--by', 'Ada']),
       board(['done', 'abcdef', '--by', 'Grace']),
       board(['answered', 'abcdef', '--by', 'Grace']),
     ];
@@ -1158,7 +1244,7 @@ describe('a missing or corrupt board file', () => {
       const runs = [
         board(['state']),
         board(['add', '--by', 'Ada', cardFile()]),
-        board(['start', 'abcdef']),
+        board(['start', 'abcdef', '--by', 'Ada']),
         board(['check', 'abcdef', '1', '--by', 'Grace']),
         board(['ask', 'abcdef', 'Why?', '--by', 'Grace']),
         board(['answered', 'abcdef', '--by', 'Grace']),
@@ -1301,7 +1387,8 @@ describe('shell-looking input is plain text', () => {
     writeFileSync(file, JSON.stringify(old));
 
     // Act
-    const start = board(['start', task.id]);
+    const start = board(['brief', task.id]);
+    board(['start', task.id, '--by', 'Ada']);
     const fail = board(['fail', task.id, '1', text, '--by', 'Grace']);
     const ask = board(['ask', task.id, text, '--by', 'Grace']);
 
@@ -1400,8 +1487,8 @@ describe('concurrency and the lock', () => {
 
     // Act
     const runs = await Promise.all([
-      boardAsync(['start', task.id]),
-      boardAsync(['start', task.id]),
+      boardAsync(['start', task.id, '--by', 'Ada']),
+      boardAsync(['start', task.id, '--by', 'Grace']),
     ]);
 
     // Assert
@@ -1463,7 +1550,7 @@ describe('concurrency and the lock', () => {
     added();
 
     // Act
-    const failed = board(['start', 'zzzzzz']);
+    const failed = board(['start', 'zzzzzz', '--by', 'Ada']);
     const next = board(['add', '--by', 'Ada', cardFile(markdown('next'))]);
 
     // Assert

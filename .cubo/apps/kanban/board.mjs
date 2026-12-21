@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // The kanban board of the floor: cards in Todo, In progress and Done, kept in .cubo/kanban.json.
-// Node only, no dependencies. Every verb prints the whole board as JSON, except `start`, which prints the lead's brief.
+// Node only, no dependencies. Every verb prints the whole board as JSON, except `brief`, which prints the lead's brief.
 // Errors go to stderr with exit code 1.
 //
 //   node .cubo/apps/kanban/board.mjs state
 //   node .cubo/apps/kanban/board.mjs add <card.md> | --stdin --by <name> [--design <designId>]
-//   node .cubo/apps/kanban/board.mjs start [<id>]        (no id: read from the CUBO_INPUT env var)
+//   node .cubo/apps/kanban/board.mjs brief [<id>]        (no id: read from the CUBO_INPUT env var; changes nothing)
+//   node .cubo/apps/kanban/board.mjs start <id> --by <lead>   (the lead moves a Todo card to In progress)
 //   node .cubo/apps/kanban/board.mjs check <id> <n> --by <lead>              (verification point n passes)
 //   node .cubo/apps/kanban/board.mjs uncheck <id> <n> --by <lead>            (back to waiting)
 //   node .cubo/apps/kanban/board.mjs fail <id> <n> "<reason>" --by <lead>    (point n failed; check clears it)
@@ -14,7 +15,7 @@
 //   node .cubo/apps/kanban/board.mjs done <id> --by <lead>   (only when all six verification points pass)
 //   node .cubo/apps/kanban/board.mjs clear-done
 //
-// --by is required on add and on every verb that changes a card's progress; start and clear-done are the user's, from
+// --by is required on add, on start and on every verb that changes a card's progress; clear-done is the user's, from
 // the page. A name is not "unknown" (in any case) and does not start with "--": that is the next option, not a name.
 //
 // A card file is markdown: a "# <title>" line, then the sections in SECTIONS below. `add` refuses a card whose title
@@ -85,7 +86,8 @@ const USAGE = [
   'Usage: node .cubo/apps/kanban/board.mjs <verb>',
   '  state',
   '  add <card.md> | --stdin --by <name> [--design <designId>]',
-  '  start [<id>]   (no id: reads CUBO_INPUT)',
+  "  brief [<id>]   (no id: reads CUBO_INPUT; prints the lead's brief, changes nothing)",
+  '  start <id> --by <lead>',
   '  check <id> <n> | uncheck <id> <n> --by <lead>   (n: 1 to 6)',
   '  fail <id> <n> "<reason>" --by <lead>',
   '  ask <id> "<question>" --by <lead>',
@@ -470,7 +472,9 @@ function brief(task) {
     ...(task.designId
       ? [`Design: ${task.designId} (read it with the office's design_read tool)`, '']
       : []),
-    'Build it as a normal delivery. Mark each verification point when it is true, with evidence, and say who you are',
+    `First, take the card: ${command} start ${task.id} --by <your name>`,
+    '',
+    'Then build it as a normal delivery. Mark each verification point when it is true, with evidence, and say who you are',
     'with --by. Points marked automatic are ones a tool can check (build, tests, a secret scan); still mark them.',
     ...checklist(task).map(
       (item, index) =>
@@ -513,8 +517,19 @@ function run(verb, args) {
         return show(write(file, board));
       });
     }
-    case 'start': {
+    case 'brief': {
+      // The Start button's command: the lead's brief for a card in Todo, with the board left as it is.
       const id = idFrom(args[0] ?? process.env.CUBO_INPUT);
+      const task = find(read(file), id);
+      if (task.status !== 'todo') {
+        throw new BoardError(`Card ${id} is ${task.status}; only a card in Todo can be briefed.`);
+      }
+      return brief(task);
+    }
+    case 'start': {
+      // The lead's own move, once it has the brief: the card goes to In progress with the lead's name on it.
+      const { words, by } = withBy(verb, args);
+      const id = idFrom(words[0]);
       return withLock(file, () => {
         const board = read(file, { changing: true });
         const task = find(board, id);
@@ -523,8 +538,8 @@ function run(verb, args) {
         }
         task.status = 'in-progress';
         task.startedAt = now();
-        write(file, board);
-        return brief(task);
+        task.lead = by;
+        return show(write(file, board));
       });
     }
     case 'check':
