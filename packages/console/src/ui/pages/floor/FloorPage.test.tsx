@@ -2692,6 +2692,30 @@ describe('FloorPage', () => {
       });
     });
 
+    it('wraps a queued task’s title and whom it waits for onto more lines, never cutting them off', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
+      const tray = screen.getByRole('complementary', { name: 'Queued' });
+
+      // Act
+      await user.click(within(tray).getByRole('button', { name: 'Queued · 2' }));
+      const lines = [
+        within(tray).getByText('Newer'),
+        within(tray).getByText('Queued · for Ada, after their current work'),
+      ];
+
+      // Assert
+      expect(
+        lines.map((line) => ({
+          cut: line.classList.contains('truncate'),
+          wraps: line.classList.contains('break-words'),
+        })),
+      ).toEqual([
+        { cut: false, wraps: true },
+        { cut: false, wraps: true },
+      ]);
+    });
+
     it('makes a queued task the next to start, and marks the one made next', async () => {
       // Arrange
       const snapshot = aSnapshot({
