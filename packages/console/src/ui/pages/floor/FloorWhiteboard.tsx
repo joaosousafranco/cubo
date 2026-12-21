@@ -1,37 +1,57 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Clock, Eye, Hand, type LucideIcon, Play, RefreshCw, X } from 'lucide-react';
+import { CircleAlert, Clock, Eye, Hand, type LucideIcon, Play, RefreshCw, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type BoardCard, type BoardColumn, LivingFloor } from '../../../domain/models/LivingFloor';
+import { type BoardCard, LivingFloor } from '../../../domain/models/LivingFloor';
+import type { BoardColumn } from '../../../domain/models/OfficeSelectors';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { TaskTree } from '../../../domain/models/TaskTree';
+import { useOfficeView, useSnapshot } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { useDock } from '../../components/dock/DockControl';
 import { withPerson } from '../../components/dock/DockState';
+import { stateText } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 
 /** The icon over each column, telling at a glance where the work in it stands. Shared with the views that draw a board. */
 export const COLUMN_ICONS: Readonly<Record<BoardColumn, LucideIcon>> = {
   queued: RefreshCw,
   working: Play,
-  waiting: Hand,
-  review: Eye,
+  needsYou: Hand,
+  failed: CircleAlert,
+  readyForReview: Eye,
   next: Clock,
 };
 
-/** What stands out on a card: its next round counting down, the step its plan is at, or where its task stands. */
+/** A column's name: the state of the work in it, or, for repeating work between rounds, the next round. */
+export function columnKey(
+  column: BoardColumn,
+): 'living.board.col.next' | `state.${Exclude<BoardColumn, 'next'>}` {
+  return column === 'next' ? 'living.board.col.next' : `state.${column}`;
+}
+
+/**
+ * What stands out on a card: what it needs from you, its next round counting down, the step its plan is at, or where its
+ * task stands, with what follows it in every view (whom it is with, that it is finishing).
+ */
 function CardDetail({ card, now }: { card: BoardCard; now: number }) {
   const livingFloor = useInjection(LivingFloor);
   const selectors = useInjection(OfficeSelectors);
+  const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
+  const { display, detail } = useOfficeView((snapshot) => ({
+    display: selectors.displayStateOf(snapshot, card.task),
+    detail: taskTree.stateDetailOf(snapshot, card.task),
+  }));
+  if (display.state === 'needsYou') return <>{stateText(t, display)}</>;
   if (card.at !== undefined)
     return (
       <>{t('bubble.nextRound', { time: livingFloor.countdownLabel(Date.parse(card.at) - now) })}</>
     );
   if (card.step)
     return <>{t('living.step', { step: card.step, done: card.done, total: card.total })}</>;
-  return <>{t(`status.${selectors.taskChip(card.task)}`)}</>;
+  return <>{stateText(t, display, detail)}</>;
 }
 
 /** One piece of work on the board: its title, who leads it, and its detail; a lead's card peeks at their work. */
@@ -123,14 +143,14 @@ export function FloorWhiteboard({ floor, onClose }: { floor: FloorView; onClose:
             <section
               key={lane.column}
               aria-label={t('living.board.column', {
-                name: t(`living.board.col.${lane.column}`),
+                name: t(columnKey(lane.column)),
                 count: lane.cards.length,
               })}
               className="flex min-w-40 flex-1 flex-col rounded-md border bg-background"
             >
               <h3 className="flex items-center gap-1.5 border-b px-2 py-1.5 text-xs font-medium">
                 <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="flex-1 truncate">{t(`living.board.col.${lane.column}`)}</span>
+                <span className="flex-1 truncate">{t(columnKey(lane.column))}</span>
                 <span className="tabular-nums text-muted-foreground">{lane.cards.length}</span>
               </h3>
               {lane.cards.length === 0 ? (

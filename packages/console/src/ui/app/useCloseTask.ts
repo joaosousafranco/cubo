@@ -4,7 +4,6 @@ import { useRef, useState } from 'react';
 import { OfficeSelectors } from '../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../domain/services/office-store/OfficeStore';
 import { useDialogs } from '../components/dialogs/DialogsContext';
-import { useSnapshot } from './OfficeHooks';
 
 const NOT_CLOSABLE = new Set(['starting', 'working', 'waiting', 'closed']);
 
@@ -29,13 +28,15 @@ export type CloseTask = {
  */
 export function useCloseTask(): CloseTask {
   const selectors = useInjection(OfficeSelectors);
-  const { run } = useInjection(OfficeStore);
-  const snapshot = useSnapshot();
+  const store = useInjection(OfficeStore);
   const { openDialog } = useDialogs();
   const sending = useRef(false);
   const [closing, setClosing] = useState(false);
   const close = (task: TaskView) => {
     if (sending.current) return;
+    // Read when the close is asked for, so the button's component does not draw again on every change of the office;
+    // a task to close comes from a loaded office.
+    const snapshot = store.getState().snapshot!;
     const person = selectors.personById(snapshot, task.staffId);
     if ((person && selectors.hereForOneTask(snapshot, person)) || task.copy) {
       openDialog({ kind: 'closeTask', taskId: task.id });
@@ -43,7 +44,7 @@ export function useCloseTask(): CloseTask {
     }
     sending.current = true;
     setClosing(true);
-    void run('tasks.close', { taskId: task.id }).then(() => {
+    void store.run('tasks.close', { taskId: task.id }).then(() => {
       sending.current = false;
       setClosing(false);
     });

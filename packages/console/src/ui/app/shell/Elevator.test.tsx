@@ -1,10 +1,11 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 
 import { aFloor, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { RAIL_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { Elevator } from './Elevator';
 
 describe('Elevator', () => {
@@ -14,7 +15,7 @@ describe('Elevator', () => {
     staff: [aPerson(), aPerson({ id: 'staff-9', name: 'Grace', floorId: 'floor-2' })],
     tasks: [
       aTask({ status: 'working' }),
-      aTask({ id: 'task-2', status: 'starting' }),
+      aTask({ id: 'task-2', status: 'working' }),
       aTask({ id: 'task-3', status: 'waiting' }),
       aTask({ id: 'task-4', status: 'queued' }),
     ],
@@ -29,9 +30,23 @@ describe('Elevator', () => {
       'link',
     );
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
-      ['2billing1 free', null],
-      ['1orders-api2 working1 waiting1 queued', 'page'],
+      ['2billing', null],
+      ['1orders-api2 working1 needs you1 queued', 'page'],
     ]);
+  });
+
+  it('counts no one without work, since people leave once their tasks close, in Portuguese too', async () => {
+    // Arrange
+    renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect({
+      working: screen.getByText('2 a trabalhar'),
+      withoutWork: screen.queryByText(/sem trabalho/),
+    }).toEqual({ working: expect.anything(), withoutWork: null });
   });
 
   it('writes its title and the floor counts in the rail text at 80%, the strength that reads on the rail', () => {
@@ -51,7 +66,7 @@ describe('Elevator', () => {
     }).toEqual({ title: true, counts: true, faint: 0 });
   });
 
-  it('writes "N waiting" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
+  it('writes "N need(s) you" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
     // Arrange
     const waitingOnBoth = aSnapshot({
       ...snapshot,
@@ -70,8 +85,8 @@ describe('Elevator', () => {
       within(rail)
         .getAllByRole('link')
         .find((link) => link.textContent?.includes(name));
-    const current = within(row('orders-api') ?? rail).getByText('1 waiting');
-    const other = within(row('billing') ?? rail).getByText('1 waiting');
+    const current = within(row('orders-api') ?? rail).getByText('1 needs you');
+    const other = within(row('billing') ?? rail).getByText('1 needs you');
     const look = (count: HTMLElement | undefined) => ({
       classes: count?.className,
       dot: count?.querySelector('[aria-hidden="true"]')?.classList.contains('bg-warning'),
@@ -119,6 +134,18 @@ describe('Elevator', () => {
       'Floor name',
     );
     expect(screen.getByRole('textbox', { name: 'Floor name' })).toHaveValue('billing');
+  });
+
+  it('opens a floor’s settings from its menu', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Floor options: billing' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Floor settings' }));
+
+    // Assert
+    expect(await screen.findByRole('dialog', { name: 'billing settings' })).toBeInTheDocument();
   });
 
   it('closes a floor from its menu', async () => {

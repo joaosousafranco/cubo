@@ -50,6 +50,7 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeOracle } from '../office-oracle/OfficeOracle';
+import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PermissionDesk } from '../permission-desk/PermissionDesk';
 import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
@@ -65,11 +66,13 @@ import { TaskNotices } from '../task-notices/TaskNotices';
 import { TaskRunner } from '../task-runner/TaskRunner';
 import {
   type Assignment,
+  type Staffed,
   type StaffingFailure,
   type StaffingResult,
   type StaffingTarget,
   TaskStaffing,
 } from '../task-staffing/TaskStaffing';
+import { TaskTurns } from '../task-turns/TaskTurns';
 
 export type TaskTarget =
   | { readonly kind: 'auto' }
@@ -192,6 +195,8 @@ export class TasksService {
     private readonly attachmentRules: Attachments,
     private readonly autonomy: Autonomy,
     private readonly specChanges: SpecChangeService,
+    @Inject(forwardRef(() => TaskTurns)) private readonly turns: TaskTurns,
+    @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
   ) {}
 
   async recover(): Promise<Result<void, StorageFailure>> {
@@ -217,7 +222,36 @@ export class TasksService {
       });
     }
     this.runner.pump();
+    // In the background, and never able to bring the office down: a failure is noted on its task.
+    void this.endTurnsLeftOpen(tasks).catch(() => undefined);
     return Ok(undefined);
+  }
+
+  /**
+   * The tasks of the user's own whose turn ended before the office went down, before their packet was made: each gets it
+   * now, without holding up the office's start. One that follows a pull request, asks the user something, was rewound or
+   * was interrupted waits for something else. A task whose packet fails gets a notice, and the others still get theirs.
+   */
+  private async endTurnsLeftOpen(tasks: readonly Task[]): Promise<void> {
+    const open = tasks.filter(
+      (task) =>
+        task.status === 'idle' &&
+        !this.taskLifecycle.isSubTask(task) &&
+        !task.review &&
+        !task.following &&
+        !task.needsReply?.length &&
+        !task.recap &&
+        !task.turnInterrupted,
+    );
+    for (const task of open) {
+      await this.turns.endedBeforeRestart(task).catch(() => {
+        this.journal.record(task.id, {
+          type: 'notice',
+          severity: 'warning',
+          text: 'office:packet-failed',
+        });
+      });
+    }
   }
 
   list(): readonly Task[] {
@@ -532,6 +566,22 @@ export class TasksService {
       signal: start.signal,
     });
     if (staffingFailure) return Fail(staffingFailure);
+    // The person stays reserved until the task is in the journal, or never will be: no sweep lets them go meanwhile.
+    try {
+      return await this.startStaffed(floorId, input, plan, start, staffed, race);
+    } finally {
+      this.staffing.release(staffed);
+    }
+  }
+
+  private async startStaffed(
+    floorId: string,
+    input: StartInput,
+    plan: Plan,
+    start: Start,
+    staffed: Staffed,
+    race: TaskRace | undefined,
+  ): Promise<Result<StartedTask, CreateTaskFailure>> {
     if (start.signal.aborted) return Fail(start.cancelled);
     const { assignment, agentType } = staffed;
     const now = this.clock.now();
@@ -687,8 +737,8 @@ export class TasksService {
   }
 
   /**
-   * Stops the whole task: its sub-tasks stop too (one still waiting for room closes), and their people go to the lounge. The
-   * sessions and the worktree stay, for a restart. The floor director's desk does not stop: it only restarts.
+   * Stops the whole task: its sub-tasks stop too (one still waiting for room closes, and its person leaves when nothing
+   * else holds them). A stopped task keeps its person. The sessions and the worktree stay, for a restart. The floor director's desk does not stop: it only restarts.
    */
   async stop(
     taskId: string,
@@ -712,6 +762,7 @@ export class TasksService {
     const stopped = this.journal.get(taskId)!;
     if (stopped.repeat && !stopped.repeat.paused)
       this.journal.save(this.repeat.pauseRepeat(stopped, true, this.clock.now())[0]!);
+    await this.leaving.sweep(task.floorId);
     return Ok(undefined);
   }
 
@@ -749,7 +800,8 @@ export class TasksService {
   }
 
   /**
-   * Closes the task and its open sub-tasks, whatever they are doing; their people are free again. The floor director's desk
+   * Closes the task and its open sub-tasks, whatever they are doing; their people leave the floor once nothing else holds
+   * them. The floor director's desk
    * stays open until they are fired. Its intended change to the floor's spec is let go, unless a pull request of it is
    * followed: that change waits for the pull request to end.
    */
@@ -763,6 +815,7 @@ export class TasksService {
     if (failure) return Fail(failure);
     if (!task.following) await this.specChanges.discard(taskId);
     for (const subTask of this.subTasksOf(taskId)) await this.runner.dismiss(subTask.id);
+    await this.leaving.sweep(task.floorId);
     return Ok(undefined);
   }
 

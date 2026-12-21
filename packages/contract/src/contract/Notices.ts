@@ -19,8 +19,20 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     kind: z.literal('released'),
     name: z.string(),
     agentTypeId: z.string(),
-    /** Set when the office let them go after this long without work; left out when the user fired them. */
+    /**
+     * Set when the office let them go after this long without work; left out when the user fired them.
+     * @deprecated People no longer wait to be let go: they leave when their last task closes (a `left` notice). Kept so
+     * notices stored by earlier offices still read; removed with the lounge's last fields.
+     */
     withoutWorkHours: z.number().optional(),
+  }),
+  /**
+   * People left the floor once nothing held them any more: their last task closed, the lead let them go, or a playbook
+   * handed their task on. Those who leave close together are named in one notice, as they were then.
+   */
+  z.object({
+    kind: z.literal('left'),
+    names: z.array(z.string()).min(1),
   }),
   z.object({
     kind: z.literal('taskOutcome'),
@@ -110,6 +122,40 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     skipped: z.array(z.string()),
     /** How many more requirements than those named. */
     more: z.number(),
+  }),
+  /**
+   * The user asked to merge a branch they had already merged by hand: it was delivered as it was, with no new merge
+   * commit, `into` naming the branch it is in.
+   */
+  z.object({
+    kind: z.literal('alreadyMerged'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    into: z.string(),
+  }),
+  /**
+   * The user dropped a packet whose changes could not be read: its worktree and branch were kept rather than thrown away
+   * unseen, for the user to look at, `branch` naming the branch and `folder` the worktree's folder.
+   */
+  z.object({
+    kind: z.literal('workKept'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    branch: z.string(),
+    folder: z.string(),
+  }),
+  /**
+   * The office took the library files it had written out of a floor's project: how many it removed, and how many it kept
+   * because the user changed them (they are the user's now).
+   */
+  z.object({
+    kind: z.literal('libraryCleaned'),
+    floorId: z.string(),
+    floorName: z.string(),
+    removed: z.number(),
+    kept: z.number(),
   }),
 ]);
 

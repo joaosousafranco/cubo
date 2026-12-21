@@ -156,13 +156,33 @@ describe('ReviewPage', () => {
       packet: screen.getByRole('article', { name: 'Review packet: Later' }),
       by: screen.getAllByText('By someone').length,
       summary: screen.getByText('No summary: the last turn ended without a reply.'),
-      checks: screen.getByText(/No check rules on this floor/),
+      checks: screen.getByText('This floor has no checks yet.'),
+      addChecks: screen.getByRole('link', { name: 'Add checks' }).getAttribute('href'),
     }).toEqual({
       url: '/review?packet=task-2',
       packet: expect.anything(),
       by: 2,
       summary: expect.anything(),
       checks: expect.anything(),
+      addChecks: '/floors/floor-1/rules?section=check',
+    });
+  });
+
+  it('heads the page with work ready for review, in English and Portuguese, without the old waiting words', async () => {
+    // Arrange
+    renderReview([aPacket()]);
+    const english = screen.getByText(/pull requests the office follows/).textContent;
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByText(/pull requests que o escritório acompanha/).textContent;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: 'Ready for review, and the pull requests the office follows until they merge.',
+      portuguese:
+        'Pronto para revisão, e os pull requests que o escritório acompanha até serem integrados.',
     });
   });
 
@@ -291,6 +311,99 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('lists the files nobody committed, and offers only to commit them first, then merge, ask for a pull request or keep', async () => {
+    // Arrange
+    const uncommitted = { paths: ['src/new.ts', 'README.md'], count: 3 };
+    const { user, client } = renderReview([aPacket({ review: { ...REVIEW, uncommitted } })]);
+    const note = screen.getByText('3 files were not committed');
+    const listed = screen.getByRole('list', { name: '3 files were not committed' });
+    const plain = ['Merge into main', 'Ask for a pull request', 'Keep as branch'].filter((name) =>
+      screen.queryByRole('button', { name }),
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Commit and merge into main' }));
+    await user.click(screen.getByRole('button', { name: 'Commit and ask for a pull request' }));
+    await user.click(screen.getByRole('button', { name: 'Commit and keep as branch' }));
+
+    // Assert
+    expect({
+      note: note.textContent,
+      listed: listed.textContent,
+      plain,
+      commands: client.commands,
+    }).toEqual({
+      note: '3 files were not committed',
+      listed: 'src/new.tsREADME.mdand 1 more',
+      plain: [],
+      commands: [
+        { name: 'tasks.ship', input: { taskId: 'task-1', way: 'merge', commit: true } },
+        { name: 'tasks.ship', input: { taskId: 'task-1', way: 'pullRequest', commit: true } },
+        { name: 'tasks.keep', input: { taskId: 'task-1', commit: true } },
+      ],
+    });
+  });
+
+  it('says a merge conflicted, in which files, and sends the work back to its person to resolve', async () => {
+    // Arrange
+    const mergeConflict = { into: 'main', files: ['CHANGELOG.md'] };
+    const { user, client } = renderReview([aPacket({ review: { ...REVIEW, mergeConflict } })]);
+    const note = screen.getByText(/conflicts with main/);
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Send back to resolve' }));
+
+    // Assert
+    expect({ note: note.textContent, commands: client.commands }).toEqual({
+      note: 'This branch conflicts with main in CHANGELOG.md. Keep it as a branch, or send it back to Ada to resolve.',
+      commands: [
+        {
+          name: 'tasks.send',
+          input: {
+            taskId: 'task-1',
+            text: [
+              '[Review] Merging cubo/vat into main conflicts in:',
+              '- CHANGELOG.md',
+              'Merge main into your branch, resolve the conflicts, commit the result, and tell me when it is done.',
+            ].join('\n'),
+          },
+        },
+      ],
+    });
+  });
+
+  it('highlights keeping the branch, not merging it again, after a merge conflicted', async () => {
+    // Arrange
+    const mergeConflict = { into: 'main', files: ['CHANGELOG.md'] };
+
+    // Act
+    renderReview([aPacket({ review: { ...REVIEW, mergeConflict } })]);
+    await settle();
+
+    // Assert
+    const highlighted = (name: RegExp) =>
+      screen.getByRole('button', { name }).classList.contains('bg-primary');
+    expect({ keep: highlighted(/^Keep/), merge: highlighted(/^Merge/) }).toEqual({
+      keep: true,
+      merge: false,
+    });
+  });
+
+  it('says one file was not committed, and commits before merging into a base it does not know', async () => {
+    // Arrange
+    const uncommitted = { paths: ['src/new.ts'], count: 1 };
+
+    // Act
+    renderReview([aPacket({ review: { ...REVIEW, uncommitted } })], { git: false });
+    await settle();
+
+    // Assert
+    expect({
+      note: screen.getByText('1 file was not committed').textContent,
+      merge: screen.getByRole('button', { name: 'Commit and merge' }),
+    }).toEqual({ note: '1 file was not committed', merge: expect.anything() });
+  });
+
   it('ships the work on a git floor: merge, pull request or keep, and drops it', async () => {
     // Arrange
     const { user, client } = renderReview([aPacket()]);
@@ -308,6 +421,131 @@ describe('ReviewPage', () => {
       { name: 'tasks.keep', input: { taskId: 'task-1' } },
       { name: 'tasks.drop', input: { taskId: 'task-1' } },
     ]);
+  });
+
+  it('offers only to close a packet the office read as an answer', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+    const { user } = renderReview([aPacket({ review: { ...REVIEW, answer: true } })], { client });
+    const close = await screen.findByRole('button', { name: 'Close, I read the answer' });
+    const offered = ['Merge into main', 'Ask for a pull request', 'Keep as branch', 'Drop'].filter(
+      (name) => screen.queryByRole('button', { name }),
+    );
+
+    // Act
+    await user.click(close);
+
+    // Assert
+    expect({ offered, commands: client.commands }).toEqual({
+      offered: [],
+      commands: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
+    });
+  });
+
+  it('still offers to ship a packet the office did not read as an answer, though no changed file is listed', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+
+    // Act
+    renderReview([aPacket()], { client, specChanges: [aSpecChange()] });
+    await screen.findByText('No changes to show.');
+
+    // Assert
+    expect({
+      close: screen.queryByRole('button', { name: 'Close, I read the answer' }),
+      merge: screen.getByRole('button', { name: 'Merge into main' }),
+    }).toEqual({ close: null, merge: expect.anything() });
+  });
+
+  it('says the changes could not be read, and keeps every button, when the list is not known or fails', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false, known: false };
+
+    // Act
+    const { unmount } = renderReview([aPacket()], { client });
+    const unknown = await screen.findByText('The changes could not be read.');
+    const merge = screen.getByRole('button', { name: 'Merge into main' });
+    unmount();
+    renderReview([aPacket({ id: 'task-2' })], { client });
+    const failed = await screen.findByText('The changes could not be read.');
+
+    // Assert
+    expect({ unknown, merge, failed }).toEqual({
+      unknown: expect.anything(),
+      merge: expect.anything(),
+      failed: expect.anything(),
+    });
+  });
+
+  it('reads the changes again when a merge or a keep is refused, so Changes shows what can be read now', async () => {
+    // Arrange: the changes could not be read when Review opened; then the worktree can be read, and has a file nobody
+    // committed, so the office refuses the merge and the keep.
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false, known: false };
+    const refused = Fail(new OfficeFailure({ name: 'UncommittedWorkFailure', count: 1 }));
+    client.commandResults['tasks.ship'] = refused;
+    client.commandResults['tasks.keep'] = refused;
+    const { user } = renderReview([aPacket()], { client });
+    await screen.findByText('The changes could not be read.');
+    client.artifacts['task-1'] = {
+      files: [{ path: 'src/vat.ts', change: 'changed' }],
+      truncated: false,
+    };
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Merge into main' }));
+    const afterMerge = await screen.findByText('src/vat.ts');
+    client.artifacts['task-1'] = {
+      files: [{ path: 'src/rates.ts', change: 'new' }],
+      truncated: false,
+    };
+    await user.click(screen.getByRole('button', { name: 'Keep as branch' }));
+    const afterKeep = await screen.findByText('src/rates.ts');
+
+    // Assert
+    expect({
+      afterMerge,
+      afterKeep,
+      unknown: screen.queryByText('The changes could not be read.'),
+    }).toEqual({ afterMerge: expect.anything(), afterKeep: expect.anything(), unknown: null });
+  });
+
+  it('keeps every button of a race attempt that changed no file, to keep one attempt and ship it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.artifacts['task-1'] = { files: [], truncated: false };
+    client.artifacts.b = { files: [], truncated: false };
+    const race = (attempt: number) => ({ id: 'race-1', attempt, of: 2 });
+    renderReview([aPacket({ race: race(1) }), aPacket({ id: 'b', race: race(2) })], {
+      client,
+      route: '/review?packet=task-1',
+    });
+    await screen.findByText('No changes to show.');
+
+    // Act
+    const offered = [
+      'Merge into main',
+      'Ask for a pull request',
+      'Keep as branch',
+      'Drop',
+      'Keep this one',
+    ].filter((name) => screen.queryAllByRole('button', { name }).length > 0);
+    const closeAnswer = screen.queryByRole('button', { name: 'Close, I read the answer' });
+
+    // Assert
+    expect({ offered, closeAnswer }).toEqual({
+      closeAnswer: null,
+      offered: [
+        'Merge into main',
+        'Ask for a pull request',
+        'Keep as branch',
+        'Drop',
+        'Keep this one',
+      ],
+    });
   });
 
   it('merges without naming a base the floor does not know', async () => {
@@ -509,7 +747,7 @@ describe('ReviewPacket race', () => {
     const attempt = (n: number) =>
       within(attempts).getByRole('listitem', { name: `Attempt ${n} of 4` });
     const texts = (n: number) => [
-      within(attempt(n)).getByText(/Ready|Still|Dropped/).textContent,
+      attempt(n).querySelector('[data-state]')?.textContent,
       ...within(attempt(n))
         .queryAllByRole('button')
         .concat(within(attempt(n)).queryAllByRole('link'))
@@ -544,7 +782,7 @@ describe('ReviewPacket race', () => {
       firstChecks: '1 of 2 checks passed',
       second: ['Ready for review', 'Keep this one', 'Look at it', 'No checks', 'No summary'],
       secondSummary: 'No summary',
-      third: ['Still working', 'By someone'],
+      third: ['Working', 'By someone'],
       fourth: ['Dropped'],
       sent: [['tasks.keepAttempt', { taskId: 'b' }]],
       url: '/review?packet=b',
@@ -556,6 +794,19 @@ describe('ReviewPacket race', () => {
     renderReview([
       aPacket({ race: race(1, 2) }),
       aTask({ id: 'b', status: 'closed', outcome: 'dropped', race: race(2, 2) }),
+    ]);
+
+    await settle();
+
+    // Assert
+    expect(screen.queryByRole('button', { name: 'Keep this one' })).toBeNull();
+  });
+
+  it('offers no choice when the only other attempt failed: a failed attempt is not still working', async () => {
+    // Act
+    renderReview([
+      aPacket({ race: race(1, 2) }),
+      aTask({ id: 'b', status: 'failed', race: race(2, 2) }),
     ]);
 
     await settle();
@@ -707,22 +958,16 @@ describe('ReviewPacket changes', () => {
     });
   });
 
-  it('says there is nothing to show when the listing fails or is empty', async () => {
+  it('says there is nothing to show when the listing is empty', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.artifacts['task-2'] = { files: [], truncated: false };
 
     // Act
-    const { unmount } = renderReview([aPacket()], { client });
-    const failed = await screen.findByText('No changes to show.');
-    unmount();
     renderReview([aPacket({ id: 'task-2' })], { client });
 
     // Assert
-    expect({ failed, empty: await screen.findByText('No changes to show.') }).toEqual({
-      failed: expect.anything(),
-      empty: expect.anything(),
-    });
+    expect(await screen.findByText('No changes to show.')).toBeInTheDocument();
   });
 
   it('ignores a listing that arrives after the packet changed', async () => {

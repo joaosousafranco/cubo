@@ -1,8 +1,9 @@
 import type { ScenarioMark } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { aSpecChange, aTask } from '../../../test/fixtures';
 import { Review } from './Review';
 
-const reviewModel = new Review();
+const reviewModel = new Review(new TaskStates());
 
 const PACKET = (since: string) => ({ since, summary: 'Done.', checks: [] });
 
@@ -121,7 +122,25 @@ describe('Review', () => {
     });
   });
 
-  it('lists a race’s attempts in order, with where each stands', () => {
+  it('asks the person to merge the base into their branch and resolve the files that conflict', () => {
+    // Act
+    const message = reviewModel.resolveConflictMessage('cubo/vat', 'main', [
+      'CHANGELOG.md',
+      'src/a.ts',
+    ]);
+
+    // Assert
+    expect(message).toBe(
+      [
+        '[Review] Merging cubo/vat into main conflicts in:',
+        '- CHANGELOG.md',
+        '- src/a.ts',
+        'Merge main into your branch, resolve the conflicts, commit the result, and tell me when it is done.',
+      ].join('\n'),
+    );
+  });
+
+  it('lists a race’s attempts in order, with where each stands as every view names it', () => {
     // Arrange
     const race = (attempt: number) => ({ id: 'race-1', attempt, of: 4 });
     const review = { since: '2026-12-12T10:00:00.000Z', summary: '', checks: [] };
@@ -130,6 +149,7 @@ describe('Review', () => {
       aTask({ id: 'a', race: race(1), status: 'idle', review }),
       aTask({ id: 'd', race: race(4), status: 'working', review }),
       aTask({ id: 'b', race: race(2), status: 'working' }),
+      aTask({ id: 'e', race: race(5), status: 'failed' }),
       aTask({ id: 'other', race: { id: 'race-2', attempt: 1, of: 2 } }),
       aTask({ id: 'alone' }),
     ];
@@ -139,10 +159,11 @@ describe('Review', () => {
 
     // Assert
     expect(attempts.map(({ task, state }) => [task.id, state])).toEqual([
-      ['a', 'review'],
+      ['a', 'readyForReview'],
       ['b', 'working'],
       ['c', 'dropped'],
       ['d', 'working'],
+      ['e', 'failed'],
     ]);
   });
 
@@ -243,5 +264,63 @@ describe('Review', () => {
         expect(picks).toEqual({});
       });
     });
+  });
+
+  it('merges in one click only a packet whose checks all passed with nothing to read or pick first, no out-of-date spec delta either', () => {
+    // Arrange
+    const worktree = { repository: '/r', path: '/w', branch: 'task/x' };
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const failed = { ...passed, passed: false };
+    const packet = (extra: object = {}) => ({
+      ...PACKET('2026-12-10T10:00:00.000Z'),
+      checks: [passed],
+      ...extra,
+    });
+    const tasks = [
+      aTask({ id: 'ready', worktree, review: packet() }),
+      aTask({ id: 'no-review', worktree }),
+      aTask({ id: 'no-branch', review: packet() }),
+      aTask({ id: 'no-checks', worktree, review: packet({ checks: [] }) }),
+      aTask({ id: 'failed', worktree, review: packet({ checks: [passed, failed] }) }),
+      aTask({ id: 'answer', worktree, review: packet({ answer: true }) }),
+      aTask({
+        id: 'uncommitted',
+        worktree,
+        review: packet({ uncommitted: { paths: ['a'], count: 1 } }),
+      }),
+      aTask({
+        id: 'conflict',
+        worktree,
+        review: packet({ mergeConflict: { into: 'main', files: ['a'] } }),
+      }),
+      aTask({
+        id: 'conflicts',
+        worktree,
+        review: packet({ conflicts: [{ path: 'a', kind: 'lines' }] }),
+      }),
+      aTask({ id: 'locked', worktree, review: packet({ locked: ['a'] }) }),
+      aTask({ id: 'spec-current', worktree, review: packet() }),
+      aTask({ id: 'spec-outdated', worktree, review: packet() }),
+    ];
+    const change = (taskId: string, outdated: readonly string[]) => ({
+      taskId,
+      floorId: 'floor-1',
+      deltas: [],
+      marks: [],
+      outdated,
+      updatedAt: '2026-12-10T10:00:00.000Z',
+    });
+    const changes: Readonly<Record<string, ReturnType<typeof change>>> = {
+      'spec-current': change('spec-current', []),
+      'spec-outdated': change('spec-outdated', ['delta-1']),
+    };
+
+    // Act
+    const quick = tasks
+      .filter((task) => reviewModel.mergesInOneClick(task, changes[task.id]))
+      .map((task) => task.id);
+
+    // Assert
+    expect(quick).toEqual(['ready', 'spec-current']);
   });
 });

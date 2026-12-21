@@ -61,6 +61,120 @@ describe('TasksPage', () => {
     });
   });
 
+  it('counts on the Closed heading and filter every row it lists, the sub-tasks inside included', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        tasks: [
+          aTask({ status: 'closed' }),
+          aTask({ id: 'part', title: 'Helper work', status: 'closed', parentTaskId: 'task-1' }),
+          aTask({ id: 'task-2', title: 'Old work', status: 'closed' }),
+        ],
+      }),
+    });
+
+    // Act
+    await user.click(screen.getByRole('radio', { name: /^Closed/ }));
+    const closed = screen.getByRole('region', { name: 'Closed' });
+
+    // Assert
+    expect({
+      heading: within(closed).getByRole('heading', { level: 3 }).textContent,
+      filter: screen.getByRole('radio', { name: /^Closed/ }).textContent,
+      rows: titlesIn('Closed').length,
+    }).toEqual({ heading: 'Closed · 3', filter: 'Closed3', rows: 3 });
+  });
+
+  it('says on a card that needs you what it needs, and whom a lead’s work is with', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'part', staffId: 'staff-2', status: 'working', parentTaskId: 'task-1' }),
+          aTask({
+            id: 'asks',
+            status: 'waiting',
+            pendingPermission: {
+              id: 'p',
+              title: 'Run tests',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+          aTask({ id: 'rewound', status: 'idle', recap: 'Up to there' }),
+        ],
+      }),
+    });
+
+    // Assert
+    const badges = (name: string) =>
+      Array.from(
+        screen.getByRole('region', { name }).querySelectorAll('[data-state]'),
+        (badge) => badge.textContent,
+      );
+    expect({ needsYou: badges('Needs you'), working: badges('Working') }).toEqual({
+      needsYou: ['Needs you· approve Run tests', 'Needs you· send it a message'],
+      working: ['Working· with Rui', 'Working'],
+    });
+  });
+
+  it('lets a badge wrap so what it needs reads in full, at any width, without hovering', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        tasks: [
+          aTask({
+            status: 'waiting',
+            pendingPermission: {
+              id: 'p',
+              title: 'Run the whole end-to-end suite',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+        ],
+      }),
+    });
+
+    // Assert
+    const badge = screen.getByRole('region', { name: 'Needs you' }).querySelector('[data-state]');
+    const detail = badge?.lastElementChild;
+    expect({
+      text: detail?.textContent,
+      wraps: badge?.classList.contains('flex-wrap'),
+      cut: detail?.classList.contains('truncate'),
+      breaks: detail?.classList.contains('break-words'),
+    }).toEqual({
+      text: '· approve Run the whole end-to-end suite',
+      wraps: true,
+      cut: false,
+      breaks: true,
+    });
+  });
+
+  it('keeps a readable line for a title beside a wide badge, wrapping it rather than cutting it', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({ tasks: [aTask({ title: 'Background named task' })] }),
+    });
+
+    // Assert
+    const title = screen.getByText('Background named task');
+    const row = title.closest('button');
+    expect({
+      cut: title.classList.contains('truncate'),
+      lines: title.classList.contains('line-clamp-2'),
+      room: title.parentElement?.classList.contains('min-w-40'),
+      badgeGoesBelow: row?.classList.contains('flex-wrap'),
+    }).toEqual({ cut: false, lines: true, room: true, badgeGoesBelow: true });
+  });
+
   it('searches the tasks, and says when nothing matches', async () => {
     // Arrange
     const { user } = renderWithOffice(<TasksPage />, { ...route, snapshot });
@@ -752,7 +866,7 @@ describe('TasksPage', () => {
     // Assert
     expect([
       screen.getAllByText('Software Engineer')[0],
-      screen.getByText('Waiting for a Software Engineer'),
+      screen.getByText('Queued · goes to Software Engineer when a slot opens'),
       screen.getByText('Do the queued work'),
     ]).toHaveLength(3);
   });
@@ -771,7 +885,7 @@ describe('TasksPage', () => {
     await user.click(screen.getByRole('radio', { name: /^Open/ }));
 
     // Assert
-    expect(screen.getByText('Waiting for a gone')).toBeInTheDocument();
+    expect(screen.getByText('Queued · goes to gone when a slot opens')).toBeInTheDocument();
   });
 
   it('asks to choose a task until one is chosen', () => {

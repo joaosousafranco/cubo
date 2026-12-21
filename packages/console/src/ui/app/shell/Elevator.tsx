@@ -111,7 +111,7 @@ function FloorButton({
             )}
           >
             {level}
-            {collapsed && activity.waiting > 0 && (
+            {collapsed && activity.needsYou + activity.failed > 0 && (
               <span
                 aria-hidden
                 className="absolute -top-1 -right-1 size-2.5 rounded-full bg-warning ring-2 ring-rail"
@@ -124,7 +124,7 @@ function FloorButton({
               {activity.working > 0 && (
                 <span>{t('elevator.working', { count: activity.working })}</span>
               )}
-              {activity.waiting > 0 && (
+              {activity.needsYou > 0 && (
                 // Amber text does not reach 4.5:1 on the light rail or on the current floor's tint: there it takes the
                 // row's ink, and the amber dot keeps the meaning.
                 <span
@@ -134,13 +134,21 @@ function FloorButton({
                   )}
                 >
                   <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
-                  {t('elevator.waiting', { count: activity.waiting })}
+                  {t('elevator.needsYou', { count: activity.needsYou })}
+                </span>
+              )}
+              {activity.failed > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  />
+                  {t('elevator.failed', { count: activity.failed })}
                 </span>
               )}
               {activity.queued > 0 && (
                 <span>{t('elevator.queued', { count: activity.queued })}</span>
               )}
-              {activity.idle > 0 && <span>{t('elevator.idle', { count: activity.idle })}</span>}
             </span>
           </span>
         </NavLink>
@@ -162,6 +170,11 @@ function FloorButton({
               onSelect={() => openDialog({ kind: 'renameFloor', floorId: floor.id })}
             >
               {t('elevator.rename')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => openDialog({ kind: 'floorSettings', floorId: floor.id })}
+            >
+              {t('elevator.settings')}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={level >= top} onSelect={() => onMove(floor.id, level + 1)}>
               {t('elevator.moveUp')}

@@ -28,6 +28,8 @@ import { NoticeBoard } from '../../domain/services/notice-board/NoticeBoard';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeBootstrap } from '../../domain/services/office-bootstrap/OfficeBootstrap';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../../domain/services/rules-service/RulesService';
@@ -87,6 +89,7 @@ export class OfficeLoading {
     private readonly floors: FloorsService,
     private readonly tasks: TasksService,
     private readonly temporaryStaff: TemporaryStaff,
+    private readonly leaving: PeopleLeaving,
     private readonly scripts: KeptScriptsService,
     private readonly director: FloorDirector,
     private readonly spec: SpecService,
@@ -128,6 +131,8 @@ export class OfficeLoading {
       async () => Ok(await this.director.openDesks()),
       // One-task types whose task closed while the office was not there to see it.
       () => this.temporaryStaff.sweep(),
+      // People whom nothing holds any more, as an earlier office left them waiting to be let go: they leave now, in one notice.
+      () => this.leaving.sweep(),
     ]);
   }
 

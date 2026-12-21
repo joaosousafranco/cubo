@@ -13,6 +13,7 @@ import type { TurnReader } from '../src/domain/services/turn-reader/TurnReader';
 export type TurnHooks = {
   staffWaiting(task: Task): Promise<boolean>;
   turnEnded(task: Task): Promise<void>;
+  endedBeforeRestart?(task: Task): Promise<void>;
 };
 
 /** A task's turns as a test hears them: the hooks it gives, instead of the office's own order of things. */
@@ -34,5 +35,9 @@ export class TestTaskTurns extends TaskTurns {
 
   override async turnEnded(task: Task): Promise<void> {
     await this.hooks.turnEnded(task);
+  }
+
+  override async endedBeforeRestart(task: Task): Promise<void> {
+    await this.hooks.endedBeforeRestart?.(task);
   }
 }

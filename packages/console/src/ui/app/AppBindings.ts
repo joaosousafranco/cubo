@@ -7,6 +7,7 @@ import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
@@ -24,6 +25,7 @@ import { PptxPlaceholders } from '../../adapters/pptx/PptxPlaceholders';
 import { PptxText } from '../../adapters/pptx/PptxText';
 import { ResponseSchemas } from '../../adapters/response-schemas/ResponseSchemas';
 import { ServerEventStream } from '../../adapters/server-event-stream/ServerEventStream';
+import { WindowTab } from '../../adapters/window-tab/WindowTab';
 import { Zip } from '../../adapters/zip/Zip';
 import { Answers } from '../../domain/models/Answers';
 import { Apps } from '../../domain/models/Apps';
@@ -46,6 +48,7 @@ import { PersonCards } from '../../domain/models/PersonCards';
 import { PersonContexts } from '../../domain/models/PersonContexts';
 import { Repeats } from '../../domain/models/Repeats';
 import { Review } from '../../domain/models/Review';
+import { SnapshotSharing } from '../../domain/models/SnapshotSharing';
 import { StartedTasks } from '../../domain/models/StartedTasks';
 import { TaskRoom } from '../../domain/models/TaskRoom';
 import { TaskTree } from '../../domain/models/TaskTree';
@@ -53,6 +56,7 @@ import { TokenUsage } from '../../domain/models/TokenUsage';
 import { TrackRecord } from '../../domain/models/TrackRecord';
 import { Turns } from '../../domain/models/Turns';
 import { WorkSigns } from '../../domain/models/WorkSigns';
+import { BuildWatch } from '../../domain/services/build-watch/BuildWatch';
 import { DocumentsService } from '../../domain/services/documents-service/DocumentsService';
 import { OfficeStore } from '../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
@@ -76,6 +80,7 @@ const once = <T>(build: (context: ResolutionContext) => T): ((context: Resolutio
 export const AppBindings: BindingType<unknown>[] = [
   // Adapters
   { type: LocalStore, dynamicValue: once(() => new LocalStore(window.localStorage)) },
+  { type: WindowTab, dynamicValue: once(() => new WindowTab(window.document, window.location)) },
   { type: ResponseSchemas, dynamicValue: once(() => new ResponseSchemas()) },
   {
     type: AccessToken,
@@ -148,8 +153,16 @@ export const AppBindings: BindingType<unknown>[] = [
   { type: PageDocument, dynamicValue: once(() => new PageDocument()) },
   { type: Tokens, dynamicValue: once(() => new Tokens()) },
   // Domain models
-  { type: OfficeSelectors, dynamicValue: once(() => new OfficeSelectors()) },
-  { type: OfficeStateChanges, dynamicValue: once(() => new OfficeStateChanges()) },
+  { type: TaskStates, dynamicValue: once(() => new TaskStates()) },
+  {
+    type: OfficeSelectors,
+    dynamicValue: once((context) => new OfficeSelectors(context.get(TaskStates))),
+  },
+  { type: SnapshotSharing, dynamicValue: once(() => new SnapshotSharing()) },
+  {
+    type: OfficeStateChanges,
+    dynamicValue: once((context) => new OfficeStateChanges(context.get(SnapshotSharing))),
+  },
   { type: Answers, dynamicValue: once(() => new Answers()) },
   { type: Apps, dynamicValue: once(() => new Apps()) },
   { type: ColleagueMessages, dynamicValue: once(() => new ColleagueMessages()) },
@@ -163,7 +176,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: PersonCards, dynamicValue: once(() => new PersonCards()) },
   { type: Repeats, dynamicValue: once(() => new Repeats()) },
-  { type: Review, dynamicValue: once(() => new Review()) },
+  { type: Review, dynamicValue: once((context) => new Review(context.get(TaskStates))) },
   { type: StartedTasks, dynamicValue: once(() => new StartedTasks()) },
   { type: TaskRoom, dynamicValue: once(() => new TaskRoom()) },
   { type: TokenUsage, dynamicValue: once(() => new TokenUsage()) },
@@ -175,7 +188,12 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: Turns, dynamicValue: once(() => new Turns()) },
   { type: TaskTree, dynamicValue: once((context) => new TaskTree(context.get(OfficeSelectors))) },
-  { type: Attention, dynamicValue: once((context) => new Attention(context.get(OfficeSelectors))) },
+  {
+    type: Attention,
+    dynamicValue: once(
+      (context) => new Attention(context.get(OfficeSelectors), context.get(Review)),
+    ),
+  },
   {
     type: CatchUpReport,
     dynamicValue: once(
@@ -189,9 +207,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   {
     type: LivingFloor,
-    dynamicValue: once(
-      (context) => new LivingFloor(context.get(OfficeSelectors), context.get(TaskTree)),
-    ),
+    dynamicValue: once((context) => new LivingFloor(context.get(OfficeSelectors))),
   },
   {
     type: NameCards,
@@ -242,6 +258,7 @@ export const AppBindings: BindingType<unknown>[] = [
       (context) => new PreferencesService(context.get(LocalStore), context.get(HttpOfficeClient)),
     ),
   },
+  { type: BuildWatch, dynamicValue: once((context) => new BuildWatch(context.get(WindowTab))) },
   {
     type: DocumentsService,
     dynamicValue: once(

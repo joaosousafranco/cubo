@@ -5,7 +5,13 @@ import { en } from '../../i18n/en';
 
 type FailureKey = keyof typeof en.failures;
 
-const isKnown = (name: string): name is FailureKey => Object.hasOwn(en.failures, name);
+/** The plural suffixes i18next adds to a key; a failure with words only for a count is known by its plain name. */
+const PLURALS = ['_one', '_other'] as const;
+type WithoutPlural<Key> = Key extends `${infer Name}${(typeof PLURALS)[number]}` ? Name : Key;
+type FailureName = FailureKey | WithoutPlural<FailureKey>;
+
+const isKnown = (name: string): name is FailureName =>
+  ['', ...PLURALS].some((suffix) => Object.hasOwn(en.failures, `${name}${suffix}`));
 
 /** The failure in the reader's words, filled in with what the server said about it. */
 export function failureMessage(view: FailureView, t: TFunction): string {

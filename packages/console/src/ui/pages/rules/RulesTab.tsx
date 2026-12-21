@@ -2,8 +2,9 @@ import type { FloorView, RuleView } from '@cubo/contract/contract/OfficeSnapshot
 import type { LimitTarget, RuleKind } from '@cubo/contract/kernel/Rules';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
@@ -371,6 +372,13 @@ export function RulesTab({ floor }: { floor: FloorView }) {
   );
   const suggested = here.filter((rule) => rule.suggested);
   const { openDialog } = useDialogs();
+  // A link may ask for one section (`?section=check`, from "Add checks"): the page opens scrolled to it.
+  const [params] = useSearchParams();
+  const wanted = params.get('section');
+  const target = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (wanted) target.current?.scrollIntoView?.({ block: 'start' });
+  }, [wanted]);
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
@@ -395,6 +403,7 @@ export function RulesTab({ floor }: { floor: FloorView }) {
         return (
           <section
             key={section.kind}
+            ref={section.kind === wanted ? target : undefined}
             aria-labelledby={`rules-${section.kind}`}
             className="flex flex-col gap-3"
           >

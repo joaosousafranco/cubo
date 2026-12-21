@@ -1,0 +1,35 @@
+[
+  {
+    "id": "unit-director"
+  },
+  {
+    "id": "business-analyst"
+  },
+  {
+    "id": "product-owner"
+  },
+  {
+    "id": "tech-lead"
+  },
+  {
+    "id": "software-engineer"
+  },
+  {
+    "id": "code-reviewer"
+  },
+  {
+    "id": "automation-qa"
+  },
+  {
+    "id": "functional-qa"
+  },
+  {
+    "id": "customer-success"
+  },
+  {
+    "id": "documentation-producer"
+  },
+  {
+    "id": "floor-director"
+  }
+]

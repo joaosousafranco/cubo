@@ -7,6 +7,7 @@ import { Branches } from '../../domain/ports/Branches';
 import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
+import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { Machine } from '../../domain/ports/Machine';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
@@ -36,6 +37,7 @@ import { HarnessesService } from '../../domain/services/harnesses-service/Harnes
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
 import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
+import { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../../domain/services/playbook-runner/PlaybookRunner';
 import { RulesService } from '../../domain/services/rules-service/RulesService';
@@ -44,6 +46,7 @@ import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../../domain/services/skill-sources/SkillSources';
 import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../../domain/services/spec-service/SpecService';
+import { StaffReservations } from '../../domain/services/staff-reservations/StaffReservations';
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
@@ -77,6 +80,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   Checkpoints,
   Clock,
   ConnectorsRepository,
+  ConsoleBuild,
   ConnectorsService,
   DesignStudio,
   FilesService,
@@ -97,6 +101,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   NotebookService,
   NoticeStore,
   OfficeEvents,
+  PeopleLeaving,
   PlaybookLibrary,
   PlaybookRunner,
   PlaybooksRepository,
@@ -110,6 +115,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   SpecChangeService,
   SpecService,
   StaffRepository,
+  StaffReservations,
   StaffService,
   TaskCopies,
   TaskTranscriptStore,

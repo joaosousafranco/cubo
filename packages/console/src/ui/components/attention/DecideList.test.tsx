@@ -4,16 +4,27 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
+import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
+
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Attention } from '../../../domain/models/Attention';
+import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
+import i18n from '../../i18n/i18n';
 import { DecideList } from './DecideList';
 
 const EARLIER = '2026-12-11T09:55:00.000Z';
 
-const ATTENTION = new Attention(new OfficeSelectors());
+const ATTENTION = new Attention(
+  new OfficeSelectors(new TaskStates()),
+  new Review(new TaskStates()),
+);
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
   return {
@@ -62,7 +73,14 @@ const GRACE = aPerson({ id: 'staff-2', name: 'Grace' });
 
 function render(overrides: Partial<OfficeSnapshot>) {
   const snapshot = aSnapshot({ staff: [aPerson(), GRACE], ...overrides });
-  return renderWithOffice(<DecideList decisions={ATTENTION.decisions(snapshot)} />, { snapshot });
+  return renderWithOffice(
+    <DecideList
+      decisions={ATTENTION.decisions(snapshot)}
+      ready={ATTENTION.readyForReview(snapshot)}
+      onOpened={() => undefined}
+    />,
+    { snapshot },
+  );
 }
 
 describe('DecideList', () => {
@@ -210,7 +228,7 @@ describe('DecideList', () => {
     await user.click(screen.getByRole('button', { name: 'One by one' }));
     const each = screen.getAllByRole('listitem').slice(1);
     const names = each.map((item) => item.firstChild?.textContent);
-    await user.click(within(each[1]!).getByRole('button', { name: 'Reject' }));
+    await user.click(within(each[1]!).getByRole('button', { name: 'Deny' }));
     await user.type(screen.getByRole('textbox'), 'ok');
     await user.click(within(each[0]!).getByRole('button', { name: 'Always' }));
     await user.click(screen.getByRole('button', { name: 'Together' }));
@@ -229,6 +247,31 @@ describe('DecideList', () => {
       ],
     });
   });
+
+  it.each([
+    { language: 'en', says: ['Allow', 'Always', 'Deny'] },
+    { language: 'pt-PT', says: ['Autorizar', 'Always', 'Recusar'] },
+  ])(
+    'says Allow and Deny on the one-by-one rows, as on a single card, and the agent’s own name for always ($language)',
+    async ({ language, says }) => {
+      // Arrange
+      const { user } = render({
+        tasks: [asking('task-1', 'staff-1'), asking('task-2', 'staff-2')],
+      });
+      await act(() => i18n.changeLanguage(language));
+      await user.click(screen.getByRole('button', { pressed: false }));
+
+      // Act
+      const row = screen.getAllByRole('listitem').slice(1)[0]!;
+      const labels = within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(labels).toEqual(says);
+    },
+  );
 
   it('names who asks a single request, shows its detail, and uses the options it has', async () => {
     // Arrange
@@ -283,22 +326,205 @@ describe('DecideList', () => {
 
     // Act
     const rows = screen.getAllByRole('listitem').filter((item) => item.hasAttribute('data-row'));
-    const asks = rows.map(
-      (row) => row.firstElementChild?.nextElementSibling?.firstElementChild?.textContent,
-    );
+    const asks = rows.map((row) => {
+      const tag = row.querySelector('[data-state-tag]');
+      return [tag?.textContent, tag?.nextElementSibling?.textContent];
+    });
     await user.click(within(rows[0]!).getByRole('button', { name: 'Open task' }));
 
     // Assert
     expect({
       asks,
-      box: within(rows[0]!).getByRole('region', { name: 'Ada needs your reply' }),
+      box: within(rows[0]!).getByRole('region', { name: 'Ada needs you' }),
       location: locationSpy.current,
     }).toEqual({
       asks: [
-        'Ada asks on “Fix the VAT rounding” · just now',
-        'someone asks on “Fix the VAT rounding” · just now',
+        ['Needs you · a question', 'Ada asks on “Fix the VAT rounding” · just now'],
+        ['Needs you · a question', 'someone asks on “Fix the VAT rounding” · just now'],
       ],
       box: expect.anything(),
+      location: '/?person=staff-1&task=task-1',
+    });
+  });
+
+  it('shows a question its agent asks with the question’s own choices, not Allow and Deny', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-q', 'staff-1', {
+          pendingPermission: aRequest({
+            title: 'Which colour?',
+            detail: undefined,
+            question: true,
+            options: [
+              { id: 'red', name: 'red', kind: 'allow_once' },
+              { id: 'blue', name: 'blue', kind: 'allow_once' },
+              { id: 'decline', name: 'Decline', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const tag = row.querySelector('[data-state-tag]')?.textContent;
+    const buttons = within(row)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    await user.click(within(row).getByRole('button', { name: 'blue' }));
+
+    // Assert
+    expect({ tag, buttons }).toEqual({
+      tag: 'Needs you · a question',
+      buttons: ['red', 'blue', 'Decline', 'Open task'],
+    });
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-q', optionId: 'blue' },
+      }),
+    );
+  });
+
+  it('names the office’s own Decline on a question in Portuguese, and answers with its id', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-q', 'staff-1', {
+          pendingPermission: aRequest({
+            title: 'Que cor?',
+            detail: undefined,
+            question: true,
+            options: [
+              { id: 'choice:0', name: 'vermelho', kind: 'allow_once' },
+              { id: QUESTION_DECLINE, name: 'Decline', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const buttons = within(row)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    await user.click(within(row).getByRole('button', { name: 'Recusar' }));
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(buttons).toEqual(['vermelho', 'Recusar', 'Abrir tarefa']);
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-q', optionId: QUESTION_DECLINE },
+      }),
+    );
+  });
+
+  it('shows a folder-access request with the office’s own options, no allowing for good, and answers it on the task', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-access', 'staff-1', {
+          pendingPermission: aRequest({
+            id: 'folder-access-t-access-1',
+            title: 'Cubo may not read 2 paths in /srv/notes',
+            detail: undefined,
+            question: true,
+            access: {
+              folder: '/srv/notes',
+              paths: ['/srv/notes/private.txt', '/srv/notes/keys'],
+              more: 0,
+              system: 'linux',
+            },
+            options: [
+              { id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.leaveOut, name: 'Leave out', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.inPlace, name: 'In place', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const card = within(row).getByRole('region', {
+      name: 'Ada cannot start: Cubo may not read these files',
+    });
+    const options = within(card)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    const always = within(row).queryByRole('button', { name: /Always/ });
+    await user.click(within(card).getByRole('button', { name: 'Try again' }));
+
+    // Assert
+    expect({ options, always }).toEqual({
+      options: ['Try again', 'Leave them out of the copy', 'Work in the folder directly', 'Cancel'],
+      always: null,
+    });
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-access', optionId: ACCESS_OPTIONS.retry },
+      }),
+    );
+  });
+
+  it('leaves a request that is not a question out of a question row', () => {
+    // Arrange
+    const task = asking('t-reply', 'staff-1', {
+      needsReply: [{ text: 'Docs too?', options: [] }],
+    });
+    const snapshot = aSnapshot({ staff: [aPerson()], tasks: [task] });
+
+    // Act
+    renderWithOffice(
+      <DecideList
+        decisions={[
+          {
+            kind: 'question',
+            key: 'question:t-reply',
+            task,
+            display: { state: 'needsYou', need: 'question' },
+            since: NOW,
+          },
+        ]}
+        ready={[]}
+        onOpened={() => undefined}
+      />,
+      { snapshot },
+    );
+
+    // Assert
+    expect({
+      permission: screen.queryByText('Run the tests'),
+      open: screen.getByRole('button', { name: 'Open task' }).textContent,
+    }).toEqual({ permission: null, open: 'Open task' });
+  });
+
+  it('asks the user to send a rewound task a message', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [aTask({ status: 'idle', recap: 'The conversation up to there' })],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const tag = row.querySelector('[data-state-tag]');
+    const ask = [tag?.textContent, tag?.nextElementSibling?.textContent];
+    await user.click(within(row).getByRole('button', { name: 'Open task' }));
+
+    // Assert
+    expect({ ask, location: locationSpy.current }).toEqual({
+      ask: [
+        'Needs you · send it a message',
+        'Ada waits for your message on “Fix the VAT rounding” · just now',
+      ],
       location: '/?person=staff-1&task=task-1',
     });
   });
@@ -338,6 +564,53 @@ describe('DecideList', () => {
     });
   });
 
+  it('lists the work ready for review under the decisions, the newest first, and opens its packet in Review', () => {
+    // Arrange
+    const review = { since: NOW, summary: 'Done', checks: [] };
+    const snapshot = aSnapshot({
+      staff: [aPerson(), GRACE],
+      tasks: [
+        aTask({
+          id: 'task-1',
+          title: 'Fix the VAT rounding',
+          status: 'idle',
+          review,
+          updatedAt: NOW,
+        }),
+        aTask({
+          id: 'task-2',
+          title: 'Write the guide',
+          status: 'idle',
+          review: { ...review, since: EARLIER },
+          updatedAt: EARLIER,
+        }),
+      ],
+    });
+    const onOpened = vi.fn();
+    renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={ATTENTION.readyForReview(snapshot)}
+        onOpened={onOpened}
+      />,
+      { snapshot },
+    );
+    const ready = screen.getByRole('region', { name: 'Ready for review · 2' });
+    const titles = within(ready)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('.font-medium')?.textContent);
+
+    // Act
+    fireEvent.click(within(ready).getAllByRole('link', { name: 'Open in Review' })[0]!);
+
+    // Assert
+    expect({ titles, opened: onOpened.mock.calls.length, location: locationSpy.current }).toEqual({
+      titles: ['Fix the VAT rounding', 'Write the guide'],
+      opened: 1,
+      location: '/review?packet=task-1',
+    });
+  });
+
   it('restarts a failed task, with why it failed when it says', async () => {
     // Arrange
     const { user, client } = render({
@@ -348,26 +621,410 @@ describe('DecideList', () => {
     });
 
     // Act
-    await user.click(screen.getAllByRole('button', { name: 'Restart' })[1]!);
+    await user.click(screen.getAllByRole('button', { name: 'Retry' })[1]!);
 
     // Assert
     expect({
-      failed: screen.getAllByText(/failed$/).map((each) => each.textContent),
+      failed: screen.getAllByText('Failed').length,
+      who: screen.getAllByText(/ on “/).map((each) => each.textContent),
+      titleOnce: screen.getAllByText(/Fix the VAT rounding/).length,
       why: screen.getByText('It broke.'),
       commands: client.commands,
     }).toEqual({
-      failed: ['“Fix the VAT rounding” failed', '“Quiet” failed'],
+      failed: 2,
+      who: ['Ada on “Fix the VAT rounding” · just now', 'Ada on “Quiet” · just now'],
+      titleOnce: 1,
       why: expect.anything(),
       commands: [{ name: 'tasks.restart', input: { taskId: 'task-2' } }],
     });
+  });
+
+  it('opens a failed task to read its error, or gives its work to someone else, saying the failed task then closes', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [aTask({ status: 'failed', prompt: 'Round VAT to cents' })],
+    });
+    const row = screen.getByRole('listitem');
+
+    // Act
+    await user.click(within(row).getByRole('button', { name: 'Read the error' }));
+    const opened = locationSpy.current;
+    await user.click(within(row).getByRole('button', { name: 'Give to someone else' }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    // Assert
+    expect({
+      who: within(row).getByText(/^Ada on/).textContent,
+      opened,
+      prompt: dialog.querySelector('textarea')?.value,
+      closes: within(dialog).queryByText(/“Fix the VAT rounding” is closed/) !== null,
+    }).toEqual({
+      who: 'Ada on “Fix the VAT rounding” · just now',
+      opened: '/?person=staff-1&task=task-1',
+      prompt: 'Round VAT to cents',
+      closes: true,
+    });
+  });
+
+  it('sends a message to a task that waits for one, and keeps the box empty until there are words', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+    const send = screen.getByRole('button', { name: 'Send' });
+    const idle = send.hasAttribute('disabled');
+
+    // Act
+    await user.type(box, '  Use the new rate{Enter}');
+
+    // Assert
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.send',
+        input: { taskId: 'task-1', text: 'Use the new rate' },
+      }),
+    );
+    expect({ idle, box: (box as HTMLInputElement).value }).toEqual({ idle: true, box: '' });
+  });
+
+  it('sends nothing when the message box is submitted empty', () => {
+    // Arrange
+    const { client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+
+    // Act
+    fireEvent.submit(box.closest('form')!);
+
+    // Assert
+    expect(client.commands).toEqual([]);
+  });
+
+  it('keeps the message when the office refuses it', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    client.commandResults['tasks.send'] = Fail(new OfficeFailure({ name: 'Refused' }));
+    const box = screen.getByRole('textbox', { name: 'Message for Ada' });
+
+    // Act
+    await user.type(box, 'Carry on');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // Assert
+    await waitFor(() => expect(client.commands).toHaveLength(1));
+    expect((box as HTMLInputElement).value).toBe('Carry on');
+  });
+
+  it('merges a packet in one click when its checks passed, and only then', async () => {
+    // Arrange
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const packet = (checks: (typeof passed)[]) => ({
+      since: NOW,
+      summary: 'Done',
+      checks,
+    });
+    const worktree = { repository: '/r', path: '/w', branch: 'task/a' };
+    const { user, client } = render({
+      tasks: [
+        aTask({ id: 'green', title: 'Green', status: 'idle', worktree, review: packet([passed]) }),
+        aTask({
+          id: 'red',
+          title: 'Red',
+          status: 'idle',
+          worktree,
+          review: packet([{ ...passed, passed: false }]),
+        }),
+      ],
+    });
+    const [green, red] = screen.getAllByRole('listitem');
+
+    // Act
+    await user.click(within(green!).getByRole('button', { name: 'Merge' }));
+
+    // Assert
+    expect({
+      who: within(green!).getByText('Ada').textContent,
+      red: within(red!).queryByRole('button', { name: 'Merge' }),
+      commands: client.commands,
+    }).toEqual({
+      who: 'Ada',
+      red: null,
+      commands: [{ name: 'tasks.ship', input: { taskId: 'green', way: 'merge' } }],
+    });
+  });
+
+  describe('merging in one click', () => {
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const worktree = { repository: '/r', path: '/w', branch: 'task/a' };
+    const green = aTask({
+      id: 'green',
+      title: 'Green',
+      status: 'idle',
+      worktree,
+      review: { since: NOW, summary: 'Done', checks: [passed] },
+    });
+
+    it('offers no Merge on a packet whose intended spec change has a delta out of date', () => {
+      // Arrange
+      const change = (taskId: string, outdated: readonly string[]) => ({
+        taskId,
+        floorId: 'floor-1',
+        deltas: [],
+        marks: [],
+        outdated,
+        updatedAt: NOW,
+      });
+
+      // Act
+      render({
+        tasks: [green, { ...green, id: 'stale', title: 'Stale' }],
+        specChanges: [change('green', []), change('stale', ['delta-1'])],
+      });
+
+      // Assert
+      expect(
+        screen
+          .getAllByRole('listitem')
+          .map((row) => within(row).queryByRole('button', { name: 'Merge' }) !== null),
+      ).toEqual([true, false]);
+    });
+
+    it('keeps Merge busy and disabled while the packet ships', async () => {
+      // Arrange
+      const { user, client } = render({ tasks: [green] });
+      let land: (value: Awaited<ReturnType<typeof client.command>>) => void = () => undefined;
+      vi.spyOn(client, 'command').mockReturnValue(
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+      );
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Merge' }));
+      const shipping = screen.getByRole('button', { name: 'Merge' });
+      const during = { disabled: shipping.hasAttribute('disabled'), busy: shipping.ariaBusy };
+      await act(async () => land(Ok(null)));
+
+      // Assert
+      expect({
+        during,
+        after: screen.getByRole('button', { name: 'Merge' }).hasAttribute('disabled'),
+      }).toEqual({ during: { disabled: true, busy: 'true' }, after: false });
+    });
+
+    it('reads the packet’s files again and says why when the office refuses the merge', async () => {
+      // Arrange
+      const { user, client } = render({ tasks: [green] });
+      client.commandResults['tasks.ship'] = Fail(
+        new OfficeFailure({ name: 'Refused', message: 'The branch moved since you read it.' }),
+      );
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+      // Assert
+      expect({
+        reason: (await screen.findByRole('alert')).textContent,
+        files: client.fileRequests,
+        enabled: !screen.getByRole('button', { name: 'Merge' }).hasAttribute('disabled'),
+      }).toEqual({
+        reason: 'The branch moved since you read it.',
+        files: ['files green'],
+        enabled: true,
+      });
+    });
+  });
+
+  it('does not pick a row for a click in its message form, between its box and its button', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const picked: string[] = [];
+    renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={[]}
+        onOpened={() => undefined}
+        onPick={(task) => picked.push(task.id)}
+      />,
+      { snapshot },
+    );
+
+    // Act
+    fireEvent.click(screen.getByRole('listitem').querySelector('form')!);
+
+    // Assert
+    expect(picked).toEqual([]);
+  });
+
+  it('gives each list of work ready for review its own heading, so the bell and the rail can show both', () => {
+    // Arrange
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [passed] } })],
+    });
+    const list = (
+      <DecideList
+        decisions={[]}
+        ready={ATTENTION.readyForReview(snapshot)}
+        onOpened={() => undefined}
+      />
+    );
+
+    // Act
+    renderWithOffice(
+      <>
+        {list}
+        {list}
+      </>,
+      { snapshot },
+    );
+
+    // Assert
+    const regions = screen.getAllByRole('region', { name: 'Ready for review · 1' });
+    const ids = regions.map((region) => region.getAttribute('aria-labelledby'));
+    expect({ regions: regions.length, distinct: new Set(ids).size }).toEqual({
+      regions: 2,
+      distinct: 2,
+    });
+  });
+
+  it('picks a row by a click on it or Enter, but not by a click on its own controls', async () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'failed' })],
+    });
+    const picked: string[] = [];
+    const { user } = renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={[]}
+        onOpened={() => undefined}
+        onPick={(task) => picked.push(task.id)}
+      />,
+      { snapshot },
+    );
+    const row = screen.getByRole('listitem');
+
+    // Act
+    await user.click(within(row).getByText(/^Ada on “Fix the VAT rounding”/));
+    await user.click(within(row).getByRole('button', { name: 'Retry' }));
+    row.focus();
+    await user.keyboard('{Enter}');
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Retry' }), { key: 'Enter' });
+    fireEvent.keyDown(row, { key: 'x' });
+
+    // Assert
+    expect(picked).toEqual(['task-1', 'task-1']);
+  });
+
+  describe('a playbook step for you', () => {
+    const step = (state: 'yourStep' | 'blocked') =>
+      aTask({
+        id: 'task-1',
+        status: 'idle',
+        playbook: {
+          playbookId: 'bug-fix',
+          title: 'Bug fix',
+          steps: [
+            {
+              title: 'Fix',
+              who: { kind: 'agentType', agentTypeId: 'software-engineer' },
+              gate: 'checks',
+              instructions: '',
+            },
+            { title: 'Approve', who: { kind: 'you' }, instructions: '' },
+          ],
+          step: state === 'yourStep' ? 1 : 0,
+          sentBack: 0,
+          maxSendBacks: 2,
+          state,
+          ...(state === 'blocked' ? { blockedBy: '✗ Tests' } : {}),
+          done: [],
+          touches: 0,
+        },
+      });
+
+    it.each([
+      {
+        state: 'yourStep' as const,
+        language: 'en',
+        says: ['Move on'],
+        sent: [['tasks.playbookMoveOn', { taskId: 'task-1' }]],
+      },
+      {
+        state: 'blocked' as const,
+        language: 'en',
+        says: ['Move on anyway', 'Send back'],
+        sent: [
+          ['tasks.playbookMoveOn', { taskId: 'task-1' }],
+          ['tasks.playbookSendBack', { taskId: 'task-1' }],
+        ],
+      },
+      {
+        state: 'blocked' as const,
+        language: 'pt-PT',
+        says: ['Avançar mesmo assim', 'Devolver'],
+        sent: [
+          ['tasks.playbookMoveOn', { taskId: 'task-1' }],
+          ['tasks.playbookSendBack', { taskId: 'task-1' }],
+        ],
+      },
+    ])(
+      'offers the drawer’s own actions for a $state step on its card, and each moves the playbook ($language)',
+      async ({ state, language, says, sent }) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { user, client } = render({ tasks: [step(state)] });
+        const row = screen.getByRole('listitem');
+        const actions = within(row)
+          .getAllByRole('button')
+          .filter((button) => button.hasAttribute('data-step-action'));
+
+        const labels = actions.map((action) => action.textContent);
+
+        // Act
+        for (const action of actions) await user.click(action);
+        await act(() => i18n.changeLanguage('en'));
+
+        // Assert
+        expect({
+          says: labels,
+          sent: client.commands.map((command) => [command.name, command.input]),
+        }).toEqual({ says, sent });
+      },
+    );
+  });
+
+  it('says what the list asks when it has nothing to decide', () => {
+    // Arrange
+    const snapshot = aSnapshot();
+
+    // Act
+    renderWithOffice(
+      <DecideList decisions={[]} ready={[]} onOpened={() => undefined} empty="Nothing needs you" />,
+      { snapshot },
+    );
+
+    // Assert
+    expect(screen.getByText('Nothing needs you')).toBeTruthy();
   });
 
   it('accepts or dismisses a proposed rule', async () => {
     // Arrange
     const { user, client } = render({
       rules: [
-        aRule({ proposedBy: { name: 'Ada' } }),
-        aRule({ id: 'r2', title: 'Small commits', createdAt: EARLIER }),
+        aRule({ proposedBy: { name: 'Ada' }, createdAt: EARLIER }),
+        aRule({ id: 'r2', title: 'Small commits' }),
       ],
     });
 
@@ -393,8 +1050,8 @@ describe('DecideList', () => {
     // Arrange
     const { user, client } = render({
       tasks: [
-        asking('task-1', 'staff-1', { pendingPermission: aRequest({ requestedAt: EARLIER }) }),
-        aTask({ id: 'task-2', title: 'Quiet', status: 'failed' }),
+        asking('task-1', 'staff-1'),
+        aTask({ id: 'task-2', title: 'Quiet', status: 'failed', updatedAt: EARLIER }),
       ],
     });
     const rows = screen.getAllByRole('listitem').filter((item) => item.hasAttribute('data-row'));
@@ -438,7 +1095,7 @@ describe('DecideList', () => {
   it('leaves keys alone outside a row, and moves to the first row from the list itself', () => {
     // Arrange
     render({ tasks: [asking('task-1', 'staff-1')] });
-    const list = screen.getByRole('list', { name: 'Decisions, the longest waiting first' });
+    const list = screen.getByRole('list', { name: 'Decisions, the newest first' });
     const row = within(list).getAllByRole('listitem')[0]!;
 
     // Act

@@ -6,16 +6,12 @@ import { FOLLOW_CHECK_MS, ReviewDesk } from '../../domain/services/review-desk/R
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SAMPLE_MS, SlotWatch } from '../../domain/services/slot-watch/SlotWatch';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { StaffService } from '../../domain/services/staff-service/StaffService';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { REPEAT_TICK_MS, TaskRepeats } from '../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
 import { STALL_CHECK_MS } from '../../domain/services/turn-watch/TurnWatch';
 
-export const RELEASE_CHECK_MS = 60 * 60 * 1000;
-
-/** What the office does on its own while it runs: repeats, pull requests it follows, idle people, blocked leads, stalled turns. */
+/** What the office does on its own while it runs: repeats, pull requests it follows, blocked leads, stalled turns. */
 @Injectable()
 export class OfficeRoutines {
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -23,7 +19,6 @@ export class OfficeRoutines {
   constructor(
     private readonly repeats: TaskRepeats,
     private readonly review: ReviewDesk,
-    private readonly staff: StaffService,
     private readonly director: FloorDirector,
     private readonly slots: SlotWatch,
     private readonly runner: TaskRunner,
@@ -36,9 +31,6 @@ export class OfficeRoutines {
     // Pull requests the office follows: is their branch in the base yet? Now, and every few minutes after.
     void this.review.follow();
     this.every(FOLLOW_CHECK_MS, () => void this.review.follow());
-    // People without work for longer than their floor allows leave: now, and every hour after.
-    await this.staff.releaseIdle();
-    this.every(RELEASE_CHECK_MS, () => void this.staff.releaseIdle());
     // Each floor's director hears of the leads that look blocked: every minute.
     this.every(WATCH_TICK_MS, () => void this.director.watch());
     // How busy the slots are, a sample a minute, for the count the office suggests.

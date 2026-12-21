@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,8 @@ import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFo
 
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { GitCommand } from '../git-command/GitCommand';
+import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { FileAttachmentStore } from './FileAttachmentStore';
 
 const shot = {
@@ -44,7 +47,11 @@ describe('FileAttachmentStore', () => {
 
   it('keeps a task’s attachments, in order, until its next turn takes them', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
     await store.keep(place, [shot]);
     await store.keep(place, [notes]);
     await store.keep(place, []);
@@ -61,7 +68,11 @@ describe('FileAttachmentStore', () => {
 
   it('keeps them in the task’s folder on its floor', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
 
     // Act
     await store.keep(place, [shot]);
@@ -73,7 +84,11 @@ describe('FileAttachmentStore', () => {
 
   it('forgets what a closed task kept', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
     await store.keep(place, [shot]);
 
     // Act
@@ -85,7 +100,11 @@ describe('FileAttachmentStore', () => {
 
   it('refuses a task or floor id that is not safe as a file name, and has nothing kept for it', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
 
     // Act
     const places = [
@@ -117,6 +136,7 @@ describe('FileAttachmentStore', () => {
     const taken = await new FileAttachmentStore(
       dataFolderAt(join(folder, 'data')),
       new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
     ).take(place);
 
     // Assert
@@ -125,7 +145,11 @@ describe('FileAttachmentStore', () => {
 
   it('puts files in the folder, ignored by git, with names that do not clash or escape', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
     const work = join(folder, 'work');
     await mkdir(work);
 
@@ -143,7 +167,8 @@ describe('FileAttachmentStore', () => {
     expect({
       paths,
       content: await readFile(join(work, '.cubo', 'attachments', 'notes.txt'), 'utf8'),
-      ignore: await readFile(join(work, '.cubo', '.gitignore'), 'utf8'),
+      ignore: await readFile(join(work, '.cubo', 'attachments', '.gitignore'), 'utf8'),
+      officeIgnore: existsSync(join(work, '.cubo', '.gitignore')),
     }).toEqual({
       paths: [
         '.cubo/attachments/notes.txt',
@@ -155,12 +180,45 @@ describe('FileAttachmentStore', () => {
       ],
       content: 'hello',
       ignore: '*\n',
+      officeIgnore: false,
     });
+  });
+
+  it('replaces an old .cubo ignore file of only *, which hid the apps, and leaves any other one', async () => {
+    // Arrange
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
+    const old = join(folder, 'old');
+    const own = join(folder, 'own');
+    for (const [work, ignore] of [
+      [old, '*\n'],
+      [own, 'attachments/\n'],
+    ] as const) {
+      await mkdir(join(work, '.cubo'), { recursive: true });
+      await writeFile(join(work, '.cubo', '.gitignore'), ignore);
+    }
+
+    // Act
+    await store.stage(old, [notes]);
+    await store.stage(own, [notes]);
+
+    // Assert
+    expect({
+      old: await readFile(join(old, '.cubo', '.gitignore'), 'utf8'),
+      own: await readFile(join(own, '.cubo', '.gitignore'), 'utf8'),
+    }).toEqual({ old: 'attachments/\nscripts/\n.gitignore\n', own: 'attachments/\n' });
   });
 
   it('says so when it cannot put files in the folder', async () => {
     // Arrange
-    const store = new FileAttachmentStore(dataFolderAt(join(folder, 'data')), new StoredIds());
+    const store = new FileAttachmentStore(
+      dataFolderAt(join(folder, 'data')),
+      new StoredIds(),
+      new OfficeIgnoreFile(new GitCommand()),
+    );
     await writeFile(join(folder, 'file'), 'not a folder');
 
     // Act

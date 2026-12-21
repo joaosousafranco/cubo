@@ -1,4 +1,5 @@
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import {
   aFloor,
@@ -933,6 +934,87 @@ Who: software-engineer
       ]);
     });
 
+    it('makes the packet a turn that ended before a restart never got, for a task of the user’s own', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'task-2', status: 'idle', recap: 'The conversation up to there' }),
+          aTask({ id: 'task-3', status: 'idle', turnInterrupted: true }),
+          aTask({ id: 'task-4', status: 'idle', needsReply: [{ text: 'Docs?', options: [] }] }),
+          aTask({ id: 'task-5', status: 'idle', parentTaskId: 'task-9' }),
+        ],
+      });
+
+      // Act
+      await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.review).toBeDefined());
+
+      // Assert
+      expect(
+        office.tasksService.list().map((task) => [task.id, task.review?.summary !== undefined]),
+      ).toEqual([
+        ['task-1', true],
+        ['task-2', false],
+        ['task-3', false],
+        ['task-4', false],
+        ['task-5', false],
+      ]);
+    });
+
+    it('asks the user what a recovered turn’s reply asks, instead of making it a packet', async () => {
+      // Arrange
+      const office = testOffice({ reviews: true, tasks: [aTask({ status: 'idle', turns: 1 })] });
+      await office.journal.load();
+      office.journal.addEntry('task-1', { kind: 'user', text: 'Fix the bug' });
+      office.journal.addEntry('task-1', { kind: 'agent', text: 'Shall I also update the docs?' });
+
+      // Act
+      await office.tasksService.recover();
+      await answerOracle(office, 'ask: Update the docs too?');
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.needsReply).toBeDefined());
+
+      // Assert
+      const tasks = office.tasksService.list();
+      expect(new TaskStates().displayStateOf(tasks[0]!, { tasks })).toEqual({
+        state: 'needsYou',
+        need: 'question',
+      });
+    });
+
+    it('ships a recovered turn of a task that finishes on its own once its check passes', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [
+          aTask({
+            status: 'idle',
+            turns: 1,
+            finishOnItsOwn: true,
+            copy: { taskId: 'task-1', source: '/work/orders-api', path: '/office/task-1/copy' },
+          }),
+        ],
+      });
+      await office.rules.load();
+      await office.rules.add({ kind: 'check', title: 'Build', text: 'npm run build' });
+      office.checks.prints('built');
+      office.copies.changed = [{ path: 'README.md', change: 'changed' }];
+
+      // Act
+      await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.status).toBe('closed'));
+
+      // Assert
+      expect({
+        outcome: office.journal.get('task-1')!.outcome,
+        ran: office.checks.calls.length,
+      }).toEqual({
+        outcome: 'delivered',
+        ran: 1,
+      });
+    });
+
     it('sends a message to an idle task on its live session', async () => {
       const office = await loaded();
       await office.tasksService.create(FOR_RITA);
@@ -1249,6 +1331,31 @@ Who: software-engineer
       expect({ failure, status: office.journal.get('task-1')!.status }).toEqual({
         failure: undefined,
         status: 'idle',
+      });
+    });
+
+    it('waits for the user’s message after an interrupt with none, until its next turn starts', async () => {
+      // Arrange
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      const shown = () => {
+        const tasks = office.tasksService.list();
+        return new TaskStates().displayStateOf(tasks[0]!, { tasks });
+      };
+
+      // Act
+      await office.tasksService.interrupt('task-1');
+      await flush();
+      const interrupted = { marked: office.journal.get('task-1')!.turnInterrupted, shown: shown() };
+      await office.tasksService.send('task-1', 'Carry on');
+      await flush();
+      const sent = { marked: office.journal.get('task-1')!.turnInterrupted, shown: shown() };
+
+      // Assert
+      expect({ interrupted, sent }).toEqual({
+        interrupted: { marked: true, shown: { state: 'needsYou', need: 'message' } },
+        sent: { marked: undefined, shown: { state: 'working' } },
       });
     });
 
@@ -1718,6 +1825,56 @@ Who: software-engineer
   });
 
   describe('error handling', () => {
+    it('keeps making the packets left open after one fails at start-up, and notes the one that failed', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', status: 'idle' })],
+      });
+      const turnEnded = office.review.turnEnded.bind(office.review);
+      vi.spyOn(office.review, 'turnEnded').mockImplementation(async (task) => {
+        if (task.id === 'task-1') throw new Error('the disk went away');
+        await turnEnded(task);
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-2')!.review).toBeDefined());
+      const [entries] = await office.tasksService.transcript('task-1');
+
+      // Assert
+      expect({ failure, review: office.journal.get('task-1')!.review, entries }).toEqual({
+        failure: undefined,
+        review: undefined,
+        entries: [
+          {
+            kind: 'notice',
+            id: expect.any(String),
+            severity: 'warning',
+            text: 'office:packet-failed',
+            at: TEST_NOW,
+          },
+        ],
+      });
+    });
+
+    it('lets no failure of the packets left open escape at start-up, even when noting it fails', async () => {
+      // Arrange
+      const office = testOffice({ reviews: true, tasks: [aTask({ status: 'idle' })] });
+      vi.spyOn(office.review, 'turnEnded').mockRejectedValue(new Error('the disk went away'));
+      const record = vi.spyOn(office.journal, 'record').mockImplementation(() => {
+        throw new Error('the disk is still away');
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.recover();
+      await vi.waitFor(() => expect(record).toHaveBeenCalled());
+      await flush();
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
     it.each([
       ['floor', { ...FOR_RITA, floorId: 'nope' }, new FloorNotFoundFailure('nope')],
       [

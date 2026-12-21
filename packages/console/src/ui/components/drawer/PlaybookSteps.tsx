@@ -8,21 +8,64 @@ import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
 /**
+ * What you can do at a task's playbook step that waits for you, once the task is at rest: move your own step on, or, at a
+ * gate that kept failing, let it go on anyway or send the work back. Nothing for a playbook that does not wait for you. The
+ * task's drawer and the Needs-you cards offer the same buttons.
+ */
+export function PlaybookStepActions({ task }: { task: TaskView }) {
+  const { t } = useTranslation();
+  const { run } = useInjection(OfficeStore);
+  const state = task.playbook?.state;
+  const atRest = task.status === 'idle';
+  const act = (name: 'tasks.playbookMoveOn' | 'tasks.playbookSendBack') =>
+    void run(name, { taskId: task.id });
+  if (state === 'yourStep')
+    return (
+      <Button
+        size="sm"
+        data-step-action
+        disabled={!atRest}
+        onClick={() => act('tasks.playbookMoveOn')}
+      >
+        {t('playbookRoom.moveOn')}
+      </Button>
+    );
+  if (state !== 'blocked') return null;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        data-step-action
+        disabled={!atRest}
+        onClick={() => act('tasks.playbookMoveOn')}
+      >
+        {t('playbookRoom.moveOnAnyway')}
+      </Button>
+      <Button
+        size="sm"
+        data-step-action
+        disabled={!atRest}
+        onClick={() => act('tasks.playbookSendBack')}
+      >
+        {t('playbookRoom.sendBack')}
+      </Button>
+    </>
+  );
+}
+
+/**
  * Where a task's playbook stands: its steps, done, under way or still to come, who does each, and what is waiting for you —
  * your own step to move on, or a gate that kept failing to send back or let go on.
  */
 export function PlaybookSteps({ task }: { task: TaskView }) {
   const { t } = useTranslation();
-  const { run } = useInjection(OfficeStore);
   const who = useStepWho();
   const { playbook } = task;
   if (!playbook) return null;
   const current = playbook.steps[playbook.step]!;
   const finished = playbook.state === 'done';
-  const atRest = task.status === 'idle';
   const record = (index: number) => playbook.done.findLast((done) => done.step === index);
-  const act = (name: 'tasks.playbookMoveOn' | 'tasks.playbookSendBack') =>
-    void run(name, { taskId: task.id });
 
   return (
     <section
@@ -79,9 +122,7 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
             <Hand className="size-4 shrink-0 text-brand" aria-hidden />
             {t('playbookRoom.yourStep', { title: current.title })}
           </p>
-          <Button size="sm" disabled={!atRest} onClick={() => act('tasks.playbookMoveOn')}>
-            {t('playbookRoom.moveOn')}
-          </Button>
+          <PlaybookStepActions task={task} />
         </div>
       )}
       {playbook.state === 'blocked' && (
@@ -94,17 +135,7 @@ export function PlaybookSteps({ task }: { task: TaskView }) {
             {playbook.blockedBy}
           </pre>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!atRest}
-              onClick={() => act('tasks.playbookMoveOn')}
-            >
-              {t('playbookRoom.moveOnAnyway')}
-            </Button>
-            <Button size="sm" disabled={!atRest} onClick={() => act('tasks.playbookSendBack')}>
-              {t('playbookRoom.sendBack')}
-            </Button>
+            <PlaybookStepActions task={task} />
           </div>
         </div>
       )}

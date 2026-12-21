@@ -1,7 +1,7 @@
 import { TestModels } from '../../../test/TestModels';
 import type { AgentType } from './AgentType';
 import type { Floor } from './Floor';
-import { RECURRENT_SECTION, SCRIPTS_SECTION } from './Instructions';
+import { RECURRENT_SECTION, SCRIPTS_SECTION, WHO_YOU_ARE } from './Instructions';
 import { DIRECTOR_SECTION, LEAD_ROLE } from './LeadAnswer';
 import type { StaffMember } from './StaffMember';
 
@@ -37,7 +37,7 @@ const member: StaffMember = {
 
 describe('Instructions', () => {
   describe('composeInstructions', () => {
-    it('introduces the person, their role, department and notes', () => {
+    it('starts with what every person of the type shares, and ends with who the person is: name, department and notes', () => {
       const text = models.instructions.composeInstructions({
         floor,
         agentType,
@@ -47,12 +47,79 @@ describe('Instructions', () => {
 
       expect(text).toBe(
         [
-          'You are Rita, a Software Engineer working in the Engineering department at Cubo, on the floor "orders-api" (/w/orders-api).',
+          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The section "Who you are", near the end, says which person you are.',
           'Write tests first.',
-          '## Notes for Rita\nAnswer in Portuguese.',
           SCRIPTS_SECTION,
+          '## Who you are\nYou are Rita, of the agent type Software Engineer, in the Engineering department.\nNotes for Rita:\nAnswer in Portuguese.',
         ].join('\n\n'),
       );
+    });
+
+    it('gives two people of one type on one floor the same prompt up to who they are, so their harness can cache it', () => {
+      // Arrange
+      const tester = {
+        ...agentType,
+        id: 'tester',
+        title: 'Tester',
+        description: 'Runs the tests.',
+      };
+      const shared = {
+        floor: { ...floor, lead: { staffId: 'boss', since: 'now' } },
+        agentType: { ...agentType, recurrent: true, mayWrite: false },
+        agentTypes: [agentType, tester],
+        teamwork: 'share' as const,
+        skills: [{ id: 'test-first', description: 'Write the test first.', userInvocable: false }],
+      };
+
+      // Act
+      const rita = models.instructions.composeInstructions({
+        ...shared,
+        member,
+        department: { id: 'd', name: 'Engineering', color: 'violet' },
+      });
+      const boss = models.instructions.composeInstructions({
+        ...shared,
+        member: { ...member, id: 'boss', name: 'Rui', notes: '' },
+      });
+
+      // Assert
+      const split = (text: string) => {
+        const at = text.indexOf(`\n\n${WHO_YOU_ARE}`);
+        return { prefix: text.slice(0, at), who: text.slice(at + 2) };
+      };
+      let common = 0;
+      while (common < rita.length && rita[common] === boss[common]) common += 1;
+      expect({
+        samePrefix: split(rita).prefix === split(boss).prefix,
+        commonCoversPrefix: common >= split(rita).prefix.length,
+        prefixHasSharedParts: [
+          'Write tests first.',
+          '## Your skills',
+          '## Your colleagues',
+          SCRIPTS_SECTION,
+          '## What you may do',
+          RECURRENT_SECTION,
+        ].map((part) => split(rita).prefix.includes(part)),
+        prefixNamesNobody: [
+          'Rita',
+          'Rui',
+          'Engineering',
+          'Answer in Portuguese',
+          '## Your floor',
+        ].some((part) => split(rita).prefix.includes(part) || split(boss).prefix.includes(part)),
+        whoRita: split(rita).who.split('\n')[1],
+        whoBoss: split(boss).who.split('\n')[1],
+        bossDirects: split(boss).who.includes(DIRECTOR_SECTION),
+      }).toEqual({
+        samePrefix: true,
+        commonCoversPrefix: true,
+        prefixHasSharedParts: [true, true, true, true, true, true],
+        prefixNamesNobody: false,
+        whoRita:
+          'You are Rita, of the agent type Software Engineer, in the Engineering department.',
+        whoBoss: 'You are Rui, of the agent type Software Engineer.',
+        bossDirects: true,
+      });
     });
 
     it('tells the floor director what the seat is for, what it may not do and how to watch the leads', () => {
@@ -87,8 +154,9 @@ describe('Instructions', () => {
 
       expect(text).toBe(
         [
-          'You are Rita, a Software Engineer working at Cubo, on the floor "orders-api" (/w/orders-api).',
+          'You work at Cubo, on the floor "orders-api" (/w/orders-api), as a person of the agent type Software Engineer. The section "Who you are", near the end, says which person you are.',
           SCRIPTS_SECTION,
+          '## Who you are\nYou are Rita, of the agent type Software Engineer.',
         ].join('\n\n'),
       );
     });
@@ -141,9 +209,16 @@ describe('Instructions', () => {
       });
 
       // Assert
+      const section = (text: string, heading: string) =>
+        text
+          .split('\n\n')
+          .find((one) => one.startsWith(heading))
+          ?.split('\n')
+          .slice(0, 3);
       expect({
-        lead: lead.split('\n\n').at(-1)?.split('\n').slice(0, 3),
+        lead: section(lead, '## Your colleagues'),
         sub: sub.split('\n\n').at(-1)?.split('\n')[0],
+        subColleagues: sub.includes('## Your colleagues'),
       }).toEqual({
         lead: [
           '## Your colleagues',
@@ -151,6 +226,7 @@ describe('Instructions', () => {
           '- tester (Tester): Runs the tests.',
         ],
         sub: '## A sub-task',
+        subColleagues: false,
       });
     });
 
@@ -173,10 +249,10 @@ describe('Instructions', () => {
       });
 
       // Assert
-      expect(alone.split('\n\n').at(-1)?.split('\n')[0]).toBe('## Working alone');
+      expect(alone.split('\n\n').some((one) => one.startsWith('## Working alone'))).toBe(true);
     });
 
-    it('ends with the skills its agent type uses', () => {
+    it('lists the skills its agent type uses right after the type’s instructions', () => {
       // Act
       const instructions = models.instructions.composeInstructions({
         floor,
@@ -186,12 +262,13 @@ describe('Instructions', () => {
       });
 
       // Assert
-      expect(instructions.split('\n\n').at(-1)).toBe(
+      expect(instructions.split('\n\n').slice(1, 3)).toEqual([
+        'Write tests first.',
         '## Your skills\nBefore work a skill covers, read it with the office tool `skills_read` and follow it.\n- test-first: Write the test first.',
-      );
+      ]);
     });
 
-    it('tells the people of a type whose work repeats to schedule it, last', () => {
+    it('tells the people of a type whose work repeats to schedule it, last of what the type shares', () => {
       // Act
       const recurrent = models.instructions.composeInstructions({
         floor,
@@ -202,7 +279,7 @@ describe('Instructions', () => {
 
       // Assert
       expect({
-        last: recurrent.endsWith(RECURRENT_SECTION),
+        last: recurrent.includes(`${RECURRENT_SECTION}\n\n${WHO_YOU_ARE}`),
         once: once.includes('## Your work repeats'),
       }).toEqual({
         last: true,

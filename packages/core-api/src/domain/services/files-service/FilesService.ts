@@ -34,6 +34,8 @@ import { FileOpener } from '../../ports/FileOpener';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitChanges } from '../../ports/GitChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { FolderInspector } from '../../ports/System';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
@@ -82,6 +84,7 @@ export class FilesService {
     private readonly copies: TaskCopies,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly fileRules: Files,
+    private readonly folders: FolderInspector,
   ) {}
 
   /** The floor's folder, then the worktree or copy of each of its open tasks. */
@@ -243,8 +246,8 @@ export class FilesService {
 
   /**
    * What the task made or changed. A task in a worktree: what its branch changed since it left the base branch, read
-   * from the repository once the worktree is gone. A task in a copy: what it changed since the copy's base, nothing once
-   * the copy is gone. A task in the floor's folder: the files changed since it started. A sub-task's work is its task's.
+   * from the repository once the worktree is gone. A task in a copy: what it changed since the copy's base. When git or
+   * the copy cannot be read, the list says it is not known (`known: false`) rather than that nothing changed. A task in the floor's folder: the files changed since it started. A sub-task's work is its task's.
    */
   async taskFiles(
     taskId: string,
@@ -256,7 +259,7 @@ export class FilesService {
     if (failure) return Fail(failure);
     if (task.copy) {
       const [changed] = await this.copies.changes(task.copy);
-      return Ok(changed ? this.artifacts(changed, task.id) : this.artifacts([], undefined));
+      return Ok(changed ? this.artifacts(changed, task.id) : this.unknown());
     }
     if (!task.worktree) {
       const [changed, scanFailure] = await this.files.changedSince(
@@ -273,12 +276,15 @@ export class FilesService {
     }
     const [inWorktree] = await this.git.sinceBase(task.worktree.path, floor.git?.baseBranch);
     if (inWorktree) return Ok(this.artifacts(inWorktree, task.id));
+    // What the branch committed stands for the work only once the worktree is gone: a worktree still there that cannot be
+    // read may hold work nobody committed, so the list is not known.
+    if ((await this.folders.access(task.worktree.path)) !== 'missing') return Ok(this.unknown());
     const [committed] = await this.git.sinceBase(
       task.worktree.repository,
       floor.git?.baseBranch,
       task.worktree.branch,
     );
-    return Ok(this.artifacts(committed ?? [], undefined));
+    return Ok(committed ? this.artifacts(committed, undefined) : this.unknown());
   }
 
   /**
@@ -413,6 +419,11 @@ export class FilesService {
 
   private usesGit({ floor, workspace }: Located): boolean {
     return workspace.kind === 'worktree' || floor.git !== undefined;
+  }
+
+  /** A list of what the work changed that could not be read. */
+  private unknown(): TaskArtifacts {
+    return { files: [], truncated: false, known: false };
   }
 
   private artifacts(

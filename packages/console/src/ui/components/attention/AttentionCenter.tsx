@@ -2,7 +2,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { Bell } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Attention, type Tone } from '../../../domain/models/Attention';
+import { Attention, type Decision, type Tone } from '../../../domain/models/Attention';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { InfoTip } from '../InfoTip';
 import { Button } from '../primitives/button';
@@ -34,6 +34,25 @@ export function AttentionProvider({ children }: { children: ReactNode }) {
 
 export const useAttention = () => useContext(AttentionContext);
 
+/** The Decide tab: what blocks someone, then the work ready for review, worked out only while the tab shows. */
+function DecideTab({
+  decisions,
+  onOpened,
+}: {
+  decisions: readonly Decision[];
+  onOpened: () => void;
+}) {
+  const attention = useInjection(Attention);
+  const snapshot = useSnapshot();
+  return (
+    <DecideList
+      decisions={decisions}
+      ready={attention.readyForReview(snapshot)}
+      onOpened={onOpened}
+    />
+  );
+}
+
 /**
  * One bell and one queue over whatever you are doing. Decide holds only what blocks someone; Updates are for reading later;
  * Health is the office looking after itself. The bell counts only the decisions waiting, red when a task failed and amber
@@ -49,7 +68,7 @@ export function AttentionCenter() {
   const updates = snapshot.notices.filter((notice) => !attention.isHealth(notice));
   const health = snapshot.notices.filter((notice) => attention.isHealth(notice));
   const unread = (list: typeof updates) => list.filter((notice) => !notice.read).length;
-  const bell = attention.bellOf(snapshot);
+  const bell = attention.bellOf(waiting);
   const count = bell.decisions;
   const label =
     count > 0
@@ -102,7 +121,7 @@ export function AttentionCenter() {
           >
             <SegmentedItem value="decide">
               {t('attention.decide')}
-              {waiting.length > 0 && <span className="tabular-nums">{waiting.length}</span>}
+              {count > 0 && <span className="tabular-nums">{count}</span>}
             </SegmentedItem>
             <SegmentedItem value="updates">
               {t('attention.updates')}
@@ -114,7 +133,7 @@ export function AttentionCenter() {
             </SegmentedItem>
           </Segmented>
         </div>
-        {tab === 'decide' && <DecideList decisions={waiting} />}
+        {tab === 'decide' && <DecideTab decisions={waiting} onOpened={close} />}
         {tab === 'updates' && (
           <NoticeList
             notices={updates}

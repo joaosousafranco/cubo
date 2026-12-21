@@ -1,0 +1,82 @@
+{
+  "bundle.initial.gz": {
+    "max": 734710,
+    "unit": "bytes",
+    "baseline": 699723
+  },
+  "bundle.total.gz": {
+    "max": 734710,
+    "unit": "bytes",
+    "baseline": 699723
+  },
+  "desktop.appimage-x64.bytes": {
+    "max": 417483433,
+    "unit": "bytes",
+    "baseline": 397603269
+  },
+  "desktop.deb-x64.bytes": {
+    "max": 322454404,
+    "unit": "bytes",
+    "baseline": 307099432
+  },
+  "desktop.dmg-arm64.bytes": {
+    "max": 394454897,
+    "unit": "bytes",
+    "baseline": 375671330
+  },
+  "desktop.dmg-x64.bytes": {
+    "max": 404459346,
+    "unit": "bytes",
+    "baseline": 385199377
+  },
+  "desktop.exe-x64.bytes": {
+    "max": 378449196,
+    "unit": "bytes",
+    "baseline": 360427805
+  },
+  "desktop.rpm-x64.bytes": {
+    "max": 275358370,
+    "unit": "bytes",
+    "baseline": 262246066
+  },
+  "events.reference.bytes": {
+    "max": 2078330,
+    "unit": "bytes",
+    "baseline": 1979361
+  },
+  "events.reference.snapshots": {
+    "max": 7,
+    "unit": "count",
+    "baseline": 6
+  },
+  "instructions.max.chars": {
+    "max": 12508,
+    "unit": "count",
+    "baseline": 11912
+  },
+  "skills.max.bytes": {
+    "max": 27584,
+    "unit": "bytes",
+    "baseline": 26270
+  },
+  "snapshot.reference.bytes": {
+    "max": 315281,
+    "unit": "bytes",
+    "baseline": 300267
+  },
+  "tools.max.chars": {
+    "max": 35550,
+    "unit": "count",
+    "baseline": 33857
+  },
+  "tools.max.count": {
+    "max": 55,
+    "unit": "count",
+    "baseline": 52
+  },
+  "transcript.writes.per1000chunks": {
+    "max": 1050,
+    "unit": "count",
+    "baseline": 1000
+  }
+}

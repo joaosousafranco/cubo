@@ -8,6 +8,7 @@ import type {
 } from '@cubo/contract/kernel/AgentActivity';
 import type { SessionCommand } from '@cubo/contract/kernel/Compaction';
 import type { HarnessSignIn, SignInState } from '@cubo/contract/kernel/HarnessSignIn';
+import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import type { TurnTokens } from '@cubo/contract/kernel/Tokens';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -37,7 +38,6 @@ export type ControlTargets = {
   readonly effortConfigId?: string;
 };
 
-const DECLINE = 'office:decline';
 const text = z.string().nullish();
 const choiceForm = z.object({
   message: z.string(),
@@ -264,7 +264,7 @@ export class ACPTranslation {
             kind: 'allow_once' as const,
             ...(index === recommended ? { recommended: true } : {}),
           })),
-          { id: DECLINE, name: 'Decline', kind: 'reject_once' },
+          { id: QUESTION_DECLINE, name: 'Decline', kind: 'reject_once' },
         ],
         ...(detail ? { detail } : {}),
       },

@@ -1,9 +1,10 @@
 import { aNotice, anAgentEntry, aSnapshot, aTask } from '../../../test/fixtures';
 import { INITIAL_STATE, type OfficeState, type StartingTask } from './OfficeState';
 import { OfficeStateChanges } from './OfficeStateChanges';
+import { SnapshotSharing } from './SnapshotSharing';
 
 describe('OfficeStateChanges', () => {
-  const officeStateChanges = new OfficeStateChanges();
+  const officeStateChanges = new OfficeStateChanges(new SnapshotSharing());
 
   it('starts connecting with nothing known', () => {
     // Assert
@@ -52,6 +53,35 @@ describe('OfficeStateChanges', () => {
         aTask({ id: 'b', status: 'idle' }),
         aTask({ id: 'c' }),
       ]);
+    });
+
+    it('keeps the state and the unchanged tasks when a snapshot or tasks change nothing', () => {
+      // Arrange
+      const before: OfficeState = {
+        ...INITIAL_STATE,
+        snapshot: aSnapshot({ tasks: [aTask({ id: 'a' }), aTask({ id: 'b' })] }),
+      };
+      const same = structuredClone(before.snapshot!);
+
+      // Act
+      const snapshot = officeStateChanges.applyServerEvent(before, {
+        type: 'snapshot',
+        snapshot: same,
+      });
+      const tasks = officeStateChanges.applyServerEvent(before, {
+        type: 'tasks',
+        tasks: same.tasks,
+      });
+      const renamed = officeStateChanges.applyServerEvent(before, {
+        type: 'tasks',
+        tasks: [aTask({ id: 'b', title: 'Renamed' })],
+      });
+
+      // Assert
+      expect(snapshot).toBe(before);
+      expect(tasks).toBe(before);
+      expect(renamed.snapshot?.tasks[0]).toBe(before.snapshot?.tasks[0]);
+      expect(renamed.snapshot?.staff).toBe(before.snapshot?.staff);
     });
 
     it('ignores task changes before the first snapshot', () => {

@@ -173,6 +173,33 @@ describe('Staffing', () => {
       });
     });
 
+    it('picks nobody who is leaving the floor: another free person, else a hire, else nobody to fall back on', () => {
+      // Arrange
+      const going = person('going', { hiredAt: '2026-12-01T00:00:00.000Z' });
+      const staying = person('staying', { hiredAt: '2026-12-02T00:00:00.000Z' });
+      const isLeaving = (staffId: string) => staffId === 'going';
+
+      // Act
+      const [other] = models.staffing.checkStaffing(
+        request({ staff: [going, staying], isLeaving }),
+      );
+      const [hire] = models.staffing.checkStaffing(request({ staff: [going], isLeaving }));
+      const [, none] = models.staffing.checkStaffing(
+        request({ staff: [going], isLeaving, autoHire: false }),
+      );
+
+      // Assert
+      expect({
+        other: other?.decision,
+        hire: [hire?.decision.kind, hire?.ofType],
+        none: none?.name,
+      }).toEqual({
+        other: { kind: 'assign', staff: staying },
+        hire: ['hire', 0],
+        none: 'NoAssigneeFailure',
+      });
+    });
+
     it('queues for the free person at the limit of people working at once', () => {
       // Arrange
       const free = person('free');

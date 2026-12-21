@@ -12,6 +12,7 @@ import type { KeptScriptsService } from '../../domain/services/kept-scripts-serv
 import type { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import type { NoticeBoard } from '../../domain/services/notice-board/NoticeBoard';
 import type { OfficeBootstrap } from '../../domain/services/office-bootstrap/OfficeBootstrap';
+import type { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
 import type { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
 import type { RulesService } from '../../domain/services/rules-service/RulesService';
 import type { SettingsService } from '../../domain/services/settings-service/SettingsService';
@@ -55,7 +56,8 @@ type Step =
   | 'floors'
   | 'tasks'
   | 'desks'
-  | 'temporaryStaff';
+  | 'temporaryStaff'
+  | 'leaving';
 
 function loadingThat(failing?: Step) {
   const steps: Step[] = [];
@@ -94,6 +96,7 @@ function loadingThat(failing?: Step) {
     mock<FloorsService>({ inspectAll: step('floors') }),
     mock<TasksService>({ recover: step('tasks') }),
     mock<TemporaryStaff>({ sweep: step('temporaryStaff') }),
+    mock<PeopleLeaving>({ sweep: step('leaving') }),
     mock<KeptScriptsService>({ load: step('scripts') }),
     mock<FloorDirector>({ openDesks: async () => void steps.push('desks') }),
     mock<SpecService>({ load: step('spec') }),
@@ -141,6 +144,7 @@ describe('OfficeLoading', () => {
         'tasks',
         'desks',
         'temporaryStaff',
+        'leaving',
       ]);
     });
 

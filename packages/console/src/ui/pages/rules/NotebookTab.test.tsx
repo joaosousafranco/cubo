@@ -1,4 +1,5 @@
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -47,7 +48,7 @@ function renderNotebook(
     notebook: [KEPT, GOTCHA, PROPOSAL, NAMELESS, ELSEWHERE],
     ...overrides,
   });
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return {
     ...renderWithOffice(<RulesSection floor={floor} />, {
       client,

@@ -1,18 +1,20 @@
 import type { FloorView, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { EllipsisVertical, NotebookPen, Sofa, UserPlus, UserX } from 'lucide-react';
+import { EllipsisVertical, NotebookPen, UserPlus } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
-import { LivingFloor } from '../../../domain/models/LivingFloor';
+import { LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
 import { type DepartmentGroup, OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { TaskTree } from '../../../domain/models/TaskTree';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { Avatar } from '../../components/people/Avatar';
 import { LeadBadge } from '../../components/people/LeadSeat';
 import { PersonHover } from '../../components/people/PersonHover';
-import { leavesIn } from '../../components/people/ReleaseCountdown';
+import { moreText, stateText } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 import {
   DropdownMenu,
@@ -20,19 +22,21 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../components/primitives/dropdown-menu';
+import { cn } from '../../components/primitives/utils';
 import { RepeatStatus } from '../../components/repeat/RepeatBar';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
-import { COLUMN_ICONS } from './FloorWhiteboard';
+import { COLUMN_ICONS, columnKey } from './FloorWhiteboard';
+import { QueueTray } from './QueueTray';
 import { SignBadge, SignPill } from './WorkSignMark';
 
 type BoardProps = {
   readonly floor: FloorView;
   readonly groups: readonly DepartmentGroup[];
-  /** Whoever has no work: they wait in the lounge, not in their department. */
-  readonly lounge?: readonly StaffMemberView[];
   readonly onPerson: (person: StaffMemberView, anchor: Element) => void;
   /** The clock or the whiteboard card was picked; the floor's whiteboard opens over the view. */
   readonly onOpenBoard: () => void;
+  /** The person picked from the Needs-you rail, whose card is ringed and brought into view. */
+  readonly highlight?: string | undefined;
 };
 
 /** The time now as the card reads it, "HH:MM" on a 24-hour face. */
@@ -84,67 +88,98 @@ function ClockDial({ now }: { now: number }) {
   );
 }
 
+const SUMMARY_CARD =
+  'rounded-xl border bg-card p-4 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm';
+
+/** The floor's clock card: it ticks by itself, so the board around it is not drawn again every second. */
+function BoardClock({
+  round,
+  counting,
+  onOpenBoard,
+}: {
+  round: NextRound | undefined;
+  counting: boolean;
+  onOpenBoard: () => void;
+}) {
+  const livingFloor = useInjection(LivingFloor);
+  const { t } = useTranslation();
+  const now = useNow(counting ? 1000 : 30_000);
+  const minutes = round ? livingFloor.minutesUntil(round.at, now) : undefined;
+  const card = SUMMARY_CARD;
+  return (
+    <button
+      type="button"
+      aria-label={t('living.clockFace')}
+      onClick={onOpenBoard}
+      className={`flex items-center gap-3 ${card}`}
+    >
+      <ClockDial now={now} />
+      <span className="min-w-0">
+        <span className="block font-medium tabular-nums">{clockTime(now)}</span>
+        <span className="block truncate text-sm text-muted-foreground">
+          {round
+            ? minutes === 0
+              ? t('living.roundDue')
+              : t('living.roundIn', { count: minutes })
+            : t('living.noRound')}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** The floor's clock and whiteboard, as two cards above the board; picking either opens the floor's whiteboard. */
 function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: () => void }) {
   const livingFloor = useInjection(LivingFloor);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const lanes = livingFloor.floorBoard(snapshot, floor.id);
-  const round = livingFloor.nextRound(snapshot, floor.id);
+  const { lanes, round } = useOfficeView((snapshot) => ({
+    lanes: livingFloor.floorBoard(snapshot, floor.id),
+    round: livingFloor.nextRound(snapshot, floor.id),
+  }));
   const counting = lanes.some((lane) => lane.column === 'next' && lane.cards.length > 0);
-  const now = useNow(counting ? 1000 : 30_000);
-  const minutes = round ? livingFloor.minutesUntil(round.at, now) : undefined;
-  const card =
-    'rounded-xl border bg-card p-4 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm';
+  const card = SUMMARY_CARD;
+  // Side by side only where the board itself is wide enough, measured on its own width rather than the window's: with
+  // the side pane open the column is narrow, and two cards there leave the whiteboard's counter words no room.
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <button
-        type="button"
-        aria-label={t('living.clockFace')}
-        onClick={onOpenBoard}
-        className={`flex items-center gap-3 ${card}`}
-      >
-        <ClockDial now={now} />
-        <span className="min-w-0">
-          <span className="block font-medium tabular-nums">{clockTime(now)}</span>
-          <span className="block truncate text-sm text-muted-foreground">
-            {round
-              ? minutes === 0
-                ? t('living.roundDue')
-                : t('living.roundIn', { count: minutes })
-              : t('living.noRound')}
+    <div className="@container">
+      <div className="grid gap-4 @lg:grid-cols-2">
+        <BoardClock round={round} counting={counting} onOpenBoard={onOpenBoard} />
+        <button
+          type="button"
+          aria-label={t('living.board.open')}
+          onClick={onOpenBoard}
+          className={`flex flex-col gap-2 ${card}`}
+        >
+          <span className="flex items-center gap-2">
+            <NotebookPen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex-1 font-medium">{t('living.board.title')}</span>
+            <span className="hidden truncate text-xs text-muted-foreground @lg:inline">
+              {t('living.board.hint')}
+            </span>
           </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        aria-label={t('living.board.open')}
-        onClick={onOpenBoard}
-        className={`flex flex-col gap-2 ${card}`}
-      >
-        <span className="flex items-center gap-2">
-          <NotebookPen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex-1 font-medium">{t('living.board.title')}</span>
-          <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-            {t('living.board.hint')}
-          </span>
-        </span>
-        <ul className="flex gap-1.5">
-          {lanes.map((lane) => {
-            const Icon = COLUMN_ICONS[lane.column];
-            return (
-              <li
-                key={lane.column}
-                className="flex flex-1 flex-col items-center gap-1 rounded-md bg-muted/60 py-2"
-              >
-                <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-                <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
-                <span className="sr-only">{t(`living.board.col.${lane.column}`)}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </button>
+          {/* Each counter says its column in words, as the Office view's counters do; three to a row, so the words fit. */}
+          <ul className="grid grid-cols-3 gap-1.5">
+            {lanes.map((lane) => {
+              const Icon = COLUMN_ICONS[lane.column];
+              return (
+                <li
+                  key={lane.column}
+                  className="flex min-w-0 flex-col items-center gap-1 rounded-md bg-muted/60 px-1 py-2"
+                >
+                  <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                  <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
+                  <span
+                    data-lane-label
+                    className="text-center text-[11px] leading-tight break-words text-muted-foreground"
+                  >
+                    {t(columnKey(lane.column))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </button>
+      </div>
     </div>
   );
 }
@@ -152,48 +187,68 @@ function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: (
 function BoardPerson({
   person,
   onPerson,
+  highlighted = false,
 }: {
   person: StaffMemberView;
   onPerson: BoardProps['onPerson'];
+  highlighted?: boolean;
 }) {
+  const card = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (highlighted) card.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [highlighted]);
   const workSigns = useInjection(WorkSigns);
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
-  const snapshot = useSnapshot();
-  const sign = workSigns.workSign(snapshot, person);
-  const task = selectors.currentTaskOf(snapshot, person.id);
+  // Only this person's part of the office: their card draws again when it changes.
+  const taskTree = useInjection(TaskTree);
+  const { sign, task, leads, title, display, detail } = useOfficeView((snapshot) => {
+    const task = selectors.currentTaskOf(snapshot, person.id);
+    return {
+      sign: workSigns.workSign(snapshot, person),
+      task,
+      leads: floorLeads.isLead(snapshot, person),
+      title: selectors.agentTypeById(snapshot, person.agentTypeId)?.title,
+      display: task && selectors.displayStateOf(snapshot, task),
+      detail: task && taskTree.stateDetailOf(snapshot, task),
+    };
+  });
   const { t } = useTranslation();
-  const leaves = leavesIn(selectors, person.releaseAt, t);
+  const more = display && moreText(t, display, detail);
   return (
     <li>
       <PersonHover person={person}>
         <button
+          ref={card}
           type="button"
+          data-highlighted={highlighted || undefined}
           onClick={(event) => onPerson(person, event.currentTarget)}
-          className="flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm"
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm',
+            highlighted && 'border-warning ring-2 ring-warning',
+          )}
         >
           <span className="relative shrink-0">
             <Avatar look={person.look} name={person.name} size={40} />
-            <SignBadge sign={sign} className="absolute -top-1.5 -right-1.5" />
+            <SignBadge sign={sign} more={more} className="absolute -top-1.5 -right-1.5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2">
+            {/* A pill too long to sit beside the name goes below it, so the name reads in full. */}
+            <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-medium">{person.name}</span>
-                {floorLeads.isLead(snapshot, person) && <LeadBadge />}
+                {leads && <LeadBadge />}
               </span>
               <SignPill sign={sign} />
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {selectors.agentTypeById(snapshot, person.agentTypeId)?.title}
-            </span>
+            <span className="block truncate text-xs text-muted-foreground">{title}</span>
             {task && <span className="mt-1 block truncate text-xs">{task.title}</span>}
-            {task && <RepeatStatus task={task} className="mt-0.5" />}
-            {leaves && (
-              <span className="mt-1 block truncate text-xs text-muted-foreground">
-                {t('floor.withoutWork', { time: leaves })}
+            {display && more && (
+              <span className="block truncate text-xs text-muted-foreground">
+                {stateText(t, display, detail)}
               </span>
             )}
+            {task && <RepeatStatus task={task} className="mt-0.5" />}
           </span>
         </button>
       </PersonHover>
@@ -201,22 +256,29 @@ function BoardPerson({
   );
 }
 
-/** The floor as a board: a column per department, a card per person at work, and the lounge for whoever has none. */
-export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }: BoardProps) {
+/** The floor as a board: a column per department and a card per person. */
+export function BoardView({ floor, groups, onPerson, onOpenBoard, highlight }: BoardProps) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
-  const away = new Set(lounge.map((person) => person.id));
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
+      <QueueTray floorId={floor.id} inline />
       <BoardSummary floor={floor} onOpenBoard={onOpenBoard} />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
-        {groups.map(({ department, staff: everyone }) => {
-          const staff = everyone.filter((person) => !away.has(person.id));
+        {groups.map(({ department, staff }) => {
           return (
+            // A department nobody sits in is a slim, dashed column: it stays here, with its controls, until the Team editor
+            // holds them.
             <section
               key={department.id}
               aria-label={department.name}
-              className="flex flex-col gap-3 rounded-xl bg-muted/60 p-3"
+              data-empty={staff.length === 0 ? '' : undefined}
+              className={cn(
+                'flex flex-col rounded-xl',
+                staff.length === 0
+                  ? 'gap-1 self-start border border-dashed px-3 py-2'
+                  : 'gap-3 bg-muted/60 p-3',
+              )}
             >
               <header className="flex items-center gap-2">
                 <span
@@ -279,45 +341,18 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
               ) : (
                 <ul className="flex flex-col gap-2">
                   {staff.map((person) => (
-                    <BoardPerson key={person.id} person={person} onPerson={onPerson} />
+                    <BoardPerson
+                      key={person.id}
+                      person={person}
+                      onPerson={onPerson}
+                      highlighted={person.id === highlight}
+                    />
                   ))}
                 </ul>
               )}
             </section>
           );
         })}
-        {groups.length > 0 && (
-          <section
-            aria-label={t('floor.lounge')}
-            className="flex flex-col gap-3 rounded-xl border border-dashed bg-muted/30 p-3"
-          >
-            <header className="flex items-center gap-2">
-              <Sofa className="size-4 text-muted-foreground" aria-hidden />
-              <h3 className="flex-1 truncate text-sm font-semibold">{t('floor.lounge')}</h3>
-              {lounge.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  aria-label={t('floor.fireLounge')}
-                  title={t('floor.fireLounge')}
-                  onClick={() => openDialog({ kind: 'fireLounge', floorId: floor.id })}
-                >
-                  <UserX />
-                </Button>
-              )}
-            </header>
-            {lounge.length === 0 ? (
-              <p className="px-1 text-sm text-muted-foreground">{t('floor.loungeEmpty')}</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {lounge.map((person) => (
-                  <BoardPerson key={person.id} person={person} onPerson={onPerson} />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
       </div>
     </div>
   );

@@ -7,29 +7,29 @@ import type {
 import type { FillTone } from '@cubo/contract/kernel/Compaction';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps, type WallStatus } from '../../../domain/models/Apps';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
+import { type BoardLane, LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
+import { NameCards } from '../../../domain/models/NameCards';
 import {
   type BoardColumn,
-  type BoardLane,
-  LivingFloor,
-  type NextRound,
-} from '../../../domain/models/LivingFloor';
-import type { CardTone } from '../../../domain/models/NameCard.types';
-import { NameCards } from '../../../domain/models/NameCards';
-import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+  type CardState,
+  OfficeSelectors,
+  type PersonState,
+} from '../../../domain/models/OfficeSelectors';
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
 import { PersonContexts } from '../../../domain/models/PersonContexts';
+import { TaskTree } from '../../../domain/models/TaskTree';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
-import { leavesIn } from '../../components/people/ReleaseCountdown';
-import { type BubbleBox, CARD_SHIFTS, moved, placeAll } from './BubblePlacement';
+import { detailText, moreText } from '../../components/people/StatusBadge';
+import { type BubbleBox, CARD_SHIFTS, insideOf, moved, placeAll } from './BubblePlacement';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS } from './FloorWhiteboard';
 import {
@@ -37,15 +37,12 @@ import {
   cardPointOf,
   DESK_SIZE,
   type Desk,
-  type Lounge,
-  type LoungeSpot,
   type OfficeLayout,
   type Plate,
   type Point,
   project,
   type Room,
   seatOf,
-  TILE_HEIGHT,
   WALL_HEIGHT,
 } from './OfficeLayout';
 import { type WallGeom, type WallScreenBox, wallGeom } from './WallLayout';
@@ -62,6 +59,8 @@ type SceneProps = {
   readonly onOpenBoard: () => void;
   /** An app's screen on the wall was picked; the app's screen opens. */
   readonly onOpenApp: (appId: string) => void;
+  /** The person picked from the Needs-you rail, ringed at their desk so the eye finds them. */
+  readonly highlight?: string | undefined;
 };
 
 const points = (...corners: { x: number; y: number }[]) =>
@@ -198,8 +197,10 @@ function wallRun(from: Point, to: Point): number {
 }
 
 /** A wall clock drawn flat on the back wall: its hands read the time now, the next round counting down beneath. */
-function WallClock({ now, round }: { now: number; round: NextRound | undefined }) {
+function WallClock({ round, counting }: { round: NextRound | undefined; counting: boolean }) {
   const livingFloor = useInjection(LivingFloor);
+  // Ticks every second while a repeating task counts down to its next round; the hands only need a fresh look otherwise.
+  const now = useNow(counting ? 1000 : 30_000);
   const date = new Date(now);
   const minute = date.getMinutes() * 6;
   const hour = ((date.getHours() % 12) + date.getMinutes() / 60) * 30;
@@ -250,8 +251,9 @@ function WallClock({ now, round }: { now: number; round: NextRound | undefined }
 const NOTE_TINT: Readonly<Record<BoardColumn, string>> = {
   queued: 'var(--muted-foreground)',
   working: 'var(--primary)',
-  waiting: 'var(--warning)',
-  review: 'var(--success)',
+  needsYou: 'var(--warning)',
+  failed: 'var(--destructive)',
+  readyForReview: 'var(--success)',
   next: 'var(--primary)',
 };
 
@@ -443,7 +445,7 @@ function WallScreens({
 function WallFixtures({
   corner,
   geom,
-  now,
+  counting,
   round,
   lanes,
   screens,
@@ -453,7 +455,7 @@ function WallFixtures({
 }: {
   corner: Point;
   geom: WallGeom;
-  now: number;
+  counting: boolean;
   round: NextRound | undefined;
   lanes: readonly BoardLane[];
   screens: readonly AppView[];
@@ -475,7 +477,7 @@ function WallFixtures({
         transform={`translate(${geom.clockCx} ${geom.clockCy})`}
         className="cursor-pointer outline-none"
       >
-        <WallClock now={now} round={round} />
+        <WallClock round={round} counting={counting} />
       </g>
       {/* biome-ignore lint/a11y/useSemanticElements: SVG has no <button>; a focusable group with key handling is the accessible equivalent. */}
       <g
@@ -493,7 +495,7 @@ function WallFixtures({
   );
 }
 
-/** The open floor: one plate under every zone and the lounge, its tiles faintly marked, windows along its two back walls. */
+/** The open floor: one plate under every zone, its tiles faintly marked, windows along its two back walls. */
 function FloorPlate({ plate, reserve }: { plate: Plate; reserve?: readonly [number, number] }) {
   const { x, y, width, depth } = plate;
   const back = project(x, y);
@@ -784,34 +786,34 @@ function LeadCrown({ x, y }: { x: number; y: number }) {
   );
 }
 
-/** A person in the drawing, at a point on the floor: at their desk, or in the lounge. */
+/** A person in the drawing, at their desk. */
 function PersonMark({
   seat,
   person,
   onPerson,
-  sway = false,
-  mirror = false,
-  atDesk = true,
 }: {
   seat: Point;
   person: StaffMemberView;
   onPerson: SceneProps['onPerson'];
-  /** Whether they stand and move a little, as at a game. */
-  sway?: boolean;
-  mirror?: boolean;
-  /** Whether they sit at a desk, where they take a pose; the lounge is for people without work. */
-  atDesk?: boolean;
 }) {
   const selectors = useInjection(OfficeSelectors);
+  const taskTree = useInjection(TaskTree);
   const floorLeads = useInjection(FloorLeads);
-  const livingFloor = useInjection(LivingFloor);
   const workSigns = useInjection(WorkSigns);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const status = selectors.personChip(snapshot, person.id);
-  const leads = floorLeads.isLead(snapshot, person);
-  const pose = atDesk ? livingFloor.poseOf(snapshot, person) : undefined;
-  const sign = workSigns.workSign(snapshot, person);
+  const { status, leads, sign, display, detail } = useOfficeView((snapshot) => {
+    // The card's task, found once: its state, its display state and its detail all read it.
+    const task = selectors.cardTaskOf(snapshot, person.id);
+    const status: PersonState = task ? selectors.cardStateOf(snapshot, task) : 'noTask';
+    return {
+      status,
+      leads: floorLeads.isLead(snapshot, person),
+      sign: workSigns.workSign(snapshot, person),
+      display: task && selectors.displayStateOf(snapshot, task),
+      detail: task && taskTree.stateDetailOf(snapshot, task),
+    };
+  });
+  const more = display && moreText(t, display, detail);
   const open = (anchor: Element) => onPerson(person, anchor);
   return (
     <PersonHover person={person}>
@@ -822,8 +824,8 @@ function PersonMark({
         aria-label={[
           person.name,
           ...(leads ? [t('lead.badge')] : []),
-          t(`status.${status}`),
-          ...(pose ? [t(`living.pose.${pose}`)] : []),
+          t(`state.${status}`),
+          ...(more ? [more] : []),
         ].join(', ')}
         onClick={(event) => open(event.currentTarget)}
         onKeyDown={activate(open)}
@@ -848,16 +850,15 @@ function PersonMark({
           />
           <circle cx={seat.x} cy={seat.y - 20} r={26.5} stroke="var(--ring)" strokeWidth={3} />
         </g>
-        <g className={sway ? 'lounge-sway' : undefined}>
-          <g
-            transform={`translate(${seat.x - 20} ${seat.y - 40})${mirror ? ' translate(40 0) scale(-1 1)' : ''}`}
-          >
+        <g>
+          <g transform={`translate(${seat.x - 20} ${seat.y - 40})`}>
             <Avatar look={person.look} name={person.name} size={40} className="bg-transparent" />
           </g>
           {leads && <LeadCrown x={seat.x} y={seat.y - 46} />}
         </g>
         <SignBadgeSvg
           sign={sign}
+          more={more}
           x={seat.x + SIGN_AT.x}
           y={seat.y + SIGN_AT.y}
           surface="var(--card)"
@@ -872,30 +873,30 @@ export function labelBox(at: Point, width: number, height: number): BubbleBox {
   return { x: at.x - width / 2, y: at.y - 12, width, height };
 }
 
-/** Where a lounge chair's name card goes: just under the person. */
-const underSeat = (seat: Point): Point => ({ x: seat.x, y: seat.y + TILE_HEIGHT / 2 + 4 });
-
-const CARD_TINTS: Readonly<Record<CardTone, string>> = {
-  work: 'var(--primary)',
-  hand: 'var(--warning)',
-  done: 'var(--success)',
+const CARD_TINTS: Readonly<Record<CardState, string>> = {
+  working: 'var(--primary)',
+  needsYou: 'var(--warning)',
+  readyForReview: 'var(--success)',
+  delivered: 'var(--success)',
   failed: 'var(--destructive)',
-  quiet: 'var(--muted-foreground)',
+  queued: 'var(--muted-foreground)',
+  stopped: 'var(--muted-foreground)',
+  closed: 'var(--muted-foreground)',
 };
 
-const MAX_CARD = 28;
+const MAX_CARD = 40;
 
 const clipCard = (text: string) =>
   text.length > MAX_CARD ? `${text.slice(0, MAX_CARD - 1)}…` : text;
 
 /**
- * What a name card says: the name, then the main task's short name tinted by where it stands, or, in small grey, the
- * lead a sub-task reports to (their name alone) or when someone without work leaves.
+ * What a name card says: the name, then where their task stands, as every view names it, and the main task's short name
+ * or the lead a sub-task reports to, tinted by that state.
  */
 type CardContent = {
   readonly name: string;
-  readonly line?: string;
-  readonly tone?: CardTone;
+  /** The card's second line, tinted by the state it tells. */
+  readonly line?: { readonly text: string; readonly tone: CardState };
   /** How full the context of their work is, as a percentage, and how near the compaction limits. */
   readonly fill?: { readonly percent: number; readonly tone: FillTone };
 };
@@ -908,7 +909,7 @@ const FILL_TINTS: Readonly<Record<FillTone, string>> = {
 
 const fillText = (fill: NonNullable<CardContent['fill']>) => ` · ${fill.percent}%`;
 
-/** What a name card is read from: the person's context, their card's line and when they leave. */
+/** What a name card is read from: the person's context and their card's line. */
 type CardModels = {
   readonly personContexts: PersonContexts;
   readonly nameCards: NameCards;
@@ -927,18 +928,21 @@ function cardContent(
     ...(context ? { fill: { percent: context.fill, tone: context.tone } } : {}),
   };
   const card = models.nameCards.nameCard(snapshot, person);
-  if (card && 'reportsTo' in card) {
-    return { ...named, line: clipCard(card.reportsTo) };
+  if (card) {
+    const what =
+      'with' in card ? detailText(t, card.with) : 'reportsTo' in card ? card.reportsTo : card.title;
+    return {
+      ...named,
+      line: { text: clipCard(`${t(`state.${card.state}`)} · ${what}`), tone: card.state },
+    };
   }
-  if (card) return { ...named, line: clipCard(card.title), tone: card.tone };
-  const leaves = leavesIn(models.selectors, person.releaseAt, t);
-  return { ...named, ...(leaves ? { line: t('floor.leavesIn', { time: leaves }) } : {}) };
+  return named;
 }
 
 const cardWidth = (content: CardContent) =>
   Math.max(
     (content.name.length + (content.fill ? fillText(content.fill).length : 0)) * 7 + 16,
-    content.line ? content.line.length * 5.6 + 16 : 0,
+    content.line ? content.line.text.length * 5.6 + 16 : 0,
   );
 
 /** The box a name card takes when its first line sits at `at`. */
@@ -1006,11 +1010,11 @@ function NameLabel({
           x={x}
           y={y + 13}
           textAnchor="middle"
-          fontSize={content.tone ? 10 : 9}
-          fill={content.tone ? CARD_TINTS[content.tone] : 'var(--muted-foreground)'}
-          data-card={content.tone}
+          fontSize={10}
+          fill={CARD_TINTS[content.line.tone]}
+          data-card={content.line.tone}
         >
-          {content.line}
+          {content.line.text}
         </text>
       )}
     </g>
@@ -1097,18 +1101,46 @@ function bubbleText(
       return t('bubble.nextRound', {
         time: livingFloor.countdownLabel(Date.parse(bubble.at) - now),
       });
-    case 'waitingFor':
-      return t('bubble.waitingFor', { who: bubble.who });
-    case 'approve':
-      return t('bubble.approve', { title: bubble.title });
+    case 'with':
+      return `${t('state.working')} · ${detailText(t, { kind: 'with', name: bubble.name, more: bubble.more })}`;
+    case 'needsYou':
+      return `${t('state.needsYou')} · ${
+        bubble.need === 'approve'
+          ? t('need.approve', { title: bubble.title })
+          : t(`need.${bubble.need}`)
+      }`;
+    case 'readyForReview':
+    case 'failed':
+    case 'finishing':
+    case 'merging':
+      return t(`state.${bubble.says}`);
     default:
       return t(`bubble.${bubble.says}`);
   }
 }
 
-const MAX_BUBBLE = 30;
+/** The most characters a line of a bubble holds; a bubble has two lines at most. */
+const MAX_LINE = 30;
 const clip = (text: string) =>
-  text.length > MAX_BUBBLE ? `${text.slice(0, MAX_BUBBLE - 1)}…` : text;
+  text.length > MAX_LINE ? `${text.slice(0, MAX_LINE - 1).trimEnd()}…` : text;
+
+/** A bubble's height on one line, and what each further line adds. */
+const BUBBLE_LINE = 22;
+const NEXT_LINE = 14;
+
+/**
+ * A bubble's words on one line, or on two so a state's detail ("with Rui +1", what is needed) reads in full: after the
+ * state's " · " when the rest fits a line, else at the last space that fits; only a second line too long is cut off.
+ */
+export function bubbleLines(text: string): readonly string[] {
+  if (text.length <= MAX_LINE) return [text];
+  const dot = text.indexOf(' · ');
+  if (dot > 0 && dot + 2 <= MAX_LINE && text.length - dot - 3 <= MAX_LINE)
+    return [text.slice(0, dot + 2), text.slice(dot + 3)];
+  const space = text.lastIndexOf(' ', MAX_LINE);
+  const at = space > 0 ? space : MAX_LINE;
+  return [text.slice(0, at), clip(text.slice(at).trimStart())];
+}
 
 const TONES: Record<BubbleTone, { bg: string; fg: string }> = {
   work: { bg: 'var(--foreground)', fg: 'var(--background)' },
@@ -1121,12 +1153,17 @@ const TONES: Record<BubbleTone, { bg: string; fg: string }> = {
 /** Where a person's bubble starts: just above their head, at their desk. */
 const bubbleAt = (seat: Point): Point => ({ x: seat.x + 4, y: seat.y - 46 });
 
-const bubbleWidth = (text: string) => clip(text).length * 6.6 + 22 + 16;
+const bubbleWidth = (lines: readonly string[]) =>
+  Math.max(...lines.map((line) => line.length)) * 6.6 + 22 + 16;
 
-/** The bubble's box before it moves, for keeping bubbles clear of each other. */
+const bubbleHeight = (lines: readonly string[]) => BUBBLE_LINE + (lines.length - 1) * NEXT_LINE;
+
+/** The bubble's box before it moves, as wide and tall as its lines, for keeping bubbles clear of each other. */
 export function bubbleBox(seat: Point, text: string): BubbleBox {
   const at = bubbleAt(seat);
-  return { x: at.x - 10, y: at.y - 22, width: bubbleWidth(text), height: 22 };
+  const lines = bubbleLines(text);
+  const height = bubbleHeight(lines);
+  return { x: at.x - 10, y: at.y - height, width: bubbleWidth(lines), height };
 }
 
 function BubbleIcon({
@@ -1179,17 +1216,24 @@ function BubbleIcon({
  */
 function SpeechBubble({
   seat,
-  text,
-  tone,
-  thinking,
+  bubble,
+  width,
   shift: [dx, dy],
 }: {
   seat: Point;
-  text: string;
-  tone: BubbleTone;
-  thinking: boolean;
+  bubble: PersonBubble;
+  /** The width of the box it was placed by, so the pill and that box always match. */
+  width: number;
   shift: readonly [number, number];
 }) {
+  const livingFloor = useInjection(LivingFloor);
+  const { t } = useTranslation();
+  // Only a countdown ticks, here in the bubble, so the scene around it is not drawn again every second.
+  const now = useNow(1000, bubble.says === 'nextRound');
+  const lines = bubbleLines(bubbleText(livingFloor, bubble, t, now));
+  const height = bubbleHeight(lines);
+  const tone = bubble.tone;
+  const thinking = bubble.says === 'thinking';
   const at = bubbleAt(seat);
   const { bg, fg } = TONES[tone];
   return (
@@ -1198,10 +1242,17 @@ function SpeechBubble({
         <g className="bubble-pop">
           <path d={`M${dx - 2},${dy - 1} L2,9 L${dx + 8},${dy - 1}Z`} fill={bg} />
           <g transform={`translate(${dx} ${dy})`}>
-            <rect x={-10} y={-22} width={bubbleWidth(text)} height={22} rx={11} fill={bg} />
-            <BubbleIcon tone={tone} color={fg} thinking={thinking} />
-            <text x={17} y={-6.5} fontSize={12} fontWeight={600} fill={fg}>
-              {clip(text)}
+            <rect x={-10} y={-height} width={width} height={height} rx={11} fill={bg} />
+            {/* The icon stays level with the first line; the lines grow the bubble upward, its tail where it was. */}
+            <g transform={`translate(0 ${BUBBLE_LINE - height})`}>
+              <BubbleIcon tone={tone} color={fg} thinking={thinking} />
+            </g>
+            <text fontSize={12} fontWeight={600} fill={fg}>
+              {lines.map((line, index) => (
+                <tspan key={line} x={17} y={BUBBLE_LINE - height - 6.5 + index * NEXT_LINE}>
+                  {line}
+                </tspan>
+              ))}
             </text>
           </g>
         </g>
@@ -1248,361 +1299,19 @@ function IsoBox({
   );
 }
 
-function Plant({ x, y }: { x: number; y: number }) {
-  const leaves = lift(project(x + 0.17, y + 0.17), 0.85);
-  return (
-    <g>
-      <IsoBox x={x} y={y} w={0.34} d={0.34} h={0.36} color="var(--scene-planter)" />
-      <circle cx={leaves.x} cy={leaves.y} r={12} fill="#3f9d5a" />
-      <circle cx={leaves.x - 8} cy={leaves.y + 3} r={9} fill="#2f7f47" />
-      <circle cx={leaves.x + 8} cy={leaves.y + 2} r={9} fill="#57b46f" />
-      <circle cx={leaves.x + 1} cy={leaves.y - 10} r={9} fill="#6cc583" />
-    </g>
-  );
-}
-
-const SOFA = '#8a6f99';
-const SOFA_TOP = '#a58bb3';
-const TABLE = 'var(--scene-table)';
-const TABLE_TOP = 'var(--scene-table-top)';
-const BEANBAGS = ['var(--scene-rug-edge)', '#5f8fbf'] as const;
-
-/** The lounge's furniture, each piece with the depth it is drawn at, from its corner. */
-function loungeFurniture(lounge: Lounge): { depth: number; node: React.ReactNode }[] {
-  const { x, y, width } = lounge;
-  const piece = (dx: number, dy: number, key: string, node: React.ReactNode) => ({
-    depth: x + dx + y + dy,
-    node: <g key={key}>{node}</g>,
-  });
-  const bag = (dx: number, color: string, key: string) => {
-    const at = lift(project(x + dx, y + 4.15), 0.12);
-    return piece(dx, 4.0, key, <ellipse cx={at.x} cy={at.y} rx={22} ry={13} fill={color} />);
-  };
-  const net = [
-    lift(project(x + 6.15, y + 1.5), 0.76),
-    lift(project(x + 6.15, y + 2.6), 0.76),
-    lift(project(x + 6.15, y + 2.6), 0.92),
-    lift(project(x + 6.15, y + 1.5), 0.92),
-  ];
-  return [
-    piece(0.6, 0.7, 'sofa', [
-      <IsoBox
-        key="back"
-        x={x + 0.8}
-        y={y + 0.7}
-        w={3.8}
-        d={0.3}
-        h={0.85}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="seat"
-        x={x + 0.8}
-        y={y + 1.0}
-        w={3.8}
-        d={0.7}
-        h={0.38}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="arm-l"
-        x={x + 0.62}
-        y={y + 0.7}
-        w={0.18}
-        d={1.0}
-        h={0.6}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="arm-r"
-        x={x + 4.6}
-        y={y + 0.7}
-        w={0.18}
-        d={1.0}
-        h={0.6}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-    ]),
-    piece(1.6, 2.3, 'table', [
-      <IsoBox
-        key="table"
-        x={x + 1.6}
-        y={y + 2.3}
-        w={1.8}
-        d={0.7}
-        h={0.32}
-        color={TABLE}
-        top={TABLE_TOP}
-      />,
-      <IsoBox
-        key="console"
-        x={x + 2.2}
-        y={y + 2.45}
-        z={0.32}
-        w={0.55}
-        d={0.35}
-        h={0.09}
-        color="#2e3641"
-      />,
-    ]),
-    piece(1.2, 3.6, 'tv', [
-      <IsoBox key="stand" x={x + 1.2} y={y + 3.6} w={2.6} d={0.35} h={0.28} color="#5b6470" />,
-      <IsoBox
-        key="screen"
-        x={x + 1.35}
-        y={y + 3.72}
-        z={0.28}
-        w={2.3}
-        d={0.08}
-        h={0.62}
-        color="#1f2937"
-        top="#374151"
-      />,
-    ]),
-    piece(5.4, 1.5, 'ping-pong', [
-      ...[
-        [5.5, 1.6],
-        [6.7, 1.6],
-        [5.5, 2.4],
-        [6.7, 2.4],
-      ].map(([lx, ly]) => (
-        <IsoBox
-          key={`leg-${lx}-${ly}`}
-          x={x + lx!}
-          y={y + ly!}
-          w={0.1}
-          d={0.1}
-          h={0.7}
-          color="#5b6470"
-        />
-      )),
-      <IsoBox
-        key="top"
-        x={x + 5.4}
-        y={y + 1.5}
-        z={0.7}
-        w={1.5}
-        d={1.1}
-        h={0.06}
-        color="#1f6f3a"
-        top="#2f8f4e"
-      />,
-      <polygon
-        key="net"
-        points={points(...net)}
-        fill="rgb(255 255 255 / 0.75)"
-        stroke="#c3cad4"
-        strokeWidth={0.6}
-      />,
-    ]),
-    bag(5.3, BEANBAGS[0], 'bag-1'),
-    bag(7.4, BEANBAGS[1], 'bag-2'),
-    piece(7.2, 0.2, 'arcade', [
-      <IsoBox
-        key="body"
-        x={x + 7.2}
-        y={y + 0.2}
-        w={0.6}
-        d={0.5}
-        h={1.45}
-        color="#7c4fc4"
-        top="#9b74da"
-      />,
-      <IsoBox
-        key="screen"
-        x={x + 7.25}
-        y={y + 0.66}
-        z={0.9}
-        w={0.5}
-        d={0.04}
-        h={0.4}
-        color="#7dd3fc"
-      />,
-    ]),
-    piece(0.15, 2.3, 'plant-1', <Plant x={x + 0.15} y={y + 2.3} />),
-    piece(width - 0.5, 2.95, 'plant-2', <Plant x={x + width - 0.5} y={y + 2.95} />),
-    ...(width >= COFFEE_BAR_WIDTH ? coffeeBar(lounge, piece) : []),
-  ];
-}
-
-/** A lounge at least this wide has a coffee bar past its games. */
-const COFFEE_BAR_WIDTH = 13;
-
-/** The coffee bar at the back of a wide lounge: a counter with a coffee machine and cups, stools in front, a fridge. */
-function coffeeBar(
-  lounge: Lounge,
-  piece: (
-    dx: number,
-    dy: number,
-    key: string,
-    node: React.ReactNode,
-  ) => { depth: number; node: React.ReactNode },
-) {
-  const { x, y } = lounge;
-  const from = 9;
-  const counter = 3.2;
-  const cup = (dx: number) => {
-    const at = lift(project(x + dx, y + 0.75), 0.95);
-    return (
-      <ellipse
-        key={dx}
-        cx={at.x}
-        cy={at.y - 2}
-        rx={3}
-        ry={1.7}
-        fill="var(--card)"
-        stroke="#8b8f98"
-        strokeWidth={0.7}
-      />
-    );
-  };
-  return [
-    piece(from, 0.4, 'counter', [
-      <g key="mark" data-coffee-bar />,
-      <IsoBox
-        key="counter"
-        x={x + from}
-        y={y + 0.4}
-        w={counter}
-        d={0.8}
-        h={0.9}
-        color={TABLE}
-        top={TABLE_TOP}
-      />,
-      <IsoBox
-        key="machine"
-        x={x + from + 0.3}
-        y={y + 0.5}
-        z={0.9}
-        w={0.45}
-        d={0.4}
-        h={0.5}
-        color="#2e3641"
-        top="#4b5563"
-      />,
-      cup(from + 1.3),
-      cup(from + 1.7),
-      cup(from + 2.1),
-    ]),
-    ...[0.6, 1.5, 2.4].map((dx) =>
-      piece(from + dx, 1.6, `stool-${dx}`, [
-        <IsoBox
-          key="leg"
-          x={x + from + dx + 0.13}
-          y={y + 1.73}
-          w={0.06}
-          d={0.06}
-          h={0.55}
-          color="#5b6470"
-        />,
-        <IsoBox
-          key="seat"
-          x={x + from + dx}
-          y={y + 1.6}
-          z={0.55}
-          w={0.32}
-          d={0.32}
-          h={0.07}
-          color={SOFA}
-          top={SOFA_TOP}
-        />,
-      ]),
-    ),
-    piece(from + counter + 0.2, 0.3, 'fridge', [
-      <IsoBox
-        key="fridge"
-        x={x + from + counter + 0.2}
-        y={y + 0.3}
-        w={0.8}
-        d={0.8}
-        h={1.7}
-        color="#cfd5dd"
-        top="#e5e9ee"
-      />,
-    ]),
-  ];
-}
-
-/** The lounge: a room of sofas and games where people without work wait to be given some, or to leave. */
-function LoungeRoom({ lounge, onPerson }: { lounge: Lounge; onPerson: SceneProps['onPerson'] }) {
-  const { t } = useTranslation();
-  const { x, y, width, depth } = lounge;
-  const corners = [
-    project(x, y),
-    project(x + width, y),
-    project(x + width, y + depth),
-    project(x, y + depth),
-  ];
-  const rug = [
-    project(x + 0.6, y + 0.7),
-    project(x + 4.8, y + 0.7),
-    project(x + 4.8, y + 4.4),
-    project(x + 0.6, y + 4.4),
-  ];
-  const label = project(x + 0.4, y + depth - 0.3);
-  const people = lounge.spots.map((spot: LoungeSpot) => ({
-    depth: spot.x + spot.y,
-    node: (
-      <PersonMark
-        key={spot.person.id}
-        seat={project(spot.x, spot.y)}
-        person={spot.person}
-        onPerson={onPerson}
-        sway={spot.activity === 'paddle' || spot.activity === 'arcade' || spot.activity === 'chat'}
-        mirror={spot.mirror}
-        atDesk={false}
-      />
-    ),
-  }));
-  const drawn = [...loungeFurniture(lounge), ...people].sort((a, b) => a.depth - b.depth);
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: an inner <svg> names the lounge for screen readers; SVG has no <fieldset>.
-    <svg role="group" aria-label={t('floor.lounge')} overflow="visible">
-      <polygon
-        points={points(...corners)}
-        fill="var(--scene-lounge)"
-        stroke="var(--scene-lounge-label)"
-        strokeOpacity={0.4}
-      />
-      <polygon points={points(...rug)} fill="var(--scene-rug)" stroke="var(--scene-rug-edge)" />
-      <polygon
-        points={points(
-          project(x + 0.85, y + 0.95),
-          project(x + 4.55, y + 0.95),
-          project(x + 4.55, y + 4.15),
-          project(x + 0.85, y + 4.15),
-        )}
-        fill="none"
-        stroke="var(--scene-rug-edge)"
-        strokeDasharray="5 4"
-      />
-      <text
-        transform={`matrix(0.894 0.447 -0.894 0.447 ${label.x} ${label.y})`}
-        fontSize={12}
-        fontWeight={800}
-        letterSpacing={1.5}
-        fill="var(--scene-lounge-label)"
-        className="font-display uppercase"
-      >
-        {t('floor.lounge')}
-      </text>
-      {drawn.map((item) => item.node)}
-    </svg>
-  );
-}
-
 /** How far the scene grows past its natural size when it fits the window at 100%. */
 const MAX_SCALE = 2.2;
 
+/**
+ * The smallest the scene draws at 100% on a phone, of its natural size: it stays readable and overflows the view, which
+ * pans by dragging and zooms by pinching (zooming out still shows the whole floor). Wider screens fit it to the view.
+ */
+export const MIN_SCALE = 0.8;
+
 /** The walkway planters between zones side by side on one row: in the middle of each gap, as deep as the shallower. */
 function planters(layout: OfficeLayout): ({ x: number; y: number; length: number } | undefined)[] {
-  const areas = [...layout.rooms, layout.lounge];
   return layout.rooms.map((area, index) => {
-    const next = areas[index + 1];
+    const next = layout.rooms[index + 1];
     if (!next || next.y !== area.y) return undefined;
     return {
       x: area.x + area.width + CORRIDOR / 2 - 0.21,
@@ -1612,9 +1321,19 @@ function planters(layout: OfficeLayout): ({ x: number; y: number; length: number
   });
 }
 
+/** Draws the component again at `at`, with one timer that runs only while there is a time to wait for. */
+function useRedrawAt(at: number | undefined): void {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (at === undefined) return;
+    const timer = setTimeout(redraw, at - Date.now());
+    return () => clearTimeout(timer);
+  }, [at]);
+}
+
 /**
  * The floor drawn as an isometric open-space office: one floor under tall windows, a carpet zone per department with
- * benches of desks, a desk per person at work, planters between the zones, and the lounge in the corner.
+ * benches of desks, a desk per person, and planters between the zones.
  */
 export function OfficeScene({
   floor,
@@ -1624,6 +1343,7 @@ export function OfficeScene({
   onHire,
   onOpenBoard,
   onOpenApp,
+  highlight,
 }: SceneProps) {
   const selectors = useInjection(OfficeSelectors);
   const nameCards = useInjection(NameCards);
@@ -1632,58 +1352,80 @@ export function OfficeScene({
   const livingFloor = useInjection(LivingFloor);
   const personBubbles = useInjection(PersonBubbles);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const { minX, minY, width, height } = layout.bounds;
   const wallCorner = project(layout.plate.x, layout.plate.y);
   const wallLength = wallRun(
     wallCorner,
     project(layout.plate.x + layout.plate.width, layout.plate.y),
   );
-  const screens = floorApps.wallAppsOn(snapshot, floor.id);
-  const geom = wallGeom(wallLength, screens.length);
-  const lanes = livingFloor.floorBoard(snapshot, floor.id);
-  const round = livingFloor.nextRound(snapshot, floor.id);
-  // Ticks every second while someone's repeating task counts down to its next round.
-  const counting = snapshot.tasks.some(
-    (task) =>
-      task.floorId === floor.id && task.repeat?.nextRunAt !== undefined && !task.repeat.paused,
-  );
-  const now = useNow(1000, counting);
   const desks = layout.rooms.flatMap((room) => room.desks);
-  const bubbles = desks.flatMap((desk) => {
-    const bubble = desk.person && personBubbles.personBubble(snapshot, desk.person, now);
+  // The people sitting on the floor, each at their desk.
+  const sitting = desks.flatMap((desk) =>
+    desk.person ? [{ person: desk.person, seat: seatOf(desk), at: cardPointOf(desk) }] : [],
+  );
+  // What the scene reads from the office, as plain data: it is drawn again only when this changes, not on every change.
+  const office = useOfficeView((snapshot) => {
+    const now = Date.now();
+    return {
+      screens: floorApps.wallAppsOn(snapshot, floor.id),
+      lanes: livingFloor.floorBoard(snapshot, floor.id),
+      round: livingFloor.nextRound(snapshot, floor.id),
+      counting: snapshot.tasks.some(
+        (task) =>
+          task.floorId === floor.id && task.repeat?.nextRunAt !== undefined && !task.repeat.paused,
+      ),
+      bubbles: desks.map((desk) =>
+        desk.person ? personBubbles.personBubble(snapshot, desk.person, now) : undefined,
+      ),
+      lit: desks.map(
+        (desk) => desk.person !== undefined && livingFloor.needsYou(snapshot, desk.person),
+      ),
+      cards: sitting.map((each) =>
+        cardContent({ personContexts, nameCards, selectors }, snapshot, each.person, t),
+      ),
+      handoffs: livingFloor
+        .handoffs(snapshot, floor.id)
+        .map((handoff) => ({ from: handoff.from.id, to: handoff.to.id })),
+      huddled: livingFloor
+        .huddles(snapshot, floor.id)
+        .flatMap((group) => group.people.map((person) => person.id)),
+      newHireEndsAt: personBubbles.newHireEndsAt(
+        desks.flatMap((desk) => (desk.person ? [desk.person] : [])),
+        now,
+      ),
+    };
+  });
+  // A "just hired" bubble ends with time alone, so the scene draws itself again when the first one ends.
+  useRedrawAt(office.newHireEndsAt);
+  const screens = office.screens;
+  const geom = wallGeom(wallLength, screens.length);
+  // A countdown is laid out from the time of this drawing, at its longest: it only gets shorter as its bubble ticks on its
+  // own, so the pill keeps this box's width and the ticking text always fits inside it.
+  const now = Date.now();
+  const bubbles = desks.flatMap((desk, index) => {
+    const bubble = office.bubbles[index];
     if (!desk.person || !bubble) return [];
     const seat = seatOf(desk);
     const text = bubbleText(livingFloor, bubble, t, now);
-    return [{ person: desk.person, seat, bubble, text, box: bubbleBox(seat, text) }];
+    return [{ person: desk.person, seat, bubble, box: bubbleBox(seat, text) }];
   });
   // Faces and "+ Hire" stay where they are; name cards move clear of them and of each other, then bubbles of all of those.
-  const sitting = [
-    ...desks.flatMap((desk) =>
-      desk.person ? [{ person: desk.person, seat: seatOf(desk), at: cardPointOf(desk) }] : [],
-    ),
-    // The scene shows only with departments, so it always has a lounge.
-    ...layout.lounge!.spots.map((spot) => {
-      const seat = project(spot.x, spot.y);
-      return { person: spot.person, seat, at: underSeat(seat) };
-    }),
-  ];
   const faces = sitting.flatMap(({ seat }) => [faceBox(seat), signBox(seat)]);
   const hires = desks.flatMap((desk) =>
     desk.person ? [] : [labelBox(cardPointOf(desk), t('floor.hire').length * 7 + 16, 17)],
   );
+  // A card near a wall first moves inside the scene, so its whole line shows, and moves on only where it stays inside.
+  const scene = { x: minX, y: minY, width, height };
   const cards = placeAll(
-    sitting.map((each) => {
-      const content = cardContent(
-        { personContexts, nameCards, selectors },
-        snapshot,
-        each.person,
-        t,
-      );
-      return { ...each, content, box: cardBox(each.at, content) };
+    sitting.map((each, index) => {
+      const content = office.cards[index]!;
+      const box = cardBox(each.at, content);
+      const inset = insideOf(box, scene);
+      return { ...each, content, inset, box: moved(box, inset) };
     }),
     [...hires, ...faces],
     CARD_SHIFTS,
+    scene,
   );
   const placed = placeAll(bubbles, [
     ...cards.map((card) => moved(card.box, card.shift)),
@@ -1694,15 +1436,23 @@ export function OfficeScene({
     desks.flatMap((desk) => (desk.person ? [[desk.person.id, seatOf(desk)] as const] : [])),
   );
   // People in a huddle are at work, so always at their desks.
-  const huddled = new Set(
-    livingFloor
-      .huddles(snapshot, floor.id)
-      .flatMap((group) => group.people.map((person) => person.id)),
-  );
+  const huddled = new Set(office.huddled);
   const gathered = [...seats]
     .filter(([id]) => huddled.has(id))
     .map(([key, seat]) => ({ key, seat }));
+  // A hand-over runs from the desk of whoever gave the work to the desk of whoever does it, while both sit at theirs.
+  const handoffs = office.handoffs.flatMap((handoff) => {
+    const from = seats.get(handoff.from);
+    const to = seats.get(handoff.to);
+    return from && to ? [{ key: `${handoff.from}>${handoff.to}`, from, to }] : [];
+  });
+  const ringed = highlight === undefined ? undefined : seats.get(highlight);
   const dividers = planters(layout);
+  // The phone's smallest size, read by the `max-sm:` classes below; wider screens leave it unused.
+  const sceneMinimum: Record<'--scene-min-w' | '--scene-min-h', string> = {
+    '--scene-min-w': `${width * MIN_SCALE * zoom}px`,
+    '--scene-min-h': `${height * MIN_SCALE * zoom}px`,
+  };
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <svg> drawing cannot be a <fieldset>; role="group" names the scene for screen readers.
     <svg
@@ -1714,17 +1464,18 @@ export function OfficeScene({
         height: `${zoom * 100}%`,
         maxWidth: width * MAX_SCALE * zoom,
         maxHeight: height * MAX_SCALE * zoom,
+        ...sceneMinimum,
       }}
-      className="m-auto block shrink-0 select-none"
+      className="m-auto block shrink-0 select-none max-sm:min-h-(--scene-min-h) max-sm:min-w-(--scene-min-w)"
     >
       <FloorPlate plate={layout.plate} reserve={geom.reserve} />
       {/* Hung on the wall right after it is drawn, so the people and their bubbles always sit in front of it. */}
       <WallFixtures
         corner={wallCorner}
         geom={geom}
-        now={now}
-        round={round}
-        lanes={lanes}
+        counting={office.counting}
+        round={office.round}
+        lanes={office.lanes}
         screens={screens}
         onOpen={onOpenBoard}
         onOpenApp={onOpenApp}
@@ -1743,20 +1494,52 @@ export function OfficeScene({
               ) : (
                 <HireDesk desk={desk} departmentId={room.department.id} onHire={onHire} />
               )}
-              <DeskTop
-                desk={desk}
-                lit={desk.person !== undefined && livingFloor.needsYou(snapshot, desk.person)}
-              />
+              <DeskTop desk={desk} lit={office.lit[desks.indexOf(desk)]} />
             </g>
           ))}
           {dividers[index] && <Planter {...dividers[index]} />}
         </g>
       ))}
-      {layout.lounge && <LoungeRoom lounge={layout.lounge} onPerson={onPerson} />}
       <g className="pointer-events-none">
         {cards.map((card) => (
-          <NameLabel key={card.person.id} at={card.at} content={card.content} shift={card.shift} />
+          <NameLabel
+            key={card.person.id}
+            at={card.at}
+            content={card.content}
+            shift={[card.inset[0] + card.shift[0], card.inset[1] + card.shift[1]]}
+          />
         ))}
+      </g>
+      <g aria-hidden className="pointer-events-none">
+        {handoffs.map(({ key, from, to }) => (
+          <line
+            key={key}
+            data-handoff
+            x1={from.x}
+            y1={from.y - 14}
+            x2={to.x}
+            y2={to.y - 14}
+            stroke="var(--primary)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeDasharray="6 5"
+            strokeOpacity={0.85}
+            className="handoff-flow"
+          />
+        ))}
+        {ringed && (
+          <ellipse
+            data-highlight
+            cx={ringed.x}
+            cy={ringed.y + 2}
+            rx={36}
+            ry={18}
+            fill="none"
+            stroke="var(--warning)"
+            strokeWidth={3}
+            className="desk-light"
+          />
+        )}
       </g>
       <g aria-hidden className="pointer-events-none">
         {gathered.map(({ key, seat }) => (
@@ -1775,13 +1558,12 @@ export function OfficeScene({
         ))}
       </g>
       <g aria-hidden className="pointer-events-none">
-        {placed.map(({ person, seat, bubble, text, shift }) => (
+        {placed.map(({ person, seat, bubble, box, shift }) => (
           <SpeechBubble
             key={person.id}
             seat={seat}
-            text={text}
-            tone={bubble.tone}
-            thinking={bubble.says === 'thinking'}
+            bubble={bubble}
+            width={box.width}
             shift={shift}
           />
         ))}
