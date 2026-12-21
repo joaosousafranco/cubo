@@ -86,7 +86,7 @@ export function NeedsYouRail({
       className={cn(
         'w-80 max-w-full shrink-0 flex-col border-l bg-card outline-none',
         over
-          ? 'absolute inset-y-0 right-0 z-30 flex shadow-xl @4xl:static @4xl:z-auto @4xl:shadow-none'
+          ? 'absolute inset-y-0 right-0 z-30 flex shadow-xl @max-2xl:top-14 @max-2xl:rounded-tl-lg @max-2xl:border-t @4xl:static @4xl:z-auto @4xl:shadow-none'
           : 'hidden @4xl:flex',
       )}
     >
