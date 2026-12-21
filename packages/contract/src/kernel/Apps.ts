@@ -41,7 +41,10 @@ export type AppRun = {
   readonly by: AppRunner;
   readonly ok: boolean;
   readonly output: string;
-  /** What else came of it: for a command that starts its lead, whether the lead started and why not. */
+  /**
+   * What else came of it: for a command that starts its lead, whether the lead started and why not. Data stored before
+   * the note was typed may hold a plain string here instead: the console hides it, so read it as unknown, not as a note.
+   */
   readonly note?: AppRunNote;
 };
 
@@ -59,6 +62,23 @@ export type AppRunNote =
   | { readonly kind: 'unknownAgentType'; readonly agentType: string }
   | { readonly kind: 'agentTypesUnread' }
   | { readonly kind: 'notStarted'; readonly detail?: string };
+
+/** Every kind of an `AppRunNote`, for readers that check a stored note: a kind added to one and not the other does not compile. */
+export const APP_RUN_NOTE_KINDS = [
+  'started',
+  'appRemoved',
+  'nothingPrinted',
+  'noLead',
+  'leadOff',
+  'leadNotAllowed',
+  'unknownAgentType',
+  'agentTypesUnread',
+  'notStarted',
+] as const satisfies readonly AppRunNote['kind'][];
+
+type MissingNoteKinds = Exclude<AppRunNote['kind'], (typeof APP_RUN_NOTE_KINDS)[number]>;
+/** Compile-time proof that `APP_RUN_NOTE_KINDS` lists every kind of `AppRunNote`: it is `never` when one is missing. */
+export const NO_NOTE_KIND_MISSING: [MissingNoteKinds] extends [never] ? true : never = true;
 
 /**
  * What the office snapshot carries of an app's state on a floor, instead of the state itself: when its state command

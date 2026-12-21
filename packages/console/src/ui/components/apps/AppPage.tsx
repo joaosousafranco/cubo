@@ -9,6 +9,7 @@ import { Apps, STATE_MESSAGE } from '../../../domain/models/Apps';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { currentLanguage } from '../../i18n/i18n';
+import { useResolvedTheme } from '../../theme/ThemeContext';
 import {
   APP_HEIGHT_STEP,
   APP_HEIGHTS,
@@ -21,19 +22,6 @@ import {
   withAppHeight,
 } from './AppHeights';
 import { HeightHandle } from './HeightHandle';
-
-/** The theme the console shows, light or dark, followed as it changes: the "dark" class the console keeps on its root. */
-function useResolvedTheme(): 'light' | 'dark' {
-  const read = () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
-  const [theme, setTheme] = useState<'light' | 'dark'>(read);
-  useEffect(() => {
-    const watcher = new MutationObserver(() => setTheme(read()));
-    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    setTheme(read());
-    return () => watcher.disconnect();
-  }, []);
-  return theme;
-}
 
 /**
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
