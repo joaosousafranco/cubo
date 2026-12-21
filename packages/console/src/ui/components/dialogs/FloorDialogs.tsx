@@ -3,8 +3,10 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
+import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { DEPARTMENT_HEX } from '../../pages/floor/DepartmentPalette';
 import { Input } from '../primitives/input';
@@ -154,6 +156,7 @@ export function DepartmentDialog({
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const preferences = useInjection(PreferencesService);
   const snapshot = useSnapshot();
   const department = selectors
     .floorById(snapshot, floorId)
@@ -180,6 +183,9 @@ export function DepartmentDialog({
           ...picked,
           ...(defaultAgentTypeId ? { defaultAgentTypeId } : {}),
         });
+    // The scene draws no room for a department nobody sits in yet: the board shows it at once.
+    if (!failure && !department && preferences.kept('floorLook') !== 'board')
+      toast.success(t('dialogs.department.addedSeeBoard'));
     return !failure;
   };
 

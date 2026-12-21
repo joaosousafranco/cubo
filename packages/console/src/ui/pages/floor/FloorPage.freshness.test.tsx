@@ -97,21 +97,15 @@ const lanes = () =>
       ]),
   );
 
-/** The people each section the board draws lists, by the section's name; a department nobody sits in has none. */
+/** The people each section of the board lists, by the section's name. */
 const boardSections = () =>
   Object.fromEntries(
-    ['Engineering', 'Quality'].flatMap((name) => {
-      const section = screen.queryByRole('region', { name });
-      if (!section) return [];
-      return [
-        [
-          name,
-          within(section)
-            .queryAllByRole('listitem')
-            .map((item) => item.querySelector('button')?.textContent ?? ''),
-        ],
-      ];
-    }),
+    ['Engineering', 'Quality'].map((name) => [
+      name,
+      within(screen.getByRole('region', { name }))
+        .queryAllByRole('listitem')
+        .map((item) => item.querySelector('button')?.textContent ?? ''),
+    ]),
   );
 
 /** Lets the test move the app to another address, as a link in the shell does. */
@@ -403,7 +397,7 @@ describe('FloorPage freshness', () => {
       });
     });
 
-    it("keeps a person whose task closed in their department, with no Lounge column, until the office lets them go, and their department's column with them", () => {
+    it('keeps a person whose task closed in their department, with no Lounge column, until the office lets them go', () => {
       // Arrange
       const { client } = renderWithOffice(<FloorPage />, { ...route, snapshot: reference });
       const closed = changeTask(reference, 'task-3', {
@@ -423,7 +417,7 @@ describe('FloorPage freshness', () => {
         lounge: screen.queryByRole('region', { name: 'Lounge' }),
       }).toEqual({
         before: { Engineering: ['Ada', 'Grace'], Quality: ['Linus'] },
-        left: { Engineering: ['Ada', 'Grace'] },
+        left: { Engineering: ['Ada', 'Grace'], Quality: [] },
         lounge: null,
       });
     });

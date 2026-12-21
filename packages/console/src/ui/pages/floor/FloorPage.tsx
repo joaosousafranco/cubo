@@ -93,7 +93,8 @@ export function FloorPage() {
   const groups = useOfficeView((snapshot) =>
     floor ? selectors.departmentGroups(snapshot, floor) : [],
   );
-  const layout = useMemo(() => layoutOffice(groups), [groups]);
+  const rooms = useOfficeView((snapshot) => (floor ? selectors.sceneGroups(snapshot, floor) : []));
+  const layout = useMemo(() => layoutOffice(rooms), [rooms]);
   const { show: showSuggestion } = useChatSuggestionActions();
   /**
    * Nobody hired on a furnished floor: the Office and Board views say where to start (queued tasks, visitors and agent tabs
