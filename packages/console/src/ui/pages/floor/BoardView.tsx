@@ -3,10 +3,10 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { EllipsisVertical, NotebookPen, Sofa, UserPlus, UserX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
-import { LivingFloor } from '../../../domain/models/LivingFloor';
+import { LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
 import { type DepartmentGroup, OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { Avatar } from '../../components/people/Avatar';
@@ -84,38 +84,59 @@ function ClockDial({ now }: { now: number }) {
   );
 }
 
+const SUMMARY_CARD =
+  'rounded-xl border bg-card p-4 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm';
+
+/** The floor's clock card: it ticks by itself, so the board around it is not drawn again every second. */
+function BoardClock({
+  round,
+  counting,
+  onOpenBoard,
+}: {
+  round: NextRound | undefined;
+  counting: boolean;
+  onOpenBoard: () => void;
+}) {
+  const livingFloor = useInjection(LivingFloor);
+  const { t } = useTranslation();
+  const now = useNow(counting ? 1000 : 30_000);
+  const minutes = round ? livingFloor.minutesUntil(round.at, now) : undefined;
+  const card = SUMMARY_CARD;
+  return (
+    <button
+      type="button"
+      aria-label={t('living.clockFace')}
+      onClick={onOpenBoard}
+      className={`flex items-center gap-3 ${card}`}
+    >
+      <ClockDial now={now} />
+      <span className="min-w-0">
+        <span className="block font-medium tabular-nums">{clockTime(now)}</span>
+        <span className="block truncate text-sm text-muted-foreground">
+          {round
+            ? minutes === 0
+              ? t('living.roundDue')
+              : t('living.roundIn', { count: minutes })
+            : t('living.noRound')}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** The floor's clock and whiteboard, as two cards above the board; picking either opens the floor's whiteboard. */
 function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: () => void }) {
   const livingFloor = useInjection(LivingFloor);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const lanes = livingFloor.floorBoard(snapshot, floor.id);
-  const round = livingFloor.nextRound(snapshot, floor.id);
+  const { lanes, round } = useOfficeView((snapshot) => ({
+    lanes: livingFloor.floorBoard(snapshot, floor.id),
+    round: livingFloor.nextRound(snapshot, floor.id),
+  }));
   const counting = lanes.some((lane) => lane.column === 'next' && lane.cards.length > 0);
-  const now = useNow(counting ? 1000 : 30_000);
-  const minutes = round ? livingFloor.minutesUntil(round.at, now) : undefined;
-  const card =
-    'rounded-xl border bg-card p-4 text-left shadow-xs transition hover:border-primary/50 hover:shadow-sm';
+  const card = SUMMARY_CARD;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <button
-        type="button"
-        aria-label={t('living.clockFace')}
-        onClick={onOpenBoard}
-        className={`flex items-center gap-3 ${card}`}
-      >
-        <ClockDial now={now} />
-        <span className="min-w-0">
-          <span className="block font-medium tabular-nums">{clockTime(now)}</span>
-          <span className="block truncate text-sm text-muted-foreground">
-            {round
-              ? minutes === 0
-                ? t('living.roundDue')
-                : t('living.roundIn', { count: minutes })
-              : t('living.noRound')}
-          </span>
-        </span>
-      </button>
+      <BoardClock round={round} counting={counting} onOpenBoard={onOpenBoard} />
       <button
         type="button"
         aria-label={t('living.board.open')}
@@ -159,9 +180,13 @@ function BoardPerson({
   const workSigns = useInjection(WorkSigns);
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
-  const snapshot = useSnapshot();
-  const sign = workSigns.workSign(snapshot, person);
-  const task = selectors.currentTaskOf(snapshot, person.id);
+  // Only this person's part of the office: their card draws again when it changes.
+  const { sign, task, leads, title } = useOfficeView((snapshot) => ({
+    sign: workSigns.workSign(snapshot, person),
+    task: selectors.currentTaskOf(snapshot, person.id),
+    leads: floorLeads.isLead(snapshot, person),
+    title: selectors.agentTypeById(snapshot, person.agentTypeId)?.title,
+  }));
   const { t } = useTranslation();
   const leaves = leavesIn(selectors, person.releaseAt, t);
   return (
@@ -180,13 +205,11 @@ function BoardPerson({
             <span className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-medium">{person.name}</span>
-                {floorLeads.isLead(snapshot, person) && <LeadBadge />}
+                {leads && <LeadBadge />}
               </span>
               <SignPill sign={sign} />
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {selectors.agentTypeById(snapshot, person.agentTypeId)?.title}
-            </span>
+            <span className="block truncate text-xs text-muted-foreground">{title}</span>
             {task && <span className="mt-1 block truncate text-xs">{task.title}</span>}
             {task && <RepeatStatus task={task} className="mt-0.5" />}
             {leaves && (
