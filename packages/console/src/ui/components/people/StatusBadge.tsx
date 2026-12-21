@@ -48,7 +48,7 @@ export function stateWords(display: DisplayState): StateKey {
   return keyOf(shownOf(display));
 }
 
-/** What a task that needs the user waits for, in words: approve a command, a question, or their playbook step. */
+/** What a task that needs the user waits for, in words: approve a command, a question, their playbook step, or a message. */
 export function needText(
   t: TFunction,
   display: Extract<DisplayState, { state: 'needsYou' }>,

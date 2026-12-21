@@ -194,6 +194,7 @@ export const en = {
     approve: 'approve {{title}}',
     question: 'a question',
     step: 'your playbook step',
+    message: 'send it a message',
   },
   runMode: {
     label: 'Run mode',
@@ -2558,6 +2559,7 @@ export const en = {
     restart: 'Restart',
     openTask: 'Open task',
     step: '“{{task}}” is at your step',
+    message: '{{name}} waits for your message on “{{task}}”',
     openReview: 'Open in Review',
     rule: '{{name}} proposes a rule',
     standing: 'That sounds like it holds every time. Make it a rule for this floor?',
