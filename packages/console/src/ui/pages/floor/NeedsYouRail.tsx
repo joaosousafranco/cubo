@@ -25,6 +25,24 @@ function failedText(t: TFunction, failed: number): string {
   return failed > 0 ? ` · ${t('floor.rail.failed', { count: failed })}` : '';
 }
 
+type RailProps = {
+  /** The id its button names as what it controls. */
+  id?: string;
+  floorId: string;
+  /** Shown over the view (a narrow screen, or opened from its button), not docked beside it. */
+  over: boolean;
+  onPick: (task: TaskView) => void;
+  onFold: () => void;
+  onClose: () => void;
+} & (
+  | { folded?: false; onDock?: never }
+  | {
+      /** Folded by the user: its header docks it again, with onDock, instead of folding it. */
+      folded: boolean;
+      onDock: () => void;
+    }
+);
+
 /**
  * Everything on this floor that waits on the user, the newest first, each card acting as the bell's own does; with nothing
  * waiting, the floor's work ready for review. Docked on the right of a floor wide enough for it (its own width, so an open side pane counts); as a panel over the view when `over`.
@@ -32,28 +50,8 @@ function failedText(t: TFunction, failed: number): string {
  * each asking task counts, and failed tasks follow as "· n failed". It draws again only when its decisions, its counts or
  * its packets change.
  */
-export function NeedsYouRail({
-  id,
-  floorId,
-  over,
-  folded = false,
-  onPick,
-  onFold,
-  onDock,
-  onClose,
-}: {
-  /** The id its button names as what it controls. */
-  id?: string;
-  floorId: string;
-  /** Shown over the view (a narrow screen, or opened from its button), not docked beside it. */
-  over: boolean;
-  /** Folded by the user: its header docks it again instead of folding it. */
-  folded?: boolean;
-  onPick: (task: TaskView) => void;
-  onFold: () => void;
-  onDock?: () => void;
-  onClose: () => void;
-}) {
+export function NeedsYouRail(props: RailProps) {
+  const { id, floorId, over, onPick, onFold, onClose } = props;
   const attention = useInjection(Attention);
   const { t } = useTranslation();
   const decisions = useOfficeView((snapshot) => attention.floorDecisions(snapshot, floorId));
@@ -102,16 +100,16 @@ export function NeedsYouRail({
             <span className="text-xs font-semibold text-destructive">{failedText(t, failed)}</span>
           )}
         </h2>
-        {folded ? (
+        {props.folded ? (
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={t('floor.rail.dock')}
             title={t('floor.rail.dock')}
             className="hidden @4xl:inline-flex"
-            // Docked, the rail stays where the keyboard was: focus moves from the button that goes to the rail itself.
+            // The dock button goes once the rail docks, so focus moves from it to the rail's own panel.
             onClick={() => {
-              onDock?.();
+              props.onDock();
               panel.current?.focus();
             }}
           >
