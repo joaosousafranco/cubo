@@ -5,6 +5,8 @@ import { aFloor, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { PersonCard } from '../../components/people/PersonCard';
+import { TasksPage } from '../work/TasksPage';
+import { BoardView } from './BoardView';
 import { FloorPage } from './FloorPage';
 import { layoutOffice } from './OfficeLayout';
 import { OfficeScene } from './OfficeScene';
@@ -160,6 +162,63 @@ describe('FloorPage render budget', () => {
 
       // Assert
       expect(cards()).toEqual({ ...noCards, 'staff-5': 1 });
+    });
+  });
+
+  describe('Behavior of the board and the Tasks page', () => {
+    /** Renders the Tasks page and the board, each counting its commits after the first drawing. */
+    function renderLists() {
+      const commits = new Map<string, number>([
+        ['tasks', 0],
+        ['board', 0],
+      ]);
+      const counted = (id: string) => commits.set(id, (commits.get(id) ?? 0) + 1);
+      const rendered = renderWithOffice(
+        <>
+          <Profiler id="tasks" onRender={counted}>
+            <TasksPage />
+          </Profiler>
+          <Profiler id="board" onRender={counted}>
+            <BoardView
+              floor={floor}
+              groups={selectors.departmentGroups(reference, floor)}
+              onPerson={nothing}
+              onOpenBoard={nothing}
+            />
+          </Profiler>
+        </>,
+        { route: '/floors/floor-1/tasks', path: '/floors/:floorId/tasks', snapshot: reference },
+      );
+      commits.set('tasks', 0).set('board', 0);
+      return { ...rendered, counts: () => Object.fromEntries(commits) };
+    }
+
+    it(`draws neither after ${UPDATES} updates that change only the terminals`, () => {
+      // Arrange
+      const { client, counts } = renderLists();
+
+      // Act
+      for (let count = 0; count < UPDATES; count++)
+        act(() => client.emit({ type: 'snapshot', snapshot: withTerminals(count) }));
+
+      // Assert
+      expect(counts()).toEqual({ tasks: 0, board: 0 });
+    });
+
+    it('draws each once when a task they list changes', () => {
+      // Arrange
+      const { client, counts } = renderLists();
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: withTask((task) => ({ ...task, title: 'Renamed' }), 'task-2'),
+        }),
+      );
+
+      // Assert
+      expect(counts()).toEqual({ tasks: 1, board: 1 });
     });
   });
 });
