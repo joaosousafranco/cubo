@@ -4,7 +4,7 @@ import { screen, within } from '@testing-library/react';
 
 import { anAgentType, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
-import { PlaybookSteps } from './PlaybookSteps';
+import { PlaybookStepActions, PlaybookSteps } from './PlaybookSteps';
 
 const PLAYBOOK: TaskPlaybook = {
   playbookId: 'bug-fix',
@@ -146,5 +146,20 @@ describe('PlaybookSteps', () => {
       ],
       done: 'Every step is done.',
     });
+  });
+});
+
+describe('PlaybookStepActions', () => {
+  it.each([
+    { what: 'a running playbook', task: aTask({ status: 'idle', playbook: PLAYBOOK }) },
+    { what: 'no playbook', task: aTask({ status: 'idle' }) },
+  ])('offers nothing for $what: nothing waits for you', ({ task }) => {
+    // Act
+    const { container } = renderWithOffice(<PlaybookStepActions task={task} />, {
+      snapshot: aSnapshot({ tasks: [task] }),
+    });
+
+    // Assert
+    expect(container.textContent).toBe('');
   });
 });
