@@ -18,7 +18,7 @@ const request = (title: string, requestedAt: string, detail?: string) => ({
 });
 
 describe('Attention', () => {
-  it('groups identical requests into one row and orders everything by how long it has waited', () => {
+  it('groups identical requests into one row and orders everything the newest first, as the rail does', () => {
     // Arrange
     const snapshot = aSnapshot({
       tasks: [
@@ -84,11 +84,11 @@ describe('Attention', () => {
         row.kind === 'permission' ? row.asks.map((ask) => ask.task.id) : undefined,
       ]),
     ).toEqual([
-      ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
-      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
-      ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
-      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
       ['question', 'question:t5', '2026-12-12T10:04:00.000Z', undefined],
+      ['permission', 'permission:edit a.ts\ndiff', '2026-12-12T10:03:00.000Z', ['t3']],
+      ['rule', 'rule:r1', '2026-12-12T10:02:00.000Z', undefined],
+      ['permission', 'permission:run npm test\n', '2026-12-12T10:01:00.000Z', ['t1', 't2']],
+      ['failed', 'failed:t4', '2026-12-12T10:00:00.000Z', undefined],
     ]);
   });
 
@@ -250,7 +250,7 @@ describe('Attention', () => {
 
     // Assert
     expect(shown).toEqual({
-      keys: ['question:desk-replied', 'permission:run tests?\n'],
+      keys: ['permission:run tests?\n', 'question:desk-replied'],
       bell: { decisions: 2, tone: 'warning' },
     });
   });

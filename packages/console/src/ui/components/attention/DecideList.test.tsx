@@ -945,8 +945,8 @@ describe('DecideList', () => {
     // Arrange
     const { user, client } = render({
       rules: [
-        aRule({ proposedBy: { name: 'Ada' } }),
-        aRule({ id: 'r2', title: 'Small commits', createdAt: EARLIER }),
+        aRule({ proposedBy: { name: 'Ada' }, createdAt: EARLIER }),
+        aRule({ id: 'r2', title: 'Small commits' }),
       ],
     });
 
@@ -972,8 +972,8 @@ describe('DecideList', () => {
     // Arrange
     const { user, client } = render({
       tasks: [
-        asking('task-1', 'staff-1', { pendingPermission: aRequest({ requestedAt: EARLIER }) }),
-        aTask({ id: 'task-2', title: 'Quiet', status: 'failed' }),
+        asking('task-1', 'staff-1'),
+        aTask({ id: 'task-2', title: 'Quiet', status: 'failed', updatedAt: EARLIER }),
       ],
     });
     const rows = screen.getAllByRole('listitem').filter((item) => item.hasAttribute('data-row'));
@@ -1017,7 +1017,7 @@ describe('DecideList', () => {
   it('leaves keys alone outside a row, and moves to the first row from the list itself', () => {
     // Arrange
     render({ tasks: [asking('task-1', 'staff-1')] });
-    const list = screen.getByRole('list', { name: 'Decisions, the longest waiting first' });
+    const list = screen.getByRole('list', { name: 'Decisions, the newest first' });
     const row = within(list).getAllByRole('listitem')[0]!;
 
     // Act

@@ -139,9 +139,9 @@ describe('CatchUpReport', () => {
       ),
     }).toEqual({
       waiting: [
-        ['permission', 'permission:run npm test\n'],
         ['question', 'question:question'],
         ['rule', 'rule:proposed'],
+        ['permission', 'permission:run npm test\n'],
         ['packet', 'packet'],
         ['playbook', 'step'],
         ['playbook', 'stuck'],
@@ -205,7 +205,7 @@ describe('CatchUpReport', () => {
       loops: caught.loops,
       problems: caught.problems.length,
     }).toEqual({
-      waiting: ['permission:run npm test\n', 'rule:everywhere', 'rule:here'],
+      waiting: ['rule:everywhere', 'rule:here', 'permission:run npm test\n'],
       loops: [],
       problems: 1,
     });
