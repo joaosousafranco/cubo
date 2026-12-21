@@ -1,7 +1,7 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
-import { BellRing, PanelRightClose, X } from 'lucide-react';
+import { BellRing, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { type Ref, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Attention } from '../../../domain/models/Attention';
@@ -36,8 +36,10 @@ export function NeedsYouRail({
   id,
   floorId,
   over,
+  folded = false,
   onPick,
   onFold,
+  onDock,
   onClose,
 }: {
   /** The id its button names as what it controls. */
@@ -45,8 +47,11 @@ export function NeedsYouRail({
   floorId: string;
   /** Shown over the view (a narrow screen, or opened from its button), not docked beside it. */
   over: boolean;
+  /** Folded by the user: its header docks it again instead of folding it. */
+  folded?: boolean;
   onPick: (task: TaskView) => void;
   onFold: () => void;
+  onDock?: () => void;
   onClose: () => void;
 }) {
   const attention = useInjection(Attention);
@@ -93,16 +98,29 @@ export function NeedsYouRail({
             <span className="text-xs font-semibold text-destructive">{failedText(t, failed)}</span>
           )}
         </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('floor.rail.fold')}
-          title={t('floor.rail.fold')}
-          className="hidden @4xl:inline-flex"
-          onClick={onFold}
-        >
-          <PanelRightClose />
-        </Button>
+        {folded ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('floor.rail.dock')}
+            title={t('floor.rail.dock')}
+            className="hidden @4xl:inline-flex"
+            onClick={onDock}
+          >
+            <PanelRightOpen />
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('floor.rail.fold')}
+            title={t('floor.rail.fold')}
+            className="hidden @4xl:inline-flex"
+            onClick={onFold}
+          >
+            <PanelRightClose />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"

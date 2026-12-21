@@ -630,6 +630,46 @@ describe('FloorPage · the Needs-you rail', () => {
       });
     });
 
+    it('docks the folded rail again from the rail opened over the view, and remembers it', async () => {
+      // Arrange
+      const first = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      await first.user.click(
+        within(rail()).getByRole('button', { name: 'Fold the Needs-you list' }),
+      );
+      await first.user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
+      const dockButton = within(rail()).getByRole('button', { name: 'Dock the Needs-you list' });
+      const offered = {
+        fold: within(rail()).queryByRole('button', { name: 'Fold the Needs-you list' }),
+        wideOnly: dockButton.className.includes('hidden @4xl:inline-flex'),
+      };
+
+      // Act
+      await first.user.click(dockButton);
+      const docked = {
+        kept: localStorage.getItem(RAIL_KEY),
+        rail: rail().className.includes('hidden @4xl:flex'),
+        focusedButton:
+          document.activeElement ===
+          screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }),
+      };
+      first.unmount();
+      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+
+      // Assert
+      expect({
+        offered,
+        docked,
+        reloaded: {
+          rail: rail().className.includes('hidden @4xl:flex'),
+          fold: within(rail()).getAllByRole('button', { name: 'Fold the Needs-you list' }).length,
+        },
+      }).toEqual({
+        offered: { fold: null, wideOnly: true },
+        docked: { kept: 'open', rail: true, focusedButton: false },
+        reloaded: { rail: true, fold: 1 },
+      });
+    });
+
     it('moves the wall counters left of the rail while it is open over the view, below the width it docks at', async () => {
       // Arrange
       const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });

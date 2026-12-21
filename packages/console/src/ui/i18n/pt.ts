@@ -156,6 +156,7 @@ export const pt: Dictionary = {
       failed_one: '{{count}} falhou',
       failed_other: '{{count}} falharam',
       fold: 'Recolher a lista do que precisa de si',
+      dock: 'Fixar a lista do que precisa de si',
       close: 'Fechar a lista do que precisa de si',
       empty: 'Nada precisa de si',
     },
