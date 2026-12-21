@@ -1258,11 +1258,16 @@ describe('FloorPage', () => {
       ).toEqual([
         {
           kind: 'working',
-          name: 'Working, thinking',
-          tooltip: 'Working, thinking',
+          name: 'Working',
+          tooltip: 'Working',
           ring: 'var(--sign-work)',
         },
-        { kind: 'needsYou', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        {
+          kind: 'needsYou',
+          name: 'Needs you · a question',
+          tooltip: 'Needs you · a question',
+          ring: 'var(--sign-hand)',
+        },
         { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
         { kind: 'noTask', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
       ]);
@@ -2175,6 +2180,31 @@ describe('FloorPage', () => {
       }).toEqual({ lead: true, asks: true });
     });
 
+    it.each(['office', 'board'])(
+      'names the sign of a lead waiting on a helper on the %s look by the state and its detail, not a pose',
+      (look) => {
+        // Arrange
+        localStorage.setItem(LOOK_KEY, look);
+        const helped = {
+          ...snapshot,
+          tasks: [
+            aTask({ id: 'lead', status: 'idle' }),
+            aTask({ id: 'part', staffId: 'staff-2', parentTaskId: 'lead', status: 'working' }),
+          ],
+        };
+
+        // Act
+        renderWithOffice(<FloorPage />, { ...route, snapshot: helped });
+        const sign = document.querySelector('[data-sign-kind]');
+
+        // Assert
+        expect({
+          name: sign?.getAttribute('aria-label'),
+          tooltip: sign?.getAttribute('title') ?? sign?.querySelector('title')?.textContent,
+        }).toEqual({ name: 'Working · with Grace', tooltip: 'Working · with Grace' });
+      },
+    );
+
     it('puts beside each portrait the sign the other looks show, named and with a tooltip', () => {
       // Arrange
       const busy = {
@@ -2197,11 +2227,16 @@ describe('FloorPage', () => {
       ).toEqual([
         {
           kind: 'running',
-          name: 'Working, running a command',
-          tooltip: 'Working, running a command',
+          name: 'Working',
+          tooltip: 'Working',
           ring: 'var(--sign-work)',
         },
-        { kind: 'needsYou', name: 'Needs you', tooltip: 'Needs you', ring: 'var(--sign-hand)' },
+        {
+          kind: 'needsYou',
+          name: 'Needs you · a question',
+          tooltip: 'Needs you · a question',
+          ring: 'var(--sign-hand)',
+        },
         { kind: 'failed', name: 'Failed', tooltip: 'Failed', ring: 'var(--sign-failed)' },
         { kind: 'noTask', name: 'No task', tooltip: 'No task', ring: 'var(--sign-free)' },
       ]);
@@ -2255,8 +2290,13 @@ describe('FloorPage', () => {
           dot: 'var(--sign-quiet)',
           beating: false,
         },
-        { sign: 'Needs you', pill: 'Needs you', dot: 'var(--sign-hand)', beating: false },
-        { sign: 'Working, typing', pill: 'Working', dot: 'var(--sign-work)', beating: true },
+        {
+          sign: 'Needs you · a question',
+          pill: 'Needs you',
+          dot: 'var(--sign-hand)',
+          beating: false,
+        },
+        { sign: 'Working', pill: 'Working', dot: 'var(--sign-work)', beating: true },
       ]);
     });
 

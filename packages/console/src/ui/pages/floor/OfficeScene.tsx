@@ -867,6 +867,7 @@ function PersonMark({
         </g>
         <SignBadgeSvg
           sign={sign}
+          more={more}
           x={seat.x + SIGN_AT.x}
           y={seat.y + SIGN_AT.y}
           surface="var(--card)"

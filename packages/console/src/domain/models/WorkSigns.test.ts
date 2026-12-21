@@ -75,16 +75,12 @@ describe('WorkSigns', () => {
     [
       'what someone at work does',
       [aTask({ status: 'working', doing: 'reading' })],
-      {
-        kind: 'reading',
-        state: 'working',
-        pose: 'reading',
-      },
+      { kind: 'reading', state: 'working' },
     ],
     [
       'plain work while thinking',
       [aTask({ status: 'working' })],
-      { kind: 'working', state: 'working', pose: 'thinking' },
+      { kind: 'working', state: 'working' },
     ],
     [
       'a raised hand while waiting on the user',

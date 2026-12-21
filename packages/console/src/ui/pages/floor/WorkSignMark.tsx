@@ -58,10 +58,13 @@ export const SIGN_HUE: Readonly<Record<SignState, string>> = {
 /** The states whose badge is filled with their colour: work that is done, waiting for review or delivered. */
 const FILLED = new Set<SignState>(['readyForReview', 'delivered']);
 
-/** What a sign says in words: the state, then what someone at work is doing, if anything. */
-export function signLabel(t: TFunction, sign: WorkSign): string {
+/**
+ * What a sign says in words, as every view says it: the state, then what more its task says ("with Rui +1", "a question"),
+ * if anything. What someone at work is doing shows in the icon only.
+ */
+export function signLabel(t: TFunction, sign: WorkSign, more?: string): string {
   const state = t(`state.${sign.state}`);
-  return sign.pose ? `${state}, ${t(`living.pose.${sign.pose}`)}` : state;
+  return more ? `${state} · ${more}` : state;
 }
 
 /** The colours of a badge: a ring and icon in the state's hue on the surface, or, once done, filled with it. */
@@ -78,17 +81,20 @@ const inks = (sign: WorkSign, surface: string) => {
  */
 export function SignBadgeSvg({
   sign,
+  more,
   x,
   y,
   surface,
 }: {
   sign: WorkSign;
+  /** What more its task says after the state, from `moreText`. */
+  more?: string;
   x: number;
   y: number;
   surface: string;
 }) {
   const { t } = useTranslation();
-  const label = signLabel(t, sign);
+  const label = signLabel(t, sign, more);
   const Icon = SIGN_ICON[sign.kind];
   const { fill, ink, hue } = inks(sign, surface);
   return (
@@ -102,9 +108,18 @@ export function SignBadgeSvg({
 }
 
 /** A sign beside a portrait on a card: a round badge, named in words and with a tooltip. */
-export function SignBadge({ sign, className }: { sign: WorkSign; className?: string }) {
+export function SignBadge({
+  sign,
+  more,
+  className,
+}: {
+  sign: WorkSign;
+  /** What more its task says after the state, from `moreText`. */
+  more?: string;
+  className?: string;
+}) {
   const { t } = useTranslation();
-  const label = signLabel(t, sign);
+  const label = signLabel(t, sign, more);
   const Icon = SIGN_ICON[sign.kind];
   const { fill, ink, hue } = inks(sign, 'var(--card)');
   return (
