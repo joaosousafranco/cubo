@@ -1,9 +1,10 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { TaskRoomPage } from './TaskRoomPage';
 
 function renderRoom(tasks: readonly TaskView[], route = '/floors/floor-1/tasks/lead') {
@@ -96,6 +97,19 @@ describe('TaskRoomPage', () => {
       waiting: screen.getByText('Queued · goes to Software Engineer when a slot opens'),
       prompt: screen.getByText('Write the docs'),
     }).toEqual({ waiting: expect.anything(), prompt: expect.anything() });
+  });
+
+  it('says a queued task is queued in the state word pt-PT uses, with no gendered article before the type', async () => {
+    // Arrange
+    renderRoom([aTask({ id: 'lead', staffId: undefined })]);
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const line = screen.getByText(/^Na fila · /).textContent;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect(line).toBe('Na fila · segue para Software Engineer quando abrir um lugar');
   });
 
   it('names the type by its id when the type is gone', () => {
