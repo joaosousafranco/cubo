@@ -1,7 +1,8 @@
+import { AppInput } from '@cubo/contract/kernel/AppInput';
 import { aFloor, anApp, aSnapshot, aStateMark } from '../../../test/fixtures';
 import { Apps } from './Apps';
 
-const apps = new Apps();
+const apps = new Apps(new AppInput());
 
 describe('Apps', () => {
   it('reads what an inspect, a page and a page’s request answer', () => {
@@ -26,10 +27,30 @@ describe('Apps', () => {
       apps.readPage(null),
       apps.readRunRequest({ type: 'cubo:run', command: 'refresh' }),
       apps.readRunRequest({ type: 'other', command: 'refresh' }),
+      apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'card-7; rm -rf ~' }),
+      apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'x'.repeat(201) }),
+      apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 'card\u00007' }),
+      apps.readRunRequest({ type: 'cubo:run', command: 'start', input: 7 }),
+      apps.readAppPreview({
+        ...preview,
+        commands: [{ name: 'start', title: 'Start', run: 'node b.mjs', state: false, lead: true }],
+      })?.commands,
     ];
 
     // Assert
-    expect(read).toEqual([preview, undefined, '<p>hi</p>', undefined, 'refresh', undefined]);
+    expect(read).toEqual([
+      preview,
+      undefined,
+      '<p>hi</p>',
+      undefined,
+      { command: 'refresh' },
+      undefined,
+      { command: 'start', input: 'card-7; rm -rf ~' },
+      { command: 'start', refused: 'tooLong' },
+      { command: 'start', refused: 'control' },
+      undefined,
+      [{ name: 'start', title: 'Start', run: 'node b.mjs', state: false, lead: true }],
+    ]);
   });
 
   it('starts the install from the page, the lead and every command, and finds a floor’s apps and last runs', () => {

@@ -74,6 +74,7 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
             ) : (
               <span className="text-xs text-muted-foreground">{t('apps.never')}</span>
             )}
+            {last?.note && <p className="text-xs text-muted-foreground">{last.note}</p>}
           </li>
         );
       })}

@@ -1,4 +1,5 @@
 import type { AppPreview, AppView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import type { AppInput, AppInputProblem } from '@cubo/contract/kernel/AppInput';
 import { type AppGrants, MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
 import { z } from 'zod';
 
@@ -16,9 +17,16 @@ const preview = z.object({
   description: z.string(),
   page: z.string().optional(),
   lead: z.string().optional(),
+  leads: z.array(z.string()).optional(),
   instructions: z.string(),
   commands: z.array(
-    z.object({ name: z.string(), title: z.string(), run: z.string(), state: z.boolean() }),
+    z.object({
+      name: z.string(),
+      title: z.string(),
+      run: z.string(),
+      state: z.boolean(),
+      lead: z.boolean().optional(),
+    }),
   ),
 });
 
@@ -28,11 +36,27 @@ export type WallStatus = 'running' | 'failed' | 'ok' | 'idle';
 /** An app of another floor that can be copied onto a floor, with the floor it is on. */
 export type CopyableApp<F> = { readonly app: AppView; readonly floor: F };
 
+/**
+ * What a page asks to run: a command's name, and the input it gives it as `CUBO_INPUT`; or, when that input may not reach
+ * a command, why, so the reader is told instead of the page's ask being dropped.
+ */
+export type RunRequest =
+  | { readonly command: string; readonly input?: string }
+  | { readonly command: string; readonly refused: AppInputProblem };
+
+const runRequest = z.object({
+  type: z.literal(RUN_MESSAGE),
+  command: z.string().min(1),
+  input: z.string().optional(),
+});
+
 /** An app command an automation may run first: its key ("appId/command") and how it reads ("App: Command"). */
 export type AppStep = { readonly key: string; readonly label: string };
 
 /** What the office's apps are on each floor: where they show, what they let run, how their answers read. */
 export class Apps {
+  constructor(private readonly appInput: AppInput) {}
+
   /** What `apps.inspect` answers, when it reads as one. */
   readAppPreview(value: unknown): AppPreview | undefined {
     const parsed = preview.safeParse(value);
@@ -49,12 +73,17 @@ export class Apps {
     return typeof value === 'string' ? value : undefined;
   }
 
-  /** What a page asks for: the name of a command to run. */
-  readRunRequest(value: unknown): string | undefined {
-    const parsed = z
-      .object({ type: z.literal(RUN_MESSAGE), command: z.string().min(1) })
-      .safeParse(value);
-    return parsed.success ? parsed.data.command : undefined;
+  /**
+   * What a page asks for: a command to run, with the input it gives it; refused when the input is too long or holds a
+   * control character, and nothing when it is not a run message.
+   */
+  readRunRequest(value: unknown): RunRequest | undefined {
+    const parsed = runRequest.safeParse(value);
+    if (!parsed.success) return undefined;
+    const { command, input } = parsed.data;
+    if (input === undefined) return { command };
+    const refused = this.appInput.problem(input);
+    return refused === undefined ? { command, input } : { command, refused };
   }
 
   /** The grants the install screen starts from: the page, the lead and every command on; people and automations off. */
