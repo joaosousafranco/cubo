@@ -4,6 +4,7 @@ import type {
   RuleView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
 import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
@@ -394,6 +395,89 @@ describe('DecideList', () => {
         input: { taskId: 't-q', optionId: QUESTION_DECLINE },
       }),
     );
+  });
+
+  it('shows a folder-access request with the office’s own options, no allowing for good, and answers it on the task', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-access', 'staff-1', {
+          pendingPermission: aRequest({
+            id: 'folder-access-t-access-1',
+            title: 'Cubo may not read 2 paths in /srv/notes',
+            detail: undefined,
+            question: true,
+            access: {
+              folder: '/srv/notes',
+              paths: ['/srv/notes/private.txt', '/srv/notes/keys'],
+              more: 0,
+              system: 'linux',
+            },
+            options: [
+              { id: ACCESS_OPTIONS.retry, name: 'Try again', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.leaveOut, name: 'Leave out', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.inPlace, name: 'In place', kind: 'allow_once' },
+              { id: ACCESS_OPTIONS.cancel, name: 'Cancel', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const card = within(row).getByRole('region', {
+      name: 'Ada cannot start: Cubo may not read these files',
+    });
+    const options = within(card)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    const always = within(row).queryByRole('button', { name: /Always/ });
+    await user.click(within(card).getByRole('button', { name: 'Try again' }));
+
+    // Assert
+    expect({ options, always }).toEqual({
+      options: ['Try again', 'Leave them out of the copy', 'Work in the folder directly', 'Cancel'],
+      always: null,
+    });
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-access', optionId: ACCESS_OPTIONS.retry },
+      }),
+    );
+  });
+
+  it('leaves a request that is not a question out of a question row', () => {
+    // Arrange
+    const task = asking('t-reply', 'staff-1', {
+      needsReply: [{ text: 'Docs too?', options: [] }],
+    });
+    const snapshot = aSnapshot({ staff: [aPerson()], tasks: [task] });
+
+    // Act
+    renderWithOffice(
+      <DecideList
+        decisions={[
+          {
+            kind: 'question',
+            key: 'question:t-reply',
+            task,
+            display: { state: 'needsYou', need: 'question' },
+            since: NOW,
+          },
+        ]}
+        ready={[]}
+        onOpened={() => undefined}
+      />,
+      { snapshot },
+    );
+
+    // Assert
+    expect({
+      permission: screen.queryByText('Run the tests'),
+      open: screen.getByRole('button', { name: 'Open task' }).textContent,
+    }).toEqual({ permission: null, open: 'Open task' });
   });
 
   it('asks the user to send a rewound task a message', async () => {
