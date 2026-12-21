@@ -963,6 +963,58 @@ Who: software-engineer
       ]);
     });
 
+    it('asks the user what a recovered turn’s reply asks, instead of making it a packet', async () => {
+      // Arrange
+      const office = testOffice({ reviews: true, tasks: [aTask({ status: 'idle', turns: 1 })] });
+      await office.journal.load();
+      office.journal.addEntry('task-1', { kind: 'user', text: 'Fix the bug' });
+      office.journal.addEntry('task-1', { kind: 'agent', text: 'Shall I also update the docs?' });
+
+      // Act
+      await office.tasksService.recover();
+      await answerOracle(office, 'ask: Update the docs too?');
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.needsReply).toBeDefined());
+
+      // Assert
+      const tasks = office.tasksService.list();
+      expect(new TaskStates().displayStateOf(tasks[0]!, { tasks })).toEqual({
+        state: 'needsYou',
+        need: 'question',
+      });
+    });
+
+    it('ships a recovered turn of a task that finishes on its own once its check passes', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [
+          aTask({
+            status: 'idle',
+            turns: 1,
+            finishOnItsOwn: true,
+            copy: { taskId: 'task-1', source: '/work/orders-api', path: '/office/task-1/copy' },
+          }),
+        ],
+      });
+      await office.rules.load();
+      await office.rules.add({ kind: 'check', title: 'Build', text: 'npm run build' });
+      office.checks.prints('built');
+      office.copies.changed = [{ path: 'README.md', change: 'changed' }];
+
+      // Act
+      await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.status).toBe('closed'));
+
+      // Assert
+      expect({
+        outcome: office.journal.get('task-1')!.outcome,
+        ran: office.checks.calls.length,
+      }).toEqual({
+        outcome: 'delivered',
+        ran: 1,
+      });
+    });
+
     it('sends a message to an idle task on its live session', async () => {
       const office = await loaded();
       await office.tasksService.create(FOR_RITA);

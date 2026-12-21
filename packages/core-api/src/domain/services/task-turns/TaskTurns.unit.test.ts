@@ -66,15 +66,22 @@ describe('TaskTurns', () => {
       });
     });
 
-    it('has only the review desk make the packet of a turn that ended before a restart', async () => {
+    it('has the review desk make the packet of a turn that ended before a restart, then reads it before finishing', async () => {
       // Arrange
-      const { turns, heard } = setup();
+      const { turns, heard, finishReading } = setup();
 
       // Act
-      await turns.endedBeforeRestart(aTask({ status: 'idle' }));
+      const ending = turns.endedBeforeRestart(aTask({ status: 'idle' }));
+      await vi.waitFor(() => expect(heard).toContain('read'));
+      const beforeReading = [...heard];
+      finishReading();
+      await ending;
 
       // Assert
-      expect(heard).toEqual(['review']);
+      expect({ beforeReading, heard }).toEqual({
+        beforeReading: ['review', 'read'],
+        heard: ['review', 'read', 'finish'],
+      });
     });
 
     it('settles at once when no turn is being read', async () => {
