@@ -46,12 +46,14 @@ export class Review {
 
   /**
    * Whether a packet merges in one click, with nothing to read or pick first: it has checks and every one passed, its
-   * branch has no conflict, no locked or uncommitted file and no files the person may not write, and it changed something.
+   * branch has no conflict, no locked or uncommitted file and no files the person may not write, it changed something, and
+   * its intended spec change (`change`, when it has one) has no delta out of date, which Review asks you to pick for.
    */
-  mergesInOneClick(task: TaskView): boolean {
+  mergesInOneClick(task: TaskView, change?: SpecChangeView): boolean {
     const review = task.review;
     if (!review || !task.worktree || review.answer || review.uncommitted || review.refused)
       return false;
+    if (change && change.outdated.length > 0) return false;
     if (review.mergeConflict || review.conflicts?.length || review.locked?.length) return false;
     return review.checks.length > 0 && review.checks.every((check) => check.passed);
   }
