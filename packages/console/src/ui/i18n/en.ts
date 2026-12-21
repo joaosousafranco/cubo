@@ -2212,10 +2212,6 @@ export const en = {
       report: 'Report to {{name}}',
     },
     state: {
-      done: 'Done',
-      current: 'Under way',
-      yours: 'Waiting for you',
-      stopped: 'Stopped',
       todo: 'Still to come',
     },
   },

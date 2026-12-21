@@ -1180,6 +1180,78 @@ describe('RunModeSelect', () => {
       ).toEqual([true, true, true, true, true, true, true]);
     });
 
+    it('names where each station stands in the words every view uses, the review by what the task needs', async () => {
+      // Arrange
+      const interrupted = {
+        ...LEAD,
+        turnInterrupted: true as const,
+        plan: [
+          { content: 'Read', status: 'completed' as const, priority: 'high' as const },
+          { content: 'Fix', status: 'in_progress' as const, priority: 'high' as const },
+        ],
+      };
+      const { user } = renderTree(interrupted, [interrupted, SUB]);
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const titles = Array.from(document.querySelectorAll('li[title]'), (chip) =>
+        chip.getAttribute('title'),
+      );
+      const names = Array.from(document.querySelectorAll('li[title] svg[aria-label]'), (icon) =>
+        icon.getAttribute('aria-label'),
+      );
+
+      // Assert
+      expect({ titles, names }).toEqual({
+        titles: [
+          'Given by you · Closed',
+          'Read · Closed',
+          'Fix · Working',
+          'With a colleague: Rui · Working',
+          'Your review · Still to come',
+          'Given by Ada · Closed',
+          'Report to Ada · Still to come',
+        ],
+        names: [
+          'Closed',
+          'Closed',
+          'Working',
+          'Working',
+          'Still to come',
+          'Closed',
+          'Still to come',
+        ],
+      });
+    });
+
+    it('names the review the task waits on you for by what it needs, and a failed line as failed', async () => {
+      // Arrange
+      const interrupted = { ...LEAD, turnInterrupted: true as const };
+      const failed = {
+        ...LEAD,
+        id: 'broke',
+        status: 'failed' as const,
+        plan: [{ content: 'Fix', status: 'in_progress' as const, priority: 'high' as const }],
+      };
+      const first = renderTree(interrupted, [interrupted]);
+      await first.user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const review = document.querySelectorAll('li[title]')[1]?.getAttribute('title');
+      first.unmount();
+
+      // Act
+      const second = renderTree(failed, [failed]);
+      await second.user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const failedTitles = Array.from(document.querySelectorAll('li[title]'), (chip) =>
+        chip.getAttribute('title'),
+      );
+
+      // Assert
+      expect({ review, failedTitles }).toEqual({
+        review: 'Your review · Needs you · send it a message',
+        failedTitles: ['Given by you · Closed', 'Fix · Failed', 'Your review · Failed'],
+      });
+    });
+
     it('says who gave the task in formal Portuguese', async () => {
       // Arrange
       await i18n.changeLanguage('pt-PT');
