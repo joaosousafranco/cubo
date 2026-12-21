@@ -28,9 +28,8 @@ export function RaceCompare({ task }: { task: TaskView }) {
   const [busy, setBusy] = useState(false);
   const race = task.race!;
   const attempts = reviews.raceAttempts(snapshot, race.id);
-  // Once one is kept the others have ended: there is nothing left to choose between.
-  const undecided =
-    attempts.filter(({ state }) => state === 'review' || state === 'working').length > 1;
+  // Once one is kept the others have ended, and a failed one is out: there is nothing left to choose between.
+  const undecided = reviews.undecided(attempts);
 
   const keep = async (taskId: string) => {
     setBusy(true);
@@ -100,7 +99,7 @@ export function RaceCompare({ task }: { task: TaskView }) {
                     {t('review.race.thisOne')}
                   </span>
                 ) : (
-                  state === 'review' && (
+                  state === 'readyForReview' && (
                     <Button size="sm" variant="ghost" asChild>
                       <Link to={`/review?packet=${attempt.id}`}>
                         <Eye />
@@ -109,7 +108,7 @@ export function RaceCompare({ task }: { task: TaskView }) {
                     </Button>
                   )
                 )}
-                {state === 'review' && undecided && (
+                {state === 'readyForReview' && undecided && (
                   <Button
                     size="sm"
                     variant="outline"

@@ -212,7 +212,10 @@ describe('AttentionCenter', () => {
 
   it('works out the work ready for review only while the sheet shows what to decide', async () => {
     // Arrange
-    const attention = new Attention(new OfficeSelectors(new TaskStates()), new Review());
+    const attention = new Attention(
+      new OfficeSelectors(new TaskStates()),
+      new Review(new TaskStates()),
+    );
     const ready = vi.spyOn(attention, 'readyForReview');
     const { user } = renderWithOffice(
       <AttentionProvider>

@@ -1,8 +1,9 @@
 import type { ScenarioMark } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { aSpecChange, aTask } from '../../../test/fixtures';
 import { Review } from './Review';
 
-const reviewModel = new Review();
+const reviewModel = new Review(new TaskStates());
 
 const PACKET = (since: string) => ({ since, summary: 'Done.', checks: [] });
 
@@ -139,7 +140,7 @@ describe('Review', () => {
     );
   });
 
-  it('lists a race’s attempts in order, with where each stands', () => {
+  it('lists a race’s attempts in order, with where each stands as every view names it', () => {
     // Arrange
     const race = (attempt: number) => ({ id: 'race-1', attempt, of: 4 });
     const review = { since: '2026-12-12T10:00:00.000Z', summary: '', checks: [] };
@@ -148,6 +149,7 @@ describe('Review', () => {
       aTask({ id: 'a', race: race(1), status: 'idle', review }),
       aTask({ id: 'd', race: race(4), status: 'working', review }),
       aTask({ id: 'b', race: race(2), status: 'working' }),
+      aTask({ id: 'e', race: race(5), status: 'failed' }),
       aTask({ id: 'other', race: { id: 'race-2', attempt: 1, of: 2 } }),
       aTask({ id: 'alone' }),
     ];
@@ -157,10 +159,11 @@ describe('Review', () => {
 
     // Assert
     expect(attempts.map(({ task, state }) => [task.id, state])).toEqual([
-      ['a', 'review'],
+      ['a', 'readyForReview'],
       ['b', 'working'],
       ['c', 'dropped'],
       ['d', 'working'],
+      ['e', 'failed'],
     ]);
   });
 

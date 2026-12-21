@@ -4,7 +4,10 @@ import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 import { Review } from './Review';
 
-const attention = new Attention(new OfficeSelectors(new TaskStates()), new Review());
+const attention = new Attention(
+  new OfficeSelectors(new TaskStates()),
+  new Review(new TaskStates()),
+);
 
 const request = (title: string, requestedAt: string, detail?: string) => ({
   id: `p-${requestedAt}`,

@@ -166,7 +166,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: PersonCards, dynamicValue: once(() => new PersonCards()) },
   { type: Repeats, dynamicValue: once(() => new Repeats()) },
-  { type: Review, dynamicValue: once(() => new Review()) },
+  { type: Review, dynamicValue: once((context) => new Review(context.get(TaskStates))) },
   { type: StartedTasks, dynamicValue: once(() => new StartedTasks()) },
   { type: TaskRoom, dynamicValue: once(() => new TaskRoom()) },
   { type: TokenUsage, dynamicValue: once(() => new TokenUsage()) },

@@ -9,9 +9,9 @@ import { Repeats } from './Repeats';
 import { Review } from './Review';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors(new TaskStates()), new Review()),
+  new Attention(new OfficeSelectors(new TaskStates()), new Review(new TaskStates())),
   new Repeats(),
-  new Review(),
+  new Review(new TaskStates()),
 );
 
 const NOW = Date.parse('2026-12-11T10:00:00.000Z');
