@@ -17,6 +17,7 @@ import {
   type BoardColumn,
   type CardState,
   OfficeSelectors,
+  type PersonState,
 } from '../../../domain/models/OfficeSelectors';
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
@@ -808,9 +809,11 @@ function PersonMark({
   const workSigns = useInjection(WorkSigns);
   const { t } = useTranslation();
   const { status, leads, sign, display, detail } = useOfficeView((snapshot) => {
+    // The card's task, found once: its state, its display state and its detail all read it.
     const task = selectors.cardTaskOf(snapshot, person.id);
+    const status: PersonState = task ? selectors.cardStateOf(snapshot, task) : 'noTask';
     return {
-      status: selectors.personState(snapshot, person.id),
+      status,
       leads: floorLeads.isLead(snapshot, person),
       sign: workSigns.workSign(snapshot, person),
       display: task && selectors.displayStateOf(snapshot, task),
