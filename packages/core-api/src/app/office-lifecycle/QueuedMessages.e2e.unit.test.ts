@@ -46,7 +46,7 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
     const { task } = valueIn(
       await office.run('tasks.create', {
         floorId: floor.id,
-        prompt: 'slow',
+        prompt: 'fake: slow',
         target: { kind: 'person', staffId: person.id },
         finishOnItsOwn: false,
       }),

@@ -139,7 +139,7 @@ describe('NeedsQuestions', () => {
     const { user } = renderWithOffice(<Cancelling />, {
       snapshot: aSnapshot({ tasks: [ANSWERED] }),
     });
-    const card = () => screen.queryByRole('region', { name: 'Ada needs your reply' });
+    const card = () => screen.queryByRole('region', { name: 'Ada needs you' });
 
     // Act
     const hidden = card();
