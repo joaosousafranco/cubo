@@ -2,7 +2,15 @@ import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../../test/fixtures';
+import {
+  aFloor,
+  anApp,
+  aPerson,
+  aSnapshot,
+  aStateMark,
+  aTask,
+  NOW,
+} from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
@@ -2331,6 +2339,27 @@ describe('FloorPage', () => {
         },
         { sign: 'Working', pill: 'Working', dot: 'var(--sign-work)', beating: true },
       ]);
+    });
+
+    it('moves a long pill below the name rather than cutting the name short', () => {
+      // Arrange
+      const ready = {
+        ...snapshot,
+        tasks: [aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [] } })],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: ready });
+
+      // Assert
+      const [card] = within(screen.getByRole('region', { name: 'Engineering' })).getAllByRole(
+        'listitem',
+      );
+      const row = card?.querySelector('[data-pill]')?.parentElement;
+      expect({
+        pill: card?.querySelector('[data-pill]')?.textContent,
+        wraps: row?.classList.contains('flex-wrap'),
+      }).toEqual({ pill: 'Ready for review', wraps: true });
     });
 
     it('fills the sign of finished work on its card with its colour', () => {
