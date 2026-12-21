@@ -492,9 +492,6 @@ describe('OfficeSelectors', () => {
         aTask({ id: 'finished', staffId: 'staff-5', status: 'closed', parentTaskId: 'done' }),
       ],
     });
-    const closed = aSnapshot({
-      tasks: [aTask({ id: 'lead', status: 'closed' }), part('new', '2026-12-11T12:00:00.000Z')],
-    });
 
     // Act
     const parts = ['staff-7', 'staff-8', 'staff-5'].map(

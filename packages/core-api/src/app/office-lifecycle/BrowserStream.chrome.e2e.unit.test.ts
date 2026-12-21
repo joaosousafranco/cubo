@@ -50,7 +50,7 @@ describe.skipIf(!new ChromeLocations().find())(
       const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
       const browsers = office.get(FloorBrowsers);
       const [tab, failure] = await browsers.start(floor.id, { kind: 'you' }, PAGE);
-      if (!tab) throw new Error(String(failure?.message));
+      if (!tab) throw new Error(String(failure));
       const socket = await office.socket(`/api/browser?tabId=${tab.id}`);
       const received = collect(socket);
 

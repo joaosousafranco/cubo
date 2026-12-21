@@ -26,7 +26,6 @@ import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 import { CHECK_TIMEOUT_MS, ReviewDesk } from '../review-desk/ReviewDesk';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
-import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskRunner } from '../task-runner/TaskRunner';

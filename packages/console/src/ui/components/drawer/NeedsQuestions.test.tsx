@@ -103,7 +103,6 @@ describe('NeedsQuestions', () => {
     });
   });
 
-<<<<<<< HEAD
   it.each([
     { language: 'en', none: 'Send answers', one: 'Send this answer', two: 'Send these 2 answers' },
     {
@@ -134,7 +133,7 @@ describe('NeedsQuestions', () => {
       await act(() => i18n.changeLanguage('en'));
     },
   );
-=======
+
   it('hides the card while the answer waits in the queue, and brings it back when the answer is taken back', async () => {
     // Arrange
     const { user } = renderWithOffice(<Cancelling />, {
@@ -168,7 +167,6 @@ describe('NeedsQuestions', () => {
       disabled: true,
     });
   });
->>>>>>> office/anders-hejlsberg-1258c6
 
   it('shows no pick, star or note, and keeps Send off, when nothing is recommended', () => {
     // Act

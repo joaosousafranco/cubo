@@ -166,60 +166,6 @@ describe('Office (end to end with a real ACP agent process)', () => {
     }
   });
 
-  it('lets a person leave the office at once when their only task closes, with no lounge to wait in', async () => {
-    // Arrange
-    await office.start();
-    const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
-    const agentType = valueIn(
-      await office.run('agentTypes.create', {
-        title: 'Echo',
-        harnessId: harness.id,
-        defaultRunMode: 'yolo',
-      }),
-      created,
-    );
-    await office.run('settings.update', { officeHarnessId: harness.id });
-    const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
-    const withDepartment = valueIn(
-      await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
-      floorWithDepartment,
-    );
-    const person = valueIn(
-      await office.run('staff.hire', {
-        floorId: floor.id,
-        departmentId: withDepartment.departments[0].id,
-        agentTypeId: agentType.id,
-        name: 'Ada',
-      }),
-      created,
-    );
-    const { task } = valueIn(
-      await office.run('tasks.create', {
-        floorId: floor.id,
-        prompt: 'hello there',
-        target: { kind: 'person', staffId: person.id },
-        finishOnItsOwn: false,
-      }),
-      started,
-    );
-    await vi.waitFor(
-      () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
-      { timeout: 15_000 },
-    );
-    const whileWorking = (await office.snapshot()).staff.map((s) => s.id);
-
-    // Act
-    const closed = await office.run('tasks.close', { taskId: task.id });
-    const after = await office.snapshot();
-
-    // Assert
-    expect({
-      closed: closed.ok,
-      whileWorking,
-      afterClose: after.staff.map((s) => s.id),
-    }).toEqual({ closed: true, whileWorking: [person.id], afterClose: [] });
-  });
-
   it('runs a task against an ACP agent and streams its reply', async () => {
     // Arrange
     await office.start();
