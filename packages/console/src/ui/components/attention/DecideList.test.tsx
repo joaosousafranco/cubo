@@ -249,10 +249,10 @@ describe('DecideList', () => {
   });
 
   it.each([
-    { language: 'en', says: ['Allow once', 'Always', 'Deny'] },
-    { language: 'pt-PT', says: ['Allow once', 'Always', 'Recusar'] },
+    { language: 'en', says: ['Allow', 'Always', 'Deny'] },
+    { language: 'pt-PT', says: ['Autorizar', 'Always', 'Recusar'] },
   ])(
-    'says Deny on the one-by-one rows, as on a single card ($language)',
+    'says Allow and Deny on the one-by-one rows, as on a single card, and the agent’s own name for always ($language)',
     async ({ language, says }) => {
       // Arrange
       const { user } = render({
