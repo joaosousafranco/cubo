@@ -36,6 +36,7 @@ describe('WorkSigns', () => {
         'queued',
         'delivered',
         'stopped',
+        'closed',
         'noTask',
       ],
       poses: ['typing', 'reading', 'running', 'browsing'],
@@ -99,9 +100,25 @@ describe('WorkSigns', () => {
       'a tick once their part is delivered',
       [
         aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
-        aTask({ status: 'closed', parentTaskId: 'main' }),
+        aTask({ status: 'closed', parentTaskId: 'main', outcome: 'delivered' }),
       ],
       { kind: 'delivered', state: 'delivered' },
+    ],
+    [
+      'a box once their part closed without an ending',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main' }),
+      ],
+      { kind: 'closed', state: 'closed' },
+    ],
+    [
+      'never a tick for a part closed without an ending',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main', outcome: 'dropped' }),
+      ],
+      { kind: 'closed', state: 'closed' },
     ],
     ['a pause once stopped', [aTask({ status: 'stopped' })], { kind: 'stopped', state: 'stopped' }],
     ['a cross on failure', [aTask({ status: 'failed' })], { kind: 'failed', state: 'failed' }],

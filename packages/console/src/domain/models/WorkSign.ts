@@ -7,7 +7,7 @@ import type { PersonState } from './OfficeSelectors';
 export type SignState = PersonState;
 
 /** Every state, in the order a legend lists them. */
-export const SIGN_STATES: readonly SignState[] = [...TASK_STATES, 'noTask'];
+export const SIGN_STATES: readonly SignState[] = [...TASK_STATES, 'closed', 'noTask'];
 
 /** What someone at work can be seen doing, in the order a legend lists them; thinking shows as plain work. */
 export const WORK_POSES = ['typing', 'reading', 'running', 'browsing'] as const;

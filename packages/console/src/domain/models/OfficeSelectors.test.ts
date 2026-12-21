@@ -1,3 +1,4 @@
+import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import {
   aCapability,
@@ -164,20 +165,25 @@ describe('OfficeSelectors', () => {
     expect(state).toBe(expected);
   });
 
-  it('shows a helper whose part reported, on a main task still open, as having delivered it', () => {
+  it('shows a helper whose part closed, on a main task still open, as delivered only when its outcome says so', () => {
     // Arrange
-    const snapshot = aSnapshot({
-      tasks: [
-        aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
-        aTask({ id: 'part', status: 'closed', parentTaskId: 'lead' }),
-      ],
-    });
+    const withPart = (part: Partial<TaskView>) =>
+      aSnapshot({
+        tasks: [
+          aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
+          aTask({ id: 'part', status: 'closed', parentTaskId: 'lead', ...part }),
+        ],
+      });
 
     // Act
-    const state = selectors.personState(snapshot, 'staff-1');
+    const states = [
+      selectors.personState(withPart({}), 'staff-1'),
+      selectors.personState(withPart({ outcome: 'delivered' }), 'staff-1'),
+      selectors.personState(withPart({ outcome: 'dropped' }), 'staff-1'),
+    ];
 
     // Assert
-    expect(state).toBe('delivered');
+    expect(states).toEqual(['closed', 'delivered', 'closed']);
   });
 
   it('names where a task stands as every view does, a cancelled one as stopped', () => {

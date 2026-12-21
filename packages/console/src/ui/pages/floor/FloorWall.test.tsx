@@ -121,7 +121,7 @@ describe('FloorWall', () => {
         .map((item) => item.textContent),
     }).toEqual({
       title: 'What the floor shows',
-      cues: 19,
+      cues: 20,
       signs: [
         'Needs you',
         'Failed',
@@ -130,6 +130,7 @@ describe('FloorWall', () => {
         'Queued',
         'Delivered',
         'Stopped',
+        'Closed',
         'No task',
         'typing',
         'reading',
@@ -152,7 +153,7 @@ describe('FloorWall', () => {
     expect(
       within(within(legend).getByRole('list', { name: /^Sinais/ }))
         .getAllByRole('listitem')
-        .slice(0, 8)
+        .slice(0, 9)
         .map((item) => item.textContent),
     ).toEqual([
       'Precisa de si',
@@ -162,6 +163,7 @@ describe('FloorWall', () => {
       'Na fila',
       'Entregue',
       'Parado',
+      'Fechado',
       'Sem tarefa',
     ]);
   });

@@ -5,7 +5,6 @@ import type {
   StaffMemberView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { FillTone } from '@cubo/contract/kernel/Compaction';
-import type { TaskState } from '@cubo/contract/kernel/TaskStates';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { type KeyboardEvent, useEffect, useReducer } from 'react';
@@ -19,7 +18,7 @@ import {
   type NextRound,
 } from '../../../domain/models/LivingFloor';
 import { NameCards } from '../../../domain/models/NameCards';
-import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { type CardState, OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
 import { PersonContexts } from '../../../domain/models/PersonContexts';
@@ -879,7 +878,7 @@ export function labelBox(at: Point, width: number, height: number): BubbleBox {
 /** Where a lounge chair's name card goes: just under the person. */
 const underSeat = (seat: Point): Point => ({ x: seat.x, y: seat.y + TILE_HEIGHT / 2 + 4 });
 
-const CARD_TINTS: Readonly<Record<TaskState, string>> = {
+const CARD_TINTS: Readonly<Record<CardState, string>> = {
   working: 'var(--primary)',
   needsYou: 'var(--warning)',
   readyForReview: 'var(--success)',
@@ -887,6 +886,7 @@ const CARD_TINTS: Readonly<Record<TaskState, string>> = {
   failed: 'var(--destructive)',
   queued: 'var(--muted-foreground)',
   stopped: 'var(--muted-foreground)',
+  closed: 'var(--muted-foreground)',
 };
 
 const MAX_CARD = 40;
@@ -901,7 +901,7 @@ const clipCard = (text: string) =>
 type CardContent = {
   readonly name: string;
   readonly line?: string;
-  readonly tone?: TaskState;
+  readonly tone?: CardState;
   /** How full the context of their work is, as a percentage, and how near the compaction limits. */
   readonly fill?: { readonly percent: number; readonly tone: FillTone };
 };
