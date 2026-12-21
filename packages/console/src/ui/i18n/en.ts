@@ -1320,7 +1320,7 @@ export const en = {
     removeDepartment: {
       title: 'Remove {{name}}?',
       description:
-        'The department goes. A department also goes on its own when its last person leaves.',
+        'The department goes. An empty department stays on the floor until you remove it.',
       moveTo_one: 'Move its person to',
       moveTo_other: 'Move its {{count}} people to',
       moveToHint: 'They keep their tasks.',
