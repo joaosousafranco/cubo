@@ -541,7 +541,7 @@ describe('TeamworkService', () => {
         const heldAtSave: boolean[] = [];
         vi.spyOn(office.journal, 'save').mockImplementation((task) => {
           heldAtSave.push(office.reservations.isReserved('staff-3'));
-          save(task);
+          return save(task);
         });
 
         // Act
@@ -1315,5 +1315,6 @@ function withTasks(
     models.intendedChanges,
     models.specChangeText,
     office.peopleLeaving,
+    office.reservations,
   );
 }
