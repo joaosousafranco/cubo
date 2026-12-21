@@ -24,6 +24,8 @@ export type DialogRequest =
       readonly floorId: string;
       readonly staffId?: string;
       readonly prompt?: string;
+      /** A failed task this one takes over: it is closed once the new task starts. */
+      readonly replaces?: string;
     }
   | { readonly kind: 'settings' }
   | { readonly kind: 'agentType'; readonly agentTypeId?: string }

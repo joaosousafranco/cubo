@@ -1,7 +1,7 @@
 import type { PlaybookView, StaffingCheckView } from '@cubo/contract/contract/OfficeSnapshot';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
@@ -15,7 +15,9 @@ import {
 } from '../../../../test/fixtures';
 import { stubMicrophone } from '../../../../test/microphone';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { type DialogRequest, useDialogs } from './DialogsContext';
 
 function Open({ request }: { request: DialogRequest }) {
@@ -107,6 +109,81 @@ describe('NewTaskDialog', () => {
         },
       ],
       starting: ['Fix the build'],
+    });
+  });
+
+  describe('taking over a failed task', () => {
+    const failed = aTask({ id: 'broken', title: 'Broken build', status: 'failed' });
+    const withFailed = { ...snapshot, tasks: [failed] };
+    const takeOver: DialogRequest = {
+      kind: 'newTask',
+      floorId: 'floor-1',
+      prompt: 'Fix the build',
+      replaces: 'broken',
+    };
+
+    it.each([
+      {
+        language: 'en',
+        says: 'Once this task starts, “Broken build” is closed and its card goes.',
+      },
+      {
+        language: 'pt-PT',
+        says: 'Quando esta tarefa começar, “Broken build” é fechada e o seu cartão desaparece.',
+      },
+    ])('says it closes the failed task once it starts ($language)', async ({ language, says }) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+
+      // Act
+      renderWithOffice(<Open request={takeOver} />, { snapshot: withFailed });
+
+      // Assert
+      expect((await screen.findByRole('dialog')).textContent).toContain(says);
+      await act(() => i18n.changeLanguage('en'));
+    });
+
+    it('closes the failed task once the new task starts, so its card goes', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.startResult = Ok({
+        task: aTask({ id: 'new' }),
+        outcome: 'assigned',
+        also: [],
+        notStarted: [],
+      });
+      const { user } = renderWithOffice(<Open request={takeOver} />, {
+        snapshot: withFailed,
+        client,
+      });
+      await screen.findByRole('dialog', { name: 'New task' });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Give task' }));
+
+      // Assert
+      await waitFor(() =>
+        expect(client.commands.map((command) => command.name)).toEqual([
+          'tasks.create',
+          'tasks.close',
+        ]),
+      );
+      expect(client.commands[1]).toEqual({ name: 'tasks.close', input: { taskId: 'broken' } });
+    });
+
+    it('leaves the failed task open when the new task does not start', async () => {
+      // Arrange
+      const { user, client } = renderWithOffice(<Open request={takeOver} />, {
+        snapshot: withFailed,
+      });
+      await screen.findByRole('dialog', { name: 'New task' });
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Give task' }));
+      await settle();
+
+      // Assert
+      expect(client.commands.map((command) => command.name)).toEqual(['tasks.create']);
     });
   });
 

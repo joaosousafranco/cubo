@@ -356,7 +356,14 @@ function FailedActions({ task }: { task: TaskView }) {
       <Button
         size="sm"
         variant="ghost"
-        onClick={() => openDialog({ kind: 'newTask', floorId: task.floorId, prompt: task.prompt })}
+        onClick={() =>
+          openDialog({
+            kind: 'newTask',
+            floorId: task.floorId,
+            prompt: task.prompt,
+            replaces: task.id,
+          })
+        }
       >
         {t('attention.giveElse')}
       </Button>
