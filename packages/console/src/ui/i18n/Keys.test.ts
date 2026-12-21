@@ -53,7 +53,6 @@ const BUILT_KEYS = [
   'files.badge.*',
   'files.change.*',
   'files.newName.*',
-  'flow.state.*',
   'flow.station.*',
   'harnesses.access.*',
   'harnesses.compaction.mode.*',

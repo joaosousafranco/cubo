@@ -2251,10 +2251,6 @@ export const pt: Dictionary = {
       report: 'Relatório para {{name}}',
     },
     state: {
-      done: 'Concluída',
-      current: 'Em curso',
-      yours: 'À sua espera',
-      stopped: 'Parada',
       todo: 'Por fazer',
     },
   },

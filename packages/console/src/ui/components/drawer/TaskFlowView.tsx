@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import {
   type FlowLine,
   type Station,
@@ -18,6 +19,7 @@ import {
   TaskTree,
 } from '../../../domain/models/TaskTree';
 import { useOfficeView } from '../../app/OfficeHooks';
+import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
@@ -37,9 +39,34 @@ const STATE_TONE: Record<StationState, string> = {
   todo: 'border-dashed text-muted-foreground',
 };
 
-function StationChip({ station }: { station: Station }) {
+/**
+ * Where a station stands, in the words every view uses: closed once done, working while under way, still to come; one that
+ * waits on the user or stopped says where its line's task stands ("Needs you · send it a message", "Failed").
+ */
+function useStationWords(station: Station, task: TaskView): string {
+  const selectors = useInjection(OfficeSelectors);
+  const taskTree = useInjection(TaskTree);
+  const { t } = useTranslation();
+  const { display, detail } = useOfficeView((snapshot) => ({
+    display: selectors.displayStateOf(snapshot, task),
+    detail: taskTree.stateDetailOf(snapshot, task),
+  }));
+  switch (station.state) {
+    case 'done':
+      return t('state.closed');
+    case 'current':
+      return t('state.working');
+    case 'todo':
+      return t('flow.state.todo');
+    default:
+      return stateText(t, display, detail);
+  }
+}
+
+function StationChip({ station, task }: { station: Station; task: TaskView }) {
   const { t } = useTranslation();
   const Icon = STATE_ICON[station.state];
+  const words = useStationWords(station, task);
   const label =
     station.kind === 'plan'
       ? station.label
@@ -50,9 +77,9 @@ function StationChip({ station }: { station: Station }) {
         'flex max-w-56 items-center gap-1.5 rounded-md border px-2 py-1 text-xs',
         STATE_TONE[station.state],
       )}
-      title={`${label} · ${t(`flow.state.${station.state}`)}`}
+      title={`${label} · ${words}`}
     >
-      <Icon className="size-3.5 shrink-0" aria-label={t(`flow.state.${station.state}`)} />
+      <Icon className="size-3.5 shrink-0" aria-label={words} />
       <span className="truncate">{label}</span>
     </li>
   );
@@ -114,7 +141,7 @@ function FlowBranch({
           <ol className="flex flex-wrap items-center gap-1.5">
             {line.stations.map((station, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: stations have no identity besides their place
-              <StationChip key={index} station={station} />
+              <StationChip key={index} station={station} task={line.task} />
             ))}
           </ol>
           {line.now && (
