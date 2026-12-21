@@ -119,7 +119,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
       const { floorId, staffId } = await gitFloor();
 
       // Act
-      const taskId = await packet(floorId, staffId, 'write-file .cubo/scripts/x.mjs');
+      const taskId = await packet(floorId, staffId, 'fake: write-file .cubo/scripts/x.mjs');
 
       // Assert
       const review = office.task(taskId)?.review;
@@ -147,7 +147,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
       const { task } = valueIn(
         await office.run('tasks.create', {
           floorId,
-          prompt: 'write-file .cubo/scripts/x.mjs',
+          prompt: 'fake: write-file .cubo/scripts/x.mjs',
           target: { kind: 'person', staffId },
           finishOnItsOwn: true,
         }),
@@ -170,7 +170,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('lists a file in .cubo/apps as uncommitted, and Commit and merge puts it on main', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file .cubo/apps/demo/APP.md');
+      const taskId = await packet(floorId, staffId, 'fake: write-file .cubo/apps/demo/APP.md');
       const listed = office.task(taskId)?.review?.uncommitted;
 
       // Act
@@ -245,7 +245,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('is delivered as already in main, with no new merge commit and the notice', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       await git(office.project, 'merge', '--no-ff', '--no-edit', branchOf(taskId));
       const before = await commitsOnMain();
 
@@ -347,7 +347,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('is delivered as already in main for a branch with its own commit that main fast-forwarded to by hand', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       await git(office.project, 'merge', '--ff-only', branchOf(taskId));
       const before = await commitsOnMain();
 
@@ -366,7 +366,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('is delivered as already in main for a branch with its own commit, rebased onto a main that moved on and then merged by hand', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       const own = (await git(worktreeOf(taskId), 'rev-parse', 'HEAD')).trim();
       await mainMovesOn();
       await git(worktreeOf(taskId), 'rebase', '-q', 'main');
@@ -413,8 +413,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     /** A packet whose branch has two commits of its own, `notes.txt` then `more.txt`, with main moved on since. */
     async function twoCommits() {
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
-      await send(taskId, 'write-file more.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
+      await send(taskId, 'fake: write-file more.txt and commit');
       const commits = (
         await git(office.project, 'rev-list', '--reverse', `main..${branchOf(taskId)}`)
       )
@@ -507,7 +507,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('merges for real, with no already-in notice, when main cherry-picked the branch’s commit and then reverted it', async () => {
       // Arrange: main moves on, so its pick is a copy with a parent of its own; then main reverts the copy.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       const own = (await git(office.project, 'rev-list', `main..${branchOf(taskId)}`))
         .trim()
         .split('\n');
@@ -658,7 +658,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('refuses the merge with a BaseUncommittedFailure, leaving main and its changes as they were', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       await writeFile(join(office.project, 'README.md'), '# Orders, being edited\n');
       const before = await mainTip();
 
@@ -694,8 +694,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
      */
     async function conflicting() {
       const { floorId, staffId } = await gitFloor();
-      const first = await packet(floorId, staffId, 'write-file shared.txt and commit');
-      const second = await packet(floorId, staffId, 'write-file shared.txt');
+      const first = await packet(floorId, staffId, 'fake: write-file shared.txt and commit');
+      const second = await packet(floorId, staffId, 'fake: write-file shared.txt');
       await writeFile(join(worktreeOf(second), 'shared.txt'), 'The second task’s text.\n');
       await git(worktreeOf(second), 'add', 'shared.txt');
       await git(worktreeOf(second), 'commit', '-q', '-m', 'Second text');
@@ -805,8 +805,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
     it('lists no uncommitted files on the packet once they were committed, in the record and the snapshot', async () => {
       // Arrange: the first task's shared.txt is on main; the second leaves its own shared.txt uncommitted.
       const { floorId, staffId } = await gitFloor();
-      const first = await packet(floorId, staffId, 'write-file shared.txt and commit');
-      const second = await packet(floorId, staffId, 'write-file shared.txt');
+      const first = await packet(floorId, staffId, 'fake: write-file shared.txt and commit');
+      const second = await packet(floorId, staffId, 'fake: write-file shared.txt');
       await writeFile(join(worktreeOf(second), 'shared.txt'), 'The second task’s text.\n');
       valueIn(await office.run('tasks.ship', { taskId: first, way: 'merge' }), z.unknown());
       const listed = office.task(second)?.review?.uncommitted;

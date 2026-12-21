@@ -154,7 +154,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('lets it go without telling the user it was kept', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       const branch = branchOf(taskId);
 
       // Act
@@ -173,7 +173,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('removes the worktree and its branch, and sends no workKept notice', async () => {
       // Arrange: the agent committed its work, then main is renamed, so the task's changes against main cannot be read.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt and commit');
       const branch = branchOf(taskId);
       const worktree = worktreeOf(taskId);
       await git(office.project, 'branch', '-m', 'main', 'trunk');
@@ -226,8 +226,8 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('keeps the conflict note and the emptied list a Commit and merge saved while the read waited', async () => {
       // Arrange: the first task's shared.txt is on main; the second leaves its own shared.txt uncommitted.
       const { floorId, staffId } = await gitFloor();
-      const first = await packet(floorId, staffId, 'write-file shared.txt and commit');
-      const second = await packet(floorId, staffId, 'write-file shared.txt');
+      const first = await packet(floorId, staffId, 'fake: write-file shared.txt and commit');
+      const second = await packet(floorId, staffId, 'fake: write-file shared.txt');
       await writeFile(join(worktreeOf(second), 'shared.txt'), 'The second task’s text.\n');
       valueIn(await office.run('tasks.ship', { taskId: first, way: 'merge' }), z.unknown());
       const listed = office.task(second)?.review?.uncommitted;
@@ -267,7 +267,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('writes no note onto a task a Commit and merge delivered while the read waited', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file notes.txt');
+      const taskId = await packet(floorId, staffId, 'fake: write-file notes.txt');
       const listed = office.task(taskId)?.review?.uncommitted;
       const hold = holdNextUncommittedRead();
       const read = filesRead(taskId);
@@ -302,7 +302,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     await mkdir(join(worktreeOf(taskId), '.cubo', 'scripts'), { recursive: true });
     await writeFile(join(worktreeOf(taskId), '.cubo', 'scripts', 'scratch.mjs'), 'scratch\n');
     await send(taskId, 'here is a file', true);
-    await send(taskId, 'write-file notes.txt');
+    await send(taskId, 'fake: write-file notes.txt');
     expect({
       script: existsSync(join(worktreeOf(taskId), '.cubo', 'scripts', 'scratch.mjs')),
       attachment: existsSync(join(worktreeOf(taskId), '.cubo', 'attachments', 'notes.txt')),
@@ -313,7 +313,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('lists a tracked .cubo/scripts/tool.mjs the agent edited as uncommitted, and Commit and merge puts the change on main', async () => {
       // Arrange
       const { floorId, staffId } = await gitFloor({ '.cubo/scripts/tool.mjs': 'v1\n' });
-      const taskId = await packet(floorId, staffId, 'write-file .cubo/scripts/tool.mjs');
+      const taskId = await packet(floorId, staffId, 'fake: write-file .cubo/scripts/tool.mjs');
       const listed = office.task(taskId)?.review?.uncommitted;
 
       // Act
@@ -445,7 +445,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       // Act
       await send(taskId, 'here is a file', true);
       const replaced = await readFile(ignore, 'utf8');
-      await send(taskId, 'write-file .cubo/apps/demo/APP.md');
+      await send(taskId, 'fake: write-file .cubo/apps/demo/APP.md');
       const listed = office.task(taskId)?.review?.uncommitted;
       const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
 
@@ -510,7 +510,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       const { floorId, staffId } = await gitFloor({ '.cubo/.gitignore': '*\n' });
 
       // Act
-      const taskId = await packet(floorId, staffId, 'write-file .cubo/apps/demo/APP.md');
+      const taskId = await packet(floorId, staffId, 'fake: write-file .cubo/apps/demo/APP.md');
       const ignore = await readFile(join(worktreeOf(taskId), '.cubo', '.gitignore'), 'utf8');
 
       // Assert
@@ -526,7 +526,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('refuses to commit over a half-done merge, leaving the index and the merge as they were, as a CommitFailure', async () => {
       // Arrange: main and the task's branch each commit their own shared.txt, and the task's merge of main stopped halfway.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file shared.txt and commit');
+      const taskId = await packet(floorId, staffId, 'fake: write-file shared.txt and commit');
       await writeFile(join(office.project, 'shared.txt'), 'Main’s text.\n');
       await git(office.project, 'add', 'shared.txt');
       await git(office.project, 'commit', '-q', '-m', 'Main text');
@@ -562,7 +562,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     it('puts back what the agent had staged, and only that, when a hook refuses the commit', async () => {
       // Arrange: the agent staged one file and left another unstaged; the repository's pre-commit hook fails.
       const { floorId, staffId } = await gitFloor();
-      const taskId = await packet(floorId, staffId, 'write-file staged.txt');
+      const taskId = await packet(floorId, staffId, 'fake: write-file staged.txt');
       await writeFile(join(worktreeOf(taskId), 'unstaged.txt'), 'Not staged.\n');
       await git(worktreeOf(taskId), 'add', 'staged.txt');
       const hook = join(office.project, '.git', 'hooks', 'pre-commit');
@@ -608,7 +608,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       const { task } = valueIn(
         await office.run('tasks.create', {
           floorId,
-          prompt: 'write-file notes.txt and lock',
+          prompt: 'fake: write-file notes.txt and lock',
           target: { kind: 'person', staffId },
           finishOnItsOwn: false,
         }),

@@ -227,7 +227,7 @@ describe('ACPAgentRuntime', () => {
         { outcome: 'selected', optionId: 'allow' },
       );
 
-      await session.prompt([{ type: 'text', text: 'permission' }]);
+      await session.prompt([{ type: 'text', text: 'fake: permission' }]);
 
       expect(recorder.permissions).toEqual([
         {
@@ -251,7 +251,7 @@ describe('ACPAgentRuntime', () => {
         { outcome: 'selected', optionId: 'choice:1' },
       );
 
-      await session.prompt([{ type: 'text', text: 'elicit one' }]);
+      await session.prompt([{ type: 'text', text: 'fake: elicit one' }]);
 
       expect(recorder.permissions).toEqual([
         {
@@ -279,7 +279,7 @@ describe('ACPAgentRuntime', () => {
       );
 
       // Act
-      await session.prompt([{ type: 'text', text: 'elicit default' }]);
+      await session.prompt([{ type: 'text', text: 'fake: elicit default' }]);
 
       // Assert
       expect(recorder.permissions.map((request) => request.options)).toEqual([
@@ -293,9 +293,9 @@ describe('ACPAgentRuntime', () => {
     });
 
     it.each([
-      ['a form it cannot show', 'elicit two'],
-      ['a session it does not know', 'elicit stray'],
-      ['no session at all', 'elicit request'],
+      ['a form it cannot show', 'fake: elicit two'],
+      ['a session it does not know', 'fake: elicit stray'],
+      ['no session at all', 'fake: elicit request'],
     ])('declines a question from %s without asking', async (_, text) => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
 
@@ -340,7 +340,7 @@ describe('ACPAgentRuntime', () => {
         const { calls, terminals } = terminalsThat();
         const { session, recorder } = await opened(newRuntime(), fakeHarness(), { terminals });
 
-        await session.prompt([{ type: 'text', text: 'term build' }]);
+        await session.prompt([{ type: 'text', text: 'fake: term build' }]);
 
         expect({ calls, said: messages(recorder) }).toEqual({
           calls: [
@@ -376,7 +376,7 @@ describe('ACPAgentRuntime', () => {
           failing === undefined ? {} : { terminals },
         );
 
-        await session.prompt([{ type: 'text', text: 'term build' }]);
+        await session.prompt([{ type: 'text', text: 'fake: term build' }]);
 
         expect(messages(recorder)[0]).toMatch(/^refused: /);
       });
@@ -437,7 +437,7 @@ describe('ACPAgentRuntime', () => {
     it('cancels a running turn', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
 
-      const turn = session.prompt([{ type: 'text', text: 'slow' }]);
+      const turn = session.prompt([{ type: 'text', text: 'fake: slow' }]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       await session.cancel();
 
@@ -588,7 +588,7 @@ describe('ACPAgentRuntime', () => {
       // Another session keeps the agent's process, so the resumed one opens on the same connection.
       await opened(runtime, fakeHarness());
       const { session } = await opened(runtime, fakeHarness());
-      await session.prompt([{ type: 'text', text: 'late-update' }]);
+      await session.prompt([{ type: 'text', text: 'fake: late-update' }]);
       await session.close();
       await new Promise((resolve) => setTimeout(resolve, 250));
 
@@ -671,7 +671,7 @@ describe('ACPAgentRuntime', () => {
     it('cancels permission requests for sessions the office does not know', async () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness());
 
-      await session.prompt([{ type: 'text', text: 'stray' }]);
+      await session.prompt([{ type: 'text', text: 'fake: stray' }]);
 
       expect(messages(recorder)).toEqual(['cancelled']);
     });
@@ -696,7 +696,7 @@ describe('ACPAgentRuntime', () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness(), { tools });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
       await new Promise((resolve) => server.close(resolve));
 
       // Assert
@@ -709,7 +709,7 @@ describe('ACPAgentRuntime', () => {
       const { session, recorder } = await opened(newRuntime(), fakeHarness(), { servers });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
 
       // Assert
       expect(messages(recorder)).toEqual(['no http tools (stdio browser)']);
@@ -746,7 +746,7 @@ describe('ACPAgentRuntime', () => {
       });
 
       // Act
-      await session.prompt([{ type: 'text', text: 'call who_am_i' }]);
+      await session.prompt([{ type: 'text', text: 'fake: call who_am_i' }]);
 
       // Assert
       expect(messages(recorder)).toEqual(['no http tools (stdio cubo)']);
@@ -1084,7 +1084,7 @@ describe('ACPAgentRuntime', () => {
 
     it('closes a session quietly after its agent process died', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
-      await session.prompt([{ type: 'text', text: 'crash' }]);
+      await session.prompt([{ type: 'text', text: 'fake: crash' }]);
 
       await expect(session.close()).resolves.toBeUndefined();
     });
@@ -1092,7 +1092,7 @@ describe('ACPAgentRuntime', () => {
     it('fails the turn when the agent reports an error', async () => {
       const { session } = await opened(newRuntime(), fakeHarness());
 
-      const [, failure] = await session.prompt([{ type: 'text', text: 'fail' }]);
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: fail' }]);
 
       expect(failure).toEqual(new AgentTurnFailure('Internal error: The fake agent failed'));
     });
@@ -1101,7 +1101,7 @@ describe('ACPAgentRuntime', () => {
       const runtime = newRuntime();
       const { session } = await opened(runtime, fakeHarness());
 
-      const [, failure] = await session.prompt([{ type: 'text', text: 'crash' }]);
+      const [, failure] = await session.prompt([{ type: 'text', text: 'fake: crash' }]);
       const next = await opened(runtime, fakeHarness());
 
       expect(failure).toEqual(new AgentTurnFailure('The agent stopped (exit code 7).'));
