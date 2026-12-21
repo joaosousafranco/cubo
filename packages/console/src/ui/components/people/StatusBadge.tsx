@@ -100,15 +100,15 @@ export function StatusBadge({
   className,
   title,
   detail,
-  wrap = false,
 }: {
   status: Shown;
   className?: string;
   title?: string;
-  /** A few words after the state, said in the badge: whom a working task is with, or that a queued one is starting. */
+  /**
+   * A few words after the state, said in the badge: whom a working task is with, what a task needs. They wrap onto more
+   * lines rather than being cut off, so they read in full without hovering.
+   */
   detail?: string;
-  /** The detail wraps onto more lines instead of being cut off, so it reads in full without hovering. */
-  wrap?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -117,7 +117,7 @@ export function StatusBadge({
       data-state={status}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
-        wrap && 'flex-wrap gap-y-0 rounded-lg',
+        detail && 'flex-wrap gap-y-0 rounded-lg',
         TONE[status],
         className,
       )}
@@ -125,14 +125,7 @@ export function StatusBadge({
       <i className="size-1.5 shrink-0 rounded-full" aria-hidden />
       <span className="shrink-0">{t(keyOf(status))}</span>
       {detail && (
-        <span
-          className={cn(
-            'min-w-0 font-normal text-muted-foreground',
-            wrap ? 'break-words' : 'truncate',
-          )}
-        >
-          · {detail}
-        </span>
+        <span className="min-w-0 font-normal break-words text-muted-foreground">· {detail}</span>
       )}
     </span>
   );
@@ -194,7 +187,6 @@ export function TaskStatusBadge({
       className={className}
       title={words}
       detail={detailed ? words : undefined}
-      wrap={detailed}
     />
   );
 }
