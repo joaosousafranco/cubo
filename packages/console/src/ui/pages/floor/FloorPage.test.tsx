@@ -1523,6 +1523,64 @@ describe('FloorPage', () => {
       ]);
     });
 
+    it('ends the “just hired” bubble ten minutes after the hire, though nothing else changes', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        staff: [aPerson({ autoHired: true, hiredAt: '2026-12-12T11:51:00.000Z' })],
+        tasks: [aTask()],
+      });
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+      const bubbles = () =>
+        Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => bubble.textContent);
+      const first = bubbles();
+
+      // Act
+      act(() => vi.advanceTimersByTime(59_999));
+      const justBefore = bubbles();
+      act(() => vi.advanceTimersByTime(1));
+      const after = bubbles();
+      const timers = vi.getTimerCount();
+      vi.useRealTimers();
+
+      // Assert
+      expect({ first, justBefore, after, timers }).toEqual({
+        first: ['just hired'],
+        justBefore: ['just hired'],
+        after: ['thinking…'],
+        timers: 0,
+      });
+    });
+
+    it('runs no timer for the “just hired” bubble while nobody is newly hired', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        staff: [
+          aPerson({ autoHired: true, hiredAt: '2026-12-12T11:40:00.000Z' }),
+          aPerson({ id: 'staff-2', name: 'Grace', hiredAt: '2026-12-12T11:59:00.000Z' }),
+        ],
+        tasks: [aTask(), aTask({ id: 'task-2', staffId: 'staff-2' })],
+      });
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+      const timers = vi.getTimerCount();
+      vi.useRealTimers();
+
+      // Assert
+      expect({
+        bubbles: Array.from(container.querySelectorAll('[data-bubble]')).map(
+          (bubble) => bubble.textContent,
+        ),
+        timers,
+      }).toEqual({ bubbles: ['thinking…', 'thinking…'], timers: 0 });
+    });
+
     it('names the operation at work, counts down to a repeating task’s next round, and puts each task on its name card', () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
