@@ -432,7 +432,7 @@ function TaskPicker({
             task.id === shown.id ? 'border-primary bg-primary/10' : 'hover:bg-accent',
           )}
         >
-          <TaskStatusBadge task={task} className="bg-transparent px-0" />
+          <TaskStatusBadge task={task} className="shrink-0 bg-transparent px-0" />
           <span className="truncate">{task.title}</span>
         </button>
       ))}

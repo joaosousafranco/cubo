@@ -1,6 +1,6 @@
 import type { FloorChatView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -13,6 +13,7 @@ import {
 } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { PersonAsk, PersonCard, PersonMiniCard } from './PersonCard';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -411,6 +412,32 @@ describe('PersonCard', () => {
       sent: [{ name: 'tasks.close', input: { taskId: 'task-1' } }],
       disabled: true,
     });
+  });
+
+  it('keeps a state of more than one word whole beside each task’s title, in Portuguese too', async () => {
+    // Arrange
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'task-1', status: 'working' }),
+        aTask({ id: 'task-2', title: 'Write the docs', status: 'stopped' }),
+      ],
+    });
+
+    // Act
+    renderCard(snapshot);
+
+    // Assert
+    const badges = within(screen.getByRole('navigation', { name: 'Tarefas' }))
+      .getAllByRole('button')
+      .map((tab) => tab.querySelector('[data-state]'));
+    expect(
+      badges.map((badge) => [badge?.textContent, badge?.classList.contains('shrink-0')]),
+    ).toEqual([
+      ['A trabalhar', true],
+      ['Parado', true],
+    ]);
+    await act(() => i18n.changeLanguage('en'));
   });
 
   it('closes the task picked among their open tasks', async () => {

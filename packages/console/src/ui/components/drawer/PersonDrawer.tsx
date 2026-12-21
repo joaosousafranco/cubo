@@ -166,7 +166,7 @@ export function PersonDrawer() {
                   task.id === selected?.id ? 'border-primary bg-primary/10' : 'hover:bg-accent',
                 )}
               >
-                <TaskStatusBadge task={task} className="px-0 bg-transparent" />
+                <TaskStatusBadge task={task} className="shrink-0 bg-transparent px-0" />
                 <span className="truncate">{task.title}</span>
               </button>
             ))}
