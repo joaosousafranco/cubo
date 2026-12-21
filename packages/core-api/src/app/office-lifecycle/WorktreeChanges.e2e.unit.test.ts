@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
+import { Branches } from '../../domain/ports/Branches';
 
 const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
@@ -144,6 +145,10 @@ describe('What a task’s worktree changed, and committing it (end to end with a
     (await office.snapshot()).notices
       .filter((notice) => notice.kind === 'workKept')
       .map((notice) => ('taskId' in notice ? notice.taskId : undefined));
+  const workKeptWhere = async () =>
+    (await office.snapshot()).notices.flatMap((notice) =>
+      notice.kind === 'workKept' ? [{ branch: notice.branch, folder: notice.folder }] : [],
+    );
 
   describe('dropping work whose changes could be read', () => {
     it('lets it go without telling the user it was kept', async () => {
@@ -161,6 +166,134 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         branch: (await git(office.project, 'branch', '--list', branch)).trim(),
         told: await workKept(),
       }).toEqual({ ok: true, branch: '', told: [] });
+    }, 40_000);
+  });
+
+  describe('dropping clean work whose changes are unknown, the floor’s base branch renamed', () => {
+    it('removes the worktree and its branch, and sends no workKept notice', async () => {
+      // Arrange: the agent committed its work, then main is renamed, so the task's changes against main cannot be read.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const branch = branchOf(taskId);
+      const worktree = worktreeOf(taskId);
+      await git(office.project, 'branch', '-m', 'main', 'trunk');
+      const files = await filesRead(taskId);
+
+      // Act
+      const dropped = await office.run('tasks.drop', { taskId });
+
+      // Assert
+      expect({
+        known: files.known,
+        ok: dropped.ok,
+        outcome: office.task(taskId)?.outcome,
+        folder: existsSync(worktree),
+        branch: (await git(office.project, 'branch', '--list', branch)).trim(),
+        told: await workKept(),
+      }).toEqual({
+        known: false,
+        ok: true,
+        outcome: 'dropped',
+        folder: false,
+        branch: '',
+        told: [],
+      });
+    }, 40_000);
+  });
+
+  describe('a files read in Review while a ship runs', () => {
+    /** Holds the next read of uncommitted files after git answered, until `release`; resolves once git answered. */
+    function holdNextUncommittedRead() {
+      const branches = office.get(Branches);
+      const real = branches.uncommitted.bind(branches);
+      let release = (): void => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let answered = (): void => undefined;
+      const gitAnswered = new Promise<void>((resolve) => {
+        answered = resolve;
+      });
+      vi.spyOn(branches, 'uncommitted').mockImplementationOnce(async (folder) => {
+        const result = await real(folder);
+        answered();
+        await released;
+        return result;
+      });
+      return { gitAnswered, release };
+    }
+
+    it('keeps the conflict note and the emptied list a Commit and merge saved while the read waited', async () => {
+      // Arrange: the first task's shared.txt is on main; the second leaves its own shared.txt uncommitted.
+      const { floorId, staffId } = await gitFloor();
+      const first = await packet(floorId, staffId, 'write-file shared.txt and commit');
+      const second = await packet(floorId, staffId, 'write-file shared.txt');
+      await writeFile(join(worktreeOf(second), 'shared.txt'), 'The second task’s text.\n');
+      valueIn(await office.run('tasks.ship', { taskId: first, way: 'merge' }), z.unknown());
+      const listed = office.task(second)?.review?.uncommitted;
+      const hold = holdNextUncommittedRead();
+      const read = filesRead(second);
+      await hold.gitAnswered;
+
+      // Act
+      const shipped = await office.run('tasks.ship', {
+        taskId: second,
+        way: 'merge',
+        commit: true,
+      });
+      hold.release();
+      await read;
+
+      // Assert
+      expect({
+        listed,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        conflict: office.task(second)?.review?.mergeConflict,
+        uncommitted: office.task(second)?.review?.uncommitted,
+        shown: (await snapshotReview(second))?.mergeConflict,
+        shownUncommitted: (await snapshotReview(second))?.uncommitted,
+      }).toEqual({
+        listed: { paths: ['shared.txt'], count: 1 },
+        ok: false,
+        failure: expect.objectContaining({ name: 'MergeConflictFailure', files: ['shared.txt'] }),
+        conflict: { into: 'main', files: ['shared.txt'] },
+        uncommitted: undefined,
+        shown: { into: 'main', files: ['shared.txt'] },
+        shownUncommitted: undefined,
+      });
+    }, 60_000);
+
+    it('writes no note onto a task a Commit and merge delivered while the read waited', async () => {
+      // Arrange
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt');
+      const listed = office.task(taskId)?.review?.uncommitted;
+      const hold = holdNextUncommittedRead();
+      const read = filesRead(taskId);
+      await hold.gitAnswered;
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge', commit: true });
+      hold.release();
+      await read;
+
+      // Assert
+      expect({
+        listed,
+        ok: shipped.ok,
+        status: office.task(taskId)?.status,
+        outcome: office.task(taskId)?.outcome,
+        review: office.task(taskId)?.review,
+        shown: await snapshotReview(taskId),
+      }).toEqual({
+        listed: { paths: ['notes.txt'], count: 1 },
+        ok: true,
+        status: 'closed',
+        outcome: 'delivered',
+        review: undefined,
+        shown: undefined,
+      });
     }, 40_000);
   });
 
@@ -601,6 +734,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       // Arrange
       const taskId = await unreadable();
       const worktree = worktreeOf(taskId);
+      const branch = branchOf(taskId);
 
       // Act
       const dropped = await office.run('tasks.drop', { taskId });
@@ -611,14 +745,16 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         ok: dropped.ok,
         outcome: office.task(taskId)?.outcome,
         work: await readFile(join(worktree, 'notes.txt'), 'utf8').catch(() => 'gone'),
-        branch: (await git(office.project, 'branch', '--list', branchOf(taskId))).trim() !== '',
+        branch: (await git(office.project, 'branch', '--list', branch)).trim() !== '',
         told: await workKept(),
+        where: await workKeptWhere(),
       }).toEqual({
         ok: true,
         outcome: 'dropped',
         work: 'Written by the fake agent on turn 1.\n',
         branch: true,
         told: [taskId],
+        where: [{ branch, folder: worktree }],
       });
     }, 40_000);
 
