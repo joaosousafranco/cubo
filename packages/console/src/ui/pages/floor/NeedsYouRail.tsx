@@ -60,9 +60,13 @@ export function NeedsYouRail({
   const { needsYou, failed } = useRailCount(floorId);
   const ready = useOfficeView((snapshot) => attention.floorReady(snapshot, floorId));
   const panel = useRef<HTMLElement>(null);
-  // Opened over the view, the rail takes focus, so the keyboard lands in it; Escape closes it again.
+  const list = useRef<HTMLDivElement>(null);
+  // Opened over the view, the rail takes focus, so the keyboard lands in it, and shows the top of its list, the newest
+  // first, not where it was last scrolled to; Escape closes it again.
   useEffect(() => {
-    if (over) panel.current?.focus();
+    if (!over) return;
+    panel.current?.focus();
+    list.current!.scrollTop = 0;
   }, [over]);
   return (
     <aside
@@ -143,6 +147,7 @@ export function NeedsYouRail({
         empty={t('floor.rail.empty')}
         label={t('floor.rail.label')}
         onPick={onPick}
+        listRef={list}
       />
     </aside>
   );

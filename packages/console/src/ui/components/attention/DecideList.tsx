@@ -14,6 +14,7 @@ import {
   createContext,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   useContext,
   useId,
   useState,
@@ -573,6 +574,7 @@ export function DecideList({
   empty,
   label,
   onPick,
+  listRef,
 }: {
   decisions: readonly Decision[];
   ready: readonly TaskView[];
@@ -583,13 +585,15 @@ export function DecideList({
   label?: string;
   /** Picking a row: its task, for a list that shows where it is (the floor's rail). */
   onPick?: (task: TaskView) => void;
+  /** Its scrolling list, for a holder that brings it back to the top. */
+  listRef?: Ref<HTMLDivElement>;
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const [offer, setOffer] = useState<{ text: string; floorId: string } | undefined>(undefined);
   return (
     <PickContext.Provider value={onPick}>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div ref={listRef} data-decide-list className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {offer && (
           <div
             role="status"
