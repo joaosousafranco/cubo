@@ -22,6 +22,7 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
     <ul aria-label={t('apps.commands')} className="flex flex-col gap-2">
       {app.commands.map((command) => {
         const last = floorApps.lastRun(app, command.name);
+        const note = floorApps.noteText(last?.note);
         const on = app.grants.commands.includes(command.name);
         const running = app.running.includes(command.name);
         return (
@@ -74,7 +75,11 @@ export function AppCommands({ app, floorId }: { app: AppView; floorId: string })
             ) : (
               <span className="text-xs text-muted-foreground">{t('apps.never')}</span>
             )}
-            {last?.note && <p className="text-xs text-muted-foreground">{last.note}</p>}
+            {note && (
+              <p className="text-xs text-muted-foreground">
+                {t(`apps.note.${note.kind}`, note.params)}
+              </p>
+            )}
           </li>
         );
       })}

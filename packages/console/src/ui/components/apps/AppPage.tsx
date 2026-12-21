@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Apps, STATE_MESSAGE } from '../../../domain/models/Apps';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
+import { currentLanguage } from '../../i18n/i18n';
 import {
   APP_HEIGHT_STEP,
   APP_HEIGHTS,
@@ -21,9 +22,22 @@ import {
 } from './AppHeights';
 import { HeightHandle } from './HeightHandle';
 
+/** The theme the console shows, light or dark, followed as it changes: the "dark" class the console keeps on its root. */
+function useResolvedTheme(): 'light' | 'dark' {
+  const read = () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  const [theme, setTheme] = useState<'light' | 'dark'>(read);
+  useEffect(() => {
+    const watcher = new MutationObserver(() => setTheme(read()));
+    watcher.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    setTheme(read());
+    return () => watcher.disconnect();
+  }, []);
+  return theme;
+}
+
 /**
  * An app's page in a sandbox: its scripts run, but it has no origin of its own and its policy lets it load nothing from the
- * network. It gets the app's state, read on its own when it opens and when it changes, with a "cubo:state" message, and asks for a command with "cubo:run"; only the
+ * network. It gets the app's state, read on its own when it opens and when it changes, with a "cubo:state" message ({ state, running, language: 'en' | 'pt', theme: 'light' | 'dark' }, sent again when any of them changes, and when a run of the app ends), and asks for a command with "cubo:run"; only the
  * commands the user switched on run, and an input that may not reach a command is refused where the reader sees it. The person drags it to the height they want, kept for the app in that place.
  */
 export function AppPage({
@@ -37,8 +51,11 @@ export function AppPage({
 }) {
   const pageDocument = useInjection(PageDocument);
   const floorApps = useInjection(Apps);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const language = currentLanguage(i18n.language) === 'pt-PT' ? 'pt' : 'en';
+  const theme = useResolvedTheme();
+  const lastRun = app.runs.at(-1);
   const frame = useRef<HTMLIFrameElement>(null);
   const { data: state } = useService(
     {
@@ -48,7 +65,8 @@ export function AppPage({
           : floorApps.readState((await run('apps.state', { appId: app.id, floorId }))[0]),
       staleData: true,
     },
-    [run, app.id, floorId, app.stateMark?.at],
+    // A run that ends re-reads the state even when no state command printed it: what the command did may show in it.
+    [run, app.id, floorId, app.stateMark?.at, lastRun?.at],
   );
   const [html, setHtml] = useState<string>();
   const [windowHeight, setWindowHeight] = useState(() => window.innerHeight);
@@ -89,8 +107,11 @@ export function AppPage({
   const send = useCallback(() => {
     const page = frame.current?.contentWindow;
     if (page)
-      page.postMessage({ type: STATE_MESSAGE, state: state ?? null, running: app.running }, '*');
-  }, [state, app.running]);
+      page.postMessage(
+        { type: STATE_MESSAGE, state: state ?? null, running: app.running, language, theme },
+        '*',
+      );
+  }, [state, app.running, language, theme]);
 
   useEffect(send, [send]);
 

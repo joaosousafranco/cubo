@@ -6,7 +6,11 @@ import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting
 
 const created = z.object({ id: z.string() });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
-const ran = z.object({ ok: z.boolean(), output: z.string(), note: z.string().optional() });
+const ran = z.object({
+  ok: z.boolean(),
+  output: z.string(),
+  note: z.looseObject({ kind: z.string() }).optional(),
+});
 
 describe('Apps (end to end with a real ACP agent process)', () => {
   let office: OfficeTesting;
@@ -151,7 +155,7 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       run: {
         ok: true,
         output: `Lead: ${engineer.id}\nLead card ${input}\nWhen it is done run: done ${input}`,
-        note: `Started its lead: task ${tasks[0]?.id}.`,
+        note: { kind: 'started', taskId: tasks[0]?.id },
       },
       tasks: 1,
       agentTypeId: engineer.id,
@@ -160,7 +164,7 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       ),
       pwned: false,
       tooLong: false,
-      stray: `Its lead did not start: "${outsider.id}" is not one of the agent types Cards may hand work to.`,
+      stray: { kind: 'leadNotAllowed', app: 'Cards', agentType: outsider.id },
       outsiderTasks: 0,
     });
   }, 30_000);

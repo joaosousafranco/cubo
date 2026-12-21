@@ -62,7 +62,10 @@ describe('AppScreenDialog', () => {
     }).toEqual({
       sandbox: 'allow-scripts',
       policy: true,
-      sent: [{ type: 'cubo:state', state: 'v2', running: ['publish'] }, '*'],
+      sent: [
+        { type: 'cubo:state', state: 'v2', running: ['publish'], language: 'en', theme: 'light' },
+        '*',
+      ],
       asked: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
         { name: 'apps.page', input: { appId: 'app-1' } },
@@ -96,7 +99,71 @@ describe('AppScreenDialog', () => {
     expect({
       reads: client.commands.filter((command) => command.name === 'apps.state').length,
       sent: post.mock.calls.at(-1),
-    }).toEqual({ reads: 2, sent: [{ type: 'cubo:state', state: large, running: [] }, '*'] });
+    }).toEqual({
+      reads: 2,
+      sent: [
+        { type: 'cubo:state', state: large, running: [], language: 'en', theme: 'light' },
+        '*',
+      ],
+    });
+  });
+
+  it('tells the page the console’s language and theme, again when either changes', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    // Act
+    await act(async () => {
+      document.documentElement.classList.add('dark');
+      await i18n.changeLanguage('pt-PT');
+    });
+    const sent = post.mock.calls.at(-1);
+    await act(async () => {
+      document.documentElement.classList.remove('dark');
+      await i18n.changeLanguage('en');
+    });
+
+    // Assert
+    expect({ sent, back: post.mock.calls.at(-1) }).toEqual({
+      sent: [{ type: 'cubo:state', state: null, running: [], language: 'pt', theme: 'dark' }, '*'],
+      back: [{ type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' }, '*'],
+    });
+  });
+
+  it('reads the state again when a run of the app ends, even when no state command printed it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>board</p>');
+    client.appStates['app-1@floor-1'] = 'v1';
+    const mark = aStateMark('v1');
+    renderScreen(anApp({ stateMark: mark }), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    client.appStates['app-1@floor-1'] = 'v2';
+
+    // Act
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+          apps: [anApp({ stateMark: mark, runs: [{ ...RAN, at: '2026-12-11T10:09:00.000Z' }] })],
+        }),
+      }),
+    );
+
+    // Assert
+    expect({
+      reads: client.commands.filter((command) => command.name === 'apps.state').length,
+      sent: post.mock.calls.at(-1)?.[0],
+    }).toEqual({
+      reads: 2,
+      sent: { type: 'cubo:state', state: 'v2', running: [], language: 'en', theme: 'light' },
+    });
   });
 
   it('runs a command the page asks for when it is switched on, and nothing for another window or one switched off', async () => {
@@ -201,13 +268,38 @@ describe('AppScreenDialog', () => {
 
   it('shows what else came of a command’s last run', async () => {
     // Arrange
-    const note = 'Started its lead: task task-9.';
+    // Act
+    renderScreen(anApp({ runs: [{ ...RAN, note: { kind: 'started', taskId: 'task-9' } }] }));
+
+    // Assert
+    expect(await screen.findByText('Started its lead: task task-9.')).toBeInTheDocument();
+  });
+
+  it('words a note the office worded itself as it is, and in Portuguese when the console is', async () => {
+    // Arrange
+    await i18n.changeLanguage('pt-PT');
+    const note = { kind: 'notStarted', detail: 'No one can lead it.' } as const;
 
     // Act
     renderScreen(anApp({ runs: [{ ...RAN, note }] }));
 
     // Assert
-    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(
+      await screen.findByText('O seu líder não começou: No one can lead it.'),
+    ).toBeInTheDocument();
+    await i18n.changeLanguage('en');
+  });
+
+  it('shows no note it does not know, such as one an older office kept as text', async () => {
+    // Arrange
+    const old = JSON.parse('"Started its lead: task task-9."');
+
+    // Act
+    renderScreen(anApp({ runs: [{ ...RAN, note: old }] }));
+
+    // Assert
+    await screen.findByText('Publish');
+    expect(screen.queryByText('Started its lead: task task-9.')).not.toBeInTheDocument();
   });
 
   it('says the page is opening, and drops a page that comes after the screen closed', async () => {

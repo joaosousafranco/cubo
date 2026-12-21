@@ -7,6 +7,28 @@ export { MAX_WALL_SCREENS } from '@cubo/contract/kernel/Apps';
 
 export { PAGE_POLICY } from '@cubo/contract/kernel/PageDocument';
 
+const NOTE_KINDS = [
+  'started',
+  'appRemoved',
+  'nothingPrinted',
+  'noLead',
+  'leadOff',
+  'leadNotAllowed',
+  'unknownAgentType',
+  'agentTypesUnread',
+  'notStarted',
+] as const;
+const runNote = z.object({
+  kind: z.enum(NOTE_KINDS),
+  taskId: z.string().optional(),
+  app: z.string().optional(),
+  agentType: z.string().optional(),
+  detail: z.string().optional(),
+});
+
+/** The keys under `apps.note`: each kind of a run's note, and the one that carries the office's own words. */
+type NoteKey = (typeof NOTE_KINDS)[number] | 'notStartedBecause';
+
 /** The message a page gets with the app's state, and the one it sends to run a command. */
 export const STATE_MESSAGE = 'cubo:state';
 export const RUN_MESSAGE = 'cubo:run';
@@ -195,6 +217,22 @@ export class Apps {
             label: `${app.title}: ${command.title}`,
           })),
       );
+  }
+
+  /**
+   * How a run's note reads: the key under `apps.note` and its params, or nothing for a note this console does not know
+   * (one an older office kept as plain text).
+   */
+  noteText(
+    note: unknown,
+  ): { readonly kind: NoteKey; readonly params: z.infer<typeof runNote> } | undefined {
+    const read = runNote.safeParse(note);
+    if (!read.success) return undefined;
+    const { kind } = read.data;
+    return {
+      kind: kind === 'notStarted' && read.data.detail !== undefined ? 'notStartedBecause' : kind,
+      params: read.data,
+    };
   }
 
   /** The last run of each of an app's commands. */

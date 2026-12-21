@@ -6,7 +6,11 @@ import { fakeHarness, OfficeTesting, valueIn } from '../../../test/OfficeTesting
 
 const created = z.object({ id: z.string() });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
-const ran = z.object({ ok: z.boolean(), output: z.string(), note: z.string().optional() });
+const ran = z.object({
+  ok: z.boolean(),
+  output: z.string(),
+  note: z.looseObject({ kind: z.string() }).optional(),
+});
 
 const ALL_COMMANDS = ['echo', 'start', 'fail', 'quiet', 'spare'];
 
@@ -214,7 +218,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         types: tasks.map((task) => task.agentTypeId),
       }).toEqual({
         lead: true,
-        note: `Started its lead: task ${tasks[0]?.id}.`,
+        note: { kind: 'started', taskId: tasks[0]?.id },
         types: [board.builder],
       });
     }, 30_000);
@@ -252,7 +256,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         tasks: boardTasks(board).length,
       }).toEqual({
         failed: [false, undefined],
-        quiet: [true, 'It printed nothing, so its lead did not start.'],
+        quiet: [true, { kind: 'nothingPrinted' }],
         tasks: 0,
       });
     }, 30_000);
@@ -277,7 +281,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
       // Assert
       expect({ ok: run.ok, note: run.note, tasks: boardTasks(board).length }).toEqual({
         ok: true,
-        note: 'Board may not hand work to its lead, so its lead did not start.',
+        note: { kind: 'leadOff', app: 'Board' },
         tasks: 0,
       });
     }, 30_000);
@@ -293,7 +297,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
       // Assert
       expect({ removed: removed.ok, note: run.note, tasks: boardTasks(board).length }).toEqual({
         removed: true,
-        note: `Its lead did not start: "${board.spare}" is not an agent type of the office.`,
+        note: { kind: 'unknownAgentType', agentType: board.spare },
         tasks: 0,
       });
     }, 30_000);
@@ -321,7 +325,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         }).toEqual({
           reinstalled: true,
           lead: false,
-          note: 'Board may not hand work to its lead, so its lead did not start.',
+          note: { kind: 'leadOff', app: 'Board' },
           tasks: 0,
         });
       },
@@ -353,7 +357,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
           ok: false,
           failure: expect.objectContaining({ message: 'Start is running already.' }),
         },
-        first: [true, `Started its lead: task ${tasks[0]?.id}.`],
+        first: [true, { kind: 'started', taskId: tasks[0]?.id }],
         tasks: [board.builder],
         prompt: expect.stringContaining('The user asks:\nBuild card hold'),
       });

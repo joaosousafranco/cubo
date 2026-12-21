@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AppRunNote } from '@cubo/contract/kernel/Apps';
 import { TestModels } from '../../../test/TestModels';
 import { APP_MANIFEST_STEP, APP_PAGE_STEP, APPS_FOLDER, type App } from './App';
 import { BUILT_IN_AGENT_TYPES } from './BuiltInAgentTypes';
@@ -890,6 +891,41 @@ describe('AppRules', () => {
           '[App: Release notes] You lead the app “Release notes” on this floor: Collects merged work into the next release notes.',
           'The user asks:\nHello',
         ].join('\n\n'),
+      ]);
+    });
+  });
+
+  describe('noteText', () => {
+    it('words each note of a lead hand-off for the agents that read it', () => {
+      // Arrange
+      const notes: AppRunNote[] = [
+        { kind: 'started', taskId: 't1' },
+        { kind: 'appRemoved' },
+        { kind: 'nothingPrinted' },
+        { kind: 'noLead', app: 'Board' },
+        { kind: 'leadOff', app: 'Board' },
+        { kind: 'leadNotAllowed', app: 'Board', agentType: 'ghost' },
+        { kind: 'unknownAgentType', agentType: 'ghost' },
+        { kind: 'agentTypesUnread' },
+        { kind: 'notStarted' },
+        { kind: 'notStarted', detail: 'No one can lead it.' },
+      ];
+
+      // Act
+      const texts = notes.map((note) => models.appRules.noteText(note));
+
+      // Assert
+      expect(texts).toEqual([
+        'Started its lead: task t1.',
+        'The app was removed while its command ran, so its lead did not start.',
+        'It printed nothing, so its lead did not start.',
+        'Board has no lead, so no lead started.',
+        'Board may not hand work to its lead, so its lead did not start.',
+        'Its lead did not start: "ghost" is not one of the agent types Board may hand work to.',
+        'Its lead did not start: "ghost" is not an agent type of the office.',
+        'Its lead did not start: the office could not read its agent types.',
+        'Its lead did not start: the office could not start its task.',
+        'Its lead did not start: No one can lead it.',
       ]);
     });
   });
