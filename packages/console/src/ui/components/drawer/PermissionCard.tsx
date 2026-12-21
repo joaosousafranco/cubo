@@ -8,6 +8,7 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
 import { IntendedChange } from '../spec/IntendedChange';
+import { answerLabel } from './answerLabel';
 import { FolderAccessCard } from './FolderAccessCard';
 
 /** The question a task's agent is waiting on, with its own answers as buttons. */
@@ -132,7 +133,7 @@ export function RequestCard({
                   ★
                 </span>
               )}
-              {option.name}
+              {answerLabel(t, option)}
             </span>
           </Button>
         ))}

@@ -11,6 +11,7 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
+import { answerLabel } from '../drawer/answerLabel';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { stateText } from '../people/StatusBadge';
@@ -196,7 +197,7 @@ function PermissionRow({
                     })
                   }
                 >
-                  {option.name}
+                  {answerLabel(t, option)}
                 </Button>
               ))}
             </li>
