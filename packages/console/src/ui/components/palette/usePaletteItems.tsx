@@ -35,7 +35,6 @@ import {
   Sun,
   User,
   Users,
-  UserX,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -110,7 +109,6 @@ function useCommands(
   chooseTheme: (theme: Theme) => void,
 ): PaletteCommand[] {
   const floorApps = useInjection(Apps);
-  const selectors = useInjection(OfficeSelectors);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { openDialog } = useDialogs();
@@ -155,16 +153,6 @@ function useCommands(
           label: t('palette.command.addDepartment'),
           run: () => openDialog({ kind: 'department', floorId: floor.id }),
         },
-        ...(selectors.loungeOf(snapshot, floor.id).length > 0
-          ? [
-              {
-                id: 'fireLounge',
-                icon: UserX,
-                label: t('palette.command.fireLounge'),
-                run: () => openDialog({ kind: 'fireLounge', floorId: floor.id }),
-              },
-            ]
-          : []),
         {
           id: 'tasks',
           icon: ClipboardList,

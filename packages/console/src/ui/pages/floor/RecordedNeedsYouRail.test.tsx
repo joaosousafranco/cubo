@@ -408,10 +408,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       const base = snapshotOf(terminalStream.before);
       const floor = base.floors[0]!;
       const selectors = new OfficeSelectors(new TaskStates());
-      const layout = layoutOffice(
-        selectors.departmentGroups(base, floor),
-        selectors.loungeOf(base, floor.id),
-      );
+      const layout = layoutOffice(selectors.departmentGroups(base, floor));
       const commits = new Map<string, number>();
       const counted = (id: string) => commits.set(id, (commits.get(id) ?? 0) + 1);
       const nothing = () => undefined;
@@ -467,10 +464,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       const base = snapshotOf(terminalStream.before);
       const floor = base.floors[0]!;
       const selectors = new OfficeSelectors(new TaskStates());
-      const layout = layoutOffice(
-        selectors.departmentGroups(base, floor),
-        selectors.loungeOf(base, floor.id),
-      );
+      const layout = layoutOffice(selectors.departmentGroups(base, floor));
       const drawn: string[] = [];
       const counted = (id: string) => drawn.push(id);
       const nothing = () => undefined;

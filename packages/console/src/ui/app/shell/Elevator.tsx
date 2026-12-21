@@ -149,7 +149,6 @@ function FloorButton({
               {activity.queued > 0 && (
                 <span>{t('elevator.queued', { count: activity.queued })}</span>
               )}
-              {activity.idle > 0 && <span>{t('elevator.idle', { count: activity.idle })}</span>}
             </span>
           </span>
         </NavLink>

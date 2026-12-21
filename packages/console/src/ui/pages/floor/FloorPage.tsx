@@ -93,8 +93,7 @@ export function FloorPage() {
   const groups = useOfficeView((snapshot) =>
     floor ? selectors.departmentGroups(snapshot, floor) : [],
   );
-  const lounge = useOfficeView((snapshot) => (floor ? selectors.loungeOf(snapshot, floor.id) : []));
-  const layout = useMemo(() => layoutOffice(groups, lounge), [groups, lounge]);
+  const layout = useMemo(() => layoutOffice(groups), [groups]);
   const { show: showSuggestion } = useChatSuggestionActions();
   /**
    * Nobody hired on a furnished floor: the Office and Board views say where to start (queued tasks, visitors and agent tabs
@@ -173,7 +172,7 @@ export function FloorPage() {
 
   return (
     <div className="@container flex h-full flex-col">
-      <FloorBar floor={floor} loungeCount={lounge.length}>
+      <FloorBar floor={floor}>
         <Segmented
           type="single"
           value={look}
@@ -240,7 +239,6 @@ export function FloorPage() {
               <BoardView
                 floor={floor}
                 groups={groups}
-                lounge={lounge}
                 onPerson={openPerson}
                 onOpenBoard={openBoard}
                 highlight={highlighted}

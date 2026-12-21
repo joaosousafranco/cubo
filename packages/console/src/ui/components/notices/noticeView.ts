@@ -4,10 +4,16 @@ import { NOTICE_REQUIREMENTS_MAX } from '@cubo/contract/kernel/Spec';
 import type { TFunction } from 'i18next';
 import type { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { DrawerTarget } from '../../app/useDrawer';
-import { formatHours } from '../people/ReleaseCountdown';
 import { everyText } from '../repeat/repeatText';
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
+
+/** A stretch of time as a person reads it: hours up to two days, then days. */
+function formatHours(hours: number, t: TFunction): string {
+  return hours < 48
+    ? t('time.hours', { count: hours })
+    : t('time.days', { count: Math.round(hours / 24) });
+}
 
 /** What a notice says, as its toast and the notifications list show it: the text, its tone, who it is about and where it opens. */
 export type NoticeView = {
@@ -54,6 +60,12 @@ export function noticeView(
             : t('toast.releasedAfter', { name, time: formatHours(notice.withoutWorkHours, t) }),
         detail: t('toast.releasedDetail'),
         tone: 'warning',
+      };
+    case 'left':
+      return {
+        title: t('toast.left', { count: notice.names.length, name: notice.names[0] }),
+        ...(notice.names.length > 1 ? { detail: notice.names.join(', ') } : {}),
+        tone: 'info',
       };
     case 'taskOutcome':
       if (notice.outcome === 'assigned')

@@ -28,7 +28,6 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
-import { leavesIn } from '../../components/people/ReleaseCountdown';
 import { detailText, moreText } from '../../components/people/StatusBadge';
 import { type BubbleBox, CARD_SHIFTS, insideOf, moved, placeAll } from './BubblePlacement';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
@@ -38,15 +37,12 @@ import {
   cardPointOf,
   DESK_SIZE,
   type Desk,
-  type Lounge,
-  type LoungeSpot,
   type OfficeLayout,
   type Plate,
   type Point,
   project,
   type Room,
   seatOf,
-  TILE_HEIGHT,
   WALL_HEIGHT,
 } from './OfficeLayout';
 import { type WallGeom, type WallScreenBox, wallGeom } from './WallLayout';
@@ -499,7 +495,7 @@ function WallFixtures({
   );
 }
 
-/** The open floor: one plate under every zone and the lounge, its tiles faintly marked, windows along its two back walls. */
+/** The open floor: one plate under every zone, its tiles faintly marked, windows along its two back walls. */
 function FloorPlate({ plate, reserve }: { plate: Plate; reserve?: readonly [number, number] }) {
   const { x, y, width, depth } = plate;
   const back = project(x, y);
@@ -790,20 +786,15 @@ function LeadCrown({ x, y }: { x: number; y: number }) {
   );
 }
 
-/** A person in the drawing, at a point on the floor: at their desk, or in the lounge. */
+/** A person in the drawing, at their desk. */
 function PersonMark({
   seat,
   person,
   onPerson,
-  sway = false,
-  mirror = false,
 }: {
   seat: Point;
   person: StaffMemberView;
   onPerson: SceneProps['onPerson'];
-  /** Whether they stand and move a little, as at a game. */
-  sway?: boolean;
-  mirror?: boolean;
 }) {
   const selectors = useInjection(OfficeSelectors);
   const taskTree = useInjection(TaskTree);
@@ -859,10 +850,8 @@ function PersonMark({
           />
           <circle cx={seat.x} cy={seat.y - 20} r={26.5} stroke="var(--ring)" strokeWidth={3} />
         </g>
-        <g className={sway ? 'lounge-sway' : undefined}>
-          <g
-            transform={`translate(${seat.x - 20} ${seat.y - 40})${mirror ? ' translate(40 0) scale(-1 1)' : ''}`}
-          >
+        <g>
+          <g transform={`translate(${seat.x - 20} ${seat.y - 40})`}>
             <Avatar look={person.look} name={person.name} size={40} className="bg-transparent" />
           </g>
           {leads && <LeadCrown x={seat.x} y={seat.y - 46} />}
@@ -884,9 +873,6 @@ export function labelBox(at: Point, width: number, height: number): BubbleBox {
   return { x: at.x - width / 2, y: at.y - 12, width, height };
 }
 
-/** Where a lounge chair's name card goes: just under the person. */
-const underSeat = (seat: Point): Point => ({ x: seat.x, y: seat.y + TILE_HEIGHT / 2 + 4 });
-
 const CARD_TINTS: Readonly<Record<CardState, string>> = {
   working: 'var(--primary)',
   needsYou: 'var(--warning)',
@@ -905,12 +891,12 @@ const clipCard = (text: string) =>
 
 /**
  * What a name card says: the name, then where their task stands, as every view names it, and the main task's short name
- * or the lead a sub-task reports to, tinted by that state; or, in small grey, when someone without work leaves.
+ * or the lead a sub-task reports to, tinted by that state.
  */
 type CardContent = {
   readonly name: string;
-  readonly line?: string;
-  readonly tone?: CardState;
+  /** The card's second line, tinted by the state it tells. */
+  readonly line?: { readonly text: string; readonly tone: CardState };
   /** How full the context of their work is, as a percentage, and how near the compaction limits. */
   readonly fill?: { readonly percent: number; readonly tone: FillTone };
 };
@@ -923,7 +909,7 @@ const FILL_TINTS: Readonly<Record<FillTone, string>> = {
 
 const fillText = (fill: NonNullable<CardContent['fill']>) => ` · ${fill.percent}%`;
 
-/** What a name card is read from: the person's context, their card's line and when they leave. */
+/** What a name card is read from: the person's context and their card's line. */
 type CardModels = {
   readonly personContexts: PersonContexts;
   readonly nameCards: NameCards;
@@ -945,16 +931,18 @@ function cardContent(
   if (card) {
     const what =
       'with' in card ? detailText(t, card.with) : 'reportsTo' in card ? card.reportsTo : card.title;
-    return { ...named, line: clipCard(`${t(`state.${card.state}`)} · ${what}`), tone: card.state };
+    return {
+      ...named,
+      line: { text: clipCard(`${t(`state.${card.state}`)} · ${what}`), tone: card.state },
+    };
   }
-  const leaves = leavesIn(models.selectors, person.releaseAt, t);
-  return { ...named, ...(leaves ? { line: t('floor.leavesIn', { time: leaves }) } : {}) };
+  return named;
 }
 
 const cardWidth = (content: CardContent) =>
   Math.max(
     (content.name.length + (content.fill ? fillText(content.fill).length : 0)) * 7 + 16,
-    content.line ? content.line.length * 5.6 + 16 : 0,
+    content.line ? content.line.text.length * 5.6 + 16 : 0,
   );
 
 /** The box a name card takes when its first line sits at `at`. */
@@ -1022,11 +1010,11 @@ function NameLabel({
           x={x}
           y={y + 13}
           textAnchor="middle"
-          fontSize={content.tone ? 10 : 9}
-          fill={content.tone ? CARD_TINTS[content.tone] : 'var(--muted-foreground)'}
-          data-card={content.tone}
+          fontSize={10}
+          fill={CARD_TINTS[content.line.tone]}
+          data-card={content.line.tone}
         >
-          {content.line}
+          {content.line.text}
         </text>
       )}
     </g>
@@ -1311,352 +1299,6 @@ function IsoBox({
   );
 }
 
-function Plant({ x, y }: { x: number; y: number }) {
-  const leaves = lift(project(x + 0.17, y + 0.17), 0.85);
-  return (
-    <g>
-      <IsoBox x={x} y={y} w={0.34} d={0.34} h={0.36} color="var(--scene-planter)" />
-      <circle cx={leaves.x} cy={leaves.y} r={12} fill="#3f9d5a" />
-      <circle cx={leaves.x - 8} cy={leaves.y + 3} r={9} fill="#2f7f47" />
-      <circle cx={leaves.x + 8} cy={leaves.y + 2} r={9} fill="#57b46f" />
-      <circle cx={leaves.x + 1} cy={leaves.y - 10} r={9} fill="#6cc583" />
-    </g>
-  );
-}
-
-const SOFA = '#8a6f99';
-const SOFA_TOP = '#a58bb3';
-const TABLE = 'var(--scene-table)';
-const TABLE_TOP = 'var(--scene-table-top)';
-const BEANBAGS = ['var(--scene-rug-edge)', '#5f8fbf'] as const;
-
-/** The lounge's furniture, each piece with the depth it is drawn at, from its corner. */
-function loungeFurniture(lounge: Lounge): { depth: number; node: React.ReactNode }[] {
-  const { x, y, width } = lounge;
-  const piece = (dx: number, dy: number, key: string, node: React.ReactNode) => ({
-    depth: x + dx + y + dy,
-    node: <g key={key}>{node}</g>,
-  });
-  const bag = (dx: number, color: string, key: string) => {
-    const at = lift(project(x + dx, y + 4.15), 0.12);
-    return piece(dx, 4.0, key, <ellipse cx={at.x} cy={at.y} rx={22} ry={13} fill={color} />);
-  };
-  const net = [
-    lift(project(x + 6.15, y + 1.5), 0.76),
-    lift(project(x + 6.15, y + 2.6), 0.76),
-    lift(project(x + 6.15, y + 2.6), 0.92),
-    lift(project(x + 6.15, y + 1.5), 0.92),
-  ];
-  return [
-    piece(0.6, 0.7, 'sofa', [
-      <IsoBox
-        key="back"
-        x={x + 0.8}
-        y={y + 0.7}
-        w={3.8}
-        d={0.3}
-        h={0.85}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="seat"
-        x={x + 0.8}
-        y={y + 1.0}
-        w={3.8}
-        d={0.7}
-        h={0.38}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="arm-l"
-        x={x + 0.62}
-        y={y + 0.7}
-        w={0.18}
-        d={1.0}
-        h={0.6}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-      <IsoBox
-        key="arm-r"
-        x={x + 4.6}
-        y={y + 0.7}
-        w={0.18}
-        d={1.0}
-        h={0.6}
-        color={SOFA}
-        top={SOFA_TOP}
-      />,
-    ]),
-    piece(1.6, 2.3, 'table', [
-      <IsoBox
-        key="table"
-        x={x + 1.6}
-        y={y + 2.3}
-        w={1.8}
-        d={0.7}
-        h={0.32}
-        color={TABLE}
-        top={TABLE_TOP}
-      />,
-      <IsoBox
-        key="console"
-        x={x + 2.2}
-        y={y + 2.45}
-        z={0.32}
-        w={0.55}
-        d={0.35}
-        h={0.09}
-        color="#2e3641"
-      />,
-    ]),
-    piece(1.2, 3.6, 'tv', [
-      <IsoBox key="stand" x={x + 1.2} y={y + 3.6} w={2.6} d={0.35} h={0.28} color="#5b6470" />,
-      <IsoBox
-        key="screen"
-        x={x + 1.35}
-        y={y + 3.72}
-        z={0.28}
-        w={2.3}
-        d={0.08}
-        h={0.62}
-        color="#1f2937"
-        top="#374151"
-      />,
-    ]),
-    piece(5.4, 1.5, 'ping-pong', [
-      ...[
-        [5.5, 1.6],
-        [6.7, 1.6],
-        [5.5, 2.4],
-        [6.7, 2.4],
-      ].map(([lx, ly]) => (
-        <IsoBox
-          key={`leg-${lx}-${ly}`}
-          x={x + lx!}
-          y={y + ly!}
-          w={0.1}
-          d={0.1}
-          h={0.7}
-          color="#5b6470"
-        />
-      )),
-      <IsoBox
-        key="top"
-        x={x + 5.4}
-        y={y + 1.5}
-        z={0.7}
-        w={1.5}
-        d={1.1}
-        h={0.06}
-        color="#1f6f3a"
-        top="#2f8f4e"
-      />,
-      <polygon
-        key="net"
-        points={points(...net)}
-        fill="rgb(255 255 255 / 0.75)"
-        stroke="#c3cad4"
-        strokeWidth={0.6}
-      />,
-    ]),
-    bag(5.3, BEANBAGS[0], 'bag-1'),
-    bag(7.4, BEANBAGS[1], 'bag-2'),
-    piece(7.2, 0.2, 'arcade', [
-      <IsoBox
-        key="body"
-        x={x + 7.2}
-        y={y + 0.2}
-        w={0.6}
-        d={0.5}
-        h={1.45}
-        color="#7c4fc4"
-        top="#9b74da"
-      />,
-      <IsoBox
-        key="screen"
-        x={x + 7.25}
-        y={y + 0.66}
-        z={0.9}
-        w={0.5}
-        d={0.04}
-        h={0.4}
-        color="#7dd3fc"
-      />,
-    ]),
-    piece(0.15, 2.3, 'plant-1', <Plant x={x + 0.15} y={y + 2.3} />),
-    piece(width - 0.5, 2.95, 'plant-2', <Plant x={x + width - 0.5} y={y + 2.95} />),
-    ...(width >= COFFEE_BAR_WIDTH ? coffeeBar(lounge, piece) : []),
-  ];
-}
-
-/** A lounge at least this wide has a coffee bar past its games. */
-const COFFEE_BAR_WIDTH = 13;
-
-/** The coffee bar at the back of a wide lounge: a counter with a coffee machine and cups, stools in front, a fridge. */
-function coffeeBar(
-  lounge: Lounge,
-  piece: (
-    dx: number,
-    dy: number,
-    key: string,
-    node: React.ReactNode,
-  ) => { depth: number; node: React.ReactNode },
-) {
-  const { x, y } = lounge;
-  const from = 9;
-  const counter = 3.2;
-  const cup = (dx: number) => {
-    const at = lift(project(x + dx, y + 0.75), 0.95);
-    return (
-      <ellipse
-        key={dx}
-        cx={at.x}
-        cy={at.y - 2}
-        rx={3}
-        ry={1.7}
-        fill="var(--card)"
-        stroke="#8b8f98"
-        strokeWidth={0.7}
-      />
-    );
-  };
-  return [
-    piece(from, 0.4, 'counter', [
-      <g key="mark" data-coffee-bar />,
-      <IsoBox
-        key="counter"
-        x={x + from}
-        y={y + 0.4}
-        w={counter}
-        d={0.8}
-        h={0.9}
-        color={TABLE}
-        top={TABLE_TOP}
-      />,
-      <IsoBox
-        key="machine"
-        x={x + from + 0.3}
-        y={y + 0.5}
-        z={0.9}
-        w={0.45}
-        d={0.4}
-        h={0.5}
-        color="#2e3641"
-        top="#4b5563"
-      />,
-      cup(from + 1.3),
-      cup(from + 1.7),
-      cup(from + 2.1),
-    ]),
-    ...[0.6, 1.5, 2.4].map((dx) =>
-      piece(from + dx, 1.6, `stool-${dx}`, [
-        <IsoBox
-          key="leg"
-          x={x + from + dx + 0.13}
-          y={y + 1.73}
-          w={0.06}
-          d={0.06}
-          h={0.55}
-          color="#5b6470"
-        />,
-        <IsoBox
-          key="seat"
-          x={x + from + dx}
-          y={y + 1.6}
-          z={0.55}
-          w={0.32}
-          d={0.32}
-          h={0.07}
-          color={SOFA}
-          top={SOFA_TOP}
-        />,
-      ]),
-    ),
-    piece(from + counter + 0.2, 0.3, 'fridge', [
-      <IsoBox
-        key="fridge"
-        x={x + from + counter + 0.2}
-        y={y + 0.3}
-        w={0.8}
-        d={0.8}
-        h={1.7}
-        color="#cfd5dd"
-        top="#e5e9ee"
-      />,
-    ]),
-  ];
-}
-
-/** The lounge: a room of sofas and games where people without work wait to be given some, or to leave. */
-function LoungeRoom({ lounge, onPerson }: { lounge: Lounge; onPerson: SceneProps['onPerson'] }) {
-  const { t } = useTranslation();
-  const { x, y, width, depth } = lounge;
-  const corners = [
-    project(x, y),
-    project(x + width, y),
-    project(x + width, y + depth),
-    project(x, y + depth),
-  ];
-  const rug = [
-    project(x + 0.6, y + 0.7),
-    project(x + 4.8, y + 0.7),
-    project(x + 4.8, y + 4.4),
-    project(x + 0.6, y + 4.4),
-  ];
-  const label = project(x + 0.4, y + depth - 0.3);
-  const people = lounge.spots.map((spot: LoungeSpot) => ({
-    depth: spot.x + spot.y,
-    node: (
-      <PersonMark
-        key={spot.person.id}
-        seat={project(spot.x, spot.y)}
-        person={spot.person}
-        onPerson={onPerson}
-        sway={spot.activity === 'paddle' || spot.activity === 'arcade' || spot.activity === 'chat'}
-        mirror={spot.mirror}
-      />
-    ),
-  }));
-  const drawn = [...loungeFurniture(lounge), ...people].sort((a, b) => a.depth - b.depth);
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: an inner <svg> names the lounge for screen readers; SVG has no <fieldset>.
-    <svg role="group" aria-label={t('floor.lounge')} overflow="visible">
-      <polygon
-        points={points(...corners)}
-        fill="var(--scene-lounge)"
-        stroke="var(--scene-lounge-label)"
-        strokeOpacity={0.4}
-      />
-      <polygon points={points(...rug)} fill="var(--scene-rug)" stroke="var(--scene-rug-edge)" />
-      <polygon
-        points={points(
-          project(x + 0.85, y + 0.95),
-          project(x + 4.55, y + 0.95),
-          project(x + 4.55, y + 4.15),
-          project(x + 0.85, y + 4.15),
-        )}
-        fill="none"
-        stroke="var(--scene-rug-edge)"
-        strokeDasharray="5 4"
-      />
-      <text
-        transform={`matrix(0.894 0.447 -0.894 0.447 ${label.x} ${label.y})`}
-        fontSize={12}
-        fontWeight={800}
-        letterSpacing={1.5}
-        fill="var(--scene-lounge-label)"
-        className="font-display uppercase"
-      >
-        {t('floor.lounge')}
-      </text>
-      {drawn.map((item) => item.node)}
-    </svg>
-  );
-}
-
 /** How far the scene grows past its natural size when it fits the window at 100%. */
 const MAX_SCALE = 2.2;
 
@@ -1668,9 +1310,8 @@ export const MIN_SCALE = 0.8;
 
 /** The walkway planters between zones side by side on one row: in the middle of each gap, as deep as the shallower. */
 function planters(layout: OfficeLayout): ({ x: number; y: number; length: number } | undefined)[] {
-  const areas = [...layout.rooms, layout.lounge];
   return layout.rooms.map((area, index) => {
-    const next = areas[index + 1];
+    const next = layout.rooms[index + 1];
     if (!next || next.y !== area.y) return undefined;
     return {
       x: area.x + area.width + CORRIDOR / 2 - 0.21,
@@ -1692,7 +1333,7 @@ function useRedrawAt(at: number | undefined): void {
 
 /**
  * The floor drawn as an isometric open-space office: one floor under tall windows, a carpet zone per department with
- * benches of desks, a desk per person at work, planters between the zones, and the lounge in the corner.
+ * benches of desks, a desk per person, and planters between the zones.
  */
 export function OfficeScene({
   floor,
@@ -1718,17 +1359,10 @@ export function OfficeScene({
     project(layout.plate.x + layout.plate.width, layout.plate.y),
   );
   const desks = layout.rooms.flatMap((room) => room.desks);
-  // The people sitting on the floor: at their desks, then in the lounge (the scene shows only with departments, so it
-  // always has one).
-  const sitting = [
-    ...desks.flatMap((desk) =>
-      desk.person ? [{ person: desk.person, seat: seatOf(desk), at: cardPointOf(desk) }] : [],
-    ),
-    ...layout.lounge!.spots.map((spot) => {
-      const seat = project(spot.x, spot.y);
-      return { person: spot.person, seat, at: underSeat(seat) };
-    }),
-  ];
+  // The people sitting on the floor, each at their desk.
+  const sitting = desks.flatMap((desk) =>
+    desk.person ? [{ person: desk.person, seat: seatOf(desk), at: cardPointOf(desk) }] : [],
+  );
   // What the scene reads from the office, as plain data: it is drawn again only when this changes, not on every change.
   const office = useOfficeView((snapshot) => {
     const now = Date.now();
@@ -1866,7 +1500,6 @@ export function OfficeScene({
           {dividers[index] && <Planter {...dividers[index]} />}
         </g>
       ))}
-      {layout.lounge && <LoungeRoom lounge={layout.lounge} onPerson={onPerson} />}
       <g className="pointer-events-none">
         {cards.map((card) => (
           <NameLabel

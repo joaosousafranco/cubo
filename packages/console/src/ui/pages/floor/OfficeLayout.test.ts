@@ -75,14 +75,14 @@ describe('layoutOffice', () => {
     ]);
   });
 
-  it('lays one open floor under the zones and the lounge, and frames it with its walls and labels', () => {
+  it('lays one open floor under the zones, and frames it with its walls and labels', () => {
     // Act
     const layout = layoutOffice([{ department: department('a'), staff: [] }]);
 
     // Assert
     expect({ plate: layout.plate, bounds: layout.bounds }).toEqual({
-      plate: { x: -0.6, y: -0.6, width: 13.8, depth: 6.2 },
-      bounds: { minX: -230, minY: -139, width: 704, height: 488 },
+      plate: { x: -0.6, y: -0.6, width: 4.6, depth: 4.8 },
+      bounds: { minX: -186, minY: -139, width: 365, height: 318 },
     });
   });
 
@@ -97,77 +97,18 @@ describe('layoutOffice', () => {
     ]);
   });
 
-  it('sends whoever has no work to the lounge, after the departments, and frees their desk', () => {
+  it('seats everyone at a desk, with work or without, and keeps no lounge', () => {
     // Arrange
     const [ana, rui] = ['ana', 'rui'].map((id) => aPerson({ id, name: id }));
 
     // Act
-    const layout = layoutOffice([{ department: department('a'), staff: [ana!, rui!] }], [rui!]);
+    const layout = layoutOffice([{ department: department('a'), staff: [ana!, rui!] }]);
 
     // Assert
     expect({
       desks: layout.rooms[0]!.desks.map((desk) => desk.person?.id),
-      lounge: layout.lounge && {
-        x: layout.lounge.x,
-        y: layout.lounge.y,
-        width: layout.lounge.width,
-      },
-      spots: layout.lounge?.spots.map((spot) => [spot.person.id, spot.activity, spot.x, spot.y]),
-    }).toEqual({
-      desks: ['ana', undefined],
-      lounge: { x: 7, y: 0, width: 8 },
-      spots: [['rui', 'sofa', expect.closeTo(8.2), 1.3]],
-    });
-  });
-
-  it('seats the first people in the lounge apart, then stands the rest two tiles apart in rows at its front, deepening it', () => {
-    // Arrange
-    const idle = Array.from({ length: 21 }, (_, i) => aPerson({ id: `p${i}` }));
-
-    // Act
-    const layout = layoutOffice([{ department: department('a'), staff: idle }], idle);
-
-    // Assert
-    const lounge = layout.lounge!;
-    expect({
-      activities: lounge.spots.slice(0, 9).map((spot) => spot.activity),
-      mirrored: lounge.spots.filter((spot) => spot.mirror).map((spot) => spot.person.id),
-      chat: lounge.spots.slice(7).map((spot) => [spot.x - lounge.x, spot.y - lounge.y]),
-      depth: lounge.depth,
-    }).toEqual({
-      activities: [
-        'sofa',
-        'sofa',
-        'paddle',
-        'paddle',
-        'beanbag',
-        'beanbag',
-        'arcade',
-        'chat',
-        'chat',
-      ],
-      mirrored: ['p3'],
-      chat: [5.6, 7.6, 9.6, 11.6, 13.6].flatMap((y, row) =>
-        [1, 3, 5].slice(0, row === 4 ? 2 : 3).map((x) => [expect.closeTo(x), expect.closeTo(y)]),
-      ),
-      depth: 15,
-    });
-  });
-
-  it('gives the lounge a row of its own, as wide as the floor, when the departments fill theirs', () => {
-    // Act
-    const layout = layoutOffice(
-      ['a', 'b', 'c'].map((id) => ({ department: department(id), staff: [] })),
-    );
-
-    // Assert
-    expect(
-      layout.lounge && { x: layout.lounge.x, y: layout.lounge.y, width: layout.lounge.width },
-    ).toEqual({
-      x: 0,
-      y: 4.8,
-      width: 12.6,
-    });
+      lounge: 'lounge' in layout,
+    }).toEqual({ desks: ['ana', 'rui', undefined], lounge: false });
   });
 
   it('frames an empty floor', () => {
@@ -177,7 +118,6 @@ describe('layoutOffice', () => {
     // Assert
     expect(layout).toEqual({
       rooms: [],
-      lounge: null,
       plate: { x: -0.6, y: -0.6, width: 1.2, depth: 1.2 },
       bounds: { minX: -70, minY: -139, width: 140, height: 206 },
     });

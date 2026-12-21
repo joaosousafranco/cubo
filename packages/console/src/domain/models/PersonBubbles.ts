@@ -21,7 +21,7 @@ export class PersonBubbles {
   /**
    * The bubble over a person at their desk, from their most pressing open task and the state every view names: at work, the
    * operation they are on (or their plan's step), whom their work is with or when their next round runs; otherwise that they
-   * need the user and what for, that the work is ready for review or delivered, or that it failed. Nobody in the lounge
+   * need the user and what for, that the work is ready for review or delivered, or that it failed. Nobody without work
    * has one, nor does a person whose task is queued or stopped.
    */
   personBubble(

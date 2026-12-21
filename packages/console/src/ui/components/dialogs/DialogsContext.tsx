@@ -18,7 +18,6 @@ export type DialogRequest =
   | { readonly kind: 'person'; readonly staffId: string }
   | { readonly kind: 'fire'; readonly staffId: string }
   | { readonly kind: 'closeTask'; readonly taskId: string }
-  | { readonly kind: 'fireLounge'; readonly floorId: string }
   | {
       readonly kind: 'newTask';
       readonly floorId: string;

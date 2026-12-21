@@ -137,6 +137,44 @@ describe('noticeView', () => {
     expect(view.title).toBe('Rita left after 2 days without work');
   });
 
+  it('tells in hours how long someone was without work for less than two days, as an earlier office stored it', () => {
+    // Act
+    const view = viewOf({
+      kind: 'released',
+      name: 'Rita',
+      agentTypeId: 'software-engineer',
+      withoutWorkHours: 5,
+    });
+
+    // Assert
+    expect(view.title).toBe('Rita left after 5 h without work');
+  });
+
+  it('tells who left after their tasks: one by name, several counted and named, in English and Portuguese', () => {
+    // Arrange
+    const pt = i18n.getFixedT('pt-PT');
+    const selectors = new OfficeSelectors(new TaskStates());
+    const one = aNotice({ kind: 'left', names: ['Rita'] });
+    const four = aNotice({ kind: 'left', names: ['Rita', 'Ana', 'Rui', 'Eva'] });
+
+    // Act
+    const views = [one, four].flatMap((notice) =>
+      [t, pt].map((tr) => noticeView(selectors, notice, SNAPSHOT, tr)),
+    );
+
+    // Assert
+    expect(views).toEqual([
+      { title: 'Rita left after their task', tone: 'info' },
+      { title: 'Rita saiu depois da sua tarefa', tone: 'info' },
+      { title: '4 people left after their tasks', detail: 'Rita, Ana, Rui, Eva', tone: 'info' },
+      {
+        title: '4 pessoas saíram depois das suas tarefas',
+        detail: 'Rita, Ana, Rui, Eva',
+        tone: 'info',
+      },
+    ]);
+  });
+
   it('tells who took a task and opens it', () => {
     // Act
     const view = viewOf(outcome());

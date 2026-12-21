@@ -59,13 +59,7 @@
   --scene-planter: oklch(0.6 0.03 250);
   --scene-leaf: oklch(0.62 0.13 150);
   --scene-leaf-dark: oklch(0.5 0.12 152);
-  --scene-lounge: oklch(0.86 0.04 280);
-  --scene-rug: #e3e1ff;
-  --scene-rug-edge: #818cf8;
-  --scene-table: #8b93ab;
-  --scene-table-top: #cfd4e2;
   --scene-glass: oklch(0.85 0.01 240 / 0.35);
-  --scene-lounge-label: oklch(0.45 0.1 275);
   --brand: #4338ca;
   --cubo-shade: #4f46e5;
   --cubo-side: #818cf8;
@@ -126,13 +120,7 @@
   --scene-planter: oklch(0.42 0.03 250);
   --scene-leaf: oklch(0.55 0.12 150);
   --scene-leaf-dark: oklch(0.42 0.1 152);
-  --scene-lounge: oklch(0.33 0.05 280);
-  --scene-rug: #2a2f5a;
-  --scene-rug-edge: #6366f1;
-  --scene-table: #4a5170;
-  --scene-table-top: #6b7394;
   --scene-glass: oklch(0.7 0.01 240 / 0.18);
-  --scene-lounge-label: oklch(0.75 0.1 275);
   --warning: #ffb547;
   --success: #3cc48a;
   --success-foreground: #04140c;
@@ -344,26 +332,6 @@
   --normal-bg: var(--popover);
   --normal-text: var(--popover-foreground);
   --normal-border: var(--border);
-}
-
-/* People standing in the lounge sway a little, as at a game or a chat. */
-.lounge-sway {
-  animation: lounge-sway 1.6s ease-in-out infinite alternate;
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-}
-@keyframes lounge-sway {
-  from {
-    rotate: -2deg;
-  }
-  to {
-    rotate: 2deg;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lounge-sway {
-    animation: none;
-  }
 }
 
 /* The lift: a floor button pressed glows until its floor comes; doors close over the page, show the floor, and part. */

@@ -97,7 +97,7 @@ describe('PersonDrawer', () => {
     });
   });
 
-  it('tags an auto-hired person and says when they leave without work', () => {
+  it('tags an auto-hired person, and shows no countdown even when an earlier office sent a time to leave', () => {
     // Arrange
     const releaseAt = new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString();
 
@@ -111,26 +111,8 @@ describe('PersonDrawer', () => {
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
     expect({
       tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 18 h') !== null,
-    }).toEqual({ tag: true, leaves: true });
-  });
-
-  it('says only when someone hired by the user leaves', () => {
-    // Arrange
-    const releaseAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-
-    // Act
-    renderWithOffice(<PersonDrawer />, {
-      route,
-      snapshot: aSnapshot({ staff: [aPerson({ releaseAt })] }),
-    });
-
-    // Assert
-    const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect({
-      tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 3 h') !== null,
-    }).toEqual({ tag: false, leaves: true });
+      leaves: within(drawer).queryByText(/leaves in/) !== null,
+    }).toEqual({ tag: true, leaves: false });
   });
 
   it('tags a person hired for one task', () => {
