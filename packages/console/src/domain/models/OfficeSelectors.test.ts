@@ -145,7 +145,8 @@ describe('OfficeSelectors', () => {
 
   it.each([
     [['idle', 'waiting', 'working'], 'needsYou'],
-    [['idle', 'starting'], 'queued'],
+    [['idle', 'starting'], 'working'],
+    [['starting', 'stopped'], 'queued'],
     [['working', 'queued'], 'working'],
     [['failed', 'queued'], 'failed'],
     [['queued', 'stopped'], 'queued'],
@@ -213,6 +214,32 @@ describe('OfficeSelectors', () => {
 
     // Assert
     expect(task?.id).toBe('asking');
+  });
+
+  it("ranks a person's tasks by the state every view names, needs you first, then the latest", () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'queued', status: 'queued', updatedAt: '2026-12-11T12:00:00.000Z' }),
+        aTask({ id: 'failed', status: 'failed', updatedAt: '2026-12-11T11:00:00.000Z' }),
+        aTask({
+          id: 'asks',
+          status: 'idle',
+          needsReply: [{ text: 'Which?', options: [] }],
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+      ],
+    });
+    const withoutQuestion = aSnapshot({ tasks: snapshot.tasks.slice(0, 2) });
+
+    // Act
+    const current = [
+      selectors.currentTaskOf(snapshot, 'staff-1')?.id,
+      selectors.currentTaskOf(withoutQuestion, 'staff-1')?.id,
+    ];
+
+    // Assert
+    expect(current).toEqual(['asks', 'failed']);
   });
 
   it('has no current task for a free person', () => {

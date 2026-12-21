@@ -5,7 +5,8 @@ import { aPerson, aSnapshot, aTask, NOW } from '../../../test/fixtures';
 import { BOARD_COLUMNS, LivingFloor, WHITEBOARD_ROWS } from './LivingFloor';
 import { OfficeSelectors } from './OfficeSelectors';
 
-const livingFloor = new LivingFloor(new OfficeSelectors(new TaskStates()));
+const selectors = new OfficeSelectors(new TaskStates());
+const livingFloor = new LivingFloor(selectors);
 
 const ADA = aPerson();
 const RUI = aPerson({ id: 'staff-2', name: 'Rui' });
@@ -59,6 +60,28 @@ describe('LivingFloor', () => {
 
     // Assert
     expect(lights).toEqual([true, true, false, false]);
+  });
+
+  it('shines the light for a question on an idle task, though a queued task of theirs is newer', () => {
+    // Arrange
+    const snapshot = snapshotWith([
+      aTask({ id: 'queued', status: 'queued', updatedAt: '2026-12-12T12:00:00.000Z' }),
+      aTask({
+        id: 'asks',
+        status: 'idle',
+        needsReply: [{ text: 'Q?', options: [] }],
+        updatedAt: '2026-12-12T09:00:00.000Z',
+      }),
+    ]);
+
+    // Act
+    const shown = {
+      light: livingFloor.needsYou(snapshot, ADA),
+      state: selectors.personState(snapshot, ADA.id),
+    };
+
+    // Assert
+    expect(shown).toEqual({ light: true, state: 'needsYou' });
   });
 
   it('draws a line for each hand-over between two people on the floor, once per pair', () => {

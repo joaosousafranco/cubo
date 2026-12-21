@@ -7,14 +7,15 @@ import type {
   PlaybookView,
   SkillView,
   StaffMemberView,
-  TaskStatusView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { SpecCapabilityView, SpecChangeView } from '@cubo/contract/kernel/Spec';
-import type { DisplayState, TaskState, TaskStates } from '@cubo/contract/kernel/TaskStates';
-
-/** Which of a person's open tasks comes first: the one asking for attention, then the one at work, and so on. */
-type Priority = 'waiting' | 'working' | 'failed' | 'queued' | 'idle' | 'free';
+import {
+  type DisplayState,
+  TASK_STATES,
+  type TaskState,
+  type TaskStates,
+} from '@cubo/contract/kernel/TaskStates';
 
 export type DepartmentGroup = {
   readonly department: DepartmentView;
@@ -34,14 +35,6 @@ export type FloorActivity = {
   readonly queued: number;
   readonly idle: number;
 };
-
-const STATUS_PRIORITY: readonly [Priority, readonly TaskStatusView[]][] = [
-  ['waiting', ['waiting']],
-  ['working', ['starting', 'working']],
-  ['failed', ['failed']],
-  ['queued', ['queued']],
-  ['idle', ['idle', 'stopped']],
-];
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -184,14 +177,6 @@ export class OfficeSelectors {
     return [...next, ...queued.filter((task) => !task.prioritisedAt)];
   }
 
-  private priorityOf(snapshot: OfficeSnapshot, staffId: string): Priority {
-    const statuses = new Set(this.openTasksOf(snapshot, staffId).map((task) => task.status));
-    const match = STATUS_PRIORITY.find(([, taskStatuses]) =>
-      taskStatuses.some((status) => statuses.has(status)),
-    );
-    return match?.[0] ?? 'free';
-  }
-
   /** Where a task stands, as every view names it: one of the office's states, or closed work's ending. */
   displayStateOf(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): DisplayState {
     return this.taskStates.displayStateOf(task, snapshot);
@@ -221,12 +206,21 @@ export class OfficeSelectors {
     return display.ending === 'delivered' ? 'delivered' : 'closed';
   }
 
-  /** The task a person is busy with: the one asking for attention first, then the latest. */
+  /**
+   * The task a person is busy with, by the state every view names, in the Tasks page's order: the one that needs you first,
+   * then failed, ready for review, working, queued and stopped; the latest among equals.
+   */
   currentTaskOf(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
-    const tasks = this.openTasksOf(snapshot, staffId);
-    const status = this.priorityOf(snapshot, staffId);
-    const statuses = STATUS_PRIORITY.find(([name]) => name === status)?.[1] ?? [];
-    return tasks.find((task) => statuses.includes(task.status)) ?? tasks[0];
+    const rank = (task: TaskView) => {
+      const { state } = this.displayStateOf(snapshot, task);
+      return TASK_STATES.findIndex((each) => each === state);
+    };
+    return this.openTasksOf(snapshot, staffId)
+      .map((task) => ({ task, rank: rank(task) }))
+      .reduce<{ task: TaskView; rank: number } | undefined>(
+        (best, each) => (best && best.rank <= each.rank ? best : each),
+        undefined,
+      )?.task;
   }
 
   /** A floor's counts, by the state every view names: a failed task is never counted as working. */
