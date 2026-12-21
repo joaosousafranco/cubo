@@ -5,7 +5,7 @@ import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
 import { IntendedChange } from '../spec/IntendedChange';
 import { FolderAccessCard } from './FolderAccessCard';
@@ -38,7 +38,7 @@ export function PermissionCard({
 function PlanSpecChange({ taskId }: { taskId: string }) {
   const { t } = useTranslation();
   const selectors = useInjection(OfficeSelectors);
-  const change = selectors.specChangeOf(useSnapshot(), taskId);
+  const change = useOfficeView((snapshot) => selectors.specChangeOf(snapshot, taskId));
   const heading = useId();
   if (!change || change.deltas.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('spec.change.none')}</p>;

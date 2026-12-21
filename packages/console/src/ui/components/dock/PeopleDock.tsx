@@ -1,8 +1,9 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Users, X } from 'lucide-react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { Avatar } from '../people/Avatar';
 import { PersonCard } from '../people/PersonCard';
 import { cn } from '../primitives/utils';
@@ -12,14 +13,14 @@ import { peopleTabs, useDockModels } from './DockTabs';
 
 /**
  * The people the user follows on the floor, a tab each with the person's name: who they are, the task they are on and
- * what it is doing now. Clicking someone on the floor opens their tab here.
+ * what it is doing now. Clicking someone on the floor opens their tab here. Memoised: the pane around it draws again
+ * when its tab counts change, which changes nothing here.
  */
-export function PeopleDock({ floor }: { floor: FloorView }) {
+export const PeopleDock = memo(function PeopleDock({ floor }: { floor: FloorView }) {
   const models = useDockModels();
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const { dock, change } = useDock();
-  const people = peopleTabs(models, snapshot, dock, floor.id);
+  const people = useOfficeView((snapshot) => peopleTabs(models, snapshot, dock, floor.id));
   const shown = people.find((person) => person.id === dock.person) ?? people.at(-1);
 
   if (!shown) {
@@ -75,4 +76,4 @@ export function PeopleDock({ floor }: { floor: FloorView }) {
       <PersonCard key={shown.id} person={shown} />
     </div>
   );
-}
+});

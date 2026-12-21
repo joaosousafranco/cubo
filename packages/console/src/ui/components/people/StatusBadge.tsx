@@ -3,7 +3,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors, type PersonStatus } from '../../../domain/models/OfficeSelectors';
 import { TaskTree } from '../../../domain/models/TaskTree';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { cn } from '../primitives/utils';
 
 type Status = PersonStatus | TaskStatusView | 'cancelled' | 'withColleagues';
@@ -68,7 +68,7 @@ export function TaskStatusBadge({ task, className }: { task: TaskView; className
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const names = taskTree.colleaguesAwaited(useSnapshot(), task);
+  const names = useOfficeView((snapshot) => taskTree.colleaguesAwaited(snapshot, task));
   if (names.length === 0)
     return <StatusBadge status={selectors.taskChip(task)} className={className} />;
   return (

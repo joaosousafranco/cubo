@@ -17,7 +17,7 @@ import {
   type StationState,
   TaskTree,
 } from '../../../domain/models/TaskTree';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
 
@@ -161,8 +161,7 @@ export function TaskFlowView({
 }) {
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const flow = taskTree.taskFlow(snapshot, task, t('flow.you'));
+  const flow = useOfficeView((snapshot) => taskTree.taskFlow(snapshot, task, t('flow.you')));
   // Every line has stations: who gave the work, and the review or the report.
   const percent = Math.round((flow.done / flow.total) * 100);
   return (
