@@ -504,6 +504,131 @@ describe('TeamworkService', () => {
     });
   });
 
+  describe('a helper a sweep meets while the sub-task is on its way', () => {
+    describe('happy path', () => {
+      it('keeps a new hire through a sweep that runs before the sub-task is saved, and gives it to them', async () => {
+        // Arrange
+        const office = await team();
+        const taken = office.names.taken.bind(office.names);
+        // The hire is on the floor, with no task yet: a sweep runs before the sub-task is saved.
+        vi.spyOn(office.names, 'taken').mockImplementationOnce(async (name) => {
+          await taken(name);
+          await office.peopleLeaving.sweep('floor-1');
+        });
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', { ...BRIEF, to: 'new' });
+
+        // Assert
+        const hire = office.staff.all().find((member) => member.autoHired);
+        expect({
+          failure,
+          hired: hire !== undefined,
+          subTaskStaffIds: subTasksOf(office).map((t) => t.staffId),
+          reserved: office.reservations.isReserved(hire?.id ?? ''),
+        }).toEqual({
+          failure: undefined,
+          hired: true,
+          subTaskStaffIds: [hire?.id],
+          reserved: false,
+        });
+      });
+
+      it('holds the person it picks until the sub-task is saved, then lets go', async () => {
+        // Arrange
+        const office = await team();
+        const save = office.journal.save.bind(office.journal);
+        const heldAtSave: boolean[] = [];
+        vi.spyOn(office.journal, 'save').mockImplementation((task) => {
+          heldAtSave.push(office.reservations.isReserved('staff-3'));
+          save(task);
+        });
+
+        // Act
+        await teamwork(office).delegate('task-1', {
+          agentType: 'software-engineer',
+          brief: 'Fix it',
+          to: 'Carla',
+        });
+
+        // Assert
+        expect({
+          heldAtSave: heldAtSave[0],
+          after: office.reservations.isReserved('staff-3'),
+          subTaskStaffIds: subTasksOf(office).map((t) => t.staffId),
+        }).toEqual({ heldAtSave: true, after: false, subTaskStaffIds: ['staff-3'] });
+      });
+    });
+
+    describe('error handling', () => {
+      const CARLA = { agentType: 'software-engineer', brief: 'Fix it', to: 'Carla' };
+
+      it('refuses when the person it picked left the floor before it held them', async () => {
+        // Arrange
+        const office = await team();
+        const list = office.agentTypes.list.bind(office.agentTypes);
+        vi.spyOn(office.agentTypes, 'list').mockImplementationOnce(async () => {
+          await office.staff.remove('staff-3');
+          return list();
+        });
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', CARLA);
+
+        // Assert
+        expect({
+          failure,
+          subTasks: subTasksOf(office),
+          reserved: office.reservations.isReserved('staff-3'),
+        }).toEqual({
+          failure: new DelegationRefusedFailure(
+            'Carla has just left the floor. Delegate again: colleagues_list shows who works here now.',
+          ),
+          subTasks: [],
+          reserved: false,
+        });
+      });
+
+      it('refuses when the person it picked is on their way out', async () => {
+        // Arrange
+        const office = await team();
+        vi.spyOn(office.staffService, 'isLeaving').mockReturnValue(true);
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', CARLA);
+
+        // Assert
+        expect({
+          failure,
+          subTasks: subTasksOf(office),
+          reserved: office.reservations.isReserved('staff-3'),
+        }).toEqual({
+          failure: new DelegationRefusedFailure(
+            'Carla has just left the floor. Delegate again: colleagues_list shows who works here now.',
+          ),
+          subTasks: [],
+          reserved: false,
+        });
+      });
+
+      it('reports a storage failure reading the person it picked, and lets go of them', async () => {
+        // Arrange
+        const office = await team();
+        office.staff.failOn('get', STORAGE);
+
+        // Act
+        const [, failure] = await teamwork(office).delegate('task-1', CARLA);
+
+        // Assert
+        expect({
+          failure,
+          subTasks: subTasksOf(office),
+          reserved: office.reservations.isReserved('staff-3'),
+        }).toEqual({ failure: STORAGE, subTasks: [], reserved: false });
+      });
+    });
+  });
+
   describe('autonomy', () => {
     it('gives a sub-task the dial levels of the task it comes from', async () => {
       // Arrange
