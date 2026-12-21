@@ -252,7 +252,8 @@ function PermissionRow({
                     })
                   }
                 >
-                  {answerLabel(t, option)}
+                  {/* A one-time refusal reads "Deny" as on a single card, whatever the agent calls it. */}
+                  {option.kind === 'reject_once' ? t('attention.deny') : answerLabel(t, option)}
                 </Button>
               ))}
             </li>
