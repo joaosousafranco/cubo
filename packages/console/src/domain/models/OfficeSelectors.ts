@@ -43,10 +43,11 @@ export type PersonState = TaskState | 'closed' | 'noTask';
 /** Where the task a person's card stands for is: its state, or closed for a part closed without an ending. */
 export type CardState = Exclude<PersonState, 'noTask'>;
 
-/** A floor's counts: tasks working, needing you and queued, and people without work (the lounge). */
+/** A floor's counts: tasks working, needing you, failed and queued, and people without work (the lounge). */
 export type FloorActivity = {
   readonly working: number;
   readonly needsYou: number;
+  readonly failed: number;
   readonly queued: number;
   readonly idle: number;
 };
@@ -266,6 +267,7 @@ export class OfficeSelectors {
     return {
       working: count('working'),
       needsYou: count('needsYou'),
+      failed: count('failed'),
       queued: count('queued'),
       idle: this.loungeOf(snapshot, floorId).length,
     };

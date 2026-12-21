@@ -188,6 +188,36 @@ describe('Attention', () => {
     expect(bell).toEqual({ decisions: 2, tone: 'warning' });
   });
 
+  it('counts tasks on the bell, as the rail and the wall do: two asking the same are 2, and a failure adds one', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({
+          id: 'a1',
+          status: 'waiting',
+          pendingPermission: request('Run tests', '2026-12-12T10:05:00.000Z'),
+        }),
+        aTask({
+          id: 'a2',
+          staffId: 'staff-2',
+          status: 'waiting',
+          pendingPermission: request('Run tests', '2026-12-12T10:06:00.000Z'),
+        }),
+        aTask({ id: 'broke', status: 'failed' }),
+      ],
+    });
+    const decisions = attention.decisions(snapshot);
+
+    // Act
+    const bell = attention.bellOf(decisions);
+
+    // Assert
+    expect({ cards: decisions.length, bell }).toEqual({
+      cards: 2,
+      bell: { decisions: 3, tone: 'error' },
+    });
+  });
+
   it("rings the bell for what the director's desk asks, and leaves a desk or task with nothing pending off it", () => {
     // Arrange
     const asks = aTask({

@@ -380,7 +380,7 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity).toEqual({ working: 2, needsYou: 1, queued: 2, idle: 1 });
+    expect(activity).toEqual({ working: 2, needsYou: 1, failed: 1, queued: 2, idle: 1 });
   });
 
   it("counts the director's desk as needing you only while it asks for a permission or a reply", () => {
