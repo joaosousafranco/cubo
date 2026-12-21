@@ -139,6 +139,8 @@ export const en = {
       label: 'On this floor',
       needsYou_one: '{{count}} needs you',
       needsYou_other: '{{count}} need you',
+      queued_one: '{{count}} queued',
+      queued_other: '{{count}} queued',
       idle_one: '{{count}} without work',
       idle_other: '{{count}} without work',
       idleFire: 'Fire the people without work',
@@ -147,7 +149,6 @@ export const en = {
     sceneHint:
       'Drag to move around, scroll or pinch to zoom. With the view selected: arrow keys move, + and − zoom, 0 resets.',
     fit: 'Reset zoom',
-    queue: 'Queue',
     next: 'Next',
     makeNext: 'Make “{{title}}” next',
     queuedFor: 'Queued · for {{name}}, after their current work',

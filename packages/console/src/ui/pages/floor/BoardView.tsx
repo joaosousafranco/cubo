@@ -25,6 +25,7 @@ import {
 import { RepeatStatus } from '../../components/repeat/RepeatBar';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS, columnKey } from './FloorWhiteboard';
+import { QueueTray } from './QueueTray';
 import { SignBadge, SignPill } from './WorkSignMark';
 
 type BoardProps = {
@@ -245,6 +246,7 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
   const away = new Set(lounge.map((person) => person.id));
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
+      <QueueTray floorId={floor.id} inline />
       <BoardSummary floor={floor} onOpenBoard={onOpenBoard} />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
         {groups.map(({ department, staff: everyone }) => {

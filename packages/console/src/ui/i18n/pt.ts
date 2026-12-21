@@ -141,6 +141,8 @@ export const pt: Dictionary = {
       label: 'Neste piso',
       needsYou_one: '{{count}} precisa de si',
       needsYou_other: '{{count}} precisam de si',
+      queued_one: '{{count}} na fila',
+      queued_other: '{{count}} na fila',
       idle_one: '{{count}} sem trabalho',
       idle_other: '{{count}} sem trabalho',
       idleFire: 'Despedir quem está sem trabalho',
@@ -149,7 +151,6 @@ export const pt: Dictionary = {
     sceneHint:
       'Arraste para se deslocar, use a roda ou aperte para aproximar. Com a vista selecionada: as setas deslocam, + e − aproximam e afastam, 0 repõe.',
     fit: 'Repor zoom',
-    queue: 'Fila',
     next: 'A seguir',
     makeNext: 'Passar “{{title}}” à frente',
     queuedFor: 'Em fila · para {{name}}, depois do trabalho atual',
