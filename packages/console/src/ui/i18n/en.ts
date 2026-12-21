@@ -154,6 +154,7 @@ export const en = {
       failed_one: '{{count}} failed',
       failed_other: '{{count}} failed',
       fold: 'Fold the Needs-you list',
+      dock: 'Dock the Needs-you list',
       close: 'Close the Needs-you list',
       empty: 'Nothing needs you',
     },

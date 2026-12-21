@@ -133,12 +133,18 @@ export function FloorPage() {
   const openPerson = (person: StaffMemberView) => changeDock((now) => withPerson(now, person.id));
   /** The clock or the board, drawn in each view, opens the floor's whiteboard over the view. */
   const openBoard = () => setBoard(true);
-  /** Only the fold button folds the rail, and only it changes the fold kept in this browser. */
+  /** Only the rail's own fold and dock buttons change the fold kept in this browser; a narrow window never does. */
   const fold = () => {
     preferences.remember(RAIL, 'folded');
     setFolded(true);
     setRailOver(false);
     restoreFocus.current = true;
+  };
+  /** The folded rail, opened over the view, docks beside it again for good; focus stays in the rail. */
+  const dock = () => {
+    preferences.remember(RAIL, 'open');
+    setFolded(false);
+    setRailOver(false);
   };
   /** The button opens the rail over the view, or closes it again; the fold the user chose stays as it was. */
   const openRail = () => setRailOver((open) => !open);
@@ -313,8 +319,10 @@ export function FloorPage() {
             id={railId}
             floorId={floor.id}
             over={railOver}
+            folded={folded}
             onPick={pick}
             onFold={fold}
+            onDock={dock}
             onClose={closeRail}
           />
         )}
