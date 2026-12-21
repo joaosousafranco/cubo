@@ -1,7 +1,7 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
@@ -9,7 +9,8 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { PAGE_POLICY } from '../../../domain/models/Apps';
 import i18n from '../../i18n/i18n';
-import { applyTheme } from '../../theme/Theme';
+import { applyTheme, type ThemeEnvironment } from '../../theme/Theme';
+import { useThemeEnvironment } from '../../theme/ThemeContext';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
 
@@ -21,15 +22,28 @@ function Open({ appId }: { appId: string }) {
   return null;
 }
 
-function renderScreen(app: AppView, client = new FakeOfficeClient()) {
-  const rendered = renderWithOffice(<Open appId={app.id} />, {
-    client,
-    route: '/floors/floor-1',
-    snapshot: aSnapshot({
-      agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
-      apps: [app],
-    }),
-  });
+/** Hands the test the environment the console paints its theme on, as the parts of the console get it. */
+let painted: ThemeEnvironment | undefined;
+function Painter() {
+  painted = useThemeEnvironment();
+  return null;
+}
+
+function renderScreen(app: AppView, client = new FakeOfficeClient(), beside: ReactNode = null) {
+  const rendered = renderWithOffice(
+    <>
+      <Open appId={app.id} />
+      {beside}
+    </>,
+    {
+      client,
+      route: '/floors/floor-1',
+      snapshot: aSnapshot({
+        agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+        apps: [app],
+      }),
+    },
+  );
   return { ...rendered, client };
 }
 
@@ -137,18 +151,18 @@ describe('AppScreenDialog', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['apps.page'] = Ok('<p>hi</p>');
-    const { theme } = renderScreen(anApp(), client);
+    renderScreen(anApp(), client, <Painter />);
     const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
     const post = vi.spyOn(frame.contentWindow!, 'postMessage');
 
     // Act
     await act(async () => {
-      applyTheme('dark', theme);
+      applyTheme('dark', painted!);
     });
     await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'dark' }));
     const dark = post.mock.calls.at(-1)?.[0];
     await act(async () => {
-      applyTheme('light', theme);
+      applyTheme('light', painted!);
     });
     await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'light' }));
 
