@@ -1119,7 +1119,7 @@ describe('AppsService', () => {
             by: 'you',
             ok: true,
             output: 'Lead kanban card abc123: X\nD',
-            note: `Started its lead: task ${tasks[0]?.id}.`,
+            note: { kind: 'started', taskId: tasks[0]?.id },
           },
           inputs: ['abc123'],
           tasks: 1,
@@ -1276,9 +1276,9 @@ describe('AppsService', () => {
           ),
         }).toEqual({
           runs: [
-            [true, 'It printed nothing, so its lead did not start.'],
-            [true, 'Board may not hand work to its lead, so its lead did not start.'],
-            [true, 'Board has no lead, so no lead started.'],
+            [true, { kind: 'nothingPrinted' }],
+            [true, { kind: 'leadOff', app: 'Board' }],
+            [true, { kind: 'noLead', app: 'Board' }],
           ],
           tasks: [0, 0, 0],
         });
@@ -1313,9 +1313,9 @@ describe('AppsService', () => {
 
         // Assert
         expect(notes).toEqual([
-          'Its lead did not start: No one can lead it.',
-          'Its lead did not start: the office could not start its task.',
-          'The app was removed while its command ran, so its lead did not start.',
+          { kind: 'notStarted', detail: 'No one can lead it.' },
+          { kind: 'notStarted' },
+          { kind: 'appRemoved' },
         ]);
       });
     });
@@ -1338,7 +1338,7 @@ describe('AppsService', () => {
             types: tasks.map((task) => task.agentTypeId),
             prompt: tasks[0]?.prompt,
           }).toEqual({
-            note: `Started its lead: task ${tasks[0]?.id}.`,
+            note: { kind: 'started', taskId: tasks[0]?.id },
             types: ['software-engineer'],
             prompt: expect.stringMatching(/The user asks:\nBuild card abc123$/),
           });
@@ -1390,43 +1390,40 @@ describe('AppsService', () => {
 
       describe('error handling', () => {
         it.each([
-          [
-            'an unknown type',
-            'Lead: ghost\nGo',
-            BOARD_MD,
-            '"ghost" is not one of the agent types Board may hand work to.',
-          ],
-          [
-            'a temporary type',
-            'Lead: tmp\nGo',
-            BOARD_MD,
-            '"tmp" is not one of the agent types Board may hand work to.',
-          ],
+          ['an unknown type', 'Lead: ghost\nGo', BOARD_MD, 'ghost'],
+          ['a temporary type', 'Lead: tmp\nGo', BOARD_MD, 'tmp'],
           [
             'a type of the office its leads do not list',
             'Lead: software-engineer\nGo',
             BOARD_MD.replace('leads: software-engineer\n', ''),
-            '"software-engineer" is not one of the agent types Board may hand work to.',
+            'software-engineer',
           ],
-        ])('refuses %s with a clear note and starts no task', async (_, printed, text, why) => {
-          // Arrange
-          const { apps, appCommands, appId, journal } = await board(
-            { ...ALL, commands: ['state', 'start'] },
-            text,
-          );
-          appCommands.prints(printed);
+        ])(
+          'refuses %s with a clear note and starts no task',
+          async (_, printed, text, agentType) => {
+            // Arrange
+            const { apps, appCommands, appId, journal } = await board(
+              { ...ALL, commands: ['state', 'start'] },
+              text,
+            );
+            appCommands.prints(printed);
 
-          // Act
-          const [run] = await apps.run(appId, 'start', 'you');
-          await flush();
+            // Act
+            const [run] = await apps.run(appId, 'start', 'you');
+            await flush();
 
-          // Assert
-          expect({
-            ok: run?.ok,
-            note: run?.note,
-            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
-          }).toEqual({ ok: true, note: `Its lead did not start: ${why}`, tasks: 0 });
-        });
+            // Assert
+            expect({
+              ok: run?.ok,
+              note: run?.note,
+              tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+            }).toEqual({
+              ok: true,
+              note: { kind: 'leadNotAllowed', app: 'Board', agentType },
+              tasks: 0,
+            });
+          },
+        );
 
         it('refuses a type its leads list that the office no longer has', async () => {
           // Arrange
@@ -1445,7 +1442,7 @@ describe('AppsService', () => {
             note: run?.note,
             tasks: journal.all().filter((task) => task.startedByApp === appId).length,
           }).toEqual({
-            note: 'Its lead did not start: "software-engineer" is not an agent type of the office.',
+            note: { kind: 'unknownAgentType', agentType: 'software-engineer' },
             tasks: 0,
           });
         });
@@ -1491,7 +1488,7 @@ describe('AppsService', () => {
             tasks: journal.all().filter((task) => task.startedByApp === appId).length,
           }).toEqual({
             lead: false,
-            note: 'Board may not hand work to its lead, so its lead did not start.',
+            note: { kind: 'leadOff', app: 'Board' },
             tasks: 0,
           });
         });
@@ -1524,9 +1521,9 @@ describe('AppsService', () => {
             ),
           }).toEqual({
             notes: [
-              'It printed nothing, so its lead did not start.',
-              'Board may not hand work to its lead, so its lead did not start.',
-              'Its lead did not start: the office could not read its agent types.',
+              { kind: 'nothingPrinted' },
+              { kind: 'leadOff', app: 'Board' },
+              { kind: 'agentTypesUnread' },
             ],
             tasks: [0, 0, 0],
           });

@@ -270,4 +270,26 @@ describe('Apps', () => {
     // Assert
     expect(statuses).toEqual(['running', 'failed', 'ok', 'ok', 'idle']);
   });
+
+  it('reads a run’s note as the key to word it by, and nothing for one it does not know', () => {
+    // Act
+    const read = [
+      apps.noteText({ kind: 'started', taskId: 't1' }),
+      apps.noteText({ kind: 'notStarted' }),
+      apps.noteText({ kind: 'notStarted', detail: 'Because.' }),
+      apps.noteText('Started its lead: task t1.'),
+      apps.noteText({ kind: 'somethingNew' }),
+      apps.noteText(undefined),
+    ];
+
+    // Assert
+    expect(read).toEqual([
+      { kind: 'started', params: { kind: 'started', taskId: 't1' } },
+      { kind: 'notStarted', params: { kind: 'notStarted' } },
+      { kind: 'notStartedBecause', params: { kind: 'notStarted', detail: 'Because.' } },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });

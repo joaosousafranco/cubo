@@ -1,7 +1,7 @@
 import type { AppView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { anAgentType, anApp, aSnapshot, aStateMark, NOW } from '../../../../test/fixtures';
@@ -9,6 +9,8 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { PAGE_POLICY } from '../../../domain/models/Apps';
 import i18n from '../../i18n/i18n';
+import { applyTheme, type ThemeEnvironment } from '../../theme/Theme';
+import { useThemeEnvironment } from '../../theme/ThemeContext';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
 
@@ -20,15 +22,28 @@ function Open({ appId }: { appId: string }) {
   return null;
 }
 
-function renderScreen(app: AppView, client = new FakeOfficeClient()) {
-  const rendered = renderWithOffice(<Open appId={app.id} />, {
-    client,
-    route: '/floors/floor-1',
-    snapshot: aSnapshot({
-      agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
-      apps: [app],
-    }),
-  });
+/** Hands the test the environment the console paints its theme on, as the parts of the console get it. */
+let painted: ThemeEnvironment | undefined;
+function Painter() {
+  painted = useThemeEnvironment();
+  return null;
+}
+
+function renderScreen(app: AppView, client = new FakeOfficeClient(), beside: ReactNode = null) {
+  const rendered = renderWithOffice(
+    <>
+      <Open appId={app.id} />
+      {beside}
+    </>,
+    {
+      client,
+      route: '/floors/floor-1',
+      snapshot: aSnapshot({
+        agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+        apps: [app],
+      }),
+    },
+  );
   return { ...rendered, client };
 }
 
@@ -62,7 +77,10 @@ describe('AppScreenDialog', () => {
     }).toEqual({
       sandbox: 'allow-scripts',
       policy: true,
-      sent: [{ type: 'cubo:state', state: 'v2', running: ['publish'] }, '*'],
+      sent: [
+        { type: 'cubo:state', state: 'v2', running: ['publish'], language: 'en', theme: 'light' },
+        '*',
+      ],
       asked: [
         { name: 'apps.state', input: { appId: 'app-1', floorId: 'floor-1' } },
         { name: 'apps.page', input: { appId: 'app-1' } },
@@ -96,7 +114,111 @@ describe('AppScreenDialog', () => {
     expect({
       reads: client.commands.filter((command) => command.name === 'apps.state').length,
       sent: post.mock.calls.at(-1),
-    }).toEqual({ reads: 2, sent: [{ type: 'cubo:state', state: large, running: [] }, '*'] });
+    }).toEqual({
+      reads: 2,
+      sent: [
+        { type: 'cubo:state', state: large, running: [], language: 'en', theme: 'light' },
+        '*',
+      ],
+    });
+  });
+
+  it('tells the page the console’s language, again when the user switches it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    // Act
+    await act(async () => {
+      await i18n.changeLanguage('pt-PT');
+    });
+    const portuguese = post.mock.calls.at(-1)?.[0];
+    await act(async () => {
+      await i18n.changeLanguage('en');
+    });
+
+    // Assert
+    expect({ portuguese, back: post.mock.calls.at(-1)?.[0] }).toEqual({
+      portuguese: { type: 'cubo:state', state: null, running: [], language: 'pt', theme: 'light' },
+      back: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' },
+    });
+  });
+
+  it('tells the page the theme, again when the console’s dark class is toggled', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client, <Painter />);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    // Act
+    await act(async () => {
+      applyTheme('dark', painted!);
+    });
+    await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'dark' }));
+    const dark = post.mock.calls.at(-1)?.[0];
+    await act(async () => {
+      applyTheme('light', painted!);
+    });
+    await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'light' }));
+
+    // Assert
+    expect({ dark, light: post.mock.calls.at(-1)?.[0] }).toEqual({
+      dark: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'dark' },
+      light: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' },
+    });
+  });
+
+  it('reads the state again when a run of the app ends, even when no state command printed it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>board</p>');
+    client.appStates['app-1@floor-1'] = 'v1';
+    const mark = aStateMark('v1');
+    renderScreen(anApp({ stateMark: mark }), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+    client.appStates['app-1@floor-1'] = 'v2';
+
+    // Act
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+          apps: [anApp({ stateMark: mark, runs: [{ ...RAN, at: '2026-12-11T10:09:00.000Z' }] })],
+        }),
+      }),
+    );
+
+    const readsAfterRun = client.commands.filter((command) => command.name === 'apps.state').length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+          apps: [anApp({ stateMark: mark, runs: [{ ...RAN, at: '2026-12-11T10:09:00.000Z' }] })],
+        }),
+      }),
+    );
+
+    // Assert
+    expect({
+      reads: readsAfterRun,
+      readsLater: client.commands.filter((command) => command.name === 'apps.state').length,
+      sent: post.mock.calls.at(-1)?.[0],
+    }).toEqual({
+      reads: 2,
+      readsLater: 2,
+      sent: { type: 'cubo:state', state: 'v2', running: [], language: 'en', theme: 'light' },
+    });
   });
 
   it('runs a command the page asks for when it is switched on, and nothing for another window or one switched off', async () => {
@@ -201,13 +323,109 @@ describe('AppScreenDialog', () => {
 
   it('shows what else came of a command’s last run', async () => {
     // Arrange
-    const note = 'Started its lead: task task-9.';
-
     // Act
-    renderScreen(anApp({ runs: [{ ...RAN, note }] }));
+    renderScreen(anApp({ runs: [{ ...RAN, note: { kind: 'started', taskId: 'task-9' } }] }));
 
     // Assert
-    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(await screen.findByText('Started its lead: task task-9.')).toBeInTheDocument();
+  });
+
+  describe('a run’s note', () => {
+    const NOTES = [
+      [
+        { kind: 'started', taskId: 'task-9' },
+        'Started its lead: task task-9.',
+        'Pôs o seu líder a trabalhar: tarefa task-9.',
+      ],
+      [
+        { kind: 'appRemoved' },
+        'The app was removed while its command ran, so its lead did not start.',
+        'A app foi removida enquanto o comando corria, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'nothingPrinted' },
+        'It printed nothing, so its lead did not start.',
+        'Não escreveu nada, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'noLead', app: 'Board' },
+        'Board has no lead, so no lead started.',
+        'Board não tem líder, por isso nenhum líder começou.',
+      ],
+      [
+        { kind: 'leadOff', app: 'Board' },
+        'Board may not hand work to its lead, so its lead did not start.',
+        'Board não pode passar trabalho ao seu líder, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'leadNotAllowed', app: 'Board', agentType: 'ghost' },
+        'Its lead did not start: “ghost” is not one of the agent types Board may hand work to.',
+        'O seu líder não começou: “ghost” não é um dos tipos de agente a quem Board pode passar trabalho.',
+      ],
+      [
+        { kind: 'unknownAgentType', agentType: 'ghost' },
+        'Its lead did not start: “ghost” is not an agent type of the office.',
+        'O seu líder não começou: “ghost” não é um tipo de agente do escritório.',
+      ],
+      [
+        { kind: 'agentTypesUnread' },
+        'Its lead did not start: the office could not read its agent types.',
+        'O seu líder não começou: o escritório não conseguiu ler os seus tipos de agente.',
+      ],
+      [
+        { kind: 'notStarted' },
+        'Its lead did not start: the office could not start its task.',
+        'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
+      ],
+      [
+        { kind: 'notStarted', detail: 'No one can lead it.' },
+        'Its lead did not start: No one can lead it.',
+        'O seu líder não começou: No one can lead it.',
+      ],
+    ] as const;
+
+    it.each(NOTES)('words %j in English and in Portuguese', async (note, english, portuguese) => {
+      // Arrange
+      const wording = async (language: string) => {
+        await act(async () => {
+          await i18n.changeLanguage(language);
+        });
+        const { unmount } = renderScreen(anApp({ runs: [{ ...RAN, note }] }));
+        const text = (await screen.findByText('Refresh')).closest('li')?.textContent ?? '';
+        unmount();
+        return text;
+      };
+
+      // Act
+      const en = await wording('en');
+      const pt = await wording('pt-PT');
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+
+      // Assert
+      expect({ en: en.includes(english), pt: pt.includes(portuguese) }).toEqual({
+        en: true,
+        pt: true,
+      });
+    });
+  });
+
+  it.each([
+    ['text an older office kept', 'Started its lead: task task-9.'],
+    ['a kind this console does not know', { kind: 'somethingNew' }],
+    ['an empty object', {}],
+    ['null', null],
+  ])('shows no note it does not know: %s', async (_, old) => {
+    // Arrange
+    const parsed = JSON.parse(JSON.stringify(old));
+
+    // Act
+    renderScreen(anApp({ runs: [{ ...RAN, note: parsed }] }));
+
+    // Assert
+    const item = (await screen.findByText('Refresh')).closest('li');
+    expect(item?.querySelector('p.text-xs')).toBeNull();
   });
 
   it('says the page is opening, and drops a page that comes after the screen closed', async () => {

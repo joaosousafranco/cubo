@@ -1578,6 +1578,20 @@ export const en = {
     running: 'Running…',
     off: 'Switched off',
     ran: '{{when}}, by {{by}}',
+    note: {
+      started: 'Started its lead: task {{taskId}}.',
+      appRemoved: 'The app was removed while its command ran, so its lead did not start.',
+      nothingPrinted: 'It printed nothing, so its lead did not start.',
+      noLead: '{{app}} has no lead, so no lead started.',
+      leadOff: '{{app}} may not hand work to its lead, so its lead did not start.',
+      leadNotAllowed:
+        'Its lead did not start: “{{agentType}}” is not one of the agent types {{app}} may hand work to.',
+      unknownAgentType:
+        'Its lead did not start: “{{agentType}}” is not an agent type of the office.',
+      agentTypesUnread: 'Its lead did not start: the office could not read its agent types.',
+      notStarted: 'Its lead did not start: the office could not start its task.',
+      notStartedBecause: 'Its lead did not start: {{detail}}',
+    },
     by: { you: 'you', tool: 'a person', automation: 'an automation' },
     ok: 'Succeeded',
     failed: 'Failed',

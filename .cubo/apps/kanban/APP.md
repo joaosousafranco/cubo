@@ -18,7 +18,7 @@ markdown file in the template below and passing it to `add` (or piping it with `
 `--by` is required: `add` refuses a card without it and leaves the board as it is. A name has 1 to 80 characters, is
 not `unknown` (in any case) and does not start with `--` (that is the next option, not a name). `--design` links a
 design from `designs_list`. `node .cubo/apps/kanban/board.mjs state` prints the board. Every verb prints the board
-with its `version`, except `start`, which prints the lead's brief.
+with its `version`, except `brief`, which prints the lead's brief.
 
 **The ready gate:** `add` refuses a card whose title or any required section is missing or blank, and names each gap.
 Write `N/A` and a short reason for a section that does not apply; a bare `N/A` does not count. The title has 1 to 120
@@ -39,8 +39,14 @@ Card template (Dependencies, Estimate and Security are optional):
     ## Estimate
     ## Security
 
-**The lead of a card** gets a brief that starts with "Lead kanban card <id>", with the card's sections and its done
-checklist: six verification points. Build the card's work as a normal delivery: goals, acceptance criteria, the
+**The lead of a card** gets a brief that starts with "Lead kanban card <id>" (`brief <id>` prints it and changes
+nothing; it refuses a card that is not in Todo or does not exist). The brief's first instruction is to take the card,
+which moves it to In progress with the lead's name on it; `start` needs `--by` and refuses a card not in Todo, so a
+second Start click cannot make two leads move the same card:
+
+    node .cubo/apps/kanban/board.mjs start <id> --by <your name>
+
+The brief then has the card's sections and its done checklist: six verification points. Build the card's work as a normal delivery: goals, acceptance criteria, the
 specialists who build and check it, and a review. Each point is waiting, passed or failed; mark it with evidence
 (`uncheck` sets one back to waiting, `check` also clears a failure). Every verb that changes a card's progress
 (`check`, `uncheck`, `fail`, `ask`, `answered` and `done`) needs `--by <your name>`, as `add` does, and refuses to run
@@ -61,7 +67,10 @@ When all six pass, move the card to Done; `done` refuses while any point waits o
 
     node .cubo/apps/kanban/board.mjs done <id> --by <your name>
 
-Only the user starts a card, from the board, and clears Done. Do not edit `.cubo/kanban.json` by hand. The board file
+Only the user asks for a card to start, with its Start button on the board, and clears Done. The button runs `brief`
+with the card's id and the platform hands the brief to the app's lead; the lead moves the card when it starts. **Both
+switches must be on in Library › Apps** for that: the Start command itself, and handing work to the lead. With either
+off, no lead starts and the card stays in Todo; the page says so after the run. Do not edit `.cubo/kanban.json` by hand. The board file
 has a `version` (now 1; a board with none counts as 1); a copy of `board.mjs` that does not know a board's version
 still reads it but refuses to change it, and says to update the app.
 
@@ -74,3 +83,8 @@ State: yes
 
 Run: node .cubo/apps/kanban/board.mjs clear-done
 State: yes
+
+## Start
+
+Run: node .cubo/apps/kanban/board.mjs brief
+Lead: yes
