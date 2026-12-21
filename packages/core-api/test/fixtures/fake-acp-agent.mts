@@ -201,9 +201,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** With FAKE_ACP_STREAM=<chunks>,<tools>,<usage>, every answered prompt streams that many updates first, mixed. */
 const [streamChunks = 0, streamTools = 0, streamUsage = 0] = (env.FAKE_ACP_STREAM ?? '')
   .split(',')
-  .map((part) => Number(part) || 0);
+  .map((part) => Math.max(0, Number(part) || 0));
 /** With FAKE_ACP_STREAM_MS, the pause between streamed updates, as a real agent's tokens arrive over time. */
-const streamPauseMs = Number(env.FAKE_ACP_STREAM_MS ?? 0);
+const streamPauseMs = Math.max(0, Number(env.FAKE_ACP_STREAM_MS) || 0);
 
 /** The updates FAKE_ACP_STREAM asks for, the tool calls and usage spread among the message chunks. */
 async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => Promise<void>) {
@@ -219,7 +219,7 @@ async function streamUpdates(turn: number, say: (update: acp.SessionUpdate) => P
       ['tool', behind(tools, streamTools)],
       ['usage', behind(usages, streamUsage)],
     ] as const;
-    const kind = [...next].sort((a, b) => b[1] - a[1])[0]![0];
+    const kind = [...next].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'chunk';
     if (kind === 'chunk') {
       chunks += 1;
       await say({
