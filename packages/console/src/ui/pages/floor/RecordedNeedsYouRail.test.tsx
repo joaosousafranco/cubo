@@ -329,10 +329,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       });
     });
 
-    it.fails('draws neither the scene, the rail, its button nor the counters again for a busy terminal’s recorded events', () => {
-      // Known failure, reported to the floor: the rail's cards read the whole snapshot (DecideList's rows call useSnapshot),
-      // so the two snapshots a terminal tab sends (running, then closed) draw the docked rail again while a card is up.
-      // The terminal's output alone draws nothing. Take `.fails` off once the rows read only what they show.
+    it('draws neither the scene, the rail, its button nor the counters again for a busy terminal’s recorded events', () => {
       // Arrange
       const base = snapshotOf(terminalStream.before);
       const floor = base.floors[0]!;
@@ -391,7 +388,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       expect(Object.fromEntries(commits)).toEqual({});
     });
 
-    it('draws nothing again for the terminal’s output alone, and only the rail for its tab’s two snapshots (the known failure above)', () => {
+    it('draws nothing again for each of the terminal’s events, its output or its tab’s two snapshots, while a card is up', () => {
       // Arrange
       const base = snapshotOf(terminalStream.before);
       const floor = base.floors[0]!;
@@ -450,11 +447,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
       });
 
       // Assert
-      expect(perEvent).toEqual(
-        terminalStream.events.map((event) =>
-          event.type === 'terminal' ? 'terminal:none' : 'snapshot:rail',
-        ),
-      );
+      expect(perEvent).toEqual(terminalStream.events.map((event) => `${event.type}:none`));
     });
   });
 });
