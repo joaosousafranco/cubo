@@ -226,7 +226,7 @@ describe('LivingFloor', () => {
       [aTask({ status: 'working', repeat: REPEAT }), 'working'],
       [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } }), 'needsYou'],
       [aTask({ status: 'idle', playbook: PLAYBOOK }), 'working'],
-      [aTask({ status: 'idle', following: { since: NOW } }), undefined],
+      [aTask({ status: 'idle', following: { since: NOW } }), 'working'],
       [aTask({ status: 'idle' }), 'working'],
       [aTask({ status: 'stopped' }), undefined],
       [aTask({ status: 'failed' }), 'failed'],

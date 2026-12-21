@@ -23,10 +23,10 @@ export const TASK_NEEDS = ['approve', 'question', 'step'] as const;
 export type TaskNeed = (typeof TASK_NEEDS)[number];
 
 /**
- * Why a working task's own turn is not running: it waits for its colleagues, its lead, its next round or its playbook, or
- * it is finishing (its turn ended and the office is making its review packet).
+ * Why a working task's own turn is not running: it waits for its colleagues, its lead, its next round, its playbook or its
+ * pull request to merge, or it is finishing (its turn ended and the office is making its review packet).
  */
-export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'finishing';
+export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'merge' | 'finishing';
 
 /** Where a task stands, as every view names it; closed work names its ending. */
 export type DisplayState =
@@ -42,7 +42,7 @@ export class TaskStates {
   /**
    * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
    * needs you (only when the user has something to do: a permission, a question or a playbook step), ready for review,
-   * delivered (its pull request followed until it merges), failed or stopped. The floor director's desk never needs you: it
+   * failed or stopped; a pull request the office follows keeps it working until it merges and the task closes delivered. The floor director's desk never needs you: it
    * shows working until it fails or stops. Closed work gives its ending: delivered, kept as a branch, or dropped; a sub-task
    * that reported delivered its part.
    */
@@ -89,7 +89,7 @@ export class TaskStates {
    * for; else it is finishing, until the office makes its packet.
    */
   private idleState(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
-    if (task.following) return { state: 'delivered' };
+    if (task.following) return { state: 'working', on: 'merge' };
     if ((task.needsReply?.length ?? 0) > 0) return { state: 'needsYou', need: 'question' };
     if (task.review) return { state: 'readyForReview' };
     const playbook = task.playbook?.state;

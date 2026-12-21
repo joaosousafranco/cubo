@@ -108,6 +108,11 @@ describe('PersonBubbles', () => {
         { tone: 'hand', says: 'needsYou', need: 'question' },
       ],
       [
+        'waits for its pull request to merge',
+        [aTask({ status: 'idle', following: { since: '2026-12-12T10:00:00.000Z' } })],
+        { tone: 'work', says: 'merging' },
+      ],
+      [
         'is finishing between its turn and its packet, never needing the user',
         [aTask({ status: 'idle' })],
         { tone: 'work', says: 'finishing' },
@@ -141,11 +146,6 @@ describe('PersonBubbles', () => {
           }),
         ],
         { tone: 'work', says: 'thinking' },
-      ],
-      [
-        'says its work is delivered while its pull request is followed',
-        [aTask({ status: 'idle', following: { since: '2026-12-12T11:00:00.000Z' } })],
-        { tone: 'done', says: 'delivered' },
       ],
       [
         'waits for the colleagues on its sub-tasks',

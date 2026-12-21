@@ -1115,6 +1115,7 @@ function bubbleText(
     case 'delivered':
     case 'failed':
     case 'finishing':
+    case 'merging':
       return t(`state.${bubble.says}`);
     default:
       return t(`bubble.${bubble.says}`);

@@ -181,6 +181,7 @@ export const en = {
     noTask: 'No task',
     starting: 'starting',
     finishing: 'finishing',
+    merging: 'waiting for the pull request to merge',
     with: 'with {{names}}',
   },
   ending: {

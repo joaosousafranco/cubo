@@ -109,7 +109,7 @@ describe('TaskStates', () => {
       // Assert
       expect(shown).toEqual([
         { state: 'readyForReview' },
-        { state: 'delivered' },
+        { state: 'working', on: 'merge' },
         { state: 'needsYou', need: 'question' },
         { state: 'needsYou', need: 'question' },
         { state: 'needsYou', need: 'step' },
