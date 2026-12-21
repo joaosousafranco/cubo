@@ -233,8 +233,6 @@ export const COMMANDS = {
   'floors.setStaffing': z.object({
     floorId: id,
     autoHire: z.boolean().nullable().optional(),
-    release: z.boolean().optional(),
-    releaseAfterHours: z.number().int().optional(),
   }),
   'floors.close': z.object({ floorId: id, deleteFolder: z.boolean().optional() }),
   'floors.hireLead': z.object({ floorId: id }),
@@ -285,7 +283,6 @@ export const COMMANDS = {
     notes: z.string().max(10000).optional(),
   }),
   'staff.fire': z.object({ staffId: id }),
-  'staff.fireLounge': z.object({ floorId: id, staffIds: z.array(id).min(1).max(500) }),
   'agentTypes.create': z.object({ ...agentTypeInput, floorId: id.optional() }),
   'agentTypes.update': z.object({ agentTypeId: id, ...agentTypeInput }),
   'agentTypes.remove': z.object({ agentTypeId: id, floorId: id.optional() }),

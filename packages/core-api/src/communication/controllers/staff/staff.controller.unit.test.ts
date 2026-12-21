@@ -18,7 +18,6 @@ describe('StaffController', () => {
       hire: answering(),
       update: answering(),
       fire: answering(),
-      fireLounge: answering(),
     });
     app = await communicationTestingApp({
       controllers: [StaffController],
@@ -43,12 +42,6 @@ describe('StaffController', () => {
         ['staff-1', { name: 'Ana' }],
       ],
       ['staff.fire', { staffId: 'staff-1' }, () => staff.fire, ['staff-1']],
-      [
-        'staff.fireLounge',
-        { floorId: 'floor-1', staffIds: ['staff-1'] },
-        () => staff.fireLounge,
-        ['floor-1', ['staff-1']],
-      ],
     ],
   );
 });

@@ -87,8 +87,7 @@ Text on a solid `--warning` fill uses `--warning-foreground` (`text-warning-fore
 ink in both themes (`#010604` in light, `#04140C` in dark), because white reaches only 4.33:1 on the light `#1F8A5B`.
 Never write plain white (`text-white`, `text-white/80`, `text-[#fff]`, `fill-white`, `stroke-white`, `fg: 'white'`,
 `color: '#fff'`, `#ffff`, `#ffffff80`, `fill="white"`, `stroke="white"`, `rgb(255 255 255)`) on a status fill; a test in `theme.test.ts`
-forbids it anywhere in a UI file. `background-color` and `bg-white` are not text and are allowed. The only exemption is
-the ping-pong net in the office scene (`fill="rgb(255 255 255 / 0.75)"`), which is scene art, not text on a fill.
+forbids it anywhere in a UI file. `background-color` and `bg-white` are not text and are allowed. There is no exemption.
 
 A tint such as `bg-warning/15` is not a solid fill: text on it uses `text-foreground`, as `StatusBadge` does, and the
 status colour goes in an icon or a dot beside it. Amber text on a warning tint is not allowed: in light it reaches only
@@ -131,5 +130,5 @@ so `cn('bg-warning/15', late && 'text-warning')` is caught) and pins those ratio
 - Plain, specific and active: say what happens ("New task", "Hire an agent"), and keep an action's name the same
   through the whole flow.
 - Errors say what went wrong and what to do next. Empty states invite the next step.
-- The office vocabulary is shared by the UI and the code: floors, departments, desks, the lounge, tasks, review,
+- The office vocabulary is shared by the UI and the code: floors, departments, desks, tasks, review,
   hiring.

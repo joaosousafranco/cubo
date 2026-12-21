@@ -54,8 +54,6 @@ function queriesFor(office: ReturnType<typeof testOffice>, usage = false) {
     office.visitors,
     office.workshops,
     office.designs,
-    models.staffing,
-    models.staffingPolicies,
     models.playbookRules,
     models.appRules,
     models.designRules,
@@ -253,29 +251,6 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.floorChats).toEqual([{ ...chat, working: false }]);
-  });
-
-  it('says when each person without work leaves', async () => {
-    // Arrange
-    const office = testOffice({
-      staff: [
-        aStaffMember(),
-        aStaffMember({ id: 'busy' }),
-        aStaffMember({ id: 'lost', floorId: 'gone' }),
-      ],
-      tasks: [aTask({ staffId: 'busy', status: 'idle' })],
-    });
-    await office.tasksService.recover();
-
-    // Act
-    const [snapshot] = await queriesFor(office).snapshot();
-
-    // Assert
-    expect(snapshot?.staff.map((member) => [member.id, member.releaseAt])).toEqual([
-      ['staff-1', '2026-12-13T10:00:00.000Z'],
-      ['busy', undefined],
-      ['lost', undefined],
-    ]);
   });
 
   it('shows the connections, whether each holds a sign-in, and fails when they cannot be read', async () => {

@@ -16,8 +16,8 @@ export class PersonBubbles {
   /**
    * The bubble over a person at their desk, from their most pressing open task: the operation they are on (or their plan's
    * step), what they need from the user, who they wait for, when their repeating task runs next, or that their work is done
-   * and waits for the user's review. Nobody in the lounge has one,
-   * nor does a person whose task is only queued.
+   * and waits for the user's review. A person whose task is only queued
+   * has none.
    */
   personBubble(
     snapshot: OfficeSnapshot,

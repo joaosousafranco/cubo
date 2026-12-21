@@ -19,12 +19,11 @@ export type DepartmentGroup = {
   readonly staff: readonly StaffMemberView[];
 };
 
-/** A floor's counts: tasks working, waiting for you and queued, and people without work (the lounge). */
+/** A floor's counts: tasks working, waiting for you and queued, and queued. */
 export type FloorActivity = {
   readonly working: number;
   readonly waiting: number;
   readonly queued: number;
-  readonly idle: number;
 };
 
 const STATUS_PRIORITY: readonly [PersonStatus, readonly TaskStatusView[]][] = [
@@ -34,8 +33,6 @@ const STATUS_PRIORITY: readonly [PersonStatus, readonly TaskStatusView[]][] = [
   ['queued', ['queued']],
   ['idle', ['idle', 'stopped']],
 ];
-
-const HOUR_MS = 60 * 60 * 1000;
 
 const ACTIVE_STATUSES = new Set(['starting', 'working', 'waiting']);
 
@@ -210,7 +207,6 @@ export class OfficeSelectors {
       working: count(['starting', 'working']),
       waiting: count(['waiting']),
       queued: count(['queued']),
-      idle: this.loungeOf(snapshot, floorId).length,
     };
   }
 
@@ -243,28 +239,6 @@ export class OfficeSelectors {
           this.mainTaskOf(snapshot, task).status !== 'closed',
       )
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  }
-
-  /**
-   * The lounge: the people of a floor whose main tasks are all finished. Whoever has an open task that is part of a main task
-   * still open (theirs, or a lead's they report to) keeps their desk, idle or not; so does a helper the lead did not dismiss,
-   * and the floor's lead.
-   */
-  loungeOf(snapshot: OfficeSnapshot, floorId: string): StaffMemberView[] {
-    const lead = this.floorById(snapshot, floorId)?.lead?.staffId;
-    return this.staffOnFloor(snapshot, floorId).filter(
-      (person) =>
-        person.id !== lead &&
-        this.openTasksOf(snapshot, person.id).every(
-          (task) => this.mainTaskOf(snapshot, task).status === 'closed',
-        ) &&
-        !this.helpingOn(snapshot, person.id),
-    );
-  }
-
-  /** Whole hours until a person leaves, one at the least: they go at the next hourly check. */
-  hoursUntil(releaseAt: string, now: number): number {
-    return Math.max(1, Math.ceil((Date.parse(releaseAt) - now) / HOUR_MS));
   }
 
   /** How many people hold a running session now: each counts once, however many of their tasks run. */

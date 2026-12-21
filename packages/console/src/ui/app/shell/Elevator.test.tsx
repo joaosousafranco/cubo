@@ -29,7 +29,7 @@ describe('Elevator', () => {
       'link',
     );
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
-      ['2billing1 free', null],
+      ['2billing', null],
       ['1orders-api2 working1 waiting1 queued', 'page'],
     ]);
   });

@@ -29,11 +29,4 @@ export class StaffController {
   ): Promise<CommandResult> {
     return commandResult(await this.staff.fire(staffId));
   }
-
-  @Command('staff.fireLounge')
-  async fireLounge(
-    @CommandInput('staff.fireLounge') { floorId, staffIds }: ParsedCommand<'staff.fireLounge'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.staff.fireLounge(floorId, staffIds));
-  }
 }

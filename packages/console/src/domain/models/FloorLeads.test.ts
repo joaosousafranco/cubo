@@ -67,18 +67,11 @@ describe('FloorLeads', () => {
     expect(history.map((each) => each.id)).toEqual(['e-1', 'e-2', 'e-3', 'e-4', 'e-5', 'e-6']);
   });
 
-  it('seats the lead first in their department, and keeps them out of the lounge', () => {
+  it('seats the lead first in their department', () => {
     // Act
     const [group] = selectors.departmentGroups(SNAPSHOT, SNAPSHOT.floors[0]!);
-    const lounge = selectors.loungeOf(SNAPSHOT, 'floor-1');
 
     // Assert
-    expect({
-      desks: group?.staff.map((each) => each.name),
-      lounge: lounge.map((each) => each.name),
-    }).toEqual({
-      desks: ['Rui', 'Ada', 'Eva'],
-      lounge: ['Ada', 'Eva'],
-    });
+    expect(group?.staff.map((each) => each.name)).toEqual(['Rui', 'Ada', 'Eva']);
   });
 });

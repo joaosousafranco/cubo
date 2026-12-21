@@ -14,7 +14,6 @@ import { ManifestDialog } from './ManifestDialog';
 import {
   CloseTaskDialog,
   FireDialog,
-  FireLoungeDialog,
   HireDialog,
   HireDirectorDialog,
   MessageDirectorDialog,
@@ -56,8 +55,6 @@ function dialogFor(dialog: DialogRequest | undefined) {
       return <FireDialog staffId={dialog.staffId} />;
     case 'closeTask':
       return <CloseTaskDialog taskId={dialog.taskId} />;
-    case 'fireLounge':
-      return <FireLoungeDialog floorId={dialog.floorId} />;
     case 'newTask':
       return (
         <NewTaskDialog floorId={dialog.floorId} staffId={dialog.staffId} prompt={dialog.prompt} />

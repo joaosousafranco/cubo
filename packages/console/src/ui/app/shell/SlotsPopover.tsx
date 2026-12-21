@@ -11,7 +11,6 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { IconButton } from '../../components/IconButton';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
-import { Input } from '../../components/primitives/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/primitives/popover';
 import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
@@ -21,9 +20,6 @@ import { useCurrentFloor } from '../useCurrentFloor';
 
 /** The bounds the office keeps: slots and the hours a person stays after their last task. */
 export const MAX_SLOTS = 20;
-const MIN_KEEP_HOURS = 2;
-const MAX_KEEP_HOURS = 2160;
-const DEFAULT_KEEP_HOURS = 48;
 
 type FloorAutoHire = 'office' | 'on' | 'off';
 
@@ -100,20 +96,10 @@ function Suggestion({ view, slots }: { view: SlotsView; slots: number }) {
   );
 }
 
-/** How long the floor keeps people after their last task: committed on leaving the field or Enter, within the bounds. */
+/** The floor's own staffing: whether it hires when everyone of a type works, or follows the office. */
 function FloorStaffing({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const release = floor.staffing?.release ?? true;
-  const saved = floor.staffing?.releaseAfterHours ?? DEFAULT_KEEP_HOURS;
-  const [hours, setHours] = useState(String(saved));
-  const commit = () => {
-    const typed = Math.round(Number(hours)) || saved;
-    const next = Math.min(MAX_KEEP_HOURS, Math.max(MIN_KEEP_HOURS, typed));
-    setHours(String(next));
-    if (next !== saved)
-      void run('floors.setStaffing', { floorId: floor.id, releaseAfterHours: next });
-  };
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-2 text-xs font-medium text-muted-foreground">
@@ -139,35 +125,6 @@ function FloorStaffing({ floor }: { floor: FloorView }) {
           <option value="off">{t('slots.autoHireOff')}</option>
         </NativeSelect>
       </label>
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor="slots-release" className="text-sm">
-          {t('slots.release')}
-        </label>
-        <Switch
-          id="slots-release"
-          checked={release}
-          onCheckedChange={(on) =>
-            void run('floors.setStaffing', { floorId: floor.id, release: on })
-          }
-        />
-      </div>
-      <label className="flex items-center justify-between gap-3 text-sm">
-        <span className={cn(!release && 'text-muted-foreground')}>{t('slots.keepHours')}</span>
-        <Input
-          type="number"
-          min={MIN_KEEP_HOURS}
-          max={MAX_KEEP_HOURS}
-          disabled={!release}
-          value={hours}
-          onChange={(event) => setHours(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commit();
-          }}
-          className="h-8 w-20 tabular-nums"
-        />
-      </label>
-      <p className="text-xs text-pretty text-muted-foreground">{t('slots.releaseHint')}</p>
     </fieldset>
   );
 }

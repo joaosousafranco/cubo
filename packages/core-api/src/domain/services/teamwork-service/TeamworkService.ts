@@ -283,7 +283,7 @@ export class TeamworkService {
 
   /**
    * The lead of a task lets a colleague go from it: their part stops and closes without a report, and they no longer belong
-   * to the task, so they go to the lounge. Delegating to them by name brings them back.
+   * to the task, so they leave the office at once, unless they still work on another task.
    */
   async dismiss(taskId: string, name: string): Promise<Result<string, TeamworkFailure>> {
     const from = this.journal.get(taskId);
@@ -311,8 +311,10 @@ export class TeamworkService {
       // The sub-task is in the journal: it was just read from it, and closing keeps it.
       this.journal.save({ ...this.journal.get(subTask.id)!, dismissedAt: this.clock.now() });
     }
+    // The dismissal happened: a storage failure letting people go is not its failure, the hourly check goes on.
+    const [released] = await this.staffService.releaseFree(from.floorId);
     this.events.publish({ type: 'office.changed' });
-    return Ok(this.teamwork.describeDismissal(person.name));
+    return Ok(this.teamwork.describeDismissal(person.name, released?.includes(person.id) === true));
   }
 
   /**

@@ -316,21 +316,6 @@ describe('StaffService', () => {
       ]);
     });
 
-    it('never fires the director with the lounge', async () => {
-      // Arrange
-      const office = testOffice({ floors: [LED], staff: [aStaffMember()] });
-      await office.journal.load();
-
-      // Act
-      const [result] = await office.staffService.fireLounge('floor-1', ['staff-1']);
-
-      // Assert
-      expect({ result, left: office.staff.all().map((m) => m.id) }).toEqual({
-        result: { fired: [], kept: ['staff-1'] },
-        left: ['staff-1'],
-      });
-    });
-
     it('says when it cannot read the floor', async () => {
       // Arrange
       const office = testOffice({ floors: [LED], staff: [aStaffMember()] });
@@ -340,10 +325,9 @@ describe('StaffService', () => {
       const [, updateFailure] = await office.staffService.update('staff-1', {
         departmentId: 'dep-2',
       });
-      const [, loungeFailure] = await office.staffService.fireLounge('floor-1', ['staff-1']);
 
       // Assert
-      expect([updateFailure, loungeFailure]).toEqual([STORAGE, STORAGE]);
+      expect(updateFailure).toEqual(STORAGE);
     });
   });
 
@@ -433,158 +417,86 @@ describe('StaffService', () => {
       });
     });
 
-    it('fires the lounge as the user saw it: anyone who got work, helps on an open task or left the floor stays', async () => {
+    it('lets go of people whose work ended, and keeps the head desk, stopped work, helpers of open tasks, new hires and people queued work fits', async () => {
       // Arrange
       const office = testOffice({
+        floors: [aFloor({ lead: { staffId: 'lead', since: TEST_NOW } }), aFloor({ id: 'floor-2' })],
         staff: [
-          aStaffMember(),
-          aStaffMember({ id: 'staff-2', name: 'Ana' }),
-          aStaffMember({ id: 'staff-3', name: 'Rui', floorId: 'floor-2' }),
-          aStaffMember({ id: 'staff-4', name: 'Eva' }),
-          aStaffMember({ id: 'staff-5', name: 'Zé' }),
+          aStaffMember({ id: 'lead' }),
+          aStaffMember({ id: 'done', name: 'Rita' }),
+          aStaffMember({ id: 'stopped' }),
+          aStaffMember({ id: 'helper' }),
+          aStaffMember({ id: 'fresh' }),
+          aStaffMember({ id: 'fits', agentTypeId: 'reviewer' }),
+          aStaffMember({ id: 'other', floorId: 'floor-2' }),
+          aStaffMember({ id: 'lost', floorId: 'gone' }),
         ],
         tasks: [
-          aTask({ staffId: 'staff-2', status: 'idle' }),
-          aTask({ id: 'task-4', staffId: 'staff-4', status: 'stopped' }),
-          aTask({ id: 'task-5', staffId: 'staff-2', status: 'idle' }),
-          aTask({ id: 'task-6', staffId: 'staff-5', status: 'closed', parentTaskId: 'task-5' }),
+          aTask({ id: 't-done', staffId: 'done', status: 'closed' }),
+          aTask({ id: 't-stopped', staffId: 'stopped', status: 'stopped' }),
+          aTask({ id: 't-main', staffId: 'lead', status: 'idle' }),
+          aTask({ id: 't-help', staffId: 'helper', status: 'closed', parentTaskId: 't-main' }),
+          aTask({ id: 't-fits', staffId: 'fits', status: 'closed', agentTypeId: 'reviewer' }),
+          aTask({ id: 't-queued', staffId: undefined, status: 'queued', agentTypeId: 'reviewer' }),
+          aTask({ id: 't-other', staffId: 'other', status: 'closed', floorId: 'floor-2' }),
+          aTask({ id: 't-lost', staffId: 'lost', status: 'closed' }),
         ],
       });
       await office.journal.load();
 
       // Act
-      const [result] = await office.staffService.fireLounge('floor-1', [
-        'staff-1',
-        'staff-2',
-        'staff-3',
-        'staff-4',
-        'staff-5',
-        'staff-1',
-        'nope',
-      ]);
-
-      // Assert
-      expect({
-        result,
-        left: office.staff.all().map((m) => m.id),
-        stopped: office.journal.get('task-4')?.status,
-      }).toEqual({
-        result: { fired: ['staff-1', 'staff-4'], kept: ['staff-2', 'staff-3', 'staff-5', 'nope'] },
-        left: ['staff-2', 'staff-3', 'staff-5'],
-        stopped: 'closed',
-      });
-    });
-
-    it.each([
-      ['list', 'list'],
-      ['remove', 'remove'],
-    ] as const)(
-      'reports a storage failure from staff.%s when firing the lounge',
-      async (_, operation) => {
-        // Arrange
-        const office = testOffice();
-        office.staff.failOn(operation, STORAGE);
-
-        // Act
-        const [, failure] = await office.staffService.fireLounge('floor-1', ['staff-1']);
-
-        // Assert
-        expect(failure).toEqual(STORAGE);
-      },
-    );
-
-    it('releases people without work for longer than their floor allows, and tells how long', async () => {
-      // Arrange
-      const office = testOffice({
-        floors: [
-          aFloor({ departments: DEPARTMENTS }),
-          aFloor({ id: 'floor-2', staffing: { release: false } }),
-          aFloor({ id: 'floor-3', staffing: { releaseAfterHours: 100 } }),
-        ],
-        staff: [
-          aStaffMember({ hiredAt: '2026-12-08T10:00:00.000Z' }),
-          aStaffMember({ id: 'held', hiredAt: '2026-12-01T10:00:00.000Z', departmentId: 'dep-2' }),
-          aStaffMember({ id: 'off', floorId: 'floor-2', hiredAt: '2026-12-01T10:00:00.000Z' }),
-          aStaffMember({ id: 'patient', floorId: 'floor-3', hiredAt: '2026-12-08T10:00:00.000Z' }),
-          aStaffMember({ id: 'fresh', hiredAt: '2026-12-10T10:00:00.000Z', departmentId: 'dep-2' }),
-          aStaffMember({ id: 'lost', floorId: 'gone', hiredAt: '2026-12-01T10:00:00.000Z' }),
-        ],
-        tasks: [aTask({ staffId: 'held', status: 'stopped' })],
-      });
-      await office.journal.load();
-
-      // Act
-      const [released] = await office.staffService.releaseIdle();
+      const [released] = await office.staffService.releaseFree('floor-1');
 
       // Assert
       expect({ released, notices: office.events.notices }).toEqual({
-        released: ['staff-1'],
-        notices: [
-          expect.objectContaining({ kind: 'released', name: 'Rita', withoutWorkHours: 72 }),
+        released: ['done'],
+        notices: [expect.objectContaining({ kind: 'released', name: 'Rita' })],
+      });
+    });
+
+    it('lets go of whoever handed a task over, though the release did not run then, and keeps a hand hire with no task yet', async () => {
+      // Arrange
+      const office = testOffice({
+        staff: [
+          aStaffMember({ id: 'gave', name: 'Rita' }),
+          aStaffMember({ id: 'next', agentTypeId: 'tester' }),
+          aStaffMember({ id: 'fresh' }),
         ],
-      });
-    });
-
-    it('keeps the floor’s lead at the head desk without work', async () => {
-      // Arrange
-      const office = testOffice({
-        floors: [aFloor({ lead: { staffId: 'staff-1', since: TEST_NOW } })],
-        staff: [aStaffMember({ hiredAt: '2026-12-01T10:00:00.000Z' })],
-      });
-      await office.journal.load();
-
-      // Act
-      const [released] = await office.staffService.releaseIdle();
-
-      // Assert
-      expect(released).toEqual([]);
-    });
-
-    it('counts the time without work from the close of their last task', async () => {
-      // Arrange
-      const office = testOffice({
-        staff: [aStaffMember({ hiredAt: '2026-12-01T10:00:00.000Z' })],
         tasks: [
-          aTask({ status: 'closed', closedAt: '2026-12-10T10:00:00.000Z' }),
-          aTask({ id: 'task-2', status: 'closed', updatedAt: '2026-12-02T10:00:00.000Z' }),
-        ],
-      });
-      await office.journal.load();
-
-      // Act
-      const [released] = await office.staffService.releaseIdle();
-
-      // Assert
-      expect(released).toEqual([]);
-    });
-
-    it('keeps someone while queued work on their floor fits what they know', async () => {
-      // Arrange
-      const office = testOffice({
-        floors: [aFloor({ departments: DEPARTMENTS }), aFloor({ id: 'floor-2' })],
-        staff: [aStaffMember({ hiredAt: '2026-12-01T10:00:00.000Z' })],
-        tasks: [
-          aTask({ id: 'fits', staffId: undefined, status: 'queued' }),
           aTask({
-            id: 'other-type',
-            staffId: undefined,
-            status: 'queued',
-            agentTypeId: 'reviewer',
+            staffId: 'next',
+            agentTypeId: 'tester',
+            status: 'working',
+            handedOverFrom: ['gave'],
           }),
-          aTask({ id: 'other-floor', staffId: undefined, status: 'queued', floorId: 'floor-2' }),
-          aTask({ id: 'theirs', staffId: 'someone-else', status: 'queued' }),
-          aTask({ id: 'started', staffId: undefined, status: 'closed' }),
         ],
       });
       await office.journal.load();
 
       // Act
-      const [kept] = await office.staffService.releaseIdle();
-      office.journal.save({ ...office.journal.get('fits')!, status: 'closed' });
-      const [released] = await office.staffService.releaseIdle();
+      const [released] = await office.staffService.releaseFree();
 
       // Assert
-      expect({ kept, released }).toEqual({ kept: [], released: ['staff-1'] });
+      expect(released).toEqual(['gave']);
+    });
+
+    it('lets go across every floor when none is given, and a person whose work ended long ago too', async () => {
+      // Arrange
+      const office = testOffice({
+        floors: [aFloor(), aFloor({ id: 'floor-2' })],
+        staff: [aStaffMember(), aStaffMember({ id: 'staff-2', floorId: 'floor-2' })],
+        tasks: [
+          aTask({ status: 'closed', closedAt: '2026-01-01T00:00:00.000Z' }),
+          aTask({ id: 'task-2', staffId: 'staff-2', floorId: 'floor-2', status: 'closed' }),
+        ],
+      });
+      await office.journal.load();
+
+      // Act
+      const [released] = await office.staffService.releaseFree();
+
+      // Assert
+      expect(released).toEqual(['staff-1', 'staff-2']);
     });
 
     it.each([
@@ -592,16 +504,18 @@ describe('StaffService', () => {
       ['staff', 'list'],
       ['staff', 'remove'],
     ] as const)(
-      'reports a storage failure from %s.%s when releasing',
+      'reports a storage failure from %s.%s when letting people go',
       async (repository, operation) => {
         // Arrange
         const office = testOffice({
-          staff: [aStaffMember({ hiredAt: '2026-12-01T10:00:00.000Z' })],
+          staff: [aStaffMember()],
+          tasks: [aTask({ status: 'closed' })],
         });
+        await office.journal.load();
         office[repository].failOn(operation, STORAGE);
 
         // Act
-        const [, failure] = await office.staffService.releaseIdle();
+        const [, failure] = await office.staffService.releaseFree();
 
         // Assert
         expect(failure).toEqual(STORAGE);

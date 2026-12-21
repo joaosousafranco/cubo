@@ -25,6 +25,7 @@ import { Clock } from '../../ports/System';
 import { CHECK_TIMEOUT_MS, ReviewDesk } from '../review-desk/ReviewDesk';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RulesService } from '../rules-service/RulesService';
+import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -59,6 +60,7 @@ export class PlaybookRunner {
     private readonly turnReading: TurnReading,
     private readonly taskLifecycle: TaskLifecycle,
     private readonly reviewRules: Review,
+    @Inject(forwardRef(() => StaffService)) private readonly staffService: StaffService,
   ) {}
 
   /**
@@ -152,7 +154,11 @@ export class PlaybookRunner {
       );
       return Ok(undefined);
     }
-    return this.runner.handOver(task.id, agentType);
+    const handedOver = await this.runner.handOver(task.id, agentType);
+    // The person before has given the task up and has no work: they leave the office.
+    // A storage failure here is not the hand-over's: the task keeps who gave it up, so the hourly check lets them go.
+    await this.staffService.releaseFree(task.floorId);
+    return handedOver;
   }
 
   private block(task: Task, playbook: TaskPlaybook): void {

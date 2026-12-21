@@ -45,29 +45,11 @@ export type Room = {
 
 export type Point = { readonly x: number; readonly y: number };
 
-/** What a person does in the lounge: sit on the sofa or a bean bag, play ping-pong or the arcade, or stand and chat. */
-export type LoungeActivity = 'sofa' | 'paddle' | 'beanbag' | 'arcade' | 'chat';
-
-export type LoungeSpot = Point & {
-  readonly person: StaffMemberView;
-  readonly activity: LoungeActivity;
-  /** Whether they face the other way, as the second player at a table does. */
-  readonly mirror: boolean;
-};
-
-/** The room where people without work wait: after the departments, a room wide, or the floor's width on a row of its own. */
-export type Lounge = Point & {
-  readonly width: number;
-  readonly depth: number;
-  readonly spots: readonly LoungeSpot[];
-};
-
 /** The open floor everything stands on, in tiles: its back corner and size. */
 export type Plate = Point & { readonly width: number; readonly depth: number };
 
 export type OfficeLayout = {
   readonly rooms: readonly Room[];
-  readonly lounge: Lounge | null;
   readonly plate: Plate;
   readonly bounds: {
     readonly minX: number;
@@ -85,74 +67,18 @@ export function project(x: number, y: number): Point {
 /** A tile measure to a tenth, so sums of pitches stay exact. */
 const round = (value: number) => Math.round(value * 10) / 10;
 
-const LOUNGE_WIDTH = 8;
-const LOUNGE_DEPTH = 5;
-/**
- * Where the first people in the lounge go, from its back corner, far enough apart for each name card to fit under its
- * person; whoever comes after them stands and chats in rows at the front, which deepen the lounge.
- */
-const LOUNGE_PLACES: readonly (Point & { activity: LoungeActivity; mirror?: boolean })[] = [
-  { x: 1.2, y: 1.3, activity: 'sofa' },
-  { x: 3.4, y: 1.3, activity: 'sofa' },
-  { x: 5.0, y: 2.0, activity: 'paddle' },
-  { x: 7.3, y: 2.0, activity: 'paddle', mirror: true },
-  { x: 5.3, y: 4.0, activity: 'beanbag' },
-  { x: 7.4, y: 4.0, activity: 'beanbag' },
-  { x: 7.1, y: 0.8, activity: 'arcade' },
-];
-/** How far apart people stand at the front: two tiles, so their name cards step clear of each other. */
-const CHAT_STEP = { x: 2, y: 2 };
-
-/** Where each person in the lounge goes, and how deep the lounge must be to hold them. */
-export function loungeSpots(
-  x: number,
-  y: number,
-  width: number,
-  idle: readonly StaffMemberView[],
-): { spots: LoungeSpot[]; depth: number } {
-  const front = Math.max(1, Math.floor((width - 1) / CHAT_STEP.x));
-  const standing = Math.max(0, idle.length - LOUNGE_PLACES.length);
-  const rows = Math.ceil(standing / front);
-  const depth = LOUNGE_DEPTH + rows * CHAT_STEP.y;
-  const spots = idle.map((person, index) => {
-    const place = LOUNGE_PLACES[index];
-    if (place)
-      return {
-        x: x + place.x,
-        y: y + place.y,
-        person,
-        activity: place.activity,
-        mirror: place.mirror ?? false,
-      };
-    const k = index - LOUNGE_PLACES.length;
-    return {
-      x: round(x + 1 + (k % front) * CHAT_STEP.x),
-      y: round(y + LOUNGE_DEPTH + 0.6 + Math.floor(k / front) * CHAT_STEP.y),
-      person,
-      activity: 'chat' as const,
-      mirror: false,
-    };
-  });
-  return { spots, depth };
-}
-
 /**
  * Lays the departments out on one open floor: a zone each, with benches of desks, a desk for each person at work and a
- * free one to hire into. Whoever has no work (the `idle`) leaves their desk for the lounge, the corner after the zones.
+ * free one to hire into. Everyone sits at a desk of their department, with work or without.
  */
-export function layoutOffice(
-  groups: readonly DepartmentGroup[],
-  idle: readonly StaffMemberView[] = [],
-): OfficeLayout {
-  const away = new Set(idle.map((person) => person.id));
+export function layoutOffice(groups: readonly DepartmentGroup[]): OfficeLayout {
   const sized = groups.map(({ department, staff }) => {
-    const working = staff.filter((person) => !away.has(person.id));
-    const slots = working.length + 1;
+    const slots = staff.length + 1;
     const columns = Math.min(DESK_COLUMNS, slots);
     const rows = Math.ceil(slots / DESK_COLUMNS);
     return {
       department,
-      staff: working,
+      staff,
       columns,
       width: round(columns * DESK_PITCH + 1),
       depth: round(rows * BENCH_PITCH + 0.2),
@@ -160,10 +86,8 @@ export function layoutOffice(
   });
 
   const rooms: Room[] = [];
-  let lounge: Lounge | null = null;
-  const loungeIndex = sized.length > 0 ? sized.length : -1;
   let rowY = 0;
-  for (let start = 0; start <= loungeIndex || start < sized.length; start += ROOMS_PER_ROW) {
+  for (let start = 0; start < sized.length; start += ROOMS_PER_ROW) {
     const row = sized.slice(start, start + ROOMS_PER_ROW);
     let x = 0;
     for (const room of row) {
@@ -182,19 +106,12 @@ export function layoutOffice(
       });
       x = round(x + room.width + CORRIDOR);
     }
-    let rowDepth = Math.max(0, ...row.map((room) => room.depth));
-    if (loungeIndex >= start && loungeIndex < start + ROOMS_PER_ROW) {
-      // Alone on its row, it takes the width of the rooms above it.
-      const width = row.length === 0 ? Math.max(LOUNGE_WIDTH, widestRow(rooms)) : LOUNGE_WIDTH;
-      const { spots, depth } = loungeSpots(x, rowY, width, idle);
-      lounge = { x, y: rowY, width, depth: Math.max(depth, rowDepth), spots };
-      rowDepth = lounge.depth;
-    }
+    const rowDepth = Math.max(0, ...row.map((room) => room.depth));
     rowY = round(rowY + rowDepth + CORRIDOR);
   }
 
-  const plate = plateOf(lounge ? [...rooms, lounge] : rooms);
-  return { rooms, lounge, plate, bounds: boundsOf(plate) };
+  const plate = plateOf(rooms);
+  return { rooms, plate, bounds: boundsOf(plate) };
 }
 
 function plateOf(areas: readonly (Point & { width: number; depth: number })[]): Plate {
@@ -206,10 +123,6 @@ function plateOf(areas: readonly (Point & { width: number; depth: number })[]): 
     width: round(width + 2 * PLATE_MARGIN),
     depth: round(depth + 2 * PLATE_MARGIN),
   };
-}
-
-function widestRow(rooms: readonly Room[]): number {
-  return Math.max(0, ...rooms.map((room) => room.x + room.width));
 }
 
 /** How tall the back walls stand, in pixels. */

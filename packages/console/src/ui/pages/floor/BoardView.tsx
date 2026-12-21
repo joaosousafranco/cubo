@@ -1,6 +1,6 @@
 import type { FloorView, StaffMemberView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { EllipsisVertical, NotebookPen, Sofa, UserPlus, UserX } from 'lucide-react';
+import { EllipsisVertical, NotebookPen, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { LivingFloor } from '../../../domain/models/LivingFloor';
@@ -12,7 +12,6 @@ import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { Avatar } from '../../components/people/Avatar';
 import { LeadBadge } from '../../components/people/LeadSeat';
 import { PersonHover } from '../../components/people/PersonHover';
-import { leavesIn } from '../../components/people/ReleaseCountdown';
 import { Button } from '../../components/primitives/button';
 import {
   DropdownMenu,
@@ -28,8 +27,6 @@ import { SignBadge, SignPill } from './WorkSignMark';
 type BoardProps = {
   readonly floor: FloorView;
   readonly groups: readonly DepartmentGroup[];
-  /** Whoever has no work: they wait in the lounge, not in their department. */
-  readonly lounge?: readonly StaffMemberView[];
   readonly onPerson: (person: StaffMemberView, anchor: Element) => void;
   /** The clock or the whiteboard card was picked; the floor's whiteboard opens over the view. */
   readonly onOpenBoard: () => void;
@@ -162,8 +159,6 @@ function BoardPerson({
   const snapshot = useSnapshot();
   const sign = workSigns.workSign(snapshot, person);
   const task = selectors.currentTaskOf(snapshot, person.id);
-  const { t } = useTranslation();
-  const leaves = leavesIn(selectors, person.releaseAt, t);
   return (
     <li>
       <PersonHover person={person}>
@@ -189,11 +184,6 @@ function BoardPerson({
             </span>
             {task && <span className="mt-1 block truncate text-xs">{task.title}</span>}
             {task && <RepeatStatus task={task} className="mt-0.5" />}
-            {leaves && (
-              <span className="mt-1 block truncate text-xs text-muted-foreground">
-                {t('floor.withoutWork', { time: leaves })}
-              </span>
-            )}
           </span>
         </button>
       </PersonHover>
@@ -201,17 +191,15 @@ function BoardPerson({
   );
 }
 
-/** The floor as a board: a column per department, a card per person at work, and the lounge for whoever has none. */
-export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }: BoardProps) {
+/** The floor as a board: a column per department, and a card per person. */
+export function BoardView({ floor, groups, onPerson, onOpenBoard }: BoardProps) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
-  const away = new Set(lounge.map((person) => person.id));
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
       <BoardSummary floor={floor} onOpenBoard={onOpenBoard} />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
-        {groups.map(({ department, staff: everyone }) => {
-          const staff = everyone.filter((person) => !away.has(person.id));
+        {groups.map(({ department, staff }) => {
           return (
             <section
               key={department.id}
@@ -286,38 +274,6 @@ export function BoardView({ floor, groups, lounge = [], onPerson, onOpenBoard }:
             </section>
           );
         })}
-        {groups.length > 0 && (
-          <section
-            aria-label={t('floor.lounge')}
-            className="flex flex-col gap-3 rounded-xl border border-dashed bg-muted/30 p-3"
-          >
-            <header className="flex items-center gap-2">
-              <Sofa className="size-4 text-muted-foreground" aria-hidden />
-              <h3 className="flex-1 truncate text-sm font-semibold">{t('floor.lounge')}</h3>
-              {lounge.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  aria-label={t('floor.fireLounge')}
-                  title={t('floor.fireLounge')}
-                  onClick={() => openDialog({ kind: 'fireLounge', floorId: floor.id })}
-                >
-                  <UserX />
-                </Button>
-              )}
-            </header>
-            {lounge.length === 0 ? (
-              <p className="px-1 text-sm text-muted-foreground">{t('floor.loungeEmpty')}</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {lounge.map((person) => (
-                  <BoardPerson key={person.id} person={person} onPerson={onPerson} />
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
       </div>
     </div>
   );

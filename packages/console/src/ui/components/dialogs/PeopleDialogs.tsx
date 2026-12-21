@@ -4,7 +4,6 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { Shuffle } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { z } from 'zod';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -430,53 +429,5 @@ export function CloseTaskDialog({ taskId }: { taskId: string }) {
         return !failure;
       }}
     />
-  );
-}
-
-const loungeFiring = z.object({ kept: z.array(z.string()) });
-
-/** Fires the people of a floor's lounge as the dialog shows them; anyone who got work meanwhile stays, and is named. */
-export function FireLoungeDialog({ floorId }: { floorId: string }) {
-  const selectors = useInjection(OfficeSelectors);
-  const { t } = useTranslation();
-  const { run } = useInjection(OfficeStore);
-  const snapshot = useSnapshot();
-  const [shown] = useState(() => selectors.loungeOf(snapshot, floorId));
-  const stopped = shown.filter(
-    (person) => selectors.openTasksOf(snapshot, person.id).length > 0,
-  ).length;
-  const count = shown.length;
-  return (
-    <FormDialog
-      title={t('dialogs.fireLounge.title', { count })}
-      description={t('dialogs.fireLounge.lead')}
-      submitLabel={t('dialogs.fireLounge.submit', { count })}
-      destructive
-      canSubmit={count > 0}
-      onSubmit={async () => {
-        const [value, failure] = await run('staff.fireLounge', {
-          floorId,
-          staffIds: shown.map((person) => person.id),
-        });
-        const kept = loungeFiring.safeParse(value);
-        if (kept.success && kept.data.kept.length > 0) {
-          const names = kept.data.kept
-            .map((id) => shown.find((person) => person.id === id)?.name ?? id)
-            .join(', ');
-          toast.info(t('dialogs.fireLounge.kept', { names }));
-        }
-        return !failure;
-      }}
-    >
-      <p className="text-sm">
-        {t('dialogs.fireLounge.who', { names: shown.map((person) => person.name).join(', ') })}
-      </p>
-      {stopped > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {t('dialogs.fireLounge.stopped', { count: stopped })}
-        </p>
-      )}
-      <p className="text-sm text-muted-foreground">{t('dialogs.fireLounge.stays')}</p>
-    </FormDialog>
   );
 }

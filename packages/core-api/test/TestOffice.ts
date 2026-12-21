@@ -389,7 +389,6 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffMemberRules,
     models.hireNames,
     models.staffing,
-    models.staffingPolicies,
     models.taskLifecycle,
     // The lead and the staff each need the other: the staff reach the lead once it is built below.
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
@@ -478,6 +477,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     attachments,
     notices,
     lead,
+    staffService,
     playbookLibrary,
     settingsProvider,
     new TaskNotices(),
@@ -586,6 +586,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.turnReading,
     models.taskLifecycle,
     models.review,
+    staffService,
   );
   const teamwork = new TeamworkService(
     journal,

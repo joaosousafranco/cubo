@@ -96,42 +96,6 @@ describe('PersonDrawer', () => {
     });
   });
 
-  it('tags an auto-hired person and says when they leave without work', () => {
-    // Arrange
-    const releaseAt = new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString();
-
-    // Act
-    renderWithOffice(<PersonDrawer />, {
-      route,
-      snapshot: aSnapshot({ staff: [aPerson({ autoHired: true, releaseAt })] }),
-    });
-
-    // Assert
-    const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect({
-      tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 18 h') !== null,
-    }).toEqual({ tag: true, leaves: true });
-  });
-
-  it('says only when someone hired by the user leaves', () => {
-    // Arrange
-    const releaseAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-
-    // Act
-    renderWithOffice(<PersonDrawer />, {
-      route,
-      snapshot: aSnapshot({ staff: [aPerson({ releaseAt })] }),
-    });
-
-    // Assert
-    const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect({
-      tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText('Without work · leaves in 3 h') !== null,
-    }).toEqual({ tag: false, leaves: true });
-  });
-
   it('tags a person hired for one task', () => {
     // Act
     renderWithOffice(<PersonDrawer />, {
@@ -155,10 +119,7 @@ describe('PersonDrawer', () => {
 
     // Assert
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect({
-      tag: within(drawer).queryByText('auto-hired') !== null,
-      leaves: within(drawer).queryByText(/leaves in/) !== null,
-    }).toEqual({ tag: true, leaves: false });
+    expect(within(drawer).queryByText('auto-hired')).not.toBeNull();
   });
 
   it("shows the person's model, and warns with a way out when it left the catalog", async () => {

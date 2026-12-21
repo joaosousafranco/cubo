@@ -65,19 +65,6 @@ describe('noticeView', () => {
     });
   });
 
-  it('tells how long someone was without work before they left', () => {
-    // Act
-    const view = viewOf({
-      kind: 'released',
-      name: 'Rita',
-      agentTypeId: 'software-engineer',
-      withoutWorkHours: 49,
-    });
-
-    // Assert
-    expect(view.title).toBe('Rita left after 2 days without work');
-  });
-
   it('tells who took a task and opens it', () => {
     // Act
     const view = viewOf(outcome());
