@@ -630,6 +630,42 @@ describe('FloorPage · the Needs-you rail', () => {
       });
     });
 
+    it('moves the wall counters left of the rail while it is open over the view, below the width it docks at', async () => {
+      // Arrange
+      const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const signs = () => container.querySelector('[data-floor-signs]')?.className ?? '';
+      const closed = signs().includes('@2xl:right-[21rem]');
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
+      const open = signs();
+      await user.keyboard('{Escape}');
+
+      // Assert
+      expect({
+        closed,
+        open: [open.includes('@2xl:right-[21rem]'), open.includes('@4xl:right-3')],
+        after: signs().includes('@2xl:right-[21rem]'),
+      }).toEqual({ closed: false, open: [true, true], after: false });
+    });
+
+    it('keeps a row above the board for the Needs-you button wherever it shows, so it covers no card', async () => {
+      // Arrange
+      localStorage.setItem('cubo.floorLook', 'board');
+      const { user, container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const box = () => container.querySelector('[data-board-box]')?.className ?? '';
+      const docked = box();
+
+      // Act
+      await user.click(within(rail()).getByRole('button', { name: 'Fold the Needs-you list' }));
+
+      // Assert
+      expect({
+        docked: [docked.includes('pt-10'), docked.includes('@4xl:pt-0')],
+        folded: [box().includes('pt-10'), box().includes('@4xl:pt-0')],
+      }).toEqual({ docked: [true, true], folded: [true, false] });
+    });
+
     it('takes focus into the rail it opens, closes it on Escape, and gives focus back to its button', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
@@ -689,6 +725,22 @@ describe('FloorPage · the Needs-you rail', () => {
 
       // Assert
       expect(document.activeElement).toBe(button);
+    });
+
+    it('closes the rail opened over the view with a second press of its button, which stays beside it', async () => {
+      // Arrange
+      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
+      const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
+      await user.click(button);
+
+      // Act
+      await user.click(button);
+
+      // Assert
+      expect({
+        over: rail().className.includes('absolute'),
+        expanded: button.getAttribute('aria-expanded'),
+      }).toEqual({ over: false, expanded: 'false' });
     });
 
     it('leaves the docked rail open on Escape: it is part of the page', async () => {

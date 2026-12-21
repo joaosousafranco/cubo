@@ -16,6 +16,7 @@ import { useDock } from '../../components/dock/DockControl';
 import { withPerson } from '../../components/dock/DockState';
 import { Button } from '../../components/primitives/button';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
+import { cn } from '../../components/primitives/utils';
 import { BoardView } from './BoardView';
 import { EmptyFloorCard } from './EmptyFloorCard';
 import { EntranceVisitors } from './EntranceVisitors';
@@ -139,8 +140,8 @@ export function FloorPage() {
     setRailOver(false);
     restoreFocus.current = true;
   };
-  /** The button opens the rail over the view; the fold the user chose stays as it was. */
-  const openRail = () => setRailOver(true);
+  /** The button opens the rail over the view, or closes it again; the fold the user chose stays as it was. */
+  const openRail = () => setRailOver((open) => !open);
   const closeRail = () => {
     setRailOver(false);
     restoreFocus.current = true;
@@ -220,7 +221,11 @@ export function FloorPage() {
               />
             </section>
           ) : (
-            <div className="h-full overflow-auto">
+            // A row is kept above the board for the Needs-you button wherever it shows, so it covers no card.
+            <div
+              data-board-box
+              className={cn('h-full overflow-auto pt-10', !folded && '@4xl:pt-0')}
+            >
               <BoardView
                 floor={floor}
                 groups={groups}
@@ -281,7 +286,15 @@ export function FloorPage() {
             </div>
           </div>
           {(office || onBoard) && (
-            <div className="pointer-events-none absolute top-3 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+            // The rail open over the view, below the width it docks at, would cover the counters: they move left of it.
+            <div
+              data-floor-signs
+              className={cn(
+                'pointer-events-none absolute top-3 right-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2',
+                railOver &&
+                  '@2xl:right-[21rem] @2xl:max-w-[calc(100%-21.75rem)] @4xl:right-3 @4xl:max-w-[calc(100%-1.5rem)]',
+              )}
+            >
               {office && <WallCounters floorId={floor.id} />}
               <NeedsYouButton
                 ref={needsYouButton}
