@@ -286,7 +286,7 @@ describe('The Needs-you rail on recorded office snapshots', () => {
             .queryAllByRole('button')
             .map((button) => button.textContent),
         ),
-      }).toEqual({ before: { empty: true, packets: [['Merge'], []] }, after: [[]] });
+      }).toEqual({ before: { empty: true, packets: [[], ['Merge']] }, after: [[]] });
     });
 
     it('rings the picked card’s person in the scene and opens their tab in the side pane', () => {

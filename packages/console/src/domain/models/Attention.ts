@@ -138,9 +138,11 @@ export class Attention {
       .sort((a, b) => b.since.localeCompare(a.since));
   }
 
-  /** The work ready for your review on one floor, as `readyForReview` lists it. */
+  /** The work ready for your review on one floor, the newest packet first, as the rail lists its decisions above it. */
   floorReady(snapshot: Pick<OfficeSnapshot, 'tasks'>, floorId: string): readonly TaskView[] {
-    return this.readyForReview(snapshot).filter((task) => task.floorId === floorId);
+    return this.readyForReview(snapshot)
+      .filter((task) => task.floorId === floorId)
+      .reverse();
   }
 
   /** How many people and tasks wait on a request: the same person can ask on more than one task. */
