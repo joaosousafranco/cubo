@@ -88,6 +88,37 @@ describe('NeedsQuestions', () => {
     });
   });
 
+  it.each([
+    { language: 'en', none: 'Send answers', one: 'Send this answer', two: 'Send these 2 answers' },
+    {
+      language: 'pt-PT',
+      none: 'Enviar respostas',
+      one: 'Enviar esta resposta',
+      two: 'Enviar estas 2 respostas',
+    },
+  ])(
+    'names Send without a count while nothing is picked, and with its plural once answers are ($language)',
+    async ({ language, none, one, two }) => {
+      // Arrange
+      await act(() => i18n.changeLanguage(language));
+      const { user } = render(ASKS);
+      const before = { label: send().textContent, disabled: send().hasAttribute('disabled') };
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Yes' }));
+      const first = send().textContent;
+      await user.click(screen.getByRole('button', { name: 'SQLite' }));
+
+      // Assert
+      expect({ before, first, second: send().textContent }).toEqual({
+        before: { label: none, disabled: true },
+        first: one,
+        second: two,
+      });
+      await act(() => i18n.changeLanguage('en'));
+    },
+  );
+
   it('shows no pick, star or note, and keeps Send off, when nothing is recommended', () => {
     // Act
     render(ASKS);
@@ -283,7 +314,7 @@ describe('NeedsQuestions', () => {
 
     // Assert
     expect({ buttons, disabled, blank, commands: client.commands }).toEqual({
-      buttons: ['Send these 0 answers'],
+      buttons: ['Send answers'],
       disabled: true,
       blank: true,
       commands: [

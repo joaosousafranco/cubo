@@ -162,7 +162,7 @@ function QuestionsCard({
         onClick={() => void run('tasks.send', { taskId, text: replies.replyText(picked) })}
       >
         <Send />
-        {t('needs.send', { count: picked.length })}
+        {picked.length === 0 ? t('needs.sendNone') : t('needs.send', { count: picked.length })}
       </Button>
     </section>
   );
