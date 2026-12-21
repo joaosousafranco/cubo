@@ -8,7 +8,7 @@ import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
 import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-import { Fail } from '@jsfsi-core/ts-crossplatform';
+import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
@@ -722,6 +722,88 @@ describe('DecideList', () => {
       who: 'Ada',
       red: null,
       commands: [{ name: 'tasks.ship', input: { taskId: 'green', way: 'merge' } }],
+    });
+  });
+
+  describe('merging in one click', () => {
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const worktree = { repository: '/r', path: '/w', branch: 'task/a' };
+    const green = aTask({
+      id: 'green',
+      title: 'Green',
+      status: 'idle',
+      worktree,
+      review: { since: NOW, summary: 'Done', checks: [passed] },
+    });
+
+    it('offers no Merge on a packet whose intended spec change has a delta out of date', () => {
+      // Arrange
+      const change = (taskId: string, outdated: readonly string[]) => ({
+        taskId,
+        floorId: 'floor-1',
+        deltas: [],
+        marks: [],
+        outdated,
+        updatedAt: NOW,
+      });
+
+      // Act
+      render({
+        tasks: [green, { ...green, id: 'stale', title: 'Stale' }],
+        specChanges: [change('green', []), change('stale', ['delta-1'])],
+      });
+
+      // Assert
+      expect(
+        screen
+          .getAllByRole('listitem')
+          .map((row) => within(row).queryByRole('button', { name: 'Merge' }) !== null),
+      ).toEqual([true, false]);
+    });
+
+    it('keeps Merge busy and disabled while the packet ships', async () => {
+      // Arrange
+      const { user, client } = render({ tasks: [green] });
+      let land: (value: Awaited<ReturnType<typeof client.command>>) => void = () => undefined;
+      vi.spyOn(client, 'command').mockReturnValue(
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+      );
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Merge' }));
+      const shipping = screen.getByRole('button', { name: 'Merge' });
+      const during = { disabled: shipping.hasAttribute('disabled'), busy: shipping.ariaBusy };
+      await act(async () => land(Ok(null)));
+
+      // Assert
+      expect({
+        during,
+        after: screen.getByRole('button', { name: 'Merge' }).hasAttribute('disabled'),
+      }).toEqual({ during: { disabled: true, busy: 'true' }, after: false });
+    });
+
+    it('reads the packet’s files again and says why when the office refuses the merge', async () => {
+      // Arrange
+      const { user, client } = render({ tasks: [green] });
+      client.commandResults['tasks.ship'] = Fail(
+        new OfficeFailure({ name: 'Refused', message: 'The branch moved since you read it.' }),
+      );
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+      // Assert
+      expect({
+        reason: (await screen.findByRole('alert')).textContent,
+        files: client.fileRequests,
+        enabled: !screen.getByRole('button', { name: 'Merge' }).hasAttribute('disabled'),
+      }).toEqual({
+        reason: 'The branch moved since you read it.',
+        files: ['files green'],
+        enabled: true,
+      });
     });
   });
 

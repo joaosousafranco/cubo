@@ -266,7 +266,7 @@ describe('Review', () => {
     });
   });
 
-  it('merges in one click only a packet whose checks all passed with nothing to read or pick first', () => {
+  it('merges in one click only a packet whose checks all passed with nothing to read or pick first, no out-of-date spec delta either', () => {
     // Arrange
     const worktree = { repository: '/r', path: '/w', branch: 'task/x' };
     const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
@@ -299,12 +299,28 @@ describe('Review', () => {
         review: packet({ conflicts: [{ path: 'a', kind: 'lines' }] }),
       }),
       aTask({ id: 'locked', worktree, review: packet({ locked: ['a'] }) }),
+      aTask({ id: 'spec-current', worktree, review: packet() }),
+      aTask({ id: 'spec-outdated', worktree, review: packet() }),
     ];
+    const change = (taskId: string, outdated: readonly string[]) => ({
+      taskId,
+      floorId: 'floor-1',
+      deltas: [],
+      marks: [],
+      outdated,
+      updatedAt: '2026-12-10T10:00:00.000Z',
+    });
+    const changes: Readonly<Record<string, ReturnType<typeof change>>> = {
+      'spec-current': change('spec-current', []),
+      'spec-outdated': change('spec-outdated', ['delta-1']),
+    };
 
     // Act
-    const quick = tasks.filter((task) => reviewModel.mergesInOneClick(task)).map((task) => task.id);
+    const quick = tasks
+      .filter((task) => reviewModel.mergesInOneClick(task, changes[task.id]))
+      .map((task) => task.id);
 
     // Assert
-    expect(quick).toEqual(['ready']);
+    expect(quick).toEqual(['ready', 'spec-current']);
   });
 });

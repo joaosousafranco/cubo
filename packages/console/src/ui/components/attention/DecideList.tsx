@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Eye,
   Lightbulb,
+  Loader2,
   MessageCircleQuestion,
   Send,
   ShieldQuestion,
@@ -23,6 +24,7 @@ import { useDialogs } from '../dialogs/DialogsContext';
 import { answerLabel } from '../drawer/answerLabel';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
+import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
@@ -475,23 +477,39 @@ function onQueueKey(event: KeyboardEvent<HTMLUListElement>) {
   event.preventDefault();
 }
 
-/** One packet ready for your review: merge it in one click where it is safe to, or open it in Review. */
+/**
+ * One packet ready for your review: merge it in one click where it is safe to, or open it in Review. Merge is busy while
+ * it ships; a refused merge reads the packet's files again, as Review does (its worktree may have changed since), and
+ * says why.
+ */
 function ReadyRow({ task, onOpened }: { task: TaskView; onOpened: () => void }) {
   const { t } = useTranslation();
   const review = useInjection(Review);
-  const { run } = useInjection(OfficeStore);
+  const selectors = useInjection(OfficeSelectors);
+  const office = useInjection(OfficeStore);
   const name = useNameOf(task.staffId);
+  const change = useOfficeView((snapshot) => selectors.specChangeOf(snapshot, task.id));
+  const [shipping, setShipping] = useState(false);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
+  const merge = async () => {
+    setShipping(true);
+    setRefused(undefined);
+    const [, failure] = await office.run('tasks.ship', { taskId: task.id, way: 'merge' });
+    if (failure) {
+      await office.files.taskFiles(task.id);
+      setRefused(failureMessage(failure.view, t));
+    }
+    setShipping(false);
+  };
   return (
     <Row icon={<Eye />} tone="info" task={task}>
       <p className="text-xs font-semibold text-success">{t('state.readyForReview')}</p>
       <p className="font-medium break-words">{task.title}</p>
       {task.staffId && <p className="text-xs text-muted-foreground">{name}</p>}
       <div className="flex flex-wrap gap-2">
-        {review.mergesInOneClick(task) && (
-          <Button
-            size="sm"
-            onClick={() => void run('tasks.ship', { taskId: task.id, way: 'merge' })}
-          >
+        {review.mergesInOneClick(task, change) && (
+          <Button size="sm" disabled={shipping} aria-busy={shipping} onClick={() => void merge()}>
+            {shipping && <Loader2 className="animate-spin" aria-hidden />}
             {t('attention.merge')}
           </Button>
         )}
@@ -501,6 +519,11 @@ function ReadyRow({ task, onOpened }: { task: TaskView; onOpened: () => void }) 
           </Link>
         </Button>
       </div>
+      {refused && (
+        <p role="alert" className="text-sm break-words text-destructive">
+          {refused}
+        </p>
+      )}
     </Row>
   );
 }
