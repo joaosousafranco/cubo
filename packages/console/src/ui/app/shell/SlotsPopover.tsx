@@ -317,7 +317,18 @@ function useSlotsMeter() {
   const working = selectors.peopleWorking(snapshot);
   const limit = snapshot.settings.maxWorking;
   const online = connection === 'online';
-  return { working, limit, online, connectionText: t(online ? 'app.online' : 'app.offline') };
+  // A limit lowered below the slots in use reads as two numbers, not "5 of 2".
+  const over = working > limit;
+  return {
+    working,
+    limit,
+    online,
+    connectionText: t(online ? 'app.online' : 'app.offline'),
+    countText: over ? t('app.overLimit', { working, limit }) : t('app.working', { working, limit }),
+    hintText: over
+      ? t('app.overLimitHint', { working, limit })
+      : t('app.workingHint', { count: working, limit }),
+  };
 }
 
 function ConnectionDot({ online }: { online: boolean }) {
@@ -335,8 +346,7 @@ function ConnectionDot({ online }: { online: boolean }) {
 
 /** The "2 of 4 slots in use" count in the app bar, with the office's connection as a dot; it opens the slots. */
 export function SlotsPopover() {
-  const { t } = useTranslation();
-  const { working, limit, online, connectionText } = useSlotsMeter();
+  const { working, limit, online, connectionText, countText, hintText } = useSlotsMeter();
   const panel = useRef<HTMLElement>(null);
   return (
     <Popover>
@@ -344,7 +354,7 @@ export function SlotsPopover() {
         <button
           type="button"
           className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring max-sm:hidden"
-          title={`${connectionText} · ${t('app.workingHint', { count: working, limit })}`}
+          title={`${connectionText} · ${hintText}`}
         >
           <span className="sr-only">{connectionText}</span>
           <ConnectionDot online={online} />
@@ -360,7 +370,7 @@ export function SlotsPopover() {
               style={{ width: `${Math.min(100, (working / Math.max(1, limit)) * 100)}%` }}
             />
           </span>
-          <span className="hidden sm:inline">{t('app.working', { working, limit })}</span>
+          <span className="hidden sm:inline">{countText}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -379,7 +389,7 @@ export function SlotsPopover() {
 /** The slots meter in the menu, for the phones where the bar has no room for it; it opens the slots in place. */
 export function SlotsMenuItem() {
   const { t } = useTranslation();
-  const { working, limit, online, connectionText } = useSlotsMeter();
+  const { online, connectionText, countText } = useSlotsMeter();
   const panel = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -398,7 +408,7 @@ export function SlotsMenuItem() {
           <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground tabular-nums">
             <ConnectionDot online={online} />
             <span>
-              {connectionText} · {t('app.working', { working, limit })}
+              {connectionText} · {countText}
             </span>
           </span>
         </span>

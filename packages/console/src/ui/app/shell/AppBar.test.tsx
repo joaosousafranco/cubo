@@ -117,6 +117,33 @@ describe('AppBar', () => {
     );
   });
 
+  it('says how many slots are in use and the limit apart when the limit was lowered below them, in English and Portuguese', async () => {
+    // Arrange
+    renderWithOffice(<AppBar />, {
+      snapshot: aSnapshot({
+        tasks: [
+          aTask(),
+          aTask({ id: 'task-2', staffId: 'staff-2' }),
+          aTask({ id: 'task-3', staffId: 'staff-3' }),
+        ],
+        settings: { ...aSnapshot().settings, maxWorking: 2 },
+      }),
+    });
+    const english = screen.getByTitle('Connected · Slots in use: 3, over the limit of 2');
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByTitle('Ligado · Lugares ocupados: 3, acima do limite de 2');
+    const portugueseText = portuguese.textContent;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ english: english.textContent, portuguese: portugueseText }).toEqual({
+      english: 'Connected3 in use · limit 2',
+      portuguese: 'Ligado3 ocupados · limite 2',
+    });
+  });
+
   it('says the slots in use in Portuguese, not who is working', async () => {
     // Arrange
     renderWithOffice(<AppBar />, {
