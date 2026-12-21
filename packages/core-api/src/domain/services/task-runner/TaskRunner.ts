@@ -952,6 +952,9 @@ export class TaskRunner {
         await this.runTurn(taskId, interrupted.steer, `${STEER_PREFIX} ${interrupted.steer}`);
         return false;
       }
+      // Interrupted with nothing to say next: no packet comes of it, and only the user's next message moves it on.
+      const after = this.journal.get(taskId)!;
+      if (after.status === 'idle') this.journal.save({ ...after, turnInterrupted: true });
       await this.recycleIfAsked(taskId, session);
     } else if (end.stopReason === 'cancelled' || stopRequested) {
       // A shutdown already stopped the task, or it failed, while this turn ran: there is nothing left to stop.

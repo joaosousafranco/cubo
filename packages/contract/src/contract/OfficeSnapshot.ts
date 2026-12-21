@@ -408,6 +408,8 @@ export type TaskView = {
   readonly race?: TaskRace;
   /** What happened before a rewind, for the next session. */
   readonly recap?: string;
+  /** The user interrupted its last turn and sent nothing after: it waits for their message. Gone once a turn starts. */
+  readonly turnInterrupted?: true;
   /** How often the user stepped in: a message, a steer, an answer, an interrupt, a rewind or a playbook gate. */
   readonly touches?: number;
   /** How often the user sent the work back from review. */

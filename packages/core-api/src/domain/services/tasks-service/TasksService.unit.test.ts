@@ -1,4 +1,5 @@
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import {
   aFloor,
@@ -933,6 +934,35 @@ Who: software-engineer
       ]);
     });
 
+    it('makes the packet a turn that ended before a restart never got, for a task of the user’s own', async () => {
+      // Arrange
+      const office = testOffice({
+        reviews: true,
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'task-2', status: 'idle', recap: 'The conversation up to there' }),
+          aTask({ id: 'task-3', status: 'idle', turnInterrupted: true }),
+          aTask({ id: 'task-4', status: 'idle', needsReply: [{ text: 'Docs?', options: [] }] }),
+          aTask({ id: 'task-5', status: 'idle', parentTaskId: 'task-9' }),
+        ],
+      });
+
+      // Act
+      await office.tasksService.recover();
+      await vi.waitFor(() => expect(office.journal.get('task-1')!.review).toBeDefined());
+
+      // Assert
+      expect(
+        office.tasksService.list().map((task) => [task.id, task.review?.summary !== undefined]),
+      ).toEqual([
+        ['task-1', true],
+        ['task-2', false],
+        ['task-3', false],
+        ['task-4', false],
+        ['task-5', false],
+      ]);
+    });
+
     it('sends a message to an idle task on its live session', async () => {
       const office = await loaded();
       await office.tasksService.create(FOR_RITA);
@@ -1249,6 +1279,31 @@ Who: software-engineer
       expect({ failure, status: office.journal.get('task-1')!.status }).toEqual({
         failure: undefined,
         status: 'idle',
+      });
+    });
+
+    it('waits for the user’s message after an interrupt with none, until its next turn starts', async () => {
+      // Arrange
+      const office = await loaded();
+      await office.tasksService.create(FOR_RITA);
+      await flush();
+      const shown = () => {
+        const tasks = office.tasksService.list();
+        return new TaskStates().displayStateOf(tasks[0]!, { tasks });
+      };
+
+      // Act
+      await office.tasksService.interrupt('task-1');
+      await flush();
+      const interrupted = { marked: office.journal.get('task-1')!.turnInterrupted, shown: shown() };
+      await office.tasksService.send('task-1', 'Carry on');
+      await flush();
+      const sent = { marked: office.journal.get('task-1')!.turnInterrupted, shown: shown() };
+
+      // Assert
+      expect({ interrupted, sent }).toEqual({
+        interrupted: { marked: true, shown: { state: 'needsYou', need: 'message' } },
+        sent: { marked: undefined, shown: { state: 'working' } },
       });
     });
 
