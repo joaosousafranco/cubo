@@ -7,8 +7,12 @@
 // Usage: node scripts/perf/check-budgets.mjs [--only <group>[,<group>...]] [--desktop <folder>] [--record]
 //   groups: bundle, snapshot, events, transcript, tools, text (all of them by default), and desktop (only when asked:
 //   it needs the packages, which the release workflow builds).
-//   --record writes the numbers measured now into budgets.json as their baselines, each budget 5% above. A pull
+//   --record writes the numbers measured now into budgets.json as their baselines, each budget 5% above. Record them
+//   from a CI run (the Checks workflow prints every number), never from a laptop: the budgets gate CI's machine. A pull
 //   request that raises a budget says why in its description.
+//
+// A gated number that is 0, or that its group did not measure, fails the check: a broken measurement is never green.
+// Over budget on GitHub Actions, each number also prints a ::warning:: annotation naming it, its size and its budget.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +33,16 @@ const GROUPS = {
   desktop: './desktop-artifacts.mjs',
 };
 const DEFAULT_GROUPS = Object.keys(GROUPS).filter((group) => group !== 'desktop');
+/** The budget keys each group must measure; desktop measures only the packages its machine built. */
+const REQUIRED = {
+  bundle: ['bundle.'],
+  snapshot: ['snapshot.'],
+  events: ['events.'],
+  transcript: ['transcript.'],
+  tools: ['tools.'],
+  text: ['instructions.', 'skills.'],
+  desktop: [],
+};
 
 function optionsOf(argv) {
   const flagValue = (flag) => {
@@ -49,6 +63,7 @@ function optionsOf(argv) {
 /** How a number compares with its budget, as the table's last column says it. */
 function verdict(now, budget) {
   if (now === undefined) return 'not measured';
+  if (now === 0) return 'BROKEN: 0';
   if (!budget) return 'NO BUDGET';
   if (now > budget.max) return `OVER by ${(((now - budget.max) / budget.max) * 100).toFixed(1)}%`;
   return 'ok';
@@ -111,14 +126,32 @@ if (options.record) {
   process.exit(0);
 }
 
-const over = rows
-  .filter((row) => row.now !== undefined && row.budget && row.now > row.budget.max)
-  .map((row) => row.key);
+const required = options.groups.flatMap((group) => REQUIRED[group]);
+const over = rows.filter((row) => row.now !== undefined && row.budget && row.now > row.budget.max);
 const unbudgeted = rows.filter((row) => row.now !== undefined && !row.budget).map((row) => row.key);
-if (over.length > 0) console.error(`\nOver budget: ${over.join(', ')}`);
+const broken = rows
+  .filter(
+    (row) =>
+      row.now === 0 ||
+      (row.now === undefined && required.some((prefix) => row.key.startsWith(prefix))),
+  )
+  .map((row) => row.key);
+if (over.length > 0) console.error(`\nOver budget: ${over.map((row) => row.key).join(', ')}`);
+if (process.env.GITHUB_ACTIONS === 'true') {
+  for (const row of over) {
+    const unit = row.budget.unit;
+    console.log(
+      `::warning title=Over budget::${row.key} is ${shown(row.now, unit)} (${row.now}), over its budget of ${shown(row.budget.max, unit)} (${row.budget.max}).`,
+    );
+  }
+}
 if (unbudgeted.length > 0)
   console.error(`\nNo budget in budgets.json for: ${unbudgeted.join(', ')}`);
-if (over.length > 0 || unbudgeted.length > 0) process.exit(1);
+if (broken.length > 0)
+  console.error(
+    `\nMeasured as 0 or not measured, so the measurement is broken: ${broken.join(', ')}`,
+  );
+if (over.length > 0 || unbudgeted.length > 0 || broken.length > 0) process.exit(1);
 console.log('\nEvery measured number is within its budget.');
 // The office context the agent-text and tool measurements started may leave timers behind.
 process.exit(0);

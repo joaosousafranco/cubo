@@ -28,11 +28,15 @@ export async function measure() {
       );
       rows.push({ id: agentType.id, count: tools.length, chars });
     }
+    // No types, or a type offered no tools: the toolbox was not reached, and the numbers would read as a pass.
+    if (rows.length === 0) throw new Error('No built-in agent types to measure the tools of.');
+    const empty = rows.filter((row) => row.count === 0).map((row) => row.id);
+    if (empty.length > 0) throw new Error(`No office tools offered to: ${empty.join(', ')}.`);
     rows.sort((a, b) => b.chars - a.chars);
     return {
       metrics: {
-        'tools.max.count': Math.max(0, ...rows.map((row) => row.count)),
-        'tools.max.chars': Math.max(0, ...rows.map((row) => row.chars)),
+        'tools.max.count': Math.max(...rows.map((row) => row.count)),
+        'tools.max.chars': Math.max(...rows.map((row) => row.chars)),
       },
       lines: [
         `Office tools offered, ${types.length} built-in agent types:`,
