@@ -217,7 +217,7 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
               {task.title}
             </SheetTitle>
             <SheetDescription className="truncate text-sm text-muted-foreground">
-              {t('drawer.queuedTask')} · {t('tasks.waitingFor', { type })}
+              {t('tasks.queuedFor', { type })}
             </SheetDescription>
           </div>
           <Button

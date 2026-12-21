@@ -78,7 +78,7 @@ describe('noticeView', () => {
     expect({ user: user.title, auto: auto.detail, queued: queued.detail }).toEqual({
       user: `Ada joined as ${title}`,
       auto: `Everyone of that type was busy, so the office hired Ada as ${title}.`,
-      queued: `Waiting for someone without work (${title}).`,
+      queued: `Goes to ${title} when a slot opens.`,
     });
   });
 
@@ -175,10 +175,10 @@ describe('noticeView', () => {
 
     // Assert
     expect({ person: person.detail, type }).toEqual({
-      person: 'Waiting for Ada.',
+      person: 'For Ada, after their current work.',
       type: {
         title: 'Task queued',
-        detail: 'Waiting for someone without work (Software Engineer).',
+        detail: 'Goes to Software Engineer when a slot opens.',
         tone: 'info',
       },
     });

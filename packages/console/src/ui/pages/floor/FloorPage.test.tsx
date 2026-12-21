@@ -2575,7 +2575,13 @@ describe('FloorPage', () => {
 
       // Assert
       expect({ opened, closed: within(tray).getAllByRole('button').length }).toEqual({
-        opened: ['Queue · 2', 'OlderWaiting for …', '', 'NewerWaiting for Ada', ''],
+        opened: [
+          'Queue · 2',
+          'OlderQueued · for …, after their current work',
+          '',
+          'NewerQueued · for Ada, after their current work',
+          '',
+        ],
         closed: 1,
       });
     });
@@ -2616,7 +2622,10 @@ describe('FloorPage', () => {
       }).toEqual({
         commands: [{ name: 'tasks.prioritise', input: { taskId: 'task-new' } }],
         offered: null,
-        rows: ['UrgentNextWaiting for Ada', 'NewerWaiting for Ada'],
+        rows: [
+          'UrgentNextQueued · for Ada, after their current work',
+          'NewerQueued · for Ada, after their current work',
+        ],
       });
     });
 
@@ -2663,12 +2672,12 @@ describe('FloorPage', () => {
 
       // Assert
       expect({
-        waiting: screen.getAllByText(/Waiting for someone free/).map((line) => line.textContent),
+        waiting: screen.getAllByText(/Queued · goes to/).map((line) => line.textContent),
         location: locationSpy.current,
       }).toEqual({
         waiting: [
-          'Waiting for someone free (Software Engineer)',
-          'Waiting for someone free (gone)',
+          'Queued · goes to Software Engineer when a slot opens',
+          'Queued · goes to gone when a slot opens',
         ],
         location: '/floors/floor-1?task=task-a',
       });
