@@ -353,6 +353,69 @@ describe('NoticeBoard', () => {
       ]);
     });
 
+    it('counts the minute a leaving notice folds people in from its first post, not its latest', () => {
+      // Arrange
+      const clock = new FixedClock('2026-12-11T10:00:00.000Z');
+      const { board, hub } = aBoardOn(clock);
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Ana'] } });
+      clock.set('2026-12-11T10:00:50.000Z');
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Rui'] } });
+
+      // Act
+      clock.set('2026-12-11T10:01:10.000Z');
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Eva'] } });
+
+      // Assert
+      expect(
+        board.list().map((notice) => [notice.id, notice.kind === 'left' ? notice.names : []]),
+      ).toEqual([
+        ['notice-2', ['Eva']],
+        ['notice-1', ['Ana', 'Rui']],
+      ]);
+    });
+
+    it('counts the minute of a leaving notice an earlier run kept from when it was last posted', async () => {
+      // Arrange
+      const clock = new FixedClock('2026-12-11T10:00:30.000Z');
+      const kept: Notice = {
+        kind: 'left',
+        names: ['Ana'],
+        id: 'kept',
+        at: '2026-12-11T10:00:00.000Z',
+        read: false,
+      };
+      const { board, hub } = aBoardOn(clock, [kept]);
+      await board.load();
+
+      // Act
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Rui'] } });
+
+      // Assert
+      expect(
+        board.list().map((notice) => [notice.id, notice.kind === 'left' ? notice.names : []]),
+      ).toEqual([['kept', ['Ana', 'Rui']]]);
+    });
+
+    it('folds at most 50 names into a leaving notice, then starts a new one', () => {
+      // Arrange
+      const clock = new FixedClock('2026-12-11T10:00:00.000Z');
+      const { board, hub } = aBoardOn(clock);
+      const many = Array.from({ length: 49 }, (_, n) => `Person ${n + 1}`);
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: many } });
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Ana'] } });
+
+      // Act
+      hub.publish({ type: 'notice', notice: { kind: 'left', names: ['Rui'] } });
+
+      // Assert
+      expect(
+        board.list().map((notice) => [notice.id, notice.kind === 'left' ? notice.names.length : 0]),
+      ).toEqual([
+        ['notice-2', 1],
+        ['notice-1', 50],
+      ]);
+    });
+
     it('marks notices read, all of them, and clears the read ones', async () => {
       // Arrange
       const { board, store } = aBoard([aNotice('a'), aNotice('b'), aNotice('c')]);
