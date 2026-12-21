@@ -88,10 +88,14 @@ export class LivingFloor {
     return this.selectors.personState(snapshot, person.id) === 'needsYou';
   }
 
-  /** The work going from one person to another on the floor: an open sub-task given by someone to someone else. */
+  /**
+   * The work going from one person to another on the floor: an open sub-task given by someone to someone else, while it
+   * belongs to the task (a sub-task whose person the lead dismissed does not, whatever it still shows).
+   */
   handoffs(snapshot: OfficeSnapshot, floorId: string): Handoff[] {
     const seen = new Set<string>();
     return this.selectors.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
+      if (task.dismissedAt) return [];
       const parent = this.selectors.taskById(snapshot, task.parentTaskId);
       const from = this.selectors.personById(snapshot, parent?.staffId);
       const to = this.selectors.personById(snapshot, task.staffId);

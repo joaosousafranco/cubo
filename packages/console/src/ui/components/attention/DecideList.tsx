@@ -10,7 +10,14 @@ import {
   Send,
   ShieldQuestion,
 } from 'lucide-react';
-import { createContext, type KeyboardEvent, type ReactNode, useContext, useState } from 'react';
+import {
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useId,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { type Ask, Attention, type Decision } from '../../../domain/models/Attention';
@@ -60,7 +67,7 @@ function optionFor(request: PermissionRequestView, answer: Answer): string | und
 const PickContext = createContext<((task: TaskView) => void) | undefined>(undefined);
 
 /** What a click lands on that acts by itself, so it does not pick the row as well. */
-const OWN_ACTION = 'button, a, input, textarea, select, label, pre, [role="button"]';
+const OWN_ACTION = 'button, a, input, textarea, select, label, pre, form, [role="button"]';
 
 /** The name of whoever holds a task, read alone, so a row draws again only when that name changes. */
 function useNameOf(staffId: string | undefined): string | undefined {
@@ -414,8 +421,8 @@ function DecisionRow({
     case 'failed': {
       return (
         <Row icon={<AlertTriangle />} tone="error" task={decision.task}>
+          {/* "Failed", then who and which task: the task's title is said once. */}
           <StateTag tone="error">{t('state.failed')}</StateTag>
-          <p className="font-medium">{t('attention.failed', { task: decision.task.title })}</p>
           <p className="text-xs text-muted-foreground">
             {t('attention.asks', { name, task: decision.task.title })} ·{' '}
             <Waiting since={decision.since} />
@@ -538,9 +545,11 @@ function ReadyRow({ task, onOpened }: { task: TaskView; onOpened: () => void }) 
 /** Work ready for your review, under the decisions: it blocks nobody, and opens its packet in Review. */
 function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpened: () => void }) {
   const { t } = useTranslation();
+  // Its own id: the bell and the rail can both show the list at once.
+  const heading = useId();
   return (
-    <section aria-labelledby="decide-ready" className="border-t">
-      <h3 id="decide-ready" className="px-4 pt-3 text-xs font-medium text-muted-foreground">
+    <section aria-labelledby={heading} className="border-t">
+      <h3 id={heading} className="px-4 pt-3 text-xs font-medium text-muted-foreground">
         {t('state.readyForReview')} · {tasks.length}
       </h3>
       <ul>

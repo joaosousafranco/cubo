@@ -2579,7 +2579,6 @@ export const en = {
     notePlaceholder: 'Add a note with your answer (optional)',
     asks: '{{name}} on “{{task}}”',
     question: '{{name}} asks on “{{task}}”',
-    failed: '“{{task}}” failed',
     retry: 'Retry',
     readError: 'Read the error',
     giveElse: 'Give to someone else',

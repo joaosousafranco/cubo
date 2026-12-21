@@ -106,6 +106,49 @@ describe('LivingFloor', () => {
     ]);
   });
 
+  it.each([
+    {
+      case: 'the sub-task waits for its siblings',
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({ id: 'sub-1', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+        aTask({ id: 'sub-2', staffId: undefined, parentTaskId: 'task-1', status: 'queued' }),
+      ],
+      lines: ['Ada>Rui'],
+    },
+    {
+      case: 'its parent is stopped',
+      tasks: [
+        aTask({ status: 'stopped' }),
+        aTask({ id: 'sub-1', staffId: 'staff-2', parentTaskId: 'task-1' }),
+      ],
+      lines: ['Ada>Rui'],
+    },
+    {
+      case: 'only while the sub-task belongs to it: the lead dismissed its person',
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({
+          id: 'sub-1',
+          staffId: 'staff-2',
+          parentTaskId: 'task-1',
+          status: 'idle',
+          dismissedAt: '2026-12-12T10:00:00.000Z',
+        }),
+      ],
+      lines: [],
+    },
+  ])('keeps the hand-over line when $case', ({ tasks, lines }) => {
+    // Arrange
+    const snapshot = snapshotWith(tasks);
+
+    // Act
+    const drawn = livingFloor.handoffs(snapshot, 'floor-1');
+
+    // Assert
+    expect(drawn.map(({ from, to }) => `${from.name}>${to.name}`)).toEqual(lines);
+  });
+
   it('counts down to the soonest round of a repeating task that is not paused', () => {
     // Arrange
     const snapshot = snapshotWith([

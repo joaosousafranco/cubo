@@ -2630,7 +2630,6 @@ export const pt: Dictionary = {
     notePlaceholder: 'Junte uma nota à resposta (opcional)',
     asks: '{{name}} em “{{task}}”',
     question: '{{name}} pergunta em “{{task}}”',
-    failed: '“{{task}}” falhou',
     retry: 'Tentar de novo',
     readError: 'Ler o erro',
     giveElse: 'Dar a outra pessoa',
