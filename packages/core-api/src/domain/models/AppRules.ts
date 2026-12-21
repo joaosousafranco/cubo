@@ -5,6 +5,7 @@ import {
   type AppCommand,
   type AppGrants,
   type AppRun,
+  type AppRunNote,
   type AppStateMark,
   MAX_APP_COMMANDS,
   MAX_APP_INPUT,
@@ -324,6 +325,30 @@ export class AppRules {
       ...(Object.keys(stateMarks).length > 0 ? { stateMarks } : {}),
       running,
     };
+  }
+
+  /** A run's note in words, for the agents and automations that read what a command came to; the console words it itself. */
+  noteText(note: AppRunNote): string {
+    switch (note.kind) {
+      case 'started':
+        return `Started its lead: task ${note.taskId}.`;
+      case 'appRemoved':
+        return 'The app was removed while its command ran, so its lead did not start.';
+      case 'nothingPrinted':
+        return 'It printed nothing, so its lead did not start.';
+      case 'noLead':
+        return `${note.app} has no lead, so no lead started.`;
+      case 'leadOff':
+        return `${note.app} may not hand work to its lead, so its lead did not start.`;
+      case 'leadNotAllowed':
+        return `Its lead did not start: "${note.agentType}" is not one of the agent types ${note.app} may hand work to.`;
+      case 'unknownAgentType':
+        return `Its lead did not start: "${note.agentType}" is not an agent type of the office.`;
+      case 'agentTypesUnread':
+        return 'Its lead did not start: the office could not read its agent types.';
+      case 'notStarted':
+        return `Its lead did not start: ${note.detail ?? 'the office could not start its task.'}`;
+    }
   }
 
   /**

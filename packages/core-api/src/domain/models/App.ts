@@ -74,9 +74,13 @@ export const APP_MANIFEST_STEP =
   'task starts, and that line never holds what the page gave as input.';
 export const APP_PAGE_STEP =
   '3. Its page is one HTML file with everything inline: it runs sandboxed with no network. It gets the state with a ' +
-  'message `{ type: "cubo:state", state, running }`: `state` is all a state command printed, with no size ' +
+  'message `{ type: "cubo:state", state, running, language, theme }`: `state` is all a state command printed, with no size ' +
   'limit, or `null` before one ran; `running` is an array of the names of the commands running now, empty when ' +
-  'none is, so a button is busy while `running.includes("<command name>")`, never while `running` is truthy. ' +
+  'none is, so a button is busy while `running.includes("<command name>")`, never while `running` is truthy; ' +
+  '`language` is the console\'s language, `"en"` or `"pt"`, and `theme` is `"light"` or `"dark"`: write the page ' +
+  'in `language` and colour it for `theme`, never from `navigator.language`, which a sandboxed page cannot trust ' +
+  "and which ignores the console's own switch. The message comes again when any of them changes and whenever a " +
+  'run of the app ends, so redraw from each one. ' +
   'It runs a command with ' +
   '`parent.postMessage({ type: "cubo:run", command: "<command name>" }, "*")`, and may add `input`, a string of ' +
   'at most 200 characters (e.g. the id of the item clicked): the command reads it from the env var `CUBO_INPUT`, ' +
