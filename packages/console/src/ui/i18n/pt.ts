@@ -196,6 +196,7 @@ export const pt: Dictionary = {
     approve: 'aprovar {{title}}',
     question: 'uma pergunta',
     step: 'o seu passo do playbook',
+    message: 'envie-lhe uma mensagem',
   },
   runMode: {
     label: 'Modo de execução',
@@ -2608,6 +2609,7 @@ export const pt: Dictionary = {
     restart: 'Retomar',
     openTask: 'Abrir tarefa',
     step: '“{{task}}” está no seu passo',
+    message: '{{name}} espera a sua mensagem em “{{task}}”',
     openReview: 'Abrir em Revisão',
     rule: '{{name}} propõe uma regra',
     standing: 'Isso parece valer sempre. Torná-lo uma regra deste piso?',

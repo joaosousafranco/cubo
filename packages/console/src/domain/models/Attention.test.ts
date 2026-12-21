@@ -218,6 +218,32 @@ describe('Attention', () => {
     expect(shown).toEqual({ decisions: [], bell: { decisions: 0 } });
   });
 
+  it('rings the bell for a rewound task: it waits for the user to send it a message', () => {
+    // Arrange
+    const rewound = aTask({ id: 'rewound', status: 'idle', recap: 'The conversation up to there' });
+    const snapshot = aSnapshot({ tasks: [rewound, aTask({ id: 'finishing', status: 'idle' })] });
+
+    // Act
+    const shown = {
+      decisions: attention.decisions(snapshot),
+      bell: attention.bellOf(attention.decisions(snapshot)),
+    };
+
+    // Assert
+    expect(shown).toEqual({
+      decisions: [
+        {
+          kind: 'question',
+          key: 'question:rewound',
+          task: rewound,
+          display: { state: 'needsYou', need: 'message' },
+          since: rewound.updatedAt,
+        },
+      ],
+      bell: { decisions: 1, tone: 'warning' },
+    });
+  });
+
   it('leaves the bell quiet when nothing waits and everything is read', () => {
     // Act
     const bell = attention.bellOf(

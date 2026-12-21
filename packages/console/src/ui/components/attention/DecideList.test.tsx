@@ -317,6 +317,28 @@ describe('DecideList', () => {
     });
   });
 
+  it('asks the user to send a rewound task a message', async () => {
+    // Arrange
+    const { user } = render({
+      tasks: [aTask({ status: 'idle', recap: 'The conversation up to there' })],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const tag = row.querySelector('[data-state-tag]');
+    const ask = [tag?.textContent, tag?.nextElementSibling?.textContent];
+    await user.click(within(row).getByRole('button', { name: 'Open task' }));
+
+    // Assert
+    expect({ ask, location: locationSpy.current }).toEqual({
+      ask: [
+        'Needs you · send it a message',
+        'Ada waits for your message on “Fix the VAT rounding” · just now',
+      ],
+      location: '/?person=staff-1&task=task-1',
+    });
+  });
+
   it('opens a question in place with the answer its person recommends picked and starred', () => {
     // Arrange
     render({
