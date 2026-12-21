@@ -8,6 +8,8 @@ const DRAG_PX = 4;
 type Zooming = {
   readonly zoom: number;
   readonly setZoom: (zoom: number) => void;
+  /** The smallest the scene may be zoomed out to here. */
+  readonly minZoom: number;
 };
 
 /**
@@ -16,7 +18,7 @@ type Zooming = {
  */
 export function useSceneNavigation(
   view: RefObject<HTMLElement | null>,
-  { zoom, setZoom }: Zooming,
+  { zoom, setZoom, minZoom }: Zooming,
 ) {
   const current = useRef(zoom);
   current.current = zoom;
@@ -29,7 +31,7 @@ export function useSceneNavigation(
   /** Zooms by `factor`, keeping the point at (`x`, `y`) in the view where it is. */
   const zoomBy = (factor: number, x?: number, y?: number) => {
     const element = view.current!;
-    const next = clampZoom(current.current * factor);
+    const next = clampZoom(current.current * factor, minZoom);
     if (next === current.current) return;
     const ratio = next / current.current;
     const rect = element.getBoundingClientRect();

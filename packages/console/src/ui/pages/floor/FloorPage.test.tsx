@@ -750,6 +750,72 @@ describe('FloorPage', () => {
       ]);
     });
 
+    describe('below 640 px', () => {
+      /** A screen of this width, which can turn to another while the page is open. */
+      function screenOf(width: number) {
+        const listeners = new Set<() => void>();
+        const state = { width };
+        vi.stubGlobal('matchMedia', (query: string) => ({
+          get matches() {
+            return query === '(max-width: 639.98px)' && state.width < 640;
+          },
+          addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+          removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+        }));
+        return {
+          turn: (to: number) => {
+            state.width = to;
+            for (const listener of listeners) listener();
+          },
+        };
+      }
+
+      afterEach(() => vi.unstubAllGlobals());
+
+      it('stops zooming out at 80%, with the button, a pinch or ctrl and the wheel, and turns the button off there', async () => {
+        // Arrange
+        screenOf(390);
+        const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+        const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+        const view = screen.getByRole('region', { name: 'Office view' });
+
+        // Act
+        for (let step = 0; step < 3; step += 1) await user.click(zoomOut);
+        const pressed = {
+          shown: screen.getByText('80%').textContent,
+          off: zoomOut.hasAttribute('disabled'),
+        };
+        fireEvent.wheel(view, { deltaY: 800, ctrlKey: true });
+        fireEvent.pointerDown(view, { pointerId: 1, clientX: 100, clientY: 100 });
+        fireEvent.pointerDown(view, { pointerId: 2, clientX: 300, clientY: 100 });
+        fireEvent.pointerMove(view, { pointerId: 2, clientX: 150, clientY: 100 });
+
+        // Assert
+        expect({ pressed, after: screen.getByText('80%').textContent }).toEqual({
+          pressed: { shown: '80%', off: true },
+          after: '80%',
+        });
+      });
+
+      it('brings a scene zoomed out further up to 80% when the screen turns narrow, and leaves wider screens as they were', async () => {
+        // Arrange
+        const phone = screenOf(1280);
+        const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
+        const zoomOut = screen.getByRole('button', { name: 'Zoom out' });
+        for (let step = 0; step < 4; step += 1) await user.click(zoomOut);
+        const wide = screen.getByText('50%').textContent;
+
+        // Act
+        act(() => phone.turn(390));
+
+        // Assert
+        expect({ wide, narrow: screen.getByText('80%').textContent }).toEqual({
+          wide: '50%',
+          narrow: '80%',
+        });
+      });
+    });
+
     it('resets the zoom', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });

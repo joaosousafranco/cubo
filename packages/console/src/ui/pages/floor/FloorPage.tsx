@@ -9,6 +9,7 @@ import { PreferencesService } from '../../../domain/services/preferences-service
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { useDrawer } from '../../app/useDrawer';
+import { useNarrowScreen } from '../../app/useNarrowScreen';
 import { useDialogs } from '../../components/dialogs/DialogsContext';
 import { useChatSuggestionActions } from '../../components/dock/ChatSuggestion';
 import { useDock } from '../../components/dock/DockControl';
@@ -26,7 +27,7 @@ import { layoutOffice } from './OfficeLayout';
 import { OfficeScene } from './OfficeScene';
 import { OnboardingInterview } from './OnboardingInterview';
 import { QueueTray } from './QueueTray';
-import { MAX_ZOOM, MIN_ZOOM, ZOOM_FACTOR } from './SceneView';
+import { MAX_ZOOM, MIN_ZOOM, NARROW_MIN_ZOOM, ZOOM_FACTOR } from './SceneView';
 import { useSceneNavigation } from './useSceneNavigation';
 import { WallCounters } from './WallCounters';
 
@@ -80,7 +81,13 @@ export function FloorPage() {
     restoreFocus.current = false;
     needsYouButton.current?.focus();
   });
-  const { zoomBy, ...navigation } = useSceneNavigation(view, { zoom, setZoom });
+  // Below 640 px, 80% is as small as the scene goes: smaller, its words cannot be read.
+  const minZoom = useNarrowScreen() ? NARROW_MIN_ZOOM : MIN_ZOOM;
+  const { zoomBy, ...navigation } = useSceneNavigation(view, { zoom, setZoom, minZoom });
+  // A screen that turns narrow with the scene zoomed out further brings it up to the narrow screen's smallest.
+  useEffect(() => {
+    if (zoom < minZoom) setZoom(minZoom);
+  }, [zoom, minZoom]);
   // Each the last one while its people are the same, so the layout below is worked out again only when they change.
   const groups = useOfficeView((snapshot) =>
     floor ? selectors.departmentGroups(snapshot, floor) : [],
@@ -246,7 +253,7 @@ export function FloorPage() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t('floor.zoomOut')}
-                  disabled={zoom <= MIN_ZOOM}
+                  disabled={zoom <= minZoom}
                   onClick={() => zoomBy(1 / ZOOM_FACTOR)}
                 >
                   <Minus />
