@@ -81,7 +81,9 @@ const busy = aSnapshot({
 const rail = () => screen.getByRole('complementary', { name: /^(Needs you|Precisa de si)$/ });
 
 const railCards = () =>
-  within(within(rail()).getByRole('list', { name: /What needs you/ })).getAllByRole('listitem');
+  within(
+    within(rail()).getByRole('list', { name: /^(What needs you|O que precisa de si)/ }),
+  ).getAllByRole('listitem');
 
 const counter = (column: string) =>
   document.querySelector(`[data-counter="${column}"]`)?.textContent;
@@ -119,7 +121,7 @@ describe('FloorPage · the Needs-you rail', () => {
           .getAllByRole('button')
           .map((button) => button.textContent),
       }).toEqual({
-        heading: 'Needs you2',
+        heading: 'Needs you1',
         cards: ['Failed', 'Needs you · approve Run npm test'],
         who: [
           expect.stringMatching(/^Grace on “Broken build” · /),
@@ -332,6 +334,107 @@ describe('FloorPage · the Needs-you rail', () => {
       });
     });
 
+    it.each([
+      {
+        language: 'en',
+        asked: '2 people on 2 tasks',
+        button: 'Needs you · 2',
+        counter: '2need you',
+        floorList: '2 need you',
+        allowAll: 'Allow all',
+        cleared: { button: 'Needs you · 0', counter: '0need you', empty: 'Nothing needs you' },
+      },
+      {
+        language: 'pt-PT',
+        asked: '2 pessoas em 2 tarefas',
+        button: 'Precisa de si · 2',
+        counter: '2precisam de si',
+        floorList: '2 precisam de si',
+        allowAll: 'Autorizar todos',
+        cleared: {
+          button: 'Precisa de si · 0',
+          counter: '0precisam de si',
+          empty: 'Nada precisa de si',
+        },
+      },
+    ])(
+      'counts two people asking the same permission as 2 on one card, and Allow all clears both ($language)',
+      async ({ language, asked, button, counter: needing, floorList, allowAll, cleared }) => {
+        // Arrange
+        const same = aSnapshot({
+          floors,
+          staff,
+          tasks: [
+            asking,
+            aTask({
+              id: 'ask-2',
+              staffId: 'staff-2',
+              title: 'Fix the cart',
+              status: 'waiting',
+              pendingPermission: aRequest(LATE),
+            }),
+          ],
+        });
+        await act(() => i18n.changeLanguage(language));
+        const { user, client } = renderWithOffice(
+          <>
+            <Elevator />
+            <FloorPage />
+          </>,
+          { ...route, snapshot: same },
+        );
+        const before = {
+          cards: railCards().length,
+          asked: within(railCards()[0]!).getByText(new RegExp(`^${asked} · `)).tagName,
+          rail: within(rail()).getByRole('heading').textContent,
+          button: screen.getByRole('button', { name: button }).textContent,
+          counter: counter('needsYou'),
+          floorList: screen.getAllByText(floorList).length > 0,
+        };
+
+        // Act
+        await user.click(within(railCards()[0]!).getByRole('button', { name: allowAll }));
+        await waitFor(() =>
+          expect(client.commands.filter((command) => command.name === 'tasks.answer')).toEqual([
+            { name: 'tasks.answer', input: { taskId: 'ask', optionId: 'yes' } },
+            { name: 'tasks.answer', input: { taskId: 'ask-2', optionId: 'yes' } },
+          ]),
+        );
+        act(() =>
+          client.emit({
+            type: 'snapshot',
+            snapshot: structuredClone({
+              ...same,
+              tasks: same.tasks.map(({ pendingPermission: _, ...task }) => ({
+                ...task,
+                status: 'working' as const,
+              })),
+            }),
+          }),
+        );
+
+        // Assert
+        expect({
+          before,
+          after: {
+            button: screen.getByRole('button', { name: cleared.button }).textContent,
+            counter: counter('needsYou'),
+            empty: within(rail()).getByText(cleared.empty).textContent,
+          },
+        }).toEqual({
+          before: {
+            cards: 1,
+            asked: 'P',
+            rail: `${i18n.t('floor.rail.title')}2`,
+            button,
+            counter: needing,
+            floorList: true,
+          },
+          after: cleared,
+        });
+      },
+    );
+
     it('rings the picked person in the scene and opens their tab beside the floor, for a while', () => {
       // Arrange
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -404,12 +507,12 @@ describe('FloorPage · the Needs-you rail', () => {
       const folded = {
         rail: screen.queryByRole('complementary', { name: 'Needs you' }),
         kept: localStorage.getItem(RAIL_KEY),
-        button: screen.getByRole('button', { name: 'Needs you · 2' }).className,
+        button: screen.getByRole('button', { name: 'Needs you · 1' }).className,
       };
       first.unmount();
       const second = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
       const remembered = screen.queryByRole('complementary', { name: 'Needs you' });
-      await second.user.click(screen.getByRole('button', { name: 'Needs you · 2' }));
+      await second.user.click(screen.getByRole('button', { name: 'Needs you · 1' }));
 
       // Assert
       expect({
@@ -418,7 +521,7 @@ describe('FloorPage · the Needs-you rail', () => {
         remembered,
         reopened: rail().className.includes('absolute'),
         kept: localStorage.getItem(RAIL_KEY),
-        button: screen.queryByRole('button', { name: 'Needs you · 2' }),
+        button: screen.queryByRole('button', { name: 'Needs you · 1' }),
       }).toEqual({
         docked: true,
         folded: { rail: null, kept: 'folded', button: false },
@@ -432,7 +535,7 @@ describe('FloorPage · the Needs-you rail', () => {
     it('on a narrow screen opens over the view from its button and closes again, staying unfolded', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-      const button = screen.getByRole('button', { name: 'Needs you · 2' });
+      const button = screen.getByRole('button', { name: 'Needs you · 1' });
       const narrowOnly = button.className.includes('@4xl:hidden');
 
       // Act
@@ -452,7 +555,7 @@ describe('FloorPage · the Needs-you rail', () => {
     it('closes the rail over the view when a card is picked, so the person shows', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-      await user.click(screen.getByRole('button', { name: 'Needs you · 2' }));
+      await user.click(screen.getByRole('button', { name: 'Needs you · 1' }));
 
       // Act
       fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));

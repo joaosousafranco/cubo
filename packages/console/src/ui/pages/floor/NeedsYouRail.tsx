@@ -3,6 +3,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import { BellRing, PanelRightClose, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Attention } from '../../../domain/models/Attention';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { DecideList } from '../../components/attention/DecideList';
 import { Button } from '../../components/primitives/button';
@@ -11,7 +12,8 @@ import { cn } from '../../components/primitives/utils';
 /**
  * Everything on this floor that waits on the user, the newest first, each card acting as the bell's own does; with nothing
  * waiting, the floor's work ready for review. Docked on the right of a floor wide enough for it (its own width, so an open side pane counts); as a panel over the view when `over`.
- * It draws again only when its decisions or its packets change.
+ * Its count is of tasks, as the wall's counter and the floor list count what needs you: identical permissions share one
+ * card but each asking task counts. It draws again only when its decisions, its count or its packets change.
  */
 export function NeedsYouRail({
   floorId,
@@ -29,7 +31,9 @@ export function NeedsYouRail({
 }) {
   const attention = useInjection(Attention);
   const { t } = useTranslation();
+  const selectors = useInjection(OfficeSelectors);
   const decisions = useOfficeView((snapshot) => attention.floorDecisions(snapshot, floorId));
+  const count = useOfficeView((snapshot) => selectors.floorActivity(snapshot, floorId).needsYou);
   const ready = useOfficeView((snapshot) => attention.floorReady(snapshot, floorId));
   return (
     <aside
@@ -44,9 +48,9 @@ export function NeedsYouRail({
       <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
         <h2 className="flex flex-1 items-center gap-2 text-sm font-semibold">
           {t('floor.rail.title')}
-          {decisions.length > 0 && (
+          {count > 0 && (
             <span className="rounded-full bg-warning px-1.5 text-xs leading-5 font-semibold text-warning-foreground tabular-nums">
-              {decisions.length}
+              {count}
             </span>
           )}
         </h2>
@@ -83,7 +87,7 @@ export function NeedsYouRail({
   );
 }
 
-/** The folded rail: "Needs you · n" over the view, opening the rail. */
+/** The folded rail: "Needs you · n" over the view, n counting tasks as the rail's heading does; opening the rail. */
 export function NeedsYouButton({
   floorId,
   folded,
@@ -94,9 +98,9 @@ export function NeedsYouButton({
   folded: boolean;
   onOpen: () => void;
 }) {
-  const attention = useInjection(Attention);
+  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const count = useOfficeView((snapshot) => attention.floorDecisions(snapshot, floorId).length);
+  const count = useOfficeView((snapshot) => selectors.floorActivity(snapshot, floorId).needsYou);
   return (
     <Button
       variant="outline"
