@@ -1354,7 +1354,7 @@ describe('FloorPage', () => {
             x: ax + dx + num(rect, 'x'),
             y: ay + dy + num(rect, 'y'),
             width: num(rect, 'width'),
-            height: 22,
+            height: num(rect, 'height'),
           };
         },
       );
@@ -1563,15 +1563,48 @@ describe('FloorPage', () => {
       expect(
         Array.from(container.querySelectorAll('[data-bubble]')).map((bubble) => [
           bubble.getAttribute('data-bubble'),
-          bubble.textContent,
+          Array.from(bubble.querySelectorAll('tspan'), (line) => line.textContent).join(' '),
         ]),
       ).toEqual([
         ['new', 'just hired'],
         ['hand', 'Needs you · approve Run tests'],
         ['work', 'Working · with Ada'],
         ['done', 'Ready for review'],
-        ['work', 'Writing the tests for the VAT…'],
+        ['work', 'Writing the tests for the VAT rounding rules'],
       ]);
+    });
+
+    it('lets a bubble take two lines, so the state’s detail reads in full, in a box as tall as the bubble', () => {
+      // Arrange
+      const helped = {
+        ...snapshot,
+        staff: snapshot.staff.map((person) =>
+          person.id === 'staff-2' ? { ...person, name: 'Grace Brewster Hopper' } : person,
+        ),
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'part-1', staffId: 'staff-2', parentTaskId: 'task-1', status: 'working' }),
+          aTask({ id: 'part-2', staffId: 'staff-3', parentTaskId: 'task-1', status: 'working' }),
+        ],
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: helped });
+      const lead = Array.from(container.querySelectorAll('[data-bubble]')).find((bubble) =>
+        bubble.textContent?.startsWith('Working'),
+      );
+      const rect = lead?.querySelector('rect');
+
+      // Assert
+      expect({
+        lines: Array.from(lead?.querySelectorAll('tspan') ?? [], (line) => line.textContent),
+        height: rect?.getAttribute('height'),
+        top: rect?.getAttribute('y'),
+      }).toEqual({
+        lines: ['Working ·', 'with Grace Brewster Hopper +1'],
+        height: '36',
+        top: '-36',
+      });
     });
 
     it('ends the “just hired” bubble ten minutes after the hire, though nothing else changes', () => {

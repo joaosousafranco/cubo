@@ -122,6 +122,41 @@ describe('TasksPage', () => {
     });
   });
 
+  it('lets a badge wrap so what it needs reads in full, at any width, without hovering', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        tasks: [
+          aTask({
+            status: 'waiting',
+            pendingPermission: {
+              id: 'p',
+              title: 'Run the whole end-to-end suite',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+        ],
+      }),
+    });
+
+    // Assert
+    const badge = screen.getByRole('region', { name: 'Needs you' }).querySelector('[data-state]');
+    const detail = badge?.lastElementChild;
+    expect({
+      text: detail?.textContent,
+      wraps: badge?.classList.contains('flex-wrap'),
+      cut: detail?.classList.contains('truncate'),
+      breaks: detail?.classList.contains('break-words'),
+    }).toEqual({
+      text: '· approve Run the whole end-to-end suite',
+      wraps: true,
+      cut: false,
+      breaks: true,
+    });
+  });
+
   it('searches the tasks, and says when nothing matches', async () => {
     // Arrange
     const { user } = renderWithOffice(<TasksPage />, { ...route, snapshot });
