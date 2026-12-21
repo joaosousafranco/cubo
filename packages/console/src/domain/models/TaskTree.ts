@@ -1,11 +1,22 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { PlanItem } from '@cubo/contract/kernel/AgentActivity';
-import { TASK_STATES } from '@cubo/contract/kernel/TaskStates';
+import type { TaskState } from '@cubo/contract/kernel/TaskStates';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 
-/** The groups of the Tasks page, in the order it shows them: the seven states, then closed work. */
-export const TASK_GROUPS = [...TASK_STATES, 'closed'] as const;
+/**
+ * The groups of the Tasks page, in the order it shows them: the six states open work can be in, then closed work. Open
+ * work is never delivered: Delivered shows as an ending under Closed.
+ */
+export const TASK_GROUPS = [
+  'needsYou',
+  'failed',
+  'readyForReview',
+  'working',
+  'queued',
+  'stopped',
+  'closed',
+] as const satisfies readonly (TaskState | 'closed')[];
 
 export type TaskGroup = (typeof TASK_GROUPS)[number];
 

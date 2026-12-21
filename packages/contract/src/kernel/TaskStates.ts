@@ -2,8 +2,9 @@ import type { OfficeSnapshot, TaskView } from '../contract/OfficeSnapshot';
 import type { TaskOutcome } from './Review';
 
 /**
- * The one name every view gives an open task, in the order the Tasks page groups them. A presentation of the server's
- * statuses, which it never changes.
+ * The one name every view gives where work stands, in the order the views rank it. Open work is never delivered: that
+ * names the card or sign of someone whose task closed delivered. A presentation of the server's statuses, which it never
+ * changes.
  */
 export const TASK_STATES = [
   'needsYou',
@@ -37,7 +38,7 @@ export type DisplayState =
   | { readonly state: 'working'; readonly on?: WorkingOn }
   | { readonly state: 'needsYou'; readonly need: 'approve'; readonly title: string }
   | { readonly state: 'needsYou'; readonly need: Exclude<TaskNeed, 'approve'> }
-  | { readonly state: 'readyForReview' | 'delivered' | 'failed' | 'stopped' }
+  | { readonly state: 'readyForReview' | 'failed' | 'stopped' }
   | { readonly state: 'closed'; readonly ending?: TaskOutcome };
 
 /** The state a task shows in every view, read from its status and what it holds. */

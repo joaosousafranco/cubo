@@ -1112,7 +1112,6 @@ function bubbleText(
           : t(`need.${bubble.need}`)
       }`;
     case 'readyForReview':
-    case 'delivered':
     case 'failed':
     case 'finishing':
     case 'merging':

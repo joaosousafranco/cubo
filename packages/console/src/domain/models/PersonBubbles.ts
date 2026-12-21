@@ -47,8 +47,7 @@ export class PersonBubbles {
           ? { tone: 'hand', says: 'needsYou', need: 'approve', title: display.title }
           : { tone: 'hand', says: 'needsYou', need: display.need };
       case 'readyForReview':
-      case 'delivered':
-        return { tone: 'done', says: display.state };
+        return { tone: 'done', says: 'readyForReview' };
       case 'failed':
         return { tone: 'failed', says: 'failed' };
       default:

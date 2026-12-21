@@ -26,7 +26,7 @@ export type PersonBubble =
       readonly says: 'needsYou';
       readonly need: Exclude<TaskNeed, 'approve'>;
     }
-  | { readonly tone: 'done'; readonly says: 'readyForReview' | 'delivered' }
+  | { readonly tone: 'done'; readonly says: 'readyForReview' }
   | { readonly tone: 'failed'; readonly says: 'failed' }
   | { readonly tone: 'new'; readonly says: 'new' };
 
