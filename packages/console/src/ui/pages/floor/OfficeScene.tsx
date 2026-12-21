@@ -28,6 +28,7 @@ import { useNow } from '../../app/useNow';
 import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
 import { leavesIn } from '../../components/people/ReleaseCountdown';
+import { detailText } from '../../components/people/StatusBadge';
 import { type BubbleBox, CARD_SHIFTS, moved, placeAll } from './BubblePlacement';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS } from './FloorWhiteboard';
@@ -934,7 +935,8 @@ function cardContent(
   };
   const card = models.nameCards.nameCard(snapshot, person);
   if (card) {
-    const what = 'reportsTo' in card ? card.reportsTo : card.title;
+    const what =
+      'with' in card ? detailText(t, card.with) : 'reportsTo' in card ? card.reportsTo : card.title;
     return { ...named, line: clipCard(`${t(`state.${card.state}`)} · ${what}`), tone: card.state };
   }
   const leaves = leavesIn(models.selectors, person.releaseAt, t);
@@ -1103,8 +1105,8 @@ function bubbleText(
       return t('bubble.nextRound', {
         time: livingFloor.countdownLabel(Date.parse(bubble.at) - now),
       });
-    case 'waitingFor':
-      return t('bubble.waitingFor', { who: bubble.who });
+    case 'with':
+      return `${t('state.working')} · ${detailText(t, { kind: 'with', name: bubble.name, more: bubble.more })}`;
     case 'needsYou':
       return `${t('state.needsYou')} · ${
         bubble.need === 'approve'

@@ -79,6 +79,22 @@ describe('NameCards', () => {
         { state: 'working', reportsTo: 'Rui' },
       ],
       [
+        'whom a lead’s work is with while a colleague has their part',
+        [
+          aTask({ id: 'lead', title: 'Ship the cart', status: 'idle' }),
+          aTask({ id: 'part', staffId: 'staff-2', status: 'working', parentTaskId: 'lead' }),
+        ],
+        { state: 'working', with: { kind: 'with', name: 'Rui', more: 0 } },
+      ],
+      [
+        'whom a helper waiting for their lead is with',
+        [
+          aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),
+          aTask({ title: 'Test the cart', status: 'idle', parentTaskId: 'lead' }),
+        ],
+        { state: 'working', with: { kind: 'with', name: 'Rui', more: 0 } },
+      ],
+      [
         'whom a helper reports to once their part closed, while the task is open',
         [
           aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),

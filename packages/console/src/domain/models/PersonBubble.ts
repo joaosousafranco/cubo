@@ -13,7 +13,13 @@ export type PersonBubble =
   | { readonly tone: 'work'; readonly says: 'step'; readonly step: string }
   | { readonly tone: 'work'; readonly says: 'operation'; readonly operation: string }
   | { readonly tone: 'work'; readonly says: 'nextRound'; readonly at: string }
-  | { readonly tone: 'work'; readonly says: 'waitingFor'; readonly who: string }
+  | {
+      readonly tone: 'work';
+      readonly says: 'with';
+      /** Whom the work is with: the first colleague its part is with, or its lead, and how many more. */
+      readonly name: string;
+      readonly more: number;
+    }
   | { readonly tone: 'work'; readonly says: 'finishing' | 'merging' }
   | {
       readonly tone: 'hand';

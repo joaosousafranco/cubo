@@ -74,6 +74,51 @@ describe('TaskTree', () => {
       expect({ idle, busy }).toEqual({ idle: ['Rui'], busy: [] });
     });
 
+    it.each<[string, TaskView[], string, ReturnType<TaskTree['stateDetailOf']>]>([
+      [
+        'a lead whose part is with one colleague is with them',
+        [lead({ status: 'idle' }), sub('a')],
+        'lead',
+        { kind: 'with', name: 'Rui', more: 0 },
+      ],
+      [
+        'a lead with several helpers is with the first and n more',
+        [
+          lead({ status: 'idle' }),
+          sub('a'),
+          sub('bb', { staffId: undefined }),
+          sub('ccc', { staffId: 'staff-1', agentTypeId: 'engineer' }),
+        ],
+        'lead',
+        { kind: 'with', name: 'Rui', more: 2 },
+      ],
+      [
+        'a helper waiting for its lead is with its lead',
+        [lead(), sub('a', { status: 'idle' })],
+        'a',
+        { kind: 'with', name: 'Ada', more: 0 },
+      ],
+      ['a starting task is starting', [lead({ status: 'starting' })], 'lead', { kind: 'starting' }],
+      ['a turn that ended is finishing', [lead({ status: 'idle' })], 'lead', { kind: 'finishing' }],
+      [
+        'a followed pull request is merging',
+        [lead({ status: 'idle', following: { since: '2026-12-11T10:00:00.000Z' } })],
+        'lead',
+        { kind: 'merging' },
+      ],
+      ['a task at work says nothing more', [lead()], 'lead', undefined],
+    ])('details where a task stands: %s', (_, tasks, id, expected) => {
+      // Arrange
+      const snapshot = snapshotOf(tasks);
+      const task = tasks.find((each) => each.id === id)!;
+
+      // Act
+      const detail = taskTree.stateDetailOf(snapshot, task);
+
+      // Assert
+      expect(detail).toEqual(expected);
+    });
+
     it('lists a task’s open sub-tasks first and its closed ones last, each oldest first', () => {
       // Arrange
       const snapshot = snapshotOf([

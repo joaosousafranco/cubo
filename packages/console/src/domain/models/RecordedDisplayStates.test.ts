@@ -112,7 +112,7 @@ describe('Display states the console reads from recorded server snapshots', () =
     };
 
     // Assert
-    expect(leadBubble).toEqual({ tone: 'work', says: 'waitingFor', who: 'Hedy' });
+    expect(leadBubble).toEqual({ tone: 'work', says: 'with', name: 'Hedy', more: 0 });
     expect(states).toEqual({ grace: 'working', hedy: 'working' });
   });
 });

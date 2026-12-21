@@ -63,7 +63,7 @@ const TaskRow = memo(function TaskRow({
         <span className="block truncate text-xs text-muted-foreground">{worker}</span>
       </span>
       <RepeatTag task={task} />
-      <TaskStatusBadge task={task} className="shrink-0" />
+      <TaskStatusBadge task={task} detailed className="max-w-[50%] shrink-0" />
     </button>
   );
 });

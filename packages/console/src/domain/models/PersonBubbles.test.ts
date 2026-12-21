@@ -153,7 +153,7 @@ describe('PersonBubbles', () => {
           aTask({ status: 'idle' }),
           aTask({ id: 'sub', staffId: 'staff-2', parentTaskId: 'task-1', status: 'working' }),
         ],
-        { tone: 'work', says: 'waitingFor', who: 'Rui' },
+        { tone: 'work', says: 'with', name: 'Rui', more: 0 },
       ],
       [
         'waits for the colleague who gave out its sub-task',
@@ -161,7 +161,7 @@ describe('PersonBubbles', () => {
           aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
           aTask({ status: 'idle', parentTaskId: 'lead' }),
         ],
-        { tone: 'work', says: 'waitingFor', who: 'Rui' },
+        { tone: 'work', says: 'with', name: 'Rui', more: 0 },
       ],
       [
         'names the operation it is on, without the harness’s code marks',
@@ -278,7 +278,7 @@ describe('PersonBubbles', () => {
         working: { tone: 'new', says: 'new' },
         starting: { tone: 'new', says: 'new' },
         queued: undefined,
-        lead: { tone: 'work', says: 'waitingFor', who: 'Rui' },
+        lead: { tone: 'work', says: 'with', name: 'Rui', more: 0 },
         waiting: { tone: 'new', says: 'new' },
         later: undefined,
       });
