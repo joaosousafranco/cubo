@@ -46,6 +46,7 @@ import { SkillLibrary } from '../../domain/services/skill-library/SkillLibrary';
 import { SkillSources } from '../../domain/services/skill-sources/SkillSources';
 import { SpecChangeService } from '../../domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../../domain/services/spec-service/SpecService';
+import { StaffReservations } from '../../domain/services/staff-reservations/StaffReservations';
 import { StaffService } from '../../domain/services/staff-service/StaffService';
 import { TeamworkService } from '../../domain/services/teamwork-service/TeamworkService';
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
@@ -114,6 +115,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   SpecChangeService,
   SpecService,
   StaffRepository,
+  StaffReservations,
   StaffService,
   TaskCopies,
   TaskTranscriptStore,

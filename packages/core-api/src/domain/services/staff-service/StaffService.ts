@@ -12,6 +12,7 @@ import { FLOOR_DIRECTOR_TYPE_ID } from '../../models/BuiltInAgentTypes';
 import type { DepartmentNameTakenFailure } from '../../models/DepartmentNameTakenFailure';
 import { DepartmentNotFoundFailure } from '../../models/DepartmentNotFoundFailure';
 import { DirectorStaysFailure } from '../../models/DirectorStaysFailure';
+import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorRules } from '../../models/FloorRules';
@@ -36,6 +37,8 @@ import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HireNamer } from '../hire-namer/HireNamer';
 import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffReservations } from '../staff-reservations/StaffReservations';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -62,13 +65,18 @@ export type TaskHire = {
   readonly agentTypeId: string;
   readonly name: string;
   readonly department: DepartmentChoice;
+  /** Keep the hire reserved for the task (StaffReservations) until the caller releases them, once the task is saved. */
+  readonly reserve?: boolean;
 };
 
 export type TaskHireFailure =
   HireFailure | InvalidDepartmentNameFailure | DepartmentNameTakenFailure;
 
+/** Whether nothing holds the person, asked against their floor as it is read right before they go. */
+export type StillFree = (floor: Floor | undefined) => boolean;
+
 /** How a person goes: fired, with the notice that says so, or leaving because nothing holds them, if that is still so. */
-type Departure = { readonly notice: NoticeBody } | { readonly stillFree: () => boolean };
+type Departure = { readonly notice: NoticeBody } | { readonly stillFree: StillFree };
 
 @Injectable()
 export class StaffService {
@@ -91,6 +99,7 @@ export class StaffService {
     private readonly taskLifecycle: TaskLifecycle,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
     @Inject(forwardRef(() => PeopleLeaving)) private readonly peopleLeaving: PeopleLeaving,
+    private readonly reservations: StaffReservations,
   ) {}
 
   list(): Promise<Result<readonly StaffMember[], StorageFailure>> {
@@ -98,20 +107,21 @@ export class StaffService {
   }
 
   async hire(input: HireInput, autoHired = false): Promise<Result<StaffMember, HireFailure>> {
-    return this.hired(input, autoHired, false);
+    return this.hired(input, autoHired, false, false);
   }
 
   /** Hires the floor's director: the only way to hire a person of the hidden director type. */
   async hireDirector(
     input: Omit<HireInput, 'agentTypeId'>,
   ): Promise<Result<StaffMember, HireFailure>> {
-    return this.hired({ ...input, agentTypeId: FLOOR_DIRECTOR_TYPE_ID }, false, true);
+    return this.hired({ ...input, agentTypeId: FLOOR_DIRECTOR_TYPE_ID }, false, true, false);
   }
 
   private async hired(
     input: HireInput,
     autoHired: boolean,
     mayBeHidden: boolean,
+    reserve: boolean,
   ): Promise<Result<StaffMember, HireFailure>> {
     const [floor, floorFailure] = await this.floors.get(input.floorId);
     if (floorFailure) return Fail(floorFailure);
@@ -141,8 +151,13 @@ export class StaffService {
       ...this.effortOf(input.effort ?? agentType.effort),
     });
     if (failure) return Fail(failure);
+    // Reserved before they are on the floor, so no sweep finds them there without the task they were hired for.
+    if (reserve) this.reservations.reserve(id);
     const [stored, storeFailure] = await this.store(member);
-    if (storeFailure) return Fail(storeFailure);
+    if (storeFailure) {
+      if (reserve) this.reservations.release(id);
+      return Fail(storeFailure);
+    }
     await this.names.taken(stored.name);
     // A hire for a task is told with the task's outcome.
     if (!autoHired) {
@@ -162,10 +177,13 @@ export class StaffService {
   /** The office hires someone for a task, opening the department made for the agent type when the floor has none. */
   async hireForTask(input: TaskHire): Promise<Result<StaffMember, TaskHireFailure>> {
     const { floorId, agentTypeId, name, department } = input;
+    const reserve = input.reserve === true;
     if (department.kind === 'existing') {
-      return this.hire(
+      return this.hired(
         { floorId, departmentId: department.department.id, agentTypeId, name },
         true,
+        false,
+        reserve,
       );
     }
     const [floor, floorFailure] = await this.floors.get(floorId);
@@ -180,7 +198,7 @@ export class StaffService {
     if (departmentFailure) return Fail(departmentFailure);
     const [, saveFailure] = await this.floors.save(withDepartment);
     if (saveFailure) return Fail(saveFailure);
-    return this.hire({ floorId, departmentId, agentTypeId, name }, true);
+    return this.hired({ floorId, departmentId, agentTypeId, name }, true, false, reserve);
   }
 
   async update(
@@ -230,7 +248,8 @@ export class StaffService {
 
   /**
    * Lets a person go now, whatever they are doing: their open tasks close (a running turn is cancelled), then they leave.
-   * Once they have gone, the floor is swept, so helpers whom only their tasks held leave too.
+   * Once they have gone, the floor is swept, so helpers whom only their tasks held leave too. The firing is done when they
+   * have gone: the sweep after it is best effort, and a sweep that fails leaves them for the next one.
    */
   async fire(staffId: string): Promise<Result<void, StaffNotFoundFailure | StorageFailure>> {
     const [member, getFailure] = await this.staff.get(staffId);
@@ -240,19 +259,17 @@ export class StaffService {
       notice: { kind: 'released', name: member.name, agentTypeId: member.agentTypeId },
     });
     if (failure) return Fail(failure);
-    const [, sweepFailure] = await this.peopleLeaving.sweep(member.floorId);
-    return sweepFailure ? Fail(sweepFailure) : Ok(undefined);
+    await this.peopleLeaving.sweep(member.floorId).catch(() => undefined);
+    return Ok(undefined);
   }
 
   /**
    * The person leaves the floor because nothing holds them any more; whoever lets them go tells the user. `stillFree` asks
-   * again, against the office as it is then, right before they go: work that reached them meanwhile keeps them, and no
-   * task of theirs is ever closed. Whether they left: not when they are already leaving, already gone, or held again.
+   * again, against the office and their floor as they are then, right before they go: work that reached them meanwhile, or
+   * the head desk, keeps them, and no task of theirs is ever closed. Whether they left: not when they are already leaving,
+   * already gone, or held again.
    */
-  async leave(
-    member: StaffMember,
-    stillFree: () => boolean,
-  ): Promise<Result<boolean, StorageFailure>> {
+  async leave(member: StaffMember, stillFree: StillFree): Promise<Result<boolean, StorageFailure>> {
     return this.remove(member, { stillFree });
   }
 
@@ -262,8 +279,8 @@ export class StaffService {
   }
 
   /**
-   * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; a fired person's
-   * open tasks close, and they go; their department stays on the floor, also when they were its last, so the next hire of
+   * The person leaves: a fired director leaves the head desk first, so nothing opens a desk for them meanwhile; a fired
+   * person's open tasks close, and they go; their department stays on the floor, also when they were its last, so the next hire of
    * its type joins it again. Someone already leaving, or already gone, is left alone. Whether they left.
    */
   private async remove(
@@ -284,16 +301,20 @@ export class StaffService {
     const [current, getFailure] = await this.staff.get(member.id);
     if (getFailure) return Fail(getFailure);
     if (!current) return Ok(false);
-    const [, seatFailure] = await this.lead.leave(member);
-    if (seatFailure) return Fail(seatFailure);
     if ('notice' in departure) {
+      const [, seatFailure] = await this.lead.leave(member);
+      if (seatFailure) return Fail(seatFailure);
       const openTasks = this.journal
         .all()
         .filter((task) => task.staffId === member.id && this.taskLifecycle.isOpen(task));
       for (const task of openTasks) await this.runner.dismiss(task.id);
-    } else if (!departure.stillFree()) {
+    } else {
+      // Someone nothing holds never sits at the head desk, so it is never emptied for them: their floor is read again, and
+      // a person made director since the sweep looked stays.
+      const [floor, floorFailure] = await this.floors.get(member.floorId);
+      if (floorFailure) return Fail(floorFailure);
       // Nothing is awaited between this check and the removal below, so no work can reach them in between unseen.
-      return Ok(false);
+      if (!departure.stillFree(floor)) return Ok(false);
     }
     const [, removeFailure] = await this.staff.remove(member.id);
     if (removeFailure) return Fail(removeFailure);

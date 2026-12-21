@@ -76,6 +76,7 @@ import { SlotWatch } from '../src/domain/services/slot-watch/SlotWatch';
 import { SpecChangeService } from '../src/domain/services/spec-change-service/SpecChangeService';
 import { SpecService } from '../src/domain/services/spec-service/SpecService';
 import { SpeechService } from '../src/domain/services/speech-service/SpeechService';
+import { StaffReservations } from '../src/domain/services/staff-reservations/StaffReservations';
 import { StaffService } from '../src/domain/services/staff-service/StaffService';
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
 import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
@@ -395,6 +396,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
   );
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns, models.hireNames);
+  const reservations = new StaffReservations();
   const staffService = new StaffService(
     staff,
     floors,
@@ -415,6 +417,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     mock<PeopleLeaving>({
       sweep: (floorId?: string, worked?: readonly string[]) => peopleLeaving.sweep(floorId, worked),
     }),
+    reservations,
   );
   const peopleLeaving = new PeopleLeaving(
     floors,
@@ -423,6 +426,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     staffService,
     models.staffing,
     notices,
+    reservations,
   );
   const opened: { root: string; path: string }[] = [];
   const filesService = new FilesService(
@@ -487,6 +491,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.staffingPolicies,
     models.departmentFit,
     models.oracleText,
+    reservations,
   );
   const playbookRecords = new InMemoryRepository<Playbook>();
   const playbookLibrary = new PlaybookLibrary(
@@ -1007,6 +1012,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     oracle,
     scratch,
     staffing,
+    reservations,
     teamwork,
     reader,
   };

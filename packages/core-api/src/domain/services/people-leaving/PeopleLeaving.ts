@@ -12,6 +12,8 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import type { Task } from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeEvents } from '../../ports/OfficeEvents';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffReservations } from '../staff-reservations/StaffReservations';
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -34,6 +36,7 @@ export class PeopleLeaving {
     @Inject(forwardRef(() => StaffService)) private readonly staffService: StaffService,
     private readonly staffing: Staffing,
     private readonly events: OfficeEvents,
+    private readonly reservations: StaffReservations,
   ) {}
 
   /**
@@ -63,12 +66,17 @@ export class PeopleLeaving {
     const going = everyone.filter(
       (member) =>
         (floorId === undefined || member.floorId === floorId) &&
-        this.free(member, floors, tasks, worked),
+        this.free(
+          member,
+          floors.find((f) => f.id === member.floorId),
+          tasks,
+          worked,
+        ),
     );
     const left: StaffMember[] = [];
     for (const member of going) {
-      const [gone, failure] = await this.staffService.leave(member, () =>
-        this.free(member, floors, this.journal.all(), worked),
+      const [gone, failure] = await this.staffService.leave(member, (floor) =>
+        this.free(member, floor, this.journal.all(), worked),
       );
       if (failure) {
         this.tell(left);
@@ -80,16 +88,17 @@ export class PeopleLeaving {
     return Ok(left.map((member) => member.id));
   }
 
+  /** Whether nothing holds the person: `floor` is theirs, as last read; a task on its way to them holds them too. */
   private free(
     member: StaffMember,
-    floors: readonly Floor[],
+    floor: Floor | undefined,
     tasks: readonly Task[],
     worked: readonly string[],
   ): boolean {
-    const floor = floors.find((f) => f.id === member.floorId);
     return (
       floor !== undefined &&
       floor.lead?.staffId !== member.id &&
+      !this.reservations.isReserved(member.id) &&
       this.staffing.withoutWorkSince(member, tasks) !== undefined &&
       this.hadWork(member, tasks, worked) &&
       !this.fitsQueuedWork(member, tasks)
