@@ -7,8 +7,8 @@ import { Button } from '../../components/primitives/button';
 import { useOfficeView } from '../OfficeHooks';
 
 /**
- * When the office was updated while this tab was open, the tab reloads itself; while the person is writing in a box it
- * says so here instead, with a button to reload when they are ready.
+ * When the office was updated while this tab was open, the tab reloads itself; while the person is writing in a box or
+ * has a dialog open it says so here instead, with a button to reload when they are ready.
  */
 export function UpdateBar() {
   const { t } = useTranslation();
