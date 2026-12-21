@@ -2,9 +2,15 @@ import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 
 import type { ConnectionStatus, OfficeState, StartingTask } from './OfficeState';
+import type { SnapshotSharing } from './SnapshotSharing';
 
-/** How the office's state changes: starts, the connection, server events and transcripts. */
+/**
+ * How the office's state changes: starts, the connection, server events and transcripts. A snapshot from the server keeps
+ * every slice and entity that did not change, so what reads only those is not drawn again.
+ */
 export class OfficeStateChanges {
+  constructor(private readonly sharing: SnapshotSharing) {}
+
   withStarting(state: OfficeState, start: StartingTask): OfficeState {
     return { ...state, starting: [...state.starting, start] };
   }
@@ -30,18 +36,20 @@ export class OfficeStateChanges {
 
   applyServerEvent(state: OfficeState, event: ServerEvent): OfficeState {
     switch (event.type) {
-      case 'snapshot':
-        return { ...state, snapshot: event.snapshot };
-      case 'tasks':
-        return state.snapshot
-          ? {
-              ...state,
-              snapshot: {
-                ...state.snapshot,
-                tasks: this.mergeById(state.snapshot.tasks, event.tasks),
-              },
-            }
-          : state;
+      case 'snapshot': {
+        const snapshot = this.sharing.keepSnapshot(state.snapshot, event.snapshot);
+        return snapshot === state.snapshot ? state : { ...state, snapshot };
+      }
+      case 'tasks': {
+        if (!state.snapshot) return state;
+        const tasks = this.sharing.keepList(
+          state.snapshot.tasks,
+          this.mergeById(state.snapshot.tasks, event.tasks),
+        );
+        return tasks === state.snapshot.tasks
+          ? state
+          : { ...state, snapshot: { ...state.snapshot, tasks } };
+      }
       case 'notice': {
         const snapshot = state.snapshot;
         if (!snapshot || snapshot.notices.some((notice) => notice.id === event.notice.id))

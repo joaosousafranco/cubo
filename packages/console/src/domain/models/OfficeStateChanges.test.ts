@@ -1,9 +1,10 @@
 import { aNotice, anAgentEntry, aSnapshot, aTask } from '../../../test/fixtures';
 import { INITIAL_STATE, type OfficeState, type StartingTask } from './OfficeState';
 import { OfficeStateChanges } from './OfficeStateChanges';
+import { SnapshotSharing } from './SnapshotSharing';
 
 describe('OfficeStateChanges', () => {
-  const officeStateChanges = new OfficeStateChanges();
+  const officeStateChanges = new OfficeStateChanges(new SnapshotSharing());
 
   it('starts connecting with nothing known', () => {
     // Assert
