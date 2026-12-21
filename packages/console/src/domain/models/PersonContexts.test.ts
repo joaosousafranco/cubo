@@ -1,11 +1,12 @@
 import type { FloorChatView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aPerson, aSnapshot, aTask, NOW } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
 import { PersonContexts } from './PersonContexts';
 
-const personContexts = new PersonContexts(new OfficeSelectors(), new Compaction());
+const personContexts = new PersonContexts(new OfficeSelectors(new TaskStates()), new Compaction());
 
 const ADA = aPerson();
 const record = { at: NOW, reason: 'between-turns', before: 160_000, after: 30_000 } as const;

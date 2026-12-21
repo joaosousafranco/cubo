@@ -1044,7 +1044,7 @@ describe('RunModeSelect', () => {
       });
     });
 
-    it('says a task the person cancelled is cancelled, and one stopped otherwise is stopped', () => {
+    it('says a task the person cancelled is stopped, as any other stopped task', () => {
       // Arrange
       const cancelled = {
         ...LEAD,
@@ -1055,24 +1055,30 @@ describe('RunModeSelect', () => {
 
       // Act
       const { unmount } = renderTree(cancelled, [cancelled]);
-      const saysCancelled = screen.queryByText('Cancelled') !== null;
+      const cancelledSays = screen.getByText('Stopped').textContent;
       unmount();
       renderTree(stopped, [stopped]);
 
       // Assert
-      expect({
-        saysCancelled,
-        saysStopped: screen.queryByText('Stopped') !== null,
-        stoppedSaysCancelled: screen.queryByText('Cancelled'),
-      }).toEqual({ saysCancelled: true, saysStopped: true, stoppedSaysCancelled: null });
+      expect({ cancelledSays, stoppedSays: screen.getByText('Stopped').textContent }).toEqual({
+        cancelledSays: 'Stopped',
+        stoppedSays: 'Stopped',
+      });
     });
 
-    it('shows a task waiting for its colleagues, and who they are', () => {
+    it('shows a task waiting for its colleagues as working, and says with whom', () => {
       // Act
       renderTree(LEAD, [LEAD, SUB]);
 
       // Assert
-      expect(screen.getByText('With colleagues')).toHaveAttribute('title', 'Waiting for Rui');
+      const badge = screen.getByText('· with Rui').closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'with Rui',
+      });
     });
 
     it('shows the task’s flow as a tree, folds a branch and opens a line', async () => {

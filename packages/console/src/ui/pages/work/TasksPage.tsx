@@ -151,7 +151,7 @@ function WorkerPill({
       )}
       title={task.title}
     >
-      <StatusDot status={task.status} />
+      <StatusDot task={task} />
       {person && <Avatar look={person.look} name={person.name} size={18} />}
       <span>{worker}</span>
       <span className="text-muted-foreground">{lead ? t('tasks.lead') : type}</span>
@@ -190,7 +190,7 @@ function DoneFace({
       <button
         ref={face}
         type="button"
-        aria-label={`${name}, ${type}, ${t('status.closed')}`}
+        aria-label={`${name}, ${type}, ${t('state.closed')}`}
         aria-current={chosen ? 'true' : undefined}
         onClick={() => onSelect(task)}
         className={cn(
@@ -418,9 +418,9 @@ export function TasksPage() {
                 </p>
               ) : (
                 groups.map(({ group, tasks }) => (
-                  <section key={group} aria-label={t(`tasks.groups.${group}`)} className="mb-3">
+                  <section key={group} aria-label={t(`state.${group}`)} className="mb-3">
                     <h3 className="px-3 py-1 text-xs font-medium text-muted-foreground">
-                      {t(`tasks.groups.${group}`)} · {tasks.length}
+                      {t(`state.${group}`)} · {tasks.length}
                     </h3>
                     {tasks.map((task) => (
                       <TaskEntry

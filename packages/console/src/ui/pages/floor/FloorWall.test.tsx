@@ -121,13 +121,15 @@ describe('FloorWall', () => {
         .map((item) => item.textContent),
     }).toEqual({
       title: 'What the floor shows',
-      cues: 17,
+      cues: 19,
       signs: [
-        'Working',
         'Needs you',
-        'Done, to review',
         'Failed',
-        'Queued or stopped',
+        'Ready for review',
+        'Working',
+        'Queued',
+        'Delivered',
+        'Stopped',
         'No task',
         'typing',
         'reading',
@@ -137,7 +139,7 @@ describe('FloorWall', () => {
     });
   });
 
-  it('names every sign state in Portuguese as it always has', async () => {
+  it('names every sign state in Portuguese, as every view does', async () => {
     // Arrange
     const { user } = renderWall([]);
     await act(() => i18n.changeLanguage('pt-PT'));
@@ -150,14 +152,16 @@ describe('FloorWall', () => {
     expect(
       within(within(legend).getByRole('list', { name: /^Sinais/ }))
         .getAllByRole('listitem')
-        .slice(0, 6)
+        .slice(0, 8)
         .map((item) => item.textContent),
     ).toEqual([
-      'A trabalhar',
       'Precisa de si',
-      'Concluído, para rever',
       'Falhou',
-      'Na fila ou parado',
+      'Pronto para revisão',
+      'A trabalhar',
+      'Na fila',
+      'Entregue',
+      'Parado',
       'Sem tarefa',
     ]);
   });

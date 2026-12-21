@@ -51,7 +51,9 @@ export class CatchUpReport {
       ...this.attention
         .decisions(snapshot)
         .flatMap((decision): Waiting[] =>
-          decision.kind !== 'failed' && this.decisionOnFloor(decision, onFloor)
+          decision.kind !== 'failed' &&
+          !this.isPlaybookStep(decision) &&
+          this.decisionOnFloor(decision, onFloor)
             ? [{ kind: 'decision', decision }]
             : [],
         ),
@@ -92,6 +94,10 @@ export class CatchUpReport {
         .map((notice): Problem => ({ kind: 'restarted', notice })),
     ];
     return { waiting, ended, loops, problems };
+  }
+  /** A task at the user's playbook step: the report lists it with the playbooks, not with the decisions. */
+  private isPlaybookStep(decision: Decision): boolean {
+    return decision.kind === 'question' && decision.display.need === 'step';
   }
 
   /** The local day of a moment, as the usage report writes its days. */

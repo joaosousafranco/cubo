@@ -282,7 +282,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
-          <TaskStatusBadge task={task} />
+          <TaskStatusBadge task={task} detailed />
           <h3
             className="min-w-40 flex-1 text-sm font-semibold text-pretty wrap-anywhere"
             title={task.prompt}

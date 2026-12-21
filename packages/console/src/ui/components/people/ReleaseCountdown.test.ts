@@ -1,8 +1,9 @@
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import i18n from '../../i18n/i18n';
 import { formatHours, leavesIn } from './ReleaseCountdown';
 
-const SELECTORS = new OfficeSelectors();
+const SELECTORS = new OfficeSelectors(new TaskStates());
 
 const t = i18n.getFixedT('en');
 

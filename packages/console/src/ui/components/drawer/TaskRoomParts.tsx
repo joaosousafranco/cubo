@@ -277,7 +277,7 @@ export function HowItEnds({ task, person }: { task: TaskView; person: StaffMembe
       <span className="font-medium">{t('room.howItEnds')}</span> {children}
     </p>
   );
-  if (task.outcome) return line(t(`room.ended.${task.outcome}`));
+  if (task.outcome) return line(t(`ending.${task.outcome}`));
   if (task.following) {
     return line(
       <>
@@ -302,12 +302,12 @@ export function HowItEnds({ task, person }: { task: TaskView; person: StaffMembe
     if (task.finishOnItsOwn && task.review.checks.length === 0) {
       return (
         <div className="flex flex-col gap-1">
-          {line(t('room.inReview'))}
+          {line(t('state.readyForReview'))}
           <NoChecksNote floorId={task.floorId} force />
         </div>
       );
     }
-    return line(t('room.inReview'));
+    return line(t('state.readyForReview'));
   }
   return <WhenDone task={task} person={person} />;
 }

@@ -1,5 +1,6 @@
 import type { ActingView, OfficeSnapshot, RuleView } from '@cubo/contract/contract/OfficeSnapshot';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -45,7 +46,7 @@ function renderSection(
   client = new FakeOfficeClient(),
 ) {
   const snapshot = aSnapshot(overrides);
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return renderWithOffice(<RulesSection floor={floor} />, {
     client,
     snapshot,

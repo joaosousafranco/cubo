@@ -5,6 +5,7 @@ import type {
   StaffMemberView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { FillTone } from '@cubo/contract/kernel/Compaction';
+import type { TaskState } from '@cubo/contract/kernel/TaskStates';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { type KeyboardEvent, useEffect, useReducer } from 'react';
@@ -17,7 +18,6 @@ import {
   LivingFloor,
   type NextRound,
 } from '../../../domain/models/LivingFloor';
-import type { CardTone } from '../../../domain/models/NameCard.types';
 import { NameCards } from '../../../domain/models/NameCards';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
@@ -252,8 +252,9 @@ function WallClock({ round, counting }: { round: NextRound | undefined; counting
 const NOTE_TINT: Readonly<Record<BoardColumn, string>> = {
   queued: 'var(--muted-foreground)',
   working: 'var(--primary)',
-  waiting: 'var(--warning)',
-  review: 'var(--success)',
+  needsYou: 'var(--warning)',
+  failed: 'var(--destructive)',
+  readyForReview: 'var(--success)',
   next: 'var(--primary)',
 };
 
@@ -810,7 +811,7 @@ function PersonMark({
   const workSigns = useInjection(WorkSigns);
   const { t } = useTranslation();
   const { status, leads, pose, sign } = useOfficeView((snapshot) => ({
-    status: selectors.personChip(snapshot, person.id),
+    status: selectors.personState(snapshot, person.id),
     leads: floorLeads.isLead(snapshot, person),
     pose: atDesk ? livingFloor.poseOf(snapshot, person) : undefined,
     sign: workSigns.workSign(snapshot, person),
@@ -825,7 +826,7 @@ function PersonMark({
         aria-label={[
           person.name,
           ...(leads ? [t('lead.badge')] : []),
-          t(`status.${status}`),
+          t(`state.${status}`),
           ...(pose ? [t(`living.pose.${pose}`)] : []),
         ].join(', ')}
         onClick={(event) => open(event.currentTarget)}
@@ -878,27 +879,29 @@ export function labelBox(at: Point, width: number, height: number): BubbleBox {
 /** Where a lounge chair's name card goes: just under the person. */
 const underSeat = (seat: Point): Point => ({ x: seat.x, y: seat.y + TILE_HEIGHT / 2 + 4 });
 
-const CARD_TINTS: Readonly<Record<CardTone, string>> = {
-  work: 'var(--primary)',
-  hand: 'var(--warning)',
-  done: 'var(--success)',
+const CARD_TINTS: Readonly<Record<TaskState, string>> = {
+  working: 'var(--primary)',
+  needsYou: 'var(--warning)',
+  readyForReview: 'var(--success)',
+  delivered: 'var(--success)',
   failed: 'var(--destructive)',
-  quiet: 'var(--muted-foreground)',
+  queued: 'var(--muted-foreground)',
+  stopped: 'var(--muted-foreground)',
 };
 
-const MAX_CARD = 28;
+const MAX_CARD = 40;
 
 const clipCard = (text: string) =>
   text.length > MAX_CARD ? `${text.slice(0, MAX_CARD - 1)}…` : text;
 
 /**
- * What a name card says: the name, then the main task's short name tinted by where it stands, or, in small grey, the
- * lead a sub-task reports to (their name alone) or when someone without work leaves.
+ * What a name card says: the name, then where their task stands, as every view names it, and the main task's short name
+ * or the lead a sub-task reports to, tinted by that state; or, in small grey, when someone without work leaves.
  */
 type CardContent = {
   readonly name: string;
   readonly line?: string;
-  readonly tone?: CardTone;
+  readonly tone?: TaskState;
   /** How full the context of their work is, as a percentage, and how near the compaction limits. */
   readonly fill?: { readonly percent: number; readonly tone: FillTone };
 };
@@ -930,10 +933,10 @@ function cardContent(
     ...(context ? { fill: { percent: context.fill, tone: context.tone } } : {}),
   };
   const card = models.nameCards.nameCard(snapshot, person);
-  if (card && 'reportsTo' in card) {
-    return { ...named, line: clipCard(card.reportsTo) };
+  if (card) {
+    const what = 'reportsTo' in card ? card.reportsTo : card.title;
+    return { ...named, line: clipCard(`${t(`state.${card.state}`)} · ${what}`), tone: card.state };
   }
-  if (card) return { ...named, line: clipCard(card.title), tone: card.tone };
   const leaves = leavesIn(models.selectors, person.releaseAt, t);
   return { ...named, ...(leaves ? { line: t('floor.leavesIn', { time: leaves }) } : {}) };
 }
@@ -1102,8 +1105,16 @@ function bubbleText(
       });
     case 'waitingFor':
       return t('bubble.waitingFor', { who: bubble.who });
-    case 'approve':
-      return t('bubble.approve', { title: bubble.title });
+    case 'needsYou':
+      return `${t('state.needsYou')} · ${
+        bubble.need === 'approve'
+          ? t('need.approve', { title: bubble.title })
+          : t(`need.${bubble.need}`)
+      }`;
+    case 'readyForReview':
+    case 'delivered':
+    case 'failed':
+      return t(`state.${bubble.says}`);
     default:
       return t(`bubble.${bubble.says}`);
   }

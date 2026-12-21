@@ -1,8 +1,10 @@
 import type { PermissionRequestView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { TaskNeed } from '@cubo/contract/kernel/TaskStates';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { AlertTriangle, Lightbulb, MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
+import { AlertTriangle, Eye, Lightbulb, MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { type Ask, Attention, type Decision } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
@@ -10,11 +12,22 @@ import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
+import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
 import { cn } from '../primitives/utils';
 
 type Answer = 'allow' | 'deny';
+
+/** Who asks what, by what the task needs from you. */
+const ASKED: Readonly<
+  Record<TaskNeed, 'attention.question' | 'attention.reply' | 'attention.step'>
+> = {
+  approve: 'attention.question',
+  question: 'attention.question',
+  reply: 'attention.reply',
+  step: 'attention.step',
+};
 
 const OPTION_KINDS: Readonly<Record<Answer, readonly string[]>> = {
   allow: ['allow_once', 'allow_always'],
@@ -54,6 +67,21 @@ function Row({
       <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
     </li>
+  );
+}
+
+/** Where the row's task stands, in the words every view uses: needs you (and what for), or failed. */
+function StateTag({ children, tone }: { children: ReactNode; tone: 'warning' | 'error' }) {
+  return (
+    <p
+      data-state-tag
+      className={cn(
+        'text-xs font-semibold',
+        tone === 'warning' ? 'text-foreground' : 'text-destructive',
+      )}
+    >
+      {children}
+    </p>
   );
 }
 
@@ -114,6 +142,9 @@ function PermissionRow({
 
   return (
     <Row icon={<ShieldQuestion />} tone="warning">
+      <StateTag tone="warning">
+        {t('state.needsYou')} · {t('need.approve', { title: decision.title })}
+      </StateTag>
       <div className="flex flex-wrap items-baseline gap-x-2">
         <p className="font-medium break-words">{decision.title}</p>
         <p className="text-xs text-muted-foreground">
@@ -234,8 +265,9 @@ function DecisionRow({
         selectors.personById(snapshot, decision.task.staffId)?.name ?? t('toast.someone');
       return (
         <Row icon={<MessageCircleQuestion />} tone="warning">
+          <StateTag tone="warning">{stateText(t, decision.display)}</StateTag>
           <p className="text-xs text-muted-foreground">
-            {t('attention.question', { name, task: decision.task.title })} ·{' '}
+            {t(ASKED[decision.display.need], { name, task: decision.task.title })} ·{' '}
             <Waiting since={decision.since} />
           </p>
           <NeedsQuestions task={decision.task} personName={name} />
@@ -248,6 +280,7 @@ function DecisionRow({
     case 'failed':
       return (
         <Row icon={<AlertTriangle />} tone="error">
+          <StateTag tone="error">{t('state.failed')}</StateTag>
           <p className="font-medium">{t('attention.failed', { task: decision.task.title })}</p>
           {decision.task.failure && (
             <p className="text-sm break-words text-muted-foreground">
@@ -321,8 +354,46 @@ function onQueueKey(event: KeyboardEvent<HTMLUListElement>) {
   event.preventDefault();
 }
 
-/** What blocks someone, the longest waiting first; a reply that holds every time is offered as a rule. */
-export function DecideList({ decisions }: { decisions: readonly Decision[] }) {
+/** Work ready for your review, under the decisions: it blocks nobody, and opens its packet in Review. */
+function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpened: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <section aria-labelledby="decide-ready" className="border-t">
+      <h3 id="decide-ready" className="px-4 pt-3 text-xs font-medium text-muted-foreground">
+        {t('state.readyForReview')} · {tasks.length}
+      </h3>
+      <ul>
+        {tasks.map((task) => (
+          <Row key={task.id} icon={<Eye />} tone="info">
+            <p className="text-xs font-semibold text-success">{t('state.readyForReview')}</p>
+            <p className="font-medium break-words">{task.title}</p>
+            <div>
+              <Button size="sm" variant="outline" asChild>
+                <Link to={`/review?packet=${task.id}`} onClick={onOpened}>
+                  {t('attention.openReview')}
+                </Link>
+              </Button>
+            </div>
+          </Row>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * What blocks someone, the longest waiting first; a reply that holds every time is offered as a rule. The work ready for
+ * your review follows.
+ */
+export function DecideList({
+  decisions,
+  ready,
+  onOpened,
+}: {
+  decisions: readonly Decision[];
+  ready: readonly TaskView[];
+  onOpened: () => void;
+}) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
   const [offer, setOffer] = useState<{ text: string; floorId: string } | undefined>(undefined);
@@ -366,6 +437,7 @@ export function DecideList({ decisions }: { decisions: readonly Decision[] }) {
           ))}
         </ul>
       )}
+      {ready.length > 0 && <ReadyForReview tasks={ready} onOpened={onOpened} />}
     </div>
   );
 }

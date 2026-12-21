@@ -41,26 +41,30 @@ describe('Avatar', () => {
 describe('StatusBadge', () => {
   beforeAll(() => i18n.changeLanguage('en'));
 
-  it('names the status', () => {
+  it('names the state', () => {
     // Act
-    render(<StatusBadge status="waiting" />);
+    render(<StatusBadge status="needsYou" />);
 
     // Assert
     expect(screen.getByText('Needs you')).toBeInTheDocument();
   });
 
-  it('says a task the person cancelled is cancelled, in English and Portuguese', async () => {
+  it('says work ready for review in English and Portuguese, and closed work by its ending', async () => {
     // Act
-    const { unmount } = render(<StatusBadge status="cancelled" />);
-    const english = screen.getByText('Cancelled');
+    const { unmount } = render(<StatusBadge status="readyForReview" />);
+    const english = screen.getByText('Ready for review');
+    const kept = render(<StatusBadge status="ending.kept" />);
+    const ending = screen.getByText('Kept as branch');
     unmount();
+    kept.unmount();
     await i18n.changeLanguage('pt-PT');
-    render(<StatusBadge status="cancelled" />);
-    const portuguese = screen.getByText('Cancelado');
+    render(<StatusBadge status="readyForReview" />);
+    const portuguese = screen.getByText('Pronto para revisão');
 
     // Assert
-    expect({ english, portuguese }).toEqual({
+    expect({ english, ending, portuguese }).toEqual({
       english: expect.anything(),
+      ending: expect.anything(),
       portuguese: expect.anything(),
     });
   });

@@ -124,16 +124,16 @@ function FloorChips({ floorId }: { readonly floorId: string }) {
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
   const activity = selectors.floorActivity(useSnapshot(), floorId);
-  if (activity.waiting === 0 && activity.idle === 0) return null;
+  if (activity.needsYou === 0 && activity.idle === 0) return null;
   const chip = 'rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap';
   return (
     <ul
       aria-label={t('floor.counts.label')}
       className="flex min-w-0 flex-wrap items-center gap-1.5"
     >
-      {activity.waiting > 0 && (
+      {activity.needsYou > 0 && (
         <li className={cn(chip, 'bg-warning/20 text-foreground')}>
-          {t('floor.counts.waiting', { count: activity.waiting })}
+          {t('floor.counts.needsYou', { count: activity.needsYou })}
         </li>
       )}
       {activity.idle > 0 && (

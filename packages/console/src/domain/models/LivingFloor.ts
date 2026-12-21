@@ -5,7 +5,6 @@ import type {
 } from '@cubo/contract/contract/OfficeSnapshot';
 
 import type { OfficeSelectors } from './OfficeSelectors';
-import type { TaskTree } from './TaskTree';
 
 /** How a person at their desk is drawn: what they are doing now, or waiting. */
 export type Pose = 'typing' | 'reading' | 'running' | 'browsing' | 'thinking' | 'waiting';
@@ -48,10 +47,17 @@ export type WhiteboardRow = {
 export type Huddle = { readonly task: TaskView; readonly people: readonly StaffMemberView[] };
 
 /**
- * The whiteboard's columns, left to right, telling where each piece of work stands: waiting for a slot, worked on,
- * waiting for you, done and ready for your review, and a repeating task between its rounds.
+ * The whiteboard's columns, left to right, named by the state every view gives the work in them: queued, working, needs
+ * you, failed and ready for review; and, beside them, the working repeating tasks between their rounds, by the clock.
  */
-export const BOARD_COLUMNS = ['queued', 'working', 'waiting', 'review', 'next'] as const;
+export const BOARD_COLUMNS = [
+  'queued',
+  'working',
+  'needsYou',
+  'failed',
+  'readyForReview',
+  'next',
+] as const;
 
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
@@ -71,12 +77,12 @@ export type BoardLane = { readonly column: BoardColumn; readonly cards: readonly
 
 const AT_WORK = new Set(['starting', 'working']);
 
+/** The states of work going on, as the scene's whiteboard lists it. */
+const GOING_ON = new Set(['working', 'needsYou']);
+
 /** What the floor shows of the work going on: poses, lights, hand-overs, the clock, the whiteboard and huddles. */
 export class LivingFloor {
-  constructor(
-    private readonly selectors: OfficeSelectors,
-    private readonly taskTree: TaskTree,
-  ) {}
+  constructor(private readonly selectors: OfficeSelectors) {}
 
   /** The pose of a person at their desk: what they do at work, waiting on the user or a colleague, or none. */
   poseOf(snapshot: OfficeSnapshot, person: StaffMemberView): Pose | undefined {
@@ -85,17 +91,16 @@ export class LivingFloor {
     if (AT_WORK.has(task.status)) return task.doing ?? 'thinking';
     if (task.status === 'waiting') return 'waiting';
     if (task.status !== 'idle') return undefined;
+    const display = this.selectors.displayStateOf(snapshot, task);
     const waits =
-      this.selectors.needsReply(task) ||
-      this.taskTree.colleaguesAwaited(snapshot, task).length > 0 ||
-      task.parentTaskId !== undefined;
+      display.state === 'needsYou' ||
+      (display.state === 'working' && (display.on === 'colleagues' || display.on === 'lead'));
     return waits ? 'waiting' : undefined;
   }
 
-  /** Whether a light shines over the person's desk: they wait for the user's approval or answer. */
+  /** Whether a light shines over the person's desk: their task needs the user. */
   needsYou(snapshot: OfficeSnapshot, person: StaffMemberView): boolean {
-    const task = this.selectors.currentTaskOf(snapshot, person.id);
-    return task !== undefined && (task.status === 'waiting' || this.selectors.needsReply(task));
+    return this.selectors.personState(snapshot, person.id) === 'needsYou';
   }
 
   /** The work going from one person to another on the floor: an open sub-task given by someone to someone else. */
@@ -150,16 +155,13 @@ export class LivingFloor {
   }
 
   /**
-   * What the whiteboard lists: the work going on on the floor, each with its step (its playbook's, or its plan's), the
-   * longest first.
+   * What the whiteboard lists: the work going on on the floor, working or needing you (never failed work), each with its
+   * step (its playbook's, or its plan's), the longest first.
    */
   whiteboard(snapshot: OfficeSnapshot, floorId: string): WhiteboardRow[] {
     return this.selectors
       .openTasksOnFloor(snapshot, floorId)
-      .filter(
-        (task) =>
-          AT_WORK.has(task.status) || task.status === 'waiting' || this.followsPlaybook(task),
-      )
+      .filter((task) => GOING_ON.has(this.selectors.displayStateOf(snapshot, task).state))
       .map((task) => this.rowOf(task))
       .sort((a, b) => b.total - a.total)
       .slice(0, WHITEBOARD_ROWS);
@@ -188,16 +190,13 @@ export class LivingFloor {
   }
 
   /**
-   * Where a piece of work stands on the whiteboard, or none when it is idle with nothing pending: a repeating task waiting
-   * for its next round, work done and ready for your review, waiting for a slot, waiting for you, or worked on now.
+   * Where a piece of work stands on the whiteboard: the column of its state, a repeating task between rounds by the clock,
+   * or none for work delivered or stopped.
    */
-  boardColumnOf(task: TaskView): BoardColumn | undefined {
-    if (task.review) return 'review';
-    if (task.repeat && !task.repeat.paused && task.repeat.nextRunAt !== undefined) return 'next';
-    if (task.status === 'queued') return 'queued';
-    if (task.status === 'waiting' || this.selectors.needsReply(task)) return 'waiting';
-    if (AT_WORK.has(task.status) || this.followsPlaybook(task)) return 'working';
-    return undefined;
+  boardColumnOf(snapshot: OfficeSnapshot, task: TaskView): BoardColumn | undefined {
+    const display = this.selectors.displayStateOf(snapshot, task);
+    if (display.state === 'working' && display.on === 'nextRound') return 'next';
+    return BOARD_COLUMNS.find((column) => column === display.state);
   }
 
   /** The card for a piece of work: its step, who leads it, and when its next round is due. */
@@ -219,7 +218,7 @@ export class LivingFloor {
   floorBoard(snapshot: OfficeSnapshot, floorId: string): BoardLane[] {
     const cards = this.selectors.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
       if (task.parentTaskId !== undefined) return [];
-      const column = this.boardColumnOf(task);
+      const column = this.boardColumnOf(snapshot, task);
       return column ? [{ column, card: this.cardOf(snapshot, task) }] : [];
     });
     return BOARD_COLUMNS.map((column) => ({

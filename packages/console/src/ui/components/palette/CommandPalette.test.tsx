@@ -548,7 +548,7 @@ describe('CommandPalette', () => {
         {
           found: [
             'Fix the VAT roundingWorking · orders-apiTask',
-            'Old VAT exportClosed · orders-apiTask',
+            'Old VAT exportDropped · orders-apiTask',
             'New task: vatOn orders-api, CarefulNew task',
           ],
           at: '/floors/floor-1/tasks/task-1',
@@ -609,7 +609,7 @@ describe('CommandPalette', () => {
       expect({ last, wrapped, hovered, at: locationSpy.current }).toEqual({
         last: 'New task: vatOn orders-api, CarefulNew task',
         wrapped: 'Fix the VAT roundingWorking · orders-apiTask',
-        hovered: 'Old VAT exportClosed · orders-apiTask',
+        hovered: 'Old VAT exportDropped · orders-apiTask',
         at: '/floors/floor-1/tasks/task-3',
       });
     });
@@ -646,7 +646,7 @@ describe('CommandPalette', () => {
         ],
         onUp: [
           {
-            option: 'Old VAT exportClosed · orders-apiTask',
+            option: 'Old VAT exportDropped · orders-apiTask',
             chosen: 'true',
             options: { block: 'nearest' },
           },

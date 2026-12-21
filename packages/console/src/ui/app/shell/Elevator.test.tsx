@@ -14,7 +14,7 @@ describe('Elevator', () => {
     staff: [aPerson(), aPerson({ id: 'staff-9', name: 'Grace', floorId: 'floor-2' })],
     tasks: [
       aTask({ status: 'working' }),
-      aTask({ id: 'task-2', status: 'starting' }),
+      aTask({ id: 'task-2', status: 'working' }),
       aTask({ id: 'task-3', status: 'waiting' }),
       aTask({ id: 'task-4', status: 'queued' }),
     ],
@@ -30,7 +30,7 @@ describe('Elevator', () => {
     );
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
       ['2billing1 free', null],
-      ['1orders-api2 working1 waiting1 queued', 'page'],
+      ['1orders-api2 working1 need you1 queued', 'page'],
     ]);
   });
 
@@ -51,7 +51,7 @@ describe('Elevator', () => {
     }).toEqual({ title: true, counts: true, faint: 0 });
   });
 
-  it('writes "N waiting" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
+  it('writes "N need you" on the current floor in the floor name\'s ink behind an amber dot, and in amber on the others only in dark', () => {
     // Arrange
     const waitingOnBoth = aSnapshot({
       ...snapshot,
@@ -70,8 +70,8 @@ describe('Elevator', () => {
       within(rail)
         .getAllByRole('link')
         .find((link) => link.textContent?.includes(name));
-    const current = within(row('orders-api') ?? rail).getByText('1 waiting');
-    const other = within(row('billing') ?? rail).getByText('1 waiting');
+    const current = within(row('orders-api') ?? rail).getByText('1 need you');
+    const other = within(row('billing') ?? rail).getByText('1 need you');
     const look = (count: HTMLElement | undefined) => ({
       classes: count?.className,
       dot: count?.querySelector('[aria-hidden="true"]')?.classList.contains('bg-warning'),

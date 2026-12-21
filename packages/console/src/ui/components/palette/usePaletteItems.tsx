@@ -52,6 +52,7 @@ import { LANGUAGE_NAMES } from '../../app/shell/MenuSheet';
 import type { Theme } from '../../app/useTheme';
 import { chooseLanguage, currentLanguage, LANGUAGES } from '../../i18n/i18n';
 import { useDialogs } from '../dialogs/DialogsContext';
+import { stateWords } from '../people/StatusBadge';
 
 /** One of the palette's own commands. */
 export type PaletteCommand = {
@@ -316,7 +317,10 @@ export function usePaletteItems({ floor, memory, pin, chooseTheme }: Context) {
         return {
           icon: ClipboardList,
           title: item.text,
-          detail: [t(`status.${selectors.taskChip(item.task)}`), floorName(item.task.floorId)]
+          detail: [
+            t(stateWords(selectors.displayStateOf(snapshot, item.task))),
+            floorName(item.task.floorId),
+          ]
             .filter(Boolean)
             .join(' · '),
         };

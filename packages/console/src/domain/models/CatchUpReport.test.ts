@@ -1,4 +1,5 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aFloor, aNotice, aRule, aSnapshot, aTask, aUsageReport } from '../../../test/fixtures';
 import { Attention } from './Attention';
@@ -8,7 +9,7 @@ import { Repeats } from './Repeats';
 import { Review } from './Review';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors()),
+  new Attention(new OfficeSelectors(new TaskStates())),
   new Repeats(),
   new Review(),
 );

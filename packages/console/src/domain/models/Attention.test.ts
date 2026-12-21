@@ -1,8 +1,9 @@
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { aNotice, aRule, aSnapshot, aTask } from '../../../test/fixtures';
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
 
-const attention = new Attention(new OfficeSelectors());
+const attention = new Attention(new OfficeSelectors(new TaskStates()));
 
 const request = (title: string, requestedAt: string, detail?: string) => ({
   id: `p-${requestedAt}`,
@@ -238,5 +239,24 @@ describe('Attention', () => {
       { decisions: 1, tone: 'warning' },
       { decisions: 2, tone: 'error' },
     ]);
+  });
+
+  it('lists the work ready for review, the oldest first, and nothing else', () => {
+    // Arrange
+    const review = { since: '2026-12-12T10:00:00.000Z', summary: 'Done', checks: [] };
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 't1', status: 'idle', review, updatedAt: '2026-12-12T10:05:00.000Z' }),
+        aTask({ id: 't2', status: 'idle', review, updatedAt: '2026-12-12T10:01:00.000Z' }),
+        aTask({ id: 't3', status: 'working' }),
+        aTask({ id: 't4', status: 'idle' }),
+      ],
+    });
+
+    // Act
+    const ready = attention.readyForReview(snapshot);
+
+    // Assert
+    expect(ready.map((task) => task.id)).toEqual(['t2', 't1']);
   });
 });

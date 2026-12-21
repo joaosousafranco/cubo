@@ -22,7 +22,7 @@ import {
 } from '../../components/primitives/dropdown-menu';
 import { RepeatStatus } from '../../components/repeat/RepeatBar';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
-import { COLUMN_ICONS } from './FloorWhiteboard';
+import { COLUMN_ICONS, columnKey } from './FloorWhiteboard';
 import { SignBadge, SignPill } from './WorkSignMark';
 
 type BoardProps = {
@@ -160,7 +160,7 @@ function BoardSummary({ floor, onOpenBoard }: { floor: FloorView; onOpenBoard: (
               >
                 <Icon className="size-3.5 text-muted-foreground" aria-hidden />
                 <span className="text-sm font-semibold tabular-nums">{lane.cards.length}</span>
-                <span className="sr-only">{t(`living.board.col.${lane.column}`)}</span>
+                <span className="sr-only">{t(columnKey(lane.column))}</span>
               </li>
             );
           })}

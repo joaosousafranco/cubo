@@ -3,8 +3,10 @@ import {
   BookOpen,
   Check,
   Coffee,
+  Eye,
   Globe,
   Hand,
+  Hourglass,
   Keyboard,
   LoaderCircle,
   type LucideIcon,
@@ -19,42 +21,49 @@ import { cn } from '../../components/primitives/utils';
 
 /**
  * The icon each sign wears, in every look of the floor: what someone at work is doing (typing, reading, running a
- * command, in a browser), or else where they stand (a spinner at work, a raised hand, a tick, a cross, a pause,
- * a cup in the lounge).
+ * command, in a browser), or else where they stand (a spinner at work, a raised hand, an eye on work to review, a tick
+ * once delivered, a cross, an hourglass in the queue, a pause, a cup in the lounge).
  */
 export const SIGN_ICON: Readonly<Record<WorkSignKind, LucideIcon>> = {
   typing: Keyboard,
   reading: BookOpen,
   running: SquareTerminal,
   browsing: Globe,
-  work: LoaderCircle,
-  hand: Hand,
-  done: Check,
+  working: LoaderCircle,
+  needsYou: Hand,
+  readyForReview: Eye,
+  delivered: Check,
   failed: X,
-  quiet: Pause,
-  free: Coffee,
+  queued: Hourglass,
+  stopped: Pause,
+  noTask: Coffee,
 };
 
 /** Each state's colour, in every look and theme; never alone: each also has its own icon and words. */
 export const SIGN_HUE: Readonly<Record<SignState, string>> = {
-  work: 'var(--sign-work)',
-  hand: 'var(--sign-hand)',
-  done: 'var(--sign-done)',
+  working: 'var(--sign-work)',
+  needsYou: 'var(--sign-hand)',
+  readyForReview: 'var(--sign-done)',
+  delivered: 'var(--sign-done)',
   failed: 'var(--sign-failed)',
-  quiet: 'var(--sign-quiet)',
-  free: 'var(--sign-free)',
+  queued: 'var(--sign-quiet)',
+  stopped: 'var(--sign-quiet)',
+  noTask: 'var(--sign-free)',
 };
+
+/** The states whose badge is filled with their colour: work that is done, waiting for review or delivered. */
+const FILLED = new Set<SignState>(['readyForReview', 'delivered']);
 
 /** What a sign says in words: the state, then what someone at work is doing, if anything. */
 export function signLabel(t: TFunction, sign: WorkSign): string {
-  const state = t(`workSign.state.${sign.state}`);
+  const state = t(`state.${sign.state}`);
   return sign.pose ? `${state}, ${t(`living.pose.${sign.pose}`)}` : state;
 }
 
 /** The colours of a badge: a ring and icon in the state's hue on the surface, or, once done, filled with it. */
 const inks = (sign: WorkSign, surface: string) => {
   const hue = SIGN_HUE[sign.state];
-  return sign.state === 'done'
+  return FILLED.has(sign.state)
     ? { fill: hue, ink: surface, hue }
     : { fill: surface, ink: hue, hue };
 };
@@ -128,12 +137,12 @@ export function SignPill({ sign, className }: { sign: WorkSign; className?: stri
       <i
         className={cn(
           'size-1.5 rounded-full',
-          sign.state === 'work' && 'motion-safe:animate-pulse',
+          sign.state === 'working' && 'motion-safe:animate-pulse',
         )}
         style={{ background: hue }}
         aria-hidden
       />
-      {t(`workSign.state.${sign.state}`)}
+      {t(`state.${sign.state}`)}
     </span>
   );
 }

@@ -729,7 +729,7 @@ describe('ReviewPacket race', () => {
     const attempt = (n: number) =>
       within(attempts).getByRole('listitem', { name: `Attempt ${n} of 4` });
     const texts = (n: number) => [
-      within(attempt(n)).getByText(/Ready|Still|Dropped/).textContent,
+      attempt(n).querySelector('[data-state]')?.textContent,
       ...within(attempt(n))
         .queryAllByRole('button')
         .concat(within(attempt(n)).queryAllByRole('link'))
@@ -764,7 +764,7 @@ describe('ReviewPacket race', () => {
       firstChecks: '1 of 2 checks passed',
       second: ['Ready for review', 'Keep this one', 'Look at it', 'No checks', 'No summary'],
       secondSummary: 'No summary',
-      third: ['Still working', 'By someone'],
+      third: ['Working', 'By someone'],
       fourth: ['Dropped'],
       sent: [['tasks.keepAttempt', { taskId: 'b' }]],
       url: '/review?packet=b',

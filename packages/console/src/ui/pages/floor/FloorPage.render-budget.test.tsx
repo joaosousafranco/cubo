@@ -1,4 +1,5 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { act } from '@testing-library/react';
 import { Profiler } from 'react';
 import { aFloor, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
@@ -64,7 +65,7 @@ const withTask = (change: (task: TaskView) => TaskView, taskId: string): OfficeS
     tasks: reference.tasks.map((task) => (task.id === taskId ? change(task) : task)),
   });
 
-const selectors = new OfficeSelectors();
+const selectors = new OfficeSelectors(new TaskStates());
 const floor = reference.floors[0]!;
 const layout = layoutOffice(
   selectors.departmentGroups(reference, floor),

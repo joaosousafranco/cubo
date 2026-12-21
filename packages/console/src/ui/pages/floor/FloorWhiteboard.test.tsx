@@ -26,7 +26,7 @@ function renderBoard(tasks: TaskView[], onClose = vi.fn()) {
 describe('FloorWhiteboard', () => {
   afterEach(() => localStorage.clear());
 
-  it('lays out the five columns with their counts, cards and next-round countdown', () => {
+  it('lays out the six columns with their counts, cards, what a task needs and the next-round countdown', () => {
     // Arrange
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
@@ -41,6 +41,18 @@ describe('FloorWhiteboard', () => {
         title: 'Monitor one',
         repeat: { ...REPEAT, nextRunAt: '2026-12-12T12:00:31.000Z' },
       }),
+      aTask({
+        id: 'a',
+        status: 'waiting',
+        title: 'Asking one',
+        pendingPermission: {
+          id: 'p',
+          title: 'npm test',
+          options: [],
+          requestedAt: '2026-12-12T11:00:00.000Z',
+        },
+      }),
+      aTask({ id: 'f', status: 'failed', title: 'Failed one' }),
     ]);
     const board = screen.getByRole('dialog', { name: 'Whiteboard' });
     const shown = {
@@ -50,7 +62,13 @@ describe('FloorWhiteboard', () => {
       working: within(screen.getByRole('region', { name: 'Working, 1' })).getByText(
         'Fix (1 of 2 done)',
       ).isConnected,
-      waitingEmpty: within(screen.getByRole('region', { name: 'Waiting for you, 0' })).getByText(
+      needsYou: within(screen.getByRole('region', { name: 'Needs you, 1' })).getByText(
+        'Needs you · approve npm test',
+      ).isConnected,
+      failed: within(screen.getByRole('region', { name: 'Failed, 1' }))
+        .getAllByText(/Failed/)
+        .map((each) => each.textContent),
+      reviewEmpty: within(screen.getByRole('region', { name: 'Ready for review, 0' })).getByText(
         'Nothing here',
       ).isConnected,
       nextCard: within(screen.getByRole('region', { name: 'Next round, 1' })).getByText(
@@ -66,7 +84,9 @@ describe('FloorWhiteboard', () => {
       hint: true,
       queued: true,
       working: true,
-      waitingEmpty: true,
+      needsYou: true,
+      failed: ['Failed', 'Failed one', 'Failed'],
+      reviewEmpty: true,
       nextCard: true,
       unassigned: true,
     });

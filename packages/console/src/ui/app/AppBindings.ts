@@ -7,6 +7,7 @@ import { ModelTiers } from '@cubo/contract/kernel/ModelTiers';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
@@ -142,7 +143,11 @@ export const AppBindings: BindingType<unknown>[] = [
   { type: PageDocument, dynamicValue: once(() => new PageDocument()) },
   { type: Tokens, dynamicValue: once(() => new Tokens()) },
   // Domain models
-  { type: OfficeSelectors, dynamicValue: once(() => new OfficeSelectors()) },
+  { type: TaskStates, dynamicValue: once(() => new TaskStates()) },
+  {
+    type: OfficeSelectors,
+    dynamicValue: once((context) => new OfficeSelectors(context.get(TaskStates))),
+  },
   { type: SnapshotSharing, dynamicValue: once(() => new SnapshotSharing()) },
   {
     type: OfficeStateChanges,
@@ -187,9 +192,7 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   {
     type: LivingFloor,
-    dynamicValue: once(
-      (context) => new LivingFloor(context.get(OfficeSelectors), context.get(TaskTree)),
-    ),
+    dynamicValue: once((context) => new LivingFloor(context.get(OfficeSelectors))),
   },
   {
     type: NameCards,

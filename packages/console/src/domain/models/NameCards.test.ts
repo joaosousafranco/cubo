@@ -1,11 +1,15 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { NameCards } from './NameCards';
 import { OfficeSelectors } from './OfficeSelectors';
 import { TaskTree } from './TaskTree';
 
-const nameCards = new NameCards(new OfficeSelectors(), new TaskTree(new OfficeSelectors()));
+const nameCards = new NameCards(
+  new OfficeSelectors(new TaskStates()),
+  new TaskTree(new OfficeSelectors(new TaskStates())),
+);
 
 const ADA = aPerson();
 
@@ -22,12 +26,12 @@ describe('NameCards', () => {
       [
         'the task at work',
         [aTask({ title: 'Fix VAT', status: 'working' })],
-        { title: 'Fix VAT', tone: 'work' },
+        { title: 'Fix VAT', state: 'working' },
       ],
       [
         'a task waiting on the user',
         [aTask({ title: 'Fix VAT', status: 'waiting' })],
-        { title: 'Fix VAT', tone: 'hand' },
+        { title: 'Fix VAT', state: 'needsYou' },
       ],
       [
         'a turn that ended asking the user',
@@ -38,43 +42,49 @@ describe('NameCards', () => {
             needsReply: [{ text: 'Which?', options: [] }],
           }),
         ],
-        { title: 'Fix VAT', tone: 'hand' },
+        { title: 'Fix VAT', state: 'needsYou' },
       ],
       [
-        'finished work',
-        [aTask({ title: 'Fix VAT', status: 'idle' })],
-        { title: 'Fix VAT', tone: 'done' },
+        'work ready for review',
+        [
+          aTask({
+            title: 'Fix VAT',
+            status: 'idle',
+            review: { since: '', summary: '', checks: [] },
+          }),
+        ],
+        { title: 'Fix VAT', state: 'readyForReview' },
       ],
       [
         'failed work',
         [aTask({ title: 'Fix VAT', status: 'failed' })],
-        { title: 'Fix VAT', tone: 'failed' },
+        { title: 'Fix VAT', state: 'failed' },
       ],
       [
         'queued work',
         [aTask({ title: 'Fix VAT', status: 'queued' })],
-        { title: 'Fix VAT', tone: 'quiet' },
+        { title: 'Fix VAT', state: 'queued' },
       ],
       [
         'stopped work',
         [aTask({ title: 'Fix VAT', status: 'stopped' })],
-        { title: 'Fix VAT', tone: 'quiet' },
+        { title: 'Fix VAT', state: 'stopped' },
       ],
       [
         'only whom a sub-task reports to',
         [
           aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),
-          aTask({ title: 'Test the cart', status: 'starting', parentTaskId: 'lead' }),
+          aTask({ title: 'Test the cart', status: 'working', parentTaskId: 'lead' }),
         ],
-        { tone: 'work', reportsTo: 'Rui' },
+        { state: 'working', reportsTo: 'Rui' },
       ],
       [
-        'whom a helper reports to once their part is done, while the task is open',
+        'whom a helper reports to once their part is delivered, while the task is open',
         [
           aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),
           aTask({ title: 'Test the cart', status: 'closed', parentTaskId: 'lead' }),
         ],
-        { tone: 'quiet', reportsTo: 'Rui' },
+        { state: 'delivered', reportsTo: 'Rui' },
       ],
       [
         'nothing for a helper the lead dismissed',

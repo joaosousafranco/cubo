@@ -1,21 +1,13 @@
-import type { Pose } from './LivingFloor';
-import type { CardTone } from './NameCard.types';
+import { TASK_STATES } from '@cubo/contract/kernel/TaskStates';
 
-/**
- * Where a person stands, read the way the office reads their name card: at work, needing the user, done with their task
- * and waiting for its review, failed, queued or stopped, or with no task at all.
- */
-export type SignState = CardTone | 'free';
+import type { Pose } from './LivingFloor';
+import type { PersonState } from './OfficeSelectors';
+
+/** Where a person stands, in the state every view names, as their name card reads it; or with no task at all. */
+export type SignState = PersonState;
 
 /** Every state, in the order a legend lists them. */
-export const SIGN_STATES: readonly SignState[] = [
-  'work',
-  'hand',
-  'done',
-  'failed',
-  'quiet',
-  'free',
-];
+export const SIGN_STATES: readonly SignState[] = [...TASK_STATES, 'noTask'];
 
 /** What someone at work can be seen doing, in the order a legend lists them; thinking shows as plain work. */
 export const WORK_POSES = ['typing', 'reading', 'running', 'browsing'] as const;
