@@ -202,7 +202,10 @@ describe('ReviewDesk', () => {
       // Act
       const ending = built.review.turnEnded(built.journal.get('task-1')!);
       await Promise.resolve();
-      built.journal.save({ ...built.journal.get('task-1')!, recap: 'The conversation up to there' });
+      built.journal.save({
+        ...built.journal.get('task-1')!,
+        recap: 'The conversation up to there',
+      });
       built.checks.release();
       await ending;
 
