@@ -435,6 +435,70 @@ describe('GitBranches', () => {
       });
     });
 
+    it('has nothing to merge, not already in, when the branch undid its own work and main has an unrelated empty commit', async () => {
+      // Arrange: the branch commits a change and reverts it; its squash is empty, like main's empty commit.
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'checkout', '-q', 'office/ada');
+      await git(folder, 'revert', '--no-edit', 'HEAD');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on main');
+      const tip = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [, failure] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect({ failure, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+        failure: new NothingToMergeFailure('office/ada', 'main'),
+        moved: false,
+      });
+    });
+
+    it('has nothing to merge, not already in, when the branch’s only commit is empty and main has an empty commit too', async () => {
+      // Arrange
+      await git(folder, 'checkout', '-q', '-b', 'office/ada', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on the branch');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on main');
+      const tip = await git(folder, 'rev-parse', 'main');
+
+      // Act
+      const [, failure] = await branches.merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect({ failure, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+        failure: new NothingToMergeFailure('office/ada', 'main'),
+        moved: false,
+      });
+    });
+
+    it('takes a branch for one that changes something when git cannot compare its trees', async () => {
+      // Arrange
+      class NoTrees extends GitCommand {
+        override async run(
+          folder: string,
+          args: readonly string[],
+        ): Promise<Result<string, WorkspaceFailure>> {
+          if (args.length === 3 && args.every((arg, at) => at === 0 || arg.endsWith('^{tree}')))
+            return Fail(new WorkspaceFailure('git rev-parse failed'));
+          return super.run(folder, args);
+        }
+      }
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'merge', '-q', '--squash', 'office/ada');
+      await git(folder, 'commit', '-q', '-m', 'Squashed');
+
+      // Act
+      const [outcome] = await new GitBranches(
+        new NoTrees(),
+        new TestModels().files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).merge(folder, 'office/ada', 'main');
+
+      // Assert
+      expect(outcome).toEqual({ into: 'main', already: true });
+    });
+
     it('says nothing to merge when git cannot read the branch’s reflog', async () => {
       // Arrange
       class NoReflog extends GitCommand {
@@ -945,6 +1009,26 @@ describe('GitBranches', () => {
 
       // Assert
       expect(found).toEqual([true, true, false, true]);
+    });
+
+    it('does not take a branch that changes nothing for one squashed into a base with an empty commit', async () => {
+      // Arrange
+      await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+      await git(folder, 'checkout', '-q', 'office/ada');
+      await git(folder, 'revert', '--no-edit', 'HEAD');
+      await git(folder, 'checkout', '-q', '-b', 'office/rui', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on the branch');
+      await git(folder, 'checkout', '-q', 'main');
+      await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on main');
+
+      // Act
+      const found = [
+        await branches.merged(folder, 'office/ada', 'main'),
+        await branches.merged(folder, 'office/rui', 'main'),
+      ];
+
+      // Assert
+      expect(found).toEqual([false, false]);
     });
   });
 
