@@ -58,8 +58,7 @@ export class OfficeStateChanges {
         return { ...state, transcripts: { ...state.transcripts, [event.taskId]: entries } };
       }
       case 'terminal':
-      case 'browser':
-        // Terminal output and browser pictures go straight to the pane showing them, not into the state.
+        // Terminal output goes straight to the pane showing it, not into the state.
         return state;
     }
   }

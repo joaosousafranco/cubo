@@ -1,4 +1,6 @@
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { FakeBrowserStreams } from '../../../../test/FakeBrowserStreams';
+import { FakeFramePainter } from '../../../../test/FakeFramePainter';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aNotice, anAgentEntry, aSnapshot } from '../../../../test/fixtures';
 import { OfficeFailure } from '../../models/OfficeFailure';
@@ -9,7 +11,12 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function connectedStore() {
   const client = new FakeOfficeClient();
-  const store = new OfficeStore(client, new OfficeStateChanges());
+  const store = new OfficeStore(
+    client,
+    new OfficeStateChanges(),
+    new FakeBrowserStreams(),
+    new FakeFramePainter(),
+  );
   const disconnect = store.connect();
   return { client, store, disconnect };
 }
@@ -101,7 +108,12 @@ describe('OfficeStore', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.scriptTexts = { 'script-1': 'echo 1' };
-    const store = new OfficeStore(client, new OfficeStateChanges());
+    const store = new OfficeStore(
+      client,
+      new OfficeStateChanges(),
+      new FakeBrowserStreams(),
+      new FakeFramePainter(),
+    );
 
     // Act
     const texts = [await store.scriptText('script-1'), await store.scriptText('gone')];
@@ -113,24 +125,29 @@ describe('OfficeStore', () => {
     ]);
   });
 
-  it('hands each browser tab’s pictures to whoever watches that tab', () => {
+  it('opens a browser tab’s live view on the browser streams, and draws its pictures on a canvas', async () => {
     // Arrange
-    const { client, store } = connectedStore();
-    const seen: string[] = [];
-    const frame = (data: string) => ({ data, width: 1, height: 1 });
-    const first = store.subscribeBrowser('web-1', (shown) => seen.push(`a:${shown.data}`));
-    const second = store.subscribeBrowser('web-1', (shown) => seen.push(`b:${shown.data}`));
+    const streams = new FakeBrowserStreams();
+    const painter = new FakeFramePainter();
+    const store = new OfficeStore(
+      new FakeOfficeClient(),
+      new OfficeStateChanges(),
+      streams,
+      painter,
+    );
+    const canvas = document.createElement('canvas');
+    const bytes = new Uint8Array([1]);
 
     // Act
-    client.emit({ type: 'browser', tabId: 'web-1', frame: frame('one') });
-    client.emit({ type: 'browser', tabId: 'web-2', frame: frame('other') });
-    first();
-    client.emit({ type: 'browser', tabId: 'web-1', frame: frame('two') });
-    second();
-    client.emit({ type: 'browser', tabId: 'web-1', frame: frame('three') });
+    const handle = store.openBrowser('web-1', { onFrame: () => undefined });
+    handle.size(800, 600, 2);
+    await store.paintBrowser(canvas, bytes);
 
     // Assert
-    expect(seen).toEqual(['a:one', 'b:one', 'b:two']);
+    expect([streams.of('web-1').sizes, painter.painted]).toEqual([
+      [[800, 600, 2]],
+      [{ canvas, bytes }],
+    ]);
   });
 
   it('stops listening to the server on disconnect', () => {

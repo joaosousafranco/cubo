@@ -46,9 +46,14 @@ export class FakeBrowserPage implements BrowserPage {
     return this.act('reload');
   }
 
-  async watch(width: number, height: number, onFrame: (frame: BrowserFrame) => void) {
+  async watch(
+    width: number,
+    height: number,
+    scale: number,
+    onFrame: (frame: BrowserFrame) => void,
+  ) {
     this.onFrame = onFrame;
-    return this.act(`watch ${width}x${height}`);
+    return this.act(`watch ${width}x${height}@${scale}`);
   }
 
   async unwatch() {

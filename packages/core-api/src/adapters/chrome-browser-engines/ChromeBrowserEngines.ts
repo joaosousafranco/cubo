@@ -21,6 +21,9 @@ import { type ChromeLaunch, ChromeProcess } from '../chrome-process/ChromeProces
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { QuietRemover } from '../quiet-remover/QuietRemover';
 
+/** JPEG quality of the pictures: text stays crisp at a size a local socket carries easily. */
+const SCREENCAST_QUALITY = 80;
+
 const BUTTONS = { none: 0, left: 1, right: 2, middle: 4 } as const;
 
 /** One page of Chrome, reached on its own DevTools session. */
@@ -61,22 +64,23 @@ class ChromePage implements BrowserPage {
   async watch(
     width: number,
     height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ): Promise<Result<void, BrowserFailure>> {
     this.onFrame = onFrame;
     const size = { width: Math.round(width), height: Math.round(height) };
     const [, metricsFailure] = await this.send('Emulation.setDeviceMetricsOverride', {
       ...size,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: scale,
       mobile: false,
     });
     if (metricsFailure) return Fail(metricsFailure);
     return this.done(
       await this.send('Page.startScreencast', {
         format: 'jpeg',
-        quality: 70,
-        maxWidth: size.width,
-        maxHeight: size.height,
+        quality: SCREENCAST_QUALITY,
+        maxWidth: Math.round(size.width * scale),
+        maxHeight: Math.round(size.height * scale),
         everyNthFrame: 1,
       }),
     );

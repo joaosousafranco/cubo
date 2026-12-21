@@ -328,6 +328,27 @@ describe('FloorChats', () => {
       ]);
     });
 
+    it.each([
+      [undefined, { harnessId: 'harness-1' }],
+      ['unlisted', { harnessId: 'harness-1', modelId: 'unlisted' }],
+    ])('names only what is known of the model an answer ran on (%s)', async (modelId, run) => {
+      // Arrange
+      const turns: Parameters<TokenRecorder['record']>[0][] = [];
+      const tokens = { input: 10, output: 5, cachedRead: 0, cachedWrite: 0, total: 15 };
+      const { chats, runtime } = setup([], { record: (turn) => turns.push(turn) });
+      await chats.start('floor-1', 'Hi');
+      const session = runtime.sessions[0];
+      if (!session) throw new Error('No session.');
+      session.controls = { ...session.controls, currentModelId: modelId };
+
+      // Act
+      session.finishTurn('end_turn', tokens);
+      await settle();
+
+      // Assert
+      expect(turns[0]?.run).toEqual(run);
+    });
+
     it('leaves out the tokens of a chat deleted while it answered', async () => {
       // Arrange
       const turns: Parameters<TokenRecorder['record']>[0][] = [];

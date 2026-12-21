@@ -428,6 +428,23 @@ describe('TaskRunner', () => {
       });
     });
 
+    it.each([
+      [undefined, { harnessId: 'harness-1' }],
+      ['unlisted', { harnessId: 'harness-1', modelId: 'unlisted' }],
+    ])('names only what is known of the model a turn ran on (%s)', async (modelId, run) => {
+      // Arrange
+      const turns: Parameters<TokenRecorder['record']>[0][] = [];
+      const { runtime } = await started({ usage: { record: (turn) => turns.push(turn) } });
+      runtime.lastSession.controls = { ...runtime.lastSession.controls, currentModelId: modelId };
+
+      // Act
+      runtime.lastSession.finishTurn('end_turn', TOKENS);
+      await flush();
+
+      // Assert
+      expect(turns[0]?.run).toEqual(run);
+    });
+
     it('counts the office’s compactions of a task in the ledger, under the task its tokens count for', async () => {
       // Arrange
       const compactions: Parameters<NonNullable<TokenRecorder['recordCompaction']>>[0][] = [];

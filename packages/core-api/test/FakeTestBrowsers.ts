@@ -33,15 +33,18 @@ export class FakeTestBrowsers implements TestBrowsers {
 
   readonly watching = new Map<string, (frame: BrowserFrame) => void>();
   watchFailing: string | undefined;
+  readonly scales: number[] = [];
 
   async watch(
     taskId: string,
     _width: number,
     _height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ) {
     if (this.watchFailing) return Fail(new BrowserFailure(this.watchFailing));
     this.watching.set(taskId, onFrame);
+    this.scales.push(scale);
     return Ok(undefined);
   }
 

@@ -6,8 +6,6 @@ import { PlaybookRunner } from '../../../domain/services/playbook-runner/Playboo
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { TaskBrowserWatches } from '../../../domain/services/task-browser-watches/TaskBrowserWatches';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
@@ -28,7 +26,6 @@ export class TasksController {
     private readonly review: ReviewDesk,
     private readonly playbookRuns: PlaybookRunner,
     private readonly rewinds: TaskRewind,
-    private readonly testBrowserWatches: TaskBrowserWatches,
   ) {}
 
   /** A task for skills only gets a type written for it, which leaves with it (and at once, when it cannot start). */
@@ -238,24 +235,6 @@ export class TasksController {
     @CommandInput('tasks.setEffort') { taskId, effortId }: ParsedCommand<'tasks.setEffort'>,
   ): Promise<CommandResult> {
     return commandResult(await this.tasks.setEffort(taskId, effortId));
-  }
-
-  @Command('tasks.watchBrowser')
-  async watchBrowser(
-    @CommandInput('tasks.watchBrowser') {
-      taskId,
-      width,
-      height,
-    }: ParsedCommand<'tasks.watchBrowser'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.testBrowserWatches.watch(taskId, width, height));
-  }
-
-  @Command('tasks.unwatchBrowser')
-  async unwatchBrowser(
-    @CommandInput('tasks.unwatchBrowser') { taskId }: ParsedCommand<'tasks.unwatchBrowser'>,
-  ): Promise<CommandResult> {
-    return commandResult(await this.testBrowserWatches.unwatch(taskId));
   }
 
   /** A task the review ended closes: temporary people it no longer needs go. */

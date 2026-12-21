@@ -6,7 +6,7 @@ import type { CdpConnection, CdpEvent } from '../cdp-connection/CdpConnection';
 import type { CdpFields, Fields } from '../cdp-fields/CdpFields';
 
 /** How the picture is sent: JPEG at a quality that keeps text readable and frames small. */
-const QUALITY = 60;
+const QUALITY = 80;
 
 /**
  * Pictures of a browser that something else drives (the agent's Playwright, say), over a DevTools connection of its own:
@@ -22,6 +22,7 @@ export class PageScreen {
     private readonly fields: CdpFields,
     private readonly width: number,
     private readonly height: number,
+    private readonly scale: number,
     private readonly onFrame: (frame: BrowserFrame) => void,
   ) {}
 
@@ -57,7 +58,10 @@ export class PageScreen {
     if (!attached || this.target !== targetId) return;
     const sessionId = this.fields.text(attached, 'sessionId');
     this.session = sessionId;
-    const size = { maxWidth: this.width, maxHeight: this.height };
+    const size = {
+      maxWidth: Math.round(this.width * this.scale),
+      maxHeight: Math.round(this.height * this.scale),
+    };
     await this.cdp.send(
       'Page.startScreencast',
       { format: 'jpeg', quality: QUALITY, ...size },

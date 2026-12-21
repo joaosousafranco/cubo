@@ -39,9 +39,10 @@ export class SidePaneTestBrowsers implements TestBrowsers {
     taskId: string,
     width: number,
     height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ): Promise<Result<void, BrowserFailure>> {
-    return this.browsers.watch(taskId, width, height, onFrame);
+    return this.browsers.watch(taskId, width, height, scale, onFrame);
   }
 
   unwatch(taskId: string): Promise<void> {

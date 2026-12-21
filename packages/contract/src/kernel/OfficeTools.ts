@@ -36,4 +36,12 @@ export class OfficeTools {
   testBrowserTabId(taskId: string): string {
     return `task:${taskId}`;
   }
+
+  /** The task a test browser's name (see `testBrowserTabId`) belongs to; none for a floor browser tab's id. */
+  taskOfTestBrowserTabId(tabId: string): string | undefined {
+    const prefix = this.testBrowserTabId('');
+    return tabId.startsWith(prefix) && tabId.length > prefix.length
+      ? tabId.slice(prefix.length)
+      : undefined;
+  }
 }

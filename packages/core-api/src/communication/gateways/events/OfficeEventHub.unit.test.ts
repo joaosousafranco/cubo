@@ -188,18 +188,6 @@ describe('OfficeEventHub', () => {
         expect(received).toEqual([{ type: 'terminal', tabId: 'tab-1', seq: 4, data: 'hi' }]);
       });
 
-      it('sends browser pictures at once, already throttled', () => {
-        // Arrange
-        const { hub, received } = hubWithListener();
-        const frame = { data: 'anBn', width: 800, height: 600 };
-
-        // Act
-        hub.publish({ type: 'browser.frame', tabId: 'web-1', frame });
-
-        // Assert
-        expect(received).toEqual([{ type: 'browser', tabId: 'web-1', frame }]);
-      });
-
       it('waits for the batch window before sending', async () => {
         // Arrange
         const { hub, received } = hubWithListener();
