@@ -1,9 +1,12 @@
 import type { Notice } from '@cubo/contract/contract/Notices';
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { screen, within } from '@testing-library/react';
-
 import { aNotice, aSnapshot, aTask } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { Attention } from '../../../domain/models/Attention';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
 import { AttentionCenter, AttentionProvider } from './AttentionCenter';
 
 const EARLIER = '2026-12-11T09:00:00.000Z';
@@ -204,6 +207,32 @@ describe('AttentionCenter', () => {
         ['Health1', 'false'],
       ],
       queue: expect.anything(),
+    });
+  });
+
+  it('works out the work ready for review only while the sheet shows what to decide', async () => {
+    // Arrange
+    const attention = new Attention(new OfficeSelectors(new TaskStates()), new Review());
+    const ready = vi.spyOn(attention, 'readyForReview');
+    const { user } = renderWithOffice(
+      <AttentionProvider>
+        <AttentionCenter />
+      </AttentionProvider>,
+      {
+        snapshot: aSnapshot({ tasks: [aTask({ status: 'failed' })] }),
+        overrides: [{ type: Attention, instance: attention }],
+      },
+    );
+    const whileClosed = ready.mock.calls.length;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^Attention/ }));
+    await screen.findByRole('dialog', { name: 'Attention' });
+
+    // Assert
+    expect({ whileClosed, whileOpen: ready.mock.calls.length > 0 }).toEqual({
+      whileClosed: 0,
+      whileOpen: true,
     });
   });
 

@@ -178,7 +178,12 @@ export const AppBindings: BindingType<unknown>[] = [
   },
   { type: Turns, dynamicValue: once(() => new Turns()) },
   { type: TaskTree, dynamicValue: once((context) => new TaskTree(context.get(OfficeSelectors))) },
-  { type: Attention, dynamicValue: once((context) => new Attention(context.get(OfficeSelectors))) },
+  {
+    type: Attention,
+    dynamicValue: once(
+      (context) => new Attention(context.get(OfficeSelectors), context.get(Review)),
+    ),
+  },
   {
     type: CatchUpReport,
     dynamicValue: once(
