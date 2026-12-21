@@ -155,6 +155,16 @@ export class OfficeTesting {
     );
   }
 
+  /** Opens a WebSocket of the listening office (`start({ listen: true })`) on `path`, with its token, once it is open. */
+  async socket(path: string): Promise<WebSocket> {
+    const socket = new WebSocket(`ws://127.0.0.1:${this.port}${path}&token=${this.token}`);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve());
+      socket.once('error', reject);
+    });
+    return socket;
+  }
+
   async snapshot(): Promise<OfficeSnapshot> {
     const response = await this.api().get('/api/snapshot');
     expect(response.status).toBe(200);
