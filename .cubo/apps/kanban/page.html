@@ -171,7 +171,9 @@
       start: 'Start',
       startLabel: 'Start "{title}"',
       startAsked: 'Asked to start "{title}". A lead starts it only while both switches are on in Library › Apps: the Start command itself, and handing work to the lead.',
-      startNoLead: 'No lead started: the card is still in Todo. Check both switches in Library › Apps.',
+      startWaiting: 'Waiting for the lead to pick up the card…',
+      startWaitingReason: 'Waiting for the lead to pick up this card.',
+      startNoLead: 'No lead has picked up the card yet. If none is coming, check both switches in Library › Apps.',
       startDrop: 'To start a card, use its Start button.',
       onlyTodoToDoing: 'Cards only move from Todo to In progress.',
       clearDone: 'Clear done',
@@ -246,7 +248,9 @@
       start: 'Iniciar',
       startLabel: 'Iniciar "{title}"',
       startAsked: 'Pedido para iniciar "{title}". Um líder só o inicia com os dois interruptores ligados em Biblioteca › Aplicações: o próprio comando Iniciar e a entrega de trabalho ao líder.',
-      startNoLead: 'Nenhum líder iniciou: o cartão continua em Todo. Verifique os dois interruptores em Biblioteca › Aplicações.',
+      startWaiting: 'À espera que o líder pegue no cartão…',
+      startWaitingReason: 'À espera que o líder pegue neste cartão.',
+      startNoLead: 'Ainda nenhum líder pegou no cartão. Se nenhum vier, verifique os dois interruptores em Biblioteca › Aplicações.',
       startDrop: 'Para iniciar um cartão, use o botão Iniciar.',
       onlyTodoToDoing: 'Os cartões só passam de Por fazer para Em curso.',
       clearDone: 'Limpar feitos',
@@ -319,8 +323,8 @@
   }
 
   const REFRESH_MS = 10000;
-  /** How long a lead has to move the card after the Start run ends, before the page says none did. */
-  const FOLLOW_UP_MS = 20000;
+  /** How long the page waits for a lead to move a card out of Todo before it says none has. A lead can take a while. */
+  const WAIT_CAP_MS = 120000;
   const COLUMNS = ['todo', 'in-progress', 'done'];
   const SECTION_KEYS = ['what', 'why', 'how', 'acceptanceCriteria', 'assumptions', 'risks', 'tradeoffs', 'dependencies', 'estimate', 'security'];
   const AUTO = [false, true, true, false, false, true];
@@ -332,10 +336,9 @@
   let confirming = false;
   let focusConfirm = false;
   let dragged = null;
-  /** The card the user asked to start, until its Start run ends; then the card to check once the board is read. */
-  let startingId = null;
-  let checkingId = null;
-  let notice = { text: '', error: false };
+  /** The cards asked to start that are still in Todo, by id: their cap timer, and whether the cap has passed. */
+  const waiting = new Map();
+  let notice = { text: '', error: false, waiting: false };
   /** The card whose details are open, and the button to give focus back to when they close. */
   let openId = null;
   let returnFocus = null;
@@ -350,8 +353,37 @@
     return board.tasks.find((task) => task.id === id);
   }
   function say(text, error = false) {
-    notice = { text, error };
+    notice = { text, error, waiting: false };
     render();
+  }
+  /** What the cards waiting for a lead say: the warning once a cap has passed, else the neutral wait; nothing when none wait. */
+  function waitingNotice() {
+    const entries = [...waiting.values()];
+    if (entries.some((entry) => entry.capped)) return { text: t('startNoLead'), error: true, waiting: true };
+    if (entries.length > 0) return { text: t('startWaiting'), error: false, waiting: true };
+    return { text: '', error: false, waiting: false };
+  }
+  /** Stops waiting for a card: its timer, and its notice when it was the one on show. */
+  function stopWaiting(id) {
+    clearTimeout(waiting.get(id)?.timer);
+    waiting.delete(id);
+  }
+  function startWaiting(id) {
+    stopWaiting(id);
+    const entry = { capped: false, timer: 0 };
+    entry.timer = setTimeout(() => {
+      entry.capped = true;
+      notice = waitingNotice();
+      render();
+    }, WAIT_CAP_MS);
+    waiting.set(id, entry);
+  }
+  /** A card that left Todo has its lead (or is gone): stop waiting for it. */
+  function settleWaiting() {
+    for (const id of [...waiting.keys()]) {
+      if (find(id)?.status !== 'todo') stopWaiting(id);
+    }
+    if (notice.waiting) notice = waitingNotice();
   }
 
   function element(tag, className, text) {
@@ -472,11 +504,18 @@
       const start = element('button', 'start', t('start'));
       start.type = 'button';
       start.dataset.role = 'start';
-      if (running.includes('start')) start.setAttribute('aria-disabled', 'true');
+      const asked = waiting.get(task.id);
+      const holding = asked !== undefined && !asked.capped;
+      if (running.includes('start') || holding) start.setAttribute('aria-disabled', 'true');
       start.setAttribute('aria-label', t('startLabel', { title: task.title }));
+      if (holding) {
+        start.title = t('startWaitingReason');
+        start.setAttribute('aria-describedby', 'message');
+      }
       start.addEventListener('click', () => {
-        if (running.includes('start')) return;
-        startingId = task.id;
+        const pending = waiting.get(task.id);
+        if (running.includes('start') || (pending && !pending.capped)) return;
+        startWaiting(task.id);
         // The notice first, so the user reads both switches before the run: either one off means no lead starts.
         say(t('startAsked', { title: task.title }));
         post('start', task.id);
@@ -757,18 +796,11 @@
     if (event.source !== parent || !data || data.type !== 'cubo:state') return;
     const wasStarting = running.includes('start');
     running = Array.isArray(data.running) ? data.running : [];
-    // Start prints the lead's brief, not the board: read the board again when it ends.
+    // Start prints the lead's brief, not the board: read the board again when it ends. The wait began at the click:
+    // the page is not guaranteed to see the run (a fast one can start and end between two state messages).
     if (wasStarting && !running.includes('start')) {
       refresh();
-      // The lead moves the card itself, a moment after the run: look again once it has had time to.
-      const id = startingId;
-      startingId = null;
-      if (id) {
-        setTimeout(() => {
-          checkingId = id;
-          refresh();
-        }, FOLLOW_UP_MS);
-      }
+      if (waiting.size > 0) notice = waitingNotice();
     }
     if (typeof data.state === 'string') {
       try {
@@ -777,14 +809,7 @@
           board = next;
           loaded = true;
           syncedAt = new Date();
-          if (checkingId) {
-            const asked = find(checkingId);
-            checkingId = null;
-            if (asked && asked.status === 'todo') {
-              say(t('startNoLead'), true);
-              return;
-            }
-          }
+          settleWaiting();
         }
       } catch {
         // Not a board: keep the last one.

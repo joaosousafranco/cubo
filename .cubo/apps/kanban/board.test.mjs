@@ -198,6 +198,11 @@ describe('happy path', () => {
     assert.ok(
       run.out.includes(`First, take the card: ${cmd} start ${task.id} --by <your name>`),
     );
+    assert.ok(
+      run.out.includes(
+        'If `start` is refused, another lead has this card: stop and say so. Do not touch it.',
+      ),
+    );
     assert.equal(readFileSync(file, 'utf8'), before);
     assert.equal(tasks()[0].status, 'todo');
     assert.equal(tasks()[0].startedAt, null);

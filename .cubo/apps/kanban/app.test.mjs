@@ -6,7 +6,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from 'jsdom';
+
+// jsdom is a dependency of the console package, hoisted to the repo root by `npm run setup`. Where it cannot be
+// resolved (an install that skipped the console), the page tests skip with a reason instead of crashing the run.
+let JSDOM;
+try {
+  ({ JSDOM } = await import('jsdom'));
+} catch {
+  JSDOM = undefined;
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appMd = readFileSync(join(here, 'APP.md'), 'utf8');
@@ -28,6 +36,7 @@ const card = (id, status = 'todo', extra = {}) => ({
 function loadPage(lang = 'en-GB') {
   const posts = [];
   const timeouts = [];
+  let nextTimer = 0;
   const parent = { postMessage: (message) => posts.push(JSON.parse(JSON.stringify(message))) };
   const dom = new JSDOM(page, {
     runScripts: 'dangerously',
@@ -37,8 +46,13 @@ function loadPage(lang = 'en-GB') {
       Object.defineProperty(window.navigator, 'language', { value: lang, configurable: true });
       window.setInterval = () => 0;
       window.setTimeout = (callback, ms) => {
-        timeouts.push({ callback, ms });
-        return timeouts.length;
+        nextTimer += 1;
+        timeouts.push({ callback, ms, id: nextTimer });
+        return nextTimer;
+      };
+      window.clearTimeout = (id) => {
+        const at = timeouts.findIndex((timeout) => timeout.id === id);
+        if (at >= 0) timeouts.splice(at, 1);
       };
     },
   });
@@ -55,6 +69,7 @@ function loadPage(lang = 'en-GB') {
     posts,
     send,
     startButton: () => window.document.querySelector('button[data-role="start"]'),
+    startButtonOf: (id) => window.document.querySelector(`.card[data-id="${id}"] button[data-role="start"]`),
     // What the user reads: the body without its script (the script holds every message of both languages).
     text: () => {
       const body = window.document.body.cloneNode(true);
@@ -91,7 +106,9 @@ describe('APP.md', () => {
   });
 });
 
-describe('page.html in a browser', () => {
+const SKIP_PAGE = JSDOM ? false : 'jsdom cannot be resolved: run `npm run setup` at the repo root to test page.html';
+
+describe('page.html in a browser', { skip: SKIP_PAGE }, () => {
   test('the Start click posts the start command with the card id, after saying both switches matter', () => {
     // Arrange
     const app = loadPage();
@@ -134,23 +151,123 @@ describe('page.html in a browser', () => {
     assert.deepEqual(app.posts, [{ type: 'cubo:run', command: 'state' }]);
   });
 
-  test('when the card is still in Todo after the lead had time, it says no lead started', () => {
+  test('the wait cap is two minutes, set at the click, and nothing fires before it', () => {
     // Arrange
     const app = loadPage();
     app.send([card('abc123')]);
-    app.startButton().click();
-    app.send([card('abc123')], ['start']);
-    app.send([card('abc123')], []);
 
     // Act
-    app.fire();
-    app.send([card('abc123')]);
+    app.startButton().click();
 
     // Assert
-    assert.match(app.text(), /No lead started: the card is still in Todo\. Check both switches in Library › Apps\./);
+    assert.deepEqual(app.timeouts.map((timeout) => timeout.ms), [120000]);
   });
 
-  test('when the lead moved the card, there is no follow-up', () => {
+  test('after the run it says it is waiting for the lead, and not that none came', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.send([card('abc123')], ['start']);
+
+    // Act
+    app.send([card('abc123')], []);
+
+    // Assert
+    assert.match(app.text(), /Waiting for the lead to pick up the card…/);
+    assert.doesNotMatch(app.text(), /No lead has picked up/);
+  });
+
+  test('a start run the page never sees still waits, and still warns at the cap', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+
+    // Act
+    app.fire();
+
+    // Assert
+    assert.match(app.text(), /No lead has picked up the card yet\. If none is coming, check both switches in Library › Apps\./);
+  });
+
+  test('the warning shows only after the cap, in warning style, and a refresh before it adds nothing', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.send([card('abc123')], ['start']);
+    app.send([card('abc123')], []);
+    app.send([card('abc123')]);
+    const before = app.text();
+
+    // Act
+    app.fire();
+
+    // Assert
+    assert.doesNotMatch(before, /No lead has picked up/);
+    assert.match(app.text(), /No lead has picked up the card yet/);
+    assert.ok(app.window.document.getElementById('message').classList.contains('error'));
+  });
+
+  test('Start is disabled with a reason while the card waits for its lead, and a second click posts nothing', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.send([card('abc123')]);
+    app.posts.length = 0;
+
+    // Act
+    app.startButton().click();
+
+    // Assert
+    assert.equal(app.startButton().getAttribute('aria-disabled'), 'true');
+    assert.match(app.startButton().title, /Waiting for the lead/);
+    assert.deepEqual(app.posts, []);
+    assert.equal(app.timeouts.length, 1);
+  });
+
+  test('Start is available again after the cap, and a click then posts start again', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.fire();
+    app.posts.length = 0;
+    const available = app.startButton().getAttribute('aria-disabled');
+
+    // Act
+    app.startButton().click();
+
+    // Assert
+    assert.equal(available, null);
+    assert.deepEqual(app.posts, [{ type: 'cubo:run', command: 'start', input: 'abc123' }]);
+  });
+
+  test('two cards asked to start are tracked apart: one leaving Todo does not end the other\'s wait', () => {
+    // Arrange
+    const app = loadPage();
+    const both = () => [card('aaa111'), card('bbb222')];
+    app.send(both());
+    app.startButtonOf('aaa111').click();
+    app.send(both());
+    app.startButtonOf('bbb222').click();
+    app.send(both(), ['start']);
+    app.send(both(), []);
+
+    // Act
+    app.send([card('aaa111', 'in-progress', { lead: 'Grace' }), card('bbb222')]);
+
+    // Assert
+    assert.equal(app.timeouts.length, 1);
+    assert.match(app.text(), /Waiting for the lead/);
+    assert.equal(app.startButtonOf('bbb222').getAttribute('aria-disabled'), 'true');
+    app.fire();
+    assert.match(app.text(), /No lead has picked up/);
+  });
+
+  test('when the card leaves Todo the notice goes and its timer is cleared', () => {
     // Arrange
     const app = loadPage();
     app.send([card('abc123')]);
@@ -159,14 +276,28 @@ describe('page.html in a browser', () => {
     app.send([card('abc123')], []);
 
     // Act
-    app.fire();
     app.send([card('abc123', 'in-progress', { lead: 'Grace', startedAt: '2026-12-02T00:00:00.000Z' })]);
 
     // Assert
-    assert.doesNotMatch(app.text(), /No lead started/);
+    assert.equal(app.timeouts.length, 0);
+    assert.doesNotMatch(app.text(), /Waiting for the lead|No lead has picked up/);
   });
 
-  test('the follow-up and the notice are in Portuguese for a Portuguese browser', () => {
+  test('a warning is cleared once the card finally leaves Todo', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.fire();
+
+    // Act
+    app.send([card('abc123', 'in-progress', { lead: 'Grace' })]);
+
+    // Assert
+    assert.doesNotMatch(app.text(), /No lead has picked up/);
+  });
+
+  test('the wait and the warning are in Portuguese for a Portuguese browser', () => {
     // Arrange
     const app = loadPage('pt-PT');
     app.send([card('abc123')]);
@@ -174,13 +305,14 @@ describe('page.html in a browser', () => {
     const asked = app.text();
     app.send([card('abc123')], ['start']);
     app.send([card('abc123')], []);
+    const waitingText = app.text();
 
     // Act
     app.fire();
-    app.send([card('abc123')]);
 
     // Assert
     assert.match(asked, /dois interruptores ligados em Biblioteca › Aplicações/);
-    assert.match(app.text(), /Nenhum líder iniciou/);
+    assert.match(waitingText, /À espera que o líder pegue no cartão…/);
+    assert.match(app.text(), /Ainda nenhum líder pegou no cartão/);
   });
 });
