@@ -292,7 +292,8 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         });
         recordings[answer] = { before: recorded(before), steps };
 
-        // Assert
+        // Assert: what the agent says after the answer streams in until its turn ends, so it is read once the turn ended.
+        await until(taskId, (task) => expect(task.status).toBe('idle'));
         const said = (await office.transcript(taskId)).flatMap((entry) =>
           entry.kind === 'agent' && 'text' in entry ? [entry.text] : [],
         );
