@@ -14,6 +14,8 @@ export const pt: Dictionary = {
     working: '{{working}} de {{limit}} lugares ocupados',
     workingHint_one: 'Lugares ocupados: {{count}} dos {{limit}} permitidos',
     workingHint_other: 'Lugares ocupados: {{count}} dos {{limit}} permitidos',
+    overLimit: '{{working}} ocupados · limite {{limit}}',
+    overLimitHint: 'Lugares ocupados: {{working}}, acima do limite de {{limit}}',
     starting_one: 'A iniciar 1 tarefa…',
     starting_other: 'A iniciar {{count}} tarefas…',
     about: 'Sobre {{topic}}',

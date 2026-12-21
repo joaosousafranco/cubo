@@ -12,6 +12,8 @@ export const en = {
     working: '{{working}} of {{limit}} slots in use',
     workingHint_one: 'Slots in use: {{count}} of the {{limit}} allowed',
     workingHint_other: 'Slots in use: {{count}} of the {{limit}} allowed',
+    overLimit: '{{working}} in use · limit {{limit}}',
+    overLimitHint: 'Slots in use: {{working}}, over the limit of {{limit}}',
     starting_one: 'Starting 1 task…',
     starting_other: 'Starting {{count}} tasks…',
     about: 'About {{topic}}',
