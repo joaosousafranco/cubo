@@ -1,0 +1,105 @@
+[
+  {
+    "id": "claude-code",
+    "name": "Claude Code",
+    "description": "Anthropic's Claude Code, through the bundled claude-agent-acp adapter. Uses your Claude sign-in.",
+    "launch": {
+      "kind": "bundled",
+      "entry": "claude-agent-acp"
+    },
+    "env": {},
+    "modeMap": {
+      "manual": "default",
+      "plan": "plan",
+      "streamlined": "acceptEdits",
+      "yolo": "bypassPermissions"
+    },
+    "builtIn": true
+  },
+  {
+    "id": "gemini-cli",
+    "name": "Gemini CLI",
+    "description": "Google's Gemini CLI in ACP mode. Needs `gemini` on your PATH.",
+    "launch": {
+      "kind": "command",
+      "command": "gemini",
+      "args": [
+        "--acp"
+      ]
+    },
+    "env": {},
+    "modeMap": {
+      "manual": "default",
+      "streamlined": "autoEdit",
+      "yolo": "yolo"
+    },
+    "builtIn": true
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "description": "OpenAI's Codex through the codex-acp adapter, started with npx.",
+    "launch": {
+      "kind": "command",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@agentclientprotocol/codex-acp@2.14.0"
+      ]
+    },
+    "env": {},
+    "modeMap": {
+      "plan": "read-only",
+      "streamlined": "auto",
+      "yolo": "full-access"
+    },
+    "builtIn": true
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "description": "OpenCode in ACP mode. Needs `opencode` on your PATH.",
+    "launch": {
+      "kind": "command",
+      "command": "opencode",
+      "args": [
+        "acp"
+      ]
+    },
+    "env": {},
+    "modeMap": {},
+    "builtIn": true
+  },
+  {
+    "id": "goose",
+    "name": "Goose",
+    "description": "Block’s Goose in ACP mode. Needs `goose` on your PATH.",
+    "launch": {
+      "kind": "command",
+      "command": "goose",
+      "args": [
+        "acp"
+      ]
+    },
+    "env": {},
+    "modeMap": {},
+    "builtIn": true
+  },
+  {
+    "id": "f3cb6276-b834-40aa-af49-c16842d316ba",
+    "name": "Fake agent",
+    "description": "",
+    "launch": {
+      "kind": "command",
+      "command": "@@PERF_NODE@@",
+      "args": [
+        "--import",
+        "@@PERF_TSX@@",
+        "@@PERF_FAKE_AGENT@@"
+      ]
+    },
+    "env": {},
+    "modeMap": {},
+    "builtIn": false
+  }
+]

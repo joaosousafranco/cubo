@@ -13,7 +13,7 @@ describe('focus when a dialog opened from the floor closes', () => {
     // Arrange
     const { user } = renderWithOffice(<FloorPage />, {
       ...route,
-      snapshot: aSnapshot({ staff: [] }),
+      snapshot: aSnapshot(),
     });
     const [hire = document.body] = screen.getAllByRole('button', { name: 'Hire' });
     await user.click(hire);

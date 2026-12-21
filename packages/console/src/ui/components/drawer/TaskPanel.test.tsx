@@ -15,6 +15,7 @@ import {
 import { stubMicrophone } from '../../../../test/microphone';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
+import i18n from '../../i18n/i18n';
 import { PlanList } from './PlanList';
 import { RunModeSelect } from './RunModeSelect';
 import { TaskPanel } from './TaskPanel';
@@ -173,6 +174,23 @@ describe('TaskPanel', () => {
 
       // Assert
       expect(screen.queryByText(/worktree|own copy/i)?.textContent ?? null).toBe(expected);
+    });
+
+    it('drops the shared-folder mark once the floor becomes a git floor', () => {
+      // Arrange
+      const task = aTask();
+      const snapshot = aSnapshot({ tasks: [task], floors: [aFloor()] });
+      const { client } = renderWithOffice(<TaskPanel task={task} person={aPerson()} />, {
+        snapshot,
+      });
+
+      // Act
+      act(() =>
+        client.emit({ type: 'snapshot', snapshot: { ...snapshot, floors: [aFloor({ git: {} })] } }),
+      );
+
+      // Assert
+      expect(screen.queryByText('No worktree')).not.toBeInTheDocument();
     });
 
     it('changes the run mode', async () => {
@@ -1026,7 +1044,7 @@ describe('RunModeSelect', () => {
       });
     });
 
-    it('says a task the person cancelled is cancelled, and one stopped otherwise is stopped', () => {
+    it('says a task the person cancelled is stopped, as any other stopped task', () => {
       // Arrange
       const cancelled = {
         ...LEAD,
@@ -1037,24 +1055,65 @@ describe('RunModeSelect', () => {
 
       // Act
       const { unmount } = renderTree(cancelled, [cancelled]);
-      const saysCancelled = screen.queryByText('Cancelled') !== null;
+      const cancelledSays = screen.getByText('Stopped').textContent;
       unmount();
       renderTree(stopped, [stopped]);
 
       // Assert
-      expect({
-        saysCancelled,
-        saysStopped: screen.queryByText('Stopped') !== null,
-        stoppedSaysCancelled: screen.queryByText('Cancelled'),
-      }).toEqual({ saysCancelled: true, saysStopped: true, stoppedSaysCancelled: null });
+      expect({ cancelledSays, stoppedSays: screen.getByText('Stopped').textContent }).toEqual({
+        cancelledSays: 'Stopped',
+        stoppedSays: 'Stopped',
+      });
     });
 
-    it('shows a task waiting for its colleagues, and who they are', () => {
+    it('shows a task waiting for its colleagues as working, and says with whom', () => {
       // Act
       renderTree(LEAD, [LEAD, SUB]);
 
       // Assert
-      expect(screen.getByText('With colleagues')).toHaveAttribute('title', 'Waiting for Rui');
+      const badge = screen.getByText('· with Rui').closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'with Rui',
+      });
+    });
+
+    it('shows a task between its turn and its packet as working, finishing, never as needing you', () => {
+      // Act
+      renderTree(LEAD, [LEAD]);
+
+      // Assert
+      const badge = screen.getByText('· finishing').closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'finishing',
+      });
+    });
+
+    it('shows a task whose pull request the office follows as working until it merges, and says so', () => {
+      // Arrange
+      const following = { ...LEAD, following: { since: '2026-12-11T12:00:00.000Z' } };
+
+      // Act
+      renderTree(following, [following]);
+
+      // Assert
+      const badge = screen
+        .getByText('· waiting for the pull request to merge')
+        .closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'waiting for the pull request to merge',
+      });
     });
 
     it('shows the task’s flow as a tree, folds a branch and opens a line', async () => {
@@ -1110,7 +1169,7 @@ describe('RunModeSelect', () => {
       // Assert
       expect(
         [
-          'Given by You',
+          'Given by you',
           'Read the code',
           'With colleagues (2): Rui, Rui',
           'Your review',
@@ -1119,6 +1178,94 @@ describe('RunModeSelect', () => {
           'Now: Read the code',
         ].map((text) => screen.getAllByText(text).length > 0),
       ).toEqual([true, true, true, true, true, true, true]);
+    });
+
+    it('names where each station stands in the words every view uses, the review by what the task needs', async () => {
+      // Arrange
+      const interrupted = {
+        ...LEAD,
+        turnInterrupted: true as const,
+        plan: [
+          { content: 'Read', status: 'completed' as const, priority: 'high' as const },
+          { content: 'Fix', status: 'in_progress' as const, priority: 'high' as const },
+        ],
+      };
+      const { user } = renderTree(interrupted, [interrupted, SUB]);
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const titles = Array.from(document.querySelectorAll('li[title]'), (chip) =>
+        chip.getAttribute('title'),
+      );
+      const names = Array.from(document.querySelectorAll('li[title] svg[aria-label]'), (icon) =>
+        icon.getAttribute('aria-label'),
+      );
+
+      // Assert
+      expect({ titles, names }).toEqual({
+        titles: [
+          'Given by you · Finished',
+          'Read · Finished',
+          'Fix · Working',
+          'With a colleague: Rui · Working',
+          'Your review · Still to come',
+          'Given by Ada · Finished',
+          'Report to Ada · Still to come',
+        ],
+        names: [
+          'Finished',
+          'Finished',
+          'Working',
+          'Working',
+          'Still to come',
+          'Finished',
+          'Still to come',
+        ],
+      });
+    });
+
+    it('names the review the task waits on you for by what it needs, and a failed line as failed', async () => {
+      // Arrange
+      const interrupted = { ...LEAD, turnInterrupted: true as const };
+      const failed = {
+        ...LEAD,
+        id: 'broke',
+        status: 'failed' as const,
+        plan: [{ content: 'Fix', status: 'in_progress' as const, priority: 'high' as const }],
+      };
+      const first = renderTree(interrupted, [interrupted]);
+      await first.user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const review = document.querySelectorAll('li[title]')[1]?.getAttribute('title');
+      first.unmount();
+
+      // Act
+      const second = renderTree(failed, [failed]);
+      await second.user.click(screen.getByRole('radio', { name: 'Flow' }));
+      const failedTitles = Array.from(document.querySelectorAll('li[title]'), (chip) =>
+        chip.getAttribute('title'),
+      );
+
+      // Assert
+      expect({ review, failedTitles }).toEqual({
+        review: 'Your review · Needs you · send it a message',
+        failedTitles: ['Given by you · Finished', 'Fix · Failed', 'Your review · Failed'],
+      });
+    });
+
+    it('says who gave the task in formal Portuguese', async () => {
+      // Arrange
+      await i18n.changeLanguage('pt-PT');
+      const { user } = renderTree(LEAD, [LEAD]);
+
+      // Act
+      await user.click(screen.getByRole('radio', { name: 'Fluxo' }));
+
+      const finished = document.querySelector('li[title]')?.getAttribute('title');
+
+      // Assert
+      expect(screen.getAllByText('Dada por si').length).toBeGreaterThan(0);
+      expect(finished).toBe('Dada por si · Concluído');
+      await i18n.changeLanguage('en');
     });
   });
 });

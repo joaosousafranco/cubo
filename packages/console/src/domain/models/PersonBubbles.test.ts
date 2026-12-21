@@ -1,5 +1,6 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { Compaction } from '@cubo/contract/kernel/Compaction';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
@@ -9,12 +10,26 @@ import { PersonContexts } from './PersonContexts';
 import { TaskTree } from './TaskTree';
 
 const personBubbles = new PersonBubbles(
-  new OfficeSelectors(),
-  new TaskTree(new OfficeSelectors()),
-  new PersonContexts(new OfficeSelectors(), new Compaction()),
+  new OfficeSelectors(new TaskStates()),
+  new TaskTree(new OfficeSelectors(new TaskStates())),
+  new PersonContexts(new OfficeSelectors(new TaskStates()), new Compaction()),
 );
 
 const NOW = Date.parse('2026-12-12T12:00:00.000Z');
+
+const PLAYBOOK = {
+  playbookId: 'bug-fix',
+  title: 'Bug fix',
+  steps: [
+    { title: 'Fix', who: { kind: 'agentType' as const, agentTypeId: 'tester' }, instructions: '' },
+  ],
+  step: 0,
+  sentBack: 0,
+  maxSendBacks: 1,
+  state: 'running' as const,
+  done: [],
+  touches: 0,
+};
 const ADA = aPerson({ hiredAt: '2026-12-01T00:00:00.000Z' });
 
 const bubbleWith = (tasks: TaskView[], person = ADA) =>
@@ -41,7 +56,7 @@ describe('PersonBubbles', () => {
         'shows the plan step under way',
         [
           aTask({
-            status: 'starting',
+            status: 'working',
             plan: [
               { content: 'Read', status: 'completed', priority: 'medium' },
               { content: 'Write the fix', status: 'in_progress', priority: 'medium' },
@@ -63,9 +78,13 @@ describe('PersonBubbles', () => {
             },
           }),
         ],
-        { tone: 'hand', says: 'approve', title: 'Run npm test' },
+        { tone: 'hand', says: 'needsYou', need: 'approve', title: 'Run npm test' },
       ],
-      ['has a question', [aTask({ status: 'waiting' })], { tone: 'hand', says: 'question' }],
+      [
+        'has a question',
+        [aTask({ status: 'waiting' })],
+        { tone: 'hand', says: 'needsYou', need: 'question' },
+      ],
       [
         'asks you to choose',
         [
@@ -80,13 +99,53 @@ describe('PersonBubbles', () => {
             },
           }),
         ],
-        { tone: 'hand', says: 'question' },
+        { tone: 'hand', says: 'needsYou', need: 'question' },
       ],
       ['failed', [aTask({ status: 'failed' })], { tone: 'failed', says: 'failed' }],
       [
         'needs the user when the turn ended asking something',
         [aTask({ status: 'idle', needsReply: [{ text: 'Which one?', options: [] }] })],
-        { tone: 'hand', says: 'needsYou' },
+        { tone: 'hand', says: 'needsYou', need: 'question' },
+      ],
+      [
+        'waits for its pull request to merge',
+        [aTask({ status: 'idle', following: { since: '2026-12-12T10:00:00.000Z' } })],
+        { tone: 'work', says: 'merging' },
+      ],
+      [
+        'is finishing between its turn and its packet, never needing the user',
+        [aTask({ status: 'idle' })],
+        { tone: 'work', says: 'finishing' },
+      ],
+      [
+        'needs the user for their playbook step',
+        [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } })],
+        { tone: 'hand', says: 'needsYou', need: 'step' },
+      ],
+      [
+        'names the playbook step under way while someone else takes it',
+        [aTask({ status: 'idle', playbook: PLAYBOOK })],
+        { tone: 'work', says: 'step', step: 'Fix' },
+      ],
+      [
+        'thinks while its playbook has no step to name',
+        [aTask({ status: 'idle', playbook: { ...PLAYBOOK, step: 3 } })],
+        { tone: 'work', says: 'thinking' },
+      ],
+      [
+        'thinks while it waits for a lead the office no longer lists',
+        [aTask({ status: 'idle', parentTaskId: 'gone' })],
+        { tone: 'work', says: 'thinking' },
+      ],
+      [
+        'thinks while its repeating task has no next round set',
+        [
+          aTask({
+            status: 'idle',
+            repeat: { instruction: 'Check', everySeconds: 60, paused: false, runs: 1 },
+          }),
+        ],
+        { tone: 'work', says: 'thinking' },
       ],
       [
         'waits for the colleagues on its sub-tasks',
@@ -94,7 +153,7 @@ describe('PersonBubbles', () => {
           aTask({ status: 'idle' }),
           aTask({ id: 'sub', staffId: 'staff-2', parentTaskId: 'task-1', status: 'working' }),
         ],
-        { tone: 'work', says: 'waitingFor', who: 'Rui' },
+        { tone: 'work', says: 'with', name: 'Rui', more: 0 },
       ],
       [
         'waits for the colleague who gave out its sub-task',
@@ -102,7 +161,7 @@ describe('PersonBubbles', () => {
           aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
           aTask({ status: 'idle', parentTaskId: 'lead' }),
         ],
-        { tone: 'work', says: 'waitingFor', who: 'Rui' },
+        { tone: 'work', says: 'with', name: 'Rui', more: 0 },
       ],
       [
         'names the operation it is on, without the harness’s code marks',
@@ -131,26 +190,7 @@ describe('PersonBubbles', () => {
         { tone: 'work', says: 'nextRound', at: '2026-12-12T12:01:30.000Z' },
       ],
       [
-        'is done while its paused repeat waits',
-        [
-          aTask({
-            status: 'idle',
-            repeat: {
-              ...{
-                instruction: 'Check',
-                everySeconds: 60,
-                paused: false,
-                runs: 1,
-                nextRunAt: '2026-12-12T12:01:30.000Z',
-              },
-              paused: true,
-            },
-          }),
-        ],
-        { tone: 'done', says: 'done' },
-      ],
-      [
-        'is done when a round’s work waits for review',
+        'is ready for review when a round’s work waits for it',
         [
           aTask({
             status: 'idle',
@@ -164,12 +204,17 @@ describe('PersonBubbles', () => {
             review: { summary: 'Done', since: '2026-12-12T11:00:00.000Z', checks: [] },
           }),
         ],
-        { tone: 'done', says: 'done' },
+        { tone: 'done', says: 'readyForReview' },
       ],
       [
-        'is done once its work waits for the user’s review',
-        [aTask({ status: 'idle' })],
-        { tone: 'done', says: 'done' },
+        'is ready for review once its work waits for the user’s review',
+        [
+          aTask({
+            status: 'idle',
+            review: { summary: 'Done', since: '2026-12-12T11:00:00.000Z', checks: [] },
+          }),
+        ],
+        { tone: 'done', says: 'readyForReview' },
       ],
     ] as const)('%s', (_case, tasks, bubble) => {
       // Act
@@ -182,6 +227,16 @@ describe('PersonBubbles', () => {
     it.each([
       ['only queued work', [aTask({ status: 'queued' })]],
       ['only stopped work', [aTask({ status: 'stopped' })]],
+      ['only a starting task', [aTask({ status: 'starting' })]],
+      [
+        'only a paused automation',
+        [
+          aTask({
+            status: 'idle',
+            repeat: { instruction: 'Check', everySeconds: 60, paused: true, runs: 1 },
+          }),
+        ],
+      ],
       ['no work', []],
     ] as const)('shows nothing for someone with %s', (_case, tasks) => {
       // Act
@@ -205,6 +260,15 @@ describe('PersonBubbles', () => {
       // Act
       const shown = {
         working: bubbleWith([aTask({ status: 'working' })], fresh),
+        starting: bubbleWith([aTask({ status: 'starting' })], fresh),
+        queued: bubbleWith([aTask({ status: 'queued' })], fresh),
+        lead: bubbleWith(
+          [
+            aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
+            aTask({ status: 'idle', parentTaskId: 'lead' }),
+          ],
+          fresh,
+        ),
         waiting: bubbleWith([], fresh),
         later: bubbleWith([], older),
       };
@@ -212,6 +276,9 @@ describe('PersonBubbles', () => {
       // Assert
       expect(shown).toEqual({
         working: { tone: 'new', says: 'new' },
+        starting: { tone: 'new', says: 'new' },
+        queued: undefined,
+        lead: { tone: 'work', says: 'with', name: 'Rui', more: 0 },
         waiting: { tone: 'new', says: 'new' },
         later: undefined,
       });
@@ -240,6 +307,38 @@ describe('PersonBubbles', () => {
 
       // Assert
       expect(bubble).toEqual({ tone: 'work', says: 'compacting' });
+    });
+  });
+
+  describe('newHireEndsAt', () => {
+    const hiredAgo = (id: string, ms: number, autoHired = true) =>
+      aPerson({ id, autoHired, hiredAt: new Date(NOW - ms).toISOString() });
+
+    it('says when the first of the people just hired stops being new', () => {
+      // Arrange
+      const people = [
+        hiredAgo('staff-1', 2 * 60_000),
+        hiredAgo('staff-2', 7 * 60_000),
+        hiredAgo('staff-3', 20 * 60_000),
+      ];
+
+      // Act
+      const endsAt = personBubbles.newHireEndsAt(people, NOW);
+
+      // Assert
+      expect(endsAt).toBe(NOW - 7 * 60_000 + NEW_HIRE_MS);
+    });
+
+    it.each([
+      ['nobody', []],
+      ['only people hired more than ten minutes ago', [hiredAgo('staff-1', NEW_HIRE_MS)]],
+      ['only people hired by hand', [hiredAgo('staff-1', 60_000, false)]],
+    ])('says nothing for %s', (_, people) => {
+      // Act
+      const endsAt = personBubbles.newHireEndsAt(people, NOW);
+
+      // Assert
+      expect(endsAt).toBeUndefined();
     });
   });
 });

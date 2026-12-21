@@ -49,21 +49,44 @@ export const CARD_SHIFTS: readonly (readonly [number, number])[] = [
   [120, 32],
 ];
 
+/** A small margin a box keeps from the edges of the area it must stay in. */
+const EDGE = 4;
+
+/** How far a box moves to sit inside an area, its margin kept: nothing for a box already inside. */
+export function insideOf(box: BubbleBox, area: BubbleBox): Shift {
+  const along = (start: number, size: number, from: number, length: number) =>
+    Math.max(0, from + EDGE - start) - Math.max(0, start + size - (from + length - EDGE));
+  return [
+    along(box.x, box.width, area.x, area.width),
+    along(box.y, box.height, area.y, area.height),
+  ];
+}
+
+const isInside = (box: BubbleBox, area: BubbleBox) => {
+  const [dx, dy] = insideOf(box, area);
+  return dx === 0 && dy === 0;
+};
+
 /**
  * Each bubble with how far it moves so that none covers another, nor a box that stays put (a name card, a "+ Hire", a
- * face): each takes the first of `shifts` that clears those and the bubbles placed before it, or stays where it is when
- * none does. Their tails still point at their people.
+ * face): each takes the first of `shifts` that clears those and the bubbles placed before it (and, given an `area`,
+ * keeps it inside; when none keeps it inside, the first that clears them), or stays where it is when none does. Their
+ * tails still point at their people.
  */
 export function placeAll<T extends { readonly box: BubbleBox }>(
   bubbles: readonly T[],
   labels: readonly BubbleBox[] = [],
   shifts: readonly Shift[] = BUBBLE_SHIFTS,
+  area?: BubbleBox,
 ): (T & { readonly shift: Shift })[] {
   const placed: BubbleBox[] = [...labels];
   return bubbles.map((bubble) => {
+    const clear = (each: Shift) =>
+      !placed.some((other) => overlaps(moved(bubble.box, each), other));
     const shift: Shift = shifts.find(
-      (each) => !placed.some((other) => overlaps(moved(bubble.box, each), other)),
-    ) ?? [0, 0];
+      (each) => (!area || isInside(moved(bubble.box, each), area)) && clear(each),
+    ) ??
+      shifts.find(clear) ?? [0, 0];
     placed.push(moved(bubble.box, shift));
     return { ...bubble, shift };
   });

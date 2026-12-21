@@ -136,6 +136,32 @@ describe('Repeats', () => {
     expect(checks.map((rule) => rule.id)).toEqual(['everywhere', 'here']);
   });
 
+  it('counts the checks the office runs on a task’s packet: on, not suggested, for its floor and its agent type', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      rules: [
+        aRule({ id: 'everywhere', kind: 'check' }),
+        aRule({ id: 'here', kind: 'check', floorId: 'floor-1' }),
+        aRule({ id: 'there', kind: 'check', floorId: 'floor-2' }),
+        aRule({ id: 'off', kind: 'check', off: true }),
+        aRule({ id: 'suggested', kind: 'check', suggested: true }),
+        aRule({ id: 'mine', kind: 'check', agentTypeId: 'engineer' }),
+        aRule({ id: 'theirs', kind: 'check', agentTypeId: 'analyst' }),
+        aRule({ id: 'said', kind: 'instruction' }),
+      ],
+    });
+
+    // Act
+    const known = repeatModel.checksThatRun(snapshot, 'floor-1', 'engineer');
+    const unknown = repeatModel.checksThatRun(snapshot, 'floor-1', undefined);
+
+    // Assert
+    expect({
+      known: known.map((rule) => rule.id),
+      unknown: unknown.map((rule) => rule.id),
+    }).toEqual({ known: ['everywhere', 'here', 'mine'], unknown: ['everywhere', 'here'] });
+  });
+
   it('takes the median tokens of the rounds that did work', () => {
     // Arrange
     const round = (tokens?: number) => ({

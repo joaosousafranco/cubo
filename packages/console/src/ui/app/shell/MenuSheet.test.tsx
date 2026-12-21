@@ -94,6 +94,20 @@ describe('MenuSheet', () => {
     });
   });
 
+  it('gets out of the way when a dialog opens from it, such as a floor’s settings', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, onFloor);
+    await user.click(screen.getByRole('button', { name: 'Open the menu' }));
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+
+    // Act
+    await user.click(within(menu).getByRole('button', { name: /^Floor options/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Floor settings' }));
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Menu' })).toBeNull());
+  });
+
   it('closes when the user goes to another page', async () => {
     // Arrange
     const { user } = renderWithOffice(<AppBar />, onFloor);
@@ -278,11 +292,11 @@ describe('MenuSheet', () => {
       scrollsOnItsOwn: panel.className.split(' ').includes('overflow-y-auto'),
       offline: (await within(menu).findByText(/^Reconnecting to the office…/)).textContent,
     }).toEqual({
-      closed: { text: 'SlotsConnected · 0 of 3 working', expanded: 'false' },
+      closed: { text: 'SlotsConnected · 0 of 3 slots in use', expanded: 'false' },
       expanded: 'true',
       controls: true,
       scrollsOnItsOwn: false,
-      offline: 'Reconnecting to the office… · 0 of 3 working',
+      offline: 'Reconnecting to the office… · 0 of 3 slots in use',
     });
   });
 

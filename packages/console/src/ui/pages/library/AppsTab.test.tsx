@@ -91,7 +91,10 @@ describe('AppsTab', () => {
         ],
         ['true', 'Run “Publish”Runs npm run publish in the floor’s folder, with no model.'],
         ['true', 'Show its pageIn the app’s screen. The page cannot reach the network.'],
-        ['true', 'Ask its leadWork that needs judgment becomes a task for a Software Engineer.'],
+        [
+          'true',
+          'Ask its leadWork that needs judgment becomes a task for its lead (Software Engineer).',
+        ],
         [
           'false',
           'Let people use itPeople on the floor can run the commands switched on through their tools.',
@@ -155,7 +158,7 @@ describe('AppsTab', () => {
     // Assert
     expect({ unread, switches, stayed: Boolean(stayed), again: Boolean(again) }).toEqual({
       unread: null,
-      switches: ['Ask its leadWork that needs judgment becomes a task for a pilot.'],
+      switches: ['Ask its leadWork that needs judgment becomes a task for its lead (pilot).'],
       stayed: true,
       again: true,
     });

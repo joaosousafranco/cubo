@@ -1055,29 +1055,23 @@ describe('CommandPalette', () => {
       expect(chooseTheme).toHaveBeenCalledWith(theme);
     });
 
-    it('fires everyone in the lounge of the floor, after asking, and offers it only when someone is there', async () => {
+    it('offers no firing of a lounge, even with someone without work on the floor', async () => {
       // Arrange
-      const lounge = {
+      const idle = {
         ...SNAPSHOT,
         staff: [...SNAPSHOT.staff, aPerson({ id: 'staff-9', name: 'Idle Ida' })],
       };
-      const { unmount } = await openAndType('Fire everyone');
-      const without = options().map((option) => option.textContent);
-      unmount();
-      await openAndType('Fire everyone', { snapshot: lounge });
 
       // Act
-      press('Enter');
+      await openAndType('Fire everyone', { snapshot: idle });
 
       // Assert
-      expect({
-        without: without.some((text) => text?.includes('Fire everyone in the lounge')),
-        dialog: (await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' }))
-          .isConnected,
-      }).toEqual({ without: false, dialog: true });
+      expect(options().map((option) => option.textContent)).toEqual([
+        'New task: Fire everyoneOn orders-api, CarefulNew task',
+      ]);
     });
 
-    it('names the department and lounge commands in Portuguese', async () => {
+    it('names the department command in Portuguese, and offers no firing of the rest room', async () => {
       // Arrange
       const crowded = {
         ...SNAPSHOT,
@@ -1094,13 +1088,13 @@ describe('CommandPalette', () => {
       await user.type(box, 'departamento');
       const department = options()[0]?.textContent;
       await user.clear(box);
-      await user.type(box, 'descanso');
-      const lounge = options()[0]?.textContent;
+      await user.type(box, 'Despedir todos');
+      const lounge = options().map((option) => option.textContent);
 
       // Assert
       expect({ department, lounge }).toEqual({
         department: 'Adicionar um departamentoComando',
-        lounge: 'Despedir todos os que estão na sala de descansoComando',
+        lounge: ['Nova tarefa: Despedir todosEm orders-api, CuidadosoNova tarefa'],
       });
     });
 

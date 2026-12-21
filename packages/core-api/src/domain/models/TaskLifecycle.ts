@@ -152,6 +152,7 @@ export class TaskLifecycle {
       doing: _doing,
       operation: _operation,
       compacting: _compacting,
+      turnInterrupted: _turnInterrupted,
       ...rest
     } = task;
     return rest;

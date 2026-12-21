@@ -63,6 +63,7 @@ describe('TasksController', () => {
     temporaryStaff = mock<TemporaryStaff>({
       typeFor: vi.fn().mockResolvedValue(Ok(anAgentType({ id: 'temporary-1' }))),
       sweep: vi.fn().mockResolvedValue(undefined),
+      release: vi.fn(),
     });
     repeats = mock<TaskRepeats>({ pause: answering(), stop: answering(), runNow: answering() });
     review = mock<ReviewDesk>({
@@ -227,9 +228,11 @@ describe('TasksController', () => {
           typeFor: vi.mocked(temporaryStaff.typeFor).mock.calls,
           calls: vi.mocked(tasks.create).mock.calls,
           swept: vi.mocked(temporaryStaff.sweep).mock.calls.length,
+          released: vi.mocked(temporaryStaff.release).mock.calls,
         }).toEqual({
           result: { ok: true, value: view },
           typeFor: [[['tdd']]],
+          released: [['temporary-1']],
           calls: [
             [
               {
@@ -283,7 +286,13 @@ describe('TasksController', () => {
 
       it('lets the written type go when the task of skills cannot start', async () => {
         // Arrange
+        const order: string[] = [];
         vi.mocked(tasks.create).mockResolvedValue(Fail(new FloorNotFoundFailure('nope')));
+        vi.mocked(temporaryStaff.release).mockImplementation(() => order.push('release'));
+        vi.mocked(temporaryStaff.sweep).mockImplementation(async () => {
+          order.push('sweep');
+          return Ok(undefined);
+        });
 
         // Act
         const result = await runCommand(app, 'tasks.create', {
@@ -293,9 +302,9 @@ describe('TasksController', () => {
         });
 
         // Assert
-        expect({ result, swept: vi.mocked(temporaryStaff.sweep).mock.calls.length }).toEqual({
+        expect({ result, order }).toEqual({
           result: { ok: false, failure: { name: 'FloorNotFoundFailure', floorId: 'nope' } },
-          swept: 1,
+          order: ['release', 'sweep'],
         });
       });
     });
@@ -357,11 +366,13 @@ describe('TasksController', () => {
         way: 'merge',
         picks: { 'a.ts': 'task' },
         specPicks: { 'dlt-1': 'apply', 'dlt-2': 'skip' },
+        commit: true,
       },
       () => review.ship,
-      ['task-1', 'merge', { 'a.ts': 'task' }, { 'dlt-1': 'apply', 'dlt-2': 'skip' }],
+      ['task-1', 'merge', { 'a.ts': 'task' }, { 'dlt-1': 'apply', 'dlt-2': 'skip' }, true],
     ],
-    ['tasks.keep', { taskId: 'task-1' }, () => review.keep, ['task-1']],
+    ['tasks.keep', { taskId: 'task-1' }, () => review.keep, ['task-1', false]],
+    ['tasks.keep', { taskId: 'task-1', commit: true }, () => review.keep, ['task-1', true]],
     ['tasks.drop', { taskId: 'task-1' }, () => review.drop, ['task-1']],
     ['tasks.keepAttempt', { taskId: 'task-1' }, () => review.keepAttempt, ['task-1']],
     ['tasks.close', { taskId: 'task-1' }, () => tasks.close, ['task-1']],

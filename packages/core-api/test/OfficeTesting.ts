@@ -107,11 +107,16 @@ export class OfficeTesting {
     this.started = false;
   }
 
-  /** Stops the office and removes its data folder. */
+  /**
+   * Stops the office and removes its data folder. Work a turn's end started (its checks, reading the worktree with git)
+   * may still be writing in the project's `.git` for a moment, so the removal retries rather than fail on a folder that
+   * filled up meanwhile.
+   */
   async dispose(): Promise<void> {
     await this.stop();
-    await rm(this.dataDir, { recursive: true, force: true });
-    await rm(this.projectDir, { recursive: true, force: true });
+    const again = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
+    await rm(this.dataDir, again);
+    await rm(this.projectDir, again);
   }
 
   /** A provider of the running office, to read it or spy on it. */
@@ -157,6 +162,13 @@ export class OfficeTesting {
 
   async snapshot(): Promise<OfficeSnapshot> {
     const response = await this.api().get('/api/snapshot');
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  /** What an HTTP read of the office answers, as the console asks for it. */
+  async read(path: string): Promise<unknown> {
+    const response = await this.api().get(path);
     expect(response.status).toBe(200);
     return response.body;
   }

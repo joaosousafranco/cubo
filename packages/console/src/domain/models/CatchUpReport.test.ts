@@ -1,4 +1,5 @@
 import type { TaskPlaybook } from '@cubo/contract/kernel/Playbooks';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aFloor, aNotice, aRule, aSnapshot, aTask, aUsageReport } from '../../../test/fixtures';
 import { Attention } from './Attention';
@@ -8,9 +9,9 @@ import { Repeats } from './Repeats';
 import { Review } from './Review';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors()),
+  new Attention(new OfficeSelectors(new TaskStates()), new Review(new TaskStates())),
   new Repeats(),
-  new Review(),
+  new Review(new TaskStates()),
 );
 
 const NOW = Date.parse('2026-12-11T10:00:00.000Z');
@@ -138,9 +139,9 @@ describe('CatchUpReport', () => {
       ),
     }).toEqual({
       waiting: [
-        ['permission', 'permission:run npm test\n'],
         ['question', 'question:question'],
         ['rule', 'rule:proposed'],
+        ['permission', 'permission:run npm test\n'],
         ['packet', 'packet'],
         ['playbook', 'step'],
         ['playbook', 'stuck'],
@@ -204,7 +205,7 @@ describe('CatchUpReport', () => {
       loops: caught.loops,
       problems: caught.problems.length,
     }).toEqual({
-      waiting: ['permission:run npm test\n', 'rule:everywhere', 'rule:here'],
+      waiting: ['rule:everywhere', 'rule:here', 'permission:run npm test\n'],
       loops: [],
       problems: 1,
     });

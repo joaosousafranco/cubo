@@ -1,0 +1,19 @@
+{
+  "id": "310720a9-94b5-4dd4-a120-2f97039b1a1b",
+  "name": "atlas",
+  "path": "@@PERF_PROJECT_atlas@@",
+  "departments": [
+    {
+      "id": "1e896edb-3099-466e-8e73-a9d29867e422",
+      "name": "Engineering",
+      "color": "violet"
+    }
+  ],
+  "createdAt": "2026-12-21T00:40:34.474Z",
+  "interview": {
+    "state": "pending"
+  },
+  "git": {
+    "baseBranch": "main"
+  }
+}

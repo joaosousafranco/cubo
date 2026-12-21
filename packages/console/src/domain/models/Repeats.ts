@@ -84,6 +84,22 @@ export class Repeats {
     );
   }
 
+  /**
+   * The checks the office runs on a task's packet, as the server picks them: switched on, not waiting for the user's OK,
+   * for every floor or this one, and for every agent type or the task's. With the agent type not known yet, only the
+   * checks for every agent type count.
+   */
+  checksThatRun(
+    snapshot: OfficeSnapshot,
+    floorId: string,
+    agentTypeId: string | undefined,
+  ): RuleView[] {
+    return this.floorChecks(snapshot, floorId).filter(
+      (rule) =>
+        !rule.suggested && (rule.agentTypeId === undefined || rule.agentTypeId === agentTypeId),
+    );
+  }
+
   /** What a round that did work usually costs: the median tokens of the rounds kept; `undefined` before any. */
   roundTokens(repeat: RepeatView): number | undefined {
     const tokens = (repeat.rounds ?? []).flatMap((round) =>

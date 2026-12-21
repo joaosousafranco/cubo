@@ -420,13 +420,13 @@ describe('Office (end to end with a real ACP agent process)', () => {
       await agentReply(desk.id, 'turn 1 ');
       await office.run('tasks.send', {
         taskId: desk.id,
-        text: 'call floor_tasks',
+        text: 'fake: call floor_tasks',
         attachments: [],
       });
       const listed = await agentReply(desk.id, 'Tasks on the floor');
       await office.run('tasks.send', {
         taskId: desk.id,
-        text: `call floor_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
+        text: `fake: call floor_message {"taskId":"${leadTask.id}","message":"Use the staging data"}`,
         attachments: [],
       });
       const sent = await agentReply(desk.id, 'Sent to');
@@ -435,7 +435,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       // The lead is no director: the tools refuse them.
       await office.run('tasks.send', {
         taskId: leadTask.id,
-        text: 'call floor_tasks',
+        text: 'fake: call floor_tasks',
         attachments: [],
       });
       const refused = await agentReply(leadTask.id, 'floor director may');

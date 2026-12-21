@@ -5,16 +5,21 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
+import { ConsoleBundle } from '../../../adapters/console-bundle/ConsoleBundle';
+import { ConsoleBuild } from '../../../domain/ports/ConsoleBuild';
 import { ConsoleController } from './console.controller';
 
 let consoleBuild = '';
 
 /** The console's build in a folder of the test's own. */
-class BuiltConsoleController extends ConsoleController {
+class BuiltConsole extends ConsoleBundle {
   protected override consoleFolder(): string {
     return consoleBuild;
   }
 }
+
+const BUILT = [{ provide: ConsoleBuild, useClass: BuiltConsole }];
+const BESIDE_CORE_API = [{ provide: ConsoleBuild, useClass: ConsoleBundle }];
 
 describe('ConsoleController', () => {
   let app: INestApplication;
@@ -35,7 +40,10 @@ describe('ConsoleController', () => {
   describe('#serve', () => {
     describe('happy path', () => {
       beforeEach(async () => {
-        app = await communicationTestingApp({ controllers: [BuiltConsoleController] });
+        app = await communicationTestingApp({
+          controllers: [ConsoleController],
+          providers: BUILT,
+        });
       });
 
       it('serves the built files', async () => {
@@ -60,17 +68,21 @@ describe('ConsoleController', () => {
         });
       });
 
-      it.each([['/tasks/task-1'], ['/']])(
-        'serves the page for %s so the console can route it',
+      it.each([['/tasks/task-1'], ['/'], ['/index.html']])(
+        'serves the page, naming its build, for %s so the console can route it',
         async (url) => {
           // Act
           const response = await request(app.getHttpServer()).get(url);
 
           // Assert
-          expect({ status: response.status, body: response.text }).toEqual({
-            status: 200,
-            body: '<html>office</html>',
-          });
+          expect({
+            status: response.status,
+            type: response.type,
+            cache: response.headers['cache-control'],
+            named: /^<meta name="cubo-build" content="[0-9a-f]{16}" \/><html>office<\/html>$/.test(
+              response.text,
+            ),
+          }).toEqual({ status: 200, type: 'text/html', cache: 'no-cache', named: true });
         },
       );
     });
@@ -78,7 +90,10 @@ describe('ConsoleController', () => {
     describe('error handling', () => {
       describe('with the console built', () => {
         beforeEach(async () => {
-          app = await communicationTestingApp({ controllers: [BuiltConsoleController] });
+          app = await communicationTestingApp({
+            controllers: [ConsoleController],
+            providers: BUILT,
+          });
         });
 
         it.each([
@@ -99,14 +114,14 @@ describe('ConsoleController', () => {
       });
 
       it.each([
-        ['a console built in its test folder', BuiltConsoleController],
-        ['the console beside core-api', ConsoleController],
+        ['a console built in its test folder', BUILT],
+        ['the console beside core-api', BESIDE_CORE_API],
       ])(
         'answers not found for every address in dev, where Vite serves %s',
-        async (_case, controller) => {
+        async (_case, providers) => {
           // Arrange
           vi.stubEnv('CUBO_DEV', 'true');
-          app = await communicationTestingApp({ controllers: [controller] });
+          app = await communicationTestingApp({ controllers: [ConsoleController], providers });
 
           // Act
           const response = await request(app.getHttpServer()).get('/tasks/task-1');
@@ -122,7 +137,7 @@ describe('ConsoleController', () => {
       it('answers not found when the console was never built', async () => {
         // Arrange
         await rm(join(consoleBuild, 'index.html'));
-        app = await communicationTestingApp({ controllers: [BuiltConsoleController] });
+        app = await communicationTestingApp({ controllers: [ConsoleController], providers: BUILT });
 
         // Act
         const response = await request(app.getHttpServer()).get('/somewhere');

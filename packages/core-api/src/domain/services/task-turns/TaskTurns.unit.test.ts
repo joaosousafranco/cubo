@@ -66,6 +66,24 @@ describe('TaskTurns', () => {
       });
     });
 
+    it('has the review desk make the packet of a turn that ended before a restart, then reads it before finishing', async () => {
+      // Arrange
+      const { turns, heard, finishReading } = setup();
+
+      // Act
+      const ending = turns.endedBeforeRestart(aTask({ status: 'idle' }));
+      await vi.waitFor(() => expect(heard).toContain('read'));
+      const beforeReading = [...heard];
+      finishReading();
+      await ending;
+
+      // Assert
+      expect({ beforeReading, heard }).toEqual({
+        beforeReading: ['review', 'read'],
+        heard: ['review', 'read', 'finish'],
+      });
+    });
+
     it('settles at once when no turn is being read', async () => {
       // Arrange
       const { turns, heard } = setup();

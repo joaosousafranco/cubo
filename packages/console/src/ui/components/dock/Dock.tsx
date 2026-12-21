@@ -3,7 +3,7 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useState } from 'reac
 import { useTranslation } from 'react-i18next';
 
 import type { DesignFocus } from '../../../domain/models/Designs';
-import { useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeView } from '../../app/OfficeHooks';
 import { useCurrentFloor } from '../../app/useCurrentFloor';
 import { Button } from '../primitives/button';
 import { cn } from '../primitives/utils';
@@ -34,8 +34,26 @@ export function Dock() {
   const models = useDockModels();
   const { t } = useTranslation();
   const floor = useCurrentFloor();
-  const snapshot = useSnapshot();
   const { dock, change } = useDock();
+  // Only the counts the pane shows: it draws again when they change, not on every change of the office.
+  const tabs = useOfficeView((snapshot) => {
+    if (!floor) return undefined;
+    // Tabs agents opened on this floor, so a closed dock still shows where they work.
+    const byAgents = (list: readonly { openedBy: { kind: string } }[]) =>
+      list.filter((tab) => tab.openedBy.kind === 'agent').length;
+    return {
+      agents: {
+        terminal: byAgents(terminalTabs(snapshot, floor.id)),
+        browser: byAgents(browserTabs(snapshot, floor.id)),
+        chat: 0,
+        people: 0,
+        apps: 0,
+        designs: designTabs(models, snapshot, dock, floor.id, 'mockup').length,
+        presentations: designTabs(models, snapshot, dock, floor.id, 'deck').length,
+      },
+      counts: paneTabCounts(models, snapshot, dock, floor.id),
+    };
+  });
   const [focus, setFocus] = useState<Readonly<Record<string, DesignFocus>>>({});
   const focusOn = (designId: string, at: DesignFocus) =>
     setFocus((now) => ({ ...now, [designId]: at }));
@@ -61,25 +79,14 @@ export function Dock() {
     return () => window.removeEventListener('keydown', toggle);
   }, [change]);
 
-  if (!floor) return null;
+  if (!floor || !tabs) return null;
 
   const show = (pane: DockPane) => change((now) => ({ ...now, open: true, pane }));
   const resizeTo = (width: number) =>
     change((now) => ({ ...now, width: dockWidth(width, window.innerWidth) }));
 
   if (!dock.open) {
-    // Tabs agents opened on this floor, so a closed dock still shows where they work.
-    const byAgents = (tabs: readonly { openedBy: { kind: string } }[]) =>
-      tabs.filter((tab) => tab.openedBy.kind === 'agent').length;
-    const agentTabs = {
-      terminal: byAgents(terminalTabs(snapshot, floor.id)),
-      browser: byAgents(browserTabs(snapshot, floor.id)),
-      chat: 0,
-      people: 0,
-      apps: 0,
-      designs: designTabs(models, snapshot, dock, floor.id, 'mockup').length,
-      presentations: designTabs(models, snapshot, dock, floor.id, 'deck').length,
-    };
+    const agentTabs = tabs.agents;
     return (
       <nav aria-label={t('dock.title')} className="hidden flex-col gap-1 border-l p-1 md:flex">
         {DOCK_PANES.map((pane) => {
@@ -160,7 +167,7 @@ export function Dock() {
         <div className="flex items-center gap-1 border-b px-1.5 py-1">
           <DockSections
             pane={dock.pane}
-            counts={paneTabCounts(models, snapshot, dock, floor.id)}
+            counts={tabs.counts}
             onShow={show}
             chatSuggested={suggested}
           />

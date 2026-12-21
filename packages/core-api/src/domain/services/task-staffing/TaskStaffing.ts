@@ -43,6 +43,8 @@ import { HireNamer } from '../hire-namer/HireNamer';
 import { OfficeOracle } from '../office-oracle/OfficeOracle';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SettingsService } from '../settings-service/SettingsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffReservations } from '../staff-reservations/StaffReservations';
 import { StaffService, type TaskHireFailure } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -82,6 +84,9 @@ export type StaffingFailure =
   | NoAssigneeFailure
   | StorageFailure;
 
+/** How many times a type's task picks someone, when the one it picked left before it could hold them. */
+const PICKS = 2;
+
 type Inputs = {
   readonly floor: Floor;
   readonly people: readonly StaffMember[];
@@ -110,6 +115,7 @@ export class TaskStaffing {
     private readonly staffingPolicies: StaffingPolicies,
     private readonly departmentFit: DepartmentFit,
     private readonly oracleText: OracleText,
+    private readonly reservations: StaffReservations,
   ) {}
 
   /** What staffing would do with a new task, without changing anything. */
@@ -129,18 +135,51 @@ export class TaskStaffing {
     return checkFailure ? Fail(checkFailure) : Ok({ check, agentType });
   }
 
-  /** Applies the staffing rules: a hire is made now, opening a department for the type when the floor has none that fits. */
+  /**
+   * Applies the staffing rules: a hire is made now, opening a department for the type when the floor has none that fits.
+   * Whoever takes the task is reserved for it from the moment they are picked, so no sweep lets them go before the task is
+   * in the journal: the caller saves the task, then calls `release`, also when the task is never saved.
+   */
   async assign(
     floorId: string,
     target: StaffingTarget,
     options: StaffingOptions = {},
+  ): Promise<Result<Staffed, StaffingFailure | TaskHireFailure | TaskStartCancelledFailure>> {
+    let gone = target.kind === 'person' ? target.staffId : '';
+    for (let pick = 0; pick < PICKS; pick += 1) {
+      const [staffed, failure] = await this.pick(floorId, target, options);
+      if (failure) return Fail(failure);
+      const [left, leftFailure] = await this.leftSincePicked(staffed);
+      if (leftFailure) return Fail(leftFailure);
+      if (left === undefined) return Ok(staffed);
+      gone = left;
+      // A person named for the task is gone; a type's task picks once more, from the floor as it is now.
+      if (target.kind === 'person') break;
+    }
+    return Fail(new StaffNotFoundFailure(gone));
+  }
+
+  /** Lets go of the person `assign` reserved for a task, once the task is in the journal or will never be. */
+  release(staffed: Staffed): void {
+    if (staffed.assignment.staff) this.reservations.release(staffed.assignment.staff.id);
+  }
+
+  private async pick(
+    floorId: string,
+    target: StaffingTarget,
+    options: StaffingOptions,
   ): Promise<Result<Staffed, StaffingFailure | TaskHireFailure | TaskStartCancelledFailure>> {
     const [inputs, failure] = await this.inputs(floorId, options.taskId);
     if (failure) return Fail(failure);
     if (target.kind === 'person') {
       const [result, personFailure] = await this.checkPerson(inputs, target.staffId);
       if (personFailure) return Fail(personFailure);
-      return Ok({ assignment: this.settled(result.check.decision), agentType: result.agentType });
+      return Ok(
+        this.reserved({
+          assignment: this.settled(result.check.decision),
+          agentType: result.agentType,
+        }),
+      );
     }
     const [agentType, typeFailure] = await this.agentType(target.agentTypeId, true);
     if (typeFailure) return Fail(typeFailure);
@@ -153,16 +192,41 @@ export class TaskStaffing {
     });
     if (checkFailure) return Fail(checkFailure);
     const { decision } = check;
-    if (decision.kind !== 'hire') return Ok({ assignment: this.settled(decision), agentType });
+    if (decision.kind !== 'hire')
+      return Ok(this.reserved({ assignment: this.settled(decision), agentType }));
+    // The hire is reserved by the staff service before they are on the floor.
     const [hired, hireFailure] = await this.staffService.hireForTask({
       floorId,
       agentTypeId: agentType.id,
       name: decision.name,
       department: decision.department,
+      reserve: true,
     });
     return hireFailure
       ? Fail(hireFailure)
       : Ok({ assignment: { kind: 'hired', staff: hired }, agentType });
+  }
+
+  /** The person picked, reserved for the task now. */
+  private reserved(staffed: Staffed): Staffed {
+    if (staffed.assignment.staff) this.reservations.reserve(staffed.assignment.staff.id);
+    return staffed;
+  }
+
+  /**
+   * The person was picked from the staff read before the awaits that came after, and reserved only then: one who was
+   * leaving, or had already left, is let go of again, and their id told.
+   */
+  private async leftSincePicked(
+    staffed: Staffed,
+  ): Promise<Result<string | undefined, StorageFailure>> {
+    const { staff: picked } = staffed.assignment;
+    if (!picked) return Ok(undefined);
+    const leaving = this.staffService.isLeaving(picked.id);
+    const [current, failure] = await this.staff.get(picked.id);
+    if (!failure && current && !leaving) return Ok(undefined);
+    this.release(staffed);
+    return failure ? Fail(failure) : Ok(picked.id);
   }
 
   /** A task that waited for the first free person of its type gets one, now that there is room to start it. */
@@ -172,11 +236,16 @@ export class TaskStaffing {
       { kind: 'agentType', agentTypeId: task.agentTypeId },
       { taskId: task.id },
     );
-    const assignment = staffed?.assignment;
+    if (!staffed) return false;
+    const { assignment } = staffed;
     const current = this.journal.get(task.id);
-    if (!assignment?.staff || current?.status !== 'queued' || current.staffId) return false;
+    if (!assignment.staff || current?.status !== 'queued' || current.staffId) {
+      this.release(staffed);
+      return false;
+    }
     const assigned = this.taskLifecycle.assignTask(current, assignment.staff.id, this.clock.now());
     this.journal.save(assigned);
+    this.release(staffed);
     // Someone free taking a waiting task is no news; a hire for it is.
     if (assignment.kind === 'hired') {
       this.events.publish({
@@ -214,6 +283,8 @@ export class TaskStaffing {
     if (!person) return Fail(new StaffNotFoundFailure(staffId));
     const [agentType, typeFailure] = await this.agentType(person.agentTypeId);
     if (typeFailure) return Fail(typeFailure);
+    // Someone on their way out takes no new work, also when it is given to them by name.
+    if (this.staffService.isLeaving(staffId)) return Fail(new StaffNotFoundFailure(staffId));
     return Ok({
       check: this.staffing.checkForPerson(person, inputs.tasks, inputs.limit),
       agentType,
@@ -240,7 +311,14 @@ export class TaskStaffing {
     const name = hireName?.trim() || (await this.names.pick(inputs.people.map((m) => m.name)));
     // A one-task type was written to be hired: no auto-hire check, though the limit still holds.
     const autoHire = inputs.autoHire || agentType.temporary === true;
-    return { ...inputs, autoHire, staff: inputs.people, agentType, hireName: name };
+    return {
+      ...inputs,
+      autoHire,
+      staff: inputs.people,
+      agentType,
+      hireName: name,
+      isLeaving: (staffId) => this.staffService.isLeaving(staffId),
+    };
   }
 
   /**

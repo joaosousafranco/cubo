@@ -15,12 +15,14 @@ import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure'
 import { WorkspaceFailure } from '../../../domain/models/WorkspaceFailure';
 import { WorkspaceNotFoundFailure } from '../../../domain/models/WorkspaceNotFoundFailure';
 import { FilesService } from '../../../domain/services/files-service/FilesService';
+import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FileBrowsingController } from './file-browsing.controller';
 import { RAW_SANDBOX, STORAGE_FALLBACK } from './file-browsing.mappers';
 
 describe('FileBrowsingController', () => {
   let app: INestApplication;
   let files: FilesService;
+  let review: ReviewDesk;
   let folder: string;
 
   const get = (url: string) => request(app.getHttpServer()).get(url);
@@ -38,15 +40,20 @@ describe('FileBrowsingController', () => {
       read: vi.fn().mockResolvedValue(Ok({ kind: 'text', text: '# Orders\n', size: 9 })),
       changes: vi.fn().mockResolvedValue(Ok([])),
       diff: vi.fn().mockResolvedValue(Ok({ kind: 'none' })),
-      taskFiles: vi.fn().mockResolvedValue(Ok({ workspaceId: 'floor' })),
       taskDiff: vi.fn().mockResolvedValue(Ok({ kind: 'text', before: '', after: '# Orders\n' })),
       raw: vi.fn((_floorId: string, _workspaceId: string, path: string) =>
         Promise.resolve(Ok({ root: folder, path })),
       ),
     });
+    review = mock<ReviewDesk>({
+      taskFiles: vi.fn().mockResolvedValue(Ok({ workspaceId: 'floor' })),
+    });
     app = await communicationTestingApp({
       controllers: [FileBrowsingController],
-      providers: [{ provide: FilesService, useValue: files }],
+      providers: [
+        { provide: FilesService, useValue: files },
+        { provide: ReviewDesk, useValue: review },
+      ],
     });
   });
 
@@ -101,7 +108,7 @@ describe('FileBrowsingController', () => {
     [
       'taskFiles',
       '/api/tasks/task-1/files',
-      () => files.taskFiles,
+      () => review.taskFiles,
       ['task-1'],
       { workspaceId: 'floor' },
     ],
@@ -154,8 +161,10 @@ describe('FileBrowsingController', () => {
           { name: 'WorkspaceFailure', message: 'git broke' },
         ],
       ])('answers %s with its status and view', async (failure, status, view) => {
-        // Arrange
-        Object.assign(files, { [name]: vi.fn().mockResolvedValue(Fail(failure)) });
+        // Arrange: a task's files are read through the review desk, the rest through the files service.
+        Object.assign(name === 'taskFiles' ? review : files, {
+          [name]: vi.fn().mockResolvedValue(Fail(failure)),
+        });
 
         // Act
         const response = await get(url);

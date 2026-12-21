@@ -11,7 +11,6 @@ import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { IconButton } from '../../components/IconButton';
 import { Badge } from '../../components/primitives/badge';
 import { Button } from '../../components/primitives/button';
-import { Input } from '../../components/primitives/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/primitives/popover';
 import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
@@ -19,11 +18,8 @@ import { cn } from '../../components/primitives/utils';
 import { useOfficeState, useSnapshot } from '../OfficeHooks';
 import { useCurrentFloor } from '../useCurrentFloor';
 
-/** The bounds the office keeps: slots and the hours a person stays after their last task. */
+/** The most slots the office keeps. */
 export const MAX_SLOTS = 20;
-const MIN_KEEP_HOURS = 2;
-const MAX_KEEP_HOURS = 2160;
-const DEFAULT_KEEP_HOURS = 48;
 
 type FloorAutoHire = 'office' | 'on' | 'off';
 
@@ -100,20 +96,10 @@ function Suggestion({ view, slots }: { view: SlotsView; slots: number }) {
   );
 }
 
-/** How long the floor keeps people after their last task: committed on leaving the field or Enter, within the bounds. */
+/** Whether the floor hires on its own, or follows the office. People the office hired leave when their last task closes. */
 function FloorStaffing({ floor }: { floor: FloorView }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const release = floor.staffing?.release ?? true;
-  const saved = floor.staffing?.releaseAfterHours ?? DEFAULT_KEEP_HOURS;
-  const [hours, setHours] = useState(String(saved));
-  const commit = () => {
-    const typed = Math.round(Number(hours)) || saved;
-    const next = Math.min(MAX_KEEP_HOURS, Math.max(MIN_KEEP_HOURS, typed));
-    setHours(String(next));
-    if (next !== saved)
-      void run('floors.setStaffing', { floorId: floor.id, releaseAfterHours: next });
-  };
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-2 text-xs font-medium text-muted-foreground">
@@ -139,35 +125,6 @@ function FloorStaffing({ floor }: { floor: FloorView }) {
           <option value="off">{t('slots.autoHireOff')}</option>
         </NativeSelect>
       </label>
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor="slots-release" className="text-sm">
-          {t('slots.release')}
-        </label>
-        <Switch
-          id="slots-release"
-          checked={release}
-          onCheckedChange={(on) =>
-            void run('floors.setStaffing', { floorId: floor.id, release: on })
-          }
-        />
-      </div>
-      <label className="flex items-center justify-between gap-3 text-sm">
-        <span className={cn(!release && 'text-muted-foreground')}>{t('slots.keepHours')}</span>
-        <Input
-          type="number"
-          min={MIN_KEEP_HOURS}
-          max={MAX_KEEP_HOURS}
-          disabled={!release}
-          value={hours}
-          onChange={(event) => setHours(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commit();
-          }}
-          className="h-8 w-20 tabular-nums"
-        />
-      </label>
-      <p className="text-xs text-pretty text-muted-foreground">{t('slots.releaseHint')}</p>
     </fieldset>
   );
 }
@@ -317,7 +274,18 @@ function useSlotsMeter() {
   const working = selectors.peopleWorking(snapshot);
   const limit = snapshot.settings.maxWorking;
   const online = connection === 'online';
-  return { working, limit, online, connectionText: t(online ? 'app.online' : 'app.offline') };
+  // A limit lowered below the slots in use reads as two numbers, not "5 of 2".
+  const over = working > limit;
+  return {
+    working,
+    limit,
+    online,
+    connectionText: t(online ? 'app.online' : 'app.offline'),
+    countText: over ? t('app.overLimit', { working, limit }) : t('app.working', { working, limit }),
+    hintText: over
+      ? t('app.overLimitHint', { working, limit })
+      : t('app.workingHint', { count: working, limit }),
+  };
 }
 
 function ConnectionDot({ online }: { online: boolean }) {
@@ -333,10 +301,9 @@ function ConnectionDot({ online }: { online: boolean }) {
   );
 }
 
-/** The "2 of 4 working" count in the app bar, with the office's connection as a dot; it opens the slots. */
+/** The "2 of 4 slots in use" count in the app bar, with the office's connection as a dot; it opens the slots. */
 export function SlotsPopover() {
-  const { t } = useTranslation();
-  const { working, limit, online, connectionText } = useSlotsMeter();
+  const { working, limit, online, connectionText, countText, hintText } = useSlotsMeter();
   const panel = useRef<HTMLElement>(null);
   return (
     <Popover>
@@ -344,7 +311,7 @@ export function SlotsPopover() {
         <button
           type="button"
           className="mr-1 inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring max-sm:hidden"
-          title={`${connectionText} · ${t('app.workingHint', { count: working, limit })}`}
+          title={`${connectionText} · ${hintText}`}
         >
           <span className="sr-only">{connectionText}</span>
           <ConnectionDot online={online} />
@@ -360,7 +327,7 @@ export function SlotsPopover() {
               style={{ width: `${Math.min(100, (working / Math.max(1, limit)) * 100)}%` }}
             />
           </span>
-          <span className="hidden sm:inline">{t('app.working', { working, limit })}</span>
+          <span className="hidden sm:inline">{countText}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -379,7 +346,7 @@ export function SlotsPopover() {
 /** The slots meter in the menu, for the phones where the bar has no room for it; it opens the slots in place. */
 export function SlotsMenuItem() {
   const { t } = useTranslation();
-  const { working, limit, online, connectionText } = useSlotsMeter();
+  const { online, connectionText, countText } = useSlotsMeter();
   const panel = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -398,7 +365,7 @@ export function SlotsMenuItem() {
           <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground tabular-nums">
             <ConnectionDot online={online} />
             <span>
-              {connectionText} · {t('app.working', { working, limit })}
+              {connectionText} · {countText}
             </span>
           </span>
         </span>

@@ -1,18 +1,22 @@
 import type { OfficeSnapshot, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import type { PlanItem } from '@cubo/contract/kernel/AgentActivity';
+import type { TaskState } from '@cubo/contract/kernel/TaskStates';
 
 import type { OfficeSelectors } from './OfficeSelectors';
 
-/** The groups of the Tasks page, in the order it shows them. */
+/**
+ * The groups of the Tasks page, in the order it shows them: the six states open work can be in, then closed work. Open
+ * work is never delivered: Delivered shows as an ending under Closed.
+ */
 export const TASK_GROUPS = [
-  'starting',
   'needsYou',
+  'failed',
+  'readyForReview',
   'working',
-  'waitingReply',
   'queued',
   'stopped',
   'closed',
-] as const;
+] as const satisfies readonly (TaskState | 'closed')[];
 
 export type TaskGroup = (typeof TASK_GROUPS)[number];
 
@@ -69,6 +73,15 @@ export type TaskFlow = {
   readonly total: number;
 };
 
+/**
+ * The few words after a task's state that every view says alike: whom a working task is with (the first colleague and how
+ * many more, or the lead its part reports to), that a queued one is starting, or that a working one is finishing or waits
+ * for its pull request to merge.
+ */
+export type StateDetail =
+  | { readonly kind: 'with'; readonly name: string; readonly more: number }
+  | { readonly kind: 'starting' | 'finishing' | 'merging' };
+
 const STOPPED = new Set(['stopped', 'failed']);
 
 /** A task and the sub-tasks given out from it: the Tasks page's list, its team, its lineage and its flow. */
@@ -112,26 +125,27 @@ export class TaskTree {
     return [...new Set(names)];
   }
 
-  /** Where the Tasks page lists a task. A task whose colleagues still work on its sub-tasks counts as working. */
+  /** The words every view says after a task's state, from its display state; none when it has nothing more to say. */
+  stateDetailOf(snapshot: OfficeSnapshot, task: TaskView): StateDetail | undefined {
+    const display = this.selectors.displayStateOf(snapshot, task);
+    if (display.state === 'queued') return display.starting ? { kind: 'starting' } : undefined;
+    if (display.state !== 'working') return undefined;
+    const parent = this.selectors.taskById(snapshot, task.parentTaskId);
+    const names =
+      display.on === 'colleagues'
+        ? this.colleaguesAwaited(snapshot, task)
+        : display.on === 'lead' && parent
+          ? [this.workerName(snapshot, parent)]
+          : [];
+    const [first, ...rest] = names;
+    if (first !== undefined) return { kind: 'with', name: first, more: rest.length };
+    if (display.on === 'finishing') return { kind: 'finishing' };
+    return display.on === 'merge' ? { kind: 'merging' } : undefined;
+  }
+
+  /** Where the Tasks page lists a task: under its state, or under Closed. */
   taskGroup(snapshot: OfficeSnapshot, task: TaskView): TaskGroup {
-    switch (task.status) {
-      case 'starting':
-        return 'starting';
-      case 'waiting':
-      case 'failed':
-        return 'needsYou';
-      case 'working':
-        return 'working';
-      case 'idle':
-        if (this.selectors.needsReply(task)) return 'needsYou';
-        return this.colleaguesAwaited(snapshot, task).length > 0 ? 'working' : 'waitingReply';
-      case 'queued':
-        return 'queued';
-      case 'stopped':
-        return 'stopped';
-      case 'closed':
-        return 'closed';
-    }
+    return this.selectors.displayStateOf(snapshot, task).state;
   }
 
   /**
@@ -170,18 +184,39 @@ export class TaskTree {
     })).filter((list) => list.tasks.length > 0);
   }
 
-  /** How many tasks each filter of the Tasks page lists for a floor, with the same search. */
+  /** How many rows the Tasks page shows for these tasks: each task, and the sub-tasks it lists inside it. */
+  rowsListed(snapshot: OfficeSnapshot, tasks: readonly TaskView[]): number {
+    return this.rowsIn(tasks, this.subTaskCounts(snapshot));
+  }
+
+  /** How many rows each filter of the Tasks page lists for a floor, sub-tasks included, with the same search. */
   taskFilterCounts(
     snapshot: OfficeSnapshot,
     floorId: string,
     query: string,
   ): Record<TaskFilter, number> {
+    const subTasks = this.subTaskCounts(snapshot);
     const count = (filter: TaskFilter) =>
       this.tasksPageList(snapshot, floorId, filter, query).reduce(
-        (total, list) => total + list.tasks.length,
+        (total, list) => total + this.rowsIn(list.tasks, subTasks),
         0,
       );
     return { all: count('all'), open: count('open'), closed: count('closed') };
+  }
+
+  /** Each task's row and the rows of its sub-tasks, from the sub-tasks counted per parent. */
+  private rowsIn(tasks: readonly TaskView[], subTasks: ReadonlyMap<string, number>): number {
+    return tasks.reduce((total, task) => total + 1 + (subTasks.get(task.id) ?? 0), 0);
+  }
+
+  /** How many sub-tasks each task has, every one listed inside it, counted in one pass over the tasks. */
+  private subTaskCounts(snapshot: OfficeSnapshot): ReadonlyMap<string, number> {
+    const counts = new Map<string, number>();
+    for (const task of snapshot.tasks) {
+      if (task.parentTaskId !== undefined)
+        counts.set(task.parentTaskId, (counts.get(task.parentTaskId) ?? 0) + 1);
+    }
+    return counts;
   }
 
   /** The team of a task: the task itself leads, even closed; its sub-tasks are working until they close, oldest first. */

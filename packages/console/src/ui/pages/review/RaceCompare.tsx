@@ -5,22 +5,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
-import { type AttemptState, Review } from '../../../domain/models/Review';
+import { Review } from '../../../domain/models/Review';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { Avatar } from '../../components/people/Avatar';
-import { Badge } from '../../components/primitives/badge';
+import { TaskStatusBadge } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 import { cn } from '../../components/primitives/utils';
-
-const STATE_BADGE = {
-  review: 'success',
-  working: 'warning',
-  dropped: 'outline',
-  delivered: 'secondary',
-  kept: 'secondary',
-} as const satisfies Record<AttemptState, 'success' | 'warning' | 'outline' | 'secondary'>;
 
 /**
  * A race's attempts side by side: who did each, where it stands, its checks, tokens and summary. Keeping one drops the
@@ -36,9 +28,8 @@ export function RaceCompare({ task }: { task: TaskView }) {
   const [busy, setBusy] = useState(false);
   const race = task.race!;
   const attempts = reviews.raceAttempts(snapshot, race.id);
-  // Once one is kept the others have ended: there is nothing left to choose between.
-  const undecided =
-    attempts.filter(({ state }) => state === 'review' || state === 'working').length > 1;
+  // Once one is kept the others have ended, and a failed one is out: there is nothing left to choose between.
+  const undecided = reviews.undecided(attempts);
 
   const keep = async (taskId: string) => {
     setBusy(true);
@@ -76,7 +67,7 @@ export function RaceCompare({ task }: { task: TaskView }) {
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {t('review.race.attempt', { attempt: attempt.race!.attempt, of: race.of })}
                 </span>
-                <Badge variant={STATE_BADGE[state]}>{t(`review.race.state.${state}`)}</Badge>
+                <TaskStatusBadge task={attempt} className="shrink-0" />
               </div>
               <p className="text-xs text-muted-foreground">
                 {t('review.by', { name: person?.name ?? t('toast.someone') })}
@@ -108,7 +99,7 @@ export function RaceCompare({ task }: { task: TaskView }) {
                     {t('review.race.thisOne')}
                   </span>
                 ) : (
-                  state === 'review' && (
+                  state === 'readyForReview' && (
                     <Button size="sm" variant="ghost" asChild>
                       <Link to={`/review?packet=${attempt.id}`}>
                         <Eye />
@@ -117,7 +108,7 @@ export function RaceCompare({ task }: { task: TaskView }) {
                     </Button>
                   )
                 )}
-                {state === 'review' && undecided && (
+                {state === 'readyForReview' && undecided && (
                   <Button
                     size="sm"
                     variant="outline"

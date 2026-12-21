@@ -157,6 +157,25 @@ describe('RequestCard', () => {
       described: true,
     });
   });
+  it('names the office’s own Decline in the reader’s language, and sends its id', async () => {
+    // Arrange
+    const answers: string[] = [];
+    renderCard(aQuestion(['vermelho']), answers);
+    const english = screen.getAllByRole('button').map((button) => button.textContent);
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getAllByRole('button').map((button) => button.textContent);
+    await act(() => screen.getByRole('button', { name: 'Recusar' }).click());
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ english, portuguese, answers }).toEqual({
+      english: ['vermelho', 'Decline'],
+      portuguese: ['vermelho', 'Recusar'],
+      answers: ['office:decline'],
+    });
+  });
 });
 
 describe('PermissionCard', () => {
