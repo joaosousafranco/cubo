@@ -504,6 +504,87 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
       });
     }, 60_000);
 
+    it('merges for real, with no already-in notice, when main cherry-picked the branch’s commit and then reverted it', async () => {
+      // Arrange: main moves on, so its pick is a copy with a parent of its own; then main reverts the copy.
+      const { floorId, staffId } = await gitFloor();
+      const taskId = await packet(floorId, staffId, 'write-file notes.txt and commit');
+      const own = (await git(office.project, 'rev-list', `main..${branchOf(taskId)}`))
+        .trim()
+        .split('\n');
+      await writeFile(join(office.project, 'other.txt'), 'Someone else’s work.\n');
+      await git(office.project, 'add', 'other.txt');
+      await git(office.project, 'commit', '-q', '-m', 'Other work');
+      await git(office.project, 'cherry-pick', own[0]!);
+      await git(office.project, 'revert', '--no-edit', 'HEAD');
+      const reverted = !(await onMain()).includes('notes.txt');
+      const tip = (await git(office.project, 'rev-parse', branchOf(taskId))).trim();
+      const before = await mainTip();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      const parents = (await git(office.project, 'rev-list', '--parents', '-n', '1', 'main'))
+        .trim()
+        .split(' ')
+        .slice(1);
+      expect({
+        own: own.length,
+        reverted,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        outcome: office.task(taskId)?.outcome,
+        parents,
+        notes: await git(office.project, 'show', 'main:notes.txt'),
+        told: await alreadyMerged(),
+      }).toEqual({
+        own: 1,
+        reverted: true,
+        ok: true,
+        failure: undefined,
+        outcome: 'delivered',
+        parents: [before, tip],
+        notes: 'Written by the fake agent on turn 1.\n',
+        told: [],
+      });
+    }, 60_000);
+
+    it('is delivered as already in main, with the notice and no new commit, when main squash-merged the branch’s two commits by hand', async () => {
+      // Arrange
+      const { taskId, commits } = await twoCommits();
+      await git(office.project, 'merge', '--squash', branchOf(taskId));
+      await git(office.project, 'commit', '-q', '-m', 'Squashed');
+      const before = await mainTip();
+      const count = await commitsOnMain();
+
+      // Act
+      const shipped = await office.run('tasks.ship', { taskId, way: 'merge' });
+
+      // Assert
+      const files = await onMain();
+      expect({
+        commits: commits.length,
+        ok: shipped.ok,
+        failure: shipped.ok ? undefined : shipped.failure,
+        status: office.task(taskId)?.status,
+        outcome: office.task(taskId)?.outcome,
+        main: await mainTip(),
+        newCommits: (await commitsOnMain()) - count,
+        files: ['notes.txt', 'more.txt'].filter((path) => files.includes(path)),
+        told: await alreadyMerged(),
+      }).toEqual({
+        commits: 2,
+        ok: true,
+        failure: undefined,
+        status: 'closed',
+        outcome: 'delivered',
+        main: before,
+        newCommits: 0,
+        files: ['notes.txt', 'more.txt'],
+        told: ['main'],
+      });
+    }, 60_000);
+
     it('has nothing to merge when the branch’s only commit is a fix it cherry-picked from main, and is not delivered', async () => {
       // Arrange: main gets a fix after the task started, and the task's branch picks it, a copy with a parent of its own.
       const { floorId, staffId } = await gitFloor();
