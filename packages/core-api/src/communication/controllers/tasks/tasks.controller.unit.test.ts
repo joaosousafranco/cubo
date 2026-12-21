@@ -13,7 +13,6 @@ import { SkillNotFoundFailure } from '../../../domain/models/SkillNotFoundFailur
 import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure';
 import { PlaybookRunner } from '../../../domain/services/playbook-runner/PlaybookRunner';
 import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
-import { TaskBrowserWatches } from '../../../domain/services/task-browser-watches/TaskBrowserWatches';
 import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
 import { TasksService } from '../../../domain/services/tasks-service/TasksService';
@@ -28,7 +27,6 @@ describe('TasksController', () => {
   let review: ReviewDesk;
   let playbookRuns: PlaybookRunner;
   let rewind: TaskRewind;
-  let testBrowserWatches: TaskBrowserWatches;
 
   const start = { task: aTask(), outcome: 'assigned' as const, also: [], notStarted: [] };
 
@@ -75,7 +73,6 @@ describe('TasksController', () => {
     });
     playbookRuns = mock<PlaybookRunner>({ moveOn: answering(), sendBack: answering() });
     rewind = mock<TaskRewind>({ preview: answering(), rewind: answering() });
-    testBrowserWatches = mock<TaskBrowserWatches>({ watch: answering(), unwatch: answering() });
     app = await communicationTestingApp({
       controllers: [TasksController],
       providers: [
@@ -85,7 +82,6 @@ describe('TasksController', () => {
         { provide: ReviewDesk, useValue: review },
         { provide: PlaybookRunner, useValue: playbookRuns },
         { provide: TaskRewind, useValue: rewind },
-        { provide: TaskBrowserWatches, useValue: testBrowserWatches },
       ],
     });
   });
@@ -169,13 +165,6 @@ describe('TasksController', () => {
         () => tasks.setEffort,
         ['task-1', 'high'],
       ],
-      [
-        'tasks.watchBrowser',
-        { taskId: 'task-1', width: 800, height: 600 },
-        () => testBrowserWatches.watch,
-        ['task-1', 800, 600],
-      ],
-      ['tasks.unwatchBrowser', { taskId: 'task-1' }, () => testBrowserWatches.unwatch, ['task-1']],
     ],
   );
 

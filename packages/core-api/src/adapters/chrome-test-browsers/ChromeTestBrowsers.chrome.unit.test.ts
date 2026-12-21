@@ -95,7 +95,7 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
       await client.request('tools/call', { name: 'browser_navigate', arguments: { url: page } }),
     );
     const framed = new Promise<string>((resolve) => {
-      void browsers.watch('task-1', 640, 480, (frame) => resolve(frame.data));
+      void browsers.watch('task-1', 640, 480, 1, (frame) => resolve(frame.data));
     });
     const picture = await framed;
     client.stop();

@@ -391,11 +391,11 @@ describe('ChromeTestBrowsers watching', () => {
     const frames: string[] = [];
 
     // Act
-    const [, failure] = await browsers.watch('task-1', 640, 480, (frame) =>
+    const [, failure] = await browsers.watch('task-1', 640, 480, 1, (frame) =>
       frames.push(frame.data),
     );
     sockets[0]?.emit('Target.targetCreated', { targetInfo: { targetId: 'p', type: 'page' } });
-    await browsers.watch('task-1', 800, 600, () => undefined);
+    await browsers.watch('task-1', 800, 600, 1, () => undefined);
     await browsers.close('task-1');
 
     // Assert
@@ -412,9 +412,9 @@ describe('ChromeTestBrowsers watching', () => {
 
     // Act
     const failures = [
-      (await none.browsers.watch('task-1', 1, 1, () => undefined))[1],
-      (await unreachable.browsers.watch('task-1', 1, 1, () => undefined))[1],
-      (await refusing.browsers.watch('task-1', 1, 1, () => undefined))[1],
+      (await none.browsers.watch('task-1', 1, 1, 1, () => undefined))[1],
+      (await unreachable.browsers.watch('task-1', 1, 1, 1, () => undefined))[1],
+      (await refusing.browsers.watch('task-1', 1, 1, 1, () => undefined))[1],
     ];
 
     // Assert
@@ -485,7 +485,7 @@ describe('ChromeTestBrowsers test runs', () => {
     const { browsers, endpoints, runs, finishes } = runSetup({ found: [undefined, 'ws://run'] });
     await browsers.open(place('task-1'));
     const sources: (string | undefined)[] = [];
-    await browsers.watch('task-1', 640, 480, (frame) => sources.push(frame.source));
+    await browsers.watch('task-1', 640, 480, 1, (frame) => sources.push(frame.source));
 
     // Act
     const heard: string[] = [];
@@ -516,7 +516,7 @@ describe('ChromeTestBrowsers test runs', () => {
     const { browsers, sockets, finishes } = runSetup({ found: ['ws://run'] });
     await browsers.open(place('task-1'));
     const sources: (string | undefined)[] = [];
-    await browsers.watch('task-1', 640, 480, (frame) => sources.push(frame.source));
+    await browsers.watch('task-1', 640, 480, 1, (frame) => sources.push(frame.source));
     page(sockets[0]);
     await settle(2);
     picture(sockets[0]);
@@ -542,7 +542,7 @@ describe('ChromeTestBrowsers test runs', () => {
     const running = browsers.runTests('task-1', '/work/shop', []);
 
     // Act
-    const [, failure] = await browsers.watch('task-1', 640, 480, () => undefined);
+    const [, failure] = await browsers.watch('task-1', 640, 480, 1, () => undefined);
     await settle();
     finishes[0]?.({ exitCode: 0, output: '' });
     await running;
@@ -558,7 +558,7 @@ describe('ChromeTestBrowsers test runs', () => {
       failing: ['ws://run'],
     });
     await browsers.open(place('task-1'));
-    await browsers.watch('task-1', 640, 480, () => undefined);
+    await browsers.watch('task-1', 640, 480, 1, () => undefined);
 
     // Act
     const running = browsers.runTests('task-1', '/work/shop', []);
@@ -612,11 +612,11 @@ describe('ChromeTestBrowsers test runs', () => {
       },
       pollMs: 1,
     });
-    await browsers.watch('task-1', 1, 1, () => undefined).catch(() => undefined);
+    await browsers.watch('task-1', 1, 1, 1, () => undefined).catch(() => undefined);
 
     // Act
     const running = browsers.runTests('task-1', '/work/shop', []);
-    await browsers.watch('task-1', 1, 1, () => undefined);
+    await browsers.watch('task-1', 1, 1, 1, () => undefined);
     await running;
     await settle(3);
 
@@ -628,13 +628,13 @@ describe('ChromeTestBrowsers test runs', () => {
     // Arrange
     const { browsers, sockets } = runSetup();
     await browsers.open(place('task-1'));
-    await browsers.watch('task-1', 640, 480, () => undefined);
-    await browsers.watch('task-1', 640, 480, () => undefined);
+    await browsers.watch('task-1', 640, 480, 1, () => undefined);
+    await browsers.watch('task-1', 640, 480, 1, () => undefined);
 
     // Act
     sockets[0]?.drop();
     sockets[1]?.drop();
-    const [, failure] = await browsers.watch('task-1', 640, 480, () => undefined);
+    const [, failure] = await browsers.watch('task-1', 640, 480, 1, () => undefined);
 
     // Assert
     expect({ failure, connections: sockets.length }).toEqual({
@@ -666,7 +666,7 @@ describe('ChromeTestBrowsers connecting by default', () => {
     await browsers.open(place('task-1'));
 
     // Act
-    const [, failure] = await browsers.watch('task-1', 1, 1, () => undefined);
+    const [, failure] = await browsers.watch('task-1', 1, 1, 1, () => undefined);
 
     // Assert
     expect(failure).toBeInstanceOf(BrowserFailure);

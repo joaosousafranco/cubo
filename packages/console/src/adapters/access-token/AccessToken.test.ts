@@ -90,5 +90,26 @@ describe('AccessToken', () => {
       // Assert
       expect(url).toBe(expected);
     });
+
+    it.each([
+      [
+        'http://127.0.0.1:4517/floors/x',
+        'ws://127.0.0.1:4517/api/browser?token=t%26&tabId=task%3Aa',
+      ],
+      ['https://office.example/', 'wss://office.example/api/browser?token=t%26&tabId=task%3Aa'],
+    ])('points at the browser socket of %s', (href, expected) => {
+      // Arrange
+      const accessToken = new AccessToken(
+        { href },
+        { replaceState: vi.fn() },
+        new LocalStore(memoryStorage()),
+      );
+
+      // Act
+      const url = accessToken.browserUrl('t&', 'task:a');
+
+      // Assert
+      expect(url).toBe(expected);
+    });
   });
 });

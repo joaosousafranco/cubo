@@ -40,6 +40,7 @@ export const RUN_POLL_MS = 250;
 type Viewer = {
   readonly width: number;
   readonly height: number;
+  readonly scale: number;
   readonly onFrame: (frame: BrowserFrame) => void;
 };
 /** A test run: the address of its browser while it is open, and whether the watchers have seen it. */
@@ -133,13 +134,14 @@ export class ChromeTestBrowsers implements TestBrowsers {
     taskId: string,
     width: number,
     height: number,
+    scale: number,
     onFrame: (frame: BrowserFrame) => void,
   ): Promise<Result<void, BrowserFailure>> {
     await this.unwatch(taskId);
     if (!this.running.has(taskId) && !this.runs.has(taskId)) {
       return Fail(new BrowserFailure('This task has no test browser now.'));
     }
-    this.viewers.set(taskId, { width, height, onFrame });
+    this.viewers.set(taskId, { width, height, scale, onFrame });
     const [, failure] = await this.show(taskId);
     if (failure) await this.unwatch(taskId);
     return failure ? Fail(failure) : Ok(undefined);
@@ -209,8 +211,13 @@ export class ChromeTestBrowsers implements TestBrowsers {
     const [cdp, failure] = await this.sockets.connect(endpoint);
     if (failure) return Fail(failure);
     const source = run ? 'testRun' : 'browser';
-    const screen = new PageScreen(cdp, this.fields, viewer.width, viewer.height, (frame) =>
-      viewer.onFrame({ ...frame, source }),
+    const screen = new PageScreen(
+      cdp,
+      this.fields,
+      viewer.width,
+      viewer.height,
+      viewer.scale,
+      (frame) => viewer.onFrame({ ...frame, source }),
     );
     this.screens.set(taskId, screen);
     cdp.onClose(() => {

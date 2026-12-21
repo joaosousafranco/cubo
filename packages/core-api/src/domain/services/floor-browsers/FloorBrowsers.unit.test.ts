@@ -10,26 +10,20 @@ import { BrowserTabNotFoundFailure } from '../../models/BrowserTabNotFoundFailur
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
-import { FloorBrowsers, FRAME_INTERVAL_MS } from './FloorBrowsers';
+import { FloorBrowsers } from './FloorBrowsers';
 
 const models = new TestModels();
 
 const YOU = { kind: 'you' } as const;
 const FRAME = { data: 'anBn', width: 800, height: 600 };
 
-class TimedFloorBrowsers extends FloorBrowsers {
-  time = 0;
-
-  protected override now(): number {
-    return this.time;
-  }
-}
+const noWatcher = { frame: () => undefined, ended: () => undefined };
 
 function setup() {
   const floors = new InMemoryRepository<Floor>([aFloor(), aFloor({ id: 'floor-2' })]);
   const engines = new FakeBrowserEngines();
   const events = new RecordingEvents();
-  const browsers = new TimedFloorBrowsers(
+  const browsers = new FloorBrowsers(
     floors,
     engines,
     events,
@@ -41,22 +35,10 @@ function setup() {
     }),
     models.browser,
   );
-  const tick = (ms: number) => {
-    browsers.time += ms;
-    vi.advanceTimersByTime(ms);
-  };
-  return { floors, engines, events, browsers, tick };
+  return { floors, engines, events, browsers };
 }
 
 describe('FloorBrowsers', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   describe('start', () => {
     it('keeps a floor’s browser profile in its floor folder', async () => {
       // Arrange
@@ -228,8 +210,7 @@ describe('FloorBrowsers', () => {
       ['input', (b: FloorBrowsers) => b.input('nope', { kind: 'text', text: 'x' })],
       ['evaluate', (b: FloorBrowsers) => b.evaluate('nope', '1')],
       ['screenshot', (b: FloorBrowsers) => b.screenshot('nope')],
-      ['watch', (b: FloorBrowsers) => b.watch('nope', 1, 1)],
-      ['unwatch', (b: FloorBrowsers) => b.unwatch('nope')],
+      ['watch', (b: FloorBrowsers) => b.watch('nope', 1, 1, 1, noWatcher)],
       ['close', (b: FloorBrowsers) => b.close('nope')],
     ])('refuses %s for a tab it does not know', async (_name, act) => {
       // Arrange
@@ -308,106 +289,71 @@ describe('FloorBrowsers', () => {
   });
 
   describe('watching', () => {
-    it('sends pictures at most every interval, the newest one winning, until the last pane stops', async () => {
+    it('gives every watcher the pictures, draws at the newest size asked, and stops with the last', async () => {
       // Arrange
-      const { browsers, engines, events, tick } = setup();
+      const { browsers, engines } = setup();
       await browsers.start('floor-1', YOU);
-      await browsers.watch('web-1', 800, 600);
-      await browsers.watch('web-1', 800, 600);
+      const first: string[] = [];
+      const second: string[] = [];
+      const [stopFirst] = await browsers.watch('web-1', 800, 600, 1, {
+        ...noWatcher,
+        frame: (frame) => first.push(frame.data),
+      });
+      const [stopSecond] = await browsers.watch('web-1', 400, 300, 2, {
+        ...noWatcher,
+        frame: (frame) => second.push(frame.data),
+      });
       const page = engines.page();
 
       // Act
       page.draw({ ...FRAME, data: 'one' });
-      tick(10);
+      await stopFirst?.();
       page.draw({ ...FRAME, data: 'two' });
+      await stopSecond?.();
+      await stopSecond?.();
       page.draw({ ...FRAME, data: 'three' });
-      tick(FRAME_INTERVAL_MS);
-      await browsers.unwatch('web-1');
-      page.draw({ ...FRAME, data: 'four' });
-      tick(FRAME_INTERVAL_MS);
-      await browsers.unwatch('web-1');
-      await browsers.unwatch('web-1');
 
       // Assert
-      expect({
-        sent: events.ofType('browser.frame').map((event) => [event.tabId, event.frame.data]),
-        calls: page.calls,
-      }).toEqual({
-        sent: [
-          ['web-1', 'one'],
-          ['web-1', 'three'],
-          ['web-1', 'four'],
-        ],
-        calls: ['watch 800x600', 'watch 800x600', 'unwatch', 'unwatch'],
+      expect({ first, second, calls: page.calls }).toEqual({
+        first: ['one'],
+        second: ['one', 'two'],
+        calls: ['watch 800x600@1', 'watch 400x300@2', 'unwatch'],
       });
     });
 
-    it('spaces pictures by the wall clock', async () => {
+    it('lets go of a watcher whose page could not be watched', async () => {
       // Arrange
-      const events = new RecordingEvents();
-      const engines = new FakeBrowserEngines();
-      const browsers = new FloorBrowsers(
-        new InMemoryRepository<Floor>([aFloor()]),
-        engines,
-        events,
-        new SequentialIds(),
-        new FixedClock(),
-        mock<OfficeDataFolder>({
-          floorPath: (floorId: string, ...segments: string[]) =>
-            `/data/floors/${[floorId, ...segments].join('/')}`,
-        }),
-        models.browser,
-      );
+      const { browsers, engines } = setup();
       await browsers.start('floor-1', YOU);
-      await browsers.watch('web-1', 800, 600);
+      engines.page().failing = 'No';
 
       // Act
-      engines.page().draw({ ...FRAME, data: 'one' });
-      engines.page().draw({ ...FRAME, data: 'two' });
-      const before = events.ofType('browser.frame').length;
-      vi.advanceTimersByTime(FRAME_INTERVAL_MS);
+      const [, failure] = await browsers.watch('web-1', 1, 1, 1, noWatcher);
 
       // Assert
-      expect([before, events.ofType('browser.frame').map((event) => event.frame.data)]).toEqual([
-        1,
-        ['one', 'two'],
+      expect([failure, engines.page().calls]).toEqual([
+        new BrowserFailure('No'),
+        ['watch 1x1@1', 'unwatch'],
       ]);
     });
 
-    it('drops a waiting picture of a tab that closed', async () => {
+    it('tells the watchers when their tab closes, and sends nothing after', async () => {
       // Arrange
-      const { browsers, engines, events, tick } = setup();
+      const { browsers, engines } = setup();
       await browsers.start('floor-1', YOU);
-      await browsers.watch('web-1', 800, 600);
+      const log: string[] = [];
+      await browsers.watch('web-1', 800, 600, 1, {
+        frame: (frame) => log.push(frame.data),
+        ended: () => log.push('ended'),
+      });
       const page = engines.page();
-      page.draw(FRAME);
-      page.draw(FRAME);
 
       // Act
       await browsers.close('web-1');
-      tick(FRAME_INTERVAL_MS);
       page.draw(FRAME);
 
       // Assert
-      expect(events.ofType('browser.frame').length).toBe(1);
-    });
-
-    it('sends nothing when the timer fires with no picture waiting', async () => {
-      // Arrange
-      const { browsers, engines, events, tick } = setup();
-      await browsers.start('floor-1', YOU);
-      await browsers.watch('web-1', 800, 600);
-      const page = engines.page();
-      page.draw(FRAME);
-      page.draw(FRAME);
-      tick(FRAME_INTERVAL_MS);
-
-      // Act
-      tick(FRAME_INTERVAL_MS);
-      page.draw(FRAME);
-
-      // Assert
-      expect(events.ofType('browser.frame').length).toBe(3);
+      expect(log).toEqual(['ended']);
     });
   });
 
@@ -585,23 +531,22 @@ describe('FloorBrowsers', () => {
 
     it('closes every browser on shutdown', async () => {
       // Arrange
-      const { browsers, engines, tick } = setup();
+      const { browsers, engines } = setup();
       await browsers.start('floor-1', YOU);
-      await browsers.watch('web-1', 1, 1);
-      engines.page().draw(FRAME);
-      engines.page().draw(FRAME);
+      const ended = vi.fn();
+      await browsers.watch('web-1', 1, 1, 1, { ...noWatcher, ended });
       engines.failing = 'No Chrome';
       void browsers.start('floor-2', YOU);
 
       // Act
       await browsers.shutdown();
-      tick(FRAME_INTERVAL_MS);
 
       // Assert
-      expect([engines.launched.map((engine) => engine.closed), browsers.list()]).toEqual([
-        [true],
-        [],
-      ]);
+      expect([
+        engines.launched.map((engine) => engine.closed),
+        browsers.list(),
+        ended.mock.calls.length,
+      ]).toEqual([[true], [], 1]);
     });
   });
 });

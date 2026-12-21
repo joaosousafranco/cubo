@@ -2,11 +2,9 @@ import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Eye, FlaskConical, Globe } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { BrowserFrameView } from '../../../domain/services/office-store/OfficeStore';
-import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeState } from '../../app/OfficeHooks';
+import { useLiveBrowser } from '../dock/useLiveBrowser';
 
 /**
  * The task's own test browser, live and watch only: what its agent's Playwright does, as it does it. It is watched
@@ -15,27 +13,13 @@ import { useOfficeState } from '../../app/OfficeHooks';
 export function TaskBrowser({ task }: { task: TaskView }) {
   const officeTools = useInjection(OfficeTools);
   const { t } = useTranslation();
-  const store = useInjection(OfficeStore);
-  const online = useOfficeState().connection === 'online';
   const box = useRef<HTMLDivElement>(null);
-  const [frame, setFrame] = useState<BrowserFrameView>();
-  const [missing, setMissing] = useState(false);
-  const taskId = task.id;
-
-  useEffect(() => {
-    const element = box.current;
-    if (!element || !online) return;
-    const stop = store.subscribeBrowser(officeTools.testBrowserTabId(taskId), setFrame);
-    const width = Math.max(320, Math.round(element.clientWidth));
-    const height = Math.max(240, Math.round(element.clientHeight));
-    void store
-      .command('tasks.watchBrowser', { taskId, width, height })
-      .then(([, failure]) => setMissing(!!failure));
-    return () => {
-      stop();
-      void store.command('tasks.unwatchBrowser', { taskId });
-    };
-  }, [store, officeTools, taskId, online]);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { picture, page, ended } = useLiveBrowser(
+    officeTools.testBrowserTabId(task.id),
+    box,
+    canvas,
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -43,20 +27,20 @@ export function TaskBrowser({ task }: { task: TaskView }) {
         <Eye className="size-3.5" />
         {t('drawer.browser.watchOnly')}
       </p>
-      {frame ? <AddressLine source={frame.source ?? 'browser'} url={frame.url} /> : null}
+      {picture ? <AddressLine source={page?.source ?? 'browser'} url={page?.url} /> : null}
       <div
         ref={box}
         className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-muted/40"
       >
-        {frame ? (
-          <img
-            src={`data:image/jpeg;base64,${frame.data}`}
-            alt={t('drawer.browser.picture')}
-            className="size-full object-contain"
-          />
-        ) : (
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={t('drawer.browser.picture')}
+          className={picture ? 'size-full object-contain' : 'hidden'}
+        />
+        {picture ? null : (
           <p className="p-6 text-center text-sm text-muted-foreground">
-            {missing ? t('drawer.browser.none') : t('drawer.browser.waiting')}
+            {ended ? t('drawer.browser.none') : t('drawer.browser.waiting')}
           </p>
         )}
       </div>

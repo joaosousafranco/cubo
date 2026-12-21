@@ -109,7 +109,7 @@ describe('SidePaneTestBrowsers', () => {
     const onFrame = () => undefined;
 
     // Act
-    const [, failure] = await browsers.watch('task-1', 800, 600, onFrame);
+    const [, failure] = await browsers.watch('task-1', 800, 600, 1, onFrame);
     const watching = inner.watching.has('task-1');
     await browsers.unwatch('task-1');
     await browsers.closeAll();

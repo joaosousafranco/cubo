@@ -13,6 +13,8 @@ import { Dialogs } from '../src/ui/components/dialogs/Dialogs';
 import { DialogsProvider } from '../src/ui/components/dialogs/DialogsContext';
 import { DockProvider } from '../src/ui/components/dock/DockControl';
 import { AppBindingsOverrides } from './app-bindings-overrides';
+import { FakeBrowserStreams } from './FakeBrowserStreams';
+import { FakeFramePainter } from './FakeFramePainter';
 import { FakeOfficeClient } from './FakeOfficeClient';
 import { FakeThemeEnvironment } from './FakeThemeEnvironment';
 import { aSnapshot } from './fixtures';
@@ -23,6 +25,9 @@ export type RenderOptions = {
   readonly path?: string;
   readonly client?: FakeOfficeClient;
   readonly theme?: FakeThemeEnvironment;
+  /** The browser tabs' live views and what draws their pictures; fakes unless given. */
+  readonly streams?: FakeBrowserStreams;
+  readonly painter?: FakeFramePainter;
   /** Pages render the dialogs themselves through the shell; leave them out then. */
   readonly dialogs?: boolean;
   /** Services the test binds itself, over the office and the preferences this render binds. */
@@ -43,7 +48,9 @@ function LocationSpy() {
  */
 export function renderWithOffice(ui: ReactNode, options: RenderOptions = {}) {
   const client = options.client ?? new FakeOfficeClient();
-  const store = new OfficeStore(client, new OfficeStateChanges());
+  const streams = options.streams ?? new FakeBrowserStreams();
+  const painter = options.painter ?? new FakeFramePainter();
+  const store = new OfficeStore(client, new OfficeStateChanges(), streams, painter);
   store.connect();
   if (options.snapshot !== null) {
     client.status('online');
@@ -75,5 +82,5 @@ export function renderWithOffice(ui: ReactNode, options: RenderOptions = {}) {
       </MemoryRouter>
     </AppProviders>,
   );
-  return { ...rendered, client, store, user, theme, preferences };
+  return { ...rendered, client, store, user, theme, preferences, streams, painter };
 }

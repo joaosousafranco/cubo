@@ -56,9 +56,6 @@ export class OfficeEventHub implements OfficeEvents {
       case 'terminal.output':
         this.emit({ type: 'terminal', tabId: event.tabId, seq: event.seq, data: event.data });
         return;
-      case 'browser.frame':
-        this.emit({ type: 'browser', tabId: event.tabId, frame: event.frame });
-        return;
     }
     this.timer ??= setTimeout(() => void this.flush(), BATCH_MS);
   }

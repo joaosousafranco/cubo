@@ -232,7 +232,7 @@ describe('ChromeBrowserEngines', () => {
       const socket = fakeChrome();
       const { page } = await aPage(socket);
       const frames: BrowserFrame[] = [];
-      await page.watch(800.4, 600, (frame) => frames.push(frame));
+      await page.watch(800.4, 600, 2, (frame) => frames.push(frame));
 
       // Act
       socket.emit(
@@ -257,12 +257,12 @@ describe('ChromeBrowserEngines', () => {
           { data: 'one', width: 800, height: 600 },
           { data: 'bare', width: 0, height: 0 },
         ],
-        metrics: { width: 800, height: 600, deviceScaleFactor: 1, mobile: false },
+        metrics: { width: 800, height: 600, deviceScaleFactor: 2, mobile: false },
         screencast: {
           format: 'jpeg',
-          quality: 70,
-          maxWidth: 800,
-          maxHeight: 600,
+          quality: 80,
+          maxWidth: 1600,
+          maxHeight: 1200,
           everyNthFrame: 1,
         },
         acks: [7, 10, 9],
@@ -277,7 +277,7 @@ describe('ChromeBrowserEngines', () => {
       );
 
       // Act
-      const [, failure] = await page.watch(1, 1, () => undefined);
+      const [, failure] = await page.watch(1, 1, 1, () => undefined);
 
       // Assert
       expect(failure).toEqual(new BrowserFailure('No'));
