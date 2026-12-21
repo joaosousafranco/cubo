@@ -21,8 +21,11 @@ export type DepartmentGroup = {
   readonly staff: readonly StaffMemberView[];
 };
 
-/** Where a person stands: the state of the task they are busy with, or no task. */
-export type PersonState = TaskState | 'noTask';
+/** Where a person stands: the state of the task they are busy with, closed for a part closed without an ending, or no task. */
+export type PersonState = TaskState | 'closed' | 'noTask';
+
+/** Where the task a person's card stands for is: its state, or closed for a part closed without an ending. */
+export type CardState = Exclude<PersonState, 'noTask'>;
 
 /** A floor's counts: tasks working, needing you and queued, and people without work (the lounge). */
 export type FloorActivity = {
@@ -200,18 +203,22 @@ export class OfficeSelectors {
   }
 
   /**
-   * A person's state: that of the task their card stands for. A helper whose part reported and closed delivered it; nobody
-   * without a task has one.
+   * A person's state: that of the task their card stands for. A helper whose part closed shows its recorded ending when it
+   * was delivered, else closed; nobody without a task has one.
    */
   personState(snapshot: OfficeSnapshot, staffId: string): PersonState {
     const task = this.cardTaskOf(snapshot, staffId);
     return task ? this.cardStateOf(snapshot, task) : 'noTask';
   }
 
-  /** The state a person's card shows for a task: its own, or, for a part that reported and closed, delivered. */
-  cardStateOf(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): TaskState {
+  /**
+   * The state a person's card shows for a task: its own, or, for a closed part, delivered when its outcome says so and closed
+   * otherwise: a part that reported, or failed and was closed, records no ending.
+   */
+  cardStateOf(snapshot: Pick<OfficeSnapshot, 'tasks'>, task: TaskView): CardState {
     const display = this.displayStateOf(snapshot, task);
-    return display.state === 'closed' ? 'delivered' : display.state;
+    if (display.state !== 'closed') return display.state;
+    return display.ending === 'delivered' ? 'delivered' : 'closed';
   }
 
   /** The task a person is busy with: the one asking for attention first, then the latest. */
@@ -253,7 +260,7 @@ export class OfficeSelectors {
 
   /**
    * The part a helper did on a main task still open, the latest first: they belong to that task and keep their desk, idle,
-   * though their part reported and closed, until its lead dismisses them or it closes.
+   * though their part closed (reported, or failed and closed by its lead), until its lead dismisses them or it closes.
    */
   helpingOn(snapshot: OfficeSnapshot, staffId: string): TaskView | undefined {
     return snapshot.tasks

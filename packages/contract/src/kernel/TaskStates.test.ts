@@ -157,10 +157,12 @@ describe('TaskStates', () => {
       ]);
     });
 
-    it('gives closed work its ending; a sub-task that reported delivered its part', () => {
+    it('gives closed work the ending its outcome records, and none when it records none', () => {
       // Arrange
       const closed = [
+        task({ status: 'closed', outcome: 'delivered' }),
         task({ status: 'closed', outcome: 'kept' }),
+        task({ status: 'closed', outcome: 'dropped' }),
         task({ status: 'closed', parentTaskId: 'lead' }),
         task({ status: 'closed' }),
       ];
@@ -170,23 +172,29 @@ describe('TaskStates', () => {
 
       // Assert
       expect(shown).toEqual([
-        { state: 'closed', ending: 'kept' },
         { state: 'closed', ending: 'delivered' },
+        { state: 'closed', ending: 'kept' },
         { state: 'closed', ending: 'dropped' },
+        { state: 'closed' },
+        { state: 'closed' },
       ]);
     });
   });
 
   describe('labelOf', () => {
-    it('names an open state by itself and closed work by its ending', () => {
+    it('names an open state by itself, closed work by its ending, and closed work without one as closed', () => {
       // Arrange
-      const shown = [{ state: 'working' }, { state: 'closed', ending: 'kept' }] as const;
+      const shown = [
+        { state: 'working' },
+        { state: 'closed', ending: 'kept' },
+        { state: 'closed' },
+      ] as const;
 
       // Act
       const labels = shown.map((one) => states.labelOf(one));
 
       // Assert
-      expect(labels).toEqual(['working', 'kept']);
+      expect(labels).toEqual(['working', 'kept', 'closed']);
     });
   });
 });

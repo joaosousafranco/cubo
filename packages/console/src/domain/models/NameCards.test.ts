@@ -79,10 +79,23 @@ describe('NameCards', () => {
         { state: 'working', reportsTo: 'Rui' },
       ],
       [
-        'whom a helper reports to once their part is delivered, while the task is open',
+        'whom a helper reports to once their part closed, while the task is open',
         [
           aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),
           aTask({ title: 'Test the cart', status: 'closed', parentTaskId: 'lead' }),
+        ],
+        { state: 'closed', reportsTo: 'Rui' },
+      ],
+      [
+        'a closed part as delivered when its outcome says so',
+        [
+          aTask({ id: 'lead', staffId: 'staff-2', title: 'Ship the cart', status: 'working' }),
+          aTask({
+            title: 'Test the cart',
+            status: 'closed',
+            parentTaskId: 'lead',
+            outcome: 'delivered',
+          }),
         ],
         { state: 'delivered', reportsTo: 'Rui' },
       ],

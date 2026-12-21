@@ -20,15 +20,17 @@ const TONE: Record<Shown, string> = {
   readyForReview: 'bg-success/15 text-foreground [&>i]:bg-success',
   delivered: 'bg-success/15 text-foreground [&>i]:bg-success',
   stopped: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground',
+  closed: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/40',
   noTask: 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/40',
   'ending.delivered': 'bg-muted text-muted-foreground [&>i]:bg-success',
   'ending.kept': 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground',
   'ending.dropped': 'bg-muted text-muted-foreground [&>i]:bg-muted-foreground/40',
 };
 
-/** What a display state shows as: its state, or closed work's ending. */
+/** What a display state shows as: its state, or closed work's ending; closed work without one shows as closed. */
 function shownOf(display: DisplayState): Shown {
-  return display.state === 'closed' ? `ending.${display.ending}` : display.state;
+  if (display.state !== 'closed') return display.state;
+  return display.ending ? `ending.${display.ending}` : 'closed';
 }
 
 /** The text key of a state, a person's included, or of an ending. */
@@ -101,6 +103,7 @@ const DOT: Record<Shown, string> = {
   readyForReview: 'bg-success',
   delivered: 'bg-success',
   stopped: 'bg-muted-foreground',
+  closed: 'bg-muted-foreground/40',
   noTask: 'bg-muted-foreground/40',
   'ending.delivered': 'bg-success/60',
   'ending.kept': 'bg-muted-foreground/40',

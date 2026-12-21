@@ -28,14 +28,14 @@ export type TaskNeed = (typeof TASK_NEEDS)[number];
  */
 export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'merge' | 'finishing';
 
-/** Where a task stands, as every view names it; closed work names its ending. */
+/** Where a task stands, as every view names it; closed work names the ending its outcome records, when it records one. */
 export type DisplayState =
   | { readonly state: 'queued'; readonly starting?: true }
   | { readonly state: 'working'; readonly on?: WorkingOn }
   | { readonly state: 'needsYou'; readonly need: 'approve'; readonly title: string }
   | { readonly state: 'needsYou'; readonly need: Exclude<TaskNeed, 'approve'> }
   | { readonly state: 'readyForReview' | 'delivered' | 'failed' | 'stopped' }
-  | { readonly state: 'closed'; readonly ending: TaskOutcome };
+  | { readonly state: 'closed'; readonly ending?: TaskOutcome };
 
 /** The state a task shows in every view, read from its status and what it holds. */
 export class TaskStates {
@@ -43,8 +43,9 @@ export class TaskStates {
    * Where a task stands: queued (starting too), working (also while it waits for colleagues, its lead or its next round),
    * needs you (only when the user has something to do: a permission, a question or a playbook step), ready for review,
    * failed or stopped; a pull request the office follows keeps it working until it merges and the task closes delivered. The floor director's desk never needs you: it
-   * shows working until it fails or stops. Closed work gives its ending: delivered, kept as a branch, or dropped; a sub-task
-   * that reported delivered its part.
+   * shows working until it fails or stops. Closed work gives the ending its outcome records (delivered, kept as a branch,
+   * or dropped), and none when the office closed it without one: a sub-task that reported, failed work closed by hand, a
+   * fired person's task.
    */
   displayStateOf(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
     if (task.desk && (task.status === 'waiting' || task.status === 'idle'))
@@ -63,18 +64,15 @@ export class TaskStates {
       case 'stopped':
         return { state: 'stopped' };
       case 'closed':
-        return {
-          state: 'closed',
-          ending: task.outcome ?? (task.parentTaskId ? 'delivered' : 'dropped'),
-        };
+        return task.outcome ? { state: 'closed', ending: task.outcome } : { state: 'closed' };
       case 'idle':
         return this.idleState(task, snapshot);
     }
   }
 
-  /** The state's own name, with closed work named by its ending: what a label or a group says. */
-  labelOf(display: DisplayState): TaskState | TaskOutcome {
-    return display.state === 'closed' ? display.ending : display.state;
+  /** The state's own name, with closed work named by its ending, else closed: what a label or a group says. */
+  labelOf(display: DisplayState): TaskState | TaskOutcome | 'closed' {
+    return display.state === 'closed' ? (display.ending ?? 'closed') : display.state;
   }
 
   private waitingState(task: TaskView): DisplayState {
