@@ -228,7 +228,7 @@ describe('DecideList', () => {
     await user.click(screen.getByRole('button', { name: 'One by one' }));
     const each = screen.getAllByRole('listitem').slice(1);
     const names = each.map((item) => item.firstChild?.textContent);
-    await user.click(within(each[1]!).getByRole('button', { name: 'Reject' }));
+    await user.click(within(each[1]!).getByRole('button', { name: 'Deny' }));
     await user.type(screen.getByRole('textbox'), 'ok');
     await user.click(within(each[0]!).getByRole('button', { name: 'Always' }));
     await user.click(screen.getByRole('button', { name: 'Together' }));
@@ -247,6 +247,31 @@ describe('DecideList', () => {
       ],
     });
   });
+
+  it.each([
+    { language: 'en', says: ['Allow once', 'Always', 'Deny'] },
+    { language: 'pt-PT', says: ['Allow once', 'Always', 'Recusar'] },
+  ])(
+    'says Deny on the one-by-one rows, as on a single card ($language)',
+    async ({ language, says }) => {
+      // Arrange
+      const { user } = render({
+        tasks: [asking('task-1', 'staff-1'), asking('task-2', 'staff-2')],
+      });
+      await act(() => i18n.changeLanguage(language));
+      await user.click(screen.getByRole('button', { pressed: false }));
+
+      // Act
+      const row = screen.getAllByRole('listitem').slice(1)[0]!;
+      const labels = within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+      await act(() => i18n.changeLanguage('en'));
+
+      // Assert
+      expect(labels).toEqual(says);
+    },
+  );
 
   it('names who asks a single request, shows its detail, and uses the options it has', async () => {
     // Arrange
