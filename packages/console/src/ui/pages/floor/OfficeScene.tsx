@@ -30,7 +30,7 @@ import { Avatar } from '../../components/people/Avatar';
 import { PersonHover } from '../../components/people/PersonHover';
 import { leavesIn } from '../../components/people/ReleaseCountdown';
 import { detailText, moreText } from '../../components/people/StatusBadge';
-import { type BubbleBox, CARD_SHIFTS, moved, placeAll } from './BubblePlacement';
+import { type BubbleBox, CARD_SHIFTS, insideOf, moved, placeAll } from './BubblePlacement';
 import { DEPARTMENT_HEX } from './DepartmentPalette';
 import { COLUMN_ICONS } from './FloorWhiteboard';
 import {
@@ -1780,13 +1780,18 @@ export function OfficeScene({
   const hires = desks.flatMap((desk) =>
     desk.person ? [] : [labelBox(cardPointOf(desk), t('floor.hire').length * 7 + 16, 17)],
   );
+  // A card near a wall first moves inside the scene, so its whole line shows, and moves on only where it stays inside.
+  const scene = { x: minX, y: minY, width, height };
   const cards = placeAll(
     sitting.map((each, index) => {
       const content = office.cards[index]!;
-      return { ...each, content, box: cardBox(each.at, content) };
+      const box = cardBox(each.at, content);
+      const inset = insideOf(box, scene);
+      return { ...each, content, inset, box: moved(box, inset) };
     }),
     [...hires, ...faces],
     CARD_SHIFTS,
+    scene,
   );
   const placed = placeAll(bubbles, [
     ...cards.map((card) => moved(card.box, card.shift)),
@@ -1864,7 +1869,12 @@ export function OfficeScene({
       {layout.lounge && <LoungeRoom lounge={layout.lounge} onPerson={onPerson} />}
       <g className="pointer-events-none">
         {cards.map((card) => (
-          <NameLabel key={card.person.id} at={card.at} content={card.content} shift={card.shift} />
+          <NameLabel
+            key={card.person.id}
+            at={card.at}
+            content={card.content}
+            shift={[card.inset[0] + card.shift[0], card.inset[1] + card.shift[1]]}
+          />
         ))}
       </g>
       <g aria-hidden className="pointer-events-none">

@@ -1373,6 +1373,56 @@ describe('FloorPage', () => {
       });
     });
 
+    it('keeps every name card inside the scene, so a card by the left wall keeps its whole state line', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+      const staff = ['Dennis Ritchie', 'Gwen', 'Liam', 'Bart', 'Kate', 'Ada'].map((name, index) =>
+        aPerson({ id: `staff-${index + 1}`, name }),
+      );
+      const waiting = {
+        ...snapshot,
+        staff,
+        tasks: staff.map((person, index) =>
+          aTask({
+            id: `task-${index + 1}`,
+            staffId: person.id,
+            title: 'Background named task',
+            status: 'waiting',
+            pendingPermission: {
+              id: `p-${index}`,
+              title: 'Run tests',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+        ),
+      };
+
+      // Act
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: waiting });
+
+      // Assert
+      const [minX = 0, , width = 0] = (
+        container.querySelector('svg[role="group"]')?.getAttribute('viewBox') ?? ''
+      )
+        .split(' ')
+        .map(Number);
+      const outside = Array.from(container.querySelectorAll('[data-name-card] rect')).filter(
+        (rect) => {
+          const x = Number(rect.getAttribute('x'));
+          return x < minX || x + Number(rect.getAttribute('width')) > minX + width;
+        },
+      );
+      expect({
+        cards: container.querySelectorAll('[data-name-card]').length,
+        outside: outside.length,
+      }).toEqual({
+        cards: 6,
+        outside: 0,
+      });
+      await act(() => i18n.changeLanguage('en'));
+    });
+
     it('keeps name cards and bubbles clear of the signs beside people', () => {
       // Arrange
       const titles = ['Fix', 'Ship', 'Build', 'Review', 'Release'];
