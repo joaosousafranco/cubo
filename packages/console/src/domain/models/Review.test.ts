@@ -265,4 +265,46 @@ describe('Review', () => {
       });
     });
   });
+
+  it('merges in one click only a packet whose checks all passed with nothing to read or pick first', () => {
+    // Arrange
+    const worktree = { repository: '/r', path: '/w', branch: 'task/x' };
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const failed = { ...passed, passed: false };
+    const packet = (extra: object = {}) => ({
+      ...PACKET('2026-12-10T10:00:00.000Z'),
+      checks: [passed],
+      ...extra,
+    });
+    const tasks = [
+      aTask({ id: 'ready', worktree, review: packet() }),
+      aTask({ id: 'no-review', worktree }),
+      aTask({ id: 'no-branch', review: packet() }),
+      aTask({ id: 'no-checks', worktree, review: packet({ checks: [] }) }),
+      aTask({ id: 'failed', worktree, review: packet({ checks: [passed, failed] }) }),
+      aTask({ id: 'answer', worktree, review: packet({ answer: true }) }),
+      aTask({
+        id: 'uncommitted',
+        worktree,
+        review: packet({ uncommitted: { paths: ['a'], count: 1 } }),
+      }),
+      aTask({
+        id: 'conflict',
+        worktree,
+        review: packet({ mergeConflict: { into: 'main', files: ['a'] } }),
+      }),
+      aTask({
+        id: 'conflicts',
+        worktree,
+        review: packet({ conflicts: [{ path: 'a', kind: 'lines' }] }),
+      }),
+      aTask({ id: 'locked', worktree, review: packet({ locked: ['a'] }) }),
+    ];
+
+    // Act
+    const quick = tasks.filter((task) => reviewModel.mergesInOneClick(task)).map((task) => task.id);
+
+    // Assert
+    expect(quick).toEqual(['ready']);
+  });
 });

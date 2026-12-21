@@ -116,6 +116,33 @@ export class Attention {
     return this.review.waitingPackets(snapshot);
   }
 
+  /**
+   * What waits on the user on one floor, the newest first, as the floor's Needs-you rail lists it: its tasks' permissions
+   * (only this floor's asks of a request several floors make), the rest of what its tasks need from you, and its failed
+   * tasks. Proposed rules wait in the bell alone.
+   */
+  floorDecisions(
+    snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>,
+    floorId: string,
+  ): readonly Decision[] {
+    return this.decisions(snapshot)
+      .flatMap((decision): Decision[] => {
+        if (decision.kind === 'rule') return [];
+        if (decision.kind !== 'permission')
+          return decision.task.floorId === floorId ? [decision] : [];
+        const asks = decision.asks.filter((ask) => ask.task.floorId === floorId);
+        if (asks.length === 0) return [];
+        const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
+        return [{ ...decision, asks, since }];
+      })
+      .sort((a, b) => b.since.localeCompare(a.since));
+  }
+
+  /** The work ready for your review on one floor, as `readyForReview` lists it. */
+  floorReady(snapshot: Pick<OfficeSnapshot, 'tasks'>, floorId: string): readonly TaskView[] {
+    return this.readyForReview(snapshot).filter((task) => task.floorId === floorId);
+  }
+
   /** How many people and tasks wait on a request: the same person can ask on more than one task. */
   askers(asks: readonly Ask[]): { readonly people: number; readonly tasks: number } {
     const people = new Set(asks.map((ask) => ask.task.staffId ?? `task:${ask.task.id}`));
