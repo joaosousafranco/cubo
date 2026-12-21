@@ -564,7 +564,7 @@ function ReadyForReview({ tasks, onOpened }: { tasks: readonly TaskView[]; onOpe
 }
 
 /**
- * What blocks someone, the longest waiting first; a reply that holds every time is offered as a rule. The work ready for
+ * What blocks someone, the newest first; a reply that holds every time is offered as a rule. The work ready for
  * your review follows.
  */
 export function DecideList({

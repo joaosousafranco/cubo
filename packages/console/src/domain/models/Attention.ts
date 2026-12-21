@@ -73,7 +73,7 @@ export class Attention {
   }
 
   /**
-   * Everything that blocks someone, the longest waiting first: permissions (identical ones as one row), the other tasks that
+   * Everything that blocks someone, the newest first, as the floor's rail lists it: permissions (identical ones as one row), the other tasks that
    * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
    * anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
@@ -103,9 +103,7 @@ export class Attention {
     const rules: Decision[] = snapshot.rules
       .filter((rule) => rule.suggested)
       .map((rule) => ({ kind: 'rule', key: `rule:${rule.id}`, rule, since: rule.createdAt }));
-    return [...permissions, ...questions, ...failed, ...rules].sort((a, b) =>
-      a.since.localeCompare(b.since),
-    );
+    return this.newestFirst([...permissions, ...questions, ...failed, ...rules]);
   }
 
   /**
@@ -128,8 +126,8 @@ export class Attention {
     snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>,
     floorId: string,
   ): readonly Decision[] {
-    return this.decisions(snapshot)
-      .flatMap((decision): Decision[] => {
+    return this.newestFirst(
+      this.decisions(snapshot).flatMap((decision): Decision[] => {
         if (decision.kind === 'rule') return [];
         if (decision.kind !== 'permission')
           return decision.task.floorId === floorId ? [decision] : [];
@@ -137,8 +135,8 @@ export class Attention {
         if (asks.length === 0) return [];
         const since = asks.map((ask) => ask.request.requestedAt).sort()[0]!;
         return [{ ...decision, asks, since }];
-      })
-      .sort((a, b) => b.since.localeCompare(a.since));
+      }),
+    );
   }
 
   /** The work ready for your review on one floor, the newest packet first, as the rail lists its decisions above it. */
@@ -185,6 +183,11 @@ export class Attention {
   /** Whether a notice needs a decision: the toast shows only these. */
   isDecisionNotice(notice: Notice): boolean {
     return DECISION_KINDS.includes(notice.kind);
+  }
+
+  /** The one order the bell and the rail list decisions in: the newest first. */
+  private newestFirst(decisions: readonly Decision[]): readonly Decision[] {
+    return [...decisions].sort((a, b) => b.since.localeCompare(a.since));
   }
 
   private words(text: string): string {

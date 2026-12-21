@@ -199,7 +199,7 @@ describe('AttentionCenter', () => {
       tabs: within(sheet)
         .getAllByRole('radio')
         .map((tab) => [tab.textContent, tab.getAttribute('aria-checked')]),
-      queue: within(sheet).getByRole('list', { name: 'Decisions, the longest waiting first' }),
+      queue: within(sheet).getByRole('list', { name: 'Decisions, the newest first' }),
     }).toEqual({
       tabs: [
         ['Decide1', 'true'],

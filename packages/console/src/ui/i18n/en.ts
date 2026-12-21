@@ -2561,7 +2561,7 @@ export const en = {
     decideEmpty: 'Nothing blocks anyone. Updates and Health are for reading later.',
     updatesEmpty: 'No updates yet. What the office tells you lands here, so nothing is lost.',
     healthEmpty: 'All well. When the office recovers from a problem, it says so here.',
-    decisions: 'Decisions, the longest waiting first',
+    decisions: 'Decisions, the newest first',
     askedBy: '{{people}} on {{tasks}}',
     people_one: '1 person',
     people_other: '{{count}} people',

@@ -2612,7 +2612,7 @@ export const pt: Dictionary = {
     decideEmpty: 'Nada bloqueia ninguém. Novidades e Saúde são para ler depois.',
     updatesEmpty: 'Ainda sem novidades. O que o escritório lhe diz fica aqui, para nada se perder.',
     healthEmpty: 'Tudo bem. Quando o escritório recuperar de um problema, di-lo aqui.',
-    decisions: 'Decisões, as que esperam há mais tempo primeiro',
+    decisions: 'Decisões, a mais recente primeiro',
     askedBy: '{{people}} em {{tasks}}',
     people_one: '1 pessoa',
     people_other: '{{count}} pessoas',
