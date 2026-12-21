@@ -9,6 +9,7 @@ import type {
 import type { DisplayState } from '@cubo/contract/kernel/TaskStates';
 
 import type { OfficeSelectors } from './OfficeSelectors';
+import type { Review } from './Review';
 
 /** One person's request inside a group of identical ones. */
 export type Ask = { readonly task: TaskView; readonly request: PermissionRequestView };
@@ -61,7 +62,10 @@ export type Bell = { readonly decisions: number; readonly tone?: Tone };
 
 /** What waits on the user: decisions, notices and the bell. */
 export class Attention {
-  constructor(private readonly selectors: OfficeSelectors) {}
+  constructor(
+    private readonly selectors: OfficeSelectors,
+    private readonly review: Review,
+  ) {}
 
   /** The same request, whoever makes it: its words and its detail, whatever the spacing. */
   askKey(request: Pick<PermissionRequestView, 'title' | 'detail'>): string {
@@ -105,11 +109,12 @@ export class Attention {
     );
   }
 
-  /** The work ready for your review, the oldest first: it blocks nobody, so the bell lists it without ringing. */
+  /**
+   * The work ready for your review, as the Review page lists it, the oldest packet first: it blocks nobody, so the bell lists
+   * it without ringing.
+   */
   readyForReview(snapshot: Pick<OfficeSnapshot, 'tasks'>): readonly TaskView[] {
-    return snapshot.tasks
-      .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'readyForReview')
-      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    return this.review.waitingPackets(snapshot);
   }
 
   /** How many people and tasks wait on a request: the same person can ask on more than one task. */
@@ -129,11 +134,10 @@ export class Attention {
   }
 
   /**
-   * Counts only the decisions waiting: updates are read in their own tab and never ring the bell. A failed task makes it
-   * an error; anything else waiting on the user, a warning.
+   * Counts only the decisions waiting (as `decisions` lists them): updates are read in their own tab and never ring the
+   * bell. A failed task makes it an error; anything else waiting on the user, a warning.
    */
-  bellOf(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): Bell {
-    const waiting = this.decisions(snapshot);
+  bellOf(waiting: readonly Decision[]): Bell {
     if (waiting.length === 0) return { decisions: 0 };
     const tone: Tone = waiting.some((decision) => decision.kind === 'failed') ? 'error' : 'warning';
     return { decisions: waiting.length, tone };

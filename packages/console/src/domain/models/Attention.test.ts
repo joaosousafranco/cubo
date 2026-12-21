@@ -2,8 +2,9 @@ import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { aNotice, aRule, aSnapshot, aTask } from '../../../test/fixtures';
 import { Attention } from './Attention';
 import { OfficeSelectors } from './OfficeSelectors';
+import { Review } from './Review';
 
-const attention = new Attention(new OfficeSelectors(new TaskStates()));
+const attention = new Attention(new OfficeSelectors(new TaskStates()), new Review());
 
 const request = (title: string, requestedAt: string, detail?: string) => ({
   id: `p-${requestedAt}`,
@@ -178,7 +179,7 @@ describe('Attention', () => {
     });
 
     // Act
-    const bell = attention.bellOf(snapshot);
+    const bell = attention.bellOf(attention.decisions(snapshot));
 
     // Assert
     expect(bell).toEqual({ decisions: 2, tone: 'warning' });
@@ -205,7 +206,10 @@ describe('Attention', () => {
     });
 
     // Act
-    const shown = { decisions: attention.decisions(snapshot), bell: attention.bellOf(snapshot) };
+    const shown = {
+      decisions: attention.decisions(snapshot),
+      bell: attention.bellOf(attention.decisions(snapshot)),
+    };
 
     // Assert
     expect(shown).toEqual({ decisions: [], bell: { decisions: 0 } });
@@ -214,9 +218,11 @@ describe('Attention', () => {
   it('leaves the bell quiet when nothing waits and everything is read', () => {
     // Act
     const bell = attention.bellOf(
-      aSnapshot({
-        notices: [aNotice({ kind: 'health', event: 'recovered', count: 1 }, { read: true })],
-      }),
+      attention.decisions(
+        aSnapshot({
+          notices: [aNotice({ kind: 'health', event: 'recovered', count: 1 }, { read: true })],
+        }),
+      ),
     );
 
     // Assert
@@ -255,9 +261,11 @@ describe('Attention', () => {
 
     // Act
     const bells = [
-      attention.bellOf(aSnapshot({ notices: updates })),
-      attention.bellOf(aSnapshot({ tasks: [asking], notices: updates })),
-      attention.bellOf(aSnapshot({ tasks: [asking, failed], notices: updates })),
+      attention.bellOf(attention.decisions(aSnapshot({ notices: updates }))),
+      attention.bellOf(attention.decisions(aSnapshot({ tasks: [asking], notices: updates }))),
+      attention.bellOf(
+        attention.decisions(aSnapshot({ tasks: [asking, failed], notices: updates })),
+      ),
     ];
 
     // Assert
@@ -268,15 +276,31 @@ describe('Attention', () => {
     ]);
   });
 
-  it('lists the work ready for review, the oldest first, and nothing else', () => {
+  it('lists the work ready for review as the Review page does, the oldest packet first, and nothing else', () => {
     // Arrange
-    const review = { since: '2026-12-12T10:00:00.000Z', summary: 'Done', checks: [] };
+    const review = (since: string) => ({ since, summary: 'Done', checks: [] });
     const snapshot = aSnapshot({
       tasks: [
-        aTask({ id: 't1', status: 'idle', review, updatedAt: '2026-12-12T10:05:00.000Z' }),
-        aTask({ id: 't2', status: 'idle', review, updatedAt: '2026-12-12T10:01:00.000Z' }),
-        aTask({ id: 't3', status: 'working' }),
-        aTask({ id: 't4', status: 'idle' }),
+        aTask({
+          id: 'older-packet',
+          status: 'idle',
+          review: review('2026-12-12T10:00:00.000Z'),
+          updatedAt: '2026-12-12T10:05:00.000Z',
+        }),
+        aTask({
+          id: 'newer-packet',
+          status: 'idle',
+          review: review('2026-12-12T10:03:00.000Z'),
+          updatedAt: '2026-12-12T10:01:00.000Z',
+        }),
+        aTask({ id: 'working', status: 'working' }),
+        aTask({ id: 'finishing', status: 'idle' }),
+        aTask({
+          id: 'followed',
+          status: 'idle',
+          review: review('2026-12-12T09:00:00.000Z'),
+          following: { since: '2026-12-12T09:30:00.000Z' },
+        }),
       ],
     });
 
@@ -284,6 +308,6 @@ describe('Attention', () => {
     const ready = attention.readyForReview(snapshot);
 
     // Assert
-    expect(ready.map((task) => task.id)).toEqual(['t2', 't1']);
+    expect(ready.map((task) => task.id)).toEqual(['older-packet', 'newer-packet']);
   });
 });

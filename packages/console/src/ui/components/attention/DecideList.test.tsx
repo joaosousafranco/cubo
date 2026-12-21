@@ -11,11 +11,12 @@ import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixture
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
 import { DecideList } from './DecideList';
 
 const EARLIER = '2026-12-11T09:55:00.000Z';
 
-const ATTENTION = new Attention(new OfficeSelectors(new TaskStates()));
+const ATTENTION = new Attention(new OfficeSelectors(new TaskStates()), new Review());
 
 function aRequest(overrides: Partial<PermissionRequestView> = {}): PermissionRequestView {
   return {
@@ -365,7 +366,7 @@ describe('DecideList', () => {
           id: 'task-2',
           title: 'Write the guide',
           status: 'idle',
-          review,
+          review: { ...review, since: EARLIER },
           updatedAt: EARLIER,
         }),
       ],

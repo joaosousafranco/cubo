@@ -9,7 +9,7 @@ import { Repeats } from './Repeats';
 import { Review } from './Review';
 
 const catchUpReport = new CatchUpReport(
-  new Attention(new OfficeSelectors(new TaskStates())),
+  new Attention(new OfficeSelectors(new TaskStates()), new Review()),
   new Repeats(),
   new Review(),
 );
