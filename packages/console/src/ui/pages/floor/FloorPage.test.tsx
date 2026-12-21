@@ -1620,6 +1620,44 @@ describe('FloorPage', () => {
       expect(container.querySelector('[data-bubble]')?.textContent).toBe('next round in 2 h 05');
     });
 
+    it('keeps a countdown’s pill the size of the box it was placed by while its label ticks shorter', () => {
+      // Arrange
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+      const scene = aSnapshot({
+        floors: snapshot.floors,
+        tasks: [
+          aTask({
+            status: 'idle',
+            repeat: {
+              instruction: 'Check',
+              everySeconds: 600,
+              paused: false,
+              runs: 1,
+              nextRunAt: '2026-12-12T12:10:00.000Z',
+            },
+          }),
+        ],
+      });
+      const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: scene });
+      const pill = () => {
+        const bubble = container.querySelector('[data-bubble]');
+        return [bubble?.textContent, bubble?.querySelector('rect')?.getAttribute('width')];
+      };
+      const first = pill();
+
+      // Act
+      act(() => vi.advanceTimersByTime(1000));
+      const later = pill();
+      vi.useRealTimers();
+
+      // Assert
+      expect({ first, later }).toEqual({
+        first: ['next round in 10:00', first[1]],
+        later: ['next round in 9:59', first[1]],
+      });
+    });
+
     it('lets the lounge play: two at the paddle table, facing each other', () => {
       // Arrange
       const idle = ['Ada', 'Grace', 'Linus', 'Barbara'].map((name, index) =>
