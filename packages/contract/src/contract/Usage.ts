@@ -10,6 +10,8 @@ export const usageQuerySchema = z.object({
   period: z.enum(USAGE_PERIODS).catch('week'),
   by: z.enum(USAGE_BUCKETS).optional().catch(undefined),
   floorId: z.string().min(1).max(100).optional().catch(undefined),
+  harnessId: z.string().min(1).max(100).optional().catch(undefined),
+  modelId: z.string().min(1).max(200).optional().catch(undefined),
 });
 
 export type UsageQuery = z.infer<typeof usageQuerySchema>;
@@ -40,6 +42,26 @@ export type UsageTally<Row> = Row & {
   /** The office's compactions in the row, and the context they freed; left out when there were none. */
   readonly compactions?: number;
   readonly freed?: number;
+};
+
+/**
+ * A harness and a model of a row of the report. A row with no harness was saved before the office recorded them ("not
+ * recorded"); one with a harness and no model ran on the harness's default model.
+ */
+export type UsageModelRun = {
+  readonly harnessId?: string;
+  readonly modelId?: string;
+  readonly modelName?: string;
+};
+
+/** What the filters of the report offer: the harnesses and models used in the period on the floor, whatever is filtered. */
+export type UsageFilterOptions = {
+  readonly harnesses: readonly string[];
+  readonly models: readonly {
+    readonly harnessId: string;
+    readonly modelId: string;
+    readonly modelName?: string;
+  }[];
 };
 
 /** Where the tokens of a period went, and how they compare with the office's own history. */
@@ -75,6 +97,10 @@ export type UsageReportView = {
   readonly people: readonly UsageTally<{ readonly staffId: string }>[];
   readonly types: readonly UsageTally<{ readonly agentTypeId: string }>[];
   readonly sources: readonly UsageTally<{ readonly kind: UsageSource }>[];
+  /** Per harness; a row with none (saved before it was recorded) has no `harnessId`. */
+  readonly harnesses: readonly UsageTally<{ readonly harnessId?: string }>[];
+  readonly models: readonly UsageTally<UsageModelRun>[];
+  readonly filters: UsageFilterOptions;
 };
 
 export const USAGE_SOURCES = ['task', 'automation', 'app', 'chat'] as const;
