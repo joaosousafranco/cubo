@@ -292,11 +292,11 @@ describe('MenuSheet', () => {
       scrollsOnItsOwn: panel.className.split(' ').includes('overflow-y-auto'),
       offline: (await within(menu).findByText(/^Reconnecting to the office…/)).textContent,
     }).toEqual({
-      closed: { text: 'SlotsConnected · 0 of 3 working', expanded: 'false' },
+      closed: { text: 'SlotsConnected · 0 of 3 slots in use', expanded: 'false' },
       expanded: 'true',
       controls: true,
       scrollsOnItsOwn: false,
-      offline: 'Reconnecting to the office… · 0 of 3 working',
+      offline: 'Reconnecting to the office… · 0 of 3 slots in use',
     });
   });
 

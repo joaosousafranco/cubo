@@ -34,7 +34,7 @@ async function openSlots(options: Parameters<typeof renderWithOffice>[1] = {}) {
     path: '/floors/:floorId',
     ...options,
   });
-  await rendered.user.click(screen.getByRole('button', { name: /working/ }));
+  await rendered.user.click(screen.getByRole('button', { name: /slots in use/ }));
   return { ...rendered, panel: await screen.findByRole('region', { name: 'Slots' }) };
 }
 
