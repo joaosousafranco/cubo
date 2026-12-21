@@ -34,12 +34,15 @@ function playbookOf(steps: readonly PlaybookStep[], sendBack = 1): TaskPlaybook 
 
 async function office(
   tasks: Task[],
-  options: { floor?: ReturnType<typeof aFloor>; reviews?: boolean } = {},
+  options: { floor?: ReturnType<typeof aFloor>; reviews?: boolean; ritaHiredByHand?: boolean } = {},
 ) {
   const built = testOffice({
     floors: [options.floor ?? aFloor()],
     agentTypes: [anAgentType(), anAgentType({ id: 'tester', title: 'Tester' })],
-    staff: [aStaffMember(), aStaffMember({ id: 'staff-2', name: 'Tess', agentTypeId: 'tester' })],
+    staff: [
+      aStaffMember({ autoHired: !options.ritaHiredByHand }),
+      aStaffMember({ id: 'staff-2', name: 'Tess', agentTypeId: 'tester' }),
+    ],
     tasks,
     reviews: options.reviews,
   });
@@ -134,15 +137,18 @@ describe('PlaybookRunner', () => {
       });
     });
 
-    it('lets the person whose step ended leave when nothing else holds them, and keeps one with other work', async () => {
+    it('lets the person whose step ended leave when nothing else holds them, and keeps one with other work or hired by hand', async () => {
       // Arrange
-      const handedOver = async (other: Task[]) => {
-        const built = await office([
-          idleWith(
-            playbookOf([step('Build', by('software-engineer')), step('Test', by('tester'))]),
-          ),
-          ...other,
-        ]);
+      const handedOver = async (other: Task[], ritaHiredByHand = false) => {
+        const built = await office(
+          [
+            idleWith(
+              playbookOf([step('Build', by('software-engineer')), step('Test', by('tester'))]),
+            ),
+            ...other,
+          ],
+          { ritaHiredByHand },
+        );
         replied(built, 'Built it.');
         await built.playbooks.turnEnded(built.journal.get('task-1')!);
         await flush();
@@ -155,11 +161,13 @@ describe('PlaybookRunner', () => {
       // Act
       const alone = await handedOver([]);
       const busy = await handedOver([aTask({ id: 'task-2', status: 'idle' })]);
+      const byHand = await handedOver([], true);
 
       // Assert: Tess stays for the step queued for her type.
-      expect({ alone, busy }).toEqual({
+      expect({ alone, busy, byHand }).toEqual({
         alone: { staff: ['Tess'], left: [['Rita']] },
         busy: { staff: ['Rita', 'Tess'], left: [] },
+        byHand: { staff: ['Rita', 'Tess'], left: [] },
       });
     });
 

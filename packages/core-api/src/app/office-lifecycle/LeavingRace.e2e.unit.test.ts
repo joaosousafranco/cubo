@@ -98,31 +98,25 @@ describe('A task that comes while its type is swept (end to end with a real ACP 
   describe('happy path', () => {
     it(`keeps the task and a person for it, and closes nothing else, at every moment of the sweep (${LOOPS * MOMENTS.length} runs)`, async () => {
       // Arrange
-      const { floorId, departmentId } = await aFloor();
+      const { floorId } = await aFloor();
       const outcomes: unknown[] = [];
       const ended = new Set<string>();
 
       for (let run = 0; run < LOOPS * MOMENTS.length; run++) {
         const moment = MOMENTS[run % MOMENTS.length]!;
-        const ana = valueIn(
-          await office.run('staff.hire', {
-            floorId,
-            departmentId,
-            agentTypeId: 'software-engineer',
-            name: `Ana ${run}`,
-          }),
-          created,
-        ).id;
+        // The office hires Ana for her own task, on the empty floor: someone it hired leaves once nothing holds them.
         const { task: own } = valueIn(
           await office.run('tasks.create', {
             floorId,
             prompt: 'Look at the README',
-            target: { kind: 'person', staffId: ana },
+            target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+            hireName: `Ana ${run}`,
             finishOnItsOwn: false,
           }),
           started,
         );
         await vi.waitFor(() => expect(office.task(own.id)?.status).toBe('idle'), WAIT);
+        const ana = office.task(own.id)!.staffId!;
         const met = meetAt(moment, floorId, ana);
 
         // Act

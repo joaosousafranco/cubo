@@ -113,7 +113,7 @@ export const pt: Dictionary = {
   },
   floor: {
     about:
-      'Um piso é uma pasta de projeto. Os seus departamentos têm as pessoas que contratou; dê uma tarefa e a pessoa certa pega nela. Num piso git, cada tarefa trabalha numa worktree própria. Cada pessoa sai do piso quando a sua última tarefa é fechada.',
+      'Um piso é uma pasta de projeto. Os seus departamentos têm as pessoas que contratou; dê uma tarefa e a pessoa certa pega nela. Num piso git, cada tarefa trabalha numa worktree própria. Quem o escritório contratou sai do piso quando a sua última tarefa é fechada; quem contrata fica até o despedir.',
     look: 'Vista do piso',
     git: 'git',
     gitBranch: 'git · {{branch}}',

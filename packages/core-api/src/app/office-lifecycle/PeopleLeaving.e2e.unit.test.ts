@@ -46,6 +46,7 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
     return { floorId: floor.id, departmentId: departments[0].id };
   }
 
+  /** Someone the user hires by hand: they stay until fired. */
   async function hire(floorId: string, departmentId: string, name: string, agentTypeId: string) {
     return valueIn(
       await office.run('staff.hire', { floorId, departmentId, agentTypeId, name }),
@@ -92,11 +93,22 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
   }
 
   describe('happy path', () => {
-    it('lets a person go as soon as their task closes, with no time left to wait', async () => {
+    it('lets a person the office hired go as soon as their task closes, with no time left to wait', async () => {
       // Arrange
-      const { floorId, departmentId } = await aFloor();
-      const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
-      const taskId = await aTaskFor(floorId, ana);
+      const { floorId } = await aFloor();
+      const { task } = valueIn(
+        await office.run('tasks.create', {
+          floorId,
+          prompt: 'Look at the README',
+          target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+          hireName: 'Ana',
+          finishOnItsOwn: false,
+        }),
+        started,
+      );
+      const taskId = task.id;
+      await vi.waitFor(() => expect(office.task(taskId)?.status).toBe('idle'), WAIT);
+      const ana = office.task(taskId)?.staffId;
 
       // Act
       const closed = await office.run('tasks.close', { taskId });
@@ -141,7 +153,7 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
       expect(await names()).not.toContain('Ana');
     }, 60_000);
 
-    it('on the first start, lets go at once the people an earlier office kept waiting in the lounge, in one notice', async () => {
+    it('on the first start, lets go at once the people an earlier office hired for tasks and kept waiting in the lounge, in one notice, and keeps those hired by hand', async () => {
       // Arrange: an office of an earlier build, its lounge counting down.
       const { floorId, departmentId } = await aFloor();
       const ana = await hire(floorId, departmentId, 'Ana', 'software-engineer');
@@ -191,8 +203,9 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
         .parse(await read(join('floors', floorId, 'floor.json')));
       expect(before).toEqual(['Ana', 'Inês', 'Joana', 'Rui']);
       expect({ afterFirst, afterSecond }).toEqual({
-        afterFirst: { staff: ['Inês', 'Joana'], left: [['Ana', 'Rui']] },
-        afterSecond: { staff: ['Inês', 'Joana'], left: [['Ana', 'Rui']] },
+        // Rui was hired by hand: he stays, though his task closed.
+        afterFirst: { staff: ['Inês', 'Joana', 'Rui'], left: [['Ana']] },
+        afterSecond: { staff: ['Inês', 'Joana', 'Rui'], left: [['Ana']] },
       });
       // This build, reading data a later build wrote, skips the notice kind it does not know and keeps the rest; it also
       // leaves the floor's retired release setting in floor.json as it was, so an earlier build would still find it. No

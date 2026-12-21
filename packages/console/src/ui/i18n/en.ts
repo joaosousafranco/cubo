@@ -111,7 +111,7 @@ export const en = {
   },
   floor: {
     about:
-      'A floor is a project folder. Its departments hold the people you hired; give a task and the right person picks it up. On a git floor each task works in a worktree of its own. People leave the floor once their last task closes.',
+      'A floor is a project folder. Its departments hold the people you hired; give a task and the right person picks it up. On a git floor each task works in a worktree of its own. People the office hired leave the floor once their last task closes; people you hire stay until you fire them.',
     look: 'Floor look',
     git: 'git',
     gitBranch: 'git · {{branch}}',
