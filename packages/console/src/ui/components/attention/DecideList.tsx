@@ -272,7 +272,8 @@ function DecisionRow({
             {t(ASKED[decision.display.need], { name, task: decision.task.title })} ·{' '}
             <Waiting since={decision.since} />
           </p>
-          {decision.task.pendingPermission && (
+          {/* A permission has its own row; a question row shows only the question the agent asks. */}
+          {decision.task.pendingPermission?.question && (
             <RequestCard
               request={decision.task.pendingPermission}
               personName={name}
