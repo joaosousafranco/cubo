@@ -275,7 +275,7 @@ describe('the board version', () => {
     // Act
     const runs = [
       board(['add', card, '--by', 'Ada']),
-      board(['start', 'abc123']),
+      board(['start', 'abc123', '--by', 'Ada']),
       board(['check', 'abc123', '1', '--by', 'Grace']),
       board(['uncheck', 'abc123', '1', '--by', 'Grace']),
       board(['fail', 'abc123', '1', 'red', '--by', 'Grace']),
@@ -635,7 +635,7 @@ describe("--by is required on every verb that changes a card's progress", () => 
     );
 
     // Act
-    const result = board(['start', 'abc123']);
+    const result = board(['brief', 'abc123']);
 
     // Assert
     assert.match(result.out, /answered abc123 --by <your name>/);

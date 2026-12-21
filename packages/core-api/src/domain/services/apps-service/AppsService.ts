@@ -1,6 +1,7 @@
 import {
   type AppGrants,
   type AppRun,
+  type AppRunNote,
   type AppRunner,
   MAX_WALL_SCREENS,
 } from '@cubo/contract/kernel/Apps';
@@ -422,7 +423,7 @@ export class AppsService {
     const [run, failure] = await this.run(appId, commandName, 'automation', floorId, input);
     if (failure) return Fail(failure);
     const looked = run.ok ? run.output : `The command did not succeed:\n${run.output}`;
-    return Ok(run.note ? `${looked}\n\n${run.note}` : looked);
+    return Ok(run.note ? `${looked}\n\n${this.appRules.noteText(run.note)}` : looked);
   }
 
   /** Whether an automation on a floor may run the command: the app is there, has it, and lets automations run it. */
@@ -481,30 +482,28 @@ export class AppsService {
    * still one of the office's, or else the app's own.
    * Either way the user must have let the app hand work to its lead, which an app without its own lead cannot be.
    */
-  private async handOff(appId: string, printed: string, floorId: string): Promise<string> {
+  private async handOff(appId: string, printed: string, floorId: string): Promise<AppRunNote> {
     const app = this.apps.get(appId);
-    if (!app) return 'The app was removed while its command ran, so its lead did not start.';
+    if (!app) return { kind: 'appRemoved' };
     const { request, agentTypeId } = this.appRules.leadRequest(printed);
-    if (!request) return 'It printed nothing, so its lead did not start.';
-    if (!app.lead) return `${app.title} has no lead, so no lead started.`;
-    if (!app.grants.lead)
-      return `${app.title} may not hand work to its lead, so its lead did not start.`;
+    if (!request) return { kind: 'nothingPrinted' };
+    if (!app.lead) return { kind: 'noLead', app: app.title };
+    if (!app.grants.lead) return { kind: 'leadOff', app: app.title };
     if (agentTypeId !== undefined && !this.appRules.mayLead(app, agentTypeId))
-      return `Its lead did not start: "${agentTypeId}" is not one of the agent types ${app.title} may hand work to.`;
+      return { kind: 'leadNotAllowed', app: app.title, agentType: agentTypeId };
     if (agentTypeId !== undefined) {
       const [types, unread] = await this.agentTypes.list();
-      if (unread) return 'Its lead did not start: the office could not read its agent types.';
+      if (unread) return { kind: 'agentTypesUnread' };
       if (!types.some((type) => !type.temporary && type.id === agentTypeId))
-        return `Its lead did not start: "${agentTypeId}" is not an agent type of the office.`;
+        return { kind: 'unknownAgentType', agentType: agentTypeId };
     }
     const [started, failure] = await this.startLead(app, request, floorId, agentTypeId ?? app.lead);
     if (failure) {
-      const why = isFailure(InvalidAppFailure)(failure)
-        ? failure.message
-        : 'the office could not start its task.';
-      return `Its lead did not start: ${why}`;
+      return isFailure(InvalidAppFailure)(failure)
+        ? { kind: 'notStarted', detail: failure.message }
+        : { kind: 'notStarted' };
     }
-    return `Started its lead: task ${started.taskId}.`;
+    return { kind: 'started', taskId: started.taskId };
   }
 
   /** The app on every floor, or only on its own floor again; on every floor only when no other app has its name. */

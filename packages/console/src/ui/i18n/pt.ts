@@ -1609,6 +1609,21 @@ export const pt: Dictionary = {
     running: 'A correr…',
     off: 'Desligado',
     ran: '{{when}}, por {{by}}',
+    note: {
+      started: 'Pôs o seu líder a trabalhar: tarefa {{taskId}}.',
+      appRemoved: 'A app foi removida enquanto o comando corria, por isso o seu líder não começou.',
+      nothingPrinted: 'Não escreveu nada, por isso o seu líder não começou.',
+      noLead: '{{app}} não tem líder, por isso nenhum líder começou.',
+      leadOff: '{{app}} não pode passar trabalho ao seu líder, por isso o seu líder não começou.',
+      leadNotAllowed:
+        'O seu líder não começou: “{{agentType}}” não é um dos tipos de agente a quem {{app}} pode passar trabalho.',
+      unknownAgentType:
+        'O seu líder não começou: “{{agentType}}” não é um tipo de agente do escritório.',
+      agentTypesUnread:
+        'O seu líder não começou: o escritório não conseguiu ler os seus tipos de agente.',
+      notStarted: 'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
+      notStartedBecause: 'O seu líder não começou: {{detail}}',
+    },
     by: { you: 'si', tool: 'uma pessoa', automation: 'uma automatização' },
     ok: 'Correu bem',
     failed: 'Falhou',

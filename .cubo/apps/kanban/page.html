@@ -22,7 +22,7 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 0.06);
   }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #0e0e10;
       --column: #19191c;
       --card: #222226;
@@ -38,6 +38,23 @@
       --shadow: none;
     }
   }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e0e10;
+    --column: #19191c;
+    --card: #222226;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --line: #34343a;
+    --accent: #8fb0ff;
+    --accent-ink: #10131c;
+    --ok: #5fd08a;
+    --warn: #f0b45a;
+    --err: #ff8a80;
+    --drop: #26324d;
+    --shadow: none;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { background: var(--bg); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -170,7 +187,11 @@
       aLead: 'a lead',
       start: 'Start',
       startLabel: 'Start "{title}"',
-      startNotYet: 'Starting a card from the board comes with the Start command; it is not switched on yet.',
+      startAsked: 'Asked to start "{title}". A lead starts it only while both switches are on in Library › Apps: the Start command itself, and handing work to the lead.',
+      startWaiting: 'Waiting for the lead to pick up the card…',
+      startWaitingReason: 'Waiting for the lead to pick up this card.',
+      startNoLead: 'No lead has picked up the card yet. If none is coming, check both switches in Library › Apps.',
+      startDrop: 'To start a card, use its Start button.',
       onlyTodoToDoing: 'Cards only move from Todo to In progress.',
       clearDone: 'Clear done',
       confirmClear: 'Delete {count} done cards?',
@@ -243,7 +264,11 @@
       aLead: 'um líder',
       start: 'Iniciar',
       startLabel: 'Iniciar "{title}"',
-      startNotYet: 'Iniciar um cartão a partir do quadro chega com o comando Iniciar; ainda não está ativo.',
+      startAsked: 'Pedido para iniciar "{title}". Um líder só o inicia com os dois interruptores ligados em Biblioteca › Aplicações: o próprio comando Iniciar e a entrega de trabalho ao líder.',
+      startWaiting: 'À espera que o líder pegue no cartão…',
+      startWaitingReason: 'À espera que o líder pegue neste cartão.',
+      startNoLead: 'Ainda nenhum líder pegou no cartão. Se nenhum vier, verifique os dois interruptores em Biblioteca › Aplicações.',
+      startDrop: 'Para iniciar um cartão, use o botão Iniciar.',
       onlyTodoToDoing: 'Os cartões só passam de Por fazer para Em curso.',
       clearDone: 'Limpar feitos',
       confirmClear: 'Apagar {count} cartões feitos?',
@@ -299,22 +324,39 @@
       ],
     },
   };
-  const LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
-  const LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
-  document.documentElement.lang = LOCALE;
+  // The console tells the page its language and theme in every cubo:state message; navigator.language and
+  // prefers-color-scheme only stand in until it does (and for an older console that does not say).
+  let LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
+  let LOCALE;
+  let DATE;
+  let TIME;
+  /** Sets the page's language: its texts, its date formats and <html lang>. The caller renders. */
+  function setLanguage(lang) {
+    LANG = lang;
+    LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
+    document.documentElement.lang = LOCALE;
+    DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
+    TIME = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
+    document.getElementById('heading').textContent = t('title');
+  }
+  /** Sets the page's theme; without one the page follows prefers-color-scheme. */
+  function setTheme(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }
   function t(key, values) {
     const text = TEXT[LANG][key];
     if (typeof text !== 'string') return text;
     return text.replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
   }
-  const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
-  const TIME = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
   function when(iso) {
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? '' : DATE.format(date);
   }
 
   const REFRESH_MS = 10000;
+  /** How long the page waits for a lead to move a card out of Todo before it says none has. A lead can take a while. */
+  const WAIT_CAP_MS = 120000;
   const COLUMNS = ['todo', 'in-progress', 'done'];
   const SECTION_KEYS = ['what', 'why', 'how', 'acceptanceCriteria', 'assumptions', 'risks', 'tradeoffs', 'dependencies', 'estimate', 'security'];
   const AUTO = [false, true, true, false, false, true];
@@ -326,13 +368,16 @@
   let confirming = false;
   let focusConfirm = false;
   let dragged = null;
-  let notice = { text: '', error: false };
+  /** The cards asked to start that are still in Todo, by id: their cap timer, and whether the cap has passed. */
+  const waiting = new Map();
+  /** The message on show for what the user just did; the waiting notice is not kept here, it is derived from `waiting`. */
+  let notice = { text: '', error: false, asked: false };
   /** The card whose details are open, and the button to give focus back to when they close. */
   let openId = null;
   let returnFocus = null;
 
-  function post(command) {
-    parent.postMessage({ type: 'cubo:run', command }, '*');
+  function post(command, input) {
+    parent.postMessage(input === undefined ? { type: 'cubo:run', command } : { type: 'cubo:run', command, input }, '*');
   }
   function refresh() {
     if (!running.includes('state')) post('state');
@@ -340,9 +385,38 @@
   function find(id) {
     return board.tasks.find((task) => task.id === id);
   }
-  function say(text, error = false) {
-    notice = { text, error };
+  function say(text, error = false, asked = false) {
+    notice = { text, error, asked };
     render();
+  }
+  /** What the cards waiting for a lead say: the warning once a cap has passed, else the neutral wait; nothing when none wait. */
+  function waitingNotice() {
+    const entries = [...waiting.values()];
+    if (entries.some((entry) => entry.capped)) return { text: t('startNoLead'), error: true };
+    if (entries.length > 0) return { text: t('startWaiting'), error: false };
+    return { text: '', error: false };
+  }
+  /** Stops waiting for a card: its timer, and its notice when it was the one on show. */
+  function stopWaiting(id) {
+    clearTimeout(waiting.get(id)?.timer);
+    waiting.delete(id);
+  }
+  function startWaiting(id) {
+    stopWaiting(id);
+    const entry = { capped: false, timer: 0 };
+    entry.timer = setTimeout(() => {
+      entry.capped = true;
+      // Only the "asked" notice gives way to the warning: an error the user has not read stays.
+      if (notice.asked) notice = { text: '', error: false, asked: false };
+      render();
+    }, WAIT_CAP_MS);
+    waiting.set(id, entry);
+  }
+  /** A card that left Todo has its lead (or is gone): stop waiting for it. */
+  function settleWaiting() {
+    for (const id of [...waiting.keys()]) {
+      if (find(id)?.status !== 'todo') stopWaiting(id);
+    }
   }
 
   function element(tag, className, text) {
@@ -459,13 +533,26 @@
     }
 
     if (task.status === 'todo') {
-      // Start stays inert until the board can start a lead (the Start command): it explains instead.
+      // Start runs the app's Start command with the card id; the platform hands the brief to the lead if allowed.
       const start = element('button', 'start', t('start'));
       start.type = 'button';
       start.dataset.role = 'start';
-      start.setAttribute('aria-disabled', 'true');
+      const asked = waiting.get(task.id);
+      const holding = asked !== undefined && !asked.capped;
+      if (running.includes('start') || holding) start.setAttribute('aria-disabled', 'true');
       start.setAttribute('aria-label', t('startLabel', { title: task.title }));
-      start.addEventListener('click', () => say(t('startNotYet')));
+      if (holding) {
+        start.title = t('startWaitingReason');
+        start.setAttribute('aria-describedby', 'message');
+      }
+      start.addEventListener('click', () => {
+        const pending = waiting.get(task.id);
+        if (running.includes('start') || (pending && !pending.capped)) return;
+        startWaiting(task.id);
+        // The notice first, so the user reads both switches before the run: either one off means no lead starts.
+        say(t('startAsked', { title: task.title }), false, true);
+        post('start', task.id);
+      });
       item.append(start);
       item.draggable = true;
       item.addEventListener('dragstart', (event) => {
@@ -593,9 +680,10 @@
     }
     renderClear(board.tasks.filter((task) => task.status === 'done').length);
     const message = document.getElementById('message');
-    message.textContent = notice.text;
-    message.className = notice.error ? 'message error' : 'message';
-    message.hidden = !notice.text;
+    const shown = notice.text ? notice : waitingNotice();
+    message.textContent = shown.text;
+    message.className = shown.error ? 'message error' : 'message';
+    message.hidden = !shown.text;
     renderDetails();
   }
 
@@ -709,7 +797,7 @@
       target.classList.remove('over');
       if (!dragged) return;
       dragged = null;
-      say(column === 'in-progress' ? t('startNotYet') : t('onlyTodoToDoing'));
+      say(column === 'in-progress' ? t('startDrop') : t('onlyTodoToDoing'));
     });
   }
 
@@ -740,7 +828,16 @@
   window.addEventListener('message', (event) => {
     const data = event.data;
     if (event.source !== parent || !data || data.type !== 'cubo:state') return;
+    if (data.language === 'en' || data.language === 'pt') setLanguage(data.language);
+    if (data.theme !== undefined) setTheme(data.theme);
+    const wasStarting = running.includes('start');
     running = Array.isArray(data.running) ? data.running : [];
+    // Start prints the lead's brief, not the board: read the board again when it ends. The wait began at the click:
+    // the page is not guaranteed to see the run (a fast one can start and end between two state messages).
+    if (wasStarting && !running.includes('start')) {
+      refresh();
+      if (notice.asked) notice = { text: '', error: false, asked: false };
+    }
     if (typeof data.state === 'string') {
       try {
         const next = JSON.parse(data.state);
@@ -748,6 +845,7 @@
           board = next;
           loaded = true;
           syncedAt = new Date();
+          settleWaiting();
         }
       } catch {
         // Not a board: keep the last one.
@@ -756,7 +854,7 @@
     render();
   });
 
-  document.getElementById('heading').textContent = t('title');
+  setLanguage(LANG);
   render();
   refresh();
   setInterval(refresh, REFRESH_MS);
