@@ -32,6 +32,7 @@ import { useDialogs } from '../dialogs/DialogsContext';
 import { answerLabel } from '../drawer/answerLabel';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
+import { PlaybookStepActions } from '../drawer/PlaybookSteps';
 import { failureMessage } from '../failures/failureMessage';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -418,7 +419,9 @@ function DecisionRow({
           )}
           <NeedsQuestions task={decision.task} personName={name} />
           {decision.display.need === 'message' && <MessageBox task={decision.task} name={name} />}
-          <div>
+          {/* A playbook step offers its own actions here, the drawer's same buttons, beside opening its task. */}
+          <div className="flex flex-wrap gap-2">
+            {decision.display.need === 'step' && <PlaybookStepActions task={decision.task} />}
             <OpenTask task={decision.task} />
           </div>
         </Row>
