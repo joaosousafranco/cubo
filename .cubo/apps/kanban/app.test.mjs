@@ -297,6 +297,52 @@ describe('page.html in a browser', { skip: SKIP_PAGE }, () => {
     assert.doesNotMatch(app.text(), /No lead has picked up/);
   });
 
+  test('a second card\'s Start notice does not lose the first card\'s wait: it comes back on its own', () => {
+    // Arrange
+    const app = loadPage();
+    const both = () => [card('aaa111'), card('bbb222')];
+    app.send(both());
+    app.startButtonOf('aaa111').click();
+    app.send(both(), ['start']);
+    app.send(both(), []);
+
+    // Act
+    app.startButtonOf('bbb222').click();
+    const asked = app.text();
+    app.send(both(), ['start']);
+    app.send(both(), []);
+
+    // Assert
+    assert.match(asked, /Asked to start "/);
+    assert.match(app.text(), /Waiting for the lead/);
+    assert.doesNotMatch(app.text(), /Asked to start/);
+  });
+
+  test('the cap does not replace a message the user has not read, and Start still re-enables', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([card('abc123')]);
+    app.startButton().click();
+    app.send([card('abc123')], ['start']);
+    app.send([card('abc123')], []);
+    const doc = app.window.document;
+    const drag = (type, target) => {
+      const event = new app.window.Event(type, { bubbles: true, cancelable: true });
+      event.dataTransfer = { setData() {}, effectAllowed: '', dropEffect: '' };
+      target.dispatchEvent(event);
+    };
+    drag('dragstart', doc.querySelector('.card'));
+    drag('drop', doc.getElementById('in-progress'));
+
+    // Act
+    app.fire();
+
+    // Assert
+    assert.match(app.text(), /To start a card, use its Start button\./);
+    assert.doesNotMatch(app.text(), /No lead has picked up/);
+    assert.equal(app.startButton().getAttribute('aria-disabled'), null);
+  });
+
   test('the wait and the warning are in Portuguese for a Portuguese browser', () => {
     // Arrange
     const app = loadPage('pt-PT');

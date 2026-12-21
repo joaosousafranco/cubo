@@ -338,7 +338,8 @@
   let dragged = null;
   /** The cards asked to start that are still in Todo, by id: their cap timer, and whether the cap has passed. */
   const waiting = new Map();
-  let notice = { text: '', error: false, waiting: false };
+  /** The message on show for what the user just did; the waiting notice is not kept here, it is derived from `waiting`. */
+  let notice = { text: '', error: false, asked: false };
   /** The card whose details are open, and the button to give focus back to when they close. */
   let openId = null;
   let returnFocus = null;
@@ -352,16 +353,16 @@
   function find(id) {
     return board.tasks.find((task) => task.id === id);
   }
-  function say(text, error = false) {
-    notice = { text, error, waiting: false };
+  function say(text, error = false, asked = false) {
+    notice = { text, error, asked };
     render();
   }
   /** What the cards waiting for a lead say: the warning once a cap has passed, else the neutral wait; nothing when none wait. */
   function waitingNotice() {
     const entries = [...waiting.values()];
-    if (entries.some((entry) => entry.capped)) return { text: t('startNoLead'), error: true, waiting: true };
-    if (entries.length > 0) return { text: t('startWaiting'), error: false, waiting: true };
-    return { text: '', error: false, waiting: false };
+    if (entries.some((entry) => entry.capped)) return { text: t('startNoLead'), error: true };
+    if (entries.length > 0) return { text: t('startWaiting'), error: false };
+    return { text: '', error: false };
   }
   /** Stops waiting for a card: its timer, and its notice when it was the one on show. */
   function stopWaiting(id) {
@@ -373,7 +374,8 @@
     const entry = { capped: false, timer: 0 };
     entry.timer = setTimeout(() => {
       entry.capped = true;
-      notice = waitingNotice();
+      // Only the "asked" notice gives way to the warning: an error the user has not read stays.
+      if (notice.asked) notice = { text: '', error: false, asked: false };
       render();
     }, WAIT_CAP_MS);
     waiting.set(id, entry);
@@ -383,7 +385,6 @@
     for (const id of [...waiting.keys()]) {
       if (find(id)?.status !== 'todo') stopWaiting(id);
     }
-    if (notice.waiting) notice = waitingNotice();
   }
 
   function element(tag, className, text) {
@@ -517,7 +518,7 @@
         if (running.includes('start') || (pending && !pending.capped)) return;
         startWaiting(task.id);
         // The notice first, so the user reads both switches before the run: either one off means no lead starts.
-        say(t('startAsked', { title: task.title }));
+        say(t('startAsked', { title: task.title }), false, true);
         post('start', task.id);
       });
       item.append(start);
@@ -647,9 +648,10 @@
     }
     renderClear(board.tasks.filter((task) => task.status === 'done').length);
     const message = document.getElementById('message');
-    message.textContent = notice.text;
-    message.className = notice.error ? 'message error' : 'message';
-    message.hidden = !notice.text;
+    const shown = notice.text ? notice : waitingNotice();
+    message.textContent = shown.text;
+    message.className = shown.error ? 'message error' : 'message';
+    message.hidden = !shown.text;
     renderDetails();
   }
 
@@ -800,7 +802,7 @@
     // the page is not guaranteed to see the run (a fast one can start and end between two state messages).
     if (wasStarting && !running.includes('start')) {
       refresh();
-      if (waiting.size > 0) notice = waitingNotice();
+      if (notice.asked) notice = { text: '', error: false, asked: false };
     }
     if (typeof data.state === 'string') {
       try {
