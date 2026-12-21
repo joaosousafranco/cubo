@@ -1,10 +1,11 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 
 import { aFloor, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { RAIL_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { Elevator } from './Elevator';
 
 describe('Elevator', () => {
@@ -29,9 +30,20 @@ describe('Elevator', () => {
       'link',
     );
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
-      ['2billing1 free', null],
+      ['2billing1 without work', null],
       ['1orders-api2 working1 needs you1 queued', 'page'],
     ]);
+  });
+
+  it('names people without work as the floor header does, in Portuguese too', async () => {
+    // Arrange
+    renderWithOffice(<Elevator />, { ...route, snapshot });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect(screen.getByText('1 sem trabalho')).toBeInTheDocument();
   });
 
   it('writes its title and the floor counts in the rail text at 80%, the strength that reads on the rail', () => {
