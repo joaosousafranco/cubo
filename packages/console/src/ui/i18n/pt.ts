@@ -45,7 +45,6 @@ export const pt: Dictionary = {
   bubble: {
     thinking: 'a pensar…',
     compacting: 'a compactar…',
-    waitingFor: 'à espera de {{who}}',
     new: 'acabou de ser contratado',
     nextRound: 'próxima ronda em {{time}}',
   },
@@ -185,7 +184,8 @@ export const pt: Dictionary = {
     starting: 'a arrancar',
     finishing: 'a terminar',
     merging: 'à espera de que o pull request seja integrado',
-    with: 'com {{names}}',
+    with: 'com {{name}}',
+    withMore: 'com {{name}} +{{more}}',
   },
   ending: {
     delivered: 'Entregue',

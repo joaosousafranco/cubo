@@ -20,7 +20,7 @@ export class PersonBubbles {
 
   /**
    * The bubble over a person at their desk, from their most pressing open task and the state every view names: at work, the
-   * operation they are on (or their plan's step), who they wait for or when their next round runs; otherwise that they
+   * operation they are on (or their plan's step), whom their work is with or when their next round runs; otherwise that they
    * need the user and what for, that the work is ready for review or delivered, or that it failed. Nobody in the lounge
    * has one, nor does a person whose task is queued or stopped.
    */
@@ -56,7 +56,7 @@ export class PersonBubbles {
   }
 
   /**
-   * What someone at work is seen doing: who they wait for, their next round, their pull request's merge, that they are
+   * What someone at work is seen doing: whom their work is with (as every view says it), their next round, their pull request's merge, that they are
    * finishing, or their operation, step or thought.
    */
   private workBubble(
@@ -64,15 +64,9 @@ export class PersonBubbles {
     task: TaskView,
     on: WorkingOn | undefined,
   ): PersonBubble {
-    if (on === 'colleagues')
-      return {
-        tone: 'work',
-        says: 'waitingFor',
-        who: this.taskTree.colleaguesAwaited(snapshot, task).join(', '),
-      };
-    const parent = this.selectors.taskById(snapshot, task.parentTaskId);
-    if (on === 'lead' && parent)
-      return { tone: 'work', says: 'waitingFor', who: this.taskTree.workerName(snapshot, parent) };
+    const detail = this.taskTree.stateDetailOf(snapshot, task);
+    if (detail?.kind === 'with')
+      return { tone: 'work', says: 'with', name: detail.name, more: detail.more };
     if (on === 'nextRound' && task.repeat?.nextRunAt)
       return { tone: 'work', says: 'nextRound', at: task.repeat.nextRunAt };
     if (on === 'merge') return { tone: 'work', says: 'merging' };

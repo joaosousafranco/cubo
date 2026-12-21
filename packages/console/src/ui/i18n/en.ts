@@ -43,7 +43,6 @@ export const en = {
   bubble: {
     thinking: 'thinking…',
     compacting: 'compacting…',
-    waitingFor: 'waiting for {{who}}',
     new: 'just hired',
     nextRound: 'next round in {{time}}',
   },
@@ -183,7 +182,8 @@ export const en = {
     starting: 'starting',
     finishing: 'finishing',
     merging: 'waiting for the pull request to merge',
-    with: 'with {{names}}',
+    with: 'with {{name}}',
+    withMore: 'with {{name}} +{{more}}',
   },
   ending: {
     delivered: 'Delivered',

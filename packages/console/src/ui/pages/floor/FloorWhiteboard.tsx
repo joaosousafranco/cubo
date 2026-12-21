@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type BoardCard, type BoardColumn, LivingFloor } from '../../../domain/models/LivingFloor';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { TaskTree } from '../../../domain/models/TaskTree';
 import { useOfficeView, useSnapshot } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
 import { useDock } from '../../components/dock/DockControl';
@@ -31,13 +32,17 @@ export function columnKey(
 
 /**
  * What stands out on a card: what it needs from you, its next round counting down, the step its plan is at, or where its
- * task stands.
+ * task stands, with what follows it in every view (whom it is with, that it is finishing).
  */
 function CardDetail({ card, now }: { card: BoardCard; now: number }) {
   const livingFloor = useInjection(LivingFloor);
   const selectors = useInjection(OfficeSelectors);
+  const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const display = useOfficeView((snapshot) => selectors.displayStateOf(snapshot, card.task));
+  const { display, detail } = useOfficeView((snapshot) => ({
+    display: selectors.displayStateOf(snapshot, card.task),
+    detail: taskTree.stateDetailOf(snapshot, card.task),
+  }));
   if (display.state === 'needsYou') return <>{stateText(t, display)}</>;
   if (card.at !== undefined)
     return (
@@ -45,7 +50,7 @@ function CardDetail({ card, now }: { card: BoardCard; now: number }) {
     );
   if (card.step)
     return <>{t('living.step', { step: card.step, done: card.done, total: card.total })}</>;
-  return <>{stateText(t, display)}</>;
+  return <>{stateText(t, display, detail)}</>;
 }
 
 /** One piece of work on the board: its title, who leads it, and its detail; a lead's card peeks at their work. */

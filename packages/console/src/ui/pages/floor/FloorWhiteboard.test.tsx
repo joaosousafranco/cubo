@@ -92,6 +92,37 @@ describe('FloorWhiteboard', () => {
     });
   });
 
+  it('says whom a lead’s work is with: one colleague by name, several as the first and how many more', () => {
+    // Act
+    renderBoard([
+      aTask({ id: 'one', status: 'idle', title: 'One helper' }),
+      aTask({ id: 'one-a', staffId: 'staff-2', status: 'working', parentTaskId: 'one' }),
+      aTask({ id: 'two', status: 'idle', title: 'Two helpers' }),
+      aTask({
+        id: 'two-a',
+        staffId: 'staff-2',
+        status: 'working',
+        parentTaskId: 'two',
+        createdAt: '2026-12-11T10:00:00.000Z',
+      }),
+      aTask({
+        id: 'two-b',
+        staffId: undefined,
+        agentTypeId: 'tester',
+        status: 'queued',
+        parentTaskId: 'two',
+        createdAt: '2026-12-11T10:01:00.000Z',
+      }),
+    ]);
+    const working = screen.getByRole('region', { name: 'Working, 2' });
+
+    // Assert
+    expect({
+      one: within(working).getByText('Working · with Rui').isConnected,
+      two: within(working).getByText('Working · with Rui +1').isConnected,
+    }).toEqual({ one: true, two: true });
+  });
+
   it('opens a card’s lead in the People pane, and leaves an unassigned card unclickable', async () => {
     // Arrange
     const { user } = renderBoard([

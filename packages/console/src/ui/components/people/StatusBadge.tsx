@@ -5,7 +5,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { OfficeSelectors, type PersonState } from '../../../domain/models/OfficeSelectors';
-import { TaskTree } from '../../../domain/models/TaskTree';
+import { type StateDetail, TaskTree } from '../../../domain/models/TaskTree';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { cn } from '../primitives/utils';
 
@@ -58,10 +58,40 @@ export function needText(
     : t(`need.${display.need}`);
 }
 
-/** Where a task stands in words; one that needs the user also says what for ("Needs you · a question"). */
-export function stateText(t: TFunction, display: DisplayState): string {
+/** The few words after a state, in the user's language: whom it is with, or that it is starting, finishing or merging. */
+export function detailText(t: TFunction, detail: StateDetail): string {
+  switch (detail.kind) {
+    case 'with':
+      return detail.more > 0
+        ? t('state.withMore', { name: detail.name, more: detail.more })
+        : t('state.with', { name: detail.name });
+    case 'starting':
+      return t('state.starting');
+    case 'finishing':
+      return t('state.finishing');
+    case 'merging':
+      return t('state.merging');
+  }
+}
+
+/** What follows a task's state in words: what a task that needs the user waits for, else its detail, when it has one. */
+export function moreText(
+  t: TFunction,
+  display: DisplayState,
+  detail?: StateDetail,
+): string | undefined {
+  if (display.state === 'needsYou') return needText(t, display);
+  return detail ? detailText(t, detail) : undefined;
+}
+
+/**
+ * Where a task stands in words, as every view says it: one that needs the user also says what for ("Needs you · a
+ * question"), and one with a detail says it ("Working · with Rui +1").
+ */
+export function stateText(t: TFunction, display: DisplayState, detail?: StateDetail): string {
   const words = t(stateWords(display));
-  return display.state === 'needsYou' ? `${words} · ${needText(t, display)}` : words;
+  const more = moreText(t, display, detail);
+  return more ? `${words} · ${more}` : words;
 }
 
 /** A task's state or ending, or a person's state, in its words on a pill of its colour. */
@@ -88,9 +118,11 @@ export function StatusBadge({
         className,
       )}
     >
-      <i className="size-1.5 rounded-full" aria-hidden />
-      {t(keyOf(status))}
-      {detail && <span className="font-normal text-muted-foreground">· {detail}</span>}
+      <i className="size-1.5 shrink-0 rounded-full" aria-hidden />
+      <span className="shrink-0">{t(keyOf(status))}</span>
+      {detail && (
+        <span className="min-w-0 truncate font-normal text-muted-foreground">· {detail}</span>
+      )}
     </span>
   );
 }
@@ -124,9 +156,9 @@ export function StatusDot({ task }: { task: TaskView }) {
 }
 
 /**
- * A task's state, or closed work's ending, as every view names it. A working task that waits for its colleagues or its
- * lead says with whom: as a tooltip, or, `detailed` (the task view), in the badge; so does a queued task that is starting,
- * and a working one that is finishing or waits for its pull request to merge.
+ * A task's state, or closed work's ending, as every view names it, with what follows it in every view: what a task that
+ * needs the user waits for, whom a working one is with, or that it is starting, finishing or merging. As a tooltip, or,
+ * `detailed` (the task view and the Tasks list), in the badge.
  */
 export function TaskStatusBadge({
   task,
@@ -140,35 +172,14 @@ export function TaskStatusBadge({
   const taskTree = useInjection(TaskTree);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const { shown, names, starting, on } = useOfficeView((snapshot) => {
-    const display = selectors.displayStateOf(snapshot, task);
-    const parent = selectors.taskById(snapshot, task.parentTaskId);
-    const on = display.state === 'working' ? display.on : undefined;
-    return {
-      shown: shownOf(display),
-      names:
-        on === 'colleagues'
-          ? taskTree.colleaguesAwaited(snapshot, task)
-          : on === 'lead' && parent
-            ? [taskTree.workerName(snapshot, parent)]
-            : [],
-      starting: display.state === 'queued' && display.starting === true,
-      on,
-    };
-  });
-  const words =
-    names.length > 0
-      ? t('state.with', { names: names.join(', ') })
-      : starting
-        ? t('state.starting')
-        : on === 'finishing'
-          ? t('state.finishing')
-          : on === 'merge'
-            ? t('state.merging')
-            : undefined;
+  const { display, detail } = useOfficeView((snapshot) => ({
+    display: selectors.displayStateOf(snapshot, task),
+    detail: taskTree.stateDetailOf(snapshot, task),
+  }));
+  const words = moreText(t, display, detail);
   return (
     <StatusBadge
-      status={shown}
+      status={shownOf(display)}
       className={className}
       title={words}
       detail={detailed ? words : undefined}

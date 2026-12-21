@@ -73,6 +73,15 @@ export type TaskFlow = {
   readonly total: number;
 };
 
+/**
+ * The few words after a task's state that every view says alike: whom a working task is with (the first colleague and how
+ * many more, or the lead its part reports to), that a queued one is starting, or that a working one is finishing or waits
+ * for its pull request to merge.
+ */
+export type StateDetail =
+  | { readonly kind: 'with'; readonly name: string; readonly more: number }
+  | { readonly kind: 'starting' | 'finishing' | 'merging' };
+
 const STOPPED = new Set(['stopped', 'failed']);
 
 /** A task and the sub-tasks given out from it: the Tasks page's list, its team, its lineage and its flow. */
@@ -114,6 +123,24 @@ export class TaskTree {
       .filter((sub) => sub.status !== 'closed')
       .map((sub) => this.workerName(snapshot, sub));
     return [...new Set(names)];
+  }
+
+  /** The words every view says after a task's state, from its display state; none when it has nothing more to say. */
+  stateDetailOf(snapshot: OfficeSnapshot, task: TaskView): StateDetail | undefined {
+    const display = this.selectors.displayStateOf(snapshot, task);
+    if (display.state === 'queued') return display.starting ? { kind: 'starting' } : undefined;
+    if (display.state !== 'working') return undefined;
+    const parent = this.selectors.taskById(snapshot, task.parentTaskId);
+    const names =
+      display.on === 'colleagues'
+        ? this.colleaguesAwaited(snapshot, task)
+        : display.on === 'lead' && parent
+          ? [this.workerName(snapshot, parent)]
+          : [];
+    const [first, ...rest] = names;
+    if (first !== undefined) return { kind: 'with', name: first, more: rest.length };
+    if (display.on === 'finishing') return { kind: 'finishing' };
+    return display.on === 'merge' ? { kind: 'merging' } : undefined;
   }
 
   /** Where the Tasks page lists a task: under its state, or under Closed. */

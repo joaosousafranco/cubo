@@ -1362,7 +1362,7 @@ describe('FloorPage', () => {
       }).toEqual({
         lounge: ['Grace, No task', 'Barbara, No task'],
         ada: 'AdaStopped · Ship the cart',
-        linus: 'LinusWorking · Ada',
+        linus: 'LinusWorking · with Ada',
         lines: 0,
       });
     });
@@ -1530,7 +1530,7 @@ describe('FloorPage', () => {
       ).toEqual([
         ['new', 'just hired'],
         ['hand', 'Needs you · approve Run tests'],
-        ['work', 'waiting for Ada'],
+        ['work', 'Working · with Ada'],
         ['done', 'Ready for review'],
         ['work', 'Writing the tests for the VAT…'],
       ]);
@@ -2090,7 +2090,7 @@ describe('FloorPage', () => {
   describe('board', () => {
     beforeEach(() => localStorage.setItem(LOOK_KEY, 'board'));
 
-    it('shows a card per person at work with their status, agent type and current task, and the rest in the lounge', () => {
+    it('shows a card per person at work with their status, agent type, current task and what it needs, and the rest in the lounge', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
@@ -2102,11 +2102,44 @@ describe('FloorPage', () => {
       expect({ engineering: cards('Engineering'), lounge: cards('Lounge') }).toEqual({
         engineering: [
           'AdaAdaWorkingSoftware EngineerFix the VAT rounding',
-          'GraceGraceNeeds youSoftware EngineerAnswer me',
+          'GraceGraceNeeds youSoftware EngineerAnswer meNeeds you · a question',
           'LinusLinusFailedSoftware EngineerBroken',
         ],
         lounge: ['BarbaraBarbaraNo taskSoftware EngineerWithout work · leaves in 20 h'],
       });
+    });
+
+    it('says on a lead’s card whom their work is with, and on a card that needs you what it needs', () => {
+      // Arrange
+      const delegating = {
+        ...snapshot,
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'part', staffId: 'staff-3', status: 'working', parentTaskId: 'task-1' }),
+          aTask({
+            id: 'task-2',
+            staffId: 'staff-2',
+            title: 'Answer me',
+            status: 'waiting',
+            pendingPermission: {
+              id: 'p',
+              title: 'Run tests',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+        ],
+      };
+
+      // Act
+      renderWithOffice(<FloorPage />, { ...route, snapshot: delegating });
+
+      // Assert
+      const engineering = screen.getByRole('region', { name: 'Engineering' });
+      expect({
+        lead: within(engineering).getByText('Working · with Linus').isConnected,
+        asks: within(engineering).getByText('Needs you · approve Run tests').isConnected,
+      }).toEqual({ lead: true, asks: true });
     });
 
     it('puts beside each portrait the sign the other looks show, named and with a tooltip', () => {
@@ -2255,7 +2288,7 @@ describe('FloorPage', () => {
         'listitem',
       )[0];
       expect(first?.textContent).toBe(
-        'GraceGraceFloor directorNeeds youSoftware EngineerAnswer me',
+        'GraceGraceFloor directorNeeds youSoftware EngineerAnswer meNeeds you · a question',
       );
     });
 

@@ -61,6 +61,42 @@ describe('TasksPage', () => {
     });
   });
 
+  it('says on a card that needs you what it needs, and whom a lead’s work is with', () => {
+    // Act
+    renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Rui' })],
+        tasks: [
+          aTask({ status: 'idle' }),
+          aTask({ id: 'part', staffId: 'staff-2', status: 'working', parentTaskId: 'task-1' }),
+          aTask({
+            id: 'asks',
+            status: 'waiting',
+            pendingPermission: {
+              id: 'p',
+              title: 'Run tests',
+              options: [],
+              requestedAt: '2026-12-11T10:00:00.000Z',
+            },
+          }),
+          aTask({ id: 'rewound', status: 'idle', recap: 'Up to there' }),
+        ],
+      }),
+    });
+
+    // Assert
+    const badges = (name: string) =>
+      Array.from(
+        screen.getByRole('region', { name }).querySelectorAll('[data-state]'),
+        (badge) => badge.textContent,
+      );
+    expect({ needsYou: badges('Needs you'), working: badges('Working') }).toEqual({
+      needsYou: ['Needs you· approve Run tests', 'Needs you· send it a message'],
+      working: ['Working· with Rui', 'Working'],
+    });
+  });
+
   it('searches the tasks, and says when nothing matches', async () => {
     // Arrange
     const { user } = renderWithOffice(<TasksPage />, { ...route, snapshot });

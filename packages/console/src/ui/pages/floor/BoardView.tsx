@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
 import { LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
 import { type DepartmentGroup, OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { TaskTree } from '../../../domain/models/TaskTree';
 import { WorkSigns } from '../../../domain/models/WorkSigns';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useNow } from '../../app/useNow';
@@ -13,6 +14,7 @@ import { Avatar } from '../../components/people/Avatar';
 import { LeadBadge } from '../../components/people/LeadSeat';
 import { PersonHover } from '../../components/people/PersonHover';
 import { leavesIn } from '../../components/people/ReleaseCountdown';
+import { moreText, stateText } from '../../components/people/StatusBadge';
 import { Button } from '../../components/primitives/button';
 import {
   DropdownMenu,
@@ -181,13 +183,20 @@ function BoardPerson({
   const selectors = useInjection(OfficeSelectors);
   const floorLeads = useInjection(FloorLeads);
   // Only this person's part of the office: their card draws again when it changes.
-  const { sign, task, leads, title } = useOfficeView((snapshot) => ({
-    sign: workSigns.workSign(snapshot, person),
-    task: selectors.currentTaskOf(snapshot, person.id),
-    leads: floorLeads.isLead(snapshot, person),
-    title: selectors.agentTypeById(snapshot, person.agentTypeId)?.title,
-  }));
+  const taskTree = useInjection(TaskTree);
+  const { sign, task, leads, title, display, detail } = useOfficeView((snapshot) => {
+    const task = selectors.currentTaskOf(snapshot, person.id);
+    return {
+      sign: workSigns.workSign(snapshot, person),
+      task,
+      leads: floorLeads.isLead(snapshot, person),
+      title: selectors.agentTypeById(snapshot, person.agentTypeId)?.title,
+      display: task && selectors.displayStateOf(snapshot, task),
+      detail: task && taskTree.stateDetailOf(snapshot, task),
+    };
+  });
   const { t } = useTranslation();
+  const more = display && moreText(t, display, detail);
   const leaves = leavesIn(selectors, person.releaseAt, t);
   return (
     <li>
@@ -211,6 +220,11 @@ function BoardPerson({
             </span>
             <span className="block truncate text-xs text-muted-foreground">{title}</span>
             {task && <span className="mt-1 block truncate text-xs">{task.title}</span>}
+            {display && more && (
+              <span className="block truncate text-xs text-muted-foreground">
+                {stateText(t, display, detail)}
+              </span>
+            )}
             {task && <RepeatStatus task={task} className="mt-0.5" />}
             {leaves && (
               <span className="mt-1 block truncate text-xs text-muted-foreground">
