@@ -1471,7 +1471,6 @@ export const pt: Dictionary = {
     pick: 'Escolha um ficheiro para o ver aqui.',
     viewer: 'Visualizador de ficheiros',
     changes: 'Alterações',
-    noChanges: 'Nada mudou desde o último commit.',
     holdsChanges: 'Contém ficheiros alterados',
     change: {
       modified: 'Modificado',
@@ -1832,8 +1831,6 @@ export const pt: Dictionary = {
     tabAgentTypes: 'Tipos de agente',
     tabRules: 'Regras',
     title: 'Biblioteca',
-    subtitle:
-      'Skills que os seus agentes podem usar: cada uma é um SKILL.md com um nome e para que serve. Escolha-as por tipo de agente.',
     add: 'Adicionar skill',
     filter: 'Filtrar skills',
     none: 'Ainda não há skills. Adicione uma com um SKILL.md.',
@@ -1865,8 +1862,6 @@ export const pt: Dictionary = {
     previous: 'Anterior',
     next: 'Seguinte',
     page: '{{page}} de {{pages}}',
-    about:
-      'Cada skill é um SKILL.md: um nome, para que serve e instruções. Os tipos de agente escolhem as skills que as suas pessoas usam; uma pessoa lê uma antes do trabalho que ela cobre.',
     sources: 'Fontes de skills',
     sourcesAbout:
       'Sítios de onde instalar skills: um site de registo, cujas páginas listam skills guardadas em repositórios git, ou um repositório git. Explore uma fonte e instale as skills que quiser. A biblioteca guarda o SKILL.md de cada skill e os ficheiros de texto da sua pasta. Os ficheiros AGENT.md de um repositório também aparecem, e instalam-se como tipos de agente. Um repositório git é também um registo: sincronize-o, fixado num commit, tag ou ramo se quiser, e as suas skills e tipos de agente entram na biblioteca só de leitura nos pisos onde está ligado. O escritório chega a ele por https, ou por ssh.',
@@ -2016,7 +2011,6 @@ export const pt: Dictionary = {
     officeDefault:
       'Este piso segue o modo de execução predefinido do escritório ({{preset}}) até escolher uma predefinição.',
     kind: 'Tipo de ação',
-    levelsFor: '{{kind}}',
     ask: 'Perguntar',
     tell: 'Avisar-me',
     go: 'Avançar',
