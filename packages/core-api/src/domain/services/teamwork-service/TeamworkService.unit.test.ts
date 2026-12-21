@@ -784,7 +784,7 @@ describe('TeamworkService', () => {
       });
     }
 
-    it('closes the colleague’s parts of the task and lets them go from it, telling the lead how to bring them back', async () => {
+    it('closes the colleague’s parts of the task and lets them leave the office at once', async () => {
       // Arrange
       const office = await helped();
 
@@ -799,15 +799,58 @@ describe('TeamworkService', () => {
           return [task.status, task.dismissedAt];
         }),
         changed: office.events.events.at(-1),
+        left: office.staff.all().map((member) => member.id),
+        notices: office.events.notices,
       }).toEqual({
-        text:
-          'Dismissed Bruno: they no longer work on this task and went to the lounge; their unfinished part was dropped. ' +
-          'If you need them again, delegate to "Bruno" by name.',
+        text: 'Dismissed Bruno: they no longer work on this task and left the office; their unfinished part was dropped.',
         parts: [
           ['closed', '2026-12-11T10:00:00.000Z'],
           ['closed', '2026-12-11T10:00:00.000Z'],
           ['idle', undefined],
         ],
+        changed: { type: 'office.changed' },
+        left: ['staff-1', 'staff-3', 'staff-4'],
+        notices: [expect.objectContaining({ kind: 'released', name: 'Bruno' })],
+      });
+    });
+
+    it('keeps a dismissed colleague who still works on another task, and says so', async () => {
+      // Arrange
+      const office = await helped();
+      office.journal.save(
+        aTask({ id: 'sub-7', staffId: 'staff-2', status: 'working', parentTaskId: 'task-9' }),
+      );
+
+      // Act
+      const [text] = await teamwork(office).dismiss('task-1', 'Bruno');
+
+      // Assert
+      expect({ text, left: office.staff.all().map((member) => member.id) }).toEqual({
+        text:
+          'Dismissed Bruno: they no longer work on this task; their unfinished part was dropped. They stay in the office ' +
+          'because they still work on another task.',
+        left: ['staff-1', 'staff-2', 'staff-3', 'staff-4'],
+      });
+    });
+
+    it('still dismisses when the people who are free cannot be let go now, and does not say they left', async () => {
+      // Arrange
+      const office = await helped();
+      office.staff.failOn('remove', STORAGE);
+
+      // Act
+      const [text, failure] = await teamwork(office).dismiss('task-1', 'Bruno');
+
+      // Assert
+      expect({
+        failure,
+        text: text?.startsWith('Dismissed Bruno') && !text.includes('left the office'),
+        dismissed: office.journal.get('sub-1')!.dismissedAt,
+        changed: office.events.events.at(-1),
+      }).toEqual({
+        failure: undefined,
+        text: true,
+        dismissed: '2026-12-11T10:00:00.000Z',
         changed: { type: 'office.changed' },
       });
     });

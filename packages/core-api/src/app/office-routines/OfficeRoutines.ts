@@ -15,7 +15,7 @@ import { STALL_CHECK_MS } from '../../domain/services/turn-watch/TurnWatch';
 
 export const RELEASE_CHECK_MS = 60 * 60 * 1000;
 
-/** What the office does on its own while it runs: repeats, pull requests it follows, idle people, blocked leads, stalled turns. */
+/** What the office does on its own while it runs: repeats, pull requests it follows, people without work, blocked leads, stalled turns. */
 @Injectable()
 export class OfficeRoutines {
   private timers: ReturnType<typeof setInterval>[] = [];
@@ -36,9 +36,9 @@ export class OfficeRoutines {
     // Pull requests the office follows: is their branch in the base yet? Now, and every few minutes after.
     void this.review.follow();
     this.every(FOLLOW_CHECK_MS, () => void this.review.follow());
-    // People without work for longer than their floor allows leave: now, and every hour after.
-    await this.staff.releaseIdle();
-    this.every(RELEASE_CHECK_MS, () => void this.staff.releaseIdle());
+    // People without work who were not let go when their work ended (while the office was closed, say) leave: now, and every hour.
+    await this.staff.releaseFree();
+    this.every(RELEASE_CHECK_MS, () => void this.staff.releaseFree());
     // Each floor's director hears of the leads that look blocked: every minute.
     this.every(WATCH_TICK_MS, () => void this.director.watch());
     // How busy the slots are, a sample a minute, for the count the office suggests.

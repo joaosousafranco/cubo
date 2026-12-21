@@ -48,7 +48,7 @@ const SIZE_RULE =
 
 const DISMISS_RULE =
   '- A colleague whose part reported stays on your task, at their desk, until it closes. No longer need them → ' +
-  'colleagues_dismiss with their name sends them to the lounge; delegate to them by name to bring them back.';
+  'colleagues_dismiss with their name lets them go: they leave the office.';
 
 const SPLIT_RULE =
   "- Your task says the office split the user's request into separate tasks → start each with colleagues_start_task, " +
@@ -261,11 +261,11 @@ export class Teamwork {
 
   /** How a separate task started, for the agent that started it. */
   /** What the lead hears after dismissing a colleague from their task. */
-  describeDismissal(name: string): string {
-    return (
-      `Dismissed ${name}: they no longer work on this task and went to the lounge; their unfinished part was dropped. If ` +
-      `you need them again, delegate to "${name}" by name.`
-    );
+  describeDismissal(name: string, left: boolean): string {
+    const base = `Dismissed ${name}: they no longer work on this task`;
+    return left
+      ? `${base} and left the office; their unfinished part was dropped.`
+      : `${base}; their unfinished part was dropped. They stay in the office because they still work on another task.`;
   }
 
   describeStarted(title: string, outcome: DelegationReceipt['outcome'], person: string): string {

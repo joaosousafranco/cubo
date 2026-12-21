@@ -428,6 +428,31 @@ describe('TaskRunner', () => {
       });
     });
 
+    it.each([
+      ['has no model chosen', { currentModelId: undefined }, { harnessId: 'harness-1' }],
+      [
+        'is on a model its harness did not name',
+        { currentModelId: 'mystery' },
+        { harnessId: 'harness-1', modelId: 'mystery' },
+      ],
+    ])(
+      'counts a turn by the harness alone, or by the model id, when the session %s',
+      async (_case, controls, run) => {
+        // Arrange
+        const turns: Parameters<TokenRecorder['record']>[0][] = [];
+        const context = setup({ usage: { record: (turn) => turns.push(turn) } });
+        context.runtime.controls = { ...context.runtime.controls, ...controls };
+        const { runtime } = await startedFrom(context);
+
+        // Act
+        runtime.lastSession.finishTurn('end_turn', TOKENS);
+        await flush();
+
+        // Assert
+        expect(turns.map((turn) => turn.run)).toEqual([run]);
+      },
+    );
+
     it('counts the office’s compactions of a task in the ledger, under the task its tokens count for', async () => {
       // Arrange
       const compactions: Parameters<NonNullable<TokenRecorder['recordCompaction']>>[0][] = [];

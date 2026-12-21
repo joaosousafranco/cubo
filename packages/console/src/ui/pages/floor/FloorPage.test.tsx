@@ -39,11 +39,7 @@ const snapshot = aSnapshot({
     aPerson(),
     aPerson({ id: 'staff-2', name: 'Grace' }),
     aPerson({ id: 'staff-3', name: 'Linus' }),
-    aPerson({
-      id: 'staff-4',
-      name: 'Barbara',
-      releaseAt: new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString(),
-    }),
+    aPerson({ id: 'staff-4', name: 'Barbara' }),
   ],
   tasks: [
     aTask(),
@@ -200,40 +196,6 @@ describe('FloorPage', () => {
     });
   });
 
-  it('counts everyone in the lounge on its menu item, and fires nobody until the firing is confirmed', async () => {
-    // Arrange
-    const crowded = {
-      ...snapshot,
-      staff: [...snapshot.staff, aPerson({ id: 'staff-9', name: 'Ida' })],
-    };
-    const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot: crowded });
-    await user.click(screen.getByRole('button', { name: 'orders-api' }));
-    const item = await screen.findByRole('menuitem', { name: /Fire everyone in the lounge/ });
-    const count = item.textContent;
-
-    // Act
-    await user.click(item);
-    const dialog = await screen.findByRole('dialog', { name: 'Fire the 2 people in the lounge?' });
-    const asked = client.commands.filter((command) => command.name === 'staff.fireLounge');
-    await user.click(within(dialog).getByRole('button', { name: 'Fire 2 people' }));
-
-    // Assert
-    expect({
-      count,
-      asked,
-      fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
-    }).toEqual({
-      count: 'Fire everyone in the lounge2',
-      asked: [],
-      fired: [
-        {
-          name: 'staff.fireLounge',
-          input: { floorId: 'floor-1', staffIds: ['staff-4', 'staff-9'] },
-        },
-      ],
-    });
-  });
-
   it('offers to hire a floor director while the floor has none', async () => {
     // Arrange
     const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
@@ -278,11 +240,7 @@ describe('FloorPage', () => {
       within(await screen.findByRole('menu'))
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      'Adicionar departamento',
-      'Contratar um diretor do piso',
-      'Despedir todos os que estão na sala de descanso1',
-    ]);
+    ).toEqual(['Adicionar departamento', 'Contratar um diretor do piso']);
   });
 
   it('asks for a department on a floor without any', () => {
@@ -346,50 +304,6 @@ describe('FloorPage', () => {
       before,
       (await screen.findByRole('dialog', { name: 'Add a department' })).isConnected,
     ]).toEqual([null, true]);
-  });
-
-  it('fires the lounge from the floor menu, marked as danger with its count, after asking', async () => {
-    // Arrange
-    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-    const before = screen.queryByRole('button', { name: /Fire everyone in the lounge/ });
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'orders-api' }));
-    const item = await screen.findByRole('menuitem', { name: /Fire everyone in the lounge/ });
-    const danger = item.getAttribute('data-variant');
-    const count = item.textContent;
-    await user.click(item);
-
-    // Assert
-    expect({
-      before,
-      danger,
-      count,
-      dialog: (await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' }))
-        .isConnected,
-    }).toEqual({
-      before: null,
-      danger: 'destructive',
-      count: 'Fire everyone in the lounge1',
-      dialog: true,
-    });
-  });
-
-  it('offers no lounge firing when everyone has work', async () => {
-    // Arrange
-    const { user } = renderWithOffice(<FloorPage />, {
-      ...route,
-      snapshot: aSnapshot({ tasks: [aTask()] }),
-    });
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'orders-api' }));
-    await screen.findByRole('menu');
-
-    // Assert
-    expect(
-      screen.queryByRole('menuitem', { name: /Fire everyone in the lounge/ }),
-    ).not.toBeInTheDocument();
   });
 
   it('leaves New task and the settings to the top bar', () => {
@@ -505,7 +419,7 @@ describe('FloorPage', () => {
     });
   });
 
-  it('sums up who waits for you and who has no work as chips', () => {
+  it('sums up who waits for you as a chip', () => {
     // Act
     renderWithOffice(<FloorPage />, { ...route, snapshot });
 
@@ -515,10 +429,10 @@ describe('FloorPage', () => {
       within(counts)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['1 waiting for you', '1 without work']);
+    ).toEqual(['1 waiting for you']);
   });
 
-  it('hides each chip when its count is nought', () => {
+  it('hides the chip when nobody waits for you', () => {
     // Arrange
     const onlyWaiting = {
       ...snapshot,
@@ -540,105 +454,7 @@ describe('FloorPage', () => {
     ]);
   });
 
-  it('opens the firing of the lounge from the chip of who has no work, and fires them once confirmed', async () => {
-    // Arrange
-    const crowded = {
-      ...snapshot,
-      staff: [...snapshot.staff, aPerson({ id: 'staff-9', name: 'Ida' })],
-    };
-    const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot: crowded });
-    const chip = screen.getByRole('button', { name: 'Fire the people without work' });
-
-    // Act
-    await user.click(chip);
-    const dialog = await screen.findByRole('dialog', { name: 'Fire the 2 people in the lounge?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Fire 2 people' }));
-
-    // Assert
-    expect({
-      text: chip.textContent,
-      title: chip.title,
-      fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
-    }).toEqual({
-      text: '2 without work',
-      title: 'Fire the people without work',
-      fired: [
-        {
-          name: 'staff.fireLounge',
-          input: { floorId: 'floor-1', staffIds: ['staff-4', 'staff-9'] },
-        },
-      ],
-    });
-  });
-
-  it('fires nobody when the firing opened from the chip of who has no work is cancelled', async () => {
-    // Arrange
-    const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-    await user.click(screen.getByRole('button', { name: 'Fire the people without work' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
-
-    // Act
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-    // Assert
-    expect({
-      dialog: screen.queryByRole('dialog'),
-      fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
-    }).toEqual({ dialog: null, fired: [] });
-  });
-
-  it.each([
-    ['Enter', '{Enter}'],
-    ['Space', ' '],
-  ])(
-    'opens the firing of the lounge from the chip of who has no work with %s',
-    async (_key, keys) => {
-      // Arrange
-      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-      screen.getByRole('button', { name: 'Fire the people without work' }).focus();
-
-      // Act
-      await user.keyboard(keys);
-
-      // Assert
-      expect(
-        (await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected,
-      ).toBe(true);
-    },
-  );
-
-  it('offers the firing from the chip of who has no work on the board look', async () => {
-    // Arrange
-    localStorage.setItem(LOOK_KEY, 'board');
-    const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'Fire the people without work' }));
-
-    // Assert
-    expect(
-      (await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' })).isConnected,
-    ).toBe(true);
-  });
-
-  it('names the chip of who has no work in Portuguese', () => {
-    // Arrange
-    renderWithOffice(<FloorPage />, { ...route, snapshot });
-
-    // Act
-    act(() => {
-      void i18n.changeLanguage('pt-PT');
-    });
-
-    // Assert
-    const chip = screen.getByRole('button', { name: 'Despedir quem está sem trabalho' });
-    expect({ text: chip.textContent, title: chip.title }).toEqual({
-      text: '1 sem trabalho',
-      title: 'Despedir quem está sem trabalho',
-    });
-  });
-
-  it('keeps the chip of who waits for you as plain text, and offers no firing when nobody is without work', () => {
+  it('keeps the chip of who waits for you as plain text', () => {
     // Arrange
     const onlyWaiting = { ...snapshot, staff: [aPerson()], tasks: [aTask({ status: 'waiting' })] };
 
@@ -647,21 +463,7 @@ describe('FloorPage', () => {
 
     // Assert
     const counts = screen.getByRole('list', { name: 'On this floor' });
-    expect({
-      buttons: within(counts).queryAllByRole('button'),
-      fire: screen.queryByRole('button', { name: 'Fire the people without work' }),
-    }).toEqual({ buttons: [], fire: null });
-  });
-
-  it('shows only the chip of who has no work when nobody waits for you', () => {
-    // Arrange
-    const onlyIdle = { ...snapshot, staff: [aPerson()], tasks: [] };
-
-    // Act
-    renderWithOffice(<FloorPage />, { ...route, snapshot: onlyIdle });
-
-    // Assert
-    expect(screen.getByRole('list', { name: 'On this floor' }).textContent).toBe('1 without work');
+    expect(within(counts).queryAllByRole('button')).toEqual([]);
   });
 
   describe('zoom', () => {
@@ -895,7 +697,7 @@ describe('FloorPage', () => {
   });
 
   describe('office scene', () => {
-    it('seats everyone at work at a desk with how they are doing, and whoever has none in the lounge', () => {
+    it('seats everyone at a desk with how they are doing, whoever has work or none', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
@@ -906,20 +708,14 @@ describe('FloorPage', () => {
         Array.from(within.querySelectorAll('[role="button"]'))
           .map((button) => button.getAttribute('aria-label'))
           .filter((label) => !WALL.includes(label ?? ''));
-      expect({
-        scene: names(scene),
-        lounge: names(screen.getByRole('group', { name: 'Lounge' })),
-      }).toEqual({
-        scene: [
-          'Ada, Working, thinking',
-          'Grace, Needs you, waiting',
-          'Linus, Failed',
-          'Hire',
-          'Hire',
-          'Barbara, Free',
-        ],
-        lounge: ['Barbara, Free'],
-      });
+      expect(names(scene)).toEqual([
+        'Ada, Working, thinking',
+        'Grace, Needs you, waiting',
+        'Linus, Failed',
+        'Barbara, Free',
+        'Hire',
+        'Hire',
+      ]);
     });
 
     it('rings a person in the focus colour, edged in the page colour, on keyboard focus only', () => {
@@ -1332,14 +1128,10 @@ describe('FloorPage', () => {
       const card = (name: string) =>
         container.querySelector(`[data-name-card="${name}"]`)?.textContent;
       expect({
-        lounge: within(screen.getByRole('group', { name: 'Lounge' }))
-          .getAllByRole('button')
-          .map((button) => button.getAttribute('aria-label')),
         ada: card('Ada'),
         linus: card('Linus'),
         lines: container.querySelectorAll('[data-handoff], [data-card-leader]').length,
       }).toEqual({
-        lounge: ['Grace, Free', 'Barbara, Free'],
         ada: 'AdaShip the cart',
         linus: 'LinusAda',
         lines: 0,
@@ -1376,15 +1168,6 @@ describe('FloorPage', () => {
           a!.y + a!.height <= b!.y ||
           b!.y + b!.height <= a!.y,
       }).toEqual({ plates: 2, apart: true });
-    });
-
-    it('says under their name when someone without work leaves', () => {
-      // Act
-      renderWithOffice(<FloorPage />, { ...route, snapshot });
-
-      // Assert
-      const scene = screen.getByRole('group', { name: 'The office on orders-api' });
-      expect(within(scene).getByText('leaves in 20 h')).toBeInTheDocument();
     });
 
     it('draws a bubble over whoever is at work, waiting for the user or failed, saying so', () => {
@@ -1607,29 +1390,7 @@ describe('FloorPage', () => {
       expect(container.querySelector('[data-bubble]')?.textContent).toBe('next round in 2 h 05');
     });
 
-    it('lets the lounge play: two at the paddle table, facing each other', () => {
-      // Arrange
-      const idle = ['Ada', 'Grace', 'Linus', 'Barbara'].map((name, index) =>
-        aPerson({ id: `staff-${index + 1}`, name }),
-      );
-
-      // Act
-      renderWithOffice(<FloorPage />, {
-        ...route,
-        snapshot: aSnapshot({ floors: snapshot.floors, staff: idle }),
-      });
-
-      // Assert
-      const lounge = screen.getByRole('group', { name: 'Lounge' });
-      expect({
-        swaying: lounge.querySelectorAll('.lounge-sway').length,
-        facing: Array.from(lounge.querySelectorAll('g[transform]')).filter((g) =>
-          g.getAttribute('transform')?.includes('scale(-1 1)'),
-        ).length,
-      }).toEqual({ swaying: 2, facing: 1 });
-    });
-
-    it('stands planters between zones side by side, and gives a lounge on a row of its own a coffee bar', () => {
+    it('stands planters between zones side by side', () => {
       // Arrange
       const [floor] = snapshot.floors;
       const wide = aSnapshot({
@@ -1649,9 +1410,8 @@ describe('FloorPage', () => {
       // Assert
       expect({
         planters: container.querySelectorAll('[data-planter]').length,
-        coffeeBar: container.querySelectorAll('[data-coffee-bar]').length,
         windows: container.querySelectorAll('[data-window]').length > 0,
-      }).toEqual({ planters: 2, coffeeBar: 1, windows: true });
+      }).toEqual({ planters: 2, windows: true });
     });
 
     it('shortens long department names painted on their zone', () => {
@@ -1967,7 +1727,7 @@ describe('FloorPage', () => {
   describe('board', () => {
     beforeEach(() => localStorage.setItem(LOOK_KEY, 'board'));
 
-    it('shows a card per person at work with their status, agent type and current task, and the rest in the lounge', () => {
+    it('shows a card per person at work with their status, agent type and current task, and whoever has none too', () => {
       // Act
       renderWithOffice(<FloorPage />, { ...route, snapshot });
 
@@ -1976,14 +1736,12 @@ describe('FloorPage', () => {
         within(screen.getByRole('region', { name }))
           .getAllByRole('listitem')
           .map((card) => card.textContent);
-      expect({ engineering: cards('Engineering'), lounge: cards('Lounge') }).toEqual({
-        engineering: [
-          'AdaAdaWorkingSoftware EngineerFix the VAT rounding',
-          'GraceGraceNeeds youSoftware EngineerAnswer me',
-          'LinusLinusFailedSoftware EngineerBroken',
-        ],
-        lounge: ['BarbaraBarbaraNo taskSoftware EngineerWithout work · leaves in 20 h'],
-      });
+      expect(cards('Engineering')).toEqual([
+        'AdaAdaWorkingSoftware EngineerFix the VAT rounding',
+        'GraceGraceNeeds youSoftware EngineerAnswer me',
+        'LinusLinusFailedSoftware EngineerBroken',
+        'BarbaraBarbaraNo taskSoftware Engineer',
+      ]);
     });
 
     it('puts beside each portrait the sign the other looks show, named and with a tooltip', () => {
@@ -2068,6 +1826,7 @@ describe('FloorPage', () => {
         },
         { sign: 'Needs you', pill: 'Needs you', dot: 'var(--sign-hand)', beating: false },
         { sign: 'Working, typing', pill: 'Working', dot: 'var(--sign-work)', beating: true },
+        { sign: 'No task', pill: 'No task', dot: 'var(--sign-free)', beating: false },
       ]);
     });
 
@@ -2126,100 +1885,6 @@ describe('FloorPage', () => {
       expect(first?.textContent).toBe(
         'GraceGraceFloor directorNeeds youSoftware EngineerAnswer me',
       );
-    });
-
-    it('says when everyone has work', () => {
-      // Arrange
-      const busy = {
-        ...snapshot,
-        staff: snapshot.staff.filter((person) => person.name !== 'Barbara'),
-      };
-
-      // Act
-      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-
-      // Assert
-      expect(
-        within(screen.getByRole('region', { name: 'Lounge' })).getByText('Everyone has work.'),
-      ).toBeInTheDocument();
-    });
-
-    it('fires the lounge from its header once confirmed', async () => {
-      // Arrange
-      const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-      const lounge = screen.getByRole('region', { name: 'Lounge' });
-
-      // Act
-      await user.click(within(lounge).getByRole('button', { name: 'Fire everyone in the lounge' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
-      await user.click(within(dialog).getByRole('button', { name: 'Fire 1 person' }));
-
-      // Assert
-      expect(client.commands.filter((command) => command.name === 'staff.fireLounge')).toEqual([
-        { name: 'staff.fireLounge', input: { floorId: 'floor-1', staffIds: ['staff-4'] } },
-      ]);
-    });
-
-    it('fires nobody when the firing opened from the lounge header is cancelled', async () => {
-      // Arrange
-      const { user, client } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-      const lounge = screen.getByRole('region', { name: 'Lounge' });
-      await user.click(within(lounge).getByRole('button', { name: 'Fire everyone in the lounge' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
-
-      // Act
-      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-      // Assert
-      expect({
-        dialog: screen.queryByRole('dialog'),
-        fired: client.commands.filter((command) => command.name === 'staff.fireLounge'),
-      }).toEqual({ dialog: null, fired: [] });
-    });
-
-    it('names the firing in the lounge header in Portuguese', () => {
-      // Arrange
-      renderWithOffice(<FloorPage />, { ...route, snapshot });
-
-      // Act
-      act(() => {
-        void i18n.changeLanguage('pt-PT');
-      });
-
-      // Assert
-      const lounge = screen.getByRole('region', { name: 'Sala de descanso' });
-      expect(
-        within(lounge).getByRole('button', {
-          name: 'Despedir todos os que estão na sala de descanso',
-        }).title,
-      ).toBe('Despedir todos os que estão na sala de descanso');
-    });
-
-    it('offers no firing in the lounge header when everyone has work', () => {
-      // Arrange
-      const busy = {
-        ...snapshot,
-        staff: snapshot.staff.filter((person) => person.name !== 'Barbara'),
-      };
-
-      // Act
-      renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
-
-      // Assert
-      expect(
-        within(screen.getByRole('region', { name: 'Lounge' })).queryByRole('button'),
-      ).toBeNull();
-    });
-
-    it('says on their card when someone without work leaves', async () => {
-      // Arrange
-      const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
-
-      // Act
-      await user.click(screen.getByRole('radio', { name: 'Board' }));
-
-      // Assert
-      expect(screen.getByText('Without work · leaves in 20 h')).toBeInTheDocument();
     });
 
     it('says when a department is empty', () => {

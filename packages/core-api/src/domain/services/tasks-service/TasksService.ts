@@ -57,7 +57,7 @@ import { PlaybookLibrary } from '../playbook-library/PlaybookLibrary';
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeService } from '../spec-change-service/SpecChangeService';
-import type { TaskHireFailure } from '../staff-service/StaffService';
+import { StaffService, type TaskHireFailure } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -179,6 +179,7 @@ export class TasksService {
     private readonly attachments: AttachmentStore,
     private readonly events: OfficeEvents,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
+    @Inject(forwardRef(() => StaffService)) private readonly staffService: StaffService,
     @Inject(forwardRef(() => PlaybookLibrary)) private readonly playbooks: PlaybookLibrary,
     private readonly settings: SettingsService,
     private readonly notices: TaskNotices,
@@ -687,7 +688,7 @@ export class TasksService {
   }
 
   /**
-   * Stops the whole task: its sub-tasks stop too (one still waiting for room closes), and their people go to the lounge. The
+   * Stops the whole task: its sub-tasks stop too (one still waiting for room closes), and their people stay: a stopped task can restart. The
    * sessions and the worktree stay, for a restart. The floor director's desk does not stop: it only restarts.
    */
   async stop(
@@ -712,6 +713,9 @@ export class TasksService {
     const stopped = this.journal.get(taskId)!;
     if (stopped.repeat && !stopped.repeat.paused)
       this.journal.save(this.repeat.pauseRepeat(stopped, true, this.clock.now())[0]!);
+    // A sub-task that was still waiting for room closed: its person may be free now.
+    // A storage failure here is not the task's: the hourly check lets them go.
+    await this.staffService.releaseFree(task.floorId);
     return Ok(undefined);
   }
 
@@ -763,6 +767,9 @@ export class TasksService {
     if (failure) return Fail(failure);
     if (!task.following) await this.specChanges.discard(taskId);
     for (const subTask of this.subTasksOf(taskId)) await this.runner.dismiss(subTask.id);
+    // Nobody waits without work: the task's people, now free, leave the office.
+    // A storage failure here is not the task's: the hourly check lets them go.
+    await this.staffService.releaseFree(task.floorId);
     return Ok(undefined);
   }
 

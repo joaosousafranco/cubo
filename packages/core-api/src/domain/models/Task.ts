@@ -70,6 +70,8 @@ export type Task = {
   readonly floorId: string;
   /** Nobody yet: the task waits in the queue for the first person of its agent type to be free, or for a hire. */
   readonly staffId?: string;
+  /** Who gave the task up at a playbook hand-over: they had work, though no task names them any more. */
+  readonly handedOverFrom?: readonly string[];
   readonly agentTypeId: string;
   readonly harnessId: string;
   readonly title: string;
@@ -113,7 +115,7 @@ export type Task = {
   /** A sub-task: part of this task, given to a colleague. It works in that task's folder and reports back to it. */
   readonly parentTaskId?: string;
   /**
-   * A sub-task whose person the task's lead dismissed: they no longer belong to the task and go to the lounge. Until then a
+   * A sub-task whose person the task's lead dismissed: they no longer belong to the task and leave the office. Until then a
    * helper keeps their desk while the task is open, even after their part reported.
    */
   readonly dismissedAt?: string;

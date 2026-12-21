@@ -74,6 +74,16 @@ export class Staffing {
     );
   }
 
+  /**
+   * Had a task: any task, open or closed, was given to them, or they gave one up at a hand-over (which the task keeps).
+   * Someone hired by hand waits for their first.
+   */
+  hadWork(staffId: string, tasks: readonly Task[]): boolean {
+    return tasks.some(
+      (task) => task.staffId === staffId || task.handedOverFrom?.includes(staffId) === true,
+    );
+  }
+
   /** The task a sub-task is part of, unless the lead dismissed its person from it: they still belong to that task. */
   private heldBy(task: Task, tasks: readonly Task[]): Task | undefined {
     return task.dismissedAt ? undefined : tasks.find((other) => other.id === task.parentTaskId);

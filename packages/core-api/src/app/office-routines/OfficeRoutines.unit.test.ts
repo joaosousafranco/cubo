@@ -15,7 +15,7 @@ import { OfficeRoutines, RELEASE_CHECK_MS } from './OfficeRoutines';
 function routines() {
   const repeats = mock<TaskRepeats>({ resume: vi.fn(), runDue: vi.fn(async () => 0) });
   const review = mock<ReviewDesk>({ follow: vi.fn(async () => undefined) });
-  const staff = mock<StaffService>({ releaseIdle: vi.fn(async () => Ok([])) });
+  const staff = mock<StaffService>({ releaseFree: vi.fn(async () => Ok([])) });
   const director = mock<FloorDirector>({ watch: vi.fn(async () => undefined) });
   const slots = mock<SlotWatch>({ sample: vi.fn() });
   const runner = mock<TaskRunner>({ carryOnStalled: vi.fn(async () => undefined) });
@@ -50,7 +50,7 @@ describe('OfficeRoutines', () => {
       // Assert
       expect(repeats.resume).toHaveBeenCalledOnce();
       expect(review.follow).toHaveBeenCalledOnce();
-      expect(staff.releaseIdle).toHaveBeenCalledOnce();
+      expect(staff.releaseFree).toHaveBeenCalledOnce();
     });
 
     it('runs each routine at its own pace', async () => {
@@ -64,7 +64,7 @@ describe('OfficeRoutines', () => {
       // Assert
       expect(repeats.runDue).toHaveBeenCalledTimes(RELEASE_CHECK_MS / REPEAT_TICK_MS);
       expect(review.follow).toHaveBeenCalledTimes(1 + RELEASE_CHECK_MS / FOLLOW_CHECK_MS);
-      expect(staff.releaseIdle).toHaveBeenCalledTimes(2);
+      expect(staff.releaseFree).toHaveBeenCalledTimes(2);
       expect(director.watch).toHaveBeenCalledTimes(RELEASE_CHECK_MS / WATCH_TICK_MS);
       expect(slots.sample).toHaveBeenCalledTimes(RELEASE_CHECK_MS / SAMPLE_MS);
       expect(runner.carryOnStalled).toHaveBeenCalledTimes(RELEASE_CHECK_MS / STALL_CHECK_MS);

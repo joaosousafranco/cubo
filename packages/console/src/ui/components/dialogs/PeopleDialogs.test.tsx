@@ -2,7 +2,6 @@ import { Looks } from '@cubo/contract/kernel/Looks';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
-import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aFloor,
@@ -860,88 +859,6 @@ describe('FireDialog', () => {
 
     // Assert
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-});
-
-describe('FireLoungeDialog', () => {
-  const lounge: DialogRequest = { kind: 'fireLounge', floorId: 'floor-1' };
-  const snapshot = aSnapshot({
-    staff: [
-      aPerson(),
-      aPerson({ id: 'staff-2', name: 'Grace' }),
-      aPerson({ id: 'staff-3', name: 'Linus' }),
-    ],
-    tasks: [
-      aTask({ id: 'done', staffId: 'staff-3', status: 'closed' }),
-      aTask({ staffId: 'staff-2', status: 'stopped', parentTaskId: 'done' }),
-      aTask({ id: 'task-3', staffId: 'staff-3' }),
-    ],
-  });
-
-  it('names who goes and that their stopped tasks close', async () => {
-    // Act
-    renderWithOffice(<Open request={lounge} />, { snapshot });
-
-    // Assert
-    const dialog = await screen.findByRole('dialog', { name: 'Fire the 2 people in the lounge?' });
-    expect(dialog).toHaveTextContent('Who goes: Ada, Grace.');
-    expect(dialog).toHaveTextContent('One of them has stopped tasks');
-  });
-
-  it('fires the lounge as shown and names who got work meanwhile', async () => {
-    // Arrange
-    const { user, client } = renderWithOffice(<Open request={lounge} />, { snapshot });
-    client.commandResults['staff.fireLounge'] = Ok({
-      fired: ['staff-1'],
-      kept: ['staff-2', 'ghost'],
-    });
-    await screen.findByRole('dialog', { name: 'Fire the 2 people in the lounge?' });
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'Fire 2 people' }));
-
-    // Assert
-    expect({ commands: client.commands, dialog: screen.queryByRole('dialog') }).toEqual({
-      commands: [
-        {
-          name: 'staff.fireLounge',
-          input: { floorId: 'floor-1', staffIds: ['staff-1', 'staff-2'] },
-        },
-      ],
-      dialog: null,
-    });
-    expect(toast.info).toHaveBeenCalledWith(
-      'These people got work in the meantime and were not fired: Grace, ghost.',
-    );
-  });
-
-  it('says nothing more when everyone went, and stays open when the firing fails', async () => {
-    // Arrange
-    const { user, client } = renderWithOffice(<Open request={lounge} />);
-    client.commandResults['staff.fireLounge'] = Fail(new OfficeFailure({ name: 'StorageFailure' }));
-    await screen.findByRole('dialog', { name: 'Fire the person in the lounge?' });
-    vi.mocked(toast.info).mockClear();
-
-    // Act
-    await user.click(screen.getByRole('button', { name: 'Fire 1 person' }));
-
-    // Assert
-    expect({
-      toasts: vi.mocked(toast.info).mock.calls,
-      open: screen.queryByRole('dialog') !== null,
-    }).toEqual({
-      toasts: [],
-      open: true,
-    });
-  });
-
-  it('cannot fire an empty lounge', async () => {
-    // Act
-    renderWithOffice(<Open request={lounge} />, { snapshot: aSnapshot({ tasks: [aTask()] }) });
-
-    // Assert
-    await screen.findByRole('dialog', { name: 'Fire the 0 people in the lounge?' });
-    expect(screen.getByRole('button', { name: 'Fire 0 people' })).toBeDisabled();
   });
 });
 

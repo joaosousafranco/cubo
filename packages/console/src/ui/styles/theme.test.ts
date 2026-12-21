@@ -102,9 +102,6 @@ const STATUS =
 const PLAIN_WHITE =
   /(?<![-\w])(?:color|fg|fill|stroke)\s*[:=]\s*["'{]*(?:white|#f{3,4}|#f{6}(?:[0-9a-f]{2})?)\b|\b(?:text|fill|stroke)-(?:white(?![\w-])|\[(?:white|#f{3,4}|#f{6}(?:[0-9a-f]{2})?)\])|\brgba?\(\s*255[\s,]+255[\s,]+255\b/i;
 
-/** The ping-pong net in the office scene: scene art drawn over the table, not text on a status fill. */
-const SCENE_NET_WHITE = 'fill="rgb(255 255 255 / 0.75)"';
-
 /** Tailwind's warning tint, with a numeric or an arbitrary opacity: `bg-warning/15`, `bg-warning/[0.15]`. */
 const WARNING_TINT = /\bbg-warning\/(?:\d+|\[[^\]]+\])/;
 /** Amber text, but not `text-warning-foreground`. */
@@ -298,7 +295,7 @@ describe('the Indigo Ink theme in global.css', () => {
     expect(over('var(--foreground)', 0.5, '#ffffff')).toBe('');
   });
 
-  it('draws the office scene without the old warm hex colours, from the --scene-table tokens', () => {
+  it('draws the office scene without the old warm hex colours, from the --scene tokens', () => {
     // Arrange
     const oldWarm = ['#c0703a', '#b98d62', '#e2c39b', '#d9714f'];
 
@@ -307,8 +304,6 @@ describe('the Indigo Ink theme in global.css', () => {
 
     // Assert
     expect(left).toEqual([]);
-    expect(officeScene).toContain("'var(--scene-table)'");
-    expect(officeScene).toContain("'var(--scene-table-top)'");
     expect(officeScene).toContain('var(--scene-planter)');
   });
 
@@ -437,10 +432,7 @@ describe('the Indigo Ink theme in global.css', () => {
 
   it('writes on status fills with their foreground tokens, never in plain white anywhere in a file', () => {
     // Arrange
-    const sources = Object.entries(uiSources).map(([path, source]): [string, string] => [
-      path,
-      path.endsWith('pages/floor/OfficeScene.tsx') ? source.replace(SCENE_NET_WHITE, '') : source,
-    ]);
+    const sources = Object.entries(uiSources);
 
     // Act
     const offenders = sources
@@ -449,10 +441,6 @@ describe('the Indigo Ink theme in global.css', () => {
 
     // Assert
     expect(Object.keys(uiSources).length).toBeGreaterThan(50);
-    expect(
-      officeScene,
-      "the net's fill changed: update SCENE_NET_WHITE and GUIDELINES.md",
-    ).toContain(SCENE_NET_WHITE);
     expect(offenders).toEqual([]);
     expect(officeScene).toContain(
       "done: { bg: 'var(--success)', fg: 'var(--success-foreground)' }",

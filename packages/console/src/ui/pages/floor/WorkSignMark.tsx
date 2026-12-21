@@ -20,7 +20,7 @@ import { cn } from '../../components/primitives/utils';
 /**
  * The icon each sign wears, in every look of the floor: what someone at work is doing (typing, reading, running a
  * command, in a browser), or else where they stand (a spinner at work, a raised hand, a tick, a cross, a pause,
- * a cup in the lounge).
+ * a cup when they are free).
  */
 export const SIGN_ICON: Readonly<Record<WorkSignKind, LucideIcon>> = {
   typing: Keyboard,

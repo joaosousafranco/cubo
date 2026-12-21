@@ -19,8 +19,6 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     kind: z.literal('released'),
     name: z.string(),
     agentTypeId: z.string(),
-    /** Set when the office let them go after this long without work; left out when the user fired them. */
-    withoutWorkHours: z.number().optional(),
   }),
   z.object({
     kind: z.literal('taskOutcome'),

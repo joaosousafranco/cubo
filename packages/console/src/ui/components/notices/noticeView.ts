@@ -4,7 +4,6 @@ import { NOTICE_REQUIREMENTS_MAX } from '@cubo/contract/kernel/Spec';
 import type { TFunction } from 'i18next';
 import type { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { DrawerTarget } from '../../app/useDrawer';
-import { formatHours } from '../people/ReleaseCountdown';
 import { everyText } from '../repeat/repeatText';
 
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
@@ -48,10 +47,7 @@ export function noticeView(
       };
     case 'released':
       return {
-        title:
-          notice.withoutWorkHours === undefined
-            ? t('toast.released', { name })
-            : t('toast.releasedAfter', { name, time: formatHours(notice.withoutWorkHours, t) }),
+        title: t('toast.released', { name }),
         detail: t('toast.releasedDetail'),
         tone: 'warning',
       };

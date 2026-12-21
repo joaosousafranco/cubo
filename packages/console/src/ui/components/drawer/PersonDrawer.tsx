@@ -14,7 +14,6 @@ import { Avatar } from '../people/Avatar';
 import { ContextSummary } from '../people/ContextSummary';
 import { LeadBadge, LeadSeat } from '../people/LeadSeat';
 import { PersonAsk, PersonRecord } from '../people/PersonCard';
-import { leavesIn } from '../people/ReleaseCountdown';
 import { TaskStatusBadge } from '../people/StatusBadge';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
@@ -43,7 +42,6 @@ export function PersonDrawer() {
   const department = selectors
     .floorById(snapshot, person.floorId)
     ?.departments.find((d) => d.id === person.departmentId);
-  const leaves = leavesIn(selectors, person.releaseAt, t);
   const harness = selectors.harnessById(
     snapshot,
     selectors.agentTypeById(snapshot, person.agentTypeId)?.harnessId,
@@ -96,18 +94,13 @@ export function PersonDrawer() {
                 <ContextSummary context={context} />
               </div>
             )}
-            {(person.autoHired || oneTask || leaves) && (
+            {(person.autoHired || oneTask) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {person.autoHired && <Badge variant="secondary">{t('drawer.autoHired')}</Badge>}
                 {oneTask && (
                   <Badge variant="outline" title={t('drawer.oneTaskHint')}>
                     {t('drawer.oneTask')}
                   </Badge>
-                )}
-                {leaves && (
-                  <span className="text-xs text-muted-foreground">
-                    {t('floor.withoutWork', { time: leaves })}
-                  </span>
                 )}
               </div>
             )}
