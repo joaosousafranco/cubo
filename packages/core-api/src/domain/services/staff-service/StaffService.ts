@@ -35,6 +35,7 @@ import { Clock, IdGenerator } from '../../ports/System';
 import { FloorLead } from '../floor-lead/FloorLead';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { HireNamer } from '../hire-namer/HireNamer';
+import { PeopleLeaving } from '../people-leaving/PeopleLeaving';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -89,6 +90,7 @@ export class StaffService {
     private readonly hireNames: HireNames,
     private readonly taskLifecycle: TaskLifecycle,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
+    @Inject(forwardRef(() => PeopleLeaving)) private readonly peopleLeaving: PeopleLeaving,
   ) {}
 
   list(): Promise<Result<readonly StaffMember[], StorageFailure>> {
@@ -226,7 +228,10 @@ export class StaffService {
     return Ok(stored);
   }
 
-  /** Lets a person go now, whatever they are doing: their open tasks close (a running turn is cancelled), then they leave. */
+  /**
+   * Lets a person go now, whatever they are doing: their open tasks close (a running turn is cancelled), then they leave.
+   * Once they have gone, the floor is swept, so helpers whom only their tasks held leave too.
+   */
   async fire(staffId: string): Promise<Result<void, StaffNotFoundFailure | StorageFailure>> {
     const [member, getFailure] = await this.staff.get(staffId);
     if (getFailure) return Fail(getFailure);
@@ -234,7 +239,9 @@ export class StaffService {
     const [, failure] = await this.remove(member, {
       notice: { kind: 'released', name: member.name, agentTypeId: member.agentTypeId },
     });
-    return failure ? Fail(failure) : Ok(undefined);
+    if (failure) return Fail(failure);
+    const [, sweepFailure] = await this.peopleLeaving.sweep(member.floorId);
+    return sweepFailure ? Fail(sweepFailure) : Ok(undefined);
   }
 
   /**

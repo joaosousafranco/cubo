@@ -604,6 +604,21 @@ describe('StaffService', () => {
       },
     );
 
+    it('reports a storage failure from the sweep after a person was fired, who is gone all the same', async () => {
+      // Arrange
+      const office = testOffice();
+      office.floors.failOn('list', STORAGE);
+
+      // Act
+      const [, failure] = await office.staffService.fire('staff-1');
+
+      // Assert
+      expect({ failure, person: office.staff.find('staff-1') }).toEqual({
+        failure: STORAGE,
+        person: undefined,
+      });
+    });
+
     it('refuses to fire an unknown person', async () => {
       // Arrange
       const office = testOffice();

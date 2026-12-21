@@ -411,6 +411,10 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     // The lead and the staff each need the other: the staff reach the lead once it is built below.
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
+    // People leaving and the staff each need the other: the staff reach it once it is built below.
+    mock<PeopleLeaving>({
+      sweep: (floorId?: string, worked?: readonly string[]) => peopleLeaving.sweep(floorId, worked),
+    }),
   );
   const peopleLeaving = new PeopleLeaving(
     floors,

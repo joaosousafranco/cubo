@@ -109,6 +109,28 @@ describe('PeopleLeaving', () => {
       });
     });
 
+    it('lets the helpers go when their lead is fired, once the lead has gone', async () => {
+      // Arrange
+      const office = await officeWith(
+        [RITA, ANA, RUI],
+        [
+          aTask({ status: 'idle', turns: 1 }),
+          aTask({ id: 'task-2', staffId: 'staff-2', parentTaskId: 'task-1', status: 'closed' }),
+          aTask({ id: 'task-3', staffId: 'staff-3', status: 'idle', turns: 1 }),
+        ],
+      );
+
+      // Act
+      const [, failure] = await office.staffService.fire('staff-1');
+
+      // Assert
+      expect({ failure, ...floorsNow(office) }).toEqual({
+        failure: undefined,
+        staff: ['Rui'],
+        left: [['Ana']],
+      });
+    });
+
     it('lets a helper go once the lead dismisses them, while the lead stays on their open task', async () => {
       // Arrange
       const office = await officeWith(
