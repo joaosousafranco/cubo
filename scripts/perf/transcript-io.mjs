@@ -76,6 +76,9 @@ export async function measure() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await book.flush();
   const elapsed = performance.now() - started;
+  // No write at all means the store was never reached: fewer writes is the goal, none is a broken measurement.
+  if (counted.writes === 0)
+    throw new Error('TranscriptBook saved nothing for 1,000 chunks: the measurement is broken.');
   return {
     metrics: { 'transcript.writes.per1000chunks': counted.writes },
     lines: [
