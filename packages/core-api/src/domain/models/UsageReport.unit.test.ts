@@ -1,3 +1,4 @@
+import type { UsageQuery } from '@cubo/contract/contract/Usage';
 import { TestModels } from '../../../test/TestModels';
 import type { UsageEntry, UsageSubject } from './UsageEntry';
 
@@ -324,5 +325,117 @@ describe('UsageReport', () => {
 
     // Assert
     expect(report.tasks[0]).toEqual(expect.objectContaining({ usual: 0, unusual: false }));
+  });
+
+  describe('by harness and model', () => {
+    const opus = { harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus' };
+    const sonnet = { harnessId: 'claude-code', modelId: 'sonnet' };
+    const gemini = { harnessId: 'gemini', modelId: 'opus' };
+    const entries = [
+      anEntry('2026-12-11', 100, { id: 'task-1' }, opus),
+      anEntry('2026-12-10', 50, { id: 'task-1' }, sonnet),
+      anEntry('2026-12-10', 30, { id: 'task-2' }, gemini),
+      anEntry('2026-12-09', 20, { id: 'task-3' }, { harnessId: 'claude-code' }),
+      anEntry('2026-12-08', 10, { id: 'task-4' }),
+      anEntry('2026-12-03', 7, { id: 'task-1' }, opus),
+    ];
+    const delivered = ['task-1', 'task-2', 'task-3', 'task-4'].map((id) => ({
+      id,
+      floorId: 'floor-1',
+      outcome: 'delivered',
+      closedAt: '2026-12-10T12:00:00.000Z',
+    }));
+    const report = (query: Partial<UsageQuery> = {}) =>
+      models.usageReport.usageReport(entries, delivered, { period: 'week', ...query }, TODAY);
+
+    it('adds up per harness and per model to the total, with the buckets of rows that name none', () => {
+      // Act
+      const view = report();
+
+      // Assert
+      expect({
+        total: view.total,
+        harnesses: view.harnesses.map((each) => [each.harnessId, each.tokens]),
+        models: view.models.map((each) => [
+          each.harnessId,
+          each.modelId,
+          each.modelName,
+          each.tokens,
+        ]),
+      }).toEqual({
+        total: 210,
+        harnesses: [
+          ['claude-code', 170],
+          ['gemini', 30],
+          [undefined, 10],
+        ],
+        models: [
+          ['claude-code', 'opus', 'Opus', 100],
+          ['claude-code', 'sonnet', undefined, 50],
+          ['gemini', 'opus', undefined, 30],
+          ['claude-code', undefined, undefined, 20],
+          [undefined, undefined, undefined, 10],
+        ],
+      });
+    });
+
+    it('narrows the totals, history, previous period and delivered tasks by harness', () => {
+      // Act
+      const view = report({ harnessId: 'gemini' });
+
+      // Assert
+      expect({
+        total: view.total,
+        previous: view.previousTotal,
+        history: view.history.filter((each) => each.tokens > 0).map((each) => each.tokens),
+        delivered: view.delivered.count,
+        tasks: view.tasks.map((each) => each.taskId),
+      }).toEqual({ total: 30, previous: 0, history: [30], delivered: 1, tasks: ['task-2'] });
+    });
+
+    it('narrows by model, and by its previous period', () => {
+      // Act
+      const view = report({ harnessId: 'claude-code', modelId: 'opus' });
+
+      // Assert
+      expect({
+        total: view.total,
+        previous: view.previousTotal,
+        delivered: view.delivered.count,
+      }).toEqual({
+        total: 100,
+        previous: 7,
+        delivered: 1,
+      });
+    });
+
+    it('offers every harness and model of the period whatever is filtered', () => {
+      // Act
+      const view = report({ harnessId: 'gemini', modelId: 'opus' });
+
+      // Assert
+      expect(view.filters).toEqual({
+        harnesses: ['claude-code', 'gemini'],
+        models: [
+          { harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus' },
+          { harnessId: 'claude-code', modelId: 'sonnet' },
+          { harnessId: 'gemini', modelId: 'opus' },
+        ],
+      });
+    });
+
+    it('keeps the name a model got from an earlier row in the options', () => {
+      // Arrange
+      const named = [
+        anEntry('2026-12-11', 1, { id: 'a' }, opus),
+        anEntry('2026-12-10', 1, { id: 'b' }, { harnessId: 'claude-code', modelId: 'opus' }),
+      ];
+
+      // Act
+      const view = models.usageReport.usageReport(named, [], { period: 'week' }, TODAY);
+
+      // Assert
+      expect(view.filters.models).toEqual([opus]);
+    });
   });
 });

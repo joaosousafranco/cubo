@@ -73,6 +73,26 @@ function aReport(overrides: Partial<UsageReportView> = {}): UsageReportView {
       { kind: 'app', tokens: 120_000 },
       { kind: 'chat', tokens: 100_000 },
     ],
+    harnesses: [
+      { harnessId: 'claude-code', tokens: 1_200_000 },
+      { harnessId: 'gone-harness', tokens: 200_000 },
+      { tokens: 100_000 },
+    ],
+    models: [
+      { harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus', tokens: 900_000 },
+      { harnessId: 'claude-code', modelId: 'sonnet', tokens: 200_000 },
+      { harnessId: 'claude-code', tokens: 100_000 },
+      { harnessId: 'gone-harness', modelId: 'x', tokens: 90_000 },
+      { tokens: 100_000 },
+    ],
+    filters: {
+      harnesses: ['claude-code', 'gemini'],
+      models: [
+        { harnessId: 'claude-code', modelId: 'opus', modelName: 'Opus' },
+        { harnessId: 'claude-code', modelId: 'sonnet' },
+        { harnessId: 'gemini', modelId: 'flash' },
+      ],
+    },
     ...overrides,
   };
 }
@@ -292,6 +312,93 @@ describe('UsagePage', () => {
       oneFloor: '/usage?period=year&by=month&floor=floor-2',
       all: '/usage?period=year&by=month',
     });
+  });
+
+  it('lists the tokens by harness and by model, with what has no record on its own line', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+
+    // Act
+    renderUsage(client);
+
+    // Assert
+    await screen.findByRole('region', { name: 'By harness' });
+    const text = (name: string) =>
+      within(screen.getByRole('region', { name })).getAllByRole('listitem');
+    expect({
+      harnesses: text('By harness').map((item) => item.textContent),
+      models: text('By model').map((item) => item.textContent),
+    }).toEqual({
+      harnesses: ['Claude Code1.2M', 'gone-harness200K', 'Not recorded100K'],
+      models: [
+        'Opus · Claude Code900K',
+        'sonnet · Claude Code200K',
+        'Claude Code · default model100K',
+        'x · gone-harness90K',
+        'Not recorded100K',
+      ],
+    });
+  });
+
+  it('asks again for one harness and one model, which sets both, and keeps the choices on the page', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+    const { user } = renderUsage(client);
+    await screen.findByRole('region', { name: 'Tokens by day' });
+
+    // Act
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Harness' }), 'gemini');
+    const harness = locationSpy.current;
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'flash · gemini');
+    const model = locationSpy.current;
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Harness' }), 'All harnesses');
+
+    // Assert
+    expect({
+      requests: client.usageRequests,
+      harness,
+      model,
+      all: locationSpy.current,
+    }).toEqual({
+      requests: [
+        { period: 'week', by: 'day' },
+        { period: 'week', by: 'day', harnessId: 'gemini' },
+        { period: 'week', by: 'day', harnessId: 'gemini', modelId: 'flash' },
+        { period: 'week', by: 'day' },
+      ],
+      harness: '/usage?harness=gemini',
+      model: '/usage?harness=gemini&model=flash',
+      all: '/usage',
+    });
+  });
+
+  it('picks a model on any harness at once, and reads both from the address', async () => {
+    // Arrange
+    const client = clientWith(aReport());
+    const { user } = renderUsage(client, '/usage?harness=claude-code&model=opus');
+    await screen.findByRole('region', { name: 'Tokens by day' });
+
+    // Act
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'All models');
+    const harnessKept = locationSpy.current;
+
+    // Assert
+    expect({ first: client.usageRequests[0], harnessKept }).toEqual({
+      first: { period: 'week', by: 'day', harnessId: 'claude-code', modelId: 'opus' },
+      harnessKept: '/usage?harness=claude-code',
+    });
+  });
+
+  it('keeps a harness from the address that the period has no tokens on among the choices', async () => {
+    // Arrange
+    const client = clientWith(aReport({ filters: { harnesses: [], models: [] } }));
+
+    // Act
+    renderUsage(client, '/usage?harness=old');
+
+    // Assert
+    await screen.findByRole('region', { name: 'Tokens by day' });
+    expect(screen.getByRole('combobox', { name: 'Harness' })).toHaveValue('old');
   });
 
   it('falls back to the week by day for a period or grouping it does not know', async () => {
