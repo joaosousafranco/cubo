@@ -27,7 +27,7 @@ import { PersonCards } from '../../../domain/models/PersonCards';
 import { PersonContexts } from '../../../domain/models/PersonContexts';
 import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeState, useSnapshot } from '../../app/OfficeHooks';
+import { useOfficeSelector, useOfficeView } from '../../app/OfficeHooks';
 import { canClose, useCloseTask } from '../../app/useCloseTask';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
@@ -63,21 +63,22 @@ function useRole(person: StaffMemberView) {
   const selectors = useInjection(OfficeSelectors);
   const modelChoices = useInjection(ModelChoices);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
-  const type = selectors.agentTypeById(snapshot, person.agentTypeId);
-  const department = selectors
-    .floorById(snapshot, person.floorId)
-    ?.departments.find((each) => each.id === person.departmentId);
-  const harness = selectors.harnessById(snapshot, type?.harnessId);
-  const model = person.modelId
-    ? modelChoices.modelName(person.modelId, harness, (tier) => t(`models.tier.${tier}`))
-    : undefined;
-  const effort = person.effort ? modelChoices.effortName(person.effort, harness) : undefined;
-  return {
-    role: [type?.title ?? person.agentTypeId, department?.name].filter(Boolean).join(' · '),
-    model,
-    effort,
-  };
+  return useOfficeView((snapshot) => {
+    const type = selectors.agentTypeById(snapshot, person.agentTypeId);
+    const department = selectors
+      .floorById(snapshot, person.floorId)
+      ?.departments.find((each) => each.id === person.departmentId);
+    const harness = selectors.harnessById(snapshot, type?.harnessId);
+    const model = person.modelId
+      ? modelChoices.modelName(person.modelId, harness, (tier) => t(`models.tier.${tier}`))
+      : undefined;
+    const effort = person.effort ? modelChoices.effortName(person.effort, harness) : undefined;
+    return {
+      role: [type?.title ?? person.agentTypeId, department?.name].filter(Boolean).join(' · '),
+      model,
+      effort,
+    };
+  });
 }
 
 /** How long a task has been going, in the largest whole unit. */
@@ -207,8 +208,7 @@ export function PersonRecord({ person }: { person: StaffMemberView }) {
   const personCards = useInjection(PersonCards);
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
-  const snapshot = useSnapshot();
-  const recent = personCards.recentTasksOf(snapshot, person.id);
+  const recent = useOfficeView((snapshot) => personCards.recentTasksOf(snapshot, person.id));
   return (
     <div className="flex flex-col gap-3">
       <p className="flex items-baseline justify-between text-sm">
@@ -242,7 +242,7 @@ export function PersonRecord({ person }: { person: StaffMemberView }) {
 function AskConversation({ chat }: { chat: FloorChatView }) {
   const { t } = useTranslation();
   const store = useInjection(OfficeStore);
-  const entries = useOfficeState().transcripts[chat.id];
+  const entries = useOfficeSelector((state) => state.transcripts[chat.id]);
   useEffect(() => {
     void store.openTranscript(chat.id);
   }, [store, chat.id]);
@@ -263,15 +263,17 @@ export function PersonAsk({ person }: { person: StaffMemberView }) {
   const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const snapshot = useSnapshot();
   const { openDialog } = useDialogs();
-  const entries = useOfficeState().transcripts;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
-  const current =
-    chosen === NEW_QUESTION
-      ? undefined
-      : (snapshot.floorChats.find((chat) => chat.id === chosen) ??
-        personCards.latestChatOf(snapshot, person.id));
+  const { current, director } = useOfficeView((snapshot) => ({
+    current:
+      chosen === NEW_QUESTION
+        ? undefined
+        : (snapshot.floorChats.find((chat) => chat.id === chosen) ??
+          personCards.latestChatOf(snapshot, person.id)),
+    director: floorLeads.isLead(snapshot, person),
+  }));
+  const said = useOfficeSelector((state) => (current ? state.transcripts[current.id] : undefined));
 
   const send = async (text: string) => {
     if (current) {
@@ -288,12 +290,11 @@ export function PersonAsk({ person }: { person: StaffMemberView }) {
     setChosen(started.data.id);
     return true;
   };
-  const said = current ? entries[current.id] : undefined;
   // The floor director takes work as a message at their desk, never as a new task.
   const makeTask = (from: readonly TranscriptEntry[]) => {
     const prompt = personCards.conversationBrief(from, { you: t('card.you'), person: person.name });
     openDialog(
-      floorLeads.isLead(snapshot, person)
+      director
         ? { kind: 'messageDirector', staffId: person.id, prompt }
         : { kind: 'newTask', floorId: person.floorId, staffId: person.id, prompt },
     );
@@ -344,7 +345,7 @@ function LatestActivity({ task, person }: { task: TaskView; person: StaffMemberV
   const { t } = useTranslation();
   const store = useInjection(OfficeStore);
   const navigate = useNavigate();
-  const entries = useOfficeState().transcripts[task.id];
+  const entries = useOfficeSelector((state) => state.transcripts[task.id]);
   const latest = entries?.slice(-LATEST_ENTRIES);
   const newest = latest?.at(-1)?.id;
   const end = useRef<HTMLDivElement>(null);
@@ -448,16 +449,18 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
   const personContexts = useInjection(PersonContexts);
   const floorLeads = useInjection(FloorLeads);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
   const { openDialog } = useDialogs();
   const { role, model, effort } = useRole(person);
   const [picked, pick] = useState<string>();
-  const tasks = selectors.openTasksOf(snapshot, person.id);
-  const task =
-    tasks.find((each) => each.id === picked) ?? selectors.currentTaskOf(snapshot, person.id);
-  const context = personContexts.personContext(snapshot, person);
-  // Work for the floor's director goes to their desk, as a message: the office sends it there.
-  const director = floorLeads.isLead(snapshot, person);
+  // Only this person's part of the office: the card draws again when it changes, not when someone else's does.
+  const { tasks, current, context, director } = useOfficeView((snapshot) => ({
+    tasks: selectors.openTasksOf(snapshot, person.id),
+    current: selectors.currentTaskOf(snapshot, person.id),
+    context: personContexts.personContext(snapshot, person),
+    // Work for the floor's director goes to their desk, as a message: the office sends it there.
+    director: floorLeads.isLead(snapshot, person),
+  }));
+  const task = tasks.find((each) => each.id === picked) ?? current;
   return (
     <article aria-label={person.name} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -466,7 +469,7 @@ export function PersonCard({ person }: { person: StaffMemberView }) {
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="truncate font-display text-base font-semibold">{person.name}</h2>
-              {floorLeads.isLead(snapshot, person) && <LeadBadge />}
+              {director && <LeadBadge />}
             </div>
             <p className="truncate text-xs text-muted-foreground">{role}</p>
             {model && (
@@ -541,22 +544,26 @@ export function PersonMiniCard({ person }: { person: StaffMemberView }) {
   const floorLeads = useInjection(FloorLeads);
   const tokenUsage = useInjection(TokenUsage);
   const { t, i18n } = useTranslation();
-  const snapshot = useSnapshot();
   const { role } = useRole(person);
-  const task = selectors.currentTaskOf(snapshot, person.id);
+  const { task, context, leads, status, oneTask } = useOfficeView((snapshot) => ({
+    task: selectors.currentTaskOf(snapshot, person.id),
+    context: personContexts.personContext(snapshot, person),
+    leads: floorLeads.isLead(snapshot, person),
+    status: selectors.personChip(snapshot, person.id),
+    oneTask: selectors.hereForOneTask(snapshot, person),
+  }));
   const step = task ? personCards.currentStep(task) : undefined;
   const tokens = person.tokensToday ?? 0;
-  const context = personContexts.personContext(snapshot, person);
   return (
     <div className="flex w-60 flex-col gap-1.5 p-3 text-sm">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
-        {floorLeads.isLead(snapshot, person) && <LeadBadge />}
-        <StatusBadge status={selectors.personChip(snapshot, person.id)} />
+        {leads && <LeadBadge />}
+        <StatusBadge status={status} />
       </div>
       <p className="truncate text-xs text-muted-foreground">
         {role}
-        {selectors.hereForOneTask(snapshot, person) && ` (${t('drawer.oneTask')})`}
+        {oneTask && ` (${t('drawer.oneTask')})`}
       </p>
       {task && <p className="line-clamp-2 text-xs">{task.title}</p>}
       {step && <p className="truncate text-xs text-muted-foreground">{t('card.step', { step })}</p>}
