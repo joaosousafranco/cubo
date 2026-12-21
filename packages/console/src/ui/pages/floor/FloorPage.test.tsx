@@ -528,7 +528,7 @@ describe('FloorPage', () => {
       within(counts)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['1 need you', '1 without work']);
+    ).toEqual(['1 needs you', '1 without work']);
   });
 
   it('hides each chip when its count is nought', () => {
@@ -548,7 +548,7 @@ describe('FloorPage', () => {
 
     // Assert
     expect([waiting, screen.queryByRole('list', { name: 'On this floor' })]).toEqual([
-      '1 need you',
+      '1 needs you',
       null,
     ]);
   });
