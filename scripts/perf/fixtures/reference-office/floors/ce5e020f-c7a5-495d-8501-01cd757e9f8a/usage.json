@@ -1,0 +1,182 @@
+[
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "cd077e28-f9ac-4ca9-b76b-4ff31298765e",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "d76a61ba-43a1-44c3-a5af-e700c97eb68a"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "20a77611-8923-46bb-8b09-46e58980cf10",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "99adf6c1-3e9d-46bd-a2e8-b71b7a0d0a3e"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "448d58ab-9d2c-4dbf-ac9e-a138394292d5",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "d76a61ba-43a1-44c3-a5af-e700c97eb68a"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "78f736a1-49c7-43d9-88f7-9c80e22937ba",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "99adf6c1-3e9d-46bd-a2e8-b71b7a0d0a3e"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "6bcfeb27-1b31-4510-be12-cc083ba11e77",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "d76a61ba-43a1-44c3-a5af-e700c97eb68a"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "52f2927e-fa7d-4292-8f61-75c6028c4b43",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "99adf6c1-3e9d-46bd-a2e8-b71b7a0d0a3e"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "f3545377-5657-4cc7-91e1-bd7583a48e51",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "d76a61ba-43a1-44c3-a5af-e700c97eb68a"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "dba85af2-dd32-456d-b57b-7084aa73ed15",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "99adf6c1-3e9d-46bd-a2e8-b71b7a0d0a3e"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "f2303258-9cfb-41d7-b4ba-3e293526d0fd",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "d76a61ba-43a1-44c3-a5af-e700c97eb68a"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  },
+  {
+    "day": "2026-12-21",
+    "floorId": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+    "subject": {
+      "kind": "task",
+      "id": "10d558bc-f525-44bd-bfb3-702b38c0b086",
+      "title": "Background named task",
+      "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+      "staffId": "99adf6c1-3e9d-46bd-a2e8-b71b7a0d0a3e"
+    },
+    "turns": 1,
+    "input": 40,
+    "output": 20,
+    "cachedRead": 0,
+    "cachedWrite": 50,
+    "total": 110,
+    "resent": 0
+  }
+]

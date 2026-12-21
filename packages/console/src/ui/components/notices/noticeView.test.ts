@@ -1,6 +1,7 @@
 import type { NoticeBody } from '@cubo/contract/contract/Notices';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
-import { aNotice, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { aNotice, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import i18n from '../../i18n/i18n';
 import { noticeView } from './noticeView';
@@ -9,7 +10,7 @@ const t = i18n.getFixedT('en');
 const SNAPSHOT = aSnapshot({ tasks: [aTask()] });
 
 function viewOf(body: NoticeBody, snapshot = SNAPSHOT) {
-  return noticeView(new OfficeSelectors(), aNotice(body), snapshot, t);
+  return noticeView(new OfficeSelectors(new TaskStates()), aNotice(body), snapshot, t);
 }
 
 const outcome = (
@@ -26,6 +27,17 @@ const outcome = (
 });
 
 describe('noticeView', () => {
+  it('reads a notice of a kind this console does not know as a neutral update, from a newer office', () => {
+    // Arrange
+    const future: NoticeBody = JSON.parse('{"kind":"fromANewerOffice","staffId":"staff-1"}');
+
+    // Act
+    const view = viewOf(future);
+
+    // Assert
+    expect(view).toEqual({ title: 'The office has news this page cannot show yet.', tone: 'info' });
+  });
+
   it('tells of a hire and opens the person, while they are here', () => {
     // Act
     const here = viewOf({
@@ -44,12 +56,70 @@ describe('noticeView', () => {
     // Assert
     expect({ here, gone }).toEqual({
       here: {
-        title: 'Ada joined as a Software Engineer',
+        title: 'Ada joined as Software Engineer',
         tone: 'success',
         person: aPerson(),
         open: { staffId: 'staff-1' },
       },
-      gone: { title: 'Zeno joined as a mystery', tone: 'success' },
+      gone: { title: 'Zeno joined as mystery', tone: 'success' },
+    });
+  });
+
+  it.each([
+    ['automation-qa', 'Automation QA'],
+    ['unit-director', 'Unit Director'],
+    ['engineer', 'engineer'],
+  ])('names the type with no article before it: %s', (agentTypeId, title) => {
+    // Arrange
+    const hired = { kind: 'hired' as const, staffId: 'staff-1', name: 'Ada', agentTypeId };
+    const snapshot = aSnapshot({
+      tasks: [aTask()],
+      agentTypes: [anAgentType({ id: agentTypeId, title })],
+    });
+
+    // Act
+    const user = viewOf(hired, snapshot);
+    const auto = viewOf(outcome({ outcome: 'hired', agentTypeId }), snapshot);
+    const queued = viewOf(
+      outcome({ outcome: 'queued', staffId: undefined, name: undefined, agentTypeId }),
+      snapshot,
+    );
+
+    // Assert
+    expect({ user: user.title, auto: auto.detail, queued: queued.detail }).toEqual({
+      user: `Ada joined as ${title}`,
+      auto: `Everyone of that type was busy, so the office hired Ada as ${title}.`,
+      queued: `Goes to ${title} when a slot opens.`,
+    });
+  });
+
+  it('tells of a hire in Portuguese with no article before the type, whoever was hired', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [aTask()],
+      agentTypes: [anAgentType({ id: 'automation-qa', title: 'QA de Automação' })],
+    });
+    const pt = i18n.getFixedT('pt-PT');
+    const view = (notice: NoticeBody) =>
+      noticeView(new OfficeSelectors(new TaskStates()), aNotice(notice), snapshot, pt);
+
+    // Act
+    const user = view({
+      kind: 'hired',
+      staffId: 'staff-1',
+      name: 'Ada',
+      agentTypeId: 'automation-qa',
+    });
+    const auto = view(outcome({ outcome: 'hired', agentTypeId: 'automation-qa' }));
+
+    // Assert
+    expect({ user: user.title, auto: [auto.title, auto.detail, auto.tag] }).toEqual({
+      user: 'Ada entrou como QA de Automação',
+      auto: [
+        'O escritório contratou Ada automaticamente',
+        'Não havia ninguém livre desse tipo, por isso o escritório contratou Ada como QA de Automação.',
+        'contratação automática',
+      ],
     });
   });
 
@@ -78,6 +148,44 @@ describe('noticeView', () => {
     expect(view.title).toBe('Rita left after 2 days without work');
   });
 
+  it('tells in hours how long someone was without work for less than two days, as an earlier office stored it', () => {
+    // Act
+    const view = viewOf({
+      kind: 'released',
+      name: 'Rita',
+      agentTypeId: 'software-engineer',
+      withoutWorkHours: 5,
+    });
+
+    // Assert
+    expect(view.title).toBe('Rita left after 5 h without work');
+  });
+
+  it('tells who left after their tasks: one by name, several counted and named, in English and Portuguese', () => {
+    // Arrange
+    const pt = i18n.getFixedT('pt-PT');
+    const selectors = new OfficeSelectors(new TaskStates());
+    const one = aNotice({ kind: 'left', names: ['Rita'] });
+    const four = aNotice({ kind: 'left', names: ['Rita', 'Ana', 'Rui', 'Eva'] });
+
+    // Act
+    const views = [one, four].flatMap((notice) =>
+      [t, pt].map((tr) => noticeView(selectors, notice, SNAPSHOT, tr)),
+    );
+
+    // Assert
+    expect(views).toEqual([
+      { title: 'Rita left after their task', tone: 'info' },
+      { title: 'Rita saiu depois da sua tarefa', tone: 'info' },
+      { title: '4 people left after their tasks', detail: 'Rita, Ana, Rui, Eva', tone: 'info' },
+      {
+        title: '4 pessoas saíram depois das suas tarefas',
+        detail: 'Rita, Ana, Rui, Eva',
+        tone: 'info',
+      },
+    ]);
+  });
+
   it('tells who took a task and opens it', () => {
     // Act
     const view = viewOf(outcome());
@@ -99,7 +207,7 @@ describe('noticeView', () => {
     expect(view).toEqual(
       expect.objectContaining({
         title: 'Ada was hired automatically',
-        detail: 'Everyone of the type was working, so Ada joined as a Software Engineer.',
+        detail: 'Everyone of that type was busy, so the office hired Ada as Software Engineer.',
         tone: 'success',
         tag: 'auto-hired',
       }),
@@ -116,10 +224,10 @@ describe('noticeView', () => {
 
     // Assert
     expect({ person: person.detail, type }).toEqual({
-      person: 'Waiting for Ada.',
+      person: 'For Ada, after their current work.',
       type: {
         title: 'Task queued',
-        detail: 'Waiting for a Software Engineer without work.',
+        detail: 'Goes to Software Engineer when a slot opens.',
         tone: 'info',
       },
     });
@@ -156,7 +264,7 @@ describe('noticeView', () => {
     // Assert
     expect({ asks, failed }).toEqual({
       asks: {
-        title: 'Ada needs your reply',
+        title: 'Ada needs you',
         detail: 'Run tests?',
         tone: 'warning',
         person: aPerson(),
@@ -232,7 +340,8 @@ describe('noticeView', () => {
       count: 3,
     });
     const view = (language: string) =>
-      noticeView(new OfficeSelectors(), notice, SNAPSHOT, i18n.getFixedT(language)).title;
+      noticeView(new OfficeSelectors(new TaskStates()), notice, SNAPSHOT, i18n.getFixedT(language))
+        .title;
 
     // Act
     const titles = [view('en'), view('pt-PT')];
@@ -324,6 +433,113 @@ describe('noticeView', () => {
       open: { staffId: 'staff-1', taskId: 'task-1' },
     });
   });
+  it('tells that a branch merged by hand was already in its base, and opens its task', () => {
+    // Act
+    const view = viewOf({
+      kind: 'alreadyMerged',
+      taskId: 'task-1',
+      title: 'Fix the VAT rounding',
+      staffId: 'staff-1',
+      into: 'main',
+    });
+    const pt = noticeView(
+      new OfficeSelectors(new TaskStates()),
+      aNotice({ kind: 'alreadyMerged', taskId: 'task-1', title: 'Fix', into: 'main' }),
+      SNAPSHOT,
+      i18n.getFixedT('pt-PT'),
+    );
+
+    // Assert
+    expect({ view, pt: pt.title }).toEqual({
+      view: {
+        title: 'Already in main',
+        detail: 'Fix the VAT rounding',
+        tone: 'success',
+        person: aPerson(),
+        open: { staffId: 'staff-1', taskId: 'task-1' },
+      },
+      pt: 'Já está em main',
+    });
+  });
+
+  it('tells that dropped work was kept because its changes could not be read, where it is, and opens its task', () => {
+    // Act
+    const view = viewOf({
+      kind: 'workKept',
+      taskId: 'task-1',
+      title: 'Fix the VAT rounding',
+      staffId: 'staff-1',
+      branch: 'office/ada',
+      folder: '/work/orders.worktrees/ada',
+    });
+    const pt = noticeView(
+      new OfficeSelectors(new TaskStates()),
+      aNotice({
+        kind: 'workKept',
+        taskId: 'task-1',
+        title: 'Fix',
+        branch: 'office/ada',
+        folder: '/work/orders.worktrees/ada',
+      }),
+      SNAPSHOT,
+      i18n.getFixedT('pt-PT'),
+    );
+
+    // Assert
+    expect({ view, pt: [pt.title, pt.detail] }).toEqual({
+      view: {
+        title: 'The work was kept because its changes could not be read',
+        detail: 'Fix the VAT rounding: still on branch office/ada, in /work/orders.worktrees/ada',
+        tone: 'warning',
+        person: aPerson(),
+        open: { staffId: 'staff-1', taskId: 'task-1' },
+      },
+      pt: [
+        'O trabalho foi guardado porque não foi possível ler as alterações',
+        'Fix: continua no ramo office/ada, em /work/orders.worktrees/ada',
+      ],
+    });
+  });
+
+  describe('libraryCleaned', () => {
+    const cleanedUp = (removed: number, kept: number): NoticeBody => ({
+      kind: 'libraryCleaned',
+      floorId: 'floor-1',
+      floorName: 'orders-api',
+      removed,
+      kept,
+    });
+
+    it('says in one line how many library files the office took out of the project and kept for the user', () => {
+      // Act
+      const titles = [cleanedUp(12, 0), cleanedUp(1, 2), cleanedUp(0, 1), cleanedUp(0, 3)].map(
+        (body) => viewOf(body),
+      );
+
+      // Assert
+      expect(titles).toEqual([
+        {
+          title: 'The office took out 12 library files it had written into “orders-api”',
+          tone: 'info',
+        },
+        {
+          title:
+            'The office took out 1 library file it had written into “orders-api”; kept 2 you changed',
+          tone: 'info',
+        },
+        {
+          title: 'The office kept 1 library file in “orders-api” that you changed: it is yours now',
+          tone: 'info',
+        },
+        {
+          title:
+            'The office kept 3 library files in “orders-api” that you changed: they are yours now',
+          tone: 'info',
+        },
+      ]);
+    });
+  });
+
   describe('specApplied', () => {
     const applied = (
       overrides: Partial<Extract<NoticeBody, { kind: 'specApplied' }>> = {},
@@ -390,7 +606,7 @@ describe('noticeView', () => {
       it('tells it in European Portuguese', () => {
         // Act
         const view = noticeView(
-          new OfficeSelectors(),
+          new OfficeSelectors(new TaskStates()),
           aNotice(applied({ skipped: ['Pagar'] })),
           SNAPSHOT,
           i18n.getFixedT('pt-PT'),

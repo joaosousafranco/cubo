@@ -4,6 +4,7 @@ import {
   CAPABILITY_NAME_MAX,
   MAX_CAPABILITIES,
 } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -36,7 +37,7 @@ function renderSpec(
   route = '/library?tab=rules&rules=spec',
 ) {
   const snapshot = aSnapshot({ spec: [REFUNDS, CHECKOUT, ACCOUNTS, ELSEWHERE], ...overrides });
-  const floor = new OfficeSelectors().floorById(snapshot, 'floor-1') ?? aFloor();
+  const floor = new OfficeSelectors(new TaskStates()).floorById(snapshot, 'floor-1') ?? aFloor();
   return {
     ...renderWithOffice(<RulesSection floor={floor} />, {
       client,

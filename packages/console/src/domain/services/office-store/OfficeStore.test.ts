@@ -5,6 +5,7 @@ import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aNotice, anAgentEntry, aSnapshot } from '../../../../test/fixtures';
 import { OfficeFailure } from '../../models/OfficeFailure';
 import { OfficeStateChanges } from '../../models/OfficeStateChanges';
+import { SnapshotSharing } from '../../models/SnapshotSharing';
 import { OfficeStore } from './OfficeStore';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -13,7 +14,7 @@ function connectedStore() {
   const client = new FakeOfficeClient();
   const store = new OfficeStore(
     client,
-    new OfficeStateChanges(),
+    new OfficeStateChanges(new SnapshotSharing()),
     new FakeBrowserStreams(),
     new FakeFramePainter(),
   );
@@ -110,7 +111,7 @@ describe('OfficeStore', () => {
     client.scriptTexts = { 'script-1': 'echo 1' };
     const store = new OfficeStore(
       client,
-      new OfficeStateChanges(),
+      new OfficeStateChanges(new SnapshotSharing()),
       new FakeBrowserStreams(),
       new FakeFramePainter(),
     );
@@ -131,7 +132,7 @@ describe('OfficeStore', () => {
     const painter = new FakeFramePainter();
     const store = new OfficeStore(
       new FakeOfficeClient(),
-      new OfficeStateChanges(),
+      new OfficeStateChanges(new SnapshotSharing()),
       streams,
       painter,
     );

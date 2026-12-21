@@ -14,6 +14,7 @@ import { Worktrees } from '../../domain/ports/Worktrees';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 import { FloorLibraryService } from '../../domain/services/floor-library-service/FloorLibraryService';
+import { HarnessFolderSync } from '../../domain/services/harness-folder-sync/HarnessFolderSync';
 import { NoticeBoard } from '../../domain/services/notice-board/NoticeBoard';
 import { OfficeOracle } from '../../domain/services/office-oracle/OfficeOracle';
 import { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
@@ -59,6 +60,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   FolderInspector,
   FolderRemover,
   HarnessesRepository,
+  HarnessFolderSync,
   IdGenerator,
   KeptScriptFiles,
   KeptScriptsRepository,
@@ -108,7 +110,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 22,
+        built: 24,
       });
     });
   });

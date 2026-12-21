@@ -21,6 +21,8 @@ import { IdGenerator } from '../../ports/System';
 import { SettingsService } from '../settings-service/SettingsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillLibrary } from '../skill-library/SkillLibrary';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { StaffReservations } from '../staff-reservations/StaffReservations';
 import { StaffService } from '../staff-service/StaffService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
@@ -28,9 +30,14 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 /**
  * Skills only: a task the user gives a few skills instead of an agent type gets a type written for it, and one person
  * hired as it. Both leave once the task closes; a sweep at start takes away what an office that stopped left behind.
+ * A type stays while it is on its way to its task: held from the moment it is written until the caller releases it, once
+ * the task is created (or will never be), and while a person of it is reserved for a task.
  */
 @Injectable()
 export class TemporaryStaff {
+  /** Types written for a task still being created. */
+  private readonly held = new Set<string>();
+
   constructor(
     private readonly agentTypes: AgentTypesRepository,
     private readonly staff: StaffRepository,
@@ -42,9 +49,13 @@ export class TemporaryStaff {
     private readonly events: OfficeEvents,
     private readonly temporaryAgentType: TemporaryAgentType,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly reservations: StaffReservations,
   ) {}
 
-  /** Writes the type for a task that uses only these skills, on the office's harness. */
+  /**
+   * Writes the type for a task that uses only these skills, on the office's harness. It is held, so no sweep takes it away,
+   * until the caller calls `release` once the task is created or will never be.
+   */
   async typeFor(
     skillIds: readonly string[],
   ): Promise<Result<AgentType, InvalidSkillFailure | SkillNotFoundFailure | StorageFailure>> {
@@ -65,10 +76,20 @@ export class TemporaryStaff {
       harnessId: officeHarnessId,
       defaultRunMode,
     });
+    // Held before it is stored, so no sweep finds it there without its task.
+    this.held.add(type.id);
     const [, failure] = await this.agentTypes.save(type);
-    if (failure) return Fail(failure);
+    if (failure) {
+      this.release(type.id);
+      return Fail(failure);
+    }
     this.events.publish({ type: 'office.changed' });
     return Ok(type);
+  }
+
+  /** Lets go of a type `typeFor` wrote, once its task is created or will never be. */
+  release(typeId: string): void {
+    this.held.delete(typeId);
   }
 
   /** Takes away each one-task type no open task uses any more, and the people hired as it. */
@@ -81,10 +102,17 @@ export class TemporaryStaff {
         .filter((task) => this.taskLifecycle.isOpen(task))
         .map((task) => task.agentTypeId),
     );
-    const done = types.filter((type) => type.temporary && !inUse.has(type.id));
-    if (done.length === 0) return Ok(undefined);
+    const unused = types.filter(
+      (type) => type.temporary && !inUse.has(type.id) && !this.held.has(type.id),
+    );
+    if (unused.length === 0) return Ok(undefined);
     const [people, staffFailure] = await this.staff.list();
     if (staffFailure) return Fail(staffFailure);
+    // A type whose person is reserved for a task on its way to the journal stays, and so do they.
+    const done = unused.filter(
+      (type) =>
+        !people.some((one) => one.agentTypeId === type.id && this.reservations.isReserved(one.id)),
+    );
     for (const type of done) {
       for (const person of people.filter((one) => one.agentTypeId === type.id))
         await this.staffService.fire(person.id);

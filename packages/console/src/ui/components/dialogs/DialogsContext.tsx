@@ -8,6 +8,7 @@ export type DialogRequest =
   | { readonly kind: 'app'; readonly appId: string }
   | { readonly kind: 'catchUp'; readonly range: CatchUpRange }
   | { readonly kind: 'renameFloor'; readonly floorId: string }
+  | { readonly kind: 'floorSettings'; readonly floorId: string }
   | { readonly kind: 'closeFloor'; readonly floorId: string }
   | { readonly kind: 'department'; readonly floorId: string; readonly departmentId?: string }
   | { readonly kind: 'removeDepartment'; readonly floorId: string; readonly departmentId: string }
@@ -17,12 +18,13 @@ export type DialogRequest =
   | { readonly kind: 'person'; readonly staffId: string }
   | { readonly kind: 'fire'; readonly staffId: string }
   | { readonly kind: 'closeTask'; readonly taskId: string }
-  | { readonly kind: 'fireLounge'; readonly floorId: string }
   | {
       readonly kind: 'newTask';
       readonly floorId: string;
       readonly staffId?: string;
       readonly prompt?: string;
+      /** A failed task this one takes over: it is closed once the new task starts. */
+      readonly replaces?: string;
     }
   | { readonly kind: 'settings' }
   | { readonly kind: 'agentType'; readonly agentTypeId?: string }

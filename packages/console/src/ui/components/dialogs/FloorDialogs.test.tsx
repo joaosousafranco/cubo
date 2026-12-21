@@ -1,10 +1,16 @@
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { aFloor, anAgentType, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { FLOOR_LOOK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { type DialogRequest, useDialogs } from './DialogsContext';
+
+vi.mock('sonner', () => ({
+  toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
 
 function Open({ request }: { request: DialogRequest }) {
   const { openDialog } = useDialogs();
@@ -48,6 +54,57 @@ describe('RenameFloorDialog', () => {
   it('shows nothing for a floor that is gone', () => {
     // Act
     renderWithOffice(<Open request={{ kind: 'renameFloor', floorId: 'gone' }} />);
+
+    // Assert
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('FloorSettingsDialog', () => {
+  it('starts off and asks the office to write the library into the project', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'floorSettings', floorId: 'floor-1' }} />,
+    );
+    const library = await screen.findByRole('switch', {
+      name: 'Also write the library into the project for agents run outside Cubo',
+    });
+    const before = library.getAttribute('aria-checked');
+
+    // Act
+    await user.click(library);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ before, commands: client.commands }).toEqual({
+      before: 'false',
+      commands: [{ name: 'floors.setLibraryInProject', input: { floorId: 'floor-1', on: true } }],
+    });
+  });
+
+  it('switches it back off on a floor that had it on', async () => {
+    // Arrange
+    const { user, client } = renderWithOffice(
+      <Open request={{ kind: 'floorSettings', floorId: 'floor-1' }} />,
+      { snapshot: aSnapshot({ floors: [aFloor({ libraryInProject: true })] }) },
+    );
+    const library = await screen.findByRole('switch', {
+      name: 'Also write the library into the project for agents run outside Cubo',
+    });
+
+    // Act
+    await user.click(library);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect(client.commands).toEqual([
+      { name: 'floors.setLibraryInProject', input: { floorId: 'floor-1', on: false } },
+    ]);
+  });
+
+  it('shows nothing for a floor that is gone', () => {
+    // Act
+    renderWithOffice(<Open request={{ kind: 'floorSettings', floorId: 'gone' }} />);
 
     // Assert
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -217,6 +274,28 @@ describe('DepartmentDialog', () => {
     expect(client.commands).toEqual([
       { name: 'departments.add', input: { floorId: 'floor-1', name: 'Design' } },
     ]);
+  });
+
+  it.each([
+    ['the office view', 'office', ['Added · see it on Board']],
+    ['the board', 'board', []],
+  ])('says where to see a department added from %s', async (_, look, said) => {
+    // Arrange
+    vi.mocked(toast.success).mockClear();
+    localStorage.setItem(FLOOR_LOOK_KEY, look);
+    const { user } = renderWithOffice(
+      <Open request={{ kind: 'department', floorId: 'floor-1' }} />,
+      { snapshot },
+    );
+    await screen.findByRole('dialog', { name: 'Add a department' });
+
+    // Act
+    await user.type(screen.getByLabelText('Name'), 'Design');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Assert
+    expect(vi.mocked(toast.success).mock.calls.map(([message]) => message)).toEqual(said);
   });
 
   it('marks the colour picked', async () => {

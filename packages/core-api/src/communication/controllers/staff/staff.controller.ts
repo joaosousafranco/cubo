@@ -1,4 +1,5 @@
 import type { CommandResult, ParsedCommand } from '@cubo/contract/contract/Commands';
+import { Ok } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffService } from '../../../domain/services/staff-service/StaffService';
@@ -32,8 +33,9 @@ export class StaffController {
 
   @Command('staff.fireLounge')
   async fireLounge(
-    @CommandInput('staff.fireLounge') { floorId, staffIds }: ParsedCommand<'staff.fireLounge'>,
+    @CommandInput('staff.fireLounge') { staffIds }: ParsedCommand<'staff.fireLounge'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.staff.fireLounge(floorId, staffIds));
+    // An open tab of an earlier console may still ask: there is no lounge, so nobody is fired and everyone named stays.
+    return commandResult(Ok({ fired: [], kept: [...new Set(staffIds)] }));
   }
 }

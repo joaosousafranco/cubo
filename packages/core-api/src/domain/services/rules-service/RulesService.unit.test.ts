@@ -49,16 +49,6 @@ describe('RulesService', () => {
       const { service } = setup([
         aRule({ id: 'new', createdAt: '2026-12-12T11:00:00.000Z' }),
         aRule({ id: 'old', createdAt: '2026-12-12T09:00:00.000Z' }),
-        {
-          ...aRule({
-            id: 'builtin:wipe',
-            kind: 'limit',
-            limitOn: 'command',
-            text: 'rm -rf',
-            builtIn: true,
-          }),
-          off: false,
-        },
         { ...aRule({ id: 'builtin:parallelize', builtIn: true }), off: true },
       ]);
 
@@ -75,6 +65,35 @@ describe('RulesService', () => {
         ['old', false],
         ['new', false],
       ]);
+    });
+
+    it('has the folder-tree limit on in a new office, and keeps it off where the user switched it off', async () => {
+      // Arrange
+      const fresh = setup();
+      const switchedOff = setup([
+        {
+          ...aRule({
+            id: 'builtin:wipe',
+            kind: 'limit',
+            limitOn: 'command',
+            text: 'rm -rf',
+            builtIn: true,
+          }),
+          off: true,
+        },
+      ]);
+
+      // Act
+      await fresh.service.load();
+      await switchedOff.service.load();
+
+      // Assert
+      const wipe = (service: typeof fresh.service) =>
+        service.list().find((rule) => rule.id === 'builtin:wipe')?.off ?? false;
+      expect({ fresh: wipe(fresh.service), switchedOff: wipe(switchedOff.service) }).toEqual({
+        fresh: false,
+        switchedOff: true,
+      });
     });
 
     it('passes on a storage failure', async () => {
@@ -407,6 +426,7 @@ describe('RulesService', () => {
       const { service, floorRecords } = setup();
       service.update('builtin:force-push', { off: true });
       service.update('builtin:force-push-short', { off: true });
+      service.update('builtin:wipe', { off: true });
       floorRecords.failOn('get', new StorageFailure(new Error('unused')));
 
       // Act
@@ -440,6 +460,7 @@ describe('RulesService', () => {
     expect(ids).toEqual([
       'builtin:force-push',
       'builtin:force-push-short',
+      'builtin:wipe',
       'builtin:parallelize',
       'builtin:integrations',
       'here',

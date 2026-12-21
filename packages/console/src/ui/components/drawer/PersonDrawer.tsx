@@ -14,8 +14,7 @@ import { Avatar } from '../people/Avatar';
 import { ContextSummary } from '../people/ContextSummary';
 import { LeadBadge, LeadSeat } from '../people/LeadSeat';
 import { PersonAsk, PersonRecord } from '../people/PersonCard';
-import { leavesIn } from '../people/ReleaseCountdown';
-import { TaskStatusBadge } from '../people/StatusBadge';
+import { queuedText, TaskStatusBadge } from '../people/StatusBadge';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../primitives/sheet';
@@ -43,7 +42,6 @@ export function PersonDrawer() {
   const department = selectors
     .floorById(snapshot, person.floorId)
     ?.departments.find((d) => d.id === person.departmentId);
-  const leaves = leavesIn(selectors, person.releaseAt, t);
   const harness = selectors.harnessById(
     snapshot,
     selectors.agentTypeById(snapshot, person.agentTypeId)?.harnessId,
@@ -96,18 +94,13 @@ export function PersonDrawer() {
                 <ContextSummary context={context} />
               </div>
             )}
-            {(person.autoHired || oneTask || leaves) && (
+            {(person.autoHired || oneTask) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {person.autoHired && <Badge variant="secondary">{t('drawer.autoHired')}</Badge>}
                 {oneTask && (
                   <Badge variant="outline" title={t('drawer.oneTaskHint')}>
                     {t('drawer.oneTask')}
                   </Badge>
-                )}
-                {leaves && (
-                  <span className="text-xs text-muted-foreground">
-                    {t('floor.withoutWork', { time: leaves })}
-                  </span>
                 )}
               </div>
             )}
@@ -166,7 +159,7 @@ export function PersonDrawer() {
                   task.id === selected?.id ? 'border-primary bg-primary/10' : 'hover:bg-accent',
                 )}
               >
-                <TaskStatusBadge task={task} className="px-0 bg-transparent" />
+                <TaskStatusBadge task={task} className="shrink-0 bg-transparent px-0" />
                 <span className="truncate">{task.title}</span>
               </button>
             ))}
@@ -216,8 +209,8 @@ function QueuedTaskSheet({ task }: { task: TaskView }) {
             <SheetTitle className="truncate font-display text-lg font-semibold">
               {task.title}
             </SheetTitle>
-            <SheetDescription className="truncate text-sm text-muted-foreground">
-              {t('drawer.queuedTask')} · {t('tasks.waitingFor', { type })}
+            <SheetDescription className="text-sm break-words text-muted-foreground">
+              {queuedText(t, selectors.queuedForOf(snapshot, task))}
             </SheetDescription>
           </div>
           <Button

@@ -6,6 +6,7 @@ import { aFloor, aTask } from '../../../../test/builders';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { testOffice } from '../../../../test/TestOffice';
+import { FakeFolders } from '../../../../test/TestSystem';
 import { GitCommand } from '../../../adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
@@ -427,7 +428,7 @@ describe('FilesService', () => {
       });
     });
 
-    it('reads what the branch committed once the worktree is gone, and nothing when git cannot tell', async () => {
+    it('reads what the branch committed once the worktree is gone, and says the list is not known when git cannot tell', async () => {
       // Arrange
       await git(folder, 'checkout', '-q', '-b', 'office/ada');
       await writeFile(join(folder, 'notes.md'), 'notes\n');
@@ -450,8 +451,24 @@ describe('FilesService', () => {
       // Assert
       expect([committed, unknown]).toEqual([
         { files: [{ path: 'notes.md', change: 'new' }], truncated: false },
-        { files: [], truncated: false },
+        { files: [], truncated: false, known: false },
       ]);
+    });
+
+    it('says the list is not known while the worktree is there but cannot be read, not what the branch committed', async () => {
+      // Arrange: the branch committed nothing, and its worktree, still there, cannot be read.
+      await git(folder, 'branch', 'office/ada', 'main');
+      const unreadable = join(parent, 'locked');
+      const built = await office({ git: { baseBranch: 'main' } }, [
+        aTask({ status: 'idle', worktree: worktree(unreadable) }),
+      ]);
+      built.folderInspector.unreadable.add(unreadable);
+
+      // Act
+      const [files] = await built.filesService.taskFiles('task-1');
+
+      // Assert
+      expect(files).toEqual({ files: [], truncated: false, known: false });
     });
 
     it(`lists at most ${MAX_ARTIFACTS} files`, async () => {
@@ -476,6 +493,7 @@ describe('FilesService', () => {
         built.copies,
         models.taskLifecycle,
         models.files,
+        new FakeFolders(),
       );
 
       // Act
@@ -508,6 +526,7 @@ describe('FilesService', () => {
         built.copies,
         models.taskLifecycle,
         models.files,
+        new FakeFolders(),
       );
 
       // Act
@@ -606,7 +625,7 @@ describe('FilesService', () => {
       ]);
     });
 
-    it('lists what the task changed in its copy, and nothing once the copy is gone', async () => {
+    it('lists what the task changed in its copy, and says the list is not known once the copy cannot be read', async () => {
       // Arrange
       const built = await office({}, [aTask({ status: 'idle', copy: copyOf() })]);
       built.copies.changed = [{ path: 'README.md', change: 'changed' }];
@@ -624,7 +643,7 @@ describe('FilesService', () => {
           files: [{ path: 'README.md', change: 'changed' }],
           truncated: false,
         },
-        { files: [], truncated: false },
+        { files: [], truncated: false, known: false },
       ]);
     });
   });

@@ -14,6 +14,8 @@ import type {
 } from '../../../domain/models/Files';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FilesService, type FoundFiles } from '../../../domain/services/files-service/FilesService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FloorParams, TaskParams, WorkspaceParams } from '../id-params.schema';
 import {
   filesException,
@@ -29,7 +31,10 @@ import { RawFileParams } from './models/raw-file-params.model';
 /** What the files pane reads: a floor's workspaces and their files, a task's changes, and raw files to open. */
 @Controller('api')
 export class FileBrowsingController {
-  constructor(private readonly files: FilesService) {}
+  constructor(
+    private readonly files: FilesService,
+    private readonly review: ReviewDesk,
+  ) {}
 
   @Get('floors/:floorId/workspaces')
   async workspaces(
@@ -91,7 +96,8 @@ export class FileBrowsingController {
 
   @Get('tasks/:taskId/files')
   async taskFiles(@SafeParams(TaskParams) { taskId }: TaskParams): Promise<TaskArtifacts> {
-    const [artifacts, failure] = await this.files.taskFiles(taskId);
+    // Review reads a task's files each time it opens: the review desk reads its note of uncommitted files again with them.
+    const [artifacts, failure] = await this.review.taskFiles(taskId);
     if (failure) throw filesException(failure);
     return artifacts;
   }

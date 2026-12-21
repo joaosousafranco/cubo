@@ -28,7 +28,10 @@ export class TasksController {
     private readonly rewinds: TaskRewind,
   ) {}
 
-  /** A task for skills only gets a type written for it, which leaves with it (and at once, when it cannot start). */
+  /**
+   * A task for skills only gets a type written for it, which leaves with it (and at once, when it cannot start). The type
+   * is held until the task is created, so no sweep takes it away first.
+   */
   @Command('tasks.create')
   async create(
     @CommandInput('tasks.create') input: ParsedCommand<'tasks.create'>,
@@ -39,10 +42,9 @@ export class TasksController {
     }
     const [type, typeFailure] = await this.temporaryStaff.typeFor(input.target.skillIds);
     if (typeFailure) return commandResult(Fail(typeFailure));
-    const [start, failure] = await this.tasks.create({
-      ...input,
-      target: { kind: 'agentType', agentTypeId: type.id },
-    });
+    const [start, failure] = await this.tasks
+      .create({ ...input, target: { kind: 'agentType', agentTypeId: type.id } })
+      .finally(() => this.temporaryStaff.release(type.id));
     if (!failure) return commandResult(Ok(taskStartView(start)));
     await this.temporaryStaff.sweep();
     return commandResult(Fail(failure));
@@ -141,16 +143,19 @@ export class TasksController {
 
   @Command('tasks.ship')
   async ship(
-    @CommandInput('tasks.ship') { taskId, way, picks, specPicks }: ParsedCommand<'tasks.ship'>,
+    @CommandInput('tasks.ship')
+    { taskId, way, picks, specPicks, commit }: ParsedCommand<'tasks.ship'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.ship(taskId, way, picks, specPicks)));
+    return commandResult(
+      await this.swept(this.review.ship(taskId, way, picks, specPicks, commit === true)),
+    );
   }
 
   @Command('tasks.keep')
   async keep(
-    @CommandInput('tasks.keep') { taskId }: ParsedCommand<'tasks.keep'>,
+    @CommandInput('tasks.keep') { taskId, commit }: ParsedCommand<'tasks.keep'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.swept(this.review.keep(taskId)));
+    return commandResult(await this.swept(this.review.keep(taskId, commit === true)));
   }
 
   @Command('tasks.playbookMoveOn')

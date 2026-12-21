@@ -1,11 +1,12 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { aPerson, aSnapshot, aTask, NOW } from '../../../test/fixtures';
-import { BOARD_COLUMNS, LivingFloor, WHITEBOARD_ROWS } from './LivingFloor';
+import { LivingFloor, WHITEBOARD_ROWS } from './LivingFloor';
 import { OfficeSelectors } from './OfficeSelectors';
-import { TaskTree } from './TaskTree';
 
-const livingFloor = new LivingFloor(new OfficeSelectors(), new TaskTree(new OfficeSelectors()));
+const selectors = new OfficeSelectors(new TaskStates());
+const livingFloor = new LivingFloor(selectors);
 
 const ADA = aPerson();
 const RUI = aPerson({ id: 'staff-2', name: 'Rui' });
@@ -32,6 +33,8 @@ describe('LivingFloor', () => {
         'waiting',
       ],
       [[aTask({ status: 'idle' })], undefined],
+      [[aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [] } })], undefined],
+      [[aTask({ status: 'idle', repeat: REPEAT })], undefined],
       [[aTask({ status: 'failed' })], undefined],
       [[], undefined],
     ])('draws %#', (tasks, pose) => {
@@ -43,7 +46,7 @@ describe('LivingFloor', () => {
     });
   });
 
-  it('shines a light over a desk whose person waits for the user', () => {
+  it('shines a light over a desk whose person needs the user', () => {
     // Act
     const lights = [
       livingFloor.needsYou(snapshotWith([aTask({ status: 'waiting' })]), ADA),
@@ -57,6 +60,28 @@ describe('LivingFloor', () => {
 
     // Assert
     expect(lights).toEqual([true, true, false, false]);
+  });
+
+  it('shines the light for a question on an idle task, though a queued task of theirs is newer', () => {
+    // Arrange
+    const snapshot = snapshotWith([
+      aTask({ id: 'queued', status: 'queued', updatedAt: '2026-12-12T12:00:00.000Z' }),
+      aTask({
+        id: 'asks',
+        status: 'idle',
+        needsReply: [{ text: 'Q?', options: [] }],
+        updatedAt: '2026-12-12T09:00:00.000Z',
+      }),
+    ]);
+
+    // Act
+    const shown = {
+      light: livingFloor.needsYou(snapshot, ADA),
+      state: selectors.personState(snapshot, ADA.id),
+    };
+
+    // Assert
+    expect(shown).toEqual({ light: true, state: 'needsYou' });
   });
 
   it('draws a line for each hand-over between two people on the floor, once per pair', () => {
@@ -79,6 +104,49 @@ describe('LivingFloor', () => {
     expect(lines.map(({ from, to, title }) => `${from.name}>${to.name}: ${title}`)).toEqual([
       'Ada>Rui: Test it',
     ]);
+  });
+
+  it.each([
+    {
+      case: 'the sub-task waits for its siblings',
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({ id: 'sub-1', staffId: 'staff-2', parentTaskId: 'task-1', status: 'idle' }),
+        aTask({ id: 'sub-2', staffId: undefined, parentTaskId: 'task-1', status: 'queued' }),
+      ],
+      lines: ['Ada>Rui'],
+    },
+    {
+      case: 'its parent is stopped',
+      tasks: [
+        aTask({ status: 'stopped' }),
+        aTask({ id: 'sub-1', staffId: 'staff-2', parentTaskId: 'task-1' }),
+      ],
+      lines: ['Ada>Rui'],
+    },
+    {
+      case: 'only while the sub-task belongs to it: the lead dismissed its person',
+      tasks: [
+        aTask({ status: 'idle' }),
+        aTask({
+          id: 'sub-1',
+          staffId: 'staff-2',
+          parentTaskId: 'task-1',
+          status: 'idle',
+          dismissedAt: '2026-12-12T10:00:00.000Z',
+        }),
+      ],
+      lines: [],
+    },
+  ])('keeps the hand-over line when $case', ({ tasks, lines }) => {
+    // Arrange
+    const snapshot = snapshotWith(tasks);
+
+    // Act
+    const drawn = livingFloor.handoffs(snapshot, 'floor-1');
+
+    // Assert
+    expect(drawn.map(({ from, to }) => `${from.name}>${to.name}`)).toEqual(lines);
   });
 
   it('counts down to the soonest round of a repeating task that is not paused', () => {
@@ -119,7 +187,7 @@ describe('LivingFloor', () => {
       aTask({ id: 'task-2', status: 'waiting', title: 'Approve me' }),
       aTask({ id: 'task-3', status: 'idle', title: 'Done' }),
       ...Array.from({ length: WHITEBOARD_ROWS }, (_, index) =>
-        aTask({ id: `more-${index}`, status: 'starting', title: `More ${index}` }),
+        aTask({ id: `more-${index}`, status: 'working', title: `More ${index}` }),
       ),
     ]);
 
@@ -143,7 +211,7 @@ describe('LivingFloor', () => {
     });
   });
 
-  it('writes a playbook’s step on the whiteboard, even while the work waits for you between steps', () => {
+  it('writes a playbook’s step on the whiteboard, even while the work waits for you between steps, never for failed work', () => {
     // Arrange
     const playbook = {
       playbookId: 'bug-fix',
@@ -165,7 +233,13 @@ describe('LivingFloor', () => {
     };
     const snapshot = snapshotWith([
       aTask({ status: 'idle', playbook }),
-      aTask({ id: 'finished', status: 'idle', playbook: { ...playbook, state: 'done' } }),
+      aTask({
+        id: 'finished',
+        status: 'idle',
+        playbook: { ...playbook, state: 'done' },
+        review: { since: NOW, summary: 'Done', checks: [] },
+      }),
+      aTask({ id: 'failed', status: 'failed', playbook: { ...playbook, state: 'running' } }),
     ]);
 
     // Act
@@ -177,73 +251,7 @@ describe('LivingFloor', () => {
     expect(rows).toEqual([['task-1', 'Approve', 1, 2]]);
   });
 
-  describe('boardColumnOf', () => {
-    const REVIEW = { since: NOW, summary: 'Done', checks: [] } as const;
-    const PLAYBOOK = {
-      playbookId: 'bug-fix',
-      title: 'Bug fix',
-      steps: [
-        {
-          title: 'Fix',
-          who: { kind: 'agentType' as const, agentTypeId: 'software-engineer' },
-          instructions: '',
-        },
-      ],
-      step: 0,
-      sentBack: 0,
-      maxSendBacks: 1,
-      state: 'running' as const,
-      done: [],
-      touches: 0,
-    };
-
-    it.each([
-      [aTask({ status: 'queued' }), 'queued'],
-      [aTask({ status: 'working' }), 'working'],
-      [aTask({ status: 'starting' }), 'working'],
-      [aTask({ status: 'waiting' }), 'waiting'],
-      [aTask({ status: 'idle', needsReply: [{ text: 'Q?', options: [] }] }), 'waiting'],
-      [aTask({ status: 'idle', review: REVIEW }), 'review'],
-      [
-        aTask({ status: 'idle', repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' } }),
-        'next',
-      ],
-      [
-        aTask({
-          status: 'idle',
-          repeat: { ...REPEAT, paused: true, nextRunAt: '2026-12-12T10:10:00.000Z' },
-        }),
-        undefined,
-      ],
-      [aTask({ status: 'working', repeat: REPEAT }), 'working'],
-      [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } }), 'working'],
-      [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'done' } }), undefined],
-      [aTask({ status: 'idle' }), undefined],
-      [aTask({ status: 'stopped' }), undefined],
-    ])('places task %# in its column', (task, column) => {
-      // Act
-      const placed = livingFloor.boardColumnOf(task);
-
-      // Assert
-      expect(placed).toBe(column);
-    });
-
-    it('shows a review packet over the next round, even on a repeating task', () => {
-      // Act
-      const placed = livingFloor.boardColumnOf(
-        aTask({
-          status: 'idle',
-          review: REVIEW,
-          repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' },
-        }),
-      );
-
-      // Assert
-      expect(placed).toBe('review');
-    });
-  });
-
-  it('lays out the whiteboard columns left to right, the main work in each, the soonest round first', () => {
+  it('lays out the whiteboard columns left to right, every open task in each, sub-tasks too, the soonest round first', () => {
     // Arrange
     const plan = [{ content: 'Fix', status: 'in_progress', priority: 'medium' }] as const;
     const snapshot = snapshotWith([
@@ -267,9 +275,16 @@ describe('LivingFloor', () => {
         parentTaskId: 'w',
         staffId: 'staff-2',
         status: 'working',
-        title: 'Hidden sub-task',
+        title: 'Sub-task',
       }),
-      aTask({ id: 'idle', status: 'idle', title: 'Idle, nothing pending' }),
+      aTask({ id: 'idle', status: 'idle', title: 'Idle, finishing' }),
+      aTask({
+        id: 'asks',
+        status: 'idle',
+        needsReply: [{ text: 'Q?', options: [] }],
+        title: 'Asks a question',
+      }),
+      aTask({ id: 'broke', status: 'failed', title: 'Failed' }),
       aTask({ id: 'elsewhere', floorId: 'floor-2', status: 'working', title: 'Away' }),
     ]);
 
@@ -279,11 +294,58 @@ describe('LivingFloor', () => {
     // Assert
     expect(lanes.map((lane) => [lane.column, lane.cards.map((card) => card.task.title)])).toEqual([
       ['queued', ['Queued']],
-      ['working', ['Working', 'Working two']],
-      ['waiting', []],
-      ['review', []],
+      ['working', ['Working', 'Working two', 'Sub-task', 'Idle, finishing']],
+      ['needsYou', ['Asks a question']],
+      ['failed', ['Failed']],
+      ['readyForReview', []],
       ['next', ['Soon', 'Later']],
     ]);
+  });
+
+  it('counts Working, Needs you and Queued on the floor list as the whiteboard does, on one snapshot', () => {
+    // Arrange
+    const snapshot = snapshotWith([
+      aTask({ id: 'lead', status: 'idle', title: 'Lead with a helper' }),
+      aTask({ id: 'helper', parentTaskId: 'lead', staffId: 'staff-2', status: 'working' }),
+      aTask({
+        id: 'asking-helper',
+        parentTaskId: 'lead',
+        staffId: 'staff-2',
+        status: 'waiting',
+        pendingPermission: { id: 'p', title: 'Run tests', options: [], requestedAt: NOW },
+      }),
+      aTask({ id: 'question', status: 'idle', needsReply: [{ text: 'Q?', options: [] }] }),
+      aTask({ id: 'rewound', status: 'idle', recap: 'Up to there' }),
+      aTask({ id: 'working', status: 'working' }),
+      aTask({ id: 'finishing', status: 'idle' }),
+      aTask({
+        id: 'between-rounds',
+        status: 'idle',
+        repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' },
+      }),
+      aTask({ id: 'starting', status: 'starting' }),
+      aTask({ id: 'queued', status: 'queued', staffId: undefined }),
+      aTask({ id: 'broke', status: 'failed' }),
+      aTask({ id: 'stopped', status: 'stopped' }),
+    ]);
+
+    // Act
+    const activity = selectors.floorActivity(snapshot, 'floor-1');
+    const lanes = livingFloor.floorBoard(snapshot, 'floor-1');
+    const column = (name: string) => lanes.find((lane) => lane.column === name)?.cards.length;
+
+    // Assert
+    expect({
+      list: { working: activity.working, needsYou: activity.needsYou, queued: activity.queued },
+      whiteboard: {
+        working: column('working'),
+        needsYou: column('needsYou'),
+        queued: column('queued'),
+      },
+    }).toEqual({
+      list: { working: 4, needsYou: 3, queued: 2 },
+      whiteboard: { working: 4, needsYou: 3, queued: 2 },
+    });
   });
 
   it('puts the lead, step and next round on each whiteboard card', () => {
@@ -326,11 +388,6 @@ describe('LivingFloor', () => {
       round: { at: '2026-12-12T10:10:00.000Z' },
       queued: { lead: [] },
     });
-  });
-
-  it('lists the five board columns, left to right', () => {
-    // Assert
-    expect(BOARD_COLUMNS).toEqual(['queued', 'working', 'waiting', 'review', 'next']);
   });
 
   it('writes a countdown as minutes and seconds, hours past an hour, and never below zero', () => {

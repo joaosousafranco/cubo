@@ -4,6 +4,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
+import { GitFailure } from './GitFailure';
 
 /** The git program the office runs. */
 export const GIT_PROGRAM = 'git';
@@ -26,14 +27,33 @@ export class GitCommand {
     return failure ? Fail(failure) : Ok(bytes.toString('utf8'));
   }
 
+  /** Runs git in a folder with what it reads on its standard input, such as paths too many for a command line. */
+  async runWithInput(
+    folder: string,
+    args: readonly string[],
+    input: string,
+  ): Promise<Result<string, WorkspaceFailure>> {
+    const [bytes, failure] = await this.execute(folder, args, {}, input);
+    return failure ? Fail(failure) : Ok(bytes.toString('utf8'));
+  }
+
   /** Runs git in a folder and gives back what it printed, byte for byte: a file's contents, which may not be text. */
   runBytes(
     folder: string,
     args: readonly string[],
     env: Readonly<Record<string, string>> = {},
   ): Promise<Result<Buffer, WorkspaceFailure>> {
+    return this.execute(folder, args, env, undefined);
+  }
+
+  private execute(
+    folder: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>>,
+    input: string | undefined,
+  ): Promise<Result<Buffer, WorkspaceFailure>> {
     return new Promise((resolve) => {
-      execFile(
+      const child = execFile(
         this.program,
         [...args],
         {
@@ -45,18 +65,23 @@ export class GitCommand {
         },
         (error, stdout, stderr) => {
           if (!error) return resolve(Ok(stdout));
+          if (typeof error.code === 'string')
+            return resolve(Fail(new WorkspaceFailure(`git is not available: ${error.message}`)));
           const what = `git ${args.slice(0, 2).join(' ')}`;
           resolve(
-            Fail(
-              new WorkspaceFailure(
-                typeof error.code === 'string'
-                  ? `git is not available: ${error.message}`
-                  : `${what} failed: ${stderr.toString('utf8').trim()}`,
-              ),
-            ),
+            Fail(new GitFailure(`${what} failed: ${this.printed(stderr, stdout)}`, error.code)),
           );
         },
       );
+      if (input !== undefined) child.stdin!.end(input);
     });
+  }
+
+  /** What git printed on both streams: it tells some failures, such as a merge's conflicts, on stdout. */
+  private printed(stderr: Buffer, stdout: Buffer): string {
+    return [stderr, stdout]
+      .map((stream) => stream.toString('utf8').trim())
+      .filter(Boolean)
+      .join('\n');
   }
 }

@@ -32,4 +32,31 @@ describe('formatting', () => {
     // Assert
     expect(text).toBe(expected);
   });
+
+  it.each([
+    ['en', 'elevator.needsYou', 1, '1 needs you'],
+    ['en', 'elevator.needsYou', 2, '2 need you'],
+    ['en', 'floor.counts.needsYou', 1, '1 needs you'],
+    ['en', 'floor.counts.needsYou', 2, '2 need you'],
+    ['en', 'elevator.working', 1, '1 working'],
+    ['en', 'elevator.queued', 2, '2 queued'],
+    ['pt-PT', 'elevator.needsYou', 1, '1 precisa de si'],
+    ['pt-PT', 'elevator.needsYou', 2, '2 precisam de si'],
+    ['pt-PT', 'floor.counts.needsYou', 1, '1 precisa de si'],
+    ['pt-PT', 'floor.counts.needsYou', 2, '2 precisam de si'],
+    ['pt-PT', 'elevator.working', 2, '2 a trabalhar'],
+    ['pt-PT', 'elevator.queued', 1, '1 na fila'],
+  ] as const)(
+    'agrees a count with its state in %s: %s, %i',
+    async (language, key, count, expected) => {
+      // Arrange
+      await i18n.changeLanguage(language);
+
+      // Act
+      const text = i18n.t(key, { count });
+
+      // Assert
+      expect(text).toBe(expected);
+    },
+  );
 });

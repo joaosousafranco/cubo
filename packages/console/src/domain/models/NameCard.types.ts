@@ -1,10 +1,12 @@
-/** How a name card's task line is tinted: at work, needing the user, done, failed, or quiet (queued or stopped). */
-export type CardTone = 'work' | 'hand' | 'done' | 'failed' | 'quiet';
+import type { CardState } from './OfficeSelectors';
+import type { StateDetail } from './TaskTree';
 
 /**
- * The line under a person's name: on a main task, its short name; on a sub-task, only whom they report to (the lead whose
- * task it is part of). Its tint says where their task stands.
+ * The line under a person's name: whom their work is with, as every view says it, while it is with someone; else, on a main
+ * task, its short name; on a sub-task, only whom they report to (the lead whose task it is part of). Its tint says where
+ * their task stands, in the state every view names.
  */
 export type NameCard =
-  | { readonly tone: CardTone; readonly title: string }
-  | { readonly tone: CardTone; readonly reportsTo: string };
+  | { readonly state: CardState; readonly with: Extract<StateDetail, { kind: 'with' }> }
+  | { readonly state: CardState; readonly title: string }
+  | { readonly state: CardState; readonly reportsTo: string };

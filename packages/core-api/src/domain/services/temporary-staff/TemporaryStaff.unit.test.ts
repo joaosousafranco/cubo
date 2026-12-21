@@ -97,6 +97,94 @@ describe('TemporaryStaff', () => {
     });
   });
 
+  describe('a type on its way to its task', () => {
+    it('keeps the type it wrote through a sweep until it is released', async () => {
+      // Arrange
+      const made = await office();
+      const [type] = await made.temporaryStaff.typeFor(['review']);
+
+      // Act
+      await made.temporaryStaff.sweep();
+      const held = made.agentTypes.all().some((one) => one.id === type!.id);
+      made.temporaryStaff.release(type!.id);
+      await made.temporaryStaff.sweep();
+
+      // Assert
+      expect({ held, after: made.agentTypes.all().some((one) => one.id === type!.id) }).toEqual({
+        held: true,
+        after: false,
+      });
+    });
+
+    it('keeps a type whose person is reserved for a task, and the person', async () => {
+      // Arrange
+      const made = await office({
+        staff: [aStaffMember(), aStaffMember({ id: 'temp', agentTypeId: 'task-new' })],
+      });
+      await made.agentTypes.save(anAgentType({ id: 'task-new', temporary: true }));
+      made.reservations.reserve('temp');
+
+      // Act
+      const [, failure] = await made.temporaryStaff.sweep();
+
+      // Assert
+      expect({
+        failure,
+        types: made.agentTypes.all().map((type) => type.id),
+        staff: made.staff.all().map((member) => member.id),
+      }).toEqual({
+        failure: undefined,
+        types: ['software-engineer', 'task-new'],
+        staff: ['staff-1', 'temp'],
+      });
+    });
+
+    it('keeps the person, the type and the task when a sweep runs while the task is created', async () => {
+      // Arrange
+      const made = await office({ staff: [] });
+      const [type] = await made.temporaryStaff.typeFor(['review']);
+      const get = made.floors.get.bind(made.floors);
+      const swept = { beforeHire: false, afterHire: false };
+      let sweeping = false;
+      // Other turns end and sweep while the task is created: before anyone is hired for the type, and after.
+      vi.spyOn(made.floors, 'get').mockImplementation(async (id) => {
+        if (!sweeping) {
+          sweeping = true;
+          const hired = made.staff.all().some((member) => member.agentTypeId === type!.id);
+          swept[hired ? 'afterHire' : 'beforeHire'] = true;
+          await made.temporaryStaff.sweep();
+          sweeping = false;
+        }
+        return get(id);
+      });
+
+      // Act
+      const [start, failure] = await made.tasksService.create({
+        floorId: 'floor-1',
+        prompt: 'Review the change',
+        target: { kind: 'agentType', agentTypeId: type!.id },
+      });
+      made.temporaryStaff.release(type!.id);
+      await made.temporaryStaff.sweep();
+
+      // Assert
+      const person = made.staff.all().find((member) => member.agentTypeId === type!.id);
+      expect({
+        swept,
+        failure,
+        type: made.agentTypes.all().some((one) => one.id === type!.id),
+        person: person !== undefined,
+        task: made.journal.get(start?.task.id ?? '')?.staffId,
+      }).toEqual({
+        swept: { beforeHire: true, afterHire: true },
+        failure: undefined,
+        type: true,
+        person: true,
+        task: person?.id,
+      });
+    });
+  });
+
   it.each([
     ['agentTypes', 'list'],
     ['staff', 'list'],

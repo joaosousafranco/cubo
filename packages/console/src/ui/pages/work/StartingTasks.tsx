@@ -1,14 +1,19 @@
 import { useInjection } from '@jsfsi-core/ts-react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import type { StartingTask } from '../../../domain/models/OfficeState';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeState } from '../../app/OfficeHooks';
+import { useOfficeSelector } from '../../app/OfficeHooks';
 import { Button } from '../../components/primitives/button';
 
-/** The tasks on a floor the office is still starting. */
+/** The tasks on a floor the office is still starting; drawn again only when they change. */
 export function useStartingTasks(floorId: string): readonly StartingTask[] {
-  return useOfficeState().starting.filter((start) => start.floorId === floorId);
+  const selectors = useInjection(OfficeSelectors);
+  return useOfficeSelector(
+    (state) => state.starting.filter((start) => start.floorId === floorId),
+    (a, b) => selectors.sameItems(a, b),
+  );
 }
 
 /** The first line of the prompt stands in for the task's name until the office has named it. */

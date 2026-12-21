@@ -1,9 +1,12 @@
 import type { Notice } from '@cubo/contract/contract/Notices';
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { screen, within } from '@testing-library/react';
-
 import { aNotice, aSnapshot, aTask } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { Attention } from '../../../domain/models/Attention';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+import { Review } from '../../../domain/models/Review';
 import { AttentionCenter, AttentionProvider } from './AttentionCenter';
 
 const EARLIER = '2026-12-11T09:00:00.000Z';
@@ -136,6 +139,24 @@ describe('AttentionCenter', () => {
     }).toEqual({ label: 'Attention: 1 decision waiting', badge: '1', updates: 'Updates2' });
   });
 
+  it('lists a notice of a kind this console does not know, instead of breaking', async () => {
+    // Arrange
+    const future: Notice = JSON.parse(
+      `{"kind":"fromANewerOffice","id":"n-new","at":"${EARLIER}","read":false}`,
+    );
+    const { user } = render({ notices: [future] });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^Attention/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Attention' });
+    await user.click(within(sheet).getByRole('radio', { name: /^Updates/ }));
+
+    // Assert
+    expect(titles(within(sheet).getByRole('list', { name: 'Updates' }))).toEqual([
+      'The office has news this page cannot show yet.',
+    ]);
+  });
+
   it('shows a task’s went-ahead reports as one update with how many it holds, off the bell', async () => {
     // Arrange
     const merged = aNotice(
@@ -196,7 +217,7 @@ describe('AttentionCenter', () => {
       tabs: within(sheet)
         .getAllByRole('radio')
         .map((tab) => [tab.textContent, tab.getAttribute('aria-checked')]),
-      queue: within(sheet).getByRole('list', { name: 'Decisions, the longest waiting first' }),
+      queue: within(sheet).getByRole('list', { name: 'Decisions, the newest first' }),
     }).toEqual({
       tabs: [
         ['Decide1', 'true'],
@@ -204,6 +225,35 @@ describe('AttentionCenter', () => {
         ['Health1', 'false'],
       ],
       queue: expect.anything(),
+    });
+  });
+
+  it('works out the work ready for review only while the sheet shows what to decide', async () => {
+    // Arrange
+    const attention = new Attention(
+      new OfficeSelectors(new TaskStates()),
+      new Review(new TaskStates()),
+    );
+    const ready = vi.spyOn(attention, 'readyForReview');
+    const { user } = renderWithOffice(
+      <AttentionProvider>
+        <AttentionCenter />
+      </AttentionProvider>,
+      {
+        snapshot: aSnapshot({ tasks: [aTask({ status: 'failed' })] }),
+        overrides: [{ type: Attention, instance: attention }],
+      },
+    );
+    const whileClosed = ready.mock.calls.length;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: /^Attention/ }));
+    await screen.findByRole('dialog', { name: 'Attention' });
+
+    // Assert
+    expect({ whileClosed, whileOpen: ready.mock.calls.length > 0 }).toEqual({
+      whileClosed: 0,
+      whileOpen: true,
     });
   });
 
@@ -226,8 +276,8 @@ describe('AttentionCenter', () => {
     expect({ shown, tag, commands: client.commands }).toEqual({
       shown: [
         'Bob left the office',
-        'Ada joined as a Software Engineer',
-        'Dee joined as a Software Engineer',
+        'Ada joined as Software Engineer',
+        'Dee joined as Software Engineer',
         'Task queued',
         'Cy was hired automatically',
       ],

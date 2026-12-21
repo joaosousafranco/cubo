@@ -1,3 +1,5 @@
+import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import {
   aCapability,
   aFloor,
@@ -7,11 +9,113 @@ import {
   aSnapshot,
   aSpecChange,
   aTask,
+  NOW,
 } from '../../../test/fixtures';
-import { OfficeSelectors } from './OfficeSelectors';
+
+import { BOARD_COLUMNS, OfficeSelectors } from './OfficeSelectors';
+
+const REPEAT = { instruction: 'Check', everySeconds: 600, paused: false, runs: 1 };
 
 describe('OfficeSelectors', () => {
-  const selectors = new OfficeSelectors();
+  const selectors = new OfficeSelectors(new TaskStates());
+
+  describe('boardColumnOf', () => {
+    const REVIEW = { since: NOW, summary: 'Done', checks: [] } as const;
+    const PLAYBOOK = {
+      playbookId: 'bug-fix',
+      title: 'Bug fix',
+      steps: [
+        {
+          title: 'Fix',
+          who: { kind: 'agentType' as const, agentTypeId: 'software-engineer' },
+          instructions: '',
+        },
+      ],
+      step: 0,
+      sentBack: 0,
+      maxSendBacks: 1,
+      state: 'running' as const,
+      done: [],
+      touches: 0,
+    };
+
+    it.each([
+      [aTask({ status: 'queued' }), 'queued'],
+      [aTask({ status: 'working' }), 'working'],
+      [aTask({ status: 'starting' }), 'queued'],
+      [aTask({ status: 'waiting' }), 'needsYou'],
+      [aTask({ status: 'idle', needsReply: [{ text: 'Q?', options: [] }] }), 'needsYou'],
+      [aTask({ status: 'idle', review: REVIEW }), 'readyForReview'],
+      [
+        aTask({ status: 'idle', repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' } }),
+        'next',
+      ],
+      [
+        aTask({
+          status: 'idle',
+          repeat: { ...REPEAT, paused: true, nextRunAt: '2026-12-12T10:10:00.000Z' },
+        }),
+        undefined,
+      ],
+      [aTask({ status: 'working', repeat: REPEAT }), 'working'],
+      [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } }), 'needsYou'],
+      [aTask({ status: 'idle', playbook: PLAYBOOK }), 'working'],
+      [aTask({ status: 'idle', following: { since: NOW } }), 'working'],
+      [aTask({ status: 'idle' }), 'working'],
+      [aTask({ status: 'stopped' }), undefined],
+      [aTask({ status: 'failed' }), 'failed'],
+      [aTask({ status: 'failed', playbook: PLAYBOOK }), 'failed'],
+    ])('places task %# in its column', (task, column) => {
+      // Act
+      const placed = selectors.boardColumnOf(aSnapshot({ tasks: [task] }), task);
+
+      // Assert
+      expect(placed).toBe(column);
+    });
+
+    it('shows a review packet over the next round, even on a repeating task', () => {
+      // Act
+      const placed = selectors.boardColumnOf(
+        aSnapshot(),
+        aTask({
+          status: 'idle',
+          review: REVIEW,
+          repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' },
+        }),
+      );
+
+      // Assert
+      expect(placed).toBe('readyForReview');
+    });
+  });
+
+  it('lists the six board columns, left to right', () => {
+    // Assert
+    expect(BOARD_COLUMNS).toEqual([
+      'queued',
+      'working',
+      'needsYou',
+      'failed',
+      'readyForReview',
+      'next',
+    ]);
+  });
+
+  it.each([
+    ['the same items', true, (item: object) => [item], (item: object) => [item]],
+    ['items in another order', false, (item: object) => [item, {}], (item: object) => [{}, item]],
+    ['equal but other items', false, () => [{ a: 1 }], () => [{ a: 1 }]],
+    ['lists of other lengths', false, (item: object) => [item], () => []],
+  ])('compares %s', (_, expected, a, b) => {
+    // Arrange
+    const item = { a: 1 };
+
+    // Act
+    const same = selectors.sameItems(a(item), b(item));
+
+    // Assert
+    expect(same).toBe(expected);
+  });
 
   it('finds things by id', () => {
     // Arrange
@@ -35,6 +139,37 @@ describe('OfficeSelectors', () => {
       agentType: anAgentType(),
       harness: aHarness(),
       missing: undefined,
+    });
+  });
+
+  it('leaves the departments nobody sits in out of the scene, but never the director office, and keeps them all for the board', () => {
+    // Arrange
+    const floor = aFloor({
+      departments: [
+        { id: 'dep-1', name: 'Engineering', color: 'violet' },
+        { id: 'dep-2', name: 'Design', color: 'emerald' },
+        { id: 'lead', name: "Director's office", color: 'amber', director: true },
+      ],
+    });
+    const snapshot = aSnapshot({
+      floors: [floor],
+      staff: [aPerson({ id: 'a' }), aPerson({ id: 'b', floorId: 'other', departmentId: 'dep-2' })],
+    });
+
+    // Act
+    const scene = selectors.sceneGroups(snapshot, floor);
+    const board = selectors.departmentGroups(snapshot, floor);
+
+    // Assert
+    expect({
+      scene: scene.map(({ department, staff }) => [department.id, staff.length]),
+      board: board.map(({ department }) => department.id),
+    }).toEqual({
+      scene: [
+        ['dep-1', 1],
+        ['lead', 0],
+      ],
+      board: ['dep-1', 'dep-2', 'lead'],
     });
   });
 
@@ -107,6 +242,33 @@ describe('OfficeSelectors', () => {
     expect(queue).toEqual(['first', 'second']);
   });
 
+  it('says whom or what a queued task waits for: its person, or its type when it has none', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson({ id: 'staff-1', name: 'Grace' })],
+      agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+    });
+
+    // Act
+    const queuedFor = {
+      person: selectors.queuedForOf(snapshot, aTask({ staffId: 'staff-1' })),
+      gonePerson: selectors.queuedForOf(snapshot, aTask({ staffId: 'gone' })),
+      type: selectors.queuedForOf(
+        snapshot,
+        aTask({ staffId: undefined, agentTypeId: 'software-engineer' }),
+      ),
+      goneType: selectors.queuedForOf(snapshot, aTask({ staffId: undefined, agentTypeId: 'x' })),
+    };
+
+    // Assert
+    expect(queuedFor).toEqual({
+      person: { person: 'Grace' },
+      gonePerson: { person: '…' },
+      type: { type: 'Software Engineer' },
+      goneType: { type: 'x' },
+    });
+  });
+
   it('lists the tasks made next first in a floor’s queue, the latest made next first', () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -125,13 +287,15 @@ describe('OfficeSelectors', () => {
   });
 
   it.each([
-    [['idle', 'waiting', 'working'], 'waiting'],
+    [['idle', 'waiting', 'working'], 'needsYou'],
     [['idle', 'starting'], 'working'],
+    [['starting', 'stopped'], 'queued'],
+    [['working', 'queued'], 'working'],
     [['failed', 'queued'], 'failed'],
     [['queued', 'stopped'], 'queued'],
-    [['stopped'], 'idle'],
-    [['closed'], 'free'],
-    [[], 'free'],
+    [['stopped'], 'stopped'],
+    [['closed'], 'noTask'],
+    [[], 'noTask'],
   ] as const)('a person with tasks %j is %s', (statuses, expected) => {
     // Arrange
     const snapshot = aSnapshot({
@@ -139,57 +303,44 @@ describe('OfficeSelectors', () => {
     });
 
     // Act
-    const status = selectors.personStatus(snapshot, 'staff-1');
+    const state = selectors.personState(snapshot, 'staff-1');
 
     // Assert
-    expect(status).toBe(expected);
+    expect(state).toBe(expected);
   });
 
-  it.each([
-    [{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }, 'cancelled'],
-    [{ status: 'stopped' }, 'stopped'],
-    [{ status: 'idle' }, 'idle'],
-  ] as const)('a task %j shows %s on its chip', (fields, expected) => {
+  it('shows a helper whose part closed, on a main task still open, as delivered only when its outcome says so', () => {
     // Arrange
-    const task = aTask(fields);
+    const withPart = (part: Partial<TaskView>) =>
+      aSnapshot({
+        tasks: [
+          aTask({ id: 'lead', staffId: 'staff-2', status: 'working' }),
+          aTask({ id: 'part', status: 'closed', parentTaskId: 'lead', ...part }),
+        ],
+      });
 
     // Act
-    const chip = selectors.taskChip(task);
+    const states = [
+      selectors.personState(withPart({}), 'staff-1'),
+      selectors.personState(withPart({ outcome: 'delivered' }), 'staff-1'),
+      selectors.personState(withPart({ outcome: 'dropped' }), 'staff-1'),
+    ];
 
     // Assert
-    expect(chip).toBe(expected);
+    expect(states).toEqual(['closed', 'delivered', 'closed']);
   });
 
-  it.each([
-    [[{ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' }], 'cancelled'],
-    [[{ status: 'stopped' }], 'idle'],
-    [
-      [
-        { status: 'idle', updatedAt: '2026-12-11T12:00:00.000Z' },
-        {
-          status: 'stopped',
-          cancelledAt: '2026-12-11T09:00:00.000Z',
-          updatedAt: '2026-12-11T09:00:00.000Z',
-        },
-      ],
-      'idle',
-    ],
-    [
-      [{ status: 'working' }, { status: 'stopped', cancelledAt: '2026-12-11T09:00:00.000Z' }],
-      'working',
-    ],
-    [[], 'free'],
-  ] as const)('a person with tasks %j shows %s on their chip', (tasks, expected) => {
+  it('names where a task stands as every view does, a cancelled one as stopped', () => {
     // Arrange
     const snapshot = aSnapshot({
-      tasks: tasks.map((fields, index) => aTask({ id: `t${index}`, ...fields })),
+      tasks: [aTask({ status: 'stopped', cancelledAt: '2026-12-11T12:00:00.000Z' })],
     });
 
     // Act
-    const chip = selectors.personChip(snapshot, 'staff-1');
+    const display = selectors.displayStateOf(snapshot, snapshot.tasks[0]!);
 
     // Assert
-    expect(chip).toBe(expected);
+    expect(display).toEqual({ state: 'stopped' });
   });
 
   it('picks the task that needs the person most', () => {
@@ -208,6 +359,32 @@ describe('OfficeSelectors', () => {
     expect(task?.id).toBe('asking');
   });
 
+  it("ranks a person's tasks by the state every view names, needs you first, then the latest", () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'queued', status: 'queued', updatedAt: '2026-12-11T12:00:00.000Z' }),
+        aTask({ id: 'failed', status: 'failed', updatedAt: '2026-12-11T11:00:00.000Z' }),
+        aTask({
+          id: 'asks',
+          status: 'idle',
+          needsReply: [{ text: 'Which?', options: [] }],
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+      ],
+    });
+    const withoutQuestion = aSnapshot({ tasks: snapshot.tasks.slice(0, 2) });
+
+    // Act
+    const current = [
+      selectors.currentTaskOf(snapshot, 'staff-1')?.id,
+      selectors.currentTaskOf(withoutQuestion, 'staff-1')?.id,
+    ];
+
+    // Assert
+    expect(current).toEqual(['asks', 'failed']);
+  });
+
   it('has no current task for a free person', () => {
     // Act
     const task = selectors.currentTaskOf(aSnapshot(), 'staff-1');
@@ -216,7 +393,7 @@ describe('OfficeSelectors', () => {
     expect(task).toBeUndefined();
   });
 
-  it('counts the activity on a floor', () => {
+  it('counts the activity on a floor by state: starting is queued, finishing is working, failed is never working', () => {
     // Arrange
     const snapshot = aSnapshot({
       staff: [aPerson(), aPerson({ id: 'staff-2', name: 'Grace' })],
@@ -226,6 +403,7 @@ describe('OfficeSelectors', () => {
         aTask({ id: 'c', status: 'waiting' }),
         aTask({ id: 'd', status: 'queued' }),
         aTask({ id: 'e', status: 'idle' }),
+        aTask({ id: 'f', status: 'failed' }),
       ],
     });
 
@@ -233,25 +411,61 @@ describe('OfficeSelectors', () => {
     const activity = selectors.floorActivity(snapshot, 'floor-1');
 
     // Assert
-    expect(activity).toEqual({ working: 2, waiting: 1, queued: 1, idle: 1 });
+    expect(activity).toEqual({ working: 2, needsYou: 1, failed: 1, queued: 2 });
   });
 
-  it('sends to the lounge only the people whose main tasks are finished or whom the lead dismissed; the rest keep their desks', () => {
+  it("counts the director's desk as needing you only while it asks for a permission or a reply", () => {
     // Arrange
     const snapshot = aSnapshot({
-      staff: [
-        aPerson(),
-        aPerson({ id: 'staff-2', name: 'Grace' }),
-        aPerson({ id: 'staff-3', name: 'Linus' }),
-        aPerson({ id: 'staff-4', name: 'Rui' }),
-        aPerson({ id: 'staff-5', name: 'Mia' }),
-        aPerson({ id: 'staff-6', name: 'Elsewhere', floorId: 'floor-2' }),
-        aPerson({ id: 'staff-7', name: 'Ines' }),
-        aPerson({ id: 'staff-8', name: 'Tomas' }),
-      ],
       tasks: [
-        aTask({ id: 'reported', staffId: 'staff-7', status: 'closed', parentTaskId: 'lead' }),
-        aTask({ id: 'reported-again', staffId: 'staff-7', status: 'closed', parentTaskId: 'lead' }),
+        aTask({
+          id: 'asks',
+          desk: true,
+          status: 'waiting',
+          pendingPermission: {
+            id: 'p1',
+            title: 'Run tests?',
+            options: [],
+            requestedAt: '2026-12-12T10:00:00.000Z',
+          },
+        }),
+        aTask({
+          id: 'replied',
+          desk: true,
+          status: 'idle',
+          needsReply: [{ text: 'Which floor?', options: [] }],
+        }),
+        aTask({ id: 'quiet', desk: true, status: 'idle' }),
+      ],
+    });
+
+    // Act
+    const activity = selectors.floorActivity(snapshot, 'floor-1');
+
+    // Assert
+    expect(activity.needsYou).toBe(2);
+  });
+
+  it('finds the latest part a helper did on a main task still open, but none the lead dismissed or whose main task closed', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'lead', staffId: 'staff-3', status: 'working' }),
+        aTask({ id: 'done', staffId: 'staff-3', status: 'closed' }),
+        aTask({
+          id: 'reported',
+          staffId: 'staff-7',
+          status: 'closed',
+          parentTaskId: 'lead',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+        }),
+        aTask({
+          id: 'reported-again',
+          staffId: 'staff-7',
+          status: 'closed',
+          parentTaskId: 'lead',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+        }),
         aTask({
           id: 'dismissed',
           staffId: 'staff-8',
@@ -259,19 +473,17 @@ describe('OfficeSelectors', () => {
           parentTaskId: 'lead',
           dismissedAt: '2026-12-11T10:00:00.000Z',
         }),
-        aTask({ id: 'stopped', staffId: 'staff-2', status: 'stopped' }),
-        aTask({ id: 'lead', staffId: 'staff-3', status: 'working' }),
-        aTask({ id: 'helping', staffId: 'staff-4', status: 'idle', parentTaskId: 'lead' }),
-        aTask({ id: 'done', staffId: 'staff-3', status: 'closed' }),
-        aTask({ id: 'left', staffId: 'staff-5', status: 'idle', parentTaskId: 'done' }),
+        aTask({ id: 'finished', staffId: 'staff-5', status: 'closed', parentTaskId: 'done' }),
       ],
     });
 
     // Act
-    const lounge = selectors.loungeOf(snapshot, 'floor-1').map((person) => person.name);
+    const parts = ['staff-7', 'staff-8', 'staff-5'].map(
+      (staffId) => selectors.helpingOn(snapshot, staffId)?.id,
+    );
 
     // Assert
-    expect(lounge).toEqual(['Ada', 'Mia', 'Tomas']);
+    expect(parts).toEqual(['reported-again', undefined, undefined]);
   });
 
   it('finds the main task of a sub-task, and stops at a loop', () => {
@@ -294,21 +506,6 @@ describe('OfficeSelectors', () => {
 
     // Assert
     expect(mains).toEqual(['main', 'main', 'b']);
-  });
-
-  it('counts whole hours until a person leaves, one at the least', () => {
-    // Arrange
-    const now = Date.parse('2026-12-11T10:00:00.000Z');
-
-    // Act
-    const hours = [
-      selectors.hoursUntil('2026-12-11T12:30:00.000Z', now),
-      selectors.hoursUntil('2026-12-11T10:00:00.000Z', now),
-      selectors.hoursUntil('2026-12-11T08:00:00.000Z', now),
-    ];
-
-    // Assert
-    expect(hours).toEqual([3, 1, 1]);
   });
 
   describe('playbooksFor', () => {

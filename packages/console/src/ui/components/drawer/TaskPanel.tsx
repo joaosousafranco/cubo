@@ -24,7 +24,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
 import { TaskTree } from '../../../domain/models/TaskTree';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeState, useSnapshot } from '../../app/OfficeHooks';
+import { useFloor, useOfficeSelector, useOfficeView } from '../../app/OfficeHooks';
 import { canClose, useCloseTask } from '../../app/useCloseTask';
 import { useDrawer } from '../../app/useDrawer';
 import { useDialogs } from '../dialogs/DialogsContext';
@@ -55,7 +55,7 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
   const { t } = useTranslation();
   const { openDialog } = useDialogs();
   const store = useInjection(OfficeStore);
-  const entries = useOfficeState().transcripts[task.id];
+  const entries = useOfficeSelector((state) => state.transcripts[task.id]);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -119,9 +119,8 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
 
 /** Where the task works: its own worktree on a git floor, its own copy on a floor without git, or the floor's folder, shared. */
 function WorkspaceMark({ task }: { task: TaskView }) {
-  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const snapshot = useSnapshot();
+  const git = useFloor(task.floorId)?.git;
   if (task.worktree) {
     return (
       <span className="inline-flex items-center gap-1 font-mono" title={task.worktree.path}>
@@ -139,7 +138,7 @@ function WorkspaceMark({ task }: { task: TaskView }) {
     );
   }
   // A git floor's task gets its worktree when it first starts.
-  if (selectors.floorById(snapshot, task.floorId)?.git) return null;
+  if (git) return null;
   return (
     <span className="inline-flex items-center gap-1" title={t('drawer.noWorktreeHint')}>
       <FolderOpen className="size-3.5" />
@@ -158,7 +157,7 @@ function OriginLine({
 }) {
   const taskTree = useInjection(TaskTree);
   const { t } = useTranslation();
-  const origin = taskTree.originOf(useSnapshot(), task);
+  const origin = useOfficeView((snapshot) => taskTree.originOf(snapshot, task));
   if (!origin) return null;
   const source = origin.task;
   const text =
@@ -197,7 +196,7 @@ function TaskSpecChange({ task }: { task: TaskView }) {
   const { t } = useTranslation();
   const selectors = useInjection(OfficeSelectors);
   const review = useInjection(Review);
-  const change = selectors.specChangeOf(useSnapshot(), task.id);
+  const change = useOfficeView((snapshot) => selectors.specChangeOf(snapshot, task.id));
   if (!change || change.deltas.length === 0) return null;
   const tally = review.scenarioTally(change);
   return (
@@ -270,7 +269,9 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
   const drawer = useDrawer();
   const navigate = useNavigate();
   const [view, setView] = useState<PanelView>(() => startingView(task));
-  const agentType = selectors.agentTypeById(useSnapshot(), task.agentTypeId);
+  const agentType = useOfficeView((snapshot) =>
+    selectors.agentTypeById(snapshot, task.agentTypeId),
+  );
   const testsInBrowser = !!agentType && officeTools.officeToolsOf(agentType).includes('browser');
   const { close, closing } = useCloseTask();
   const open =
@@ -281,7 +282,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
-          <TaskStatusBadge task={task} />
+          <TaskStatusBadge task={task} detailed />
           <h3
             className="min-w-40 flex-1 text-sm font-semibold text-pretty wrap-anywhere"
             title={task.prompt}

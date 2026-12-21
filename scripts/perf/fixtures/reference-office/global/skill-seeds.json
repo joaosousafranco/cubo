@@ -1,0 +1,116 @@
+[
+  {
+    "id": "delegate-work"
+  },
+  {
+    "id": "quality-gate"
+  },
+  {
+    "id": "clarify-and-break-down"
+  },
+  {
+    "id": "test-first-change"
+  },
+  {
+    "id": "single-file-web-app"
+  },
+  {
+    "id": "review-a-change"
+  },
+  {
+    "id": "reproduce-and-test"
+  },
+  {
+    "id": "test-web-app"
+  },
+  {
+    "id": "frontend-design"
+  },
+  {
+    "id": "canvas-design"
+  },
+  {
+    "id": "web-design-guidelines"
+  },
+  {
+    "id": "ui-ux-pro-max"
+  },
+  {
+    "id": "draw-mockups-and-decks"
+  },
+  {
+    "id": "make-an-app"
+  },
+  {
+    "id": "find-the-root-cause"
+  },
+  {
+    "id": "write-an-implementation-plan"
+  },
+  {
+    "id": "explore-options-before-building"
+  },
+  {
+    "id": "verify-before-claiming-done"
+  },
+  {
+    "id": "act-on-review-feedback"
+  },
+  {
+    "id": "security-review"
+  },
+  {
+    "id": "investigate-performance"
+  },
+  {
+    "id": "accessibility-audit"
+  },
+  {
+    "id": "design-an-interface"
+  },
+  {
+    "id": "safe-data-migration"
+  },
+  {
+    "id": "record-a-decision"
+  },
+  {
+    "id": "write-commits-and-pull-requests"
+  },
+  {
+    "id": "test-plan-from-criteria"
+  },
+  {
+    "id": "exploratory-testing-session"
+  },
+  {
+    "id": "write-a-bug-report"
+  },
+  {
+    "id": "hunt-flaky-tests"
+  },
+  {
+    "id": "write-release-notes"
+  },
+  {
+    "id": "triage-user-feedback"
+  },
+  {
+    "id": "prioritise-the-backlog"
+  },
+  {
+    "id": "report-status-and-risks"
+  },
+  {
+    "id": "choose-a-documentation-format"
+  },
+  {
+    "id": "script-and-produce-feature-videos"
+  },
+  {
+    "id": "write-and-structure-shipped-docs"
+  },
+  {
+    "id": "build-an-onboarding-tutorial"
+  }
+]

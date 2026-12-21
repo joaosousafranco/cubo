@@ -1,10 +1,11 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { anAgentType, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
-import { type FlowLine, RECENT_CLOSED, TaskTree } from './TaskTree';
+import { type FlowLine, RECENT_CLOSED, TASK_GROUPS, TaskTree } from './TaskTree';
 
-const taskTree = new TaskTree(new OfficeSelectors());
+const taskTree = new TaskTree(new OfficeSelectors(new TaskStates()));
 
 const ADA = aPerson();
 const RUI = aPerson({ id: 'staff-2', name: 'Rui', agentTypeId: 'tester' });
@@ -71,6 +72,51 @@ describe('TaskTree', () => {
 
       // Assert
       expect({ idle, busy }).toEqual({ idle: ['Rui'], busy: [] });
+    });
+
+    it.each<[string, TaskView[], string, ReturnType<TaskTree['stateDetailOf']>]>([
+      [
+        'a lead whose part is with one colleague is with them',
+        [lead({ status: 'idle' }), sub('a')],
+        'lead',
+        { kind: 'with', name: 'Rui', more: 0 },
+      ],
+      [
+        'a lead with several helpers is with the first and n more',
+        [
+          lead({ status: 'idle' }),
+          sub('a'),
+          sub('bb', { staffId: undefined }),
+          sub('ccc', { staffId: 'staff-1', agentTypeId: 'engineer' }),
+        ],
+        'lead',
+        { kind: 'with', name: 'Rui', more: 2 },
+      ],
+      [
+        'a helper waiting for its lead is with its lead',
+        [lead(), sub('a', { status: 'idle' })],
+        'a',
+        { kind: 'with', name: 'Ada', more: 0 },
+      ],
+      ['a starting task is starting', [lead({ status: 'starting' })], 'lead', { kind: 'starting' }],
+      ['a turn that ended is finishing', [lead({ status: 'idle' })], 'lead', { kind: 'finishing' }],
+      [
+        'a followed pull request is merging',
+        [lead({ status: 'idle', following: { since: '2026-12-11T10:00:00.000Z' } })],
+        'lead',
+        { kind: 'merging' },
+      ],
+      ['a task at work says nothing more', [lead()], 'lead', undefined],
+    ])('details where a task stands: %s', (_, tasks, id, expected) => {
+      // Arrange
+      const snapshot = snapshotOf(tasks);
+      const task = tasks.find((each) => each.id === id)!;
+
+      // Act
+      const detail = taskTree.stateDetailOf(snapshot, task);
+
+      // Assert
+      expect(detail).toEqual(expected);
     });
 
     it('lists a task’s open sub-tasks first and its closed ones last, each oldest first', () => {
@@ -188,11 +234,11 @@ describe('TaskTree', () => {
 
   describe('taskGroup', () => {
     it.each([
-      ['starting', 'starting'],
+      ['starting', 'queued'],
       ['waiting', 'needsYou'],
-      ['failed', 'needsYou'],
+      ['failed', 'failed'],
       ['working', 'working'],
-      ['idle', 'waitingReply'],
+      ['idle', 'working'],
       ['queued', 'queued'],
       ['stopped', 'stopped'],
       ['closed', 'closed'],
@@ -202,6 +248,20 @@ describe('TaskTree', () => {
 
       // Assert
       expect(found).toBe(group);
+    });
+
+    it('has no Delivered group for open work: delivered work lists under Closed', () => {
+      // Act
+      const group = taskTree.taskGroup(
+        snapshotOf([]),
+        aTask({ status: 'closed', outcome: 'delivered' }),
+      );
+
+      // Assert
+      expect({ groups: TASK_GROUPS, group }).toEqual({
+        groups: ['needsYou', 'failed', 'readyForReview', 'working', 'queued', 'stopped', 'closed'],
+        group: 'closed',
+      });
     });
 
     it('puts a task whose turn asked the user something in needs you', () => {
@@ -293,12 +353,52 @@ describe('TaskTree', () => {
       });
     });
 
-    it('counts what each filter lists', () => {
+    it('counts every row each filter lists, the sub-tasks shown inside a task included', () => {
       // Act
       const counts = taskTree.taskFilterCounts(snapshotOf(tasks), 'floor-1', '');
 
       // Assert
-      expect(counts).toEqual({ all: 3, open: 2, closed: 1 });
+      expect(counts).toEqual({ all: 4, open: 3, closed: 1 });
+    });
+
+    it('counts the rows a group lists: each task and the sub-tasks shown inside it, closed ones too', () => {
+      // Arrange
+      const closed = [
+        lead({ status: 'closed' }),
+        sub('a', { status: 'closed' }),
+        sub('bb', { status: 'closed' }),
+        aTask({ id: 'alone', status: 'closed' }),
+      ];
+      const snapshot = snapshotOf(closed);
+      const [group] = taskTree.tasksPageList(snapshot, 'floor-1', 'closed', '');
+
+      // Act
+      const rows = taskTree.rowsListed(snapshot, group!.tasks);
+
+      // Assert
+      expect({ tasks: group!.tasks.length, rows }).toEqual({ tasks: 2, rows: 4 });
+    });
+
+    it('counts the sub-tasks per parent once per call, not once per task, group and filter', () => {
+      // Arrange
+      const snapshot = snapshotOf(tasks);
+      const lookups = vi.spyOn(taskTree, 'subTasksListed');
+
+      // Act
+      const counts = taskTree.taskFilterCounts(snapshot, 'floor-1', '');
+      const working = taskTree
+        .tasksPageList(snapshot, 'floor-1', 'open', '')
+        .find((list) => list.group === 'working');
+      const rows = taskTree.rowsListed(snapshot, working!.tasks);
+      const calls = lookups.mock.calls.length;
+      lookups.mockRestore();
+
+      // Assert
+      expect({ counts, rows, lookups: calls }).toEqual({
+        counts: { all: 4, open: 3, closed: 1 },
+        rows: 2,
+        lookups: 0,
+      });
     });
 
     it('lists only the most recent closed tasks', () => {

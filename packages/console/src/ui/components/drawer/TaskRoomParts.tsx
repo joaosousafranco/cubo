@@ -18,6 +18,7 @@ import { TokenUsage } from '../../../domain/models/TokenUsage';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
+import { NoChecksNote } from '../NoChecksNote';
 import { Avatar } from '../people/Avatar';
 import { TaskStatusBadge } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
@@ -276,7 +277,7 @@ export function HowItEnds({ task, person }: { task: TaskView; person: StaffMembe
       <span className="font-medium">{t('room.howItEnds')}</span> {children}
     </p>
   );
-  if (task.outcome) return line(t(`room.ended.${task.outcome}`));
+  if (task.outcome) return line(t(`ending.${task.outcome}`));
   if (task.following) {
     return line(
       <>
@@ -296,7 +297,18 @@ export function HowItEnds({ task, person }: { task: TaskView; person: StaffMembe
       </>,
     );
   }
-  if (task.review) return line(t('room.inReview'));
+  if (task.review) {
+    // A packet the office ran no check on stayed for the user however the task was set to end: say why.
+    if (task.finishOnItsOwn && task.review.checks.length === 0) {
+      return (
+        <div className="flex flex-col gap-1">
+          {line(t('state.readyForReview'))}
+          <NoChecksNote floorId={task.floorId} force />
+        </div>
+      );
+    }
+    return line(t('state.readyForReview'));
+  }
   return <WhenDone task={task} person={person} />;
 }
 
@@ -313,10 +325,13 @@ function WhenDone({ task, person }: { task: TaskView; person: StaffMemberView })
         onCheckedChange={(on) => void run('tasks.setFinishOnItsOwn', { taskId: task.id, on })}
         className="mt-px scale-90"
       />
-      <p>
-        <span className="font-medium">{t('room.howItEnds')}</span>{' '}
-        {t(own ? 'room.whenDoneOwn' : 'room.whenDone', { name: person.name })}
-      </p>
+      <div className="flex flex-col gap-1">
+        <p>
+          <span className="font-medium">{t('room.howItEnds')}</span>{' '}
+          {t(own ? 'room.whenDoneOwn' : 'room.whenDone', { name: person.name })}
+        </p>
+        {own && <NoChecksNote floorId={task.floorId} agentTypeId={person.agentTypeId} />}
+      </div>
     </div>
   );
 }
