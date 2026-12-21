@@ -353,12 +353,30 @@ describe('TaskTree', () => {
       });
     });
 
-    it('counts what each filter lists', () => {
+    it('counts every row each filter lists, the sub-tasks shown inside a task included', () => {
       // Act
       const counts = taskTree.taskFilterCounts(snapshotOf(tasks), 'floor-1', '');
 
       // Assert
-      expect(counts).toEqual({ all: 3, open: 2, closed: 1 });
+      expect(counts).toEqual({ all: 4, open: 3, closed: 1 });
+    });
+
+    it('counts the rows a group lists: each task and the sub-tasks shown inside it, closed ones too', () => {
+      // Arrange
+      const closed = [
+        lead({ status: 'closed' }),
+        sub('a', { status: 'closed' }),
+        sub('bb', { status: 'closed' }),
+        aTask({ id: 'alone', status: 'closed' }),
+      ];
+      const snapshot = snapshotOf(closed);
+      const [group] = taskTree.tasksPageList(snapshot, 'floor-1', 'closed', '');
+
+      // Act
+      const rows = taskTree.rowsListed(snapshot, group!.tasks);
+
+      // Assert
+      expect({ tasks: group!.tasks.length, rows }).toEqual({ tasks: 2, rows: 4 });
     });
 
     it('lists only the most recent closed tasks', () => {

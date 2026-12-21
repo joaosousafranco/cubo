@@ -61,6 +61,31 @@ describe('TasksPage', () => {
     });
   });
 
+  it('counts on the Closed heading and filter every row it lists, the sub-tasks inside included', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<TasksPage />, {
+      ...route,
+      snapshot: aSnapshot({
+        tasks: [
+          aTask({ status: 'closed' }),
+          aTask({ id: 'part', title: 'Helper work', status: 'closed', parentTaskId: 'task-1' }),
+          aTask({ id: 'task-2', title: 'Old work', status: 'closed' }),
+        ],
+      }),
+    });
+
+    // Act
+    await user.click(screen.getByRole('radio', { name: /^Closed/ }));
+    const closed = screen.getByRole('region', { name: 'Closed' });
+
+    // Assert
+    expect({
+      heading: within(closed).getByRole('heading', { level: 3 }).textContent,
+      filter: screen.getByRole('radio', { name: /^Closed/ }).textContent,
+      rows: titlesIn('Closed').length,
+    }).toEqual({ heading: 'Closed · 3', filter: 'Closed3', rows: 3 });
+  });
+
   it('says on a card that needs you what it needs, and whom a lead’s work is with', () => {
     // Act
     renderWithOffice(<TasksPage />, {
