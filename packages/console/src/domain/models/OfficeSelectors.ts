@@ -223,11 +223,15 @@ export class OfficeSelectors {
       )?.task;
   }
 
-  /** A floor's counts, by the state every view names: a failed task is never counted as working. */
+  /**
+   * A floor's counts, by the state every view names, as the whiteboard's columns count them: a failed task is never counted
+   * as working, and a repeating task between rounds counts under its next round, not as working.
+   */
   floorActivity(snapshot: OfficeSnapshot, floorId: string): FloorActivity {
-    const states = this.openTasksOnFloor(snapshot, floorId).map(
-      (task) => this.displayStateOf(snapshot, task).state,
-    );
+    const states = this.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
+      const display = this.displayStateOf(snapshot, task);
+      return display.state === 'working' && display.on === 'nextRound' ? [] : [display.state];
+    });
     const count = (state: TaskState) => states.filter((each) => each === state).length;
     return {
       working: count('working'),
