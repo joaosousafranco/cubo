@@ -184,7 +184,15 @@ export class TaskTree {
     })).filter((list) => list.tasks.length > 0);
   }
 
-  /** How many tasks each filter of the Tasks page lists for a floor, with the same search. */
+  /** How many rows the Tasks page shows for these tasks: each task, and the sub-tasks it lists inside it. */
+  rowsListed(snapshot: OfficeSnapshot, tasks: readonly TaskView[]): number {
+    return tasks.reduce(
+      (total, task) => total + 1 + this.subTasksListed(snapshot, task.id).length,
+      0,
+    );
+  }
+
+  /** How many rows each filter of the Tasks page lists for a floor, sub-tasks included, with the same search. */
   taskFilterCounts(
     snapshot: OfficeSnapshot,
     floorId: string,
@@ -192,7 +200,7 @@ export class TaskTree {
   ): Record<TaskFilter, number> {
     const count = (filter: TaskFilter) =>
       this.tasksPageList(snapshot, floorId, filter, query).reduce(
-        (total, list) => total + list.tasks.length,
+        (total, list) => total + this.rowsListed(snapshot, list.tasks),
         0,
       );
     return { all: count('all'), open: count('open'), closed: count('closed') };

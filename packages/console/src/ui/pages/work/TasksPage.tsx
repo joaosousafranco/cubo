@@ -315,7 +315,9 @@ export function TasksPage() {
   const listed = useOfficeView((snapshot) =>
     floor
       ? {
-          groups: taskTree.tasksPageList(snapshot, floor.id, filter, query),
+          groups: taskTree
+            .tasksPageList(snapshot, floor.id, filter, query)
+            .map((list) => ({ ...list, rows: taskTree.rowsListed(snapshot, list.tasks) })),
           counts: taskTree.taskFilterCounts(snapshot, floor.id, query),
           selected: selectors.taskById(snapshot, params.get('selected') ?? undefined),
         }
@@ -417,10 +419,10 @@ export function TasksPage() {
                   {t(query.trim() ? 'tasks.noMatch' : 'tasks.empty')}
                 </p>
               ) : (
-                groups.map(({ group, tasks }) => (
+                groups.map(({ group, tasks, rows }) => (
                   <section key={group} aria-label={t(`state.${group}`)} className="mb-3">
                     <h3 className="px-3 py-1 text-xs font-medium text-muted-foreground">
-                      {t(`state.${group}`)} · {tasks.length}
+                      {t(`state.${group}`)} · {rows}
                     </h3>
                     {tasks.map((task) => (
                       <TaskEntry
