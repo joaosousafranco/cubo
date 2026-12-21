@@ -379,6 +379,28 @@ describe('TaskTree', () => {
       expect({ tasks: group!.tasks.length, rows }).toEqual({ tasks: 2, rows: 4 });
     });
 
+    it('counts the sub-tasks per parent once per call, not once per task, group and filter', () => {
+      // Arrange
+      const snapshot = snapshotOf(tasks);
+      const lookups = vi.spyOn(taskTree, 'subTasksListed');
+
+      // Act
+      const counts = taskTree.taskFilterCounts(snapshot, 'floor-1', '');
+      const working = taskTree
+        .tasksPageList(snapshot, 'floor-1', 'open', '')
+        .find((list) => list.group === 'working');
+      const rows = taskTree.rowsListed(snapshot, working!.tasks);
+      const calls = lookups.mock.calls.length;
+      lookups.mockRestore();
+
+      // Assert
+      expect({ counts, rows, lookups: calls }).toEqual({
+        counts: { all: 4, open: 3, closed: 1 },
+        rows: 2,
+        lookups: 0,
+      });
+    });
+
     it('lists only the most recent closed tasks', () => {
       // Arrange
       const many = Array.from({ length: RECENT_CLOSED + 5 }, (_, i) =>
