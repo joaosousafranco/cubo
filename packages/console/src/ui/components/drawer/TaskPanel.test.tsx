@@ -1096,6 +1096,26 @@ describe('RunModeSelect', () => {
       });
     });
 
+    it('shows a task whose pull request the office follows as working until it merges, and says so', () => {
+      // Arrange
+      const following = { ...LEAD, following: { since: '2026-12-11T12:00:00.000Z' } };
+
+      // Act
+      renderTree(following, [following]);
+
+      // Assert
+      const badge = screen
+        .getByText('· waiting for the pull request to merge')
+        .closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'waiting for the pull request to merge',
+      });
+    });
+
     it('shows the task’s flow as a tree, folds a branch and opens a line', async () => {
       // Arrange
       const onOpenTask = vi.fn();

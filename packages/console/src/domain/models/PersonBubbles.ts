@@ -57,8 +57,8 @@ export class PersonBubbles {
   }
 
   /**
-   * What someone at work is seen doing: who they wait for, their next round, that they are finishing, or their operation,
-   * step or thought.
+   * What someone at work is seen doing: who they wait for, their next round, their pull request's merge, that they are
+   * finishing, or their operation, step or thought.
    */
   private workBubble(
     snapshot: OfficeSnapshot,
@@ -76,6 +76,7 @@ export class PersonBubbles {
       return { tone: 'work', says: 'waitingFor', who: this.taskTree.workerName(snapshot, parent) };
     if (on === 'nextRound' && task.repeat?.nextRunAt)
       return { tone: 'work', says: 'nextRound', at: task.repeat.nextRunAt };
+    if (on === 'merge') return { tone: 'work', says: 'merging' };
     if (on === 'finishing') return { tone: 'work', says: 'finishing' };
     if (task.compacting) return { tone: 'work', says: 'compacting' };
     if (task.operation && task.doing !== 'thinking')

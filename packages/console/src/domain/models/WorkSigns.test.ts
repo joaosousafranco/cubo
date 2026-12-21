@@ -96,8 +96,11 @@ describe('WorkSigns', () => {
       { kind: 'readyForReview', state: 'readyForReview' },
     ],
     [
-      'a tick once delivered',
-      [aTask({ status: 'idle', following: { since: '' } })],
+      'a tick once their part is delivered',
+      [
+        aTask({ id: 'main', staffId: 'staff-2', status: 'working' }),
+        aTask({ status: 'closed', parentTaskId: 'main' }),
+      ],
       { kind: 'delivered', state: 'delivered' },
     ],
     ['a pause once stopped', [aTask({ status: 'stopped' })], { kind: 'stopped', state: 'stopped' }],

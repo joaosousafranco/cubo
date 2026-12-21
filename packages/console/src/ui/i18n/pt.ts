@@ -183,6 +183,7 @@ export const pt: Dictionary = {
     noTask: 'Sem tarefa',
     starting: 'a arrancar',
     finishing: 'a terminar',
+    merging: 'à espera de que o pull request seja integrado',
     with: 'com {{names}}',
   },
   ending: {
