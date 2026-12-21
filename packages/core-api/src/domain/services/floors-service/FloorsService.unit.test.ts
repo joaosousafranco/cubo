@@ -470,22 +470,21 @@ describe('FloorsService', () => {
       expect([clearFailure === storage, missing?.name]).toEqual([true, 'FloorNotFoundFailure']);
     });
 
-    it("sets a floor's own staffing, and hands auto-hire back to the office", async () => {
+    it("sets a floor's own staffing, hands auto-hire back to the office, and keeps a release an earlier office stored", async () => {
       // Arrange
-      const office = testOffice();
+      const office = testOffice({
+        floors: [aFloor({ staffing: { release: false, releaseAfterHours: 12 } })],
+      });
 
       // Act
-      const [own] = await office.floorsService.setStaffing('floor-1', {
-        autoHire: false,
-        release: false,
-      });
-      const [hours] = await office.floorsService.setStaffing('floor-1', { releaseAfterHours: 12 });
+      const [own] = await office.floorsService.setStaffing('floor-1', { autoHire: false });
+      const [same] = await office.floorsService.setStaffing('floor-1', {});
       const [back] = await office.floorsService.setStaffing('floor-1', { autoHire: null });
 
       // Assert
-      expect({ own: own?.staffing, hours: hours?.staffing, back: back?.staffing }).toEqual({
-        own: { autoHire: false, release: false },
-        hours: { autoHire: false, release: false, releaseAfterHours: 12 },
+      expect({ own: own?.staffing, same: same?.staffing, back: back?.staffing }).toEqual({
+        own: { autoHire: false, release: false, releaseAfterHours: 12 },
+        same: { autoHire: false, release: false, releaseAfterHours: 12 },
         back: { release: false, releaseAfterHours: 12 },
       });
     });
@@ -664,26 +663,6 @@ describe('FloorsService', () => {
 
       // Assert
       expect(failure).toEqual(STORAGE);
-    });
-
-    it('refuses release hours out of range or not whole', async () => {
-      // Arrange
-      const office = testOffice();
-
-      // Act
-      const failures = await Promise.all(
-        [0, 1.5, 24 * 90 + 1].map(
-          async (hours) =>
-            (await office.floorsService.setStaffing('floor-1', { releaseAfterHours: hours }))[1],
-        ),
-      );
-
-      // Assert
-      expect(failures).toEqual(
-        Array(3).fill(
-          new InvalidFloorFailure('People are released after 2 to 2160 whole hours without work.'),
-        ),
-      );
     });
 
     it('refuses to remove a department with people in it', async () => {

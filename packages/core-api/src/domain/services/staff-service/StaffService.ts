@@ -20,10 +20,7 @@ import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { HireNames } from '../../models/HireNames';
 import type { InvalidDepartmentNameFailure } from '../../models/InvalidDepartmentNameFailure';
 import type { InvalidStaffFailure } from '../../models/InvalidStaffFailure';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { type DepartmentChoice, Staffing } from '../../models/Staffing';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { StaffingPolicies } from '../../models/StaffingPolicies';
+import type { DepartmentChoice } from '../../models/Staffing';
 import type { StaffChanges, StaffMember } from '../../models/StaffMember';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { StaffMemberRules } from '../../models/StaffMemberRules';
@@ -69,13 +66,11 @@ export type TaskHire = {
 export type TaskHireFailure =
   HireFailure | InvalidDepartmentNameFailure | DepartmentNameTakenFailure;
 
-/** Who the lounge firing let go, and who stayed because they got work or left the floor after the user looked. */
-export type LoungeFiring = { readonly fired: readonly string[]; readonly kept: readonly string[] };
-
-const HOUR_MS = 60 * 60 * 1000;
-
 @Injectable()
 export class StaffService {
+  /** The people being let go now: a firing and a sweep that meet let them go once. */
+  private readonly leaving = new Set<string>();
+
   constructor(
     private readonly staff: StaffRepository,
     private readonly floors: FloorsRepository,
@@ -89,8 +84,6 @@ export class StaffService {
     private readonly floorRules: FloorRules,
     private readonly staffMemberRules: StaffMemberRules,
     private readonly hireNames: HireNames,
-    private readonly staffing: Staffing,
-    private readonly staffingPolicies: StaffingPolicies,
     private readonly taskLifecycle: TaskLifecycle,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
@@ -239,104 +232,45 @@ export class StaffService {
     const [member, getFailure] = await this.staff.get(staffId);
     if (getFailure) return Fail(getFailure);
     if (!member) return Fail(new StaffNotFoundFailure(staffId));
-    return this.remove(member, {
+    const [, failure] = await this.remove(member, {
       kind: 'released',
       name: member.name,
       agentTypeId: member.agentTypeId,
     });
+    return failure ? Fail(failure) : Ok(undefined);
   }
 
   /**
-   * Fires the people of a floor's lounge the user chose, as the lounge showed them. Anyone who got work since, who helps on
-   * a task still open, who is no longer on the floor, or who directs it, stays.
+   * The person leaves the floor because nothing holds them any more; whoever lets them go tells the user. Whether they left:
+   * not when they are already leaving, or already gone.
    */
-  async fireLounge(
-    floorId: string,
-    staffIds: readonly string[],
-  ): Promise<Result<LoungeFiring, StorageFailure>> {
-    const [everyone, listFailure] = await this.staff.list();
-    if (listFailure) return Fail(listFailure);
-    const [floor, floorFailure] = await this.floors.get(floorId);
-    if (floorFailure) return Fail(floorFailure);
-    const fired: string[] = [];
-    const kept: string[] = [];
-    for (const staffId of new Set(staffIds)) {
-      const member = everyone.find((m) => m.id === staffId && m.floorId === floorId);
-      if (
-        !member ||
-        floor?.lead?.staffId === staffId ||
-        this.staffing.hasWork(staffId, this.journal.all()) ||
-        this.staffing.helpsOnOpenTask(staffId, this.journal.all())
-      ) {
-        kept.push(staffId);
-        continue;
-      }
-      const [, failure] = await this.remove(member, {
-        kind: 'released',
-        name: member.name,
-        agentTypeId: member.agentTypeId,
-      });
-      if (failure) return Fail(failure);
-      fired.push(staffId);
-    }
-    return Ok({ fired, kept });
-  }
-
-  /**
-   * Lets go of the people who have been without work for longer than their floor allows. Runs every hour and when the office
-   * starts. A stopped task still holds its person, and so does queued work on their floor that fits what they know.
-   */
-  async releaseIdle(): Promise<Result<readonly string[], StorageFailure>> {
-    const [floors, floorsFailure] = await this.floors.list();
-    if (floorsFailure) return Fail(floorsFailure);
-    const [everyone, listFailure] = await this.staff.list();
-    if (listFailure) return Fail(listFailure);
-    const now = this.clock.now();
-    const released: string[] = [];
-    for (const member of everyone) {
-      const floor = floors.find((f) => f.id === member.floorId);
-      const since = this.staffing.withoutWorkSince(member, this.journal.all());
-      // The floor's lead keeps the head desk without work.
-      if (!floor || !since || floor.lead?.staffId === member.id) continue;
-      const due = this.staffingPolicies.releaseDue(
-        this.staffingPolicies.staffingPolicy(floor),
-        since,
-      );
-      if (!due || due > now || this.fitsQueuedWork(member)) continue;
-      const hours = Math.round((Date.parse(now) - Date.parse(since)) / HOUR_MS);
-      const [, failure] = await this.remove(member, {
-        kind: 'released',
-        name: member.name,
-        agentTypeId: member.agentTypeId,
-        withoutWorkHours: hours,
-      });
-      if (failure) return Fail(failure);
-      released.push(member.id);
-    }
-    return Ok(released);
-  }
-
-  /** Queued work on the person's floor, waiting for the first free person of their type. */
-  private fitsQueuedWork(member: StaffMember): boolean {
-    return this.journal
-      .all()
-      .some(
-        (task) =>
-          task.status === 'queued' &&
-          !task.staffId &&
-          task.floorId === member.floorId &&
-          task.agentTypeId === member.agentTypeId,
-      );
+  async leave(member: StaffMember): Promise<Result<boolean, StorageFailure>> {
+    return this.remove(member);
   }
 
   /**
    * The person leaves: a director leaves the head desk first, so nothing opens a desk for them meanwhile; their open tasks
-   * close, they go, and so does their department when they were its last.
+   * close, they go, and so does their department when they were its last. Someone already leaving, or already gone, is
+   * left alone. Whether they left.
    */
   private async remove(
     member: StaffMember,
-    notice: NoticeBody,
-  ): Promise<Result<void, StorageFailure>> {
+    notice?: NoticeBody,
+  ): Promise<Result<boolean, StorageFailure>> {
+    if (this.leaving.has(member.id)) return Ok(false);
+    this.leaving.add(member.id);
+    const removed = await this.removing(member, notice);
+    this.leaving.delete(member.id);
+    return removed;
+  }
+
+  private async removing(
+    member: StaffMember,
+    notice: NoticeBody | undefined,
+  ): Promise<Result<boolean, StorageFailure>> {
+    const [current, getFailure] = await this.staff.get(member.id);
+    if (getFailure) return Fail(getFailure);
+    if (!current) return Ok(false);
     const [, seatFailure] = await this.lead.leave(member);
     if (seatFailure) return Fail(seatFailure);
     const openTasks = this.journal
@@ -348,8 +282,8 @@ export class StaffService {
     const [, departmentFailure] = await this.removeIfEmpty(member.floorId, member.departmentId);
     if (departmentFailure) return Fail(departmentFailure);
     this.events.publish({ type: 'office.changed' });
-    this.events.publish({ type: 'notice', notice });
-    return Ok(undefined);
+    if (notice) this.events.publish({ type: 'notice', notice });
+    return Ok(true);
   }
 
   /** Whether the person sits at their floor's head desk. */

@@ -59,6 +59,7 @@ import { NotebookService } from '../src/domain/services/notebook-service/Noteboo
 import { OfficeBootstrap } from '../src/domain/services/office-bootstrap/OfficeBootstrap';
 import { OfficeOracle } from '../src/domain/services/office-oracle/OfficeOracle';
 import { OfficeWorkshopLibrary } from '../src/domain/services/office-workshop-library/OfficeWorkshopLibrary';
+import { PeopleLeaving } from '../src/domain/services/people-leaving/PeopleLeaving';
 import { PermissionDesk } from '../src/domain/services/permission-desk/PermissionDesk';
 import { PlaybookLibrary } from '../src/domain/services/playbook-library/PlaybookLibrary';
 import { PlaybookRunner } from '../src/domain/services/playbook-runner/PlaybookRunner';
@@ -407,11 +408,17 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.floorRules,
     models.staffMemberRules,
     models.hireNames,
-    models.staffing,
-    models.staffingPolicies,
     models.taskLifecycle,
     // The lead and the staff each need the other: the staff reach the lead once it is built below.
     mock<FloorLead>({ leave: (member: StaffMember) => lead.leave(member) }),
+  );
+  const peopleLeaving = new PeopleLeaving(
+    floors,
+    staff,
+    journal,
+    staffService,
+    models.staffing,
+    notices,
   );
   const opened: { root: string; path: string }[] = [];
   const filesService = new FilesService(
@@ -512,6 +519,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.autonomy,
     specChanges,
     turns,
+    peopleLeaving,
   );
   const checks = new FakeCheckCommands();
   const appRecords = new InMemoryRepository<App>(options.apps ?? []);
@@ -609,6 +617,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.turnReading,
     models.taskLifecycle,
     models.review,
+    peopleLeaving,
   );
   const teamwork = new TeamworkService(
     journal,
@@ -631,6 +640,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     specChanges,
     models.intendedChanges,
     models.specChangeText,
+    peopleLeaving,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
@@ -987,6 +997,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     permissions,
     runner,
     staffService,
+    peopleLeaving,
     tasksService,
     oracleRuntime,
     oracle,
