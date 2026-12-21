@@ -337,7 +337,7 @@ describe('StaffService', () => {
       const office = testOffice({ staff: [] });
 
       // Act
-      const [left] = await office.staffService.leave(aStaffMember());
+      const [left] = await office.staffService.leave(aStaffMember(), () => true);
 
       // Assert
       expect({ left, notices: office.events.notices }).toEqual({ left: false, notices: [] });
@@ -385,7 +385,10 @@ describe('StaffService', () => {
 
       // Act
       await office.staffService.fire('staff-1');
-      await office.staffService.leave(aStaffMember({ id: 'staff-3', departmentId: 'dep-2' }));
+      await office.staffService.leave(
+        aStaffMember({ id: 'staff-3', departmentId: 'dep-2' }),
+        () => true,
+      );
 
       // Assert
       expect({

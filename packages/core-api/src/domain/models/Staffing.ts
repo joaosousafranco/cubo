@@ -50,6 +50,8 @@ export type StaffingRequest = {
   readonly hireName: string;
   /** An existing department the office judged fits a type that has none of its own. */
   readonly joinDepartmentId?: string;
+  /** Whether a person is on their way out: they take no new work. */
+  readonly isLeaving?: (staffId: string) => boolean;
 };
 const MAX_DEPARTMENT_NAME = 40;
 
@@ -132,7 +134,7 @@ export class Staffing {
   checkStaffing(request: StaffingRequest): Result<StaffingCheck, NoAssigneeFailure> {
     const { floor, agentType, tasks, limit } = request;
     const ofType = request.staff.filter(
-      (s) => s.floorId === floor.id && s.agentTypeId === agentType.id,
+      (s) => s.floorId === floor.id && s.agentTypeId === agentType.id && !request.isLeaving?.(s.id),
     );
     const working = this.peopleWorking(tasks);
     const atLimit = working >= limit;

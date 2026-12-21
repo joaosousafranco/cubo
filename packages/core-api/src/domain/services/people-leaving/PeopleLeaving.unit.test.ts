@@ -328,6 +328,42 @@ describe('PeopleLeaving', () => {
     });
   });
 
+  describe('work that comes while someone leaves', () => {
+    it.each([
+      ['a task of their own', aTask({ id: 'task-2', status: 'working' })],
+      [
+        'queued work for their type',
+        aTask({
+          id: 'task-2',
+          staffId: undefined,
+          status: 'queued',
+          agentTypeId: 'software-engineer',
+        }),
+      ],
+    ])(
+      'keeps the person when %s comes after the sweep looked, and closes nothing',
+      async (_, task) => {
+        // Arrange
+        const office = await officeWith([RITA], [aTask({ status: 'closed', turns: 1 })]);
+        const get = office.staff.get.bind(office.staff);
+        vi.spyOn(office.staff, 'get').mockImplementationOnce(async (id) => {
+          office.journal.save(task);
+          return get(id);
+        });
+
+        // Act
+        const [ids] = await office.peopleLeaving.sweep();
+
+        // Assert
+        expect({
+          ids,
+          ...floorsNow(office),
+          task: office.journal.get('task-2')?.status,
+        }).toEqual({ ids: [], staff: ['Rita'], left: [], task: task.status });
+      },
+    );
+  });
+
   describe('error handling', () => {
     it.each([
       ['floors', 'list'],

@@ -240,7 +240,14 @@ export class TaskStaffing {
     const name = hireName?.trim() || (await this.names.pick(inputs.people.map((m) => m.name)));
     // A one-task type was written to be hired: no auto-hire check, though the limit still holds.
     const autoHire = inputs.autoHire || agentType.temporary === true;
-    return { ...inputs, autoHire, staff: inputs.people, agentType, hireName: name };
+    return {
+      ...inputs,
+      autoHire,
+      staff: inputs.people,
+      agentType,
+      hireName: name,
+      isLeaving: (staffId) => this.staffService.isLeaving(staffId),
+    };
   }
 
   /**

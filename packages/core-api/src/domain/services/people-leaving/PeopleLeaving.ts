@@ -66,7 +66,9 @@ export class PeopleLeaving {
     );
     const left: StaffMember[] = [];
     for (const member of going) {
-      const [gone, failure] = await this.staffService.leave(member);
+      const [gone, failure] = await this.staffService.leave(member, () =>
+        this.free(member, floors, this.journal.all(), worked),
+      );
       if (failure) {
         this.tell(left);
         return Fail(failure);
