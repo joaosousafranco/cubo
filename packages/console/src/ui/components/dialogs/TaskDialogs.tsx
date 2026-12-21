@@ -45,16 +45,19 @@ export const MAX_TASK_SKILLS = 10;
 /**
  * Gives a task: to whoever the office picks after reading it, to someone of an agent type, or to a chosen person. For a type
  * or a person it shows, before you start, who takes the task: someone free, a new hire or the queue. It closes at once; the
- * task shows among the starting ones until the office has found its person.
+ * task shows among the starting ones until the office has found its person. Given a failed task to take over (`replaces`),
+ * it says so and closes that task once the new one starts, so its card goes.
  */
 export function NewTaskDialog({
   floorId,
   staffId,
   prompt: brief,
+  replaces,
 }: {
   floorId: string;
   staffId?: string | undefined;
   prompt?: string | undefined;
+  replaces?: string | undefined;
 }) {
   const selectors = useInjection(OfficeSelectors);
   const trackRecords = useInjection(TrackRecord);
@@ -155,9 +158,13 @@ export function NewTaskDialog({
         ...(racing ? { attempts } : {}),
         finishOnItsOwn,
       })
-      .then((result) => tellStartFailures(result, t));
+      .then(async (result) => {
+        tellStartFailures(result, t);
+        if (replaced && !result[1]) await run('tasks.close', { taskId: replaced.id });
+      });
     return true;
   };
+  const replaced = selectors.taskById(snapshot, replaces);
 
   const canSubmit =
     prompt.trim().length > 0 &&
@@ -177,6 +184,9 @@ export function NewTaskDialog({
           ? t(ready.submit.key, ready.submit.params)
           : t('dialogs.newTask.submit')
       }
+      {...(replaced
+        ? { description: t('dialogs.newTask.replaces', { title: replaced.title }) }
+        : {})}
       canSubmit={canSubmit}
       onSubmit={start}
       wide

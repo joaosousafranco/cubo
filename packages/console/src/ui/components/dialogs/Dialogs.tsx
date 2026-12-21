@@ -63,7 +63,12 @@ function dialogFor(dialog: DialogRequest | undefined) {
       return <FireLoungeDialog floorId={dialog.floorId} />;
     case 'newTask':
       return (
-        <NewTaskDialog floorId={dialog.floorId} staffId={dialog.staffId} prompt={dialog.prompt} />
+        <NewTaskDialog
+          floorId={dialog.floorId}
+          staffId={dialog.staffId}
+          prompt={dialog.prompt}
+          replaces={dialog.replaces}
+        />
       );
     case 'settings':
       return <SettingsDialog />;

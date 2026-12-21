@@ -1404,6 +1404,7 @@ export const en = {
     newTask: {
       title: 'New task',
       titleFor: 'Give {{name}} a task',
+      replaces: 'Once this task starts, “{{title}}” is closed and its card goes.',
       prompt: 'What should be done?',
       usually: '{{type}} tasks usually take {{low}}–{{high}} tokens.',
       promptPlaceholder: 'Describe the task as you would to a colleague…',

@@ -1429,6 +1429,7 @@ export const pt: Dictionary = {
     newTask: {
       title: 'Nova tarefa',
       titleFor: 'Dar uma tarefa a {{name}}',
+      replaces: 'Quando esta tarefa começar, “{{title}}” é fechada e o seu cartão desaparece.',
       prompt: 'O que deve ser feito?',
       usually: 'As tarefas de {{type}} costumam levar {{low}}–{{high}} tokens.',
       promptPlaceholder: 'Descreva a tarefa como faria a um colega…',

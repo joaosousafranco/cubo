@@ -610,7 +610,7 @@ describe('DecideList', () => {
     });
   });
 
-  it('opens a failed task to read its error, or gives its work to someone else', async () => {
+  it('opens a failed task to read its error, or gives its work to someone else, saying the failed task then closes', async () => {
     // Arrange
     const { user } = render({
       tasks: [aTask({ status: 'failed', prompt: 'Round VAT to cents' })],
@@ -622,15 +622,19 @@ describe('DecideList', () => {
     const opened = locationSpy.current;
     await user.click(within(row).getByRole('button', { name: 'Give to someone else' }));
 
+    const dialog = await screen.findByRole('dialog');
+
     // Assert
     expect({
       who: within(row).getByText(/^Ada on/).textContent,
       opened,
-      prompt: (await screen.findByRole('dialog')).querySelector('textarea')?.value,
+      prompt: dialog.querySelector('textarea')?.value,
+      closes: within(dialog).queryByText(/“Fix the VAT rounding” is closed/) !== null,
     }).toEqual({
       who: 'Ada on “Fix the VAT rounding” · just now',
       opened: '/?person=staff-1&task=task-1',
       prompt: 'Round VAT to cents',
+      closes: true,
     });
   });
 
