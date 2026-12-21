@@ -1,0 +1,48 @@
+# The floor's gate and the performance budgets, on every pull request and push: lint, typecheck, tests at 100% coverage,
+# build, then `npm run perf` (scripts/perf/check-budgets.mjs), which fails when a number is over its budget in
+# scripts/perf/budgets.json. One Linux job: free on a public repository, and within the free minutes on a private one.
+name: Checks
+
+on:
+  pull_request:
+  push:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Gate and performance budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      # node-pty has no prebuilt binary for Linux: its own install script builds it here, for the terminals.
+      - name: Install
+        run: npm run setup
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests with coverage
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+      # Timings are printed, never gated; counts and bytes are.
+      - name: Performance budgets
+        run: npm run perf
