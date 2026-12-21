@@ -333,7 +333,7 @@ function ConnectionDot({ online }: { online: boolean }) {
   );
 }
 
-/** The "2 of 4 working" count in the app bar, with the office's connection as a dot; it opens the slots. */
+/** The "2 of 4 slots in use" count in the app bar, with the office's connection as a dot; it opens the slots. */
 export function SlotsPopover() {
   const { t } = useTranslation();
   const { working, limit, online, connectionText } = useSlotsMeter();

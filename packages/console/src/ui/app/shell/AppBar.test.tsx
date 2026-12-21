@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { aSnapshot, aTask } from '../../../../test/fixtures';
 import { THEME_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
-import { currentLanguage } from '../../i18n/i18n';
+import i18n, { currentLanguage } from '../../i18n/i18n';
 import { AppBar } from './AppBar';
 
 describe('AppBar', () => {
@@ -112,9 +112,27 @@ describe('AppBar', () => {
     });
 
     // Assert
-    expect(
-      screen.getByTitle('Connected · People working at once: 2 of the 2 allowed'),
-    ).toHaveTextContent('2 of 2 working');
+    expect(screen.getByTitle('Connected · Slots in use: 2 of the 2 allowed')).toHaveTextContent(
+      '2 of 2 slots in use',
+    );
+  });
+
+  it('says the slots in use in Portuguese, not who is working', async () => {
+    // Arrange
+    renderWithOffice(<AppBar />, {
+      snapshot: aSnapshot({
+        tasks: [aTask({ status: 'working' })],
+        settings: { ...aSnapshot().settings, maxWorking: 8 },
+      }),
+    });
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+
+    // Assert
+    expect(screen.getByTitle('Ligado · Lugares ocupados: 1 dos 8 permitidos')).toHaveTextContent(
+      '1 de 8 lugares ocupados',
+    );
   });
 
   it('says how many tasks the office is still starting', async () => {
@@ -236,7 +254,7 @@ describe('AppBar', () => {
       status: screen.getByRole('status').textContent,
     }).toEqual({
       dot: 'online',
-      title: 'Reconnecting to the office… · People working at once: 0 of the 3 allowed',
+      title: 'Reconnecting to the office… · Slots in use: 0 of the 3 allowed',
       after: 'offline',
       status: '',
     });
