@@ -170,7 +170,8 @@
       aLead: 'a lead',
       start: 'Start',
       startLabel: 'Start "{title}"',
-      startNotYet: 'Starting a card from the board comes with the Start command; it is not switched on yet.',
+      startAsked: 'Asked to start "{title}". Its lead starts only while the app may hand work to its lead (Library › Apps); if that is off, no lead task starts, and the Start run shows why.',
+      startDrop: 'To start a card, use its Start button.',
       onlyTodoToDoing: 'Cards only move from Todo to In progress.',
       clearDone: 'Clear done',
       confirmClear: 'Delete {count} done cards?',
@@ -243,7 +244,8 @@
       aLead: 'um líder',
       start: 'Iniciar',
       startLabel: 'Iniciar "{title}"',
-      startNotYet: 'Iniciar um cartão a partir do quadro chega com o comando Iniciar; ainda não está ativo.',
+      startAsked: 'Pedido para iniciar "{title}". O responsável só começa enquanto a aplicação puder entregar trabalho ao seu responsável (Biblioteca › Aplicações); se estiver desligado, nenhuma tarefa começa, e a execução de Iniciar mostra porquê.',
+      startDrop: 'Para iniciar um cartão, use o botão Iniciar.',
       onlyTodoToDoing: 'Os cartões só passam de Por fazer para Em curso.',
       clearDone: 'Limpar feitos',
       confirmClear: 'Apagar {count} cartões feitos?',
@@ -331,8 +333,8 @@
   let openId = null;
   let returnFocus = null;
 
-  function post(command) {
-    parent.postMessage({ type: 'cubo:run', command }, '*');
+  function post(command, input) {
+    parent.postMessage(input === undefined ? { type: 'cubo:run', command } : { type: 'cubo:run', command, input }, '*');
   }
   function refresh() {
     if (!running.includes('state')) post('state');
@@ -459,13 +461,17 @@
     }
 
     if (task.status === 'todo') {
-      // Start stays inert until the board can start a lead (the Start command): it explains instead.
+      // Start runs the app's Start command with the card id; the platform hands the brief to the lead if allowed.
       const start = element('button', 'start', t('start'));
       start.type = 'button';
       start.dataset.role = 'start';
-      start.setAttribute('aria-disabled', 'true');
+      if (running.includes('start')) start.setAttribute('aria-disabled', 'true');
       start.setAttribute('aria-label', t('startLabel', { title: task.title }));
-      start.addEventListener('click', () => say(t('startNotYet')));
+      start.addEventListener('click', () => {
+        if (running.includes('start')) return;
+        post('start', task.id);
+        say(t('startAsked', { title: task.title }));
+      });
       item.append(start);
       item.draggable = true;
       item.addEventListener('dragstart', (event) => {
@@ -709,7 +715,7 @@
       target.classList.remove('over');
       if (!dragged) return;
       dragged = null;
-      say(column === 'in-progress' ? t('startNotYet') : t('onlyTodoToDoing'));
+      say(column === 'in-progress' ? t('startDrop') : t('onlyTodoToDoing'));
     });
   }
 
@@ -740,7 +746,10 @@
   window.addEventListener('message', (event) => {
     const data = event.data;
     if (event.source !== parent || !data || data.type !== 'cubo:state') return;
+    const wasStarting = running.includes('start');
     running = Array.isArray(data.running) ? data.running : [];
+    // Start prints the lead's brief, not the board: read the board again when it ends.
+    if (wasStarting && !running.includes('start')) refresh();
     if (typeof data.state === 'string') {
       try {
         const next = JSON.parse(data.state);
