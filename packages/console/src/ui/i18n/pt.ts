@@ -140,10 +140,8 @@ export const pt: Dictionary = {
     zoomOut: 'Afastar',
     counts: {
       label: 'Neste piso',
-      working: '{{count}} a trabalhar',
       needsYou_one: '{{count}} precisa de si',
       needsYou_other: '{{count}} precisam de si',
-      queued: '{{count}} na fila',
       idle_one: '{{count}} sem trabalho',
       idle_other: '{{count}} sem trabalho',
       idleFire: 'Despedir quem está sem trabalho',
