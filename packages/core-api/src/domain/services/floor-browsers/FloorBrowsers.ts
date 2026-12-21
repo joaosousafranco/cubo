@@ -7,11 +7,12 @@ import { FloorsRepository } from '../../../repositories/floors-repository/Floors
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   Browser,
-  type BrowserFrame,
   type BrowserInput,
   type BrowserOpener,
   type BrowserSource,
   type BrowserTab,
+  type FrameWatcher,
+  type Unwatch,
 } from '../../models/Browser';
 import type { BrowserFailure } from '../../models/BrowserFailure';
 import { BrowserTabNotFoundFailure } from '../../models/BrowserTabNotFoundFailure';
@@ -28,16 +29,12 @@ import {
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock, IdGenerator } from '../../ports/System';
-import { FrameThrottle } from '../frame-throttle/FrameThrottle';
 
-/** The least time between two pictures of a page: about ten a second. */
-export const FRAME_INTERVAL_MS = 100;
-
-/** An open tab: its page, how many panes watch it, and the browser it is in (its floor's, or a followed one's key). */
+/** An open tab: its page, the panes that watch it, and the browser it is in (its floor's, or a followed one's key). */
 type Open = {
   tab: BrowserTab;
   readonly page: BrowserPage;
-  watching: number;
+  readonly watchers: Set<FrameWatcher>;
   readonly browser: string;
 };
 
@@ -58,7 +55,6 @@ export class FloorBrowsers {
   private readonly engines = new Map<string, Promise<Result<BrowserEngine, BrowserFailure>>>();
   private readonly open = new Map<string, Open>();
   private readonly followed = new Map<string, Followed>();
-  private readonly throttle: FrameThrottle;
 
   constructor(
     private readonly floors: FloorsRepository,
@@ -68,13 +64,7 @@ export class FloorBrowsers {
     private readonly clock: Clock,
     private readonly dataFolder: OfficeDataFolder,
     private readonly browser: Browser,
-  ) {
-    this.throttle = new FrameThrottle(
-      FRAME_INTERVAL_MS,
-      () => this.now(),
-      (tabId, frame) => this.events.publish({ type: 'browser.frame', tabId, frame }),
-    );
-  }
+  ) {}
 
   /** The open tabs, oldest first; only a floor's when it is named. */
   list(floorId?: string): readonly BrowserTab[] {
@@ -170,29 +160,35 @@ export class FloorBrowsers {
     return this.onPage(tabId, (page) => page.screenshot());
   }
 
-  /** Starts sending pictures of the tab, sized to the pane showing it; each pane that watches stops on its own. */
-  async watch(tabId: string, width: number, height: number): Promise<Result<void, TabFailure>> {
+  /**
+   * Starts sending the watcher pictures of the tab, sized to the pane showing it (`scale` is the pane's pixel density);
+   * the page is drawn at the newest size asked. The unwatch it gives stops this watcher; the last one stops the page's
+   * pictures. The watcher is told when the tab goes.
+   */
+  async watch(
+    tabId: string,
+    width: number,
+    height: number,
+    scale: number,
+    watcher: FrameWatcher,
+  ): Promise<Result<Unwatch, TabFailure>> {
     const entry = this.open.get(tabId);
     if (!entry) return Fail(new BrowserTabNotFoundFailure(tabId));
-    entry.watching += 1;
-    return entry.page.watch(width, height, (frame) => this.framed(tabId, frame));
-  }
-
-  async unwatch(tabId: string): Promise<Result<void, BrowserTabNotFoundFailure>> {
-    const entry = this.open.get(tabId);
-    if (!entry) return Fail(new BrowserTabNotFoundFailure(tabId));
-    entry.watching = Math.max(0, entry.watching - 1);
-    if (entry.watching === 0) {
-      this.dropGate(tabId);
-      await entry.page.unwatch();
+    entry.watchers.add(watcher);
+    const [, failure] = await entry.page.watch(width, height, scale, (frame) => {
+      for (const each of [...entry.watchers]) each.frame(frame);
+    });
+    if (failure) {
+      await this.unwatched(entry, watcher);
+      return Fail(failure);
     }
-    return Ok(undefined);
+    return Ok(() => this.unwatched(entry, watcher));
   }
 
   async close(tabId: string): Promise<Result<void, BrowserTabNotFoundFailure>> {
     const entry = this.open.get(tabId);
     if (!entry) return Fail(new BrowserTabNotFoundFailure(tabId));
-    this.removed(tabId);
+    this.removed(entry);
     await entry.page.close();
     return Ok(undefined);
   }
@@ -201,7 +197,8 @@ export class FloorBrowsers {
   async closeFloor(floorId: string): Promise<void> {
     for (const [key, followed] of [...this.followed])
       if (followed.floorId === floorId) await this.release(key);
-    for (const tab of this.list(floorId)) this.removed(tab.id);
+    for (const entry of [...this.open.values()])
+      if (entry.tab.floorId === floorId) this.removed(entry);
     const engine = this.engines.get(floorId);
     this.engines.delete(floorId);
     const [running] = engine ? await engine : [undefined];
@@ -211,7 +208,7 @@ export class FloorBrowsers {
 
   async shutdown(): Promise<void> {
     for (const key of [...this.followed.keys()]) await this.release(key);
-    this.throttle.clear();
+    this.endWatchers([...this.open.values()]);
     this.open.clear();
     const engines = [...this.engines.values()];
     this.engines.clear();
@@ -260,13 +257,13 @@ export class FloorBrowsers {
       },
       closed: (page) => {
         const entry = this.tabOf(browser, page);
-        if (entry) this.removed(entry.tab.id);
+        if (entry) this.removed(entry);
       },
     };
   }
 
   private removeTabsOf(browser: string): void {
-    for (const [tabId, entry] of [...this.open]) if (entry.browser === browser) this.removed(tabId);
+    for (const entry of [...this.open.values()]) if (entry.browser === browser) this.removed(entry);
   }
 
   private added(
@@ -288,14 +285,14 @@ export class FloorBrowsers {
       ...(from ? { from } : {}),
       createdAt: this.clock.now(),
     };
-    this.open.set(tab.id, { tab, page, watching: 0, browser });
+    this.open.set(tab.id, { tab, page, watchers: new Set(), browser });
     this.events.publish({ type: 'office.changed' });
     return tab;
   }
 
-  private removed(tabId: string): void {
-    this.dropGate(tabId);
-    this.open.delete(tabId);
+  private removed(entry: Open): void {
+    this.open.delete(entry.tab.id);
+    this.endWatchers([entry]);
     this.events.publish({ type: 'office.changed' });
   }
 
@@ -307,17 +304,18 @@ export class FloorBrowsers {
     return entry ? act(entry.page) : Fail(new BrowserTabNotFoundFailure(tabId));
   }
 
-  private framed(tabId: string, frame: BrowserFrame): void {
-    if (this.open.has(tabId)) this.throttle.push(tabId, frame);
+  private async unwatched(entry: Open, watcher: FrameWatcher): Promise<void> {
+    if (!entry.watchers.delete(watcher) || entry.watchers.size > 0) return;
+    await entry.page.unwatch();
   }
 
-  private dropGate(tabId: string): void {
-    this.throttle.drop(tabId);
-  }
-
-  /** The time pictures are spaced by. */
-  protected now(): number {
-    return Date.now();
+  /** Tells the panes of tabs that went, and lets go of them. */
+  private endWatchers(entries: readonly Open[]): void {
+    for (const entry of entries) {
+      const watchers = [...entry.watchers];
+      entry.watchers.clear();
+      for (const watcher of watchers) watcher.ended();
+    }
   }
 
   /** The floor's browser profile, where its sign-ins last. */

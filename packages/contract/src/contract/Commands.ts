@@ -60,38 +60,6 @@ const attachments = z
   )
   .max(MAX_ATTACHMENTS)
   .optional();
-const size = z.number().int().min(1).max(10000);
-const coordinate = z.number().min(-100000).max(100000);
-const modifiers = z.number().int().min(0).max(15);
-const browserInput = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('mouse'),
-    type: z.enum(['mousePressed', 'mouseReleased', 'mouseMoved']),
-    x: coordinate,
-    y: coordinate,
-    button: z.enum(['none', 'left', 'middle', 'right']),
-    clickCount: z.number().int().min(0).max(3),
-    modifiers,
-  }),
-  z.object({
-    kind: z.literal('wheel'),
-    x: coordinate,
-    y: coordinate,
-    deltaX: coordinate,
-    deltaY: coordinate,
-    modifiers,
-  }),
-  z.object({
-    kind: z.literal('key'),
-    type: z.enum(['keyDown', 'keyUp']),
-    key: z.string().max(50),
-    code: z.string().max(50),
-    text: z.string().max(10).optional(),
-    keyCode: z.number().int().min(0).max(1000),
-    modifiers,
-  }),
-  z.object({ kind: z.literal('text'), text: z.string().max(10000) }),
-]);
 const compactionLimit = z.object({ enabled: z.boolean(), tokens: z.number().int() });
 const look = z.object({
   skin: lookPart,
@@ -571,11 +539,6 @@ export const COMMANDS = {
   'browser.forward': z.object({ tabId: id }),
   'browser.reload': z.object({ tabId: id }),
   'browser.close': z.object({ tabId: id }),
-  'browser.input': z.object({ tabId: id, input: browserInput }),
-  'browser.watch': z.object({ tabId: id, width: size, height: size }),
-  'browser.unwatch': z.object({ tabId: id }),
-  'tasks.watchBrowser': z.object({ taskId: id, width: size, height: size }),
-  'tasks.unwatchBrowser': z.object({ taskId: id }),
   'rules.add': z.object({
     kind: z.enum(RULE_KINDS),
     title: z.string().max(80),

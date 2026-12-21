@@ -1,6 +1,7 @@
 import type { Provider } from '@nestjs/common';
 
 import { AppsService } from '../../domain/services/apps-service/AppsService';
+import { BrowserStreams } from '../../domain/services/browser-streams/BrowserStreams';
 import { ConnectorsService } from '../../domain/services/connectors-service/ConnectorsService';
 import { DeckExports } from '../../domain/services/deck-exports/DeckExports';
 import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
@@ -23,6 +24,7 @@ import { Workshops } from '../../domain/services/workshops/Workshops';
 /** The floors' workplace: their libraries, browsers, terminals, chats, workshops, apps, designs, files and speech. */
 export const workplaceProviders: Provider[] = [
   AppsService,
+  BrowserStreams,
   ConnectorsService,
   DeckExports,
   DesignStudio,

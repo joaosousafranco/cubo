@@ -732,7 +732,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.browser,
   );
   const testBrowsers = new FakeTestBrowsers();
-  const testBrowserWatches = new TaskBrowserWatches(testBrowsers, events, models.officeTools);
+  const testBrowserWatches = new TaskBrowserWatches(testBrowsers);
   const chatRecords = new InMemoryRepository<FloorChat>(options.chats ?? []);
   const chatTranscripts = new InMemoryTranscriptStore();
   const chats = new FloorChats(

@@ -21,9 +21,6 @@ describe('BrowserController', () => {
       forward: answering(),
       reload: answering(),
       close: answering(),
-      input: answering(),
-      watch: answering(),
-      unwatch: answering(),
     });
     app = await communicationTestingApp({
       controllers: [BrowserController],
@@ -34,8 +31,6 @@ describe('BrowserController', () => {
   afterEach(async () => {
     await app.close();
   });
-
-  const typed = { kind: 'text', text: 'hi' };
 
   describePassThroughCommands(
     () => app,
@@ -56,14 +51,6 @@ describe('BrowserController', () => {
       ['browser.forward', { tabId: 'tab-1' }, () => browsers.forward, ['tab-1']],
       ['browser.reload', { tabId: 'tab-1' }, () => browsers.reload, ['tab-1']],
       ['browser.close', { tabId: 'tab-1' }, () => browsers.close, ['tab-1']],
-      ['browser.input', { tabId: 'tab-1', input: typed }, () => browsers.input, ['tab-1', typed]],
-      [
-        'browser.watch',
-        { tabId: 'tab-1', width: 800, height: 600 },
-        () => browsers.watch,
-        ['tab-1', 800, 600],
-      ],
-      ['browser.unwatch', { tabId: 'tab-1' }, () => browsers.unwatch, ['tab-1']],
     ],
   );
 });

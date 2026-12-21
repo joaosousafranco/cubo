@@ -18,7 +18,7 @@ function setup(pages: { targetId: string; type: string; url?: string }[], failOn
     return {};
   });
   const frames: BrowserFrame[] = [];
-  const screen = new PageScreen(new CdpConnection(socket), new CdpFields(), 640, 480, (frame) =>
+  const screen = new PageScreen(new CdpConnection(socket), new CdpFields(), 640, 480, 1, (frame) =>
     frames.push(frame),
   );
   return { socket, frames, screen };
@@ -60,7 +60,7 @@ describe('PageScreen', () => {
         'Target.setDiscoverTargets {"discover":true}',
         'Target.getTargets {}',
         'Target.attachToTarget {"targetId":"new","flatten":true}',
-        'Page.startScreencast@s-1 {"format":"jpeg","quality":60,"maxWidth":640,"maxHeight":480}',
+        'Page.startScreencast@s-1 {"format":"jpeg","quality":80,"maxWidth":640,"maxHeight":480}',
         'Page.screencastFrameAck@s-1 {"sessionId":7}',
       ],
     });
@@ -83,10 +83,10 @@ describe('PageScreen', () => {
     expect(calls(socket).slice(4)).toEqual([
       'Target.detachFromTarget {"sessionId":"s-1"}',
       'Target.attachToTarget {"targetId":"popup","flatten":true}',
-      'Page.startScreencast@s-2 {"format":"jpeg","quality":60,"maxWidth":640,"maxHeight":480}',
+      'Page.startScreencast@s-2 {"format":"jpeg","quality":80,"maxWidth":640,"maxHeight":480}',
       'Target.getTargets {}',
       'Target.attachToTarget {"targetId":"first","flatten":true}',
-      'Page.startScreencast@s-3 {"format":"jpeg","quality":60,"maxWidth":640,"maxHeight":480}',
+      'Page.startScreencast@s-3 {"format":"jpeg","quality":80,"maxWidth":640,"maxHeight":480}',
     ]);
   });
 

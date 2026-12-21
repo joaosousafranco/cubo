@@ -37,6 +37,7 @@ import { UnknownCommandController } from '../../communication/controllers/unknow
 import { UsageController } from '../../communication/controllers/usage/usage.controller';
 import { VisitorsController } from '../../communication/controllers/visitors/visitors.controller';
 import { WorkshopsController } from '../../communication/controllers/workshops/workshops.controller';
+import { BrowserStreamGateway } from '../../communication/gateways/browser/BrowserStreamGateway';
 import { EventsGateway } from '../../communication/gateways/events/EventsGateway';
 import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
 import { RequestGuard } from '../../communication/middlewares/request-guard/RequestGuard';
@@ -44,13 +45,14 @@ import { RequestGuardMiddleware } from '../../communication/middlewares/request-
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 
 /**
- * The office's edge: the event hub every service publishes to (bound as `OfficeEvents`), the event stream's gateway, and
+ * The office's edge: the event hub every service publishes to (bound as `OfficeEvents`), the event stream's and browser stream's gateways, and
  * the request guard. `AppModule` applies `RequestGuardMiddleware` to every route.
  */
 export const communicationProviders: Provider[] = [
   OfficeEventHub,
   { provide: OfficeEvents, useExisting: OfficeEventHub },
   EventsGateway,
+  BrowserStreamGateway,
   RequestGuard,
   RequestGuardMiddleware,
 ];

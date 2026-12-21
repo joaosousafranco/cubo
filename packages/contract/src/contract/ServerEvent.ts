@@ -18,17 +18,4 @@ export type ServerEvent =
       readonly tabId: string;
       readonly seq: number;
       readonly data: string;
-    }
-  | {
-      readonly type: 'browser';
-      readonly tabId: string;
-      readonly frame: {
-        readonly data: string;
-        readonly width: number;
-        readonly height: number;
-        /** The page's address, where it is known. */
-        readonly url?: string;
-        /** A task's test browser: the agent's own browser, or the browser of a test run it started. */
-        readonly source?: 'browser' | 'testRun';
-      };
     };

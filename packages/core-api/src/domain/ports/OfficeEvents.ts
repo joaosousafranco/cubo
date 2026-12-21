@@ -1,7 +1,6 @@
 import type { NoticeBody } from '@cubo/contract/contract/Notices';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 
-import type { BrowserFrame } from '../models/Browser';
 import type { Task } from '../models/Task';
 
 export type OfficeEvent =
@@ -22,9 +21,7 @@ export type OfficeEvent =
       readonly tabId: string;
       readonly seq: number;
       readonly data: string;
-    }
-  /** The newest picture of a browser tab someone watches; it goes out at once, already throttled. */
-  | { readonly type: 'browser.frame'; readonly tabId: string; readonly frame: BrowserFrame };
+    };
 
 export abstract class OfficeEvents {
   abstract publish(event: OfficeEvent): void;
