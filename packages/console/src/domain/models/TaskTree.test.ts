@@ -3,7 +3,7 @@ import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 
 import { anAgentType, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { OfficeSelectors } from './OfficeSelectors';
-import { type FlowLine, RECENT_CLOSED, TaskTree } from './TaskTree';
+import { type FlowLine, RECENT_CLOSED, TASK_GROUPS, TaskTree } from './TaskTree';
 
 const taskTree = new TaskTree(new OfficeSelectors(new TaskStates()));
 
@@ -203,6 +203,20 @@ describe('TaskTree', () => {
 
       // Assert
       expect(found).toBe(group);
+    });
+
+    it('has no Delivered group for open work: delivered work lists under Closed', () => {
+      // Act
+      const group = taskTree.taskGroup(
+        snapshotOf([]),
+        aTask({ status: 'closed', outcome: 'delivered' }),
+      );
+
+      // Assert
+      expect({ groups: TASK_GROUPS, group }).toEqual({
+        groups: ['needsYou', 'failed', 'readyForReview', 'working', 'queued', 'stopped', 'closed'],
+        group: 'closed',
+      });
     });
 
     it('puts a task whose turn asked the user something in needs you', () => {
