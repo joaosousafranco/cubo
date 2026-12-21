@@ -1,5 +1,5 @@
 import { act, screen } from '@testing-library/react';
-import { Profiler, useState } from 'react';
+import { Profiler, StrictMode, useState } from 'react';
 
 import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
@@ -191,6 +191,49 @@ describe('OfficeHooks', () => {
       // Assert
       expect(commits()).toBe(1);
       expect(screen.getByText('orders')).toBeInTheDocument();
+    });
+  });
+
+  describe('StrictMode', () => {
+    it('a selector reads its part, skips another slice and follows its own under StrictMode', () => {
+      // Arrange
+      const { client, commits } = renderCounted(
+        <StrictMode>
+          <TaskTitles />
+        </StrictMode>,
+      );
+
+      // Act
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: structuredClone({ ...snapshot, staff: [aPerson({ id: 'staff-3' })] }),
+        }),
+      );
+      const skipped = commits();
+      act(() => client.emit({ type: 'tasks', tasks: [aTask({ title: 'Renamed' })] }));
+
+      // Assert
+      expect({ skipped, followed: commits() }).toEqual({ skipped: 0, followed: 1 });
+      expect(screen.getByText('Renamed, Other floor')).toBeInTheDocument();
+    });
+
+    it('a view built anew from the same data skips, and follows a change, under StrictMode', () => {
+      // Arrange
+      const { client, commits } = renderCounted(
+        <StrictMode>
+          <TitleView />
+        </StrictMode>,
+      );
+
+      // Act
+      act(() => client.emit({ type: 'tasks', tasks: [aTask({ status: 'waiting' })] }));
+      const skipped = commits();
+      act(() => client.emit({ type: 'tasks', tasks: [aTask({ title: 'Renamed' })] }));
+
+      // Assert
+      expect({ skipped, followed: commits() }).toEqual({ skipped: 0, followed: 1 });
+      expect(screen.getByText('Renamed, Other floor')).toBeInTheDocument();
     });
   });
 
