@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { Dialog, DialogContent, DialogTitle } from './dialog';
 
@@ -96,6 +97,31 @@ function OpenAtOnceWithTrigger() {
         <DialogTitle>Plan</DialogTitle>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A dialog told a place for the focus to go when what opened it has left, opened by pressing O wherever the focus is. */
+function OpensOnKeyWithFallback() {
+  const [open, setOpen] = useState(false);
+  const fallback = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'o') flushSync(() => setOpen(true));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <>
+      <button type="button" ref={fallback}>
+        fallback
+      </button>
+      <Dialog open={open} onOpenChange={setOpen} fallbackFocus={fallback}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Plan</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -254,6 +280,35 @@ describe('DialogContent', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'trigger' })),
     );
     label.remove();
+  });
+
+  it('tries the next place for the focus when the one before it cannot take it', async () => {
+    // Arrange
+    const user = userEvent.setup();
+    const trigger = document.createElement('button');
+    trigger.id = 'floor-menu-disabled';
+    trigger.disabled = true;
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-labelledby', 'floor-menu-disabled');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(trigger, menu);
+    item.focus();
+    render(<OpensOnKeyWithFallback />);
+    await user.keyboard('o');
+    await screen.findByRole('dialog', { name: 'Plan' });
+    menu.remove();
+
+    // Act
+    await user.keyboard('{Escape}');
+
+    // Assert
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'fallback' })),
+    );
+    trigger.remove();
   });
 
   it('keeps the focus where the menu’s label passed it on, when the label gives it to something inside', async () => {

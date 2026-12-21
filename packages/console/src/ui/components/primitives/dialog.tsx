@@ -76,7 +76,7 @@ export function Dialog({ open, fallbackFocus, ...props }: DialogProps) {
 }
 
 /**
- * On closing, the focus goes back to the first of the opener's chain still on the page; but not when something else (a
+ * On closing, the focus goes back to the first of the opener's chain still on the page and able to take it; but not when something else (a
  * field the close showed, say) has taken the focus meanwhile. The dialog has left the page by then, so focus that was
  * in it is already back on the page itself.
  */
@@ -85,13 +85,18 @@ function useFocusBack(opener: Opener, onCloseAutoFocus: ((event: Event) => void)
     onCloseAutoFocus?.(event);
     if (event.defaultPrevented) return;
     if (focusable(document.activeElement)) return;
-    const target = opener.find((candidate) => candidate.isConnected);
-    if (!target) return;
-    target.focus();
-    // A menu may be labelled by a heading or a span, which ignores focus(): then the focus is left where Radix puts it,
-    // on the dialog's trigger, or on the page body for the office's dialogs, which have none. A label that passes the
-    // focus on to something inside it has placed the focus all the same.
-    if (target.contains(document.activeElement)) event.preventDefault();
+    // Something hidden or disabled, or a menu labelled by a heading or a span, ignores focus(): then the next one is
+    // tried, and when none takes it the focus is left where Radix puts it, on the dialog's trigger, or on the page body
+    // for the office's dialogs, which have none. A label that passes the focus on to something inside it has placed the
+    // focus all the same.
+    for (const candidate of opener) {
+      if (!candidate.isConnected) continue;
+      candidate.focus();
+      if (candidate.contains(document.activeElement)) {
+        event.preventDefault();
+        return;
+      }
+    }
   };
 }
 
