@@ -48,10 +48,10 @@ export function QueueTray({ floorId }: { floorId: string }) {
                 ? undefined
                 : () => void run('tasks.prioritise', { taskId: task.id }),
             waiting: task.staffId
-              ? t('floor.waitingFor', {
+              ? t('floor.queuedFor', {
                   name: selectors.personById(snapshot, task.staffId)?.name ?? '…',
                 })
-              : t('tasks.waitingFor', {
+              : t('tasks.queuedFor', {
                   type:
                     selectors.agentTypeById(snapshot, task.agentTypeId)?.title ?? task.agentTypeId,
                 }),

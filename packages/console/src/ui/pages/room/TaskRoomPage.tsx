@@ -17,7 +17,7 @@ function Waiting({ task }: { task: TaskView }) {
     <div className="flex flex-col gap-3 p-6">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Clock className="size-4" />
-        {t('tasks.waitingFor', { type })}
+        {t('tasks.queuedFor', { type })}
       </p>
       <p className="rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap">{task.prompt}</p>
     </div>

@@ -148,7 +148,7 @@ export const en = {
     queue: 'Queue',
     next: 'Next',
     makeNext: 'Make “{{title}}” next',
-    waitingFor: 'Waiting for {{name}}',
+    queuedFor: 'Queued · for {{name}}, after their current work',
     departmentMenu: 'Department options',
     editDepartment: 'Edit department',
     removeDepartment: 'Remove department',
@@ -384,7 +384,6 @@ export const en = {
       leftOut_other:
         'Left out of this task’s copy, because Cubo may not read them: {{paths}}. They stay in the floor as they are.',
     },
-    queuedTask: 'Queued task',
     queuedHint: 'It starts with the first {{type}} who is free.',
   },
   tasks: {
@@ -406,7 +405,7 @@ export const en = {
     title: 'Tasks',
     subtitle: 'Everything on {{floor}}.',
     empty: 'No open tasks on this floor.',
-    waitingFor: 'Waiting for someone free ({{type}})',
+    queuedFor: 'Queued · goes to {{type}} when a slot opens',
     starting: 'Starting',
     startingPicking: 'Picking the agent type that fits…',
     startingPreparing: 'Getting a person ready…',
@@ -2332,8 +2331,8 @@ export const en = {
     hiredAuto: '{{name}} was hired automatically',
     hiredAutoDetail: 'Everyone of that type was busy, so the office hired {{name}} as {{type}}.',
     queued: 'Task queued',
-    queuedType: 'Waiting for someone without work ({{type}}).',
-    queuedPerson: 'Waiting for {{name}}.',
+    queuedType: 'Goes to {{type}} when a slot opens.',
+    queuedPerson: 'For {{name}}, after their current work.',
     notStarted: '“{{name}}” did not start',
     open: 'Open',
     dismiss: 'Dismiss',
@@ -2382,8 +2381,7 @@ export const en = {
   },
   review: {
     title: 'Review',
-    subtitle:
-      'Finished work waiting for you, and the pull requests the office follows until they merge.',
+    subtitle: 'Ready for review, and the pull requests the office follows until they merge.',
     about:
       'When a task’s turn ends with the work done, it becomes a packet: the lead’s summary, the checks the office ran (your check rules), and the changes. Comment on any line and send the comments back as one message, or ship the work, keep it as a branch, or drop it. Done means delivered, kept or dropped.',
     queues: 'Review queues',

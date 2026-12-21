@@ -93,7 +93,7 @@ describe('TaskRoomPage', () => {
 
     // Assert
     expect({
-      waiting: screen.getByText('Waiting for someone free (Software Engineer)'),
+      waiting: screen.getByText('Queued · goes to Software Engineer when a slot opens'),
       prompt: screen.getByText('Write the docs'),
     }).toEqual({ waiting: expect.anything(), prompt: expect.anything() });
   });
@@ -106,7 +106,7 @@ describe('TaskRoomPage', () => {
     renderRoom(tasks);
 
     // Assert
-    expect(screen.getByText('Waiting for someone free (scribe)')).toBeInTheDocument();
+    expect(screen.getByText('Queued · goes to scribe when a slot opens')).toBeInTheDocument();
   });
 
   it('goes back to Tasks when the task is not there', () => {

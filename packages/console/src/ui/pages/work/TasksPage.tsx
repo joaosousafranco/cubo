@@ -291,7 +291,7 @@ function TaskDetail({
       ) : (
         <div className="flex flex-col gap-3 p-5">
           <h3 className="text-sm font-semibold">{task.title}</h3>
-          <p className="text-sm text-muted-foreground">{t('tasks.waitingFor', { type })}</p>
+          <p className="text-sm text-muted-foreground">{t('tasks.queuedFor', { type })}</p>
           <p className="rounded-lg border bg-muted/40 p-3 text-sm whitespace-pre-wrap">
             {task.prompt}
           </p>

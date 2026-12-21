@@ -168,6 +168,24 @@ describe('ReviewPage', () => {
     });
   });
 
+  it('heads the page with work ready for review, in English and Portuguese, without the old waiting words', async () => {
+    // Arrange
+    renderReview([aPacket()]);
+    const english = screen.getByText(/pull requests the office follows/).textContent;
+
+    // Act
+    await act(() => i18n.changeLanguage('pt-PT'));
+    const portuguese = screen.getByText(/pull requests que o escritório acompanha/).textContent;
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect({ english, portuguese }).toEqual({
+      english: 'Ready for review, and the pull requests the office follows until they merge.',
+      portuguese:
+        'Pronto para revisão, e os pull requests que o escritório acompanha até serem integrados.',
+    });
+  });
+
   it('says so when nothing waits, and counts how the week ended', () => {
     // Arrange
     const closedAt = new Date().toISOString();

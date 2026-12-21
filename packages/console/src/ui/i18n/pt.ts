@@ -150,7 +150,7 @@ export const pt: Dictionary = {
     queue: 'Fila',
     next: 'A seguir',
     makeNext: 'Passar “{{title}}” à frente',
-    waitingFor: 'À espera de {{name}}',
+    queuedFor: 'Em fila · para {{name}}, depois do trabalho atual',
     departmentMenu: 'Opções do departamento',
     editDepartment: 'Editar departamento',
     removeDepartment: 'Remover departamento',
@@ -385,7 +385,6 @@ export const pt: Dictionary = {
       leftOut_other:
         'Deixados fora da cópia desta tarefa, porque o Cubo não os pode ler: {{paths}}. Ficam no piso como estão.',
     },
-    queuedTask: 'Tarefa em fila',
     queuedHint: 'Começa com o primeiro {{type}} que ficar livre.',
   },
   tasks: {
@@ -407,7 +406,7 @@ export const pt: Dictionary = {
     title: 'Tarefas',
     subtitle: 'Tudo em {{floor}}.',
     empty: 'Não há tarefas abertas neste piso.',
-    waitingFor: 'À espera de alguém livre ({{type}})',
+    queuedFor: 'Em fila · segue para {{type}} quando abrir um lugar',
     starting: 'A iniciar',
     startingPicking: 'A escolher o tipo de agente adequado…',
     startingPreparing: 'A preparar uma pessoa…',
@@ -2373,8 +2372,8 @@ export const pt: Dictionary = {
     hiredAutoDetail:
       'Não havia ninguém livre desse tipo, por isso o escritório contratou {{name}} como {{type}}.',
     queued: 'Tarefa em fila',
-    queuedType: 'À espera de alguém sem trabalho ({{type}}).',
-    queuedPerson: 'À espera de {{name}}.',
+    queuedType: 'Segue para {{type}} quando abrir um lugar.',
+    queuedPerson: 'Para {{name}}, depois do trabalho atual.',
     notStarted: '“{{name}}” não começou',
     open: 'Abrir',
     dismiss: 'Dispensar',
@@ -2424,7 +2423,7 @@ export const pt: Dictionary = {
   review: {
     title: 'Revisão',
     subtitle:
-      'Trabalho terminado à sua espera, e os pull requests que o escritório acompanha até serem integrados.',
+      'Pronto para revisão, e os pull requests que o escritório acompanha até serem integrados.',
     about:
       'Quando o turno de uma tarefa acaba com o trabalho feito, ela passa a pacote: o resumo do responsável, as verificações que o escritório correu (as suas regras de verificação) e as alterações. Comente qualquer linha e envie os comentários numa só mensagem, ou entregue o trabalho, guarde-o como ramo ou descarte-o. Feito quer dizer entregue, guardado ou descartado.',
     queues: 'Filas de revisão',
