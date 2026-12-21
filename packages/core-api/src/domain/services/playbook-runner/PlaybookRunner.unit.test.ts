@@ -130,10 +130,35 @@ describe('PlaybookRunner', () => {
         type: task.agentTypeId,
         playbook: [task.playbook!.step, task.playbook!.handover, task.playbook!.done[0]?.gate],
         calls: built.checks.calls,
+        left: built.staff.all().map((member) => member.id),
       }).toEqual({
         type: 'tester',
         playbook: [1, 'Built it.', { passed: true, output: '✓ Tests' }],
         calls: [{ command: 'npm test', cwd: WORKTREE.path, timeoutMs: CHECK_TIMEOUT_MS }],
+        left: ['staff-2'],
+      });
+    });
+
+    it('still hands over when letting the person before go fails, and the next routine lets them go', async () => {
+      // Arrange
+      const built = await office([
+        idleWith(playbookOf([step('Build', by('software-engineer')), step('Test', by('tester'))])),
+      ]);
+      vi.spyOn(built.staffService, 'releaseFree').mockResolvedValueOnce(
+        Fail(new StorageFailure('disk full')),
+      );
+
+      // Act
+      await built.playbooks.turnEnded(built.journal.get('task-1')!);
+      await flush();
+      const stayed = built.staff.all().map((member) => member.id);
+      const [released] = await built.staffService.releaseFree();
+
+      // Assert
+      expect({ stayed, released, left: built.staff.all().map((member) => member.id) }).toEqual({
+        stayed: ['staff-1', 'staff-2'],
+        released: ['staff-1'],
+        left: ['staff-2'],
       });
     });
 

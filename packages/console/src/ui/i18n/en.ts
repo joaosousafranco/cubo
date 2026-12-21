@@ -2389,7 +2389,6 @@ export const en = {
     autoHiredTag: 'auto-hired',
     hiredUser: '{{name}} joined as {{type}}',
     released: '{{name}} left the office',
-    releasedAfter: '{{name}} left after {{time}} without work',
     releasedDetail: 'Their desk and folder are gone.',
     left_one: '{{name}} left after their task',
     left_other: '{{count}} people left after their tasks',
