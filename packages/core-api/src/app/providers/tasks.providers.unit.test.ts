@@ -7,6 +7,7 @@ import { Branches } from '../../domain/ports/Branches';
 import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
+import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { Machine } from '../../domain/ports/Machine';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
@@ -78,6 +79,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   Checkpoints,
   Clock,
   ConnectorsRepository,
+  ConsoleBuild,
   ConnectorsService,
   DesignStudio,
   FilesService,

@@ -19,6 +19,7 @@ import { ProfileHolders } from '../../adapters/chrome-process/ProfileHolders';
 import { ChromeTestBrowsers } from '../../adapters/chrome-test-browsers/ChromeTestBrowsers';
 import { PlaywrightRun } from '../../adapters/chrome-test-browsers/PlaywrightRun';
 import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind/ConnectorClientsByKind';
+import { ConsoleBundle } from '../../adapters/console-bundle/ConsoleBundle';
 import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
 import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
 import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
@@ -68,6 +69,7 @@ import { ChatTranscriptStore } from '../../domain/ports/ChatTranscriptStore';
 import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
+import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
@@ -196,6 +198,7 @@ export const adaptersProviders: Provider[] = [
   { provide: Checkpoints, useClass: FolderCheckpoints },
   { provide: Clock, useClass: SystemClock },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
+  { provide: ConsoleBuild, useClass: ConsoleBundle },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
   { provide: FileOpener, useClass: SystemFileOpener },
   { provide: FileStamps, useClass: NodeFileStamps },
