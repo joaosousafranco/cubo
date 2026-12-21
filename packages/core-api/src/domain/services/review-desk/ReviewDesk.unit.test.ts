@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { SpecDelta } from '@cubo/contract/kernel/Spec';
+import { TaskStates } from '@cubo/contract/kernel/TaskStates';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 
 import { aFloor, aTask } from '../../../../test/builders';
@@ -189,6 +190,28 @@ describe('ReviewDesk', () => {
 
       // Assert
       expect(built.journal.get('task-1')!.review).toBeUndefined();
+    });
+
+    it('leaves a task the user rewound while its checks ran waiting for their message', async () => {
+      // Arrange
+      const built = await office([aTask({ status: 'idle', turns: 1 })]);
+      await built.rules.add({ kind: 'check', title: 'Build', text: 'npm run build' });
+      built.checks.hold();
+      built.checks.prints('ok');
+
+      // Act
+      const ending = built.review.turnEnded(built.journal.get('task-1')!);
+      await Promise.resolve();
+      built.journal.save({ ...built.journal.get('task-1')!, recap: 'The conversation up to there' });
+      built.checks.release();
+      await ending;
+
+      // Assert
+      const tasks = built.journal.all();
+      expect({
+        review: built.journal.get('task-1')!.review,
+        shown: new TaskStates().displayStateOf(tasks[0]!, { tasks }),
+      }).toEqual({ review: undefined, shown: { state: 'needsYou', need: 'message' } });
     });
 
     it('follows a pull request a reply names instead of making a packet, and stays on it', async () => {
