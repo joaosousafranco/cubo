@@ -1443,7 +1443,6 @@ export const en = {
     pick: 'Pick a file to see it here.',
     viewer: 'File viewer',
     changes: 'Changes',
-    noChanges: 'Nothing changed since the last commit.',
     holdsChanges: 'Holds changed files',
     change: {
       modified: 'Modified',
@@ -1798,8 +1797,6 @@ export const en = {
     tabAgentTypes: 'Agent types',
     tabRules: 'Rules',
     title: 'Library',
-    subtitle:
-      'Skills your agents can use: each is a SKILL.md with a name and what it is for. Pick them per agent type.',
     add: 'Add skill',
     filter: 'Filter skills',
     none: 'No skills yet. Add one with a SKILL.md.',
@@ -1831,8 +1828,6 @@ export const en = {
     previous: 'Previous',
     next: 'Next',
     page: '{{page}} of {{pages}}',
-    about:
-      'Each skill is a SKILL.md: a name, what it is for, and instructions. Agent types pick the skills their people use; a person reads one before work it covers.',
     sources: 'Skill sources',
     sourcesAbout:
       'Places to install skills from: a registry site, whose pages list skills kept in git repositories, or a git repository itself. Browse a source, then install the skills you want. The library keeps each skill’s SKILL.md and the text files of its folder. A repository’s AGENT.md files are listed too, and install as agent types. A git repository is also a registry: sync it, pinned to a commit, tag or branch if you like, and its skills and agent types come into the library read-only on the floors it is on. The office reaches it over https, else over ssh.',
@@ -1980,7 +1975,6 @@ export const en = {
     officeDefault:
       'This floor follows the office’s default run mode ({{preset}}) until you pick a preset.',
     kind: 'Kind of action',
-    levelsFor: '{{kind}}',
     ask: 'Ask',
     tell: 'Tell me',
     go: 'Go ahead',
