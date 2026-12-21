@@ -99,5 +99,22 @@ describe('NodeProcesses', () => {
         missing: [undefined, undefined],
       });
     });
+
+    it('reads what a program prints, and nothing when the program cannot run', async () => {
+      // Arrange
+      class Runs extends NodeProcesses {
+        run(command: string, args: readonly string[]): Promise<string | undefined> {
+          return super.run(command, args);
+        }
+      }
+      const processes = new Runs();
+
+      // Act
+      const printed = await processes.run(process.execPath, ['-p', '"out"']);
+      const failed = await processes.run(process.execPath, ['-e', 'process.exit(1)']);
+
+      // Assert
+      expect({ printed: printed?.trim(), failed }).toEqual({ printed: 'out', failed: undefined });
+    });
   });
 });
