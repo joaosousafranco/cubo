@@ -21,6 +21,7 @@
     "dev": "npm run build --workspace=@cubo/contract && concurrently --names core-api,console \"npm run dev --workspace=@cubo/core-api\" \"npm run dev --workspace=@cubo/console\"",
     "desktop": "npm run build && npm run start --workspace=@cubo/desktop",
     "package": "npm run package --workspace=@cubo/desktop",
+    "perf": "node scripts/perf/check-budgets.mjs",
     "lint": "npm run lint --workspaces --if-present",
     "setup": "rm -rf node_modules && npm run clean && npm ci --legacy-peer-deps",
     "setup:clean": "rm -rf node_modules && npm run clean && rm -rf package-lock.json && npm install --legacy-peer-deps",
