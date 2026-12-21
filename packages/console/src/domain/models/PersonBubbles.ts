@@ -25,7 +25,7 @@ export class PersonBubbles {
     now: number,
   ): PersonBubble | undefined {
     const task = this.selectors.currentTaskOf(snapshot, person.id);
-    const justHired = person.autoHired && now - Date.parse(person.hiredAt) < NEW_HIRE_MS;
+    const justHired = (this.newUntil(person) ?? now) > now;
     switch (task?.status) {
       case 'starting':
       case 'working': {
@@ -66,5 +66,19 @@ export class PersonBubbles {
           return { tone: 'work', says: 'compacting' };
         return justHired && !task ? { tone: 'new', says: 'new' } : undefined;
     }
+  }
+
+  /** When the first of these people still just hired stops being new, so a bubble saying so ends on time; none if nobody is. */
+  newHireEndsAt(people: readonly StaffMemberView[], now: number): number | undefined {
+    const ends = people.flatMap((person) => {
+      const until = this.newUntil(person);
+      return until !== undefined && until > now ? [until] : [];
+    });
+    return ends.length > 0 ? Math.min(...ends) : undefined;
+  }
+
+  /** Until when a person the office hired on its own counts as just hired; never for one hired by hand. */
+  private newUntil(person: StaffMemberView): number | undefined {
+    return person.autoHired ? Date.parse(person.hiredAt) + NEW_HIRE_MS : undefined;
   }
 }

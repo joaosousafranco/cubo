@@ -7,7 +7,7 @@ import type {
 import type { FillTone } from '@cubo/contract/kernel/Compaction';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useEffect, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps, type WallStatus } from '../../../domain/models/Apps';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
@@ -1621,6 +1621,16 @@ function planters(layout: OfficeLayout): ({ x: number; y: number; length: number
   });
 }
 
+/** Draws the component again at `at`, with one timer that runs only while there is a time to wait for. */
+function useRedrawAt(at: number | undefined): void {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (at === undefined) return;
+    const timer = setTimeout(redraw, at - Date.now());
+    return () => clearTimeout(timer);
+  }, [at]);
+}
+
 /**
  * The floor drawn as an isometric open-space office: one floor under tall windows, a carpet zone per department with
  * benches of desks, a desk per person at work, planters between the zones, and the lounge in the corner.
@@ -1682,8 +1692,14 @@ export function OfficeScene({
       huddled: livingFloor
         .huddles(snapshot, floor.id)
         .flatMap((group) => group.people.map((person) => person.id)),
+      newHireEndsAt: personBubbles.newHireEndsAt(
+        desks.flatMap((desk) => (desk.person ? [desk.person] : [])),
+        now,
+      ),
     };
   });
+  // A "just hired" bubble ends with time alone, so the scene draws itself again when the first one ends.
+  useRedrawAt(office.newHireEndsAt);
   const screens = office.screens;
   const geom = wallGeom(wallLength, screens.length);
   // A countdown is laid out from the time of this drawing, at its longest: it only gets shorter as its bubble ticks on its

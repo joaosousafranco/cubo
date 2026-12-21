@@ -242,4 +242,36 @@ describe('PersonBubbles', () => {
       expect(bubble).toEqual({ tone: 'work', says: 'compacting' });
     });
   });
+
+  describe('newHireEndsAt', () => {
+    const hiredAgo = (id: string, ms: number, autoHired = true) =>
+      aPerson({ id, autoHired, hiredAt: new Date(NOW - ms).toISOString() });
+
+    it('says when the first of the people just hired stops being new', () => {
+      // Arrange
+      const people = [
+        hiredAgo('staff-1', 2 * 60_000),
+        hiredAgo('staff-2', 7 * 60_000),
+        hiredAgo('staff-3', 20 * 60_000),
+      ];
+
+      // Act
+      const endsAt = personBubbles.newHireEndsAt(people, NOW);
+
+      // Assert
+      expect(endsAt).toBe(NOW - 7 * 60_000 + NEW_HIRE_MS);
+    });
+
+    it.each([
+      ['nobody', []],
+      ['only people hired more than ten minutes ago', [hiredAgo('staff-1', NEW_HIRE_MS)]],
+      ['only people hired by hand', [hiredAgo('staff-1', 60_000, false)]],
+    ])('says nothing for %s', (_, people) => {
+      // Act
+      const endsAt = personBubbles.newHireEndsAt(people, NOW);
+
+      // Assert
+      expect(endsAt).toBeUndefined();
+    });
+  });
 });
