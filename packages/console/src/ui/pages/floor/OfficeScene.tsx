@@ -11,14 +11,13 @@ import { type KeyboardEvent, useEffect, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Apps, type WallStatus } from '../../../domain/models/Apps';
 import { FloorLeads } from '../../../domain/models/FloorLeads';
+import { type BoardLane, LivingFloor, type NextRound } from '../../../domain/models/LivingFloor';
+import { NameCards } from '../../../domain/models/NameCards';
 import {
   type BoardColumn,
-  type BoardLane,
-  LivingFloor,
-  type NextRound,
-} from '../../../domain/models/LivingFloor';
-import { NameCards } from '../../../domain/models/NameCards';
-import { type CardState, OfficeSelectors } from '../../../domain/models/OfficeSelectors';
+  type CardState,
+  OfficeSelectors,
+} from '../../../domain/models/OfficeSelectors';
 import type { BubbleTone, PersonBubble } from '../../../domain/models/PersonBubble';
 import { PersonBubbles } from '../../../domain/models/PersonBubbles';
 import { PersonContexts } from '../../../domain/models/PersonContexts';

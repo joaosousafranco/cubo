@@ -4,7 +4,7 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 
-import type { OfficeSelectors } from './OfficeSelectors';
+import { BOARD_COLUMNS, type BoardColumn, type OfficeSelectors } from './OfficeSelectors';
 
 /** How a person at their desk is drawn: what they are doing now, or waiting. */
 export type Pose = 'typing' | 'reading' | 'running' | 'browsing' | 'thinking' | 'waiting';
@@ -45,21 +45,6 @@ export type WhiteboardRow = {
 
 /** People working on one piece of work at once, gathered at the table. */
 export type Huddle = { readonly task: TaskView; readonly people: readonly StaffMemberView[] };
-
-/**
- * The whiteboard's columns, left to right, named by the state every view gives the work in them: queued, working, needs
- * you, failed and ready for review; and, beside them, the working repeating tasks between their rounds, by the clock.
- */
-export const BOARD_COLUMNS = [
-  'queued',
-  'working',
-  'needsYou',
-  'failed',
-  'readyForReview',
-  'next',
-] as const;
-
-export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
 /** A card on the whiteboard: a piece of work, who leads it, its step, and when its next round is due. */
 export type BoardCard = {
@@ -189,16 +174,6 @@ export class LivingFloor {
       .map((group) => ({ task: group.task, people: [...group.people.values()] }));
   }
 
-  /**
-   * Where a piece of work stands on the whiteboard: the column of its state, a repeating task between rounds by the clock,
-   * or none for work delivered or stopped.
-   */
-  boardColumnOf(snapshot: OfficeSnapshot, task: TaskView): BoardColumn | undefined {
-    const display = this.selectors.displayStateOf(snapshot, task);
-    if (display.state === 'working' && display.on === 'nextRound') return 'next';
-    return BOARD_COLUMNS.find((column) => column === display.state);
-  }
-
   /** The card for a piece of work: its step, who leads it, and when its next round is due. */
   private cardOf(snapshot: OfficeSnapshot, task: TaskView): BoardCard {
     const row = this.rowOf(task);
@@ -213,11 +188,11 @@ export class LivingFloor {
   /**
    * The floor's whiteboard as a board: every open task, sub-tasks too, in the column where it stands, the columns left to
    * right, the soonest round first in the "next" column and the latest-touched first in the others; stopped work is left
-   * off. Its Working, Needs you and Queued columns count what the floor list counts (`floorActivity`).
+   * off. Its columns are `boardColumnOf`'s, which the floor list counts too (`floorActivity`).
    */
   floorBoard(snapshot: OfficeSnapshot, floorId: string): BoardLane[] {
     const cards = this.selectors.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
-      const column = this.boardColumnOf(snapshot, task);
+      const column = this.selectors.boardColumnOf(snapshot, task);
       return column ? [{ column, card: this.cardOf(snapshot, task) }] : [];
     });
     return BOARD_COLUMNS.map((column) => ({
