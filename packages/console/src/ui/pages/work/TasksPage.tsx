@@ -50,20 +50,26 @@ const TaskRow = memo(function TaskRow({
       aria-current={task.id === selected ? 'true' : undefined}
       onClick={() => onSelect(task)}
       className={cn(
-        'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent/50',
+        'flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left hover:bg-accent/50',
         nested && 'ml-10 w-[calc(100%-2.5rem)] py-1.5',
         task.id === selected && 'bg-accent',
       )}
     >
       {person && <Avatar look={person.look} name={person.name} size={nested ? 20 : 26} />}
-      <span className="min-w-0 flex-1">
-        <span className={cn('block truncate', nested ? 'text-xs' : 'text-sm font-medium')}>
+      {/* The title keeps room for a readable line and wraps onto a second; a badge too wide to sit beside it goes below. */}
+      <span className="min-w-40 flex-1">
+        <span
+          className={cn(
+            'line-clamp-2 [overflow-wrap:anywhere]',
+            nested ? 'text-xs' : 'text-sm font-medium',
+          )}
+        >
           {task.title}
         </span>
         <span className="block truncate text-xs text-muted-foreground">{worker}</span>
       </span>
       <RepeatTag task={task} />
-      <TaskStatusBadge task={task} detailed className="max-w-[50%] shrink-0" />
+      <TaskStatusBadge task={task} detailed className="ml-auto max-w-full shrink-0" />
     </button>
   );
 });
