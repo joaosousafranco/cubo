@@ -70,7 +70,8 @@ const isInside = (box: BubbleBox, area: BubbleBox) => {
 /**
  * Each bubble with how far it moves so that none covers another, nor a box that stays put (a name card, a "+ Hire", a
  * face): each takes the first of `shifts` that clears those and the bubbles placed before it (and, given an `area`,
- * keeps it inside), or stays where it is when none does. Their tails still point at their people.
+ * keeps it inside; when none keeps it inside, the first that clears them), or stays where it is when none does. Their
+ * tails still point at their people.
  */
 export function placeAll<T extends { readonly box: BubbleBox }>(
   bubbles: readonly T[],
@@ -80,10 +81,12 @@ export function placeAll<T extends { readonly box: BubbleBox }>(
 ): (T & { readonly shift: Shift })[] {
   const placed: BubbleBox[] = [...labels];
   return bubbles.map((bubble) => {
-    const shift: Shift = shifts.find((each) => {
-      const box = moved(bubble.box, each);
-      return (!area || isInside(box, area)) && !placed.some((other) => overlaps(box, other));
-    }) ?? [0, 0];
+    const clear = (each: Shift) =>
+      !placed.some((other) => overlaps(moved(bubble.box, each), other));
+    const shift: Shift = shifts.find(
+      (each) => (!area || isInside(moved(bubble.box, each), area)) && clear(each),
+    ) ??
+      shifts.find(clear) ?? [0, 0];
     placed.push(moved(bubble.box, shift));
     return { ...bubble, shift };
   });
