@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import {
   aFloor,
@@ -10,6 +10,7 @@ import {
   NOW,
 } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { PersonDrawer } from './PersonDrawer';
 
 describe('PersonDrawer', () => {
@@ -274,6 +275,29 @@ describe('PersonDrawer', () => {
         ['WorkingFix the VAT rounding', 'true'],
         ['Ready for reviewWrite the docs', null],
       ]);
+    });
+
+    it('keeps a state of more than one word whole beside the title, in Portuguese too', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Act
+      renderWithOffice(<PersonDrawer />, { route, snapshot });
+
+      // Assert
+      const tabs = within(screen.getByRole('navigation', { name: 'Tarefas' })).getAllByRole(
+        'button',
+      );
+      expect(
+        tabs.map((tab) => [
+          tab.querySelector('[data-state]')?.textContent,
+          tab.querySelector('[data-state]')?.classList.contains('shrink-0'),
+        ]),
+      ).toEqual([
+        ['A trabalhar', true],
+        ['Pronto para revisão', true],
+      ]);
+      await act(() => i18n.changeLanguage('en'));
     });
 
     it('switches to another task', async () => {
