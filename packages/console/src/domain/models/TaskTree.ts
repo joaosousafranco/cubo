@@ -186,10 +186,7 @@ export class TaskTree {
 
   /** How many rows the Tasks page shows for these tasks: each task, and the sub-tasks it lists inside it. */
   rowsListed(snapshot: OfficeSnapshot, tasks: readonly TaskView[]): number {
-    return tasks.reduce(
-      (total, task) => total + 1 + this.subTasksListed(snapshot, task.id).length,
-      0,
-    );
+    return this.rowsIn(tasks, this.subTaskCounts(snapshot));
   }
 
   /** How many rows each filter of the Tasks page lists for a floor, sub-tasks included, with the same search. */
@@ -198,12 +195,28 @@ export class TaskTree {
     floorId: string,
     query: string,
   ): Record<TaskFilter, number> {
+    const subTasks = this.subTaskCounts(snapshot);
     const count = (filter: TaskFilter) =>
       this.tasksPageList(snapshot, floorId, filter, query).reduce(
-        (total, list) => total + this.rowsListed(snapshot, list.tasks),
+        (total, list) => total + this.rowsIn(list.tasks, subTasks),
         0,
       );
     return { all: count('all'), open: count('open'), closed: count('closed') };
+  }
+
+  /** Each task's row and the rows of its sub-tasks, from the sub-tasks counted per parent. */
+  private rowsIn(tasks: readonly TaskView[], subTasks: ReadonlyMap<string, number>): number {
+    return tasks.reduce((total, task) => total + 1 + (subTasks.get(task.id) ?? 0), 0);
+  }
+
+  /** How many sub-tasks each task has, every one listed inside it, counted in one pass over the tasks. */
+  private subTaskCounts(snapshot: OfficeSnapshot): ReadonlyMap<string, number> {
+    const counts = new Map<string, number>();
+    for (const task of snapshot.tasks) {
+      if (task.parentTaskId !== undefined)
+        counts.set(task.parentTaskId, (counts.get(task.parentTaskId) ?? 0) + 1);
+    }
+    return counts;
   }
 
   /** The team of a task: the task itself leads, even closed; its sub-tasks are working until they close, oldest first. */
