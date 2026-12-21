@@ -18,6 +18,7 @@ import { AppBar } from './AppBar';
 import { Elevator } from './Elevator';
 import { FloorDoors, FloorDoorsProvider } from './FloorDoors';
 import { InterruptedTasks } from './InterruptedTasks';
+import { UpdateBar } from './UpdateBar';
 
 export function CenteredMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -68,6 +69,7 @@ export function AppShell() {
               {t('app.offline')}
             </p>
           )}
+          <UpdateBar />
           <div className="relative flex min-h-0 flex-1">
             {hasFloors && <Elevator collapsible className="hidden lg:flex" />}
             <div className="relative flex min-w-0 flex-1 overflow-hidden">

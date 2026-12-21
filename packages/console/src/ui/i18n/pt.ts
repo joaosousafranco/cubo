@@ -10,6 +10,8 @@ export const pt: Dictionary = {
     name: 'Cubo',
     loading: 'A abrir o escritório…',
     offline: 'A voltar a ligar ao escritório…',
+    updated: 'O Cubo foi atualizado',
+    reload: 'Recarregar',
     online: 'Ligado',
     working: '{{working}} de {{limit}} lugares ocupados',
     workingHint_one: 'Lugares ocupados: {{count}} dos {{limit}} permitidos',

@@ -23,6 +23,7 @@ import { PptxPlaceholders } from '../../adapters/pptx/PptxPlaceholders';
 import { PptxText } from '../../adapters/pptx/PptxText';
 import { ResponseSchemas } from '../../adapters/response-schemas/ResponseSchemas';
 import { ServerEventStream } from '../../adapters/server-event-stream/ServerEventStream';
+import { WindowTab } from '../../adapters/window-tab/WindowTab';
 import { Zip } from '../../adapters/zip/Zip';
 import { Answers } from '../../domain/models/Answers';
 import { Apps } from '../../domain/models/Apps';
@@ -53,6 +54,7 @@ import { TokenUsage } from '../../domain/models/TokenUsage';
 import { TrackRecord } from '../../domain/models/TrackRecord';
 import { Turns } from '../../domain/models/Turns';
 import { WorkSigns } from '../../domain/models/WorkSigns';
+import { BuildWatch } from '../../domain/services/build-watch/BuildWatch';
 import { DocumentsService } from '../../domain/services/documents-service/DocumentsService';
 import { OfficeStore } from '../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
@@ -76,6 +78,7 @@ const once = <T>(build: (context: ResolutionContext) => T): ((context: Resolutio
 export const AppBindings: BindingType<unknown>[] = [
   // Adapters
   { type: LocalStore, dynamicValue: once(() => new LocalStore(window.localStorage)) },
+  { type: WindowTab, dynamicValue: once(() => new WindowTab(window.document, window.location)) },
   { type: ResponseSchemas, dynamicValue: once(() => new ResponseSchemas()) },
   {
     type: AccessToken,
@@ -242,6 +245,7 @@ export const AppBindings: BindingType<unknown>[] = [
       (context) => new PreferencesService(context.get(LocalStore), context.get(HttpOfficeClient)),
     ),
   },
+  { type: BuildWatch, dynamicValue: once((context) => new BuildWatch(context.get(WindowTab))) },
   {
     type: DocumentsService,
     dynamicValue: once(
