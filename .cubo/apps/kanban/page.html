@@ -22,7 +22,7 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 0.06);
   }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #0e0e10;
       --column: #19191c;
       --card: #222226;
@@ -38,6 +38,23 @@
       --shadow: none;
     }
   }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e0e10;
+    --column: #19191c;
+    --card: #222226;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --line: #34343a;
+    --accent: #8fb0ff;
+    --accent-ink: #10131c;
+    --ok: #5fd08a;
+    --warn: #f0b45a;
+    --err: #ff8a80;
+    --drop: #26324d;
+    --shadow: none;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { background: var(--bg); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -307,16 +324,31 @@
       ],
     },
   };
-  const LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
-  const LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
-  document.documentElement.lang = LOCALE;
+  // The console tells the page its language and theme in every cubo:state message; navigator.language and
+  // prefers-color-scheme only stand in until it does (and for an older console that does not say).
+  let LANG = /^pt\b/i.test(navigator.language || '') ? 'pt' : 'en';
+  let LOCALE;
+  let DATE;
+  let TIME;
+  /** Sets the page's language: its texts, its date formats and <html lang>. The caller renders. */
+  function setLanguage(lang) {
+    LANG = lang;
+    LOCALE = LANG === 'pt' ? 'pt-PT' : 'en';
+    document.documentElement.lang = LOCALE;
+    DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
+    TIME = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
+    document.getElementById('heading').textContent = t('title');
+  }
+  /** Sets the page's theme; without one the page follows prefers-color-scheme. */
+  function setTheme(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }
   function t(key, values) {
     const text = TEXT[LANG][key];
     if (typeof text !== 'string') return text;
     return text.replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? ''));
   }
-  const DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short', timeStyle: 'short' });
-  const TIME = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
   function when(iso) {
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? '' : DATE.format(date);
@@ -796,6 +828,8 @@
   window.addEventListener('message', (event) => {
     const data = event.data;
     if (event.source !== parent || !data || data.type !== 'cubo:state') return;
+    if (data.language === 'en' || data.language === 'pt') setLanguage(data.language);
+    if (data.theme !== undefined) setTheme(data.theme);
     const wasStarting = running.includes('start');
     running = Array.isArray(data.running) ? data.running : [];
     // Start prints the lead's brief, not the board: read the board again when it ends. The wait began at the click:
@@ -820,7 +854,7 @@
     render();
   });
 
-  document.getElementById('heading').textContent = t('title');
+  setLanguage(LANG);
   render();
   refresh();
   setInterval(refresh, REFRESH_MS);

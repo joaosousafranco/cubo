@@ -57,10 +57,10 @@ function loadPage(lang = 'en-GB') {
     },
   });
   const { window } = dom;
-  const send = (tasks, running = []) =>
+  const send = (tasks, running = [], extra = {}) =>
     window.dispatchEvent(
       new window.MessageEvent('message', {
-        data: { type: 'cubo:state', state: JSON.stringify({ version: 1, tasks }), running },
+        data: { type: 'cubo:state', state: JSON.stringify({ version: 1, tasks }), running, ...extra },
         source: parent,
       }),
     );
@@ -360,5 +360,99 @@ describe('page.html in a browser', { skip: SKIP_PAGE }, () => {
     assert.match(asked, /dois interruptores ligados em Biblioteca › Aplicações/);
     assert.match(waitingText, /À espera que o líder pegue no cartão…/);
     assert.match(app.text(), /Ainda nenhum líder pegou no cartão/);
+  });
+
+  test('the language the console sends wins over navigator.language', () => {
+    // Arrange
+    const app = loadPage('en-GB');
+
+    // Act
+    app.send([card('abc123')], [], { language: 'pt', theme: 'light' });
+
+    // Assert
+    assert.match(app.text(), /Por fazer/);
+    assert.equal(app.window.document.documentElement.lang, 'pt-PT');
+    assert.equal(app.window.document.getElementById('heading').textContent, 'Kanban');
+  });
+
+  test('English from the console wins over a Portuguese browser', () => {
+    // Arrange
+    const app = loadPage('pt-PT');
+
+    // Act
+    app.send([card('abc123')], [], { language: 'en' });
+
+    // Assert
+    assert.doesNotMatch(app.text(), /Por fazer/);
+    assert.equal(app.window.document.documentElement.lang, 'en');
+  });
+
+  test('switching the language re-renders the page', () => {
+    // Arrange
+    const app = loadPage('en-GB');
+    app.send([card('abc123')], [], { language: 'en' });
+    const english = app.startButton().textContent;
+
+    // Act
+    app.send([card('abc123')], [], { language: 'pt' });
+
+    // Assert
+    assert.notEqual(app.startButton().textContent, english);
+    assert.equal(app.window.document.documentElement.lang, 'pt-PT');
+    app.send([card('abc123')], [], { language: 'en' });
+    assert.equal(app.startButton().textContent, english);
+    assert.equal(app.window.document.documentElement.lang, 'en');
+  });
+
+  test('navigator.language is used while the message carries no language or an unknown one', () => {
+    // Arrange
+    const app = loadPage('pt-PT');
+
+    // Act
+    app.send([card('abc123')]);
+    app.send([card('abc123')], [], { language: 'fr' });
+
+    // Assert
+    assert.match(app.text(), /Por fazer/);
+    assert.equal(app.window.document.documentElement.lang, 'pt-PT');
+  });
+
+  test('the theme the console sends is applied and can change', () => {
+    // Arrange
+    const app = loadPage();
+    const root = app.window.document.documentElement;
+
+    // Act / Assert
+    app.send([], [], { theme: 'dark' });
+    assert.equal(root.dataset.theme, 'dark');
+    app.send([], [], { theme: 'light' });
+    assert.equal(root.dataset.theme, 'light');
+  });
+
+  test('without a usable theme the page follows prefers-color-scheme', () => {
+    // Arrange
+    const app = loadPage();
+    const root = app.window.document.documentElement;
+    app.send([], [], { theme: 'dark' });
+
+    // Act
+    app.send([], [], { theme: 'sepia' });
+
+    // Assert
+    assert.equal(root.dataset.theme, undefined);
+    assert.match(page, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)/);
+    assert.match(page, /:root\[data-theme="dark"\]/);
+  });
+
+  test('a message without a theme leaves the theme alone', () => {
+    // Arrange
+    const app = loadPage();
+    app.send([], [], { theme: 'dark' });
+
+    // Act
+    app.send([]);
+
+    // Assert
+    assert.equal(app.window.document.documentElement.dataset.theme, 'dark');
   });
 });
