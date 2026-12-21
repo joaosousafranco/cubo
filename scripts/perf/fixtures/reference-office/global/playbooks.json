@@ -1,0 +1,256 @@
+[
+  {
+    "id": "bug-fix",
+    "title": "Bug fix",
+    "description": "Shows the bug with a failing test, fixes it until the checks pass, and has the change reviewed.",
+    "floors": "git",
+    "sendBack": 2,
+    "steps": [
+      {
+        "title": "Reproduce",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "automation-qa"
+        },
+        "instructions": "Find the smallest way to make the bug happen and write an automated test that fails because of it. Do not fix the bug.\nSay which test fails and why."
+      },
+      {
+        "title": "Fix",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "software-engineer"
+        },
+        "gate": "checks",
+        "instructions": "Make the failing test pass with the smallest change that fixes the cause, not the symptom. Keep the other tests green."
+      },
+      {
+        "title": "Review",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "code-reviewer"
+        },
+        "instructions": "Read the change as a reviewer: is the cause fixed, is the test meaningful, is anything else touched that should not be?\nDo not edit it: say what must change before it goes in, and what you would still change."
+      }
+    ],
+    "text": "---\nname: bug-fix\ntitle: Bug fix\ndescription: Shows the bug with a failing test, fixes it until the checks pass, and has the change reviewed.\nfloors: git\nsend-back: 2\n---\n\n## Reproduce\nWho: automation-qa\n\nFind the smallest way to make the bug happen and write an automated test that fails because of it. Do not fix the bug.\nSay which test fails and why.\n\n## Fix\nWho: software-engineer\nGate: checks\n\nMake the failing test pass with the smallest change that fixes the cause, not the symptom. Keep the other tests green.\n\n## Review\nWho: code-reviewer\n\nRead the change as a reviewer: is the cause fixed, is the test meaningful, is anything else touched that should not be?\nDo not edit it: say what must change before it goes in, and what you would still change.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.202Z",
+    "updatedAt": "2026-12-21T00:40:34.202Z"
+  },
+  {
+    "id": "feature",
+    "title": "Feature",
+    "description": "Plans the change, builds it test first until the checks pass, automates its tests, tests it as a user would, and reviews it.",
+    "floors": "git",
+    "sendBack": 2,
+    "steps": [
+      {
+        "title": "Plan",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "tech-lead"
+        },
+        "instructions": "Read the request and the code it touches. Write a short plan: what changes where, what stays, and the tests that will\nshow it works. Ask the user only what the code cannot answer."
+      },
+      {
+        "title": "Build",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "software-engineer"
+        },
+        "gate": "checks",
+        "instructions": "Build the plan test first, in small steps. Keep every check of the floor passing."
+      },
+      {
+        "title": "Automate",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "automation-qa"
+        },
+        "gate": "checks",
+        "instructions": "Add the automated tests the plan names that are still missing, end to end where a user clicks through it, and run them."
+      },
+      {
+        "title": "Test",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "functional-qa"
+        },
+        "instructions": "Use the feature as its user would, against each acceptance criterion and the edges the plan names. Report each criterion\nas met or not met, and each bug with its steps."
+      },
+      {
+        "title": "Review",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "code-reviewer"
+        },
+        "instructions": "Review the whole change against the plan. Do not edit it: say what must change before it goes in, and what you would\nstill change."
+      }
+    ],
+    "text": "---\nname: feature\ntitle: Feature\ndescription: Plans the change, builds it test first until the checks pass, automates its tests, tests it as a user would, and reviews it.\nfloors: git\nsend-back: 2\n---\n\n## Plan\nWho: tech-lead\n\nRead the request and the code it touches. Write a short plan: what changes where, what stays, and the tests that will\nshow it works. Ask the user only what the code cannot answer.\n\n## Build\nWho: software-engineer\nGate: checks\n\nBuild the plan test first, in small steps. Keep every check of the floor passing.\n\n## Automate\nWho: automation-qa\nGate: checks\n\nAdd the automated tests the plan names that are still missing, end to end where a user clicks through it, and run them.\n\n## Test\nWho: functional-qa\n\nUse the feature as its user would, against each acceptance criterion and the edges the plan names. Report each criterion\nas met or not met, and each bug with its steps.\n\n## Review\nWho: code-reviewer\n\nReview the whole change against the plan. Do not edit it: say what must change before it goes in, and what you would\nstill change.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.203Z",
+    "updatedAt": "2026-12-21T00:40:34.203Z"
+  },
+  {
+    "id": "fix-broken-pipeline",
+    "title": "Fix a broken pipeline",
+    "description": "Finds why the build or a check fails, fixes it until every check passes, and has the fix reviewed.",
+    "floors": "git",
+    "sendBack": 3,
+    "steps": [
+      {
+        "title": "Diagnose and fix",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "software-engineer"
+        },
+        "gate": "checks",
+        "instructions": "Run the failing check, read its output and find the first real cause. Fix that cause; do not silence the check or skip\ntests."
+      },
+      {
+        "title": "Review",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "code-reviewer"
+        },
+        "instructions": "Check the fix is about the cause and nothing was switched off to get green."
+      }
+    ],
+    "text": "---\nname: fix-broken-pipeline\ntitle: Fix a broken pipeline\ndescription: Finds why the build or a check fails, fixes it until every check passes, and has the fix reviewed.\nfloors: git\nsend-back: 3\n---\n\n## Diagnose and fix\nWho: software-engineer\nGate: checks\n\nRun the failing check, read its output and find the first real cause. Fix that cause; do not silence the check or skip\ntests.\n\n## Review\nWho: code-reviewer\n\nCheck the fix is about the cause and nothing was switched off to get green.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.203Z",
+    "updatedAt": "2026-12-21T00:40:34.203Z"
+  },
+  {
+    "id": "dependency-bump",
+    "title": "Dependency bump",
+    "description": "Moves dependencies to their latest versions, pinned exactly, fixes what breaks, and has it reviewed.",
+    "floors": "git",
+    "sendBack": 2,
+    "steps": [
+      {
+        "title": "Bump",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "software-engineer"
+        },
+        "gate": "checks",
+        "instructions": "Update the dependencies the task names (or all of them) to their latest versions, pinned exactly. Read their release\nnotes for breaking changes and fix the code they break."
+      },
+      {
+        "title": "Review",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "code-reviewer"
+        },
+        "instructions": "Check the versions, the lock file and the code changed for them. Say which upgrades carry risk."
+      }
+    ],
+    "text": "---\nname: dependency-bump\ntitle: Dependency bump\ndescription: Moves dependencies to their latest versions, pinned exactly, fixes what breaks, and has it reviewed.\nfloors: git\nsend-back: 2\n---\n\n## Bump\nWho: software-engineer\nGate: checks\n\nUpdate the dependencies the task names (or all of them) to their latest versions, pinned exactly. Read their release\nnotes for breaking changes and fix the code they break.\n\n## Review\nWho: code-reviewer\n\nCheck the versions, the lock file and the code changed for them. Say which upgrades carry risk.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.204Z",
+    "updatedAt": "2026-12-21T00:40:34.204Z"
+  },
+  {
+    "id": "competitor-analysis",
+    "title": "Competitor analysis",
+    "description": "Researches the competitors, writes the analysis as a document, and leaves it for you to approve.",
+    "floors": "folder",
+    "sendBack": 1,
+    "steps": [
+      {
+        "title": "Research",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "business-analyst"
+        },
+        "instructions": "Find who competes, what they offer, at what price, for whom, and what their users say. Keep every source with its link\nin a notes file in the folder."
+      },
+      {
+        "title": "Write",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "product-owner"
+        },
+        "instructions": "Turn the notes into a clear analysis: a summary first, a comparison table, then strengths, weaknesses and openings.\nCite the sources."
+      },
+      {
+        "title": "Approve",
+        "who": {
+          "kind": "you"
+        },
+        "instructions": "Read the analysis and move it on when it is ready, or send a message with what to change."
+      }
+    ],
+    "text": "---\nname: competitor-analysis\ntitle: Competitor analysis\ndescription: Researches the competitors, writes the analysis as a document, and leaves it for you to approve.\nfloors: folder\nsend-back: 1\n---\n\n## Research\nWho: business-analyst\n\nFind who competes, what they offer, at what price, for whom, and what their users say. Keep every source with its link\nin a notes file in the folder.\n\n## Write\nWho: product-owner\n\nTurn the notes into a clear analysis: a summary first, a comparison table, then strengths, weaknesses and openings.\nCite the sources.\n\n## Approve\nWho: you\n\nRead the analysis and move it on when it is ready, or send a message with what to change.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.204Z",
+    "updatedAt": "2026-12-21T00:40:34.204Z"
+  },
+  {
+    "id": "market-brief",
+    "title": "Market brief",
+    "description": "Gathers the facts about a market and writes a short brief with its size, trends and players.",
+    "floors": "folder",
+    "sendBack": 1,
+    "steps": [
+      {
+        "title": "Gather",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "business-analyst"
+        },
+        "instructions": "Collect the market's size, growth, main players, customers and trends from sources you can link. Note where the numbers\ndisagree."
+      },
+      {
+        "title": "Write",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "product-owner"
+        },
+        "instructions": "Write a brief of one or two pages: the market in three sentences, then the facts with their sources, then what they mean."
+      }
+    ],
+    "text": "---\nname: market-brief\ntitle: Market brief\ndescription: Gathers the facts about a market and writes a short brief with its size, trends and players.\nfloors: folder\nsend-back: 1\n---\n\n## Gather\nWho: business-analyst\n\nCollect the market's size, growth, main players, customers and trends from sources you can link. Note where the numbers\ndisagree.\n\n## Write\nWho: product-owner\n\nWrite a brief of one or two pages: the market in three sentences, then the facts with their sources, then what they mean.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.205Z",
+    "updatedAt": "2026-12-21T00:40:34.205Z"
+  },
+  {
+    "id": "write-a-document",
+    "title": "Write a document",
+    "description": "Drafts the document, has it reviewed for clarity and accuracy, and leaves it for you to approve.",
+    "floors": "folder",
+    "sendBack": 1,
+    "steps": [
+      {
+        "title": "Draft",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "customer-success"
+        },
+        "instructions": "Write the document the task asks for, in plain words, for the reader it names. Put it in the folder."
+      },
+      {
+        "title": "Review",
+        "who": {
+          "kind": "agentType",
+          "agentTypeId": "product-owner"
+        },
+        "instructions": "Read it as its reader would: is it clear, correct and complete? Fix what you can and list what needs the author."
+      },
+      {
+        "title": "Approve",
+        "who": {
+          "kind": "you"
+        },
+        "instructions": "Read the document and move it on when it is ready, or send a message with what to change."
+      }
+    ],
+    "text": "---\nname: write-a-document\ntitle: Write a document\ndescription: Drafts the document, has it reviewed for clarity and accuracy, and leaves it for you to approve.\nfloors: folder\nsend-back: 1\n---\n\n## Draft\nWho: customer-success\n\nWrite the document the task asks for, in plain words, for the reader it names. Put it in the folder.\n\n## Review\nWho: product-owner\n\nRead it as its reader would: is it clear, correct and complete? Fix what you can and list what needs the author.\n\n## Approve\nWho: you\n\nRead the document and move it on when it is ready, or send a message with what to change.\n",
+    "builtIn": true,
+    "createdAt": "2026-12-21T00:40:34.205Z",
+    "updatedAt": "2026-12-21T00:40:34.205Z"
+  }
+]

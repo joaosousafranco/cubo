@@ -1,0 +1,36 @@
+[
+  {
+    "id": "757e5f2d-9e71-4776-afc8-2b3b38947525",
+    "floorId": "310720a9-94b5-4dd4-a120-2f97039b1a1b",
+    "departmentId": "1e896edb-3099-466e-8e73-a9d29867e422",
+    "name": "Ada",
+    "look": {
+      "skin": 2,
+      "hair": 2,
+      "hairStyle": 3,
+      "shirt": 1,
+      "accessory": 1
+    },
+    "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+    "notes": "",
+    "hiredAt": "2026-12-21T00:40:34.511Z",
+    "autoHired": false
+  },
+  {
+    "id": "73f5d11f-66f8-4fec-8b4f-5d0b5373edd0",
+    "floorId": "310720a9-94b5-4dd4-a120-2f97039b1a1b",
+    "departmentId": "1e896edb-3099-466e-8e73-a9d29867e422",
+    "name": "Grace",
+    "look": {
+      "skin": 0,
+      "hair": 5,
+      "hairStyle": 3,
+      "shirt": 4,
+      "accessory": 1
+    },
+    "agentTypeId": "d0dd69bd-849e-457f-aaab-94250202b1e3",
+    "notes": "",
+    "hiredAt": "2026-12-21T00:40:34.512Z",
+    "autoHired": false
+  }
+]
