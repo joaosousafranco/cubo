@@ -238,7 +238,7 @@ export class TaskLifecycle {
   ): Transition {
     return this.transition(task, 'hand over', ['idle'], (t) => {
       const {
-        staffId: previous,
+        staffId: _staff,
         sessionId: _session,
         controls: _controls,
         usage: _usage,
@@ -246,7 +246,6 @@ export class TaskLifecycle {
       } = this.withoutTransientState(t);
       return {
         ...rest,
-        ...(previous ? { handedOverFrom: [...(t.handedOverFrom ?? []), previous] } : {}),
         agentTypeId: agentType.id,
         harnessId: agentType.harnessId,
         status: 'queued',

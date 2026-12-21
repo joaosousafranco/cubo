@@ -54,7 +54,10 @@ export function noticeView(
       };
     case 'released':
       return {
-        title: t('toast.released', { name }),
+        title:
+          notice.withoutWorkHours === undefined
+            ? t('toast.released', { name })
+            : t('toast.releasedAfter', { name, time: formatHours(notice.withoutWorkHours, t) }),
         detail: t('toast.releasedDetail'),
         tone: 'warning',
       };

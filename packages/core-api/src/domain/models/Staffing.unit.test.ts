@@ -58,28 +58,6 @@ describe('Staffing', () => {
       ]).toEqual([true, true, false]);
     });
 
-    it('tells whether a person ever had a task', () => {
-      // Arrange
-      const task = aTask({ staffId: 'a', status: 'closed' });
-
-      // Act
-      const had = [models.staffing.hadWork('a', [task]), models.staffing.hadWork('b', [task])];
-
-      // Assert
-      expect(had).toEqual([true, false]);
-    });
-
-    it('counts a hand-over as work for the person who gave the task up, though no task names them', () => {
-      // Arrange
-      const task = aTask({ staffId: 'b', handedOverFrom: ['a'], status: 'working' });
-
-      // Act
-      const had = [models.staffing.hadWork('a', [task]), models.staffing.hadWork('c', [task])];
-
-      // Assert
-      expect(had).toEqual([true, false]);
-    });
-
     it('keeps a helper on a task still open until the lead dismisses them, though their part reported', () => {
       // Arrange
       const lead = aTask({ id: 'main', staffId: 'lead', status: 'idle' });

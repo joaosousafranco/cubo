@@ -1521,24 +1521,6 @@ Who: software-engineer
       expect(office.journal.get('task-1')!.status).toBe('closed');
     });
 
-    it('lets the people of a task go when it closes, and keeps them when it is stopped', async () => {
-      // Arrange
-      const office = await loaded();
-      await office.tasksService.create(FOR_RITA);
-      await flush();
-
-      // Act
-      await office.tasksService.stop('task-1');
-      const whileStopped = office.staff.all().map((member) => member.id);
-      await office.tasksService.close('task-1');
-
-      // Assert
-      expect({ whileStopped, afterClose: office.staff.all().map((member) => member.id) }).toEqual({
-        whileStopped: ['staff-1'],
-        afterClose: [],
-      });
-    });
-
     it('pauses a repeat when the user stops its task, and leaves it when the stop is refused', async () => {
       // Arrange
       const repeat = {

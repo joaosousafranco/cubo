@@ -52,6 +52,6 @@ What I found: …",
 - Carry on with your own part, or end your turn: the colleague's report comes back to you as a message.
 - Read the report critically. Check the files it names, then continue or give a follow-up.
 - A colleague whose part reported stays on your task, at their desk, until it closes. No longer need them →
-  `colleagues_dismiss` with their name lets them go: they leave the office.
+  `colleagues_dismiss` with their name sends them to the lounge; delegate to them by name to bring them back.
 - Doing a sub-task yourself → you cannot delegate. Do your part, and say in your reply what is left and which agent
   type can do it.

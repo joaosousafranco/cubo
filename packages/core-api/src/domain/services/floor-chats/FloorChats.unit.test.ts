@@ -329,25 +329,14 @@ describe('FloorChats', () => {
     });
 
     it.each([
-<<<<<<< HEAD
       [undefined, { harnessId: 'harness-1' }],
       ['unlisted', { harnessId: 'harness-1', modelId: 'unlisted' }],
     ])('names only what is known of the model an answer ran on (%s)', async (modelId, run) => {
-=======
-      ['no model picked', { currentModelId: undefined }, { harnessId: 'harness-1' }],
-      [
-        'a model its harness gave no name for',
-        { currentModelId: 'mystery' },
-        { harnessId: 'harness-1', modelId: 'mystery' },
-      ],
-    ])('counts an answer’s tokens with %s', async (_, controls, run) => {
->>>>>>> office/anders-hejlsberg-1258c6
       // Arrange
       const turns: Parameters<TokenRecorder['record']>[0][] = [];
       const tokens = { input: 10, output: 5, cachedRead: 0, cachedWrite: 0, total: 15 };
       const { chats, runtime } = setup([], { record: (turn) => turns.push(turn) });
       await chats.start('floor-1', 'Hi');
-<<<<<<< HEAD
       const session = runtime.sessions[0];
       if (!session) throw new Error('No session.');
       session.controls = { ...session.controls, currentModelId: modelId };
@@ -358,16 +347,6 @@ describe('FloorChats', () => {
 
       // Assert
       expect(turns[0]?.run).toEqual(run);
-=======
-      runtime.sessions[0]!.controls = { ...runtime.sessions[0]!.controls, ...controls };
-
-      // Act
-      runtime.sessions[0]!.finishTurn('end_turn', tokens);
-      await settle();
-
-      // Assert
-      expect(turns.map((turn) => turn.run)).toEqual([run]);
->>>>>>> office/anders-hejlsberg-1258c6
     });
 
     it('leaves out the tokens of a chat deleted while it answered', async () => {

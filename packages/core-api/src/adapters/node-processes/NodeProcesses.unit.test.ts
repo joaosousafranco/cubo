@@ -103,7 +103,7 @@ describe('NodeProcesses', () => {
     it('reads what a program prints, and nothing when the program cannot run', async () => {
       // Arrange
       class Runs extends NodeProcesses {
-        run(command: string, args: readonly string[]): Promise<string | undefined> {
+        override run(command: string, args: readonly string[]): Promise<string | undefined> {
           return super.run(command, args);
         }
       }

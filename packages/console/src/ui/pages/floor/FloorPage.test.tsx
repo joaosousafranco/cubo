@@ -47,7 +47,11 @@ const snapshot = aSnapshot({
     aPerson(),
     aPerson({ id: 'staff-2', name: 'Grace' }),
     aPerson({ id: 'staff-3', name: 'Linus' }),
-    aPerson({ id: 'staff-4', name: 'Barbara' }),
+    aPerson({
+      id: 'staff-4',
+      name: 'Barbara',
+      releaseAt: new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString(),
+    }),
   ],
   tasks: [
     aTask(),
@@ -541,7 +545,7 @@ describe('FloorPage', () => {
     ).toEqual(['1 needs you', '1 queued']);
   });
 
-  it('hides the chip when nobody waits for you', () => {
+  it('hides each chip when its count is nought', () => {
     // Arrange
     const onlyWaiting = {
       ...snapshot,
@@ -1843,6 +1847,7 @@ describe('FloorPage', () => {
       // Assert
       expect({
         planters: container.querySelectorAll('[data-planter]').length,
+        coffeeBar: container.querySelectorAll('[data-coffee-bar]').length,
         windows: container.querySelectorAll('[data-window]').length > 0,
       }).toEqual({ planters: 2, coffeeBar: 0, windows: true });
     });

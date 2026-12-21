@@ -258,7 +258,6 @@ export class OfficeSelectors {
       )?.task;
   }
 
-<<<<<<< HEAD
   /**
    * Where a piece of work stands on the whiteboard: the column of its state, a repeating task between rounds by the clock,
    * or none for work delivered or stopped.
@@ -267,7 +266,8 @@ export class OfficeSelectors {
     const display = this.displayStateOf(snapshot, task);
     if (display.state === 'working' && display.on === 'nextRound') return 'next';
     return BOARD_COLUMNS.find((column) => column === display.state);
-=======
+  }
+
   /** Whether the turn that ended asks the user something. */
   needsReply(task: TaskView): boolean {
     return (
@@ -275,7 +275,6 @@ export class OfficeSelectors {
       (task.needsReply?.length ?? 0) > 0 &&
       task.queuedMessages.length === 0
     );
->>>>>>> office/anders-hejlsberg-1258c6
   }
 
   /** A floor's counts, as the whiteboard's columns count them (`boardColumnOf`). */

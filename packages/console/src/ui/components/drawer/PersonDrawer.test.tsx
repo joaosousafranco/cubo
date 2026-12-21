@@ -138,7 +138,10 @@ describe('PersonDrawer', () => {
 
     // Assert
     const drawer = screen.getByRole('dialog', { name: 'Ada' });
-    expect(within(drawer).queryByText('auto-hired')).not.toBeNull();
+    expect({
+      tag: within(drawer).queryByText('auto-hired') !== null,
+      leaves: within(drawer).queryByText(/leaves in/) !== null,
+    }).toEqual({ tag: true, leaves: false });
   });
 
   it("shows the person's model, and warns with a way out when it left the catalog", async () => {
