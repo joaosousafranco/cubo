@@ -459,13 +459,19 @@ describe('Attention', () => {
     ]);
   });
 
-  it('lists only one floor’s work ready for review', () => {
+  it('lists only one floor’s work ready for review, the newest first, as the decisions above it', () => {
     // Arrange
-    const review = { since: '2026-12-12T10:00:00.000Z', summary: 'Done', checks: [] };
+    const review = (since: string) => ({ since, summary: 'Done', checks: [] });
     const snapshot = aSnapshot({
       tasks: [
-        aTask({ id: 'here', status: 'idle', review }),
-        aTask({ id: 'there', floorId: 'floor-2', status: 'idle', review }),
+        aTask({ id: 'older', status: 'idle', review: review('2026-12-12T10:00:00.000Z') }),
+        aTask({ id: 'newer', status: 'idle', review: review('2026-12-12T10:05:00.000Z') }),
+        aTask({
+          id: 'there',
+          floorId: 'floor-2',
+          status: 'idle',
+          review: review('2026-12-12T10:09:00.000Z'),
+        }),
       ],
     });
 
@@ -473,6 +479,6 @@ describe('Attention', () => {
     const ready = attention.floorReady(snapshot, 'floor-1');
 
     // Assert
-    expect(ready.map((task) => task.id)).toEqual(['here']);
+    expect(ready.map((task) => task.id)).toEqual(['newer', 'older']);
   });
 });
