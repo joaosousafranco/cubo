@@ -666,7 +666,7 @@ describe('FloorPage · the Needs-you rail', () => {
       }).toEqual({ docked: [true, true], folded: [true, false] });
     });
 
-    it('takes focus into the rail it opens, closes it on Escape, and gives focus back to its button', async () => {
+    it('takes focus into the rail it opens, closes it on Escape (not on other keys), and gives focus back to its button', async () => {
       // Arrange
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
       const button = screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' });
@@ -677,6 +677,7 @@ describe('FloorPage · the Needs-you rail', () => {
 
       // Act
       await user.click(button);
+      await user.keyboard('x');
       const opened = {
         expanded: button.getAttribute('aria-expanded'),
         focused: document.activeElement === rail(),
