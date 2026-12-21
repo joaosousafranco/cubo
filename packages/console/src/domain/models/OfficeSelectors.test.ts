@@ -9,12 +9,97 @@ import {
   aSnapshot,
   aSpecChange,
   aTask,
+  NOW,
 } from '../../../test/fixtures';
 
-import { OfficeSelectors } from './OfficeSelectors';
+import { BOARD_COLUMNS, OfficeSelectors } from './OfficeSelectors';
+
+const REPEAT = { instruction: 'Check', everySeconds: 600, paused: false, runs: 1 };
 
 describe('OfficeSelectors', () => {
   const selectors = new OfficeSelectors(new TaskStates());
+
+  describe('boardColumnOf', () => {
+    const REVIEW = { since: NOW, summary: 'Done', checks: [] } as const;
+    const PLAYBOOK = {
+      playbookId: 'bug-fix',
+      title: 'Bug fix',
+      steps: [
+        {
+          title: 'Fix',
+          who: { kind: 'agentType' as const, agentTypeId: 'software-engineer' },
+          instructions: '',
+        },
+      ],
+      step: 0,
+      sentBack: 0,
+      maxSendBacks: 1,
+      state: 'running' as const,
+      done: [],
+      touches: 0,
+    };
+
+    it.each([
+      [aTask({ status: 'queued' }), 'queued'],
+      [aTask({ status: 'working' }), 'working'],
+      [aTask({ status: 'starting' }), 'queued'],
+      [aTask({ status: 'waiting' }), 'needsYou'],
+      [aTask({ status: 'idle', needsReply: [{ text: 'Q?', options: [] }] }), 'needsYou'],
+      [aTask({ status: 'idle', review: REVIEW }), 'readyForReview'],
+      [
+        aTask({ status: 'idle', repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' } }),
+        'next',
+      ],
+      [
+        aTask({
+          status: 'idle',
+          repeat: { ...REPEAT, paused: true, nextRunAt: '2026-12-12T10:10:00.000Z' },
+        }),
+        undefined,
+      ],
+      [aTask({ status: 'working', repeat: REPEAT }), 'working'],
+      [aTask({ status: 'idle', playbook: { ...PLAYBOOK, state: 'yourStep' } }), 'needsYou'],
+      [aTask({ status: 'idle', playbook: PLAYBOOK }), 'working'],
+      [aTask({ status: 'idle', following: { since: NOW } }), 'working'],
+      [aTask({ status: 'idle' }), 'working'],
+      [aTask({ status: 'stopped' }), undefined],
+      [aTask({ status: 'failed' }), 'failed'],
+      [aTask({ status: 'failed', playbook: PLAYBOOK }), 'failed'],
+    ])('places task %# in its column', (task, column) => {
+      // Act
+      const placed = selectors.boardColumnOf(aSnapshot({ tasks: [task] }), task);
+
+      // Assert
+      expect(placed).toBe(column);
+    });
+
+    it('shows a review packet over the next round, even on a repeating task', () => {
+      // Act
+      const placed = selectors.boardColumnOf(
+        aSnapshot(),
+        aTask({
+          status: 'idle',
+          review: REVIEW,
+          repeat: { ...REPEAT, nextRunAt: '2026-12-12T10:10:00.000Z' },
+        }),
+      );
+
+      // Assert
+      expect(placed).toBe('readyForReview');
+    });
+  });
+
+  it('lists the six board columns, left to right', () => {
+    // Assert
+    expect(BOARD_COLUMNS).toEqual([
+      'queued',
+      'working',
+      'needsYou',
+      'failed',
+      'readyForReview',
+      'next',
+    ]);
+  });
 
   it.each([
     ['the same items', true, (item: object) => [item], (item: object) => [item]],

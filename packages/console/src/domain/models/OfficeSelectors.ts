@@ -17,6 +17,21 @@ import {
   type TaskStates,
 } from '@cubo/contract/kernel/TaskStates';
 
+/**
+ * The whiteboard's columns, left to right, named by the state every view gives the work in them: queued, working, needs
+ * you, failed and ready for review; and, beside them, the working repeating tasks between their rounds, by the clock.
+ */
+export const BOARD_COLUMNS = [
+  'queued',
+  'working',
+  'needsYou',
+  'failed',
+  'readyForReview',
+  'next',
+] as const;
+
+export type BoardColumn = (typeof BOARD_COLUMNS)[number];
+
 export type DepartmentGroup = {
   readonly department: DepartmentView;
   readonly staff: readonly StaffMemberView[];
@@ -224,15 +239,21 @@ export class OfficeSelectors {
   }
 
   /**
-   * A floor's counts, by the state every view names, as the whiteboard's columns count them: a failed task is never counted
-   * as working, and a repeating task between rounds counts under its next round, not as working.
+   * Where a piece of work stands on the whiteboard: the column of its state, a repeating task between rounds by the clock,
+   * or none for work delivered or stopped.
    */
+  boardColumnOf(snapshot: OfficeSnapshot, task: TaskView): BoardColumn | undefined {
+    const display = this.displayStateOf(snapshot, task);
+    if (display.state === 'working' && display.on === 'nextRound') return 'next';
+    return BOARD_COLUMNS.find((column) => column === display.state);
+  }
+
+  /** A floor's counts, as the whiteboard's columns count them (`boardColumnOf`), and the people in its lounge. */
   floorActivity(snapshot: OfficeSnapshot, floorId: string): FloorActivity {
-    const states = this.openTasksOnFloor(snapshot, floorId).flatMap((task) => {
-      const display = this.displayStateOf(snapshot, task);
-      return display.state === 'working' && display.on === 'nextRound' ? [] : [display.state];
-    });
-    const count = (state: TaskState) => states.filter((each) => each === state).length;
+    const columns = this.openTasksOnFloor(snapshot, floorId).map((task) =>
+      this.boardColumnOf(snapshot, task),
+    );
+    const count = (column: BoardColumn) => columns.filter((each) => each === column).length;
     return {
       working: count('working'),
       needsYou: count('needsYou'),
