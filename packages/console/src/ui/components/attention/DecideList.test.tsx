@@ -539,7 +539,7 @@ describe('DecideList', () => {
     });
   });
 
-  it('lists the work ready for review under the decisions, and opens its packet in Review', () => {
+  it('lists the work ready for review under the decisions, the newest first, and opens its packet in Review', () => {
     // Arrange
     const review = { since: NOW, summary: 'Done', checks: [] };
     const snapshot = aSnapshot({
@@ -580,9 +580,9 @@ describe('DecideList', () => {
 
     // Assert
     expect({ titles, opened: onOpened.mock.calls.length, location: locationSpy.current }).toEqual({
-      titles: ['Write the guide', 'Fix the VAT rounding'],
+      titles: ['Fix the VAT rounding', 'Write the guide'],
       opened: 1,
-      location: '/review?packet=task-2',
+      location: '/review?packet=task-1',
     });
   });
 
