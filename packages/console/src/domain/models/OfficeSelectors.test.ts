@@ -13,23 +13,6 @@ import { OfficeSelectors } from './OfficeSelectors';
 describe('OfficeSelectors', () => {
   const selectors = new OfficeSelectors();
 
-  it('lists every task on a floor, open or not', () => {
-    // Arrange
-    const snapshot = aSnapshot({
-      tasks: [
-        aTask(),
-        aTask({ id: 'task-2', status: 'closed' }),
-        aTask({ id: 'task-3', floorId: 'floor-2' }),
-      ],
-    });
-
-    // Act
-    const tasks = selectors.tasksOnFloor(snapshot, 'floor-1');
-
-    // Assert
-    expect(tasks.map((task) => task.id)).toEqual(['task-1', 'task-2']);
-  });
-
   it.each([
     ['the same items', true, (item: object) => [item], (item: object) => [item]],
     ['items in another order', false, (item: object) => [item, {}], (item: object) => [{}, item]],

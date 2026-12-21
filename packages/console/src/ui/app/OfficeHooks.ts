@@ -1,9 +1,4 @@
-import type {
-  FloorView,
-  OfficeSnapshot,
-  StaffMemberView,
-  TaskView,
-} from '@cubo/contract/contract/OfficeSnapshot';
+import type { FloorView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { useRef, useSyncExternalStore } from 'react';
 
@@ -70,31 +65,7 @@ export function useOfficeView<T>(select: (snapshot: OfficeSnapshot) => T): T {
   );
 }
 
-/** A list from the loaded snapshot, drawn again only when an item in it, or its order, changes. */
-function useOfficeList<T>(select: (snapshot: OfficeSnapshot) => readonly T[]): readonly T[] {
-  const selectors = useInjection(OfficeSelectors);
-  return useOfficeSelector(
-    (state) => select(loaded(state.snapshot)),
-    (a, b) => selectors.sameItems(a, b),
-  );
-}
-
 export function useFloor(floorId: string | undefined): FloorView | undefined {
   const selectors = useInjection(OfficeSelectors);
   return useOfficeSelector((state) => selectors.floorById(loaded(state.snapshot), floorId));
-}
-
-export function useTask(taskId: string | undefined): TaskView | undefined {
-  const selectors = useInjection(OfficeSelectors);
-  return useOfficeSelector((state) => selectors.taskById(loaded(state.snapshot), taskId));
-}
-
-export function useStaffOnFloor(floorId: string): readonly StaffMemberView[] {
-  const selectors = useInjection(OfficeSelectors);
-  return useOfficeList((snapshot) => selectors.staffOnFloor(snapshot, floorId));
-}
-
-export function useTasksOnFloor(floorId: string): readonly TaskView[] {
-  const selectors = useInjection(OfficeSelectors);
-  return useOfficeList((snapshot) => selectors.tasksOnFloor(snapshot, floorId));
 }

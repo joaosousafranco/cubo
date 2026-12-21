@@ -176,6 +176,23 @@ describe('TaskPanel', () => {
       expect(screen.queryByText(/worktree|own copy/i)?.textContent ?? null).toBe(expected);
     });
 
+    it('drops the shared-folder mark once the floor becomes a git floor', () => {
+      // Arrange
+      const task = aTask();
+      const snapshot = aSnapshot({ tasks: [task], floors: [aFloor()] });
+      const { client } = renderWithOffice(<TaskPanel task={task} person={aPerson()} />, {
+        snapshot,
+      });
+
+      // Act
+      act(() =>
+        client.emit({ type: 'snapshot', snapshot: { ...snapshot, floors: [aFloor({ git: {} })] } }),
+      );
+
+      // Assert
+      expect(screen.queryByText('No worktree')).not.toBeInTheDocument();
+    });
+
     it('changes the run mode', async () => {
       // Arrange
       const { user, client } = renderPanel(aTask());

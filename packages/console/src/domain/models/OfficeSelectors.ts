@@ -131,11 +131,6 @@ export class OfficeSelectors {
     return snapshot.staff.filter((person) => person.floorId === floorId);
   }
 
-  /** Every task on a floor, open or not, in the snapshot's order. */
-  tasksOnFloor(snapshot: OfficeSnapshot, floorId: string): TaskView[] {
-    return snapshot.tasks.filter((task) => task.floorId === floorId);
-  }
-
   /** Whether two lists hold the same items in the same order, each the very same object. */
   sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
     return a.length === b.length && a.every((item, index) => item === b[index]);

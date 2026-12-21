@@ -3,15 +3,7 @@ import { Profiler, useState } from 'react';
 
 import { aFloor, aPerson, aSnapshot, aTask } from '../../../test/fixtures';
 import { renderWithOffice } from '../../../test/renderWithOffice';
-import {
-  useFloor,
-  useOfficeSelector,
-  useOfficeView,
-  useSnapshot,
-  useStaffOnFloor,
-  useTask,
-  useTasksOnFloor,
-} from './OfficeHooks';
+import { useFloor, useOfficeSelector, useOfficeView, useSnapshot } from './OfficeHooks';
 
 function FloorCount() {
   return <p>{useSnapshot().floors.length}</p>;
@@ -28,18 +20,8 @@ function TitleView() {
   return <p>{view.titles.join(', ')}</p>;
 }
 
-function FloorParts({ floorId, taskId }: { floorId: string; taskId: string }) {
-  const floor = useFloor(floorId);
-  const task = useTask(taskId);
-  const staff = useStaffOnFloor(floorId);
-  const tasks = useTasksOnFloor(floorId);
-  return (
-    <p>
-      {[floor?.name ?? 'no floor', task?.title ?? 'no task', staff.length, tasks.length].join(
-        ' / ',
-      )}
-    </p>
-  );
+function FloorName({ floorId }: { floorId: string }) {
+  return <p>{useFloor(floorId)?.name ?? 'no floor'}</p>;
 }
 
 function SwitchingFloors() {
@@ -49,7 +31,7 @@ function SwitchingFloors() {
       <button type="button" onClick={() => setSecond(true)}>
         Switch
       </button>
-      <FloorParts floorId={second ? 'floor-2' : 'floor-1'} taskId={second ? 'task-2' : 'task-1'} />
+      <FloorName floorId={second ? 'floor-2' : 'floor-1'} />
     </>
   );
 }
@@ -85,20 +67,20 @@ describe('OfficeHooks', () => {
       expect(screen.getByText('1')).toBeInTheDocument();
     });
 
-    it('reads a floor, a task, and the staff and tasks on a floor', () => {
+    it('reads a floor', () => {
       // Act
-      renderWithOffice(<FloorParts floorId="floor-2" taskId="task-2" />, { snapshot });
+      renderWithOffice(<FloorName floorId="floor-2" />, { snapshot });
 
       // Assert
-      expect(screen.getByText('billing / Other floor / 1 / 1')).toBeInTheDocument();
+      expect(screen.getByText('billing')).toBeInTheDocument();
     });
 
-    it('reads nothing of a floor or a task that is not there', () => {
+    it('reads nothing of a floor that is not there', () => {
       // Act
-      renderWithOffice(<FloorParts floorId="floor-9" taskId="task-9" />, { snapshot });
+      renderWithOffice(<FloorName floorId="floor-9" />, { snapshot });
 
       // Assert
-      expect(screen.getByText('no floor / no task / 0 / 0')).toBeInTheDocument();
+      expect(screen.getByText('no floor')).toBeInTheDocument();
     });
   });
 
@@ -161,15 +143,18 @@ describe('OfficeHooks', () => {
       expect(screen.getByText('Renamed, Other floor')).toBeInTheDocument();
     });
 
-    it('a floor’s parts do not render again when another floor changes', () => {
+    it('a floor does not render again when another floor changes', () => {
       // Arrange
-      const { client, commits } = renderCounted(<FloorParts floorId="floor-1" taskId="task-1" />);
+      const { client, commits } = renderCounted(<FloorName floorId="floor-1" />);
 
       // Act
       act(() =>
         client.emit({
-          type: 'tasks',
-          tasks: [aTask({ id: 'task-2', floorId: 'floor-2', title: 'Moved on' })],
+          type: 'snapshot',
+          snapshot: structuredClone({
+            ...snapshot,
+            floors: [snapshot.floors[0]!, aFloor({ id: 'floor-2', name: 'payments' })],
+          }),
         }),
       );
 
@@ -185,19 +170,27 @@ describe('OfficeHooks', () => {
       await user.click(screen.getByRole('button', { name: 'Switch' }));
 
       // Assert
-      expect(screen.getByText('billing / Other floor / 1 / 1')).toBeInTheDocument();
+      expect(screen.getByText('billing')).toBeInTheDocument();
     });
 
-    it('a floor’s parts render again when a task on it is added', () => {
+    it('a floor renders again when it changes', () => {
       // Arrange
-      const { client, commits } = renderCounted(<FloorParts floorId="floor-1" taskId="task-1" />);
+      const { client, commits } = renderCounted(<FloorName floorId="floor-1" />);
 
       // Act
-      act(() => client.emit({ type: 'tasks', tasks: [aTask({ id: 'task-3' })] }));
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: structuredClone({
+            ...snapshot,
+            floors: [aFloor({ name: 'orders' }), snapshot.floors[1]!],
+          }),
+        }),
+      );
 
       // Assert
       expect(commits()).toBe(1);
-      expect(screen.getByText('orders-api / Fix the VAT rounding / 1 / 2')).toBeInTheDocument();
+      expect(screen.getByText('orders')).toBeInTheDocument();
     });
   });
 

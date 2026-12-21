@@ -24,7 +24,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { Review } from '../../../domain/models/Review';
 import { TaskTree } from '../../../domain/models/TaskTree';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
-import { useOfficeSelector, useOfficeView } from '../../app/OfficeHooks';
+import { useFloor, useOfficeSelector, useOfficeView } from '../../app/OfficeHooks';
 import { canClose, useCloseTask } from '../../app/useCloseTask';
 import { useDrawer } from '../../app/useDrawer';
 import { useDialogs } from '../dialogs/DialogsContext';
@@ -119,9 +119,8 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
 
 /** Where the task works: its own worktree on a git floor, its own copy on a floor without git, or the floor's folder, shared. */
 function WorkspaceMark({ task }: { task: TaskView }) {
-  const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
-  const git = useOfficeView((snapshot) => selectors.floorById(snapshot, task.floorId)?.git);
+  const git = useFloor(task.floorId)?.git;
   if (task.worktree) {
     return (
       <span className="inline-flex items-center gap-1 font-mono" title={task.worktree.path}>
