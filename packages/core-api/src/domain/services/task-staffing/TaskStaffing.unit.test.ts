@@ -288,6 +288,32 @@ describe('TaskStaffing', () => {
       ]);
     });
 
+    it('hires into the department its last person of the type left', async () => {
+      // Arrange
+      const quality = { id: 'dep-2', name: 'Quality', color: 'teal' as const };
+      const office = await loaded({
+        agentTypes: [anAgentType(), tester],
+        floors: [aFloor({ departments: [engineering, quality] })],
+        staff: [
+          aStaffMember(),
+          aStaffMember({ id: 'staff-2', agentTypeId: 'automation-qa', departmentId: 'dep-2' }),
+        ],
+      });
+      await office.staffService.fire('staff-1');
+      await office.staffService.fire('staff-2');
+
+      // Act
+      const [developer] = await office.staffing.assign('floor-1', DEVELOPERS);
+      const [testerHire] = await office.staffing.assign('floor-1', TESTERS);
+
+      // Assert
+      expect({
+        joined: [developer, testerHire].map((s) => s?.assignment.staff?.departmentId),
+        departments: office.floors.find('floor-1')?.departments.map((d) => d.id),
+        questions: office.oracleRuntime.sessions.length,
+      }).toEqual({ joined: ['dep-1', 'dep-2'], departments: ['dep-1', 'dep-2'], questions: 0 });
+    });
+
     it('asks nothing when hiring is off or the floor has no departments yet', async () => {
       // Arrange
       const off = await loaded({

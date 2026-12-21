@@ -373,26 +373,28 @@ describe('StaffService', () => {
       }).toEqual({ failure: undefined, task: 'closed', cancelled: 1, person: undefined });
     });
 
-    it('removes a department with its last person, and keeps one that still has people', async () => {
+    it('keeps a department on the floor when its last person leaves', async () => {
       // Arrange
       const office = testOffice({
         floors: [aFloor({ departments: DEPARTMENTS })],
         staff: [
           aStaffMember(),
-          aStaffMember({ id: 'staff-2', name: 'Ana', departmentId: 'dep-1' }),
           aStaffMember({ id: 'staff-3', name: 'Rui', departmentId: 'dep-2' }),
         ],
       });
 
       // Act
       await office.staffService.fire('staff-1');
-      await office.staffService.fire('staff-3');
+      await office.staffService.leave(aStaffMember({ id: 'staff-3', departmentId: 'dep-2' }));
 
       // Assert
-      expect(office.floors.find('floor-1')?.departments.map((d) => d.id)).toEqual(['dep-1']);
+      expect({
+        staff: office.staff.all().length,
+        departments: office.floors.find('floor-1')?.departments.map((d) => d.id),
+      }).toEqual({ staff: 0, departments: ['dep-1', 'dep-2'] });
     });
 
-    it('removes the department a person moved out of when they were its last', async () => {
+    it('keeps the department a person moved out of when they were its last', async () => {
       // Arrange
       const office = testOffice({ floors: [aFloor({ departments: DEPARTMENTS })] });
 
@@ -405,7 +407,7 @@ describe('StaffService', () => {
         departments: office.floors.find('floor-1')?.departments.map((d) => d.id),
       }).toEqual({
         moved: 'dep-2',
-        departments: ['dep-2'],
+        departments: ['dep-1', 'dep-2'],
       });
     });
 
@@ -426,18 +428,6 @@ describe('StaffService', () => {
         noFloor: undefined,
         left: [],
       });
-    });
-
-    it('reports a storage failure when the department a person left cannot be checked', async () => {
-      // Arrange
-      const office = testOffice({ floors: [aFloor({ departments: DEPARTMENTS })] });
-      office.staff.failOn('list', STORAGE);
-
-      // Act
-      const [, failure] = await office.staffService.update('staff-1', { departmentId: 'dep-2' });
-
-      // Assert
-      expect(failure).toEqual(STORAGE);
     });
   });
 
@@ -622,28 +612,10 @@ describe('StaffService', () => {
       expect(missing).toEqual(new StaffNotFoundFailure('nope'));
     });
 
-    it('reports a storage failure when the floor cannot be read after the person left', async () => {
-      // Arrange
-      const office = testOffice();
-      const remove = office.staff.remove.bind(office.staff);
-      vi.spyOn(office.staff, 'remove').mockImplementation(async (id) => {
-        office.floors.failOn('get', STORAGE);
-        return remove(id);
-      });
-
-      // Act
-      const [, failure] = await office.staffService.fire('staff-1');
-
-      // Assert
-      expect(failure).toEqual(STORAGE);
-    });
-
     it.each([
       ['staff', 'get'],
       ['staff', 'remove'],
-      ['staff', 'list'],
       ['floors', 'get'],
-      ['floors', 'save'],
     ] as const)(
       'reports a storage failure from %s.%s when firing',
       async (repository, operation) => {
