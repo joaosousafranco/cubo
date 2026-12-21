@@ -4,6 +4,7 @@ import type {
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Link } from 'react-router-dom';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
@@ -536,7 +537,7 @@ describe('FloorPage · the Needs-you rail', () => {
       const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
 
       // Act
-      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+      fireEvent.click(within(railCards()[0]!).getByText(/on “Broken build”/));
       const ringed = container.querySelectorAll('[data-highlight]').length;
       const dock = readDock(localStorage.getItem(DOCK_KEY));
       act(() => vi.advanceTimersByTime(6000));
@@ -581,7 +582,7 @@ describe('FloorPage · the Needs-you rail', () => {
       const { container } = renderWithOffice(<FloorPage />, { ...route, snapshot: queued });
 
       // Act
-      fireEvent.click(within(railCards()[0]!).getByText('“Lost” failed'));
+      fireEvent.click(within(railCards()[0]!).getByText(/on “Lost”/));
 
       // Assert
       expect({
@@ -728,7 +729,7 @@ describe('FloorPage · the Needs-you rail', () => {
       await user.click(screen.getByRole('button', { name: 'Needs you · 1 · 1 failed' }));
 
       // Act
-      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+      fireEvent.click(within(railCards()[0]!).getByText(/on “Broken build”/));
 
       // Assert
       expect(rail().className.includes('absolute')).toBe(false);
@@ -843,6 +844,41 @@ describe('FloorPage · the Needs-you rail', () => {
         pans: 'ArrowLeft ArrowRight ArrowUp ArrowDown + - 0',
       });
     });
+
+    it('opens on the middle again when the user goes to another floor', async () => {
+      // Arrange
+      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1000);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(700);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+      const twoFloors = aSnapshot({
+        floors: [
+          floors[0]!,
+          aFloor({
+            id: 'floor-2',
+            name: 'Elsewhere',
+            departments: [{ id: 'dep-2', name: 'Design', color: 'violet' }],
+          }),
+        ],
+        staff,
+      });
+      const { user } = renderWithOffice(
+        <>
+          <Link to="/floors/floor-2">Elsewhere</Link>
+          <FloorPage />
+        </>,
+        { ...route, snapshot: twoFloors },
+      );
+      const view = () => screen.getByRole('region', { name: 'Office view' });
+      view().scrollLeft = 0;
+      view().scrollTop = 0;
+
+      // Act
+      await user.click(screen.getByRole('link', { name: 'Elsewhere' }));
+
+      // Assert
+      expect([view().scrollLeft, view().scrollTop]).toEqual([320, 100]);
+    });
   });
 
   describe('Behavior of the board card', () => {
@@ -854,7 +890,7 @@ describe('FloorPage · the Needs-you rail', () => {
       renderWithOffice(<FloorPage />, { ...route, snapshot: busy });
 
       // Act
-      fireEvent.click(within(railCards()[0]!).getByText('“Broken build” failed'));
+      fireEvent.click(within(railCards()[0]!).getByText(/on “Broken build”/));
 
       // Assert
       expect(scrolled).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });

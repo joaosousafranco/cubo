@@ -103,14 +103,16 @@ export function FloorPage() {
     showSuggestion(emptyOn);
     return () => showSuggestion(undefined);
   }, [emptyOn, showSuggestion]);
-  // A scene wider or taller than a narrow view opens on its middle, where the desks are, not on its empty corner.
+  // A scene wider or taller than a narrow view opens on its middle, where the desks are, not on its empty corner; so does
+  // the next floor's, when the user goes to another floor and the page stays.
   const scene = look === 'office' && furnished;
+  const sceneFloor = scene ? floor.id : undefined;
   useEffect(() => {
     const element = view.current;
-    if (!scene || !element) return;
+    if (!sceneFloor || !element) return;
     element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
     element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
-  }, [scene]);
+  }, [sceneFloor]);
 
   if (!floor) return <Navigate to="/" replace />;
 

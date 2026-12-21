@@ -600,11 +600,15 @@ describe('DecideList', () => {
 
     // Assert
     expect({
-      failed: screen.getAllByText(/failed$/).map((each) => each.textContent),
+      failed: screen.getAllByText('Failed').length,
+      who: screen.getAllByText(/ on “/).map((each) => each.textContent),
+      titleOnce: screen.getAllByText(/Fix the VAT rounding/).length,
       why: screen.getByText('It broke.'),
       commands: client.commands,
     }).toEqual({
-      failed: ['“Fix the VAT rounding” failed', '“Quiet” failed'],
+      failed: 2,
+      who: ['Ada on “Fix the VAT rounding” · just now', 'Ada on “Quiet” · just now'],
+      titleOnce: 1,
       why: expect.anything(),
       commands: [{ name: 'tasks.restart', input: { taskId: 'task-2' } }],
     });
@@ -811,6 +815,63 @@ describe('DecideList', () => {
     });
   });
 
+  it('does not pick a row for a click in its message form, between its box and its button', () => {
+    // Arrange
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'idle', recap: 'Rewound to the plan.' })],
+    });
+    const picked: string[] = [];
+    renderWithOffice(
+      <DecideList
+        decisions={ATTENTION.decisions(snapshot)}
+        ready={[]}
+        onOpened={() => undefined}
+        onPick={(task) => picked.push(task.id)}
+      />,
+      { snapshot },
+    );
+
+    // Act
+    fireEvent.click(screen.getByRole('listitem').querySelector('form')!);
+
+    // Assert
+    expect(picked).toEqual([]);
+  });
+
+  it('gives each list of work ready for review its own heading, so the bell and the rail can show both', () => {
+    // Arrange
+    const passed = { title: 'Tests', command: 'npm test', passed: true, output: '' };
+    const snapshot = aSnapshot({
+      staff: [aPerson()],
+      tasks: [aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [passed] } })],
+    });
+    const list = (
+      <DecideList
+        decisions={[]}
+        ready={ATTENTION.readyForReview(snapshot)}
+        onOpened={() => undefined}
+      />
+    );
+
+    // Act
+    renderWithOffice(
+      <>
+        {list}
+        {list}
+      </>,
+      { snapshot },
+    );
+
+    // Assert
+    const regions = screen.getAllByRole('region', { name: 'Ready for review · 1' });
+    const ids = regions.map((region) => region.getAttribute('aria-labelledby'));
+    expect({ regions: regions.length, distinct: new Set(ids).size }).toEqual({
+      regions: 2,
+      distinct: 2,
+    });
+  });
+
   it('picks a row by a click on it or Enter, but not by a click on its own controls', async () => {
     // Arrange
     const snapshot = aSnapshot({
@@ -830,7 +891,7 @@ describe('DecideList', () => {
     const row = screen.getByRole('listitem');
 
     // Act
-    await user.click(within(row).getByText('“Fix the VAT rounding” failed'));
+    await user.click(within(row).getByText(/^Ada on “Fix the VAT rounding”/));
     await user.click(within(row).getByRole('button', { name: 'Retry' }));
     row.focus();
     await user.keyboard('{Enter}');
