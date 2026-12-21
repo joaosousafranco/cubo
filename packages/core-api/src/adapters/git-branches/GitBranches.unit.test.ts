@@ -10,6 +10,7 @@ import { MergeConflictFailure } from '../../domain/models/MergeConflictFailure';
 import { NothingToMergeFailure } from '../../domain/models/NothingToMergeFailure';
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
 import { GitCommand } from '../git-command/GitCommand';
+import { GitFailure } from '../git-command/GitFailure';
 import { OfficeIgnoreFile } from '../office-ignore-file/OfficeIgnoreFile';
 import { GitBranches } from './GitBranches';
 
@@ -345,6 +346,97 @@ describe('GitBranches', () => {
       expect({ outcome, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
         outcome: { into: 'main', already: true },
         moved: false,
+      });
+    });
+
+    describe('on a git that cannot merge trees alone (older than 2.38, merge-tree exits 129)', () => {
+      /** A git whose merge-tree, and any other command named, fails the way a given failure says. */
+      function gitWhoseMergeTree(failure: WorkspaceFailure, alsoFailing: readonly string[] = []) {
+        class OldGit extends GitCommand {
+          override async run(
+            folder: string,
+            args: readonly string[],
+          ): Promise<Result<string, WorkspaceFailure>> {
+            if (['merge-tree', ...alsoFailing].some((name) => name === args[0]))
+              return Fail(failure);
+            return super.run(folder, args);
+          }
+        }
+        return new GitBranches(
+          new OldGit(),
+          new TestModels().files,
+          new OfficeIgnoreFile(new GitCommand()),
+        );
+      }
+
+      it.each([
+        [
+          'exits 129',
+          new GitFailure('git merge-tree --write-tree failed: usage: git merge-tree', 129),
+        ],
+        ['cannot run', new WorkspaceFailure('git is not available: spawn git ENOENT')],
+      ])(
+        'is already in, with no merge commit, when main took every commit by cherry-pick and merge-tree %s',
+        async (_, failure) => {
+          // Arrange
+          await git(folder, 'checkout', '-q', '-b', 'office/ada', 'main');
+          for (const name of ['one.md', 'two.md']) {
+            await writeFile(join(folder, name), `${name}\n`);
+            await git(folder, 'add', '.');
+            await git(folder, 'commit', '-q', '-m', name);
+          }
+          await git(folder, 'checkout', '-q', 'main');
+          await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Later on main');
+          await git(folder, 'cherry-pick', 'main..office/ada');
+          const tip = await git(folder, 'rev-parse', 'main');
+
+          // Act
+          const [outcome] = await gitWhoseMergeTree(failure).merge(folder, 'office/ada', 'main');
+
+          // Assert
+          expect({ outcome, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+            outcome: { into: 'main', already: true },
+            moved: false,
+          });
+        },
+      );
+
+      it('has nothing to merge when the branch undid its own work and main has an unrelated empty commit', async () => {
+        // Arrange
+        await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+        await git(folder, 'checkout', '-q', 'office/ada');
+        await git(folder, 'revert', '--no-edit', 'HEAD');
+        await git(folder, 'checkout', '-q', 'main');
+        await git(folder, 'commit', '-q', '--allow-empty', '-m', 'Empty on main');
+        const tip = await git(folder, 'rev-parse', 'main');
+
+        // Act
+        const [, failure] = await gitWhoseMergeTree(
+          new GitFailure('git merge-tree --write-tree failed: usage: git merge-tree', 129),
+        ).merge(folder, 'office/ada', 'main');
+
+        // Assert
+        expect({ failure, moved: (await git(folder, 'rev-parse', 'main')) !== tip }).toEqual({
+          failure: new NothingToMergeFailure('office/ada', 'main'),
+          moved: false,
+        });
+      });
+
+      it.each([
+        ['git cherry answers', []],
+        ['git cherry fails too', ['cherry']],
+      ])('merges a branch with work of its own as before when %s', async (_, alsoFailing) => {
+        // Arrange
+        await branchWith(folder, 'office/ada', 'notes.md', 'notes\n');
+
+        // Act
+        const [outcome] = await gitWhoseMergeTree(
+          new GitFailure('git merge-tree --write-tree failed: usage: git merge-tree', 129),
+          alsoFailing,
+        ).merge(folder, 'office/ada', 'main');
+
+        // Assert
+        expect(outcome).toEqual({ into: 'main', already: false });
       });
     });
 

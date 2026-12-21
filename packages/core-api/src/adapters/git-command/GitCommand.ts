@@ -4,6 +4,7 @@ import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
 import { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
+import { GitFailure } from './GitFailure';
 
 /** The git program the office runs. */
 export const GIT_PROGRAM = 'git';
@@ -64,15 +65,11 @@ export class GitCommand {
         },
         (error, stdout, stderr) => {
           if (!error) return resolve(Ok(stdout));
+          if (typeof error.code === 'string')
+            return resolve(Fail(new WorkspaceFailure(`git is not available: ${error.message}`)));
           const what = `git ${args.slice(0, 2).join(' ')}`;
           resolve(
-            Fail(
-              new WorkspaceFailure(
-                typeof error.code === 'string'
-                  ? `git is not available: ${error.message}`
-                  : `${what} failed: ${this.printed(stderr, stdout)}`,
-              ),
-            ),
+            Fail(new GitFailure(`${what} failed: ${this.printed(stderr, stdout)}`, error.code)),
           );
         },
       );
