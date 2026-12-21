@@ -12,6 +12,7 @@ import { useSnapshot } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
+import { RequestCard } from '../drawer/PermissionCard';
 import { stateText } from '../people/StatusBadge';
 import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
@@ -270,6 +271,15 @@ function DecisionRow({
             {t(ASKED[decision.display.need], { name, task: decision.task.title })} ·{' '}
             <Waiting since={decision.since} />
           </p>
+          {decision.task.pendingPermission && (
+            <RequestCard
+              request={decision.task.pendingPermission}
+              personName={name}
+              onAnswer={(optionId) =>
+                void run('tasks.answer', { taskId: decision.task.id, optionId })
+              }
+            />
+          )}
           <NeedsQuestions task={decision.task} personName={name} />
           <div>
             <OpenTask task={decision.task} />

@@ -73,8 +73,8 @@ export class Attention {
   }
 
   /**
-   * Everything that blocks someone, the longest waiting first: requests (identical ones as one row), the other tasks that
-   * need you (a question, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
+   * Everything that blocks someone, the longest waiting first: permissions (identical ones as one row), the other tasks that
+   * need you (a question, its agent's own or its reply's, your playbook step, a message), failed tasks and proposed rules. Closed tasks never block
    * anyone; the floor director's desk does only while it asks for a permission or a reply.
    */
   decisions(snapshot: Pick<OfficeSnapshot, 'tasks' | 'rules'>): readonly Decision[] {
@@ -82,7 +82,7 @@ export class Attention {
     const groups = new Map<string, Ask[]>();
     for (const task of open) {
       const request = task.pendingPermission;
-      if (!request) continue;
+      if (!request || request.question) continue;
       const key = this.askKey(request);
       groups.set(key, [...(groups.get(key) ?? []), { task, request }]);
     }
@@ -93,9 +93,9 @@ export class Attention {
     });
     const questions: Decision[] = open.flatMap((task) => {
       const display = this.selectors.displayStateOf(snapshot, task);
-      return !task.pendingPermission && display.state === 'needsYou'
-        ? [{ kind: 'question', key: `question:${task.id}`, task, display, since: task.updatedAt }]
-        : [];
+      if (display.state !== 'needsYou' || display.need === 'approve') return [];
+      const since = task.pendingPermission?.requestedAt ?? task.updatedAt;
+      return [{ kind: 'question', key: `question:${task.id}`, task, display, since }];
     });
     const failed: Decision[] = open
       .filter((task) => this.selectors.displayStateOf(snapshot, task).state === 'failed')

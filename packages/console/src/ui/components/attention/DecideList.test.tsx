@@ -317,6 +317,46 @@ describe('DecideList', () => {
     });
   });
 
+  it('shows a question its agent asks with the question’s own choices, not Allow and Deny', async () => {
+    // Arrange
+    const { user, client } = render({
+      tasks: [
+        asking('t-q', 'staff-1', {
+          pendingPermission: aRequest({
+            title: 'Which colour?',
+            detail: undefined,
+            question: true,
+            options: [
+              { id: 'red', name: 'red', kind: 'allow_once' },
+              { id: 'blue', name: 'blue', kind: 'allow_once' },
+              { id: 'decline', name: 'Decline', kind: 'reject_once' },
+            ],
+          }),
+        }),
+      ],
+    });
+
+    // Act
+    const row = screen.getAllByRole('listitem').find((item) => item.hasAttribute('data-row'))!;
+    const tag = row.querySelector('[data-state-tag]')?.textContent;
+    const buttons = within(row)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    await user.click(within(row).getByRole('button', { name: 'blue' }));
+
+    // Assert
+    expect({ tag, buttons }).toEqual({
+      tag: 'Needs you · a question',
+      buttons: ['red', 'blue', 'Decline', 'Open task'],
+    });
+    await waitFor(() =>
+      expect(client.commands).toContainEqual({
+        name: 'tasks.answer',
+        input: { taskId: 't-q', optionId: 'blue' },
+      }),
+    );
+  });
+
   it('asks the user to send a rewound task a message', async () => {
     // Arrange
     const { user } = render({

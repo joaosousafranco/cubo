@@ -251,6 +251,33 @@ describe('Attention', () => {
     });
   });
 
+  it('lists a question the agent asks as a question, not as a permission, from when it asked', () => {
+    // Arrange
+    const asking = aTask({
+      id: 'asking',
+      status: 'waiting',
+      pendingPermission: {
+        ...request('Which colour?', '2026-12-12T10:02:00.000Z'),
+        question: true,
+      },
+    });
+    const snapshot = aSnapshot({ tasks: [asking] });
+
+    // Act
+    const decisions = attention.decisions(snapshot);
+
+    // Assert
+    expect(decisions).toEqual([
+      {
+        kind: 'question',
+        key: 'question:asking',
+        task: asking,
+        display: { state: 'needsYou', need: 'question' },
+        since: '2026-12-12T10:02:00.000Z',
+      },
+    ]);
+  });
+
   it('leaves the bell quiet when nothing waits and everything is read', () => {
     // Act
     const bell = attention.bellOf(
