@@ -12,6 +12,20 @@ class ReadingProcess extends ChildServerProcess {
   }
 }
 
+/** A process that counts the outputs it has read to the end. */
+class CountingProcess extends ChildServerProcess {
+  outputsRead = 0;
+
+  protected override readLines(
+    ...[stream, heard, done]: Parameters<ChildServerProcess['readLines']>
+  ): void {
+    super.readLines(stream, heard, () => {
+      this.outputsRead += 1;
+      done();
+    });
+  }
+}
+
 /** A stand-in for the office's server: says where it runs, complains once, and stops when its app lets go of it. */
 const STUB_SERVER = `
 process.stdout.write('Cubo is running at http://127.0.0.1:4517/?token=t\\nsecond line\\n');
@@ -44,8 +58,13 @@ function listen() {
   return { heard, complaints, exit, listener };
 }
 
-const until = async (check: () => boolean): Promise<void> => {
-  while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
+/** Waits until the check holds; fails the test, instead of hanging it, when it does not hold within the time given. */
+const until = async (check: () => boolean, timeoutMs = 5_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`It did not happen within ${timeoutMs} ms.`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 };
 
 describe('ChildServerProcess', () => {
@@ -112,23 +131,32 @@ describe('ChildServerProcess', () => {
     expect({ code, stopped: heard.includes('stopping') }).toEqual({ code: null, stopped: false });
   });
 
-  it('reports its exit soon after, even when a process it left behind still holds its outputs', async () => {
+  it('reports its exit soon after, even when a process it left behind still holds its outputs, and only once', async () => {
     // Arrange
-    const server = new ChildServerProcess(
+    const server = new CountingProcess(
       { command: process.execPath, args: [leaver], env: process.env, cwd: dir },
       50,
     );
     const { heard, exit, listener } = listen();
+    const exited = vi.spyOn(listener, 'exited');
 
     // Act
     server.start(listener);
     const code = await exit;
     await until(() => heard.length >= 1);
     const left = Number(heard[0]?.replace('left=', ''));
+    const readBeforeKill = server.outputsRead;
     process.kill(left, 'SIGKILL');
+    // The outputs close once the process left behind is gone: wait for them, so their late end is part of the test.
+    await until(() => server.outputsRead === 2);
 
     // Assert
-    expect({ code, left: left > 0 }).toEqual({ code: 3, left: true });
+    expect({ code, left: left > 0, readBeforeKill, reports: exited.mock.calls }).toEqual({
+      code: 3,
+      left: true,
+      readBeforeKill: 0,
+      reports: [[3]],
+    });
   });
 
   it('reports a server that cannot be started at all', async () => {

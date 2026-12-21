@@ -45,6 +45,21 @@ describe('ShellCheckCommands', () => {
     });
   });
 
+  it('fails, instead of throwing, when the process cannot start: a NUL in its environment', async () => {
+    // Arrange
+    const appCommands = new AppCheckCommands();
+
+    // Act
+    const [, failure] = await appCommands.run(node('1'), tmpdir(), 10_000, 'card\u00007');
+
+    // Assert
+    expect(failure).toEqual(
+      new CheckFailure(
+        expect.stringMatching(/^The check did not succeed: it could not start: .+\.$/),
+      ),
+    );
+  });
+
   it('fails when the command exits with an error, saying what it wrote', async () => {
     // Arrange
     const checks = new ShellCheckCommands();

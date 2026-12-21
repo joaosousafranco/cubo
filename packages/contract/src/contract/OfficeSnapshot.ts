@@ -675,6 +675,8 @@ export type AppPreview = {
   readonly description: string;
   readonly page?: string;
   readonly lead?: string;
+  /** The other agent types a command that starts its lead may hand work to; its own lead always may. */
+  readonly leads?: readonly string[];
   readonly instructions: string;
   readonly commands: readonly AppCommand[];
 };

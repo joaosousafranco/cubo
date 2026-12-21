@@ -7,7 +7,7 @@ import { InvalidAppFailure } from './InvalidAppFailure';
 
 const models = new TestModels();
 
-const TYPES = ['software-engineer', 'writer'];
+const TYPES = ['software-engineer', 'writer', 'tester'];
 
 const APP = [
   '---',
@@ -126,6 +126,45 @@ describe('AppRules', () => {
       ]);
     });
 
+    it('reads a command that starts its lead, and one that says it does not', () => {
+      // Act
+      const [manifest] = models.appRules.parseApp(
+        withFields(
+          'name: board\ndescription: A board.\nlead: writer',
+          '## Start\nRun: node board.mjs start\nLead: YES\n## Show\nRun: node board.mjs\nLead: no',
+        ),
+        TYPES,
+      );
+
+      // Assert
+      expect(manifest?.commands).toEqual([
+        { name: 'start', title: 'Start', run: 'node board.mjs start', state: false, lead: true },
+        { name: 'show', title: 'Show', run: 'node board.mjs', state: false },
+      ]);
+    });
+
+    it('reads the other agent types its commands may hand work to, once each, in brackets or not', () => {
+      // Act
+      const [listed, bracketed, none] = [
+        'leads: tester, software-engineer tester',
+        'leads: [tester,writer]',
+        'leads:',
+      ].map(
+        (leads) =>
+          models.appRules.parseApp(
+            withFields(`name: board\ndescription: A board.\nlead: writer\n${leads}`),
+            TYPES,
+          )[0],
+      );
+
+      // Assert
+      expect([listed?.leads, bracketed?.leads, none && 'leads' in none]).toEqual([
+        ['tester', 'software-engineer'],
+        ['tester', 'writer'],
+        false,
+      ]);
+    });
+
     it.each([
       ['no frontmatter', 'name: x', 'An APP.md starts with frontmatter'],
       [
@@ -148,6 +187,16 @@ describe('AppRules', () => {
       ],
       ['an unknown lead', withFields('name: x\ndescription: d\nlead: pilot'), 'Its lead "pilot"'],
       [
+        'an unknown type in its leads',
+        withFields('name: x\ndescription: d\nlead: writer\nleads: tester, pilot'),
+        '"pilot" in its leads is not an agent type',
+      ],
+      [
+        'leads without its own lead',
+        withFields('name: x\ndescription: d\nleads: tester'),
+        'needs its own "lead"',
+      ],
+      [
         'a command without a name',
         withFields('name: x\ndescription: d', '## !!!\nRun: make'),
         '1 to 60 characters',
@@ -162,6 +211,19 @@ describe('AppRules', () => {
         withFields('name: x\ndescription: d', '## Go\nRun: make\nState: maybe'),
         '"yes" or "no"',
       ],
+      [
+        'a bad lead',
+        withFields('name: x\ndescription: d', '## Go\nRun: make\nLead: sometimes'),
+        '"Lead:" of "Go" is "yes" or "no"',
+      ],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own variable syntax, as an APP.md would write it
+      ...['node go.js $CUBO_INPUT', 'node go.js "${cubo_input}"', 'go.cmd %Cubo_Input%'].map(
+        (run): [string, string, string] => [
+          `CUBO_INPUT on the "Run:" line (${run})`,
+          withFields('name: x\ndescription: d', `## Go\nRun: ${run}`),
+          '"Go" names CUBO_INPUT on its "Run:" line: read CUBO_INPUT inside the script',
+        ],
+      ),
       [
         'twin commands',
         withFields('name: x\ndescription: d', '## Go\nRun: a\n## go\nRun: b'),
@@ -244,6 +306,102 @@ describe('AppRules', () => {
         automations: false,
         commands: ['refresh-notes'],
       });
+    });
+  });
+
+  describe('regrant', () => {
+    it('switches off a command that now starts its lead, or no longer does, when installed again', () => {
+      // Arrange
+      const [before] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\n## Stop\nRun: halt\nLead: yes',
+        ),
+        TYPES,
+      );
+      const [after] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\nLead: yes\n## Stop\nRun: halt',
+        ),
+        TYPES,
+      );
+
+      // Act
+      const grants = models.appRules.regrant(
+        { commands: before!.commands, grants: { ...anApp().grants, commands: ['go', 'stop'] } },
+        after!,
+      );
+
+      // Assert
+      expect(grants.commands).toEqual([]);
+    });
+  });
+
+  describe('leads', () => {
+    it('switches off handing work to its lead when the types it may hand work to changed', () => {
+      // Arrange
+      const read = (leads: string) =>
+        models.appRules.parseApp(
+          withFields(`name: x\ndescription: d\nlead: writer${leads}`),
+          TYPES,
+        )[0]!;
+      const installed = (leads: string) => ({
+        ...read(leads),
+        grants: { ...anApp().grants, commands: ['go'] },
+      });
+
+      // Act
+      const grants = [
+        models.appRules.regrant(
+          installed('\nleads: tester, software-engineer'),
+          read('\nleads: software-engineer tester'),
+        ),
+        models.appRules.regrant(installed(''), read('')),
+        models.appRules.regrant(installed(''), read('\nleads: tester')),
+        models.appRules.regrant(installed('\nleads: tester'), read('')),
+        models.appRules.regrant(installed('\nleads: tester'), read('\nleads: software-engineer')),
+      ].map((each) => each.lead);
+
+      // Assert
+      expect(grants).toEqual([true, true, false, false, false]);
+    });
+
+    it('switches off handing work to its lead when its own lead changed', () => {
+      // Arrange
+      const read = (lead: string) =>
+        models.appRules.parseApp(withFields(`name: x\ndescription: d\nlead: ${lead}`), TYPES)[0]!;
+      const installed = (lead: string) => ({
+        ...read(lead),
+        grants: { ...anApp().grants, commands: ['go'] },
+      });
+
+      // Act
+      const grants = [
+        models.appRules.regrant(installed('writer'), read('writer')),
+        models.appRules.regrant(installed('writer'), read('tester')),
+      ].map((each) => each.lead);
+
+      // Assert
+      expect(grants).toEqual([true, false]);
+    });
+
+    it('lets a command hand work to its own lead and the types it lists, and no other', () => {
+      // Arrange
+      const app = anApp({ leads: ['tester'] });
+
+      // Act
+      const may = ['writer', 'tester', 'software-engineer'].map((type) => [
+        models.appRules.mayLead(app, type),
+        models.appRules.mayLead(anApp(), type),
+      ]);
+
+      // Assert
+      expect(may).toEqual([
+        [true, true],
+        [true, false],
+        [false, false],
+      ]);
     });
   });
 
@@ -539,6 +697,33 @@ describe('AppRules', () => {
         commands: ['refresh-notes', 'publish'],
       });
     });
+
+    it('leaves the lead and the commands that start it off for an app whose commands hand work to a lead', () => {
+      // Arrange
+      const [listsLeads] = models.appRules.parseApp(
+        withFields('name: x\ndescription: d\nlead: writer\nleads: tester', '## Go\nRun: make'),
+        TYPES,
+      );
+      const [startsLead] = models.appRules.parseApp(
+        withFields(
+          'name: x\ndescription: d\nlead: writer',
+          '## Go\nRun: make\n## Ask\nRun: ask\nLead: yes',
+        ),
+        TYPES,
+      );
+
+      // Act
+      const grants = [
+        models.appRules.madeGrants(listsLeads!),
+        models.appRules.madeGrants(startsLead!),
+      ];
+
+      // Assert
+      expect(grants).toEqual([
+        { page: false, lead: false, tools: false, automations: false, commands: ['go'] },
+        { page: false, lead: false, tools: false, automations: false, commands: ['go'] },
+      ]);
+    });
   });
 
   describe('buildBrief', () => {
@@ -556,6 +741,11 @@ describe('AppRules', () => {
         messages: ['cubo:state', 'cubo:run'].every((message) => brief.includes(message)),
         unlimited: brief.includes('with no size limit'),
         running: brief.includes('`running` is an array of the names of the commands running now'),
+        input: brief.includes('may add `input`') && brief.includes('the env var `CUBO_INPUT`'),
+        inputNotOnRun: brief.includes('Never put `CUBO_INPUT` on the `Run:` line'),
+        lead: brief.includes('`Lead: yes` when what it prints is a request for its lead'),
+        namedLead: brief.includes('first printed line is `Lead: <agent type id>`'),
+        leads: brief.includes('`leads` (the other agent types'),
       }).toEqual({
         start: true,
         folder: true,
@@ -563,6 +753,11 @@ describe('AppRules', () => {
         messages: true,
         unlimited: true,
         running: true,
+        input: true,
+        inputNotOnRun: true,
+        lead: true,
+        namedLead: true,
+        leads: true,
       });
     });
   });
@@ -609,6 +804,53 @@ describe('AppRules', () => {
         install: brief.includes('`apps_install` with the folder and `global: true`'),
         commands: brief.includes('keep them to what every project has'),
       }).toEqual({ start: true, folder: true, project: false, install: true, commands: true });
+    });
+  });
+
+  describe('leadRequest', () => {
+    describe('happy path', () => {
+      it('reads the agent type a first `Lead:` line names, and the request after it', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('Lead: tech-lead\r\nLead card abc\nThen run done abc'),
+          models.appRules.leadRequest('  lead:writer  \n\nBuild it'),
+        ];
+
+        // Assert
+        expect(requests).toEqual([
+          { agentTypeId: 'tech-lead', request: 'Lead card abc\nThen run done abc' },
+          { agentTypeId: 'writer', request: 'Build it' },
+        ]);
+      });
+
+      it('names no agent type when the first line is not a `Lead:` line', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('  Lead card abc\nLead: writer  '),
+          models.appRules.leadRequest('   '),
+        ];
+
+        // Assert
+        expect(requests).toEqual([{ request: 'Lead card abc\nLead: writer' }, { request: '' }]);
+      });
+    });
+
+    describe('error handling', () => {
+      it('names no agent type when a first `Lead:` line is empty or not one agent type id', () => {
+        // Act
+        const requests = [
+          models.appRules.leadRequest('Lead:\nGo'),
+          models.appRules.leadRequest('Lead: product owner'),
+          models.appRules.leadRequest('Lead: Writer'),
+        ];
+
+        // Assert
+        expect(requests).toEqual([
+          { request: 'Lead:\nGo' },
+          { request: 'Lead: product owner' },
+          { request: 'Lead: Writer' },
+        ]);
+      });
     });
   });
 

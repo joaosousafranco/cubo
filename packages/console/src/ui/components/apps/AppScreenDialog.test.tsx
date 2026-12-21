@@ -129,6 +129,87 @@ describe('AppScreenDialog', () => {
     ]);
   });
 
+  it('gives the command the input the page sent with it', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+
+    // Act
+    await act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'cubo:run', command: 'refresh', input: 'card-7; touch pwned' },
+          source: frame.contentWindow,
+        }),
+      );
+    });
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      {
+        name: 'apps.run',
+        input: {
+          appId: 'app-1',
+          command: 'refresh',
+          floorId: 'floor-1',
+          input: 'card-7; touch pwned',
+        },
+      },
+    ]);
+  });
+
+  it('runs a command with an input of 200 characters, and tells the reader when the page gives a longer one or a control character', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const longest = 'x'.repeat(200);
+    const ask = (input: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cubo:run', command: 'refresh', input },
+            source: frame.contentWindow,
+          }),
+        );
+      });
+
+    vi.mocked(toast.error).mockClear();
+
+    // Act
+    await ask(`${longest}y`);
+    await ask('card\u00007');
+    await ask(longest);
+
+    // Assert
+    expect(client.commands.slice(1)).toEqual([
+      {
+        name: 'apps.run',
+        input: { appId: 'app-1', command: 'refresh', floorId: 'floor-1', input: longest },
+      },
+    ]);
+    expect(vi.mocked(toast.error).mock.calls).toEqual([
+      ['“Refresh” did not run: the page gave it more than 200 characters.'],
+      ['“Refresh” did not run: the page gave it control characters.'],
+    ]);
+  });
+
+  it('shows what else came of a command’s last run', async () => {
+    // Arrange
+    const note = 'Started its lead: task task-9.';
+
+    // Act
+    renderScreen(anApp({ runs: [{ ...RAN, note }] }));
+
+    // Assert
+    expect(await screen.findByText(note)).toBeInTheDocument();
+  });
+
   it('says the page is opening, and drops a page that comes after the screen closed', async () => {
     // Arrange
     const client = new FakeOfficeClient();

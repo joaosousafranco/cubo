@@ -18,6 +18,7 @@ const BUILT_KEYS = [
   'agentTypes.tool.*',
   'agentTypes.tool.*Hint',
   'apps.by.*',
+  'apps.inputRefused.{tooLong,control}',
   'apps.wallStatus.*',
   'attachments.{tooMany,empty,tooLarge,tooLargeTogether}',
   'automations.round.*',
