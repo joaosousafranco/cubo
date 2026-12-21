@@ -1,0 +1,19 @@
+{
+  "id": "ce5e020f-c7a5-495d-8501-01cd757e9f8a",
+  "name": "harbour",
+  "path": "@@PERF_PROJECT_harbour@@",
+  "departments": [
+    {
+      "id": "9d950865-8b3f-4613-b60e-8e36ffa733e6",
+      "name": "Engineering",
+      "color": "violet"
+    }
+  ],
+  "createdAt": "2026-12-21T00:40:35.687Z",
+  "interview": {
+    "state": "pending"
+  },
+  "git": {
+    "baseBranch": "main"
+  }
+}

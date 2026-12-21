@@ -1,0 +1,19 @@
+{
+  "id": "ac8f9ade-1569-456c-943d-7c352ea5ca8a",
+  "name": "meadow",
+  "path": "@@PERF_PROJECT_meadow@@",
+  "departments": [
+    {
+      "id": "d2ca2544-81bb-4608-88b3-99bfc87621d2",
+      "name": "Engineering",
+      "color": "violet"
+    }
+  ],
+  "createdAt": "2026-12-21T00:40:36.790Z",
+  "interview": {
+    "state": "pending"
+  },
+  "git": {
+    "baseBranch": "main"
+  }
+}
