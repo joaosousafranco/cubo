@@ -212,7 +212,8 @@ function BoardPerson({
             <SignBadge sign={sign} more={more} className="absolute -top-1.5 -right-1.5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2">
+            {/* A pill too long to sit beside the name goes below it, so the name reads in full. */}
+            <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-medium">{person.name}</span>
                 {leads && <LeadBadge />}
