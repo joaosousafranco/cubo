@@ -99,10 +99,11 @@ export class GitBranches implements Branches {
   /**
    * A branch squashed or rebased into the base leaves no commit of its own there, but its changes are: the branch's
    * changes, made into one commit on the commit it started from, are already in the base when git cherry marks it `-`.
+   * A branch that changes nothing makes an empty squash, which git cherry pairs with any empty commit: it is never in.
    */
   private async squashedInto(repository: string, branch: string, into: string): Promise<boolean> {
     const [start, unrelated] = await this.git.run(repository, ['merge-base', into, branch]);
-    if (unrelated) return false;
+    if (unrelated || (await this.sameTree(repository, start.trim(), branch))) return false;
     const [squash] = await this.git.run(repository, [
       ...SQUASH_AUTHOR,
       'commit-tree',
@@ -226,7 +227,10 @@ export class GitBranches implements Branches {
     target: string,
   ): Promise<Result<MergeOutcome, MergeFailure>> {
     const [ahead] = await this.git.run(folder, ['rev-list', '--count', `HEAD..${branch}`]);
-    if (ahead?.trim() === '0' || (await this.changesNothing(folder, branch))) {
+    const behind = ahead?.trim() === '0';
+    if (behind || (await this.changesNothing(folder, branch))) {
+      if (!behind && (await this.noNetChange(folder, branch)))
+        return Fail(new NothingToMergeFailure(branch, target));
       if ((await this.ownWorkIn(folder, branch)) || (await this.squashedOwnWork(folder, branch)))
         return Ok({ into: target, already: true });
       return Fail(new NothingToMergeFailure(branch, target));
@@ -250,6 +254,22 @@ export class GitBranches implements Branches {
     const [merged] = await this.git.run(folder, ['merge-tree', '--write-tree', 'HEAD', branch]);
     const [here] = await this.git.run(folder, ['rev-parse', 'HEAD^{tree}']);
     return merged !== undefined && merged.trim() === here?.trim();
+  }
+
+  /**
+   * Whether the branch, with commits the checkout here lacks, changes nothing from where it forks from it: it undid its
+   * own work, or made only empty commits. git cherry pairs such commits with any empty commit, but nothing was delivered.
+   */
+  private async noNetChange(folder: string, branch: string): Promise<boolean> {
+    const [start, unrelated] = await this.git.run(folder, ['merge-base', 'HEAD', branch]);
+    return !unrelated && (await this.sameTree(folder, start.trim(), branch));
+  }
+
+  /** Whether two commits hold the same files. */
+  private async sameTree(folder: string, one: string, other: string): Promise<boolean> {
+    const [trees] = await this.git.run(folder, ['rev-parse', `${one}^{tree}`, `${other}^{tree}`]);
+    const [first, second] = (trees ?? '').trim().split('\n');
+    return first === second;
   }
 
   /**
