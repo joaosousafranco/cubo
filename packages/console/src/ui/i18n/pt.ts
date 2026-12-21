@@ -2250,6 +2250,7 @@ export const pt: Dictionary = {
       report: 'Relatório para {{name}}',
     },
     state: {
+      done: 'Concluído',
       todo: 'Por fazer',
     },
   },
