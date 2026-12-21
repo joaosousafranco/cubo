@@ -9,6 +9,7 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { PAGE_POLICY } from '../../../domain/models/Apps';
 import i18n from '../../i18n/i18n';
+import { applyTheme } from '../../theme/Theme';
 import { useDialogs } from '../dialogs/DialogsContext';
 import { DEFAULT_DOCK, readDock } from '../dock/DockState';
 
@@ -108,7 +109,7 @@ describe('AppScreenDialog', () => {
     });
   });
 
-  it('tells the page the console’s language and theme, again when either changes', async () => {
+  it('tells the page the console’s language, again when the user switches it', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['apps.page'] = Ok('<p>hi</p>');
@@ -118,19 +119,43 @@ describe('AppScreenDialog', () => {
 
     // Act
     await act(async () => {
-      document.documentElement.classList.add('dark');
       await i18n.changeLanguage('pt-PT');
     });
-    const sent = post.mock.calls.at(-1);
+    const portuguese = post.mock.calls.at(-1)?.[0];
     await act(async () => {
-      document.documentElement.classList.remove('dark');
       await i18n.changeLanguage('en');
     });
 
     // Assert
-    expect({ sent, back: post.mock.calls.at(-1) }).toEqual({
-      sent: [{ type: 'cubo:state', state: null, running: [], language: 'pt', theme: 'dark' }, '*'],
-      back: [{ type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' }, '*'],
+    expect({ portuguese, back: post.mock.calls.at(-1)?.[0] }).toEqual({
+      portuguese: { type: 'cubo:state', state: null, running: [], language: 'pt', theme: 'light' },
+      back: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' },
+    });
+  });
+
+  it('tells the page the theme, again when the console’s dark class is toggled', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['apps.page'] = Ok('<p>hi</p>');
+    const { theme } = renderScreen(anApp(), client);
+    const frame = (await screen.findByTitle('Release notes’s page')) as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    // Act
+    await act(async () => {
+      applyTheme('dark', theme);
+    });
+    await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'dark' }));
+    const dark = post.mock.calls.at(-1)?.[0];
+    await act(async () => {
+      applyTheme('light', theme);
+    });
+    await waitFor(() => expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ theme: 'light' }));
+
+    // Assert
+    expect({ dark, light: post.mock.calls.at(-1)?.[0] }).toEqual({
+      dark: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'dark' },
+      light: { type: 'cubo:state', state: null, running: [], language: 'en', theme: 'light' },
     });
   });
 
@@ -156,12 +181,28 @@ describe('AppScreenDialog', () => {
       }),
     );
 
+    const readsAfterRun = client.commands.filter((command) => command.name === 'apps.state').length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await act(async () =>
+      client.emit({
+        type: 'snapshot',
+        snapshot: aSnapshot({
+          agentTypes: [anAgentType({ id: 'software-engineer', title: 'Software Engineer' })],
+          apps: [anApp({ stateMark: mark, runs: [{ ...RAN, at: '2026-12-11T10:09:00.000Z' }] })],
+        }),
+      }),
+    );
+
     // Assert
     expect({
-      reads: client.commands.filter((command) => command.name === 'apps.state').length,
+      reads: readsAfterRun,
+      readsLater: client.commands.filter((command) => command.name === 'apps.state').length,
       sent: post.mock.calls.at(-1)?.[0],
     }).toEqual({
       reads: 2,
+      readsLater: 2,
       sent: { type: 'cubo:state', state: 'v2', running: [], language: 'en', theme: 'light' },
     });
   });
@@ -275,31 +316,102 @@ describe('AppScreenDialog', () => {
     expect(await screen.findByText('Started its lead: task task-9.')).toBeInTheDocument();
   });
 
-  it('words a note the office worded itself as it is, and in Portuguese when the console is', async () => {
-    // Arrange
-    await i18n.changeLanguage('pt-PT');
-    const note = { kind: 'notStarted', detail: 'No one can lead it.' } as const;
+  describe('a run’s note', () => {
+    const NOTES = [
+      [
+        { kind: 'started', taskId: 'task-9' },
+        'Started its lead: task task-9.',
+        'Pôs o seu líder a trabalhar: tarefa task-9.',
+      ],
+      [
+        { kind: 'appRemoved' },
+        'The app was removed while its command ran, so its lead did not start.',
+        'A app foi removida enquanto o comando corria, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'nothingPrinted' },
+        'It printed nothing, so its lead did not start.',
+        'Não escreveu nada, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'noLead', app: 'Board' },
+        'Board has no lead, so no lead started.',
+        'Board não tem líder, por isso nenhum líder começou.',
+      ],
+      [
+        { kind: 'leadOff', app: 'Board' },
+        'Board may not hand work to its lead, so its lead did not start.',
+        'Board não pode passar trabalho ao seu líder, por isso o seu líder não começou.',
+      ],
+      [
+        { kind: 'leadNotAllowed', app: 'Board', agentType: 'ghost' },
+        'Its lead did not start: “ghost” is not one of the agent types Board may hand work to.',
+        'O seu líder não começou: “ghost” não é um dos tipos de agente a quem Board pode passar trabalho.',
+      ],
+      [
+        { kind: 'unknownAgentType', agentType: 'ghost' },
+        'Its lead did not start: “ghost” is not an agent type of the office.',
+        'O seu líder não começou: “ghost” não é um tipo de agente do escritório.',
+      ],
+      [
+        { kind: 'agentTypesUnread' },
+        'Its lead did not start: the office could not read its agent types.',
+        'O seu líder não começou: o escritório não conseguiu ler os seus tipos de agente.',
+      ],
+      [
+        { kind: 'notStarted' },
+        'Its lead did not start: the office could not start its task.',
+        'O seu líder não começou: o escritório não conseguiu iniciar a sua tarefa.',
+      ],
+      [
+        { kind: 'notStarted', detail: 'No one can lead it.' },
+        'Its lead did not start: No one can lead it.',
+        'O seu líder não começou: No one can lead it.',
+      ],
+    ] as const;
 
-    // Act
-    renderScreen(anApp({ runs: [{ ...RAN, note }] }));
+    it.each(NOTES)('words %j in English and in Portuguese', async (note, english, portuguese) => {
+      // Arrange
+      const wording = async (language: string) => {
+        await act(async () => {
+          await i18n.changeLanguage(language);
+        });
+        const { unmount } = renderScreen(anApp({ runs: [{ ...RAN, note }] }));
+        const text = (await screen.findByText('Refresh')).closest('li')?.textContent ?? '';
+        unmount();
+        return text;
+      };
 
-    // Assert
-    expect(
-      await screen.findByText('O seu líder não começou: No one can lead it.'),
-    ).toBeInTheDocument();
-    await i18n.changeLanguage('en');
+      // Act
+      const en = await wording('en');
+      const pt = await wording('pt-PT');
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+
+      // Assert
+      expect({ en: en.includes(english), pt: pt.includes(portuguese) }).toEqual({
+        en: true,
+        pt: true,
+      });
+    });
   });
 
-  it('shows no note it does not know, such as one an older office kept as text', async () => {
+  it.each([
+    ['text an older office kept', 'Started its lead: task task-9.'],
+    ['a kind this console does not know', { kind: 'somethingNew' }],
+    ['an empty object', {}],
+    ['null', null],
+  ])('shows no note it does not know: %s', async (_, old) => {
     // Arrange
-    const old = JSON.parse('"Started its lead: task task-9."');
+    const parsed = JSON.parse(JSON.stringify(old));
 
     // Act
-    renderScreen(anApp({ runs: [{ ...RAN, note: old }] }));
+    renderScreen(anApp({ runs: [{ ...RAN, note: parsed }] }));
 
     // Assert
-    await screen.findByText('Publish');
-    expect(screen.queryByText('Started its lead: task task-9.')).not.toBeInTheDocument();
+    const item = (await screen.findByText('Refresh')).closest('li');
+    expect(item?.querySelector('p.text-xs')).toBeNull();
   });
 
   it('says the page is opening, and drops a page that comes after the screen closed', async () => {
