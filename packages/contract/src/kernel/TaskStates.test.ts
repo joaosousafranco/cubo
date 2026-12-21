@@ -123,6 +123,31 @@ describe('TaskStates', () => {
       ]);
     });
 
+    it('reads who still works for a task from each snapshot, never from an earlier one', () => {
+      // Arrange
+      const lead = task({ id: 'lead' });
+      const working = {
+        tasks: [lead, task({ id: 'sub', parentTaskId: 'lead', status: 'working' })],
+      };
+      const reported = {
+        tasks: [lead, task({ id: 'sub', parentTaskId: 'lead', status: 'closed' })],
+      };
+
+      // Act
+      const shown = [
+        states.displayStateOf(lead, working),
+        states.displayStateOf(lead, working),
+        states.displayStateOf(lead, reported),
+      ];
+
+      // Assert
+      expect(shown).toEqual([
+        { state: 'working', on: 'colleagues' },
+        { state: 'working', on: 'colleagues' },
+        { state: 'working', on: 'finishing' },
+      ]);
+    });
+
     it('never names an idle task with nothing pending Needs you: between its turn and its packet it is finishing', () => {
       // Arrange
       const finished = task({ status: 'idle', needsReply: [] });
