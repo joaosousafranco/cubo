@@ -1,0 +1,58 @@
+# Reruns a Release run whose "Package (macOS arm64)" job got no hosted runner, so the release is not left unpublished.
+# GitHub sometimes has no macOS arm64 runner: the job is cancelled after about 15 minutes, with no runner and no steps,
+# and "Publish the release" and "Update the Homebrew tap" are skipped. Only that signature is retried: a real failure is not.
+# At most 2 automatic retries (a run is retried only while its attempt is below 3). See docs/decisions/0001-desktop-distribution.md.
+name: Release retry
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Rerun a starved Release
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun the failed jobs when only starved packaging jobs failed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # Decision: "rerun" only when every job that is not success/skipped is a Package job that was cancelled with
+          # no runner and no steps (a starved job), and at least one exists. Input: the paginated job pages, slurped.
+          # jq-filter-begin
+          filter='
+            [.[].jobs[]] as $jobs
+            | [$jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $bad
+            | [$bad[] | select(
+                (.name | startswith("Package ("))
+                and .conclusion == "cancelled"
+                and ((.runner_name // "") == "")
+                and ((.steps // []) | length) == 0
+              )] as $starved
+            | if ($bad | length) == 0 then
+                {decision: "skip", reason: "No job failed in this attempt."}
+              elif ($starved | length) == ($bad | length) then
+                {decision: "rerun", reason: ("Only starved packaging jobs (cancelled, no runner, no steps): " + ($starved | map(.name) | join(", ")) + ".")}
+              else
+                {decision: "skip", reason: ("A real failure is not retried. Failed jobs: " + ($bad | map(.name + " (" + (.conclusion // "unknown") + ")") | join(", ")) + ".")}
+              end
+          '
+          # jq-filter-end
+          jobs="$(gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs" | jq -s "$filter")"
+          decision="$(jq -r '.decision' <<<"$jobs")"
+          reason="$(jq -r '.reason' <<<"$jobs")"
+          if [ "$decision" = "rerun" ]; then
+            gh run rerun "$RUN_ID" --failed --repo "$REPO"
+            echo "Reran failed jobs of run ${RUN_ID} (attempt ${ATTEMPT}, next attempt $((ATTEMPT + 1)) of 3 at most). ${reason}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Not rerunning run ${RUN_ID} (attempt ${ATTEMPT}). ${reason}" >> "$GITHUB_STEP_SUMMARY"
+          fi
