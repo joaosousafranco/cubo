@@ -65,6 +65,9 @@ GitHub Release.
 The package managers (Homebrew, winget, Scoop) all point at the GitHub Release files, so GitHub Releases come first and
 the rest are small follow-ups. Each one needs versioned releases, which this change sets up.
 
+When GitHub has no macOS arm64 runner, the packaging job is cancelled and the release is left unpublished;
+`.github/workflows/release-retry.yml` reruns the failed jobs (at most twice) only for that signature, never for a real failure.
+
 ## Consequences
 
 - The installers are bigger than a bare Node bundle. This is the price of a reliable tray and of one packaging tool.
