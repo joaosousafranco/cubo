@@ -19,7 +19,7 @@ const SECURITY_LIMITS: readonly string[] = [
 export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   {
     id: 'threat-model',
-    types: ['tech-lead'],
+    types: ['tech-lead', 'security-architect'],
     text: [
       '---',
       'name: threat-model',
@@ -89,7 +89,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'security-requirements',
-    types: ['business-analyst', 'product-owner'],
+    types: ['business-analyst', 'product-owner', 'security-architect'],
     text: [
       '---',
       'name: security-requirements',
@@ -157,7 +157,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'secure-backend',
-    types: ['software-engineer', 'code-reviewer', 'automation-qa'],
+    types: ['software-engineer', 'code-reviewer', 'automation-qa', 'backend-security-engineer'],
     text: [
       '---',
       'name: secure-backend',
@@ -224,7 +224,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'secure-frontend',
-    types: ['software-engineer', 'code-reviewer'],
+    types: ['software-engineer', 'code-reviewer', 'frontend-security-engineer'],
     text: [
       '---',
       'name: secure-frontend',
@@ -287,7 +287,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'supply-chain-check',
-    types: ['software-engineer', 'code-reviewer'],
+    types: ['software-engineer', 'code-reviewer', 'supply-chain-security-engineer'],
     text: [
       '---',
       'name: supply-chain-check',
@@ -352,7 +352,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'secrets-hygiene',
-    types: ['software-engineer', 'code-reviewer'],
+    types: ['software-engineer', 'code-reviewer', 'supply-chain-security-engineer'],
     text: [
       '---',
       'name: secrets-hygiene',
@@ -488,7 +488,7 @@ export const SECURITY_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'agent-safety-review',
-    types: ['tech-lead', 'code-reviewer'],
+    types: ['tech-lead', 'code-reviewer', 'security-architect', 'backend-security-engineer'],
     text: [
       '---',
       'name: agent-safety-review',

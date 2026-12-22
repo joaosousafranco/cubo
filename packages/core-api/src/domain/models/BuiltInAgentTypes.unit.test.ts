@@ -1,4 +1,8 @@
-import { BUILT_IN_AGENT_TYPES, FLOOR_DIRECTOR_TYPE_ID } from './BuiltInAgentTypes';
+import {
+  BUILT_IN_AGENT_TYPES,
+  BUILT_IN_DEPARTMENTS,
+  FLOOR_DIRECTOR_TYPE_ID,
+} from './BuiltInAgentTypes';
 
 describe('BuiltInAgentTypes', () => {
   describe('happy path', () => {
@@ -101,6 +105,105 @@ describe('BuiltInAgentTypes', () => {
 
       // Assert
       expect(listed).toEqual(Object.values(wanted).map(() => []));
+    });
+
+    it('ships the four security types in the Security department, with their skills and the safety lines', () => {
+      // Arrange
+      const wanted: Record<string, { title: string; mode: string; skills: string[] }> = {
+        'security-architect': {
+          title: 'Security Architect',
+          mode: 'plan',
+          skills: [
+            'threat-model',
+            'security-requirements',
+            'agent-safety-review',
+            'record-a-decision',
+            'explore-options-before-building',
+            'delegate-work',
+            'draw-mockups-and-decks',
+          ],
+        },
+        'backend-security-engineer': {
+          title: 'Backend & API Security Engineer',
+          mode: 'plan',
+          skills: [
+            'secure-backend',
+            'security-review',
+            'agent-safety-review',
+            'test-first-change',
+            'delegate-work',
+          ],
+        },
+        'frontend-security-engineer': {
+          title: 'Frontend & Client Security Engineer',
+          mode: 'plan',
+          skills: ['secure-frontend', 'security-review', 'test-first-change', 'delegate-work'],
+        },
+        'supply-chain-security-engineer': {
+          title: 'Supply Chain & Platform Security Engineer',
+          mode: 'manual',
+          skills: [
+            'supply-chain-check',
+            'secrets-hygiene',
+            'security-review',
+            'test-first-change',
+            'delegate-work',
+          ],
+        },
+      };
+
+      // Act
+      const found = Object.entries(wanted).map(([id, want]) => {
+        const type = BUILT_IN_AGENT_TYPES.find((candidate) => candidate.id === id);
+        return {
+          id,
+          title: type?.title,
+          mode: type?.defaultRunMode,
+          department: BUILT_IN_DEPARTMENTS[id],
+          skills: [...(type?.skills ?? [])].sort(),
+          hire: type?.description.includes('Hire one when'),
+          lines: [
+            '## Before you report',
+            'accepting the risk included',
+            'private while a defect is unfixed',
+            'does not own',
+            'only in a sandbox',
+          ].map((mark) => type?.instructions.includes(mark)),
+          want,
+        };
+      });
+
+      // Assert
+      expect(found).toEqual(
+        Object.entries(wanted).map(([id, want]) => ({
+          id,
+          title: want.title,
+          mode: want.mode,
+          department: 'Security',
+          skills: [...want.skills].sort(),
+          hire: true,
+          lines: [true, true, true, true, true],
+          want,
+        })),
+      );
+    });
+
+    it('routes security work from the product owner and the tech lead', () => {
+      // Arrange
+      const text = (id: string) =>
+        BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.instructions ?? '';
+
+      // Act
+      const routed = [
+        ['product-owner', 'backend-security-engineer'],
+        ['product-owner', 'frontend-security-engineer'],
+        ['product-owner', 'supply-chain-security-engineer'],
+        ['product-owner', 'security-architect'],
+        ['tech-lead', 'security-architect'],
+      ].map(([id, target]) => text(id!).includes(target!));
+
+      // Assert
+      expect(routed).toEqual([true, true, true, true, true]);
     });
 
     it('hides no other built-in', () => {
