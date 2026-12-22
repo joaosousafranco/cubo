@@ -73,6 +73,7 @@ export const chromeProjects = (): TestProjectInlineConfiguration[] => [
       globals: true,
       environment: 'node',
       setupFiles: ['./test/test.setup.ts', './test/chrome.setup.ts'],
+      globalSetup: ['./test/chrome.global-setup.ts'],
       restoreMocks: true,
       name: 'chrome',
       include: CHROME_TEST_FILES,
