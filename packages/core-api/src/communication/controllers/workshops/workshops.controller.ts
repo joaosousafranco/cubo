@@ -17,11 +17,13 @@ export class WorkshopsController {
       text,
       floorId,
       targetId,
+      preferences,
     }: ParsedCommand<'workshops.start'>,
   ): Promise<CommandResult> {
     const [workshop, failure] = await this.workshops.start(kind, text, {
       ...(floorId ? { floorId } : {}),
       ...(targetId ? { targetId } : {}),
+      ...(preferences ? { preferences } : {}),
     });
     return commandResult(failure ? Fail(failure) : Ok({ id: workshop.id }));
   }

@@ -12,7 +12,7 @@ import {
   type RuleKind,
 } from '@cubo/contract/kernel/Rules';
 import { RUN_MODES } from '@cubo/contract/kernel/RunMode';
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import type { WorkshopKind, WorkshopPreferences } from '@cubo/contract/kernel/Workshops';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { MAX_CONNECTOR_ADDRESS, MAX_CONNECTOR_NAME } from './ConnectorRules';
@@ -136,6 +136,24 @@ export class WorkshopRules {
     ].join('\n');
   }
 
+  /**
+   * One line for the agent's first prompt: the settings the user chose, as AGENT.md keys. Nothing when they chose none.
+   */
+  preferencesNote(preferences: WorkshopPreferences): string | undefined {
+    const chosen = [
+      ['run-mode', preferences.defaultRunMode],
+      ['model', preferences.model],
+      ['effort', preferences.effort],
+      ['tools', preferences.tools && this.listed(preferences.tools)],
+      ['skills', preferences.skills && this.listed(preferences.skills)],
+      ['recurrent', preferences.recurrent],
+      ['may-write', preferences.mayWrite],
+      ['may-run', preferences.mayRun],
+    ].flatMap(([key, value]) => (value === undefined ? [] : [`${key}: ${value}`]));
+    if (chosen.length === 0) return undefined;
+    return `The user chose these settings; keep them in the AGENT.md frontmatter unless asked to change them: ${chosen.join('; ')}.`;
+  }
+
   /** The title a workshop shows: the draft's own once it has one. */
   workshopTitle(kind: WorkshopKind, draft: string | undefined, fallback: string): string {
     const fields = draft?.startsWith('---')
@@ -146,6 +164,10 @@ export class WorkshopRules {
         ? fields?.get('title')
         : fields?.get('name');
     return named?.trim() ? named.trim().slice(0, 80) : fallback;
+  }
+
+  private listed(words: readonly string[]) {
+    return words.length > 0 ? words.join(', ') : 'none';
   }
 
   private isSeparator(char: string) {
