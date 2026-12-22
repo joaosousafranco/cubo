@@ -43,6 +43,30 @@ function buttons() {
 }
 
 describe('RequestCard', () => {
+  it('embedded, drops its heading, keeps its region name and still answers', async () => {
+    // Arrange
+    const answers: string[] = [];
+    const { user } = renderWithOffice(
+      <RequestCard
+        embedded
+        request={aQuestion(['A', 'B'])}
+        personName="Ada"
+        onAnswer={(id) => answers.push(id)}
+      />,
+      { snapshot: aSnapshot() },
+    );
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'B' }));
+
+    // Assert
+    expect({
+      heading: screen.queryByRole('heading'),
+      region: screen.getAllByRole('region').length,
+      answers,
+    }).toEqual({ heading: null, region: 1, answers: ['choice:1'] });
+  });
+
   it.each([
     ['a listed value', ['A', 'B', 'C'], 'B'],
     ['a titled value', ['Small steps', 'One go'], 'One go'],
