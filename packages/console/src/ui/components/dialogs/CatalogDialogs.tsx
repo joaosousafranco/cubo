@@ -28,6 +28,7 @@ import { Input } from '../primitives/input';
 import { NativeSelect } from '../primitives/select';
 import { Switch } from '../primitives/switch';
 import { Textarea } from '../primitives/textarea';
+import { useDialogs } from './DialogsContext';
 import { Field, FormDialog } from './FormDialog';
 
 /** From how many library skills on the dialog offers a filter. */
@@ -39,11 +40,15 @@ export const SKILLS_PER_PAGE = 6;
 /** What `skills.suggest` answers. */
 const suggestedSkills = z.object({ skillIds: z.array(z.string()) });
 
+/** What `workshops.start` answers. */
+const startedWorkshop = z.object({ id: z.string() });
+
 export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
   const officeTools = useInjection(OfficeTools);
   const selectors = useInjection(OfficeSelectors);
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const { openDialog } = useDialogs();
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
   const floorSkills = selectors.skillsOnFloor(snapshot, floor?.id);
@@ -116,21 +121,42 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
       mayWrite,
       mayRun,
     };
-    /** A new type is named from its instructions and runs on the office's harness: the server does both. */
-    const [, failure] = existing
-      ? await run('agentTypes.update', {
-          agentTypeId: existing.id,
-          title,
-          description,
-          instructions,
-          ...(harnessId ? { harnessId } : {}),
-          ...settings,
-        })
-      : await run('agentTypes.create', {
-          instructions,
-          ...settings,
-          ...(floor ? { floorId: floor.id } : {}),
-        });
+    if (!existing) {
+      /** Only what the user changed from the defaults: the proposal is not pinned to choices they never made. */
+      const defaultTools = officeTools.officeToolsOf({ id: '', builtIn: false });
+      const sameTools = (a: readonly string[], b: readonly string[]) =>
+        [...a].sort().join() === [...b].sort().join();
+      const chosen = {
+        ...(defaultRunMode !== snapshot.settings.defaultRunMode ? { defaultRunMode } : {}),
+        ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.effort ? { effort: settings.effort } : {}),
+        ...(sameTools(tools, defaultTools) ? {} : { tools: [...tools] }),
+        ...(skills.length > 0 ? { skills: [...skills] } : {}),
+        ...(recurrent ? { recurrent } : {}),
+        ...(mayWrite ? {} : { mayWrite }),
+        ...(mayRun ? {} : { mayRun }),
+      };
+      /** A new type is proposed from its instructions in a workshop, to iterate on before it is saved. */
+      const [started, failure] = await run('workshops.start', {
+        kind: 'agentType',
+        text: instructions,
+        ...(floor ? { floorId: floor.id } : {}),
+        ...(Object.keys(chosen).length > 0 ? { preferences: chosen } : {}),
+      });
+      const workshop = startedWorkshop.safeParse(started);
+      if (failure || !workshop.success) return false;
+      // The workshop replaces this dialog: return false so the form does not close it again.
+      openDialog({ kind: 'workshop', workshopKind: 'agentType', workshopId: workshop.data.id });
+      return false;
+    }
+    const [, failure] = await run('agentTypes.update', {
+      agentTypeId: existing.id,
+      title,
+      description,
+      instructions,
+      ...(harnessId ? { harnessId } : {}),
+      ...settings,
+    });
     return !failure;
   };
 
