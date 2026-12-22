@@ -19,6 +19,7 @@ import { Elevator } from './Elevator';
 import { FloorDoors, FloorDoorsProvider } from './FloorDoors';
 import { InterruptedTasks } from './InterruptedTasks';
 import { UpdateBar } from './UpdateBar';
+import { useAttentionInTab } from './useAttentionInTab';
 
 export function CenteredMessage({ children }: { children: React.ReactNode }) {
   return (
@@ -38,6 +39,7 @@ export function AppShell() {
   const kept = useOfficeSelector((state) => state.snapshot?.settings.preferences);
   const preferences = useInjection(PreferencesService);
   useRememberLeaving();
+  useAttentionInTab();
   if (!loaded) {
     return (
       <CenteredMessage>

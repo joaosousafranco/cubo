@@ -69,6 +69,7 @@ export class PersonBubbles {
       return { tone: 'work', says: 'with', name: detail.name, more: detail.more };
     if (on === 'nextRound' && task.repeat?.nextRunAt)
       return { tone: 'work', says: 'nextRound', at: task.repeat.nextRunAt };
+    if (on === 'watching') return { tone: 'work', says: 'monitoring' };
     if (on === 'merge') return { tone: 'work', says: 'merging' };
     if (on === 'finishing') return { tone: 'work', says: 'finishing' };
     if (task.compacting) return { tone: 'work', says: 'compacting' };

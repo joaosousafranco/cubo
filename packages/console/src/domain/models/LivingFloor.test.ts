@@ -32,6 +32,8 @@ describe('LivingFloor', () => {
         ],
         'waiting',
       ],
+      [[aTask({ status: 'idle', desk: true })], 'watching'],
+      [[aTask({ status: 'waiting', desk: true })], 'watching'],
       [[aTask({ status: 'idle' })], undefined],
       [[aTask({ status: 'idle', review: { since: NOW, summary: 'Done', checks: [] } })], undefined],
       [[aTask({ status: 'idle', repeat: REPEAT })], undefined],

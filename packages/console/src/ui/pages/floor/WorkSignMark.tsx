@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   type LucideIcon,
   Pause,
+  Radar,
   SquareTerminal,
   X,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ export const SIGN_ICON: Readonly<Record<WorkSignKind, LucideIcon>> = {
   reading: BookOpen,
   running: SquareTerminal,
   browsing: Globe,
+  watching: Radar,
   working: LoaderCircle,
   needsYou: Hand,
   readyForReview: Eye,

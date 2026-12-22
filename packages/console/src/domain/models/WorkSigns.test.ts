@@ -39,7 +39,7 @@ describe('WorkSigns', () => {
         'closed',
         'noTask',
       ],
-      poses: ['typing', 'reading', 'running', 'browsing'],
+      poses: ['typing', 'reading', 'running', 'browsing', 'watching'],
     });
   });
 
@@ -57,6 +57,7 @@ describe('WorkSigns', () => {
   it.each([
     ['working', 'typing', 'typing'],
     ['working', 'browsing', 'browsing'],
+    ['working', 'watching', 'watching'],
     ['working', 'thinking', 'working'],
     ['working', undefined, 'working'],
     ['working', 'waiting', 'working'],

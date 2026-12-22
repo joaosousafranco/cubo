@@ -30,7 +30,8 @@ export type TaskNeed = (typeof TASK_NEEDS)[number];
  * Why a working task's own turn is not running: it waits for its colleagues, its lead, its next round, its playbook or its
  * pull request to merge, or it is finishing (its turn ended and the office is making its review packet).
  */
-export type WorkingOn = 'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'merge' | 'finishing';
+export type WorkingOn =
+  'colleagues' | 'lead' | 'nextRound' | 'playbook' | 'merge' | 'finishing' | 'watching';
 
 /** Where a task stands, as every view names it; closed work names the ending its outcome records, when it records one. */
 export type DisplayState =
@@ -58,7 +59,7 @@ export class TaskStates {
   displayStateOf(task: TaskView, snapshot: Pick<OfficeSnapshot, 'tasks'>): DisplayState {
     const deskAsks = task.pendingPermission !== undefined || (task.needsReply?.length ?? 0) > 0;
     if (task.desk && !deskAsks && (task.status === 'waiting' || task.status === 'idle'))
-      return { state: 'working' };
+      return { state: 'working', on: 'watching' };
     switch (task.status) {
       case 'queued':
         return { state: 'queued' };
