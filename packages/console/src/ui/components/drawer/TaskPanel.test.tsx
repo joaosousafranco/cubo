@@ -1108,6 +1108,24 @@ describe('RunModeSelect', () => {
       });
     });
 
+    it('shows the director’s quiet desk as working, monitoring', () => {
+      // Arrange
+      const desk: TaskView = { ...LEAD, desk: true };
+
+      // Act
+      renderTree(desk, [desk]);
+
+      // Assert
+      const badge = screen.getByText('· monitoring').closest('[data-state]');
+      expect({
+        state: badge?.getAttribute('data-state'),
+        title: badge?.getAttribute('title'),
+      }).toEqual({
+        state: 'working',
+        title: 'monitoring',
+      });
+    });
+
     it('shows a task whose pull request the office follows as working until it merges, and says so', () => {
       // Arrange
       const following = { ...LEAD, following: { since: '2026-12-11T12:00:00.000Z' } };

@@ -122,7 +122,7 @@ describe('FloorWall', () => {
         .map((item) => item.textContent),
     }).toEqual({
       title: 'What the floor shows',
-      cues: 20,
+      cues: 21,
       signs: [
         'Needs you',
         'Failed',
@@ -137,6 +137,7 @@ describe('FloorWall', () => {
         'reading',
         'running a command',
         'in a browser',
+        'monitoring',
       ],
     });
   });

@@ -75,6 +75,8 @@ export function detailText(t: TFunction, detail: StateDetail): string {
       return t('state.finishing');
     case 'merging':
       return t('state.merging');
+    case 'monitoring':
+      return t('state.monitoring');
   }
 }
 

@@ -7,6 +7,7 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { Dock } from '../../components/dock/Dock';
 import { HOVER_DELAY_MS } from '../../components/people/PersonHover';
+import i18n from '../../i18n/i18n';
 import { FloorPage } from './FloorPage';
 
 /**
@@ -177,6 +178,31 @@ describe('FloorPage freshness', () => {
         ['work', 'thinking…'],
       ]);
     });
+
+    it.each([
+      ['en', 'monitoring…'],
+      ['pt-PT', 'a monitorizar…'],
+    ])(
+      'words a watching director’s desk as monitoring in %s, with no typing dots',
+      async (language, said) => {
+        // Arrange
+        await act(() => i18n.changeLanguage(language));
+        const { client, container } = renderWithOffice(<FloorPage />, {
+          ...route,
+          snapshot: reference,
+        });
+
+        // Act
+        sendTasks(client, [taskOf('task-1', { desk: true, status: 'idle' })]);
+
+        // Assert
+        expect({
+          bubble: bubbles(container)[0],
+          dots: container.querySelector('[data-bubble]')?.querySelectorAll('.typing-dot').length,
+        }).toEqual({ bubble: ['work', said], dots: 0 });
+        await act(() => i18n.changeLanguage('en'));
+      },
+    );
 
     it('puts a task’s new title on the name card', () => {
       // Arrange
