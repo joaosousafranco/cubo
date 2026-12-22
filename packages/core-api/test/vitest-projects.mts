@@ -10,6 +10,10 @@ const PACKAGE_DIRECTORY = resolve(import.meta.dirname, '..');
 
 const UNIT_TEST_FILES = ['src/**/*.unit.test.ts'];
 
+// Suites that drive this computer's real Chrome: one launch costs seconds, and they skip where there
+// is no Chrome, so coverage never relies on them. They run apart: npm run test:chrome
+const CHROME_TEST_FILES = ['src/**/*.chrome.*.test.ts'];
+
 // Importing the whole module graph again for every test file took a share of each file's time, so
 // test files share their worker's modules (`isolate: false`). A file that mocks a module itself
 // needs a fresh module graph for its mock to apply, so it keeps its own: mock through IoC
@@ -22,8 +26,12 @@ const filesMatching = (patterns: string[], pattern: RegExp): string[] =>
     pattern.test(readFileSync(join(PACKAGE_DIRECTORY, file), 'utf8')),
   );
 
+const chromeFiles = (): string[] => globSync(CHROME_TEST_FILES, { cwd: PACKAGE_DIRECTORY });
+
 export const unitProjects = (): TestProjectInlineConfiguration[] => {
-  const ownModules = filesMatching(UNIT_TEST_FILES, OWN_MODULES);
+  const ownModules = filesMatching(UNIT_TEST_FILES, OWN_MODULES).filter(
+    (file) => !chromeFiles().includes(file),
+  );
   const test = {
     globals: true,
     environment: 'node',
@@ -40,7 +48,7 @@ export const unitProjects = (): TestProjectInlineConfiguration[] => {
         name: 'unit',
         setupFiles: ['./test/test.setup.ts', './test/shared-modules.setup.ts'],
         include: UNIT_TEST_FILES,
-        exclude: ownModules,
+        exclude: [...CHROME_TEST_FILES, ...ownModules],
         isolate: false,
       },
     },
@@ -48,12 +56,31 @@ export const unitProjects = (): TestProjectInlineConfiguration[] => {
       ? [
           {
             extends: true as const,
-            test: { ...test, name: 'unit-own-modules', include: ownModules },
+            test: {
+              ...test,
+              name: 'unit-own-modules',
+              include: ownModules,
+              exclude: CHROME_TEST_FILES,
+            },
           },
         ]
       : []),
   ];
 };
+
+export const chromeProjects = (): TestProjectInlineConfiguration[] => [
+  {
+    extends: true,
+    test: {
+      globals: true,
+      environment: 'node',
+      setupFiles: ['./test/test.setup.ts'],
+      restoreMocks: true,
+      name: 'chrome',
+      include: CHROME_TEST_FILES,
+    },
+  },
+];
 
 // Vitest queues one project after another and the slowest files of each first. The run starts with
 // the files that keep their own modules (the slowest to import), then the shared ones.
