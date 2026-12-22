@@ -14,7 +14,8 @@ const UNIT_TEST_FILES = ['src/**/*.unit.test.ts'];
 // test files share their worker's modules (`isolate: false`). A file that mocks a module itself
 // needs a fresh module graph for its mock to apply, so it keeps its own: mock through IoC
 // overrides instead, and a file costs milliseconds, not seconds.
-const OWN_MODULES = /vi\.(mock|doMock)\(/;
+const OWN_MODULES =
+  /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock|hoisted|resetModules|importActual|importMock|mockObject)\b/;
 
 const filesMatching = (patterns: string[], pattern: RegExp): string[] =>
   globSync(patterns, { cwd: PACKAGE_DIRECTORY }).filter((file) =>

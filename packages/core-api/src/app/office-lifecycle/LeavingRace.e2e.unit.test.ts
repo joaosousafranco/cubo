@@ -7,6 +7,8 @@ const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
 const WAIT = { timeout: 4_500, interval: 10 };
+// The moments are armed deterministically by gates (spies that fire when the sweep reaches the person), not by timing,
+// so two runs of each moment are enough; only `together` staggers by the run's index to vary the race.
 const LOOPS = 2;
 
 /**
@@ -96,84 +98,82 @@ describe('A task that comes while its type is swept (end to end with a real ACP 
   }
 
   describe('happy path', () => {
-    it(`keeps the task and a person for it, and closes nothing else, at every moment of the sweep (${LOOPS * MOMENTS.length} runs)`, async () => {
-      // Arrange
-      const { floorId } = await aFloor();
-      const outcomes: unknown[] = [];
-      const ended = new Set<string>();
+    // One test per moment, so each stays far inside the 5 s a test has even on a loaded machine.
+    it.each(MOMENTS)(
+      `keeps the task and a person for it, and closes nothing else, when it meets the sweep at "%s" (${LOOPS} runs)`,
+      async (moment) => {
+        // Arrange
+        const { floorId } = await aFloor();
+        const outcomes: unknown[] = [];
+        const ended = new Set<string>();
 
-      for (let run = 0; run < LOOPS * MOMENTS.length; run++) {
-        const moment = MOMENTS[run % MOMENTS.length]!;
-        // The office hires Ana for her own task, on the empty floor: someone it hired leaves once nothing holds them.
-        const { task: own } = valueIn(
-          await office.run('tasks.create', {
-            floorId,
-            prompt: 'Look at the README',
-            target: { kind: 'agentType', agentTypeId: 'software-engineer' },
-            hireName: `Ana ${run}`,
-            finishOnItsOwn: false,
-          }),
-          started,
-        );
-        await vi.waitFor(() => expect(office.task(own.id)?.status).toBe('idle'), WAIT);
-        const ana = office.task(own.id)!.staffId!;
-        const met = meetAt(moment, floorId, ana);
+        for (let run = 0; run < LOOPS; run++) {
+          // The office hires Ana for her own task, on the empty floor: someone it hired leaves once nothing holds them.
+          const { task: own } = valueIn(
+            await office.run('tasks.create', {
+              floorId,
+              prompt: 'Look at the README',
+              target: { kind: 'agentType', agentTypeId: 'software-engineer' },
+              hireName: `Ana ${run}`,
+              finishOnItsOwn: false,
+            }),
+            started,
+          );
+          await vi.waitFor(() => expect(office.task(own.id)?.status).toBe('idle'), WAIT);
+          const ana = office.task(own.id)!.staffId!;
+          const met = meetAt(moment, floorId, ana);
 
-        // Act
-        let newTask: string | undefined;
-        if (moment === 'together') {
-          const delay = Math.floor(run / MOMENTS.length);
-          const [, given] = await Promise.all([
-            office.run('tasks.close', { taskId: own.id }),
-            new Promise((resolve) => setTimeout(resolve, delay)).then(() =>
-              aTaskForTheType(floorId),
+          // Act
+          let newTask: string | undefined;
+          if (moment === 'together') {
+            const [, given] = await Promise.all([
+              office.run('tasks.close', { taskId: own.id }),
+              new Promise((resolve) => setTimeout(resolve, run)).then(() =>
+                aTaskForTheType(floorId),
+              ),
+            ]);
+            newTask = given;
+          } else {
+            await office.run('tasks.close', { taskId: own.id });
+            newTask = met.taskId();
+          }
+          vi.restoreAllMocks();
+          await vi.waitFor(() => expect(office.task(newTask ?? '')?.status).toBe('idle'), WAIT);
+
+          // Gathered here, asserted for every run together at the end.
+          const { staff } = await office.snapshot();
+          const holder = office.task(newTask ?? '')?.staffId;
+          const closedOthers = office
+            .tasks()
+            .filter((task) => task.status === 'closed' && task.id !== own.id && !ended.has(task.id))
+            .map((task) => task.id);
+          outcomes.push({
+            met: newTask !== undefined,
+            newTask: office.task(newTask ?? '')?.status,
+            heldBy: holder === ana ? 'the person being swept' : 'another',
+            holderOnFloor: staff.some(
+              (member) => member.id === holder && member.agentTypeId === 'software-engineer',
             ),
-          ]);
-          newTask = given;
-        } else {
-          await office.run('tasks.close', { taskId: own.id });
-          newTask = met.taskId();
+            closedOthers,
+          });
+
+          // Clean up: the run's work ends and its people leave, so the next run starts from an empty floor.
+          await office.run('tasks.close', { taskId: newTask ?? '' });
+          await vi.waitFor(async () => expect((await office.snapshot()).staff).toEqual([]), WAIT);
+          ended.add(own.id).add(newTask ?? '');
         }
-        vi.restoreAllMocks();
-        await vi.waitFor(() => expect(office.task(newTask ?? '')?.status).toBe('idle'), WAIT);
 
-        // Gathered here, asserted for every run together at the end.
-        const { staff } = await office.snapshot();
-        const holder = office.task(newTask ?? '')?.staffId;
-        const closedOthers = office
-          .tasks()
-          .filter((task) => task.status === 'closed' && task.id !== own.id && !ended.has(task.id))
-          .map((task) => task.id);
-        outcomes.push({
-          run,
-          moment,
-          met: newTask !== undefined,
-          newTask: office.task(newTask ?? '')?.status,
-          heldBy: holder === ana ? 'the person being swept' : 'another',
-          holderOnFloor: staff.some(
-            (member) => member.id === holder && member.agentTypeId === 'software-engineer',
-          ),
-          closedOthers,
-        });
-
-        // Clean up: the run's work ends and its people leave, so the next run starts from an empty floor.
-        await office.run('tasks.close', { taskId: newTask ?? '' });
-        await vi.waitFor(async () => expect((await office.snapshot()).staff).toEqual([]), WAIT);
-        ended.add(own.id).add(newTask ?? '');
-      }
-
-      // Assert
-      expect(outcomes).toEqual(
-        outcomes.map((_, run) => ({
-          run,
-          moment: MOMENTS[run % MOMENTS.length],
-          met: true,
-          newTask: 'idle',
-          heldBy: EXPECTED_HOLDER[MOMENTS[run % MOMENTS.length]!],
-          holderOnFloor: true,
-          closedOthers: [],
-        })),
-      );
-    });
+        // Assert
+        expect(outcomes).toEqual(
+          Array.from({ length: LOOPS }, () => ({
+            met: true,
+            newTask: 'idle',
+            heldBy: EXPECTED_HOLDER[moment],
+            holderOnFloor: true,
+            closedOthers: [],
+          })),
+        );
+      },
+    );
   });
 });

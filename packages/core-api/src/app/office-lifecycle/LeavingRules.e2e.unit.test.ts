@@ -156,18 +156,25 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
     it('lets go only the person the office hired whose only task closed; another open task, a stopped task, queued work of their type and a hire by hand, after her task too, keep theirs', async () => {
       // Arrange
       const { floorId, departmentId } = await aFloor();
-      const { taskId: anasTask } = await hiredForATask(floorId, 'Ana', 'software-engineer');
-      const { staffId: bea, taskId: beasFirst } = await hiredForATask(floorId, 'Bea', 'tech-lead');
-      const { taskId: joanasTask } = await hiredForATask(floorId, 'Joana', 'functional-qa');
-      const { staffId: rui, taskId: ruisTask } = await hiredForATask(
-        floorId,
-        'Rui',
-        'code-reviewer',
-      );
-      const ines = await hire(floorId, departmentId, 'Inês', 'automation-qa');
-      for (const task of [anasTask, beasFirst, joanasTask, ruisTask]) await idle(task);
-      const beasSecond = await aTaskFor(floorId, bea);
-      const inesTask = await aTaskFor(floorId, ines);
+      // The five people start together: each start is a real process, and one after another they would use up the test's 5 s.
+      const [
+        { taskId: anasTask },
+        { staffId: bea, taskId: beasFirst },
+        { taskId: joanasTask },
+        { staffId: rui, taskId: ruisTask },
+        ines,
+      ] = await Promise.all([
+        hiredForATask(floorId, 'Ana', 'software-engineer'),
+        hiredForATask(floorId, 'Bea', 'tech-lead'),
+        hiredForATask(floorId, 'Joana', 'functional-qa'),
+        hiredForATask(floorId, 'Rui', 'code-reviewer'),
+        hire(floorId, departmentId, 'Inês', 'automation-qa'),
+      ]);
+      await Promise.all([anasTask, beasFirst, joanasTask, ruisTask].map(idle));
+      const [beasSecond, inesTask] = await Promise.all([
+        aTaskFor(floorId, bea),
+        aTaskFor(floorId, ines),
+      ]);
       // Room for one at work, taken by Bea's long turn: a task for a code reviewer queues behind it.
       await office.run('settings.update', { maxWorking: 1 });
       await office.run('tasks.send', { taskId: beasSecond, text: 'fake: slow' });

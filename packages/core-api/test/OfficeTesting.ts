@@ -11,6 +11,7 @@ import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
 import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
 import request from 'supertest';
+import { vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { z } from 'zod';
 
@@ -74,7 +75,8 @@ export class OfficeTesting {
 
   /** Boots the office on its data folder and starts it; `listen` also serves it on a free loopback port. */
   async start({ listen = false }: { listen?: boolean } = {}): Promise<void> {
-    process.env.CUBO_DATA_DIR = this.dataDir;
+    // Files share a worker's process: the variable is put back when the file ends (test/test.setup.ts)
+    vi.stubEnv('CUBO_DATA_DIR', this.dataDir);
     const testingModule = await createTestingModule({ logger: quietLogger }, AppModule);
     const existentApp = testingModule.createNestApplication();
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
