@@ -12,6 +12,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
 import { eventually } from '../../../../test/flush';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import { Attention } from '../../../domain/models/Attention';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -562,6 +563,24 @@ describe('DecideList', () => {
       note: '★ Ada recommends this one. Pick another answer to change it.',
       send: false,
     });
+  });
+
+  it('puts the one Open task button inside the questions region of a question row', async () => {
+    // Arrange
+    render({
+      tasks: [aTask({ status: 'idle', needsReply: [{ text: 'Docs too?', options: ['Yes'] }] })],
+    });
+
+    // Act
+    await settle();
+    const region = screen.getByRole('region', { name: 'Ada needs you' });
+
+    // Assert
+    expect({
+      heading: screen.queryByRole('heading', { name: 'Ada needs you' }),
+      open: within(region).getAllByRole('button', { name: 'Open task' }).length,
+      total: screen.getAllByRole('button', { name: 'Open task' }).length,
+    }).toEqual({ heading: null, open: 1, total: 1 });
   });
 
   it('lists the work ready for review under the decisions, the newest first, and opens its packet in Review', () => {
