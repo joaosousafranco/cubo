@@ -95,10 +95,80 @@ describe('AgentTypeDialog', () => {
       commands: [
         {
           name: 'workshops.start',
-          input: { kind: 'agentType', text: 'Write tests.', floorId: 'floor-1' },
+          input: {
+            kind: 'agentType',
+            text: 'Write tests.',
+            floorId: 'floor-1',
+            preferences: {
+              defaultRunMode: 'streamlined',
+              tools: ['web'],
+              recurrent: true,
+              mayRun: false,
+            },
+          },
         },
       ],
       form: null,
+    });
+  });
+
+  it('hands the workshop what the user chose: Streamlined, Browser off, two skills', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
+    const skill = (id: string) => ({
+      id,
+      description: `Does ${id}`,
+      userInvocable: false,
+      text: '',
+      builtIn: false,
+    });
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
+      client,
+      snapshot: aSnapshot({
+        harnesses: [aHarness(), gemini],
+        skills: [skill('lint'), skill('review')],
+      }),
+    });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+
+    // Act
+    await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Run mode' }), 'Streamlined');
+    await user.click(screen.getByRole('switch', { name: 'Test browser' }));
+    await user.click(screen.getByRole('switch', { name: 'lint' }));
+    await user.click(screen.getByRole('switch', { name: 'review' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect(client.commands[0]?.input).toMatchObject({
+      preferences: {
+        defaultRunMode: 'streamlined',
+        tools: ['terminal', 'web'],
+        skills: ['lint', 'review'],
+      },
+    });
+  });
+
+  it('hands the workshop no settings when the user changed none of them', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
+      client,
+      snapshot,
+    });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+
+    // Act
+    await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect(client.commands[0]?.input).toEqual({
+      kind: 'agentType',
+      text: 'Write tests.',
+      floorId: 'floor-1',
     });
   });
 
