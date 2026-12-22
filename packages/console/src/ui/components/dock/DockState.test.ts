@@ -5,6 +5,7 @@ import {
   dockWidth,
   MAX_DESIGN_TABS,
   MAX_PEOPLE_TABS,
+  MAX_STORED_DESIGN_TABS,
   MIN_DOCK_WIDTH,
   namesFit,
   readDock,
@@ -213,6 +214,31 @@ describe('DockState', () => {
         dock,
         { ...DEFAULT_DOCK, designs: ['a'] },
       ]);
+    });
+
+    it('trims only the oldest tab of the same floor when one more would be too many', () => {
+      // Arrange
+      const floor2 = Array.from({ length: MAX_DESIGN_TABS }, (_, at) => `two-${at}`);
+      const dock: DockState = { ...DEFAULT_DOCK, designs: ['one-0', ...floor2] };
+
+      // Act
+      const added = addDesign(dock, 'two-new', [...floor2, 'two-new']);
+      const other = addDesign(dock, 'one-1', ['one-0', 'one-1']);
+
+      // Assert
+      expect(added.designs).toEqual(['one-0', ...floor2.slice(1), 'two-new']);
+      expect(other.designs).toEqual([...dock.designs, 'one-1']);
+    });
+
+    it('reads back the design tabs of every floor, up to the most it keeps', () => {
+      // Arrange
+      const designs = Array.from({ length: MAX_STORED_DESIGN_TABS + 1 }, (_, at) => `d-${at}`);
+
+      // Act
+      const read = readDock(JSON.stringify({ ...DEFAULT_DOCK, designs }));
+
+      // Assert
+      expect(read.designs).toEqual(designs.slice(1));
     });
 
     it('opens the Designs pane on a mock-up, closing the tab opened first when one more would be too many', () => {
