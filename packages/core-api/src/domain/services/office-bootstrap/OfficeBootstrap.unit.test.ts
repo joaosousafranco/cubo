@@ -184,6 +184,58 @@ describe('OfficeBootstrap', () => {
       });
     });
 
+    it('brings the types that got security lines up to date when as shipped, and keeps an edited one', async () => {
+      // Arrange: each type as the office shipped it before its security line.
+      const added: Record<string, string> = {
+        'unit-director': 'security risk',
+        'business-analyst': 'security requirements and the abuse cases',
+        'software-engineer': 'secure defaults',
+        'code-reviewer': 'critical or high finding',
+        'automation-qa': 'negative tests',
+        'customer-success': 'pretexting',
+      };
+      const before = (id: string): AgentType => ({
+        ...current(id),
+        instructions: current(id)
+          .instructions.split('\n')
+          .filter(
+            (line) =>
+              !line.includes(added[id]!) &&
+              !line.includes('deeper security look') &&
+              !line.includes('security advisory'),
+          )
+          .join('\n'),
+      });
+      const ids = Object.keys(added);
+      const edited = { ...before('code-reviewer'), instructions: 'My own way.' };
+      const office = testOffice({
+        agentTypes: [...ids.filter((id) => id !== 'code-reviewer').map(before), edited].map(
+          onOther,
+        ),
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect({
+        failure,
+        upgraded: ids
+          .filter((id) => id !== 'code-reviewer')
+          .map(
+            (id) =>
+              office.agentTypes.all().find((type) => type.id === id)?.instructions ===
+              current(id).instructions,
+          ),
+        kept: office.agentTypes.all().find((type) => type.id === 'code-reviewer')?.instructions,
+      }).toEqual({
+        failure: undefined,
+        upgraded: [true, true, true, true, true],
+        kept: 'My own way.',
+      });
+    });
+
     it('reports a storage failure while bringing a built-in up to date', async () => {
       // Arrange
       const office = testOffice({
