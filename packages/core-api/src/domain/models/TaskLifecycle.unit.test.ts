@@ -1,6 +1,7 @@
 import { TestModels } from '../../../test/TestModels';
 import { InvalidTaskFailure } from './InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from './InvalidTaskTransitionFailure';
+import { MessageAlreadySentFailure } from './MessageAlreadySentFailure';
 import type { PermissionRequest, Task, TaskStatus } from './Task';
 
 const models = new TestModels();
@@ -472,6 +473,32 @@ describe('TaskLifecycle', () => {
       const [, failure] = models.taskLifecycle.queueMessage(newTask(), '  ', LATER);
 
       expect(failure).toEqual(new InvalidTaskFailure('A message needs some text.'));
+    });
+
+    describe('unqueueMessage', () => {
+      const queued = () => newTask({ queuedMessages: ['one', 'two', 'one'] });
+
+      it('removes the message at the index', () => {
+        const [task] = models.taskLifecycle.unqueueMessage(queued(), 1, 'two', LATER);
+
+        expect(task).toEqual({ ...queued(), queuedMessages: ['one', 'one'], updatedAt: LATER });
+      });
+
+      it('removes exactly one of two equal messages', () => {
+        const [task] = models.taskLifecycle.unqueueMessage(queued(), 2, 'one', LATER);
+
+        expect(task!.queuedMessages).toEqual(['one', 'two']);
+      });
+
+      it.each([
+        ['out of range', 5, 'one'],
+        ['negative', -1, 'one'],
+        ['different text (the queue was already sent)', 0, 'two'],
+      ])('fails when the index is %s', (_, index, text) => {
+        const [, failure] = models.taskLifecycle.unqueueMessage(queued(), index, text, LATER);
+
+        expect(failure).toEqual(new MessageAlreadySentFailure(queued().id));
+      });
     });
   });
 

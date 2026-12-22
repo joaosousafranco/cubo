@@ -268,6 +268,15 @@ export class OfficeSelectors {
     return BOARD_COLUMNS.find((column) => column === display.state);
   }
 
+  /** Whether the turn that ended asks the user something. */
+  needsReply(task: TaskView): boolean {
+    return (
+      task.status === 'idle' &&
+      (task.needsReply?.length ?? 0) > 0 &&
+      task.queuedMessages.length === 0
+    );
+  }
+
   /** A floor's counts, as the whiteboard's columns count them (`boardColumnOf`). */
   floorActivity(snapshot: OfficeSnapshot, floorId: string): FloorActivity {
     const columns = this.openTasksOnFloor(snapshot, floorId).map((task) =>

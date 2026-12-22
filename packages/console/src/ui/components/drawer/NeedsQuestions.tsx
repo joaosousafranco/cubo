@@ -4,6 +4,7 @@ import { MessageCircleQuestion, Send } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Answers } from '../../../domain/models/Answers';
+import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { Button } from '../primitives/button';
 import { Textarea } from '../primitives/textarea';
@@ -30,8 +31,10 @@ function recommendedOf(question: Question): string | undefined {
  * agent recommends opens picked and starred. The answers given go to the task as one message.
  */
 export function NeedsQuestions({ task, personName }: { task: TaskView; personName: string }) {
+  const selectors = useInjection(OfficeSelectors);
   const questions = task.needsReply ?? [];
-  if (task.status !== 'idle' || questions.length === 0) return null;
+  // An answer already queued is on its way, so the card has nothing left to ask; taking it back brings the card back.
+  if (!selectors.needsReply(task)) return null;
   return (
     <QuestionsCard
       key={JSON.stringify(questions)}
@@ -64,6 +67,7 @@ function QuestionsCard({
       }),
     ),
   );
+  const [sending, setSending] = useState(false);
   const [own, setOwn] = useState<Readonly<Record<number, string>>>({});
   const given = (question: Question, index: number) => {
     const answer = question.options.length === 0 ? OTHER : answers[index];
@@ -73,6 +77,11 @@ function QuestionsCard({
     const answer = given(question, index);
     return answer ? [{ question: question.text, answer }] : [];
   });
+  const sendAnswers = async () => {
+    setSending(true);
+    await run('tasks.send', { taskId, text: replies.replyText(picked) });
+    setSending(false);
+  };
   const pick = (index: number, answer: Answer) =>
     setAnswers((current) => {
       const { [index]: previous, ...rest } = current;
@@ -158,8 +167,8 @@ function QuestionsCard({
       <Button
         size="sm"
         className="self-start"
-        disabled={picked.length === 0}
-        onClick={() => void run('tasks.send', { taskId, text: replies.replyText(picked) })}
+        disabled={picked.length === 0 || sending}
+        onClick={() => void sendAnswers()}
       >
         <Send />
         {picked.length === 0 ? t('needs.sendNone') : t('needs.send', { count: picked.length })}
