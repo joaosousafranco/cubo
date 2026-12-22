@@ -80,7 +80,7 @@ export type TaskFlow = {
  */
 export type StateDetail =
   | { readonly kind: 'with'; readonly name: string; readonly more: number }
-  | { readonly kind: 'starting' | 'finishing' | 'merging' };
+  | { readonly kind: 'starting' | 'finishing' | 'merging' | 'monitoring' };
 
 const STOPPED = new Set(['stopped', 'failed']);
 
@@ -140,6 +140,7 @@ export class TaskTree {
     const [first, ...rest] = names;
     if (first !== undefined) return { kind: 'with', name: first, more: rest.length };
     if (display.on === 'finishing') return { kind: 'finishing' };
+    if (display.on === 'watching') return { kind: 'monitoring' };
     return display.on === 'merge' ? { kind: 'merging' } : undefined;
   }
 

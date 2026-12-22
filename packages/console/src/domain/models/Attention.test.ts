@@ -255,6 +255,29 @@ describe('Attention', () => {
     });
   });
 
+  it('counts each person needing you once, across floors, never a quiet desk, failed or closed work', () => {
+    // Arrange
+    const ask = [{ text: 'Which?', options: [] }];
+    const snapshot = aSnapshot({
+      tasks: [
+        aTask({ id: 'a1', staffId: 'staff-1', floorId: 'f1', status: 'idle', needsReply: ask }),
+        aTask({ id: 'a2', staffId: 'staff-1', floorId: 'f1', status: 'idle', needsReply: ask }),
+        aTask({ id: 'b1', staffId: 'staff-2', floorId: 'f2', status: 'idle', needsReply: ask }),
+        aTask({ id: 'd1', staffId: 'staff-3', desk: true, status: 'idle', needsReply: ask }),
+        aTask({ id: 'd2', staffId: 'staff-4', desk: true, status: 'idle' }),
+        aTask({ id: 'x', staffId: 'staff-5', status: 'failed' }),
+        aTask({ id: 'y', staffId: 'staff-6', status: 'closed' }),
+        aTask({ id: 'n', staffId: undefined, status: 'waiting' }),
+      ],
+    });
+
+    // Act
+    const count = attention.peopleNeedingYou(snapshot);
+
+    // Assert
+    expect(count).toBe(4);
+  });
+
   it('rings the bell for a rewound task: it waits for the user to send it a message', () => {
     // Arrange
     const rewound = aTask({ id: 'rewound', status: 'idle', recap: 'The conversation up to there' });

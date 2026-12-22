@@ -9,7 +9,7 @@ export type SignState = PersonState;
 export const SIGN_STATES: readonly SignState[] = [...TASK_STATES, 'closed', 'noTask'];
 
 /** What someone at work can be seen doing, in the order a legend lists them; thinking shows as plain work. */
-export const WORK_POSES = ['typing', 'reading', 'running', 'browsing'] as const;
+export const WORK_POSES = ['typing', 'reading', 'running', 'browsing', 'watching'] as const;
 
 export type WorkPose = (typeof WORK_POSES)[number];
 

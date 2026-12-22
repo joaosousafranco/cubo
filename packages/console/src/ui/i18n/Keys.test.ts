@@ -26,7 +26,7 @@ const BUILT_KEYS = [
   'autonomy.{careful,balanced,autopilot}',
   'autonomy.*Hint',
   'autonomy.kinds.*',
-  'bubble.{thinking,compacting,new}',
+  'bubble.{thinking,compacting,new,monitoring}',
   'card.ended.*',
   'card.for.*',
   'catchUp.outcome.*',

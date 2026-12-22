@@ -175,6 +175,23 @@ export class Attention {
     return { decisions, tone };
   }
 
+  /**
+   * How many people need you across the whole office: the distinct people whose open tasks show Needs you, as the tab's
+   * title counts them. A desk counts only while it asks; failed tasks and proposed rules never do.
+   */
+  peopleNeedingYou(snapshot: Pick<OfficeSnapshot, 'tasks'>): number {
+    const people = new Set(
+      snapshot.tasks
+        .filter(
+          (task) =>
+            task.status !== 'closed' &&
+            this.selectors.displayStateOf(snapshot, task).state === 'needsYou',
+        )
+        .map((task) => task.staffId ?? `task:${task.id}`),
+    );
+    return people.size;
+  }
+
   /** Whether a notice is of the office looking after itself, kept apart from the updates. */
   isHealth(notice: Notice): boolean {
     return HEALTH_KINDS.includes(notice.kind);
