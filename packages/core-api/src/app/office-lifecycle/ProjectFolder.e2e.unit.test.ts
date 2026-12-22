@@ -88,7 +88,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
     );
     await vi.waitFor(
       () => expect(office.task(task.id)).toEqual(expect.objectContaining({ status: 'idle' })),
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     return { taskId: task.id, worktree: office.task(task.id)?.worktree?.path };
   }
@@ -107,7 +107,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         expect(text).not.toBe('');
         expect(office.task(taskId)?.status).toBe('idle');
       },
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     return text;
   }
@@ -158,7 +158,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         floor: officeFolders(await gitStatus(office.project)),
         worktree: worktree ? officeFolders(await gitStatus(worktree)) : 'none',
       }).toEqual({ hasWorktree: true, floor: [], worktree: [] });
-    }, 40_000);
+    });
 
     it('writes the library into the floor once the floor switches it on', async () => {
       // Arrange
@@ -177,7 +177,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         skill: written.includes('.agents/skills/test-first-change/SKILL.md'),
         agentType: written.includes('.agents/agents/software-engineer.md'),
       }).toEqual({ skill: true, agentType: true });
-    }, 40_000);
+    });
 
     it('takes out only the office’s files from a floor that had them, and keeps the user’s own', async () => {
       // Arrange: the office wrote the library before, as it did before the switch existed.
@@ -208,7 +208,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         left: ['.agents/skills/mine/SKILL.md'],
         mine: 'Mine.\n',
       });
-    }, 60_000);
+    });
 
     it('removes every untouched office file and the folders left empty, keeping the harness folder itself, when the switch goes off', async () => {
       // Arrange
@@ -236,7 +236,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         notices: [{ removed: written.length, kept: 0 }],
         record: [],
       });
-    }, 60_000);
+    });
 
     it('keeps what the user edited or put in place of an office file, removes a link by itself, and says so once', async () => {
       // Arrange
@@ -283,7 +283,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         notices: [{ removed: written.length - 2, kept: 2 }],
         left: [edited, `${folded}/inside.md`].sort(),
       });
-    }, 60_000);
+    });
 
     it('removes from an old record without hashes only the files equal to what the office would write now', async () => {
       // Arrange: the record is from before hashes, and the user edited one of its files since.
@@ -319,7 +319,7 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         notices: [{ removed: record.paths.length - 1, kept: 1 }],
         left: [edited],
       });
-    }, 60_000);
+    });
 
     it('lets an agent list and read its skills through the office tools with nothing in the project', async () => {
       // Arrange
@@ -342,6 +342,6 @@ describe('The project folder (end to end with a real ACP agent process)', () => 
         read: read.includes('name: test-first-change') && !read.startsWith('turn '),
         project: officeFolders(await gitStatus(office.project)),
       }).toEqual({ listed: true, read: true, project: [] });
-    }, 60_000);
+    });
   });
 });

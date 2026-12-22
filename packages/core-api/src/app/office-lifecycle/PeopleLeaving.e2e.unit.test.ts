@@ -8,7 +8,7 @@ const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
 const records = z.array(z.record(z.string(), z.unknown()));
-const WAIT = { timeout: 20_000, interval: 50 };
+const WAIT = { timeout: 4_500, interval: 10 };
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 
 /**
@@ -122,7 +122,7 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
         countdown: staff.some((member) => 'releaseAt' in member),
         left: await leftNotices(),
       }).toEqual({ closed: true, ana: false, countdown: false, left: [['Ana']] });
-    }, 60_000);
+    });
 
     it('still fires a person at work at once, and still takes an earlier console’s lounge firing without firing anyone', async () => {
       // Arrange
@@ -151,7 +151,7 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
         staff: expect.arrayContaining(['Rui']),
       });
       expect(await names()).not.toContain('Ana');
-    }, 60_000);
+    });
 
     it('on the first start, lets go at once the people an earlier office hired for tasks and kept waiting in the lounge, in one notice, and keeps those hired by hand', async () => {
       // Arrange: an office of an earlier build, its lounge counting down.
@@ -215,6 +215,6 @@ describe('People leave when nothing holds them (end to end with a real ACP agent
         hired: notices.filter((notice) => notice.kind === 'hired').length,
         staffing: stored.staffing,
       }).toEqual({ skipped: false, hired: 4, staffing: { release: true, releaseAfterHours: 48 } });
-    }, 90_000);
+    });
   });
 });

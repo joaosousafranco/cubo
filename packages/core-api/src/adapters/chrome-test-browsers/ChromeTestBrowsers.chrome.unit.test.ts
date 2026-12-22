@@ -109,5 +109,5 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
       existsSync(join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser')),
     ]).toEqual([true, true, true, false]);
     rmSync(root, { recursive: true, force: true });
-  }, 60000);
+  });
 });

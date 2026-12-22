@@ -128,7 +128,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     );
     await vi.waitFor(
       () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     const transcriptBefore = await office.transcript(task.id);
     await office.stop();
@@ -215,7 +215,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
             turns: 1,
           }),
         ),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     await office.flushEvents();
     const transcript = await office.transcript(task.id);
@@ -230,7 +230,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     expect(events.some((event) => event.type === 'transcript' && event.taskId === task.id)).toBe(
       true,
     );
-  }, 20_000);
+  });
 
   it('stops only once the turns being read and what follows their reading have ended', async () => {
     // Arrange: the reading of the turn waits until the test lets it end.
@@ -270,7 +270,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       prompt: 'hello there',
       target: { kind: 'person', staffId: person.id },
     });
-    await vi.waitFor(() => expect(read).toHaveBeenCalled(), { timeout: 15_000 });
+    await vi.waitFor(() => expect(read).toHaveBeenCalled(), { timeout: 4_500 });
 
     // Act
     let stopped = false;
@@ -287,7 +287,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       stoppedWhileReading: false,
       finishedBeforeStop: true,
     });
-  }, 20_000);
+  });
 
   it('lets the office pick the agent type and name the task through its own harness', async () => {
     // Arrange
@@ -318,7 +318,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     await vi.waitFor(
       () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
       {
-        timeout: 15_000,
+        timeout: 4_500,
       },
     );
     const snapshot = await office.snapshot();
@@ -335,7 +335,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       hired: [[echo.id, true]],
       departments: ['Aardvark'],
     });
-  }, 30_000);
+  });
 
   describe('the floor director', () => {
     /** The office as `main` serves it: the commands, and the tools agents reach over HTTP MCP. */
@@ -359,7 +359,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
             `no reply saying "${marker}"; last: ${last && 'text' in last ? last.text.slice(0, 300) : ''}`,
           ).not.toBe('');
         },
-        { timeout: 40_000, interval: 100 },
+        { timeout: 4_500, interval: 10 },
       );
       return reply;
     }
@@ -475,7 +475,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
         heard: true,
         refused: expect.stringContaining('Only the floor director may use this tool.'),
       });
-    }, 120_000);
+    });
   });
 
   it('makes an agent type from its instructions alone, named by the office and run on its harness', async () => {
@@ -518,7 +518,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     await vi.waitFor(
       () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
       {
-        timeout: 15_000,
+        timeout: 4_500,
       },
     );
     const snapshot = await office.snapshot();
@@ -541,7 +541,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       anyHarness: true,
       ran: true,
     });
-  }, 30_000);
+  });
 
   it('moves an any-harness type to the office harness the user picks next', async () => {
     // Arrange
@@ -566,7 +566,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     expect(snapshot?.agentTypes.find((each) => each.id === agentType.id)).toEqual(
       expect.objectContaining({ title: 'Helper', harnessId: second.id, anyHarness: true }),
     );
-  }, 30_000);
+  });
 
   it('takes the title from the instructions when the office model cannot answer', async () => {
     // Arrange
@@ -591,7 +591,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
     expect(snapshot?.agentTypes.find((each) => each.id === agentType.id)).toEqual(
       expect.objectContaining({ title: 'Review every change for security', anyHarness: true }),
     );
-  }, 30_000);
+  });
 
   it('refuses an agent type with neither a title nor instructions', async () => {
     // Arrange
@@ -760,7 +760,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
       await vi.waitFor(
         () => expect(office.tasks().find((t) => t.id === task.id)?.status).toBe('idle'),
         {
-          timeout: 15_000,
+          timeout: 4_500,
         },
       );
       const transcript = await office.transcript(task.id);
@@ -775,7 +775,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
             entry.kind === 'agent' && 'text' in entry && entry.text.includes('hello there'),
         ),
       }).toEqual({ engineer: { harnessId: fake, anyHarness: true }, taskHarness: fake, ran: true });
-    }, 30_000);
+    });
 
     it('keeps a moved built-in on any harness when its AGENT.md is saved unchanged', async () => {
       // Arrange
@@ -877,7 +877,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
           anyHarness: true,
         }),
       );
-    }, 30_000);
+    });
 
     it('names a type saved from the new-type template by its instructions when the office’s model fails', async () => {
       // Arrange
@@ -900,7 +900,7 @@ describe('Office (end to end with a real ACP agent process)', () => {
           anyHarness: true,
         }),
       );
-    }, 30_000);
+    });
 
     it('moves a predecessor still as shipped on Claude Code to an any-harness successor', async () => {
       // Arrange

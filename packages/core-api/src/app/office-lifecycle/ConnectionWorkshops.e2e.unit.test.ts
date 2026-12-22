@@ -55,14 +55,14 @@ describe('Connection workshops (end to end with a real ACP agent process)', () =
         expect((await office.snapshot()).workshops?.find((one) => one.id === id)?.working).toBe(
           false,
         ),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     await writeFile(join(folderOf(id), 'CONNECTION.md'), text);
     await office.run('workshops.send', { workshopId: id, text: 'That is it.' });
     await vi.waitFor(
       async () =>
         expect((await office.snapshot()).workshops?.find((one) => one.id === id)?.draft).toBe(text),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
   }
 
@@ -157,7 +157,7 @@ describe('Connection workshops (end to end with a real ACP agent process)', () =
     );
     await vi.waitFor(
       async () => expect((await office.snapshot()).workshops?.[0]?.working).toBe(false),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     const titled = JSON.stringify((await office.snapshot()).workshops).includes(told);
     // The agent copies the secret into a note of its own and into its draft.

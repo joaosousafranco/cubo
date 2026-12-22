@@ -103,7 +103,7 @@ describe('McpConnections', () => {
         added: 'added hi\n[image]',
         failed: new ConnectorCallFailure('it broke'),
       });
-    }, 30_000);
+    });
 
     it('says so when the server does not start', async () => {
       // Act

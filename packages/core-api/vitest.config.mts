@@ -1,26 +1,12 @@
-import { fileURLToPath } from 'node:url';
-
-import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
+import { baseConfig, runOrder, unitProjects } from './test/vitest-projects.mts';
+
 export default defineConfig({
-  esbuild: false,
-  oxc: false,
-  plugins: [swc.vite()],
-  resolve: {
-    alias: [
-      {
-        find: /^@cubo\/contract\/(.*)$/,
-        replacement: fileURLToPath(new URL('../contract/src/$1', import.meta.url)),
-      },
-    ],
-  },
+  ...baseConfig,
   test: {
-    globals: true,
-    environment: 'node',
-    setupFiles: ['./test/test.setup.ts'],
-    include: ['src/**/*.unit.test.ts'],
-    testTimeout: 20000,
+    sequence: runOrder,
+    projects: unitProjects(),
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
@@ -33,8 +19,5 @@ export default defineConfig({
       ],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
-  },
-  ssr: {
-    noExternal: [/@jsfsi-core\/.*/],
   },
 });

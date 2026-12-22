@@ -70,7 +70,7 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
           expect(office.tasks().find((each) => each.id === task.id)).toEqual(
             expect.objectContaining({ status: 'idle', turns }),
           ),
-        { timeout: 15_000 },
+        { timeout: 4_500 },
       );
     await idleAfter(1);
     // The user's next message: a session over the between-turns limit compacts before it.
@@ -99,7 +99,7 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
       echoed: [],
     });
     expect(compactions[0]).toEqual(expect.objectContaining({ before: 500_000 }));
-  }, 20_000);
+  });
 
   it('compacts before the next prompt when a turn ended over the between-turns limit', async () => {
     // Act
@@ -115,5 +115,5 @@ describe('Automatic compaction (end to end with a real ACP agent process)', () =
       ],
       echoed: [],
     });
-  }, 20_000);
+  });
 });

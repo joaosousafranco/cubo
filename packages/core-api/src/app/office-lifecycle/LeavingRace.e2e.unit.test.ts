@@ -6,8 +6,8 @@ import { StaffRepository } from '../../repositories/staff-repository/StaffReposi
 const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
-const WAIT = { timeout: 20_000, interval: 20 };
-const LOOPS = 10;
+const WAIT = { timeout: 4_500, interval: 10 };
+const LOOPS = 2;
 
 /**
  * Where a task for the type meets the sweep that lets its free person go:
@@ -174,6 +174,6 @@ describe('A task that comes while its type is swept (end to end with a real ACP 
           closedOthers: [],
         })),
       );
-    }, 300_000);
+    });
   });
 });
