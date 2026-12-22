@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 
 import { useSnapshot } from '../../app/OfficeHooks';
 import { useDock } from './DockControl';
-import { addDesign, type DockState, designPane, withDesign } from './DockState';
+import { addDesign, type DockState, designIdsOn, designPane, withDesign } from './DockState';
 
 type Arrival = { readonly id: string; readonly kind: DesignKind };
 
@@ -36,25 +36,24 @@ export function useDesignArrivals(floorId: string | undefined): void {
   useEffect(() => {
     const before = seen.current;
     const drawn = new Set(designs.map((design) => design.id));
-    const onFloorOf = (design: { readonly floorId: string }) =>
-      designs.filter((other) => other.floorId === design.floorId).map((other) => other.id);
     seen.current = new Map(designs.map((design) => [design.id, design.version]));
     const arrived = before
       ? designs.filter((design) => (before.get(design.id) ?? 0) < design.version)
       : [];
     if (arrived.length > 0)
       change((now) =>
-        arrived.reduce((dock, design) => addDesign(dock, design.id, onFloorOf(design)), now),
+        arrived.reduce(
+          (dock, design) => addDesign(dock, design.id, designIdsOn(designs, design.floorId)),
+          now,
+        ),
       );
     const newest = new Map([...away.current].filter(([, entry]) => drawn.has(entry.id)));
     for (const design of arrived) newest.set(design.floorId, { id: design.id, kind: design.kind });
     const here = floorId ? newest.get(floorId) : undefined;
     if (floorId) newest.delete(floorId);
     away.current = newest;
-    if (here && !isTyping()) {
-      const sameFloor = designs
-        .filter((other) => other.floorId === floorId)
-        .map((other) => other.id);
+    if (floorId && here && !isTyping()) {
+      const sameFloor = designIdsOn(designs, floorId);
       change((now) =>
         shouldOpen(now, here) ? withDesign(now, here.id, here.kind, sameFloor) : now,
       );
