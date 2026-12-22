@@ -66,6 +66,26 @@ describe('SECURITY_SKILLS', () => {
     );
   });
 
+  it('each has the trade-offs section: the user decides, accepting the risk is an option, decisions are recorded', () => {
+    // Act
+    const found = withSecurityReview().map((skill) => ({
+      id: skill.id,
+      section: skill.text.includes('## Trade-offs: the user decides'),
+      risk: skill.text.includes('accepting the risk'),
+      record: skill.text.includes('`record-a-decision`'),
+    }));
+
+    // Assert
+    expect(found).toEqual(
+      withSecurityReview().map((skill) => ({
+        id: skill.id,
+        section: true,
+        risk: true,
+        record: true,
+      })),
+    );
+  });
+
   it('name the standards they follow and keep reports private', () => {
     // Act
     const text = (id: string) => withSecurityReview().find((skill) => skill.id === id)?.text ?? '';

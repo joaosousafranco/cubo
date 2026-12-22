@@ -153,6 +153,36 @@ describe('RulesService', () => {
       });
     });
 
+    it('shows the trade-offs rule on, without telling again, in an office that met the earlier security rules', async () => {
+      // Arrange
+      const earlier = SECURITY_RULES.filter((rule) => rule.id !== 'builtin:security-tradeoffs').map(
+        ({ off: _off, ...rule }) => rule,
+      );
+      const { service, events } = setup(earlier);
+
+      // Act
+      await service.load();
+
+      // Assert
+      const rule = service.list().find((each) => each.id === 'builtin:security-tradeoffs');
+      const block = models.ruleMatching.rulesBlock(
+        service.forPlace({ floorId: 'floor-1', agentTypeId: 'product-owner' }),
+      );
+      expect({
+        kind: rule?.kind,
+        title: rule?.title,
+        off: rule?.off,
+        told: events.ofType('notice'),
+        inBlock: block.includes('- Let the user decide security trade-offs: '),
+      }).toEqual({
+        kind: 'instruction',
+        title: 'Let the user decide security trade-offs',
+        off: undefined,
+        told: [],
+        inBlock: true,
+      });
+    });
+
     it('tells an office with floors but no rules yet, and lets the user switch the publishing limit on', async () => {
       // Arrange
       const { service, events } = setup();
@@ -695,7 +725,7 @@ describe('RulesService', () => {
     });
   });
 
-  it('puts the six security instructions and the security limits in a new task’s rules block, without the publishing limit', async () => {
+  it('puts the seven security instructions and the security limits in a new task’s rules block, without the publishing limit', async () => {
     // Arrange
     const { service } = setup([], []);
     await service.load();
@@ -722,7 +752,7 @@ describe('RulesService', () => {
       ].map((text) => block.includes(text)),
       publish: block.includes('npm publish') || block.includes('yarn publish'),
     }).toEqual({
-      instructions: 6,
+      instructions: 7,
       allInstructionsPresent: true,
       limits: [true, true, true, true, true, true, true, true, true],
       publish: false,

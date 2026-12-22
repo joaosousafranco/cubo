@@ -2080,6 +2080,10 @@ export const pt: Dictionary = {
         title: 'Nunca desligar a segurança para passar nas verificações',
         text: 'Não desatives verificações TLS, auditorias de segurança, regras de lint de segurança, autenticação ou testes para fazer uma verificação passar; corrige a causa ou pergunta ao utilizador.',
       },
+      securityTradeoffs: {
+        title: 'Deixar o utilizador decidir os compromissos de segurança',
+        text: 'Quando uma medida de segurança custa dinheiro, tempo, usabilidade, desempenho ou consistência, não a apliques nem a abandones em silêncio: mostra ao utilizador as opções, incluindo aceitar o risco, com o que cada uma custa e deixa em aberto, recomenda uma e deixa o utilizador decidir.',
+      },
       realPackagesOnly: {
         title: 'Confirmar que um pacote é real antes de o adicionar',
         text: 'Antes de adicionar uma dependência, confirma que é o pacote que queres: nome exato, publicador, idade, transferências e repositório. Não permitas os seus scripts de instalação a não ser que o projeto já os permita.',

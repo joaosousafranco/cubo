@@ -55,6 +55,10 @@ const BUILT_IN_TEXT = {
     title: 'rules.builtInText.realPackagesOnly.title',
     text: 'rules.builtInText.realPackagesOnly.text',
   },
+  'builtin:security-tradeoffs': {
+    title: 'rules.builtInText.securityTradeoffs.title',
+    text: 'rules.builtInText.securityTradeoffs.text',
+  },
   'builtin:report-vulnerabilities-privately': {
     title: 'rules.builtInText.reportVulnerabilitiesPrivately.title',
     text: 'rules.builtInText.reportVulnerabilitiesPrivately.text',
