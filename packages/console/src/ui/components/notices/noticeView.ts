@@ -145,6 +145,8 @@ export function noticeView(
         detail: t('toast.recoveredDetail'),
         tone: 'warning',
       };
+    case 'securityRules':
+      return { title: t('toast.securityRules', { count: notice.count }), tone: 'info' };
     case 'taskFailed':
       return {
         title: t('toast.taskFailed', { title: notice.title }),
