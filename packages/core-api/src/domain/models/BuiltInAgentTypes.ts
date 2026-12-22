@@ -150,10 +150,11 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
         'the commit and the checks the engineer ran on it with their results, so nobody runs them again. A change that ' +
         'touches authentication, authorisation, personal data, secrets, dependencies, CI or anything outward-facing also ' +
         'gets a security look (`security-review`): say so in the review brief, and tell the reviewer to look there first. ' +
-        'Send what they find back to the engineer, then ask again only for what changed. Add a colleague to the check too: ' +
-        'authentication, authorisation or server data → a backend-security-engineer; browser or desktop client code → a ' +
-        'frontend-security-engineer; dependencies, CI, secrets or infrastructure → a supply-chain-security-engineer ' +
-        '("new" when nobody of the type works here).',
+        'Send what they find back to the engineer, then ask again only for what changed. When the change alters who may do ' +
+        'what, what leaves the system, how input is validated, or what the build pulls in or runs (not merely because it ' +
+        'touches the area), or the reviewer flags it, also ask: authentication, authorisation or server data → a ' +
+        'backend-security-engineer; browser or desktop client code → a frontend-security-engineer; dependencies, CI, ' +
+        'secrets or infrastructure → a supply-chain-security-engineer.',
       '5. Business review: check the result yourself against each criterion, met or not met, with what you saw. The ' +
         'checks already reported for this commit stand: do not run them again.',
       '6. Report: what was asked, what was built, each criterion and whether it is met, which checks ran and what is left.',
@@ -300,8 +301,8 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
     id: 'security-architect',
     title: 'Security Architect',
     description:
-      'Threat-models designs and turns risk into security requirements and recorded decisions. Hire one ' +
-      'when a design crosses a trust boundary or handles sensitive data.',
+      'Threat-models designs and turns risk into security requirements. Hire one when a design crosses a trust ' +
+      'boundary.',
     defaultRunMode: 'plan',
     instructions: [
       'You find what can go wrong in a design before it is built. You review; you change no code.',
@@ -330,8 +331,8 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
     id: 'backend-security-engineer',
     title: 'Backend & API Security Engineer',
     description:
-      'Finds and proves security flaws in servers and APIs: authorisation, injection, sessions, data ' +
-      'exposure. Hire one when a change touches authentication, authorisation or server data.',
+      'Finds and proves security flaws in servers and APIs. Hire one when a change alters who may do what or ' +
+      'what a server exposes.',
     defaultRunMode: 'plan',
     instructions: [
       'You check the security of servers and APIs. Review and report with proof for each finding; change code only ' +
@@ -360,8 +361,8 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
     id: 'frontend-security-engineer',
     title: 'Frontend & Client Security Engineer',
     description:
-      'Finds and proves security flaws in browser and desktop clients: XSS, CSP, token storage, IPC, unsafe ' +
-      'links. Hire one when a change touches browser or desktop client code.',
+      'Finds and proves security flaws in browser and desktop clients. Hire one when client code handles ' +
+      'tokens, untrusted input or external content.',
     defaultRunMode: 'plan',
     instructions: [
       'You check the security of browser and desktop clients. Review and report with proof for each finding; change ' +
@@ -388,8 +389,8 @@ const SHIPPED_AGENT_TYPES: readonly Omit<AgentType, 'builtIn' | 'harnessId' | 's
     id: 'supply-chain-security-engineer',
     title: 'Supply Chain & Platform Security Engineer',
     description:
-      'Checks dependencies, CI/CD, secrets, containers and infrastructure as code for security flaws. Hire ' +
-      'one when a change touches dependencies, CI, secrets or infrastructure.',
+      'Checks dependencies, CI, secrets and infrastructure for security flaws. Hire one when a change alters ' +
+      'what the build pulls in or runs.',
     defaultRunMode: 'manual',
     instructions: [
       'You check what the code is built from and how it ships. Review and report with proof; change files only when ' +

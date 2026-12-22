@@ -289,7 +289,10 @@ describe('OfficeBootstrap', () => {
           .map((line) =>
             line
               .replace(/ A change that touches authentication.*?look there first\./, '')
-              .replace(/ Add a colleague to the check too:.*?works here\)\./s, '')
+              .replace(
+                / When the change alters who may do what.*?a supply-chain-security-engineer\./s,
+                '',
+              )
               .replace('; a design that crosses a trust boundary → a security-architect too.', '.'),
           );
         return { ...type, instructions: lines.join('\n') };
@@ -336,7 +339,10 @@ describe('OfficeBootstrap', () => {
       const asBefore = (type: AgentType): AgentType => ({
         ...type,
         instructions: type.instructions
-          .replace(/ Add a colleague to the check too:.*?works here\)\./s, '')
+          .replace(
+            / When the change alters who may do what.*?a supply-chain-security-engineer\./s,
+            '',
+          )
           .replace('; a design that crosses a trust boundary → a security-architect too.', '.')
           .replace('(`threat-model`) or a security-architect.', '(`threat-model`).'),
       });
