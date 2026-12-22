@@ -1,6 +1,7 @@
 # Desktop packages for every push to main, published as the latest GitHub Release, and the Homebrew tap's cask.
 # No tests here: every change passes the floor's gates before it is merged. See docs/decisions/0001-desktop-distribution.md.
 # A manual run on another branch only builds the packages, as artifacts of the run: only main publishes.
+# A Release run that failed only because the macOS arm64 runner was starved is rerun by release-retry.yml.
 name: Release
 
 on:
