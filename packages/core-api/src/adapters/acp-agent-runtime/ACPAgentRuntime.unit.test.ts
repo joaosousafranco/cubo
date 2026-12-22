@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { AgentActivity } from '@cubo/contract/kernel/AgentActivity';
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aHarness } from '../../../test/builders';
@@ -28,11 +27,10 @@ import { ACPAgentRuntime } from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
-const TSX = pathToFileURL(require.resolve('tsx')).href;
 
 function fakeHarness(env: Record<string, string> = {}): Harness {
   return aHarness({
-    launch: { kind: 'command', command: process.execPath, args: ['--import', TSX, FIXTURE] },
+    launch: { kind: 'command', command: process.execPath, args: [FIXTURE] },
     env,
   });
 }
@@ -612,7 +610,7 @@ describe('ACPAgentRuntime', () => {
         // Act
         const [session, failure] = await newRuntime().openSession(request(harness).sessionRequest);
         const pid = Number(readFileSync(pidFile, 'utf8'));
-        await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+        await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 4_500 });
 
         // Assert
         expect({ session, failure: failure?.message, running: isRunning(pid) }).toEqual({

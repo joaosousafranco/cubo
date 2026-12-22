@@ -4,6 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aStateMark, aTask } from '../../../../test/fixtures';
+import { flushPromises } from '../../../../test/flush';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import i18n from '../../i18n/i18n';
@@ -365,10 +366,14 @@ describe('FloorWall', () => {
     await user.tab();
     const focused = document.activeElement?.getAttribute('aria-label');
     await user.keyboard('{Enter}');
+    await flushPromises();
     const first = focusedEntry();
     await user.keyboard('{ArrowDown}');
+    await flushPromises();
     const next = focusedEntry();
-    await user.keyboard('{ArrowUp}{Enter}');
+    await user.keyboard('{ArrowUp}');
+    await flushPromises();
+    await user.keyboard('{Enter}');
     const closed = screen.queryByRole('menu');
     emitSnapshot(
       client,

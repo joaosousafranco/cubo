@@ -7,10 +7,10 @@ import type {
 import { ACCESS_OPTIONS } from '@cubo/contract/kernel/FolderAccess';
 import { QUESTION_DECLINE } from '@cubo/contract/kernel/Questions';
 import { TaskStates } from '@cubo/contract/kernel/TaskStates';
-
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { Attention } from '../../../domain/models/Attention';
@@ -209,7 +209,7 @@ describe('DecideList', () => {
     await user.click(screen.getByRole('button', { name: 'Always on this floor' }));
 
     // Assert
-    await waitFor(() => expect(client.commands).toHaveLength(4));
+    await eventually(() => expect(client.commands).toHaveLength(4));
     const allow = { kind: 'allow', title: 'Allow: Run the tests', text: 'Run the tests' };
     expect(client.commands).toEqual([
       { name: 'rules.add', input: { ...allow, floorId: 'floor-1' } },
@@ -380,7 +380,7 @@ describe('DecideList', () => {
       tag: 'Needs you · a question',
       buttons: ['red', 'blue', 'Decline', 'Open task'],
     });
-    await waitFor(() =>
+    await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
         input: { taskId: 't-q', optionId: 'blue' },
@@ -417,7 +417,7 @@ describe('DecideList', () => {
 
     // Assert
     expect(buttons).toEqual(['vermelho', 'Recusar', 'Abrir tarefa']);
-    await waitFor(() =>
+    await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
         input: { taskId: 't-q', optionId: QUESTION_DECLINE },
@@ -468,7 +468,7 @@ describe('DecideList', () => {
       options: ['Try again', 'Leave them out of the copy', 'Work in the folder directly', 'Cancel'],
       always: null,
     });
-    await waitFor(() =>
+    await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.answer',
         input: { taskId: 't-access', optionId: ACCESS_OPTIONS.retry },
@@ -699,7 +699,7 @@ describe('DecideList', () => {
     await user.type(box, '  Use the new rate{Enter}');
 
     // Assert
-    await waitFor(() =>
+    await eventually(() =>
       expect(client.commands).toContainEqual({
         name: 'tasks.send',
         input: { taskId: 'task-1', text: 'Use the new rate' },
@@ -735,7 +735,7 @@ describe('DecideList', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     // Assert
-    await waitFor(() => expect(client.commands).toHaveLength(1));
+    await eventually(() => expect(client.commands).toHaveLength(1));
     expect((box as HTMLInputElement).value).toBe('Carry on');
   });
 

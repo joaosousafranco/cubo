@@ -11,7 +11,7 @@ const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
 
-const WAIT = { timeout: 20_000, interval: 100 };
+const WAIT = { timeout: 4_500, interval: 10 };
 
 async function git(folder: string, ...args: string[]): Promise<string> {
   const [output, failure] = await new GitCommand().run(folder, args);
@@ -145,7 +145,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       const seen = timeline(events, taskId);
       expect(seen.at(-1)).toBe('readyForReview');
       expect(seen.filter((label) => !/^(queued|working|readyForReview)/.test(label))).toEqual([]);
-    }, 40_000);
+    });
 
     it('shows a task starting as queued, then working while it streams', async () => {
       // Arrange
@@ -162,7 +162,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
         first: { state: 'queued', starting: true },
       });
       await office.run('tasks.stop', { taskId });
-    }, 40_000);
+    });
 
     it('shows a task waiting for room as queued while another streams as working', async () => {
       // Arrange: room for one person at a time.
@@ -181,7 +181,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
         next: await shown(next),
       }).toEqual({ status: 'queued', busy: { state: 'working' }, next: { state: 'queued' } });
       await office.run('tasks.stop', { taskId: busy });
-    }, 40_000);
+    });
 
     it('shows a task that asks a permission as needs you, with what to approve', async () => {
       // Arrange
@@ -196,7 +196,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
         expect(display).toMatchObject({ state: 'needsYou', need: 'approve' });
         expect(display && 'title' in display && display.title.length).toBeGreaterThan(0);
       }, WAIT);
-    }, 40_000);
+    });
 
     it('shows a task that asks a form question as needs you · a question', async () => {
       // Arrange
@@ -207,7 +207,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
 
       // Assert
       await until(taskId, { state: 'needsYou', need: 'question' });
-    }, 40_000);
+    });
 
     it('shows a failed turn as failed, never counted as working on the whiteboard', async () => {
       // Arrange
@@ -222,7 +222,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(counts(await office.snapshot())).toEqual({ working: 1, failed: 1, needsYou: 0 });
       await office.run('tasks.stop', { taskId: streaming });
-    }, 40_000);
+    });
 
     it('shows a stopped task as stopped', async () => {
       // Arrange
@@ -235,7 +235,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
 
       // Assert
       await until(taskId, { state: 'stopped' });
-    }, 40_000);
+    });
 
     it('shows a lead whose part went to a colleague as working with colleagues, the colleague named on the part', async () => {
       // Arrange: the colleague's harness streams its reply slowly, so the part is still working when the console looks.
@@ -286,7 +286,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       expect(part?.staffId).toBe(colleague);
       // The console's own reading of this snapshot is in console's RecordedDisplayStates.test.ts.
       await office.run('tasks.stop', { taskId: leadTask });
-    }, 40_000);
+    });
 
     it('ranks a person’s task that needs you above their packet, and counts a failed task apart from the working ones', async () => {
       // Arrange: Ada has a packet in Review and an interrupted turn; Bea's turn failed; Cy streams. The console's own
@@ -324,7 +324,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
         counts: { working: 1, failed: 1, needsYou: 1 },
       });
       await office.run('tasks.stop', { taskId: streaming });
-    }, 40_000);
+    });
   });
 
   describe('a turn the user interrupted, or rewound', () => {
@@ -352,7 +352,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       expect(timeline(events, taskId)).toContain('working');
       expect(office.task(taskId)?.turnInterrupted).toBeUndefined();
       await office.run('tasks.stop', { taskId });
-    }, 40_000);
+    });
 
     it('shows a rewound task as needs you · a message', async () => {
       // Arrange
@@ -370,7 +370,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(rewound.ok).toBe(true);
       await until(taskId, { state: 'needsYou', need: 'message' });
-    }, 40_000);
+    });
   });
 
   describe('a restart between a turn ending and its packet', () => {
@@ -398,7 +398,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       await until(taskId, { state: 'readyForReview' });
       expect(office.task(taskId)?.review).toBeDefined();
-    }, 60_000);
+    });
   });
 
   describe('closed work names its ending', () => {
@@ -419,7 +419,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(shipped.ok).toBe(true);
       await until(taskId, { state: 'closed', ending: 'delivered' });
-    }, 40_000);
+    });
 
     it('shows a packet kept as a branch as kept', async () => {
       // Arrange
@@ -432,7 +432,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(kept.ok).toBe(true);
       await until(taskId, { state: 'closed', ending: 'kept' });
-    }, 40_000);
+    });
 
     it('shows a dropped packet as dropped', async () => {
       // Arrange
@@ -445,7 +445,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(dropped.ok).toBe(true);
       await until(taskId, { state: 'closed', ending: 'dropped' });
-    }, 40_000);
+    });
 
     it('shows a failed task closed by hand as closed, with no ending', async () => {
       // Arrange
@@ -459,7 +459,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(closed.ok).toBe(true);
       await until(taskId, { state: 'closed' });
-    }, 40_000);
+    });
 
     it('shows the task a fired person left as closed, with no ending', async () => {
       // Arrange
@@ -473,7 +473,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       expect(fired.ok).toBe(true);
       await until(taskId, { state: 'closed' });
-    }, 40_000);
+    });
 
     it('shows a helper’s failed part, closed by its lead, as closed and never delivered', async () => {
       // Arrange: the helper's harness fails every session it opens, so the part fails.
@@ -528,7 +528,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       // Assert
       await until(partId, { state: 'closed' });
       expect(office.task(partId)?.outcome).toBeUndefined();
-    }, 60_000);
+    });
   });
 
   describe('a pull request the office follows', () => {
@@ -554,7 +554,7 @@ describe('Display states (end to end with a real ACP agent process)', () => {
       expect(shipped.ok).toBe(true);
       expect(beforeMerge).toEqual({ state: 'working', on: 'merge' });
       await until(taskId, { state: 'closed', ending: 'delivered' });
-    }, 40_000);
+    });
   });
 });
 

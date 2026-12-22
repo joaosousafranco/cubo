@@ -15,7 +15,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/*.unit.test.ts'],
-    testTimeout: 60000,
+    setupFiles: ['./test/test.setup.ts'],
     globalSetup: ['./test/build-server.ts'],
     coverage: {
       provider: 'v8',

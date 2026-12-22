@@ -5,7 +5,7 @@ import type {
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ScenarioMark, SpecChangeView, SpecRequirement } from '@cubo/contract/kernel/Spec';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import {
   aCapability,
@@ -602,18 +602,16 @@ describe('ReviewPage', () => {
 
     // Act
     await user.click(screen.getByRole('button', { name: 'Drop' }));
-    const held = screen.getByRole('button', { name: 'Merge into main' });
-    const disabled = held.hasAttribute('disabled');
+    const disabled = screen
+      .getByRole('button', { name: 'Merge into main' })
+      .hasAttribute('disabled');
     client.releaseCommands();
 
     // Assert
-    expect({
-      disabled,
-      after: await screen.findByRole('button', { name: 'Merge into main' }),
-    }).toEqual({
-      disabled: true,
-      after: expect.not.objectContaining({ disabled: true }),
-    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Merge into main' })).toBeEnabled(),
+    );
+    expect(disabled).toBe(true);
   });
 
   it('asks for changes with a note alone', async () => {

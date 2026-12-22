@@ -76,6 +76,41 @@ describe('WorkshopsController', () => {
   );
 
   describe('#workshops.start', () => {
+    describe('happy path', () => {
+      it('hands the settings the user chose to the service', async () => {
+        // Act
+        const result = await runCommand(app, 'workshops.start', {
+          kind: 'agentType',
+          text: 'x',
+          preferences: { defaultRunMode: 'streamlined', tools: [], skills: ['a', 'b'] },
+        });
+
+        // Assert
+        expect({ result, calls: vi.mocked(workshops.start).mock.calls }).toEqual({
+          result: { ok: true, value: { id: 'workshop-1' } },
+          calls: [
+            [
+              'agentType',
+              'x',
+              { preferences: { defaultRunMode: 'streamlined', tools: [], skills: ['a', 'b'] } },
+            ],
+          ],
+        });
+      });
+
+      it('refuses settings it does not know', async () => {
+        // Act
+        const result = await runCommand(app, 'workshops.start', {
+          kind: 'agentType',
+          text: 'x',
+          preferences: { defaultRunMode: 'reckless' },
+        });
+
+        // Assert
+        expect(result).toMatchObject({ ok: false });
+      });
+    });
+
     describe('error handling', () => {
       it('answers why the workshop could not start', async () => {
         // Arrange

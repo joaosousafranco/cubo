@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-
 import { aSnapshot } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { THEME_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Dock } from '../../components/dock/Dock';
@@ -191,7 +191,9 @@ describe('MenuSheet', () => {
 
     // Assert
     const palette = await screen.findByRole('dialog', { name: 'Search and commands' });
-    await waitFor(() => expect(document.activeElement).toBe(within(palette).getByRole('combobox')));
+    await eventually(() =>
+      expect(document.activeElement).toBe(within(palette).getByRole('combobox')),
+    );
   });
 
   it('gives the focus back to the menu button when the search opened from the menu closes', async () => {
@@ -207,7 +209,7 @@ describe('MenuSheet', () => {
     await user.keyboard('{Escape}');
 
     // Assert
-    await waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the menu' })),
     );
   });
@@ -244,7 +246,7 @@ describe('MenuSheet', () => {
     await user.keyboard('{Escape}');
 
     // Assert
-    await waitFor(() => expect(document.activeElement).toBe(menuButton));
+    await eventually(() => expect(document.activeElement).toBe(menuButton));
     expect(
       document.querySelector('[role="dialog"][data-state="closed"]')?.querySelector('h2')
         ?.textContent,

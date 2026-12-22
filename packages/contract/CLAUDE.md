@@ -14,5 +14,6 @@ src/
 - A change here is a change to the wire: the console and core-api move together, in the same change.
 - No runtime dependency beyond `zod`; no Node or browser APIs.
 - Logic lives in class methods (see the root CLAUDE.md); constants and types are fine as they are.
+- Every test runs within Vitest's default 5 s and never raises its own timeout: `test/test.setup.ts` fails one that does.
 - 100% coverage on every metric for `kernel/` (`contract/` holds schemas and types and is excluded). Gate:
   `npx tsc -p tsconfig.json --noEmit`, `npx biome check src`, `npx vitest run --coverage`, `npm run build`.

@@ -1,6 +1,9 @@
 /**
  * The fake ACP agent every test and local check runs, never a real agent or this computer's credentials.
  *
+ * It runs on Node's own type stripping (`node fake-acp-agent.mts`): erasable TypeScript syntax only, no enums, namespaces
+ * or parameter properties. `tsc` does not check this file, so a test that starts the agent is what catches a breach.
+ *
  * A prompt does something special only when its LAST LINE is a command, `fake: <name> <args>`; anything else is echoed back
  * as `turn <n> | mode <mode> | system <system prompt> | prompt <text>`. The office starts every prompt with its own text
  * (rules, skills, briefs, a colleague's report), and none of it is read as a command: only the last line counts, and a

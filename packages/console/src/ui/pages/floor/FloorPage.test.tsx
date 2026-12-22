@@ -15,6 +15,7 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { readDock } from '../../components/dock/DockState';
+import { HOVER_DELAY_MS } from '../../components/people/PersonHover';
 import i18n from '../../i18n/i18n';
 import { FloorPage } from './FloorPage';
 
@@ -1895,13 +1896,11 @@ describe('FloorPage', () => {
 
     it('shows who someone is after the pointer rests on them a second, and follows them from there', async () => {
       // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
       await user.hover(screen.getByRole('button', { name: 'Ada, Working' }));
-      const card = await screen.findByText(
-        'Software Engineer · Engineering',
-        {},
-        { timeout: 2000 },
-      );
+      await act(() => vi.advanceTimersByTimeAsync(HOVER_DELAY_MS));
+      const card = await screen.findByText('Software Engineer · Engineering');
 
       // Act
       await user.click(screen.getByRole('button', { name: 'Open in the side pane' }));
@@ -2097,7 +2096,7 @@ describe('FloorPage', () => {
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
       const notes = within(scene).getByRole('button', { name: 'Open Release notes, up to date' });
       const opened = async (open: () => Promise<void> | void) => {
-        open();
+        await open();
         const shown = (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected;
         await user.keyboard('{Escape}');
         return shown && screen.queryByRole('dialog', { name: 'Release notes' }) === null;
@@ -2840,10 +2839,12 @@ describe('FloorPage', () => {
       // Arrange
       const { user, client, store } = renderWithOffice(<FloorPage />, { ...route, snapshot });
       client.hold('starts');
-      void store.startTask({
-        floorId: 'floor-1',
-        prompt: 'Tidy the docs\nand more',
-        target: { kind: 'auto' },
+      act(() => {
+        void store.startTask({
+          floorId: 'floor-1',
+          prompt: 'Tidy the docs\nand more',
+          target: { kind: 'auto' },
+        });
       });
       const tray = await screen.findByRole('complementary', { name: 'Queued' });
 
@@ -2865,6 +2866,7 @@ describe('FloorPage', () => {
         sent: 'tasks.cancelStart',
       });
       client.release('starts');
+      await settle();
     });
 
     it('stays out of the way when nothing is queued', () => {

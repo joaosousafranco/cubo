@@ -2,9 +2,9 @@ import type { PlaybookView, RuleView } from '@cubo/contract/contract/OfficeSnaps
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { type RefObject, useState } from 'react';
-
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aFloor, anApp, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { PALETTE_KEY } from '../../../../test/kept-keys';
 import {
   locationSpy,
@@ -244,7 +244,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(field));
+      await eventually(() => expect(document.activeElement).toBe(field));
       field.remove();
     });
 
@@ -265,7 +265,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      await eventually(() => expect(document.activeElement).toBe(fallback));
       fallback.remove();
     });
 
@@ -361,7 +361,7 @@ describe('CommandPalette', () => {
       await user.keyboard('{Escape}');
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(button));
+      await eventually(() => expect(document.activeElement).toBe(button));
     });
 
     it('gives the focus back into a dialog that stays open', async () => {
@@ -384,7 +384,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(opener));
+      await eventually(() => expect(document.activeElement).toBe(opener));
       other.remove();
       fallback.remove();
     });
@@ -406,7 +406,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      await eventually(() => expect(document.activeElement).toBe(fallback));
       drawing.remove();
       fallback.remove();
     });
@@ -428,7 +428,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
 
       // Assert
-      await waitFor(() => expect(document.activeElement).toBe(fallback));
+      await eventually(() => expect(document.activeElement).toBe(fallback));
       opener.remove();
       fallback.remove();
     });
@@ -457,7 +457,7 @@ describe('CommandPalette', () => {
 
       // Assert
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
+      await eventually(() => expect(document.activeElement).toBe(paletteButton()));
     });
 
     it('goes back to what had the focus as Ctrl K opened the palette', async () => {
@@ -473,7 +473,7 @@ describe('CommandPalette', () => {
 
       // Assert
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(field));
+      await eventually(() => expect(document.activeElement).toBe(field));
     });
 
     it('goes back to the palette button when what had the focus as Ctrl K opened the palette is gone', async () => {
@@ -491,7 +491,7 @@ describe('CommandPalette', () => {
       // Assert
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(screen.queryByRole('textbox', { name: 'elsewhere' })).toBeNull();
-      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
+      await eventually(() => expect(document.activeElement).toBe(paletteButton()));
     });
 
     it('goes back to the palette button when nothing had the focus as Ctrl K opened the palette', async () => {
@@ -505,7 +505,7 @@ describe('CommandPalette', () => {
 
       // Assert
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(paletteButton()));
+      await eventually(() => expect(document.activeElement).toBe(paletteButton()));
     });
   });
 

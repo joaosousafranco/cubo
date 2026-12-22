@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { test as baseTest } from 'vitest';
 import { z } from 'zod';
 
 import { ChildServerProcess } from './adapters/child-server-process/ChildServerProcess';
@@ -20,7 +21,9 @@ import { TrayLanguage } from './domain/services/tray-language/TrayLanguage';
 
 const ELECTRON = z.string().parse(createRequire(import.meta.url)('electron'));
 const SERVER_MAIN = join(import.meta.dirname, '../../core-api/dist/src/main.js');
-const STARTS_WITHIN_MS = 30_000;
+// Inside the 5 s a test runs in (test/test.setup.ts); a server that takes longer to start is a failure, not a wait
+const STARTS_WITHIN_MS = 4_500;
+const KILLS_AFTER_MS = 3_000;
 
 /** Prints the Electron marker as the terminal's shell sees it; the echoed command itself never matches `<>` or `<1>`. */
 const PRINT_MARKER =
@@ -75,24 +78,41 @@ class FakeApp implements AppLifecycle {
   }
 }
 
+const handedOut = new Set<number>();
+
+/**
+ * A port nobody listens on and no other test of this file was given: tests run side by side, and a port a probe has
+ * closed could be handed to the next probe before its server has taken it.
+ */
 async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return typeof address === 'object' && address ? address.port : 0;
+  for (;;) {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const port = typeof address === 'object' && address ? address.port : 0;
+    if (!handedOut.has(port)) {
+      handedOut.add(port);
+      return port;
+    }
+  }
 }
 
-describe('DesktopShell with the office server run by Electron as Node', () => {
-  let home = '';
-  let port = 0;
-  let server: RecordedServer;
-  let blocker: Server | undefined;
+/** What a test runs against: its own home, port and server process, so the tests of this file run side by side. */
+type Office = {
+  home: string;
+  port: number;
+  server: RecordedServer;
+  /** Takes the port, so the server finds it in use. */
+  occupyPort(): Promise<void>;
+};
 
-  beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'cubo-desktop-home-'));
-    port = await freePort();
-    server = new RecordedServer(
+const test = baseTest.extend<{ office: Office }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Vitest reads the fixtures a test uses from this destructuring
+  office: async ({}, use) => {
+    const home = await mkdtemp(join(tmpdir(), 'cubo-desktop-home-'));
+    const port = await freePort();
+    const server = new RecordedServer(
       new ChildServerProcess({
         command: ELECTRON,
         args: [SERVER_MAIN, '--no-open'],
@@ -106,57 +126,70 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
         cwd: home,
       }),
     );
-  });
+    let blocker: Server | undefined;
 
-  afterEach(async () => {
+    await use({
+      home,
+      port,
+      server,
+      occupyPort: async () => {
+        const taken = createServer();
+        blocker = taken;
+        await new Promise<void>((resolve) => taken.listen(port, '127.0.0.1', resolve));
+      },
+    });
+
     // A clean stop also closes the office's terminals; a kill is the fallback.
     server.stop();
-    const killLater = setTimeout(() => server.kill(), 10_000);
+    const killLater = setTimeout(() => server.kill(), KILLS_AFTER_MS);
     await vi.waitFor(() => expect(server.exitCode).not.toBeUndefined(), {
       timeout: STARTS_WITHIN_MS,
     });
     clearTimeout(killLater);
     await new Promise<void>((resolve) => (blocker ? blocker.close(() => resolve()) : resolve()));
-    blocker = undefined;
     await rm(home, { recursive: true, force: true });
+  },
+});
+
+function startShell(server: RecordedServer) {
+  const app = new FakeApp();
+  const opened: string[] = [];
+  const errors: { title: string; message: string }[] = [];
+  const menus: (readonly TrayItem[])[] = [];
+  new DesktopShell({
+    server,
+    app,
+    tray: { show: (_tooltip, items) => void menus.push(items) },
+    browser: { open: (url) => void opened.push(url) },
+    dialog: { error: (title, message) => void errors.push({ title, message }) },
+    labels: new TrayLanguage().labelsFor('en-GB'),
+    after: (ms, action) => {
+      const timer = setTimeout(action, ms);
+      return () => clearTimeout(timer);
+    },
+  }).start();
+  const click = (label: string) => menus[0]?.find((item) => item.label === label)?.action();
+  return { app, opened, errors, click };
+}
+
+async function command(url: URL, name: string, body: object): Promise<string> {
+  const response = await fetch(new URL(`/api/commands/${name}`, url), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${url.searchParams.get('token')}`,
+    },
+    body: JSON.stringify(body),
   });
+  return commandResult.parse(await response.json()).value.id;
+}
 
-  function startShell() {
-    const app = new FakeApp();
-    const opened: string[] = [];
-    const errors: { title: string; message: string }[] = [];
-    const menus: (readonly TrayItem[])[] = [];
-    new DesktopShell({
-      server,
-      app,
-      tray: { show: (_tooltip, items) => void menus.push(items) },
-      browser: { open: (url) => void opened.push(url) },
-      dialog: { error: (title, message) => void errors.push({ title, message }) },
-      labels: new TrayLanguage().labelsFor('en-GB'),
-      after: (ms, action) => {
-        const timer = setTimeout(action, ms);
-        return () => clearTimeout(timer);
-      },
-    }).start();
-    const click = (label: string) => menus[0]?.find((item) => item.label === label)?.action();
-    return { app, opened, errors, click };
-  }
-
-  async function command(url: URL, name: string, body: object): Promise<string> {
-    const response = await fetch(new URL(`/api/commands/${name}`, url), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${url.searchParams.get('token')}`,
-      },
-      body: JSON.stringify(body),
-    });
-    return commandResult.parse(await response.json()).value.id;
-  }
-
-  it('opens the running office, with its token, in the browser once', async () => {
+// Each test starts a server of its own on a port of its own, so they run side by side: a start takes
+// a second, and one after another they were most of the package's run.
+describe.concurrent('DesktopShell with the office server run by Electron as Node', () => {
+  test('opens the running office, with its token, in the browser once', async ({ office }) => {
     // Act
-    const { opened } = startShell();
+    const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
     const snapshot = await fetch(
@@ -169,15 +202,15 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
       hasToken: Boolean(url.searchParams.get('token')),
       status: snapshot.status,
     }).toEqual({
-      origin: `http://127.0.0.1:${port}`,
+      origin: `http://127.0.0.1:${office.port}`,
       hasToken: true,
       status: 200,
     });
-  }, 40_000);
+  });
 
-  it('opens the office again from the tray menu', async () => {
+  test('opens the office again from the tray menu', async ({ office }) => {
     // Arrange
-    const { opened, click } = startShell();
+    const { opened, click } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
 
     // Act
@@ -185,11 +218,13 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
 
     // Assert
     expect(opened).toEqual([opened[0], opened[0]]);
-  }, 40_000);
+  });
 
-  it('stops the server cleanly and quits on Quit, after which the office no longer answers', async () => {
+  test('stops the server cleanly and quits on Quit, after which the office no longer answers', async ({
+    office,
+  }) => {
     // Arrange
-    const { app, opened, errors, click } = startShell();
+    const { app, opened, errors, click } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
 
     // Act
@@ -202,57 +237,59 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
 
     // Assert
     expect({
-      exitCode: server.exitCode,
-      saidStopping: server.said.includes('Stopping Cubo…'),
+      exitCode: office.server.exitCode,
+      saidStopping: office.server.said.includes('Stopping Cubo…'),
       errors,
       answered,
     }).toEqual({ exitCode: 0, saidStopping: true, errors: [], answered: false });
-  }, 40_000);
+  });
 
-  it('ends the server at once, without waiting to end it by force, on Quit while it is still starting', async () => {
+  test('ends the server at once, without waiting to end it by force, on Quit while it is still starting', async ({
+    office,
+  }) => {
     // Arrange
-    const { app, opened, errors, click } = startShell();
+    const { app, opened, errors, click } = startShell(office.server);
 
     // Act
     click('Quit');
     await vi.waitFor(() => expect(app.quits).toBe(1), { timeout: STARTS_WITHIN_MS });
 
     // Assert
-    expect({ exitCode: server.exitCode, opened, errors }).toEqual({
+    expect({ exitCode: office.server.exitCode, opened, errors }).toEqual({
       exitCode: 0,
       opened: [],
       errors: [],
     });
-  }, 40_000);
+  });
 
-  it("shows the server's message and quits when the port is already taken", async () => {
+  test("shows the server's message and quits when the port is already taken", async ({
+    office,
+  }) => {
     // Arrange
-    const taken = createServer();
-    blocker = taken;
-    await new Promise<void>((resolve) => taken.listen(port, '127.0.0.1', resolve));
+    await office.occupyPort();
 
     // Act
-    const { app, opened, errors } = startShell();
+    const { app, opened, errors } = startShell(office.server);
     await vi.waitFor(() => expect(app.quits).toBe(1), { timeout: STARTS_WITHIN_MS });
 
     // Assert
-    expect({ opened, errors, exitCode: server.exitCode }).toEqual({
+    expect({ opened, errors, exitCode: office.server.exitCode }).toEqual({
       opened: [],
       errors: [
         {
           title: 'Cubo could not start',
-          message: expect.stringContaining(`Cubo could not listen on 127.0.0.1:${port}`),
+          message: expect.stringContaining(`Cubo could not listen on 127.0.0.1:${office.port}`),
         },
       ],
       exitCode: 1,
     });
-  }, 40_000);
+  });
 
-  it("keeps Electron's run-as-Node marker out of the office's terminals", async () => {
+  test("keeps Electron's run-as-Node marker out of the office's terminals", async ({ office }) => {
     // Arrange
-    const project = join(home, 'project');
+    const project = join(office.home, 'project');
     await mkdir(project);
-    const { opened } = startShell();
+    const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
     const floorId = await command(url, 'floors.open', { path: project });
@@ -282,5 +319,5 @@ describe('DesktopShell with the office server run by Electron as Node', () => {
 
     // Assert
     expect((await printed()).match(/CUBO_MARK<1?>/)?.[0]).toBe('CUBO_MARK<>');
-  }, 60_000);
+  });
 });

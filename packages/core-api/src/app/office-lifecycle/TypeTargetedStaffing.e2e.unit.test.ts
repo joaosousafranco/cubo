@@ -7,7 +7,7 @@ import { GitCommand } from '../../adapters/git-command/GitCommand';
 const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
-const WAIT = { timeout: 20_000, interval: 50 };
+const WAIT = { timeout: 4_500, interval: 10 };
 
 async function git(folder: string, ...args: string[]): Promise<string> {
   const [output, failure] = await new GitCommand().run(folder, args);
@@ -113,7 +113,7 @@ describe('A task for a type (end to end with a real ACP agent process)', () => {
         reviewerTookIt: false,
         taskType: 'software-engineer',
       });
-    }, 40_000);
+    });
 
     it('waits at the working limit with reviewers free, then goes to a person of its type alone', async () => {
       // Arrange: room for one person at a time, taken by a reviewer's long turn; the other reviewer is free.
@@ -151,7 +151,7 @@ describe('A task for a type (end to end with a real ACP agent process)', () => {
         holders: ['software-engineer'],
         reviewerTookIt: false,
       });
-    }, 40_000);
+    });
 
     it('follows the playbook the office chose when the New task dialog leaves it to the office, whatever type was picked', async () => {
       // Arrange: the dialog sends `playbookId: 'auto'` unless the user picks a playbook or "None". The fake agent's echo
@@ -184,6 +184,6 @@ describe('A task for a type (end to end with a real ACP agent process)', () => {
         holder: ['tech-lead'],
       });
       await office.run('tasks.stop', { taskId });
-    }, 40_000);
+    });
   });
 });

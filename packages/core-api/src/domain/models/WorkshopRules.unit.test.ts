@@ -25,6 +25,29 @@ describe('WorkshopRules', () => {
     ]).toEqual([true, true, true]);
   });
 
+  it('turns the settings the user chose into one line of AGENT.md keys, and says nothing when none were chosen', () => {
+    // Act
+    const line = models.workshopRules.preferencesNote({
+      defaultRunMode: 'streamlined',
+      model: 'opus',
+      effort: 'high',
+      tools: [],
+      skills: ['lint', 'review'],
+      recurrent: true,
+      mayWrite: false,
+      mayRun: false,
+    });
+    const some = models.workshopRules.preferencesNote({ tools: ['web', 'browser'] });
+    const none = models.workshopRules.preferencesNote({});
+
+    // Assert
+    expect({ line, some, none }).toEqual({
+      line: 'The user chose these settings; keep them in the AGENT.md frontmatter unless asked to change them: run-mode: streamlined; model: opus; effort: high; tools: none; skills: lint, review; recurrent: true; may-write: false; may-run: false.',
+      some: 'The user chose these settings; keep them in the AGENT.md frontmatter unless asked to change them: tools: web, browser.',
+      none: undefined,
+    });
+  });
+
   it('tells a playbook’s agent the PLAYBOOK.md format and the agent types it may name', () => {
     // Act
     const persona = models.workshopRules.workshopPersona(

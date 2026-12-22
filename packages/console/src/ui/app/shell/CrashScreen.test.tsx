@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-
+import { setupUser } from '../../../../test/user';
 import i18n from '../../i18n/i18n';
 import { CrashBoundary } from './CrashScreen';
 
@@ -42,7 +41,7 @@ describe('CrashBoundary', () => {
     );
 
     // Act
-    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await setupUser().click(screen.getByRole('button', { name: 'Reload' }));
 
     // Assert
     expect({

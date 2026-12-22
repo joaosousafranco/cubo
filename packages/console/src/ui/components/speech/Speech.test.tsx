@@ -2,8 +2,8 @@ import { Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
+import { flushPromises } from '../../../../test/flush';
 import { stubMicrophone } from '../../../../test/microphone';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { MicButton } from './MicButton';
@@ -204,13 +204,15 @@ describe('MicButton', () => {
 
   it('stops by itself after two minutes', async () => {
     // Arrange
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     stubMicrophone();
     const { user, client } = renderWithOffice(<Box />);
     await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
+    await flushPromises();
 
     // Act
     await act(() => vi.advanceTimersByTimeAsync(120_000));
+    await flushPromises();
     vi.useRealTimers();
     await screen.findByRole('button', { name: 'Speak instead of typing' });
 
