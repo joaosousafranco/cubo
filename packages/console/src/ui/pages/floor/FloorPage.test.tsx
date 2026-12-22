@@ -2096,7 +2096,7 @@ describe('FloorPage', () => {
       const scene = screen.getByRole('group', { name: 'The office on orders-api' });
       const notes = within(scene).getByRole('button', { name: 'Open Release notes, up to date' });
       const opened = async (open: () => Promise<void> | void) => {
-        open();
+        await open();
         const shown = (await screen.findByRole('dialog', { name: 'Release notes' })).isConnected;
         await user.keyboard('{Escape}');
         return shown && screen.queryByRole('dialog', { name: 'Release notes' }) === null;
@@ -2839,10 +2839,12 @@ describe('FloorPage', () => {
       // Arrange
       const { user, client, store } = renderWithOffice(<FloorPage />, { ...route, snapshot });
       client.hold('starts');
-      void store.startTask({
-        floorId: 'floor-1',
-        prompt: 'Tidy the docs\nand more',
-        target: { kind: 'auto' },
+      act(() => {
+        void store.startTask({
+          floorId: 'floor-1',
+          prompt: 'Tidy the docs\nand more',
+          target: { kind: 'auto' },
+        });
       });
       const tray = await screen.findByRole('complementary', { name: 'Queued' });
 
@@ -2864,6 +2866,7 @@ describe('FloorPage', () => {
         sent: 'tasks.cancelStart',
       });
       client.release('starts');
+      await settle();
     });
 
     it('stays out of the way when nothing is queued', () => {
