@@ -18,4 +18,18 @@ describe('WORK_SKILLS', () => {
       many: true,
     });
   });
+
+  it('has the security review leave costly security choices to the user', () => {
+    // Arrange
+    const text = WORK_SKILLS.find((skill) => skill.id === 'security-review')?.text ?? '';
+
+    // Act
+    const section = text.includes('## Trade-offs: the user decides');
+
+    // Assert
+    expect({ section, risk: text.includes('accepting the risk included') }).toEqual({
+      section: true,
+      risk: true,
+    });
+  });
 });

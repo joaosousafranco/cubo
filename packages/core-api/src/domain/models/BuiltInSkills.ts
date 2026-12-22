@@ -1,5 +1,6 @@
 import { DOCUMENTATION_SKILLS } from './DocumentationSkills';
 import { MAKE_AN_APP_SKILL } from './MakeAnAppSkill';
+import { SECURITY_SKILLS } from './SecuritySkills';
 import type { Skill } from './Skill';
 import { WORK_SKILLS } from './WorkSkills';
 
@@ -105,4 +106,5 @@ export const BUILT_IN_SKILLS: readonly BuiltInSkill[] = [
   MAKE_AN_APP_SKILL,
   ...WORK_SKILLS,
   ...DOCUMENTATION_SKILLS,
+  ...SECURITY_SKILLS,
 ];

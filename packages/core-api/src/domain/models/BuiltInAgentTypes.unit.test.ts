@@ -29,6 +29,80 @@ describe('BuiltInAgentTypes', () => {
       });
     });
 
+    it('tells the product owner and the tech lead that security trade-offs go to the user as options with costs', () => {
+      // Arrange
+      const ids = ['product-owner', 'tech-lead'];
+
+      // Act
+      const lines = ids.map((id) => {
+        const instructions =
+          BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.instructions ?? '';
+        return (
+          instructions.includes('security measure with a cost') &&
+          instructions.includes('accepting the risk')
+        );
+      });
+
+      // Assert
+      expect(lines).toEqual([true, true]);
+    });
+
+    it('gives the eight security lines to the types they name', () => {
+      // Arrange
+      const marks: Record<string, string> = {
+        'product-owner': '`security-review`',
+        'business-analyst': '`security-requirements`',
+        'tech-lead': '`threat-model`',
+        'software-engineer': 'secure defaults',
+        'code-reviewer': 'tell the person who asked at once',
+        'automation-qa': 'negative tests',
+        'customer-success': '`spot-social-engineering`',
+        'unit-director': 'security risk',
+      };
+
+      // Act
+      const found = Object.entries(marks).map(([id, mark]) =>
+        BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.instructions.includes(mark),
+      );
+
+      // Assert
+      expect(found).toEqual(Object.values(marks).map(() => true));
+    });
+
+    it('lists the security skills on the built-in types that use them', () => {
+      // Arrange
+      const wanted: Record<string, string[]> = {
+        'tech-lead': ['threat-model', 'agent-safety-review'],
+        'business-analyst': ['security-requirements'],
+        'product-owner': ['security-requirements', 'spot-social-engineering'],
+        'software-engineer': [
+          'secure-backend',
+          'secure-frontend',
+          'supply-chain-check',
+          'secrets-hygiene',
+        ],
+        'code-reviewer': [
+          'secure-backend',
+          'secure-frontend',
+          'supply-chain-check',
+          'secrets-hygiene',
+          'agent-safety-review',
+        ],
+        'automation-qa': ['secure-backend'],
+        'customer-success': ['spot-social-engineering'],
+        'unit-director': ['spot-social-engineering'],
+      };
+
+      // Act
+      const listed = Object.entries(wanted).map(([id, skills]) => {
+        const has = BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.skills ?? [];
+        return skills.filter((skill) => !has.includes(skill));
+      });
+
+      // Assert
+      expect(listed).toEqual(Object.values(wanted).map(() => []));
+    });
+
     it('hides no other built-in', () => {
       // Arrange
       const others = BUILT_IN_AGENT_TYPES.filter((type) => type.id !== FLOOR_DIRECTOR_TYPE_ID);

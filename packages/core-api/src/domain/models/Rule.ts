@@ -191,6 +191,11 @@ export const SECURITY_RULES: readonly Rule[] = [
     'Report vulnerabilities privately',
     'Do not put exploit details of an unfixed vulnerability in public issues, pull requests or commit messages; tell the user privately.',
   ),
+  securityInstruction(
+    'security-tradeoffs',
+    'Let the user decide security trade-offs',
+    'When a security measure costs money, time, usability, performance or consistency, do not apply it or drop it silently: show the user the options, including accepting the risk, with what each costs and leaves open, recommend one, and let the user decide.',
+  ),
 ];
 
 export const BUILT_IN_RULES: readonly Rule[] = [...FIRST_BUILT_IN_RULES, ...SECURITY_RULES];

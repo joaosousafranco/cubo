@@ -40,9 +40,9 @@
     "baseline": 262246066
   },
   "events.reference.bytes": {
-    "max": 2078330,
+    "max": 2349634,
     "unit": "bytes",
-    "baseline": 1979361
+    "baseline": 2237746
   },
   "events.reference.snapshots": {
     "max": 7,
@@ -50,9 +50,9 @@
     "baseline": 6
   },
   "instructions.max.chars": {
-    "max": 12508,
+    "max": 13627,
     "unit": "count",
-    "baseline": 11912
+    "baseline": 12978
   },
   "skills.max.bytes": {
     "max": 27584,
@@ -60,9 +60,9 @@
     "baseline": 26270
   },
   "snapshot.reference.bytes": {
-    "max": 315281,
+    "max": 359776,
     "unit": "bytes",
-    "baseline": 300267
+    "baseline": 342643
   },
   "tools.max.chars": {
     "max": 35550,
