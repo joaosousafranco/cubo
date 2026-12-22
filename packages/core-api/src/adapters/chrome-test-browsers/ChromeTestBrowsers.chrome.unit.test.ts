@@ -74,40 +74,65 @@ function stdioClient(command: string, args: readonly string[]) {
 }
 
 describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () => {
-  it('gives a Playwright MCP server that drives the task’s own Chrome', async () => {
-    // Arrange
-    const root = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
-    const browsers = realBrowsers(root);
+  // One Chrome launch and one MCP server for the file.
+  let root: string;
+  let browsers: ChromeTestBrowsers;
+  let client: ReturnType<typeof stdioClient>;
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), 'xpo-test-browsers-'));
+    browsers = realBrowsers(root);
     const [browser, failure] = await browsers.open({ floorId: 'floor-1', taskId: 'task-1' });
     if (!browser) throw new Error(String(failure?.message));
-    const client = stdioClient(browser.server.command, browser.server.args);
-    const page = `data:text/html,${encodeURIComponent('<title>Probe</title><h1>Hello</h1>')}`;
-
-    // Act
+    client = stdioClient(browser.server.command, browser.server.args);
     await client.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
       clientInfo: { name: 'cubo-test', version: '1' },
     });
     client.notify('notifications/initialized');
+  });
+
+  afterAll(async () => {
+    client.stop();
+    await browsers.closeAll();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('gives a Playwright MCP server that drives the task’s own Chrome', async () => {
+    // Arrange
+    const page = `data:text/html,${encodeURIComponent('<title>Probe</title><h1>Hello</h1>')}`;
+
+    // Act
     const listed = JSON.stringify(await client.request('tools/list', {}));
     const navigated = JSON.stringify(
       await client.request('tools/call', { name: 'browser_navigate', arguments: { url: page } }),
     );
-    const framed = new Promise<string>((resolve) => {
+
+    // Assert
+    expect([listed.includes('browser_navigate'), navigated.includes('Page Title: Probe')]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it('watches the page as pictures', async () => {
+    // Act
+    const picture = await new Promise<string>((resolve) => {
       void browsers.watch('task-1', 640, 480, 1, (frame) => resolve(frame.data));
     });
-    const picture = await framed;
-    client.stop();
+
+    // Assert
+    expect(picture.startsWith('/9j/')).toBe(true);
+  });
+
+  it('removes the task’s browser folder once closed', async () => {
+    // Act
     await browsers.closeAll();
 
     // Assert
-    expect([
-      listed.includes('browser_navigate'),
-      navigated.includes('Page Title: Probe'),
-      picture.startsWith('/9j/'),
-      existsSync(join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser')),
-    ]).toEqual([true, true, true, false]);
-    rmSync(root, { recursive: true, force: true });
+    expect(existsSync(join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser'))).toBe(
+      false,
+    );
   });
 });

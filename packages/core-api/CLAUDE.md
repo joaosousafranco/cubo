@@ -117,6 +117,11 @@ An abstract token in `repositories/<x>-repository/<X>Repository.ts` (extends the
   across a file's tests. What it spawns is cheap on purpose: the fake agent runs on Node's own type stripping
   (`node fake-acp-agent.mts`, no `tsx`: about 130 ms a start instead of 350), so keep it to erasable TypeScript syntax
   (no enums, namespaces or parameter properties).
+- **Real-Chrome suites run apart.** A `*.chrome.*.test.ts` file drives this computer's Chrome (a launch costs seconds,
+  and it skips where there is none), so coverage cannot rely on it: `npm run test` and `test:coverage` leave it out,
+  `npm run test:chrome` runs it (`vitest.chrome.config.mts`, project `chrome`) and CI runs that after the coverage step.
+  Launch Chrome once per file in `beforeAll` and share it across the file's tests; never raise a timeout. The code
+  these suites reach is covered by unit tests with fakes.
 - **Clean output**: no `stdout |` / `stderr |` lines, fixed at the cause. Check with
   `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT npm run test:coverage`: inside an agent, Vitest's agent
   reporter hides them. Keep `NODE_OPTIONS=--no-experimental-webstorage` on every `test*` script.
