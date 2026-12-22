@@ -625,6 +625,20 @@ export const COMMANDS = {
     text: z.string().max(20_000),
     floorId: id.optional(),
     targetId: id.optional(),
+    /** The settings the user chose in the form; the agent is told them, the transcript does not show them. */
+    preferences: z
+      .object({
+        defaultRunMode: runMode.optional(),
+        model: agentTypeInput.model,
+        effort: agentTypeInput.effort,
+        tools: agentTypeInput.tools,
+        skills: agentTypeInput.skills,
+        recurrent: agentTypeInput.recurrent,
+        mayWrite: agentTypeInput.mayWrite,
+        mayRun: agentTypeInput.mayRun,
+      })
+      .strict()
+      .optional(),
   }),
   'workshops.send': z.object({ workshopId: id, text: z.string().max(20_000) }),
   'workshops.stop': z.object({ workshopId: id }),

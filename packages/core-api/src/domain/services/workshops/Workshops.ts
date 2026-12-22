@@ -1,5 +1,5 @@
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
-import type { WorkshopKind } from '@cubo/contract/kernel/Workshops';
+import type { WorkshopKind, WorkshopPreferences } from '@cubo/contract/kernel/Workshops';
 import type { Failure } from '@jsfsi-core/ts-crossplatform';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -48,7 +48,12 @@ type Pending = {
   readonly resolve: (decision: PermissionDecision) => void;
 };
 
-export type WorkshopStartOptions = { readonly floorId?: string; readonly targetId?: string };
+export type WorkshopStartOptions = {
+  readonly floorId?: string;
+  readonly targetId?: string;
+  /** What the user chose in the form: told to the agent with their first message, never shown in the transcript. */
+  readonly preferences?: WorkshopPreferences;
+};
 
 type StartFailure =
   InvalidChatMessageFailure | HarnessNotFoundFailure | StorageFailure | ConnectionFailure | Failure;
@@ -184,7 +189,12 @@ export class Workshops {
     };
     this.workshops.set(id, workshop);
     this.sessions.set(id, session);
-    void this.turn(workshop, session, text);
+    void this.turn(
+      workshop,
+      session,
+      text,
+      options.preferences ? this.workshopRules.preferencesNote(options.preferences) : undefined,
+    );
     return Ok(workshop);
   }
 
@@ -259,11 +269,18 @@ export class Workshops {
     for (const id of [...this.workshops.keys()]) await this.removed(id);
   }
 
-  private async turn(workshop: Workshop, session: AgentSession, text: string): Promise<void> {
+  private async turn(
+    workshop: Workshop,
+    session: AgentSession,
+    text: string,
+    note?: string,
+  ): Promise<void> {
     this.working.add(workshop.id);
     this.book.add(WORKSHOPS_FLOOR, workshop.id, { kind: 'user', text });
     this.events.publish({ type: 'office.changed' });
-    const [end, failure] = await session.prompt([{ type: 'text', text }]);
+    const [end, failure] = await session.prompt([
+      { type: 'text', text: note ? `${note}\n\n${text}` : text },
+    ]);
     this.working.delete(workshop.id);
     if (!this.workshops.has(workshop.id)) return;
     if (failure) {

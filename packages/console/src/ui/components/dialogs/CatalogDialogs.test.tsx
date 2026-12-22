@@ -101,7 +101,7 @@ describe('AgentTypeDialog', () => {
             floorId: 'floor-1',
             preferences: {
               defaultRunMode: 'streamlined',
-              tools: ['web'],
+              tools: ['browser', 'web'],
               recurrent: true,
               mayRun: false,
             },
@@ -112,7 +112,7 @@ describe('AgentTypeDialog', () => {
     });
   });
 
-  it('hands the workshop what the user chose: Streamlined, Browser off, two skills', async () => {
+  it('hands the workshop what the user chose: Balanced, terminal off, two skills', async () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
@@ -134,8 +134,8 @@ describe('AgentTypeDialog', () => {
 
     // Act
     await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Run mode' }), 'Streamlined');
-    await user.click(screen.getByRole('switch', { name: 'Test browser' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Run mode' }), 'Balanced');
+    await user.click(screen.getByRole('switch', { name: 'Floor terminal' }));
     await user.click(screen.getByRole('switch', { name: 'lint' }));
     await user.click(screen.getByRole('switch', { name: 'review' }));
     await user.click(screen.getByRole('button', { name: 'Create' }));
@@ -144,9 +144,33 @@ describe('AgentTypeDialog', () => {
     expect(client.commands[0]?.input).toMatchObject({
       preferences: {
         defaultRunMode: 'streamlined',
-        tools: ['terminal', 'web'],
+        tools: ['web'],
         skills: ['lint', 'review'],
       },
+    });
+  });
+
+  it('hands the workshop the model, effort and write limit the user chose', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
+      client,
+      snapshot,
+    });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+
+    // Act
+    await user.type(screen.getByLabelText('Instructions'), 'Write tests.');
+    await user.selectOptions(screen.getByLabelText('Model'), 'Lite');
+    await user.selectOptions(screen.getByLabelText('Effort'), 'Another effort…');
+    await user.type(screen.getByLabelText('Effort id'), ' high ');
+    await user.click(screen.getByRole('switch', { name: /Write/ }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect(client.commands[0]?.input).toMatchObject({
+      preferences: { model: 'tier:lite', effort: 'high', mayWrite: false },
     });
   });
 

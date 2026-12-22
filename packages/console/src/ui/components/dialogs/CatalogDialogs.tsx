@@ -122,11 +122,26 @@ export function AgentTypeDialog({ agentTypeId }: { agentTypeId?: string }) {
       mayRun,
     };
     if (!existing) {
+      /** Only what the user changed from the defaults: the proposal is not pinned to choices they never made. */
+      const defaultTools = officeTools.officeToolsOf({ id: '', builtIn: false });
+      const sameTools = (a: readonly string[], b: readonly string[]) =>
+        [...a].sort().join() === [...b].sort().join();
+      const chosen = {
+        ...(defaultRunMode !== snapshot.settings.defaultRunMode ? { defaultRunMode } : {}),
+        ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.effort ? { effort: settings.effort } : {}),
+        ...(sameTools(tools, defaultTools) ? {} : { tools: [...tools] }),
+        ...(skills.length > 0 ? { skills: [...skills] } : {}),
+        ...(recurrent ? { recurrent } : {}),
+        ...(mayWrite ? {} : { mayWrite }),
+        ...(mayRun ? {} : { mayRun }),
+      };
       /** A new type is proposed from its instructions in a workshop, to iterate on before it is saved. */
       const [started, failure] = await run('workshops.start', {
         kind: 'agentType',
         text: instructions,
         ...(floor ? { floorId: floor.id } : {}),
+        ...(Object.keys(chosen).length > 0 ? { preferences: chosen } : {}),
       });
       const workshop = startedWorkshop.safeParse(started);
       if (failure || !workshop.success) return false;
