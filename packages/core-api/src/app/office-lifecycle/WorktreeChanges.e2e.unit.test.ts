@@ -106,7 +106,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
           true,
         );
       },
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
   }
 
@@ -166,7 +166,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         branch: (await git(office.project, 'branch', '--list', branch)).trim(),
         told: await workKept(),
       }).toEqual({ ok: true, branch: '', told: [] });
-    }, 40_000);
+    });
   });
 
   describe('dropping clean work whose changes are unknown, the floor’s base branch renamed', () => {
@@ -198,7 +198,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         branch: '',
         told: [],
       });
-    }, 40_000);
+    });
   });
 
   describe('a files read in Review while a ship runs', () => {
@@ -262,7 +262,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         shown: { into: 'main', files: ['shared.txt'] },
         shownUncommitted: undefined,
       });
-    }, 60_000);
+    });
 
     it('writes no note onto a task a Commit and merge delivered while the read waited', async () => {
       // Arrange
@@ -294,7 +294,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         review: undefined,
         shown: undefined,
       });
-    }, 40_000);
+    });
   });
 
   /** Untracked scratch in both of the office's scratch folders of the task's worktree. */
@@ -331,7 +331,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         outcome: 'delivered',
         onMain: 'Written by the fake agent on turn 1.\n',
       });
-    }, 40_000);
+    });
   });
 
   describe.each<{ setup: string; tracked: Record<string, string> }>([
@@ -357,7 +357,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         record: { paths: ['notes.txt'], count: 1 },
         shown: { paths: ['notes.txt'], count: 1 },
       });
-    }, 40_000);
+    });
 
     it('neither blocks nor is committed by Commit and merge', async () => {
       // Arrange
@@ -377,7 +377,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         work: files.includes('notes.txt'),
         scratch: files.filter((path) => /^\.cubo\/(scripts|attachments)\//.test(path)),
       }).toEqual({ ok: true, failure: undefined, outcome: 'delivered', work: true, scratch: [] });
-    }, 40_000);
+    });
 
     it('neither blocks nor is committed by Commit and keep as branch', async () => {
       // Arrange
@@ -398,7 +398,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         work: files.includes('notes.txt'),
         scratch: files.filter((path) => /^\.cubo\/(scripts|attachments)\//.test(path)),
       }).toEqual({ ok: true, failure: undefined, outcome: 'kept', work: true, scratch: [] });
-    }, 40_000);
+    });
 
     it('neither blocks nor is committed by Commit and open a pull request', async () => {
       // Arrange
@@ -431,7 +431,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         scratch: [],
         kept: true,
       });
-    }, 40_000);
+    });
   });
 
   describe('an old .cubo/.gitignore of only *', () => {
@@ -464,7 +464,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         app: true,
         scratch: [],
       });
-    }, 40_000);
+    });
 
     it('is replaced when Review reads the files of an old worktree that never had an attachment, and Commit and merge puts its app on main', async () => {
       // Arrange: an earlier version made the worktree with an untracked `*`, and the app built there was hidden by it.
@@ -502,7 +502,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         app: '# Demo\n',
         scratch: [],
       });
-    }, 40_000);
+    });
 
     it('is left as it is in a new worktree of a repository that tracks it: the repository chose it', async () => {
       // The repository tracks the old file, so it is the repository's choice: the office neither rewrites nor lists it.
@@ -519,7 +519,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         listed: office.task(taskId)?.review?.uncommitted,
         status: await git(worktreeOf(taskId), 'status', '--porcelain', '--untracked-files=all'),
       }).toEqual({ ignore: '*\n', listed: undefined, status: '' });
-    }, 40_000);
+    });
   });
 
   describe('a commit git refuses', () => {
@@ -557,7 +557,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         merging: true,
         outcome: undefined,
       });
-    }, 40_000);
+    });
 
     it('puts back what the agent had staged, and only that, when a hook refuses the commit', async () => {
       // Arrange: the agent staged one file and left another unstaged; the repository's pre-commit hook fails.
@@ -598,7 +598,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         cached: 'A\tstaged.txt\n',
         status: 'A  staged.txt\n?? unstaged.txt\n',
       });
-    }, 40_000);
+    });
   });
 
   describe.skipIf(!permissionsHold)('a worktree that cannot be read when the turn ends', () => {
@@ -615,8 +615,8 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         started,
       );
       await vi.waitFor(() => expect(office.task(task.id)?.worktree).toBeDefined(), {
-        timeout: 20_000,
-        interval: 50,
+        timeout: 4_500,
+        interval: 10,
       });
       locked.push(worktreeOf(task.id));
       await waitForPacket(task.id);
@@ -642,7 +642,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         status: 'idle',
         files: { files: [], known: false },
       });
-    }, 40_000);
+    });
 
     it('reads the real files again once the folder can be read', async () => {
       // Arrange
@@ -659,7 +659,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         known: after.known,
         paths: after.files.map((file) => file.path),
       }).toEqual({ before: false, known: undefined, paths: ['notes.txt'] });
-    }, 40_000);
+    });
 
     it('lists the uncommitted file on the packet when Review reads the files once the folder can be read', async () => {
       // Arrange
@@ -680,7 +680,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         record: { paths: ['notes.txt'], count: 1 },
         shown: { paths: ['notes.txt'], count: 1 },
       });
-    }, 40_000);
+    });
 
     it('ships with Commit and merge once Review has read the files again', async () => {
       // Arrange
@@ -703,7 +703,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         outcome: 'delivered',
         onMain: 'Written by the fake agent on turn 1.\n',
       });
-    }, 40_000);
+    });
 
     it('refuses a plain Merge before Review read the files again with an UncommittedWorkFailure, and lists the file', async () => {
       // Arrange
@@ -728,7 +728,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         main,
         record: { paths: ['notes.txt'], count: 1 },
       });
-    }, 40_000);
+    });
 
     it('tells the user the work was kept when they drop it, and keeps it on disk', async () => {
       // Arrange
@@ -756,7 +756,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         told: [taskId],
         where: [{ branch, folder: worktree }],
       });
-    }, 40_000);
+    });
 
     it.each(['tasks.close', 'tasks.drop'])(
       'leaves the worktree and its work on disk after %s',
@@ -780,7 +780,6 @@ describe('What a task’s worktree changed, and committing it (end to end with a
           registered: true,
         });
       },
-      40_000,
     );
   });
 });

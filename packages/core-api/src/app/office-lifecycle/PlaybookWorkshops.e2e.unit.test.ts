@@ -49,14 +49,14 @@ describe('Playbook workshops (end to end with a real ACP agent process)', () => 
         expect((await office.snapshot()).workshops?.find((one) => one.id === id)?.working).toBe(
           false,
         ),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     await writeFile(join(folderOf(id), 'PLAYBOOK.md'), text);
     await office.run('workshops.send', { workshopId: id, text: 'That is it.' });
     await vi.waitFor(
       async () =>
         expect((await office.snapshot()).workshops?.find((one) => one.id === id)?.draft).toBe(text),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     return office.run('workshops.save', { workshopId: id });
   }

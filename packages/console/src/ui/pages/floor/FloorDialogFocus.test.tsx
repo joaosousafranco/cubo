@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 
 import { aSnapshot } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { FloorPage } from './FloorPage';
 
@@ -24,7 +25,7 @@ describe('focus when a dialog opened from the floor closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(hire));
+    await eventually(() => expect(document.activeElement).toBe(hire));
   });
 
   it('goes back to the floor menu’s button after Add department closes, as the menu item is gone', async () => {
@@ -40,6 +41,6 @@ describe('focus when a dialog opened from the floor closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await eventually(() => expect(document.activeElement).toBe(trigger));
   });
 });

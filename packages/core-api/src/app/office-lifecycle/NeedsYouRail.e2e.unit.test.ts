@@ -11,7 +11,7 @@ const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
 
-const WAIT = { timeout: 20_000, interval: 100 };
+const WAIT = { timeout: 4_500, interval: 10 };
 
 /** A command as the console's Needs-you rail sends it (DecideList), and what the office answered. */
 type Step = {
@@ -251,75 +251,71 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         command: { name: 'tasks.restart', input: { taskId: failed } },
         after: recorded(now),
       });
-    }, 90_000);
+    });
 
     it.each([
       { answer: 'deny', kind: 'reject_once' },
       { answer: 'always', kind: 'allow_once' },
-    ])(
-      'clears a permission answered $answer',
-      async ({ answer, kind }) => {
-        // Arrange
-        const { floorId, bea, cy } = await gitFloor();
-        const taskId = await start(floorId, bea, 'fake: permission');
-        await until(taskId, (task) => expect(task.pendingPermission).toBeDefined());
-        const before = await office.snapshot();
-        const { task: asking } = await taskIn(taskId);
-        const request = asking.pendingPermission;
-        const optionId = request?.options.find((option) => option.kind === kind)?.id;
-        const steps: Step[] = [];
+    ])('clears a permission answered $answer', async ({ answer, kind }) => {
+      // Arrange
+      const { floorId, bea, cy } = await gitFloor();
+      const taskId = await start(floorId, bea, 'fake: permission');
+      await until(taskId, (task) => expect(task.pendingPermission).toBeDefined());
+      const before = await office.snapshot();
+      const { task: asking } = await taskIn(taskId);
+      const request = asking.pendingPermission;
+      const optionId = request?.options.find((option) => option.kind === kind)?.id;
+      const steps: Step[] = [];
 
-        // Act: Always on this floor first adds the floor's allow rule, as the rail does, then allows.
-        if (answer === 'always') {
-          const rule = {
-            kind: 'allow',
-            title: `Allow: ${request?.title}`.slice(0, 80),
-            text: (request?.title ?? '').slice(0, 400),
-            floorId,
-          };
-          await act('rules.add', rule);
-          steps.push({
-            command: { name: 'rules.add', input: rule },
-            after: recorded(await office.snapshot()),
-          });
-        }
-        await act('tasks.answer', { taskId, optionId });
-        await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
-        const after = await office.snapshot();
+      // Act: Always on this floor first adds the floor's allow rule, as the rail does, then allows.
+      if (answer === 'always') {
+        const rule = {
+          kind: 'allow',
+          title: `Allow: ${request?.title}`.slice(0, 80),
+          text: (request?.title ?? '').slice(0, 400),
+          floorId,
+        };
+        await act('rules.add', rule);
         steps.push({
-          command: { name: 'tasks.answer', input: { taskId, optionId } },
-          after: recorded(after),
+          command: { name: 'rules.add', input: rule },
+          after: recorded(await office.snapshot()),
         });
-        recordings[answer] = { before: recorded(before), steps };
+      }
+      await act('tasks.answer', { taskId, optionId });
+      await until(taskId, (task) => expect(task.pendingPermission).toBeUndefined());
+      const after = await office.snapshot();
+      steps.push({
+        command: { name: 'tasks.answer', input: { taskId, optionId } },
+        after: recorded(after),
+      });
+      recordings[answer] = { before: recorded(before), steps };
 
-        // Assert: what the agent says after the answer streams in until its turn ends, so it is read once the turn ended.
-        await until(taskId, (task) => expect(task.status).toBe('idle'));
-        const said = (await office.transcript(taskId)).flatMap((entry) =>
-          entry.kind === 'agent' && 'text' in entry ? [entry.text] : [],
-        );
+      // Assert: what the agent says after the answer streams in until its turn ends, so it is read once the turn ended.
+      await until(taskId, (task) => expect(task.status).toBe('idle'));
+      const said = (await office.transcript(taskId)).flatMap((entry) =>
+        entry.kind === 'agent' && 'text' in entry ? [entry.text] : [],
+      );
+      expect({
+        before: waiting(before, floorId),
+        after: waiting(after, floorId),
+        said: said.at(-1),
+      }).toEqual({
+        before: { needsYou: 1, failed: 0 },
+        after: { needsYou: 0, failed: 0 },
+        said: answer === 'deny' ? 'Skipped.' : 'Tests pass.',
+      });
+      if (answer === 'always') {
+        // The floor's rule holds: the next person to ask the same is allowed without asking the user.
+        const next = await start(floorId, cy, 'fake: permission');
+        await until(next, (task) => expect(task.status).toBe('idle'));
         expect({
-          before: waiting(before, floorId),
-          after: waiting(after, floorId),
-          said: said.at(-1),
-        }).toEqual({
-          before: { needsYou: 1, failed: 0 },
-          after: { needsYou: 0, failed: 0 },
-          said: answer === 'deny' ? 'Skipped.' : 'Tests pass.',
-        });
-        if (answer === 'always') {
-          // The floor's rule holds: the next person to ask the same is allowed without asking the user.
-          const next = await start(floorId, cy, 'fake: permission');
-          await until(next, (task) => expect(task.status).toBe('idle'));
-          expect({
-            rule: after.rules.filter((rule) => rule.kind === 'allow' && rule.floorId === floorId)
-              .length,
-            asked: office.task(next)?.pendingPermission,
-            needsYou: waiting(await office.snapshot(), floorId).needsYou,
-          }).toEqual({ rule: 1, asked: undefined, needsYou: 0 });
-        }
-      },
-      60_000,
-    );
+          rule: after.rules.filter((rule) => rule.kind === 'allow' && rule.floorId === floorId)
+            .length,
+          asked: office.task(next)?.pendingPermission,
+          needsYou: waiting(await office.snapshot(), floorId).needsYou,
+        }).toEqual({ rule: 1, asked: undefined, needsYou: 0 });
+      }
+    });
 
     it('shows two people asking the same permission as two that need you, and clears both when each is allowed', async () => {
       // Arrange
@@ -356,7 +352,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         before: { needsYou: 2, failed: 0 },
         after: { needsYou: 0, failed: 0 },
       });
-    }, 60_000);
+    });
 
     it('lists the packets ready for review when nothing waits, and merges the safe one whose checks passed', async () => {
       // Arrange: the floor's check passes; Ada commits her change, Eve leaves hers uncommitted.
@@ -407,7 +403,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         merged: true,
         shown: { state: 'closed', ending: 'delivered' },
       });
-    }, 60_000);
+    });
 
     it('keeps a hand-over between a lead and their colleague while the part is open, and ends it when the part reports', async () => {
       // Arrange: the colleague's harness streams its reply for a while, so the part is open when the console looks.
@@ -415,7 +411,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       const slow = valueIn(
         await office.run(
           'harnesses.create',
-          fakeHarness('Slow', { FAKE_ACP_STREAM: '30,0,0', FAKE_ACP_STREAM_MS: '100' }),
+          fakeHarness('Slow', { FAKE_ACP_STREAM: '20,0,0', FAKE_ACP_STREAM_MS: '20' }),
         ),
         created,
       );
@@ -472,7 +468,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         reported: [],
       });
       await office.run('tasks.stop', { taskId: leadTask });
-    }, 60_000);
+    });
 
     it('brings a playbook step for you to the floor as a need, and clears it when you move the work on', async () => {
       // Arrange: a playbook whose first step is Ada's type and whose second is the user's.
@@ -549,7 +545,7 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
         before: { waiting: { needsYou: 1, failed: 0 }, state: 'yourStep', step: 1 },
         after: { waiting: { needsYou: 0, failed: 0 }, state: 'done', shown: 'readyForReview' },
       });
-    }, 60_000);
+    });
 
     it('sends a busy terminal’s output and its tab’s snapshots, and no notice, while someone waits on the user', async () => {
       // Arrange
@@ -578,6 +574,6 @@ describe('The Needs-you rail (end to end with a real ACP agent process)', () => 
       // Assert
       terminalStream = { before: recorded(before), events: [...events] };
       expect(new Set(events.map((event) => event.type))).not.toContain('notice');
-    }, 60_000);
+    });
   });
 });

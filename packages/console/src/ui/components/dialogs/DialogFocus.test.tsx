@@ -4,6 +4,7 @@ import { StrictMode, useRef, useState } from 'react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aMockup, anAgentType, aSnapshot, aTask } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { Dock } from '../dock/Dock';
@@ -261,7 +262,7 @@ describe('focus when a real dialog closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    await eventually(() => expect(document.activeElement).toBe(document.body));
   });
 
   it('goes back to what opened the first dialog when a second one replaces it and then closes', async () => {
@@ -383,7 +384,7 @@ describe('focus when a dialog that stays rendered closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'elsewhere' })),
     );
   });
@@ -415,7 +416,7 @@ describe('focus when a dialog that stays rendered closes', () => {
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(tryIt));
+    await eventually(() => expect(document.activeElement).toBe(tryIt));
     tryIt.focus();
     await user.keyboard('{Enter}');
     await screen.findByRole('dialog');
@@ -423,7 +424,7 @@ describe('focus when a dialog that stays rendered closes', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(tryIt));
+    await eventually(() => expect(document.activeElement).toBe(tryIt));
     localStorage.clear();
   });
 });
@@ -507,7 +508,7 @@ describe('focus when a dialog opened from inside another dialog closes', () => {
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('button', { name: 'open A' })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    await eventually(() => expect(document.activeElement).toBe(document.body));
   });
 });
 
@@ -577,6 +578,6 @@ describe('focus in StrictMode', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    await eventually(() => expect(document.activeElement).toBe(document.body));
   });
 });

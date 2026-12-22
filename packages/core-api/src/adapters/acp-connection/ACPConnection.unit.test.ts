@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { ACPConnector } from '../acp-connector/ACPConnector';
 import { ACPErrors } from '../acp-errors/ACPErrors';
@@ -7,14 +6,13 @@ import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import type { ACPConnection } from './ACPConnection';
 
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
-const TSX = pathToFileURL(require.resolve('tsx')).href;
 
 const connections: ACPConnection[] = [];
 
 async function connected(): Promise<ACPConnection> {
   const [connection, failure] = await new ACPConnector(new ACPErrors(), new ACPTranslation()).open({
     command: process.execPath,
-    args: ['--import', TSX, FIXTURE],
+    args: [FIXTURE],
     env: {},
   });
   if (!connection)

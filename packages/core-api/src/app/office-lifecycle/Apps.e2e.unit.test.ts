@@ -167,5 +167,5 @@ describe('Apps (end to end with a real ACP agent process)', () => {
       stray: { kind: 'leadNotAllowed', app: 'Cards', agentType: outsider.id },
       outsiderTasks: 0,
     });
-  }, 30_000);
+  });
 });

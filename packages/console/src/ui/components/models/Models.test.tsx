@@ -2,13 +2,13 @@ import type { HarnessProbeView, HarnessView } from '@cubo/contract/contract/Offi
 import type { TierMap } from '@cubo/contract/kernel/Models';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { act, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
 import '../../i18n/i18n';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aHarness, aSnapshot, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { setupUser } from '../../../../test/user';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { useSnapshot } from '../../app/OfficeHooks';
 import { ModelPicker } from './ModelPicker';
@@ -184,11 +184,12 @@ describe('ModelPicker', () => {
 
     // Act
     await user.click(screen.getByRole('button', { name: 'List models' }));
+    const alert = await screen.findByRole('alert');
 
     // Assert
     expect({
       typed: screen.getByLabelText('Model id'),
-      alert: screen.getByRole('alert').textContent,
+      alert: alert.textContent,
       button: screen.getByRole('button', { name: 'List models' }),
     }).toEqual({
       typed: expect.objectContaining({ value: 'opus' }),
@@ -268,7 +269,7 @@ describe('TierMapFields', () => {
   it('maps a tier to a model, suggesting the models the harness lists', async () => {
     // Arrange
     const seen: TierMap[] = [];
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<Fields harness={catalog} seen={seen} />);
     const suggested = [...document.querySelectorAll('datalist option')].map(
       (option) => option.textContent,
