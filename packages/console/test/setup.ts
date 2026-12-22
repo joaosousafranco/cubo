@@ -20,9 +20,46 @@ beforeEach(async ({ task }) => {
   await i18n.changeLanguage('en');
 });
 
+// jsdom runs every animation frame from one timer it keeps in a private field and sets another only
+// once that one has fired. A frame asked for while a test fakes setTimeout puts that timer on the
+// fake clock, and if the real timers return before the clock reaches it (a test that restores them
+// itself, or ends first) the field stays taken: no frame runs again for the rest of the worker,
+// which the files now share, and every `requestAnimationFrame` waits for ever. So frames run on the
+// real timer taken before any test fakes it, a frame long (60 per second, as jsdom does), and each
+// test starts with none asked for.
+const FRAME_MS = 1000 / 60;
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const askedFrames = new Map<number, FrameRequestCallback>();
+let lastFrameHandle = 0;
+let frameTimer: ReturnType<typeof setTimeout> | undefined;
+
+const runFrames = () => {
+  frameTimer = undefined;
+  const now = performance.now();
+  const callbacks = [...askedFrames.entries()];
+  askedFrames.clear();
+  for (const [, callback] of callbacks) {
+    callback(now);
+  }
+};
+
+window.requestAnimationFrame = (callback) => {
+  lastFrameHandle += 1;
+  askedFrames.set(lastFrameHandle, callback);
+  frameTimer ??= realSetTimeout(runFrames, FRAME_MS);
+  return lastFrameHandle;
+};
+window.cancelAnimationFrame = (handle) => {
+  askedFrames.delete(handle);
+};
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  askedFrames.clear();
+  realClearTimeout(frameTimer);
+  frameTimer = undefined;
   localStorage.clear();
 });
 
@@ -30,8 +67,6 @@ afterEach(() => {
 // must not reach the next.
 afterAll(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   localStorage.clear();
 });
 
