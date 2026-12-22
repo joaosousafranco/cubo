@@ -1,14 +1,17 @@
-import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
+import type { DesignView, OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { Link } from 'react-router-dom';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
-import { aDeck, aMockup, aSnapshot, aTask } from '../../../../test/fixtures';
+import { aDeck, aFloor, aMockup, aSnapshot, aTask } from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { Dock } from './Dock';
-import { type DockState, readDock } from './DockState';
+import { useDock } from './DockControl';
+import { type DockState, MAX_DESIGN_TABS, readDock } from './DockState';
 
 const PAGES = [
   { key: 'a/s1', html: '<p>Cart A</p>' },
@@ -49,6 +52,15 @@ const frame = async () => {
   await waitFor(() => expect(document.querySelector('iframe')).not.toBeNull());
   return document.querySelector('iframe')!;
 };
+
+function Edit({ label, edit }: { label: string; edit: (now: DockState) => DockState }) {
+  const { change } = useDock();
+  return (
+    <button type="button" onClick={() => change(edit)}>
+      {label}
+    </button>
+  );
+}
 
 describe('DesignsDock', () => {
   it.each([
@@ -587,32 +599,286 @@ describe('DesignsDock', () => {
   });
 
   describe('arrivals', () => {
-    it('gives a design an agent draws on the floor, or draws again, its tab; none for another floor’s', async () => {
-      // Arrange
-      const { client } = renderDesigns(
-        { open: false },
-        aSnapshot({ tasks: [aTask()], designs: [aMockup()] }),
+    const TWO_FLOORS = {
+      floors: [aFloor(), aFloor({ id: 'floor-2', name: 'billing', path: '/work/billing' })],
+    };
+    const kept = () => readDock(localStorage.getItem(DOCK_KEY));
+    const drawn = async (client: FakeOfficeClient, designs: DesignView[]) => {
+      act(() =>
+        client.emit({
+          type: 'snapshot',
+          snapshot: aSnapshot({ ...TWO_FLOORS, tasks: [aTask()], designs }),
+        }),
       );
-      const next = aSnapshot({
-        tasks: [aTask()],
-        designs: [aMockup({ version: 2 }), aDeck(), aDeck({ id: 'elsewhere', floorId: 'floor-2' })],
-      });
+      await settle();
+    };
+    const start = (dock: Partial<DockState>, designs: DesignView[] = [aMockup()]) =>
+      renderDesigns(dock, aSnapshot({ ...TWO_FLOORS, tasks: [aTask()], designs }));
+
+    it('adds a tab for each design drawn or drawn again, on any floor, with a badge on the closed dock', async () => {
+      // Arrange
+      const { client } = start({ open: false });
 
       // Act
-      act(() => client.emit({ type: 'snapshot', snapshot: next }));
+      await drawn(client, [
+        aMockup({ version: 2 }),
+        aDeck(),
+        aDeck({ id: 'elsewhere', floorId: 'floor-2' }),
+      ]);
+
+      // Assert
+      expect(kept().designs).toEqual(['design-1', 'deck-1', 'elsewhere']);
+    });
+
+    it('opens the closed dock on Designs showing a mock-up drawn on this floor', async () => {
+      // Arrange
+      const { client } = start({ open: false, pane: 'terminal' }, []);
+
+      // Act
+      await drawn(client, [aMockup()]);
+
+      // Assert
+      expect(kept()).toEqual(
+        expect.objectContaining({ open: true, pane: 'designs', design: 'design-1' }),
+      );
+    });
+
+    it('opens the dock on Presentations showing a deck drawn on this floor', async () => {
+      // Arrange
+      const { client } = start({ open: false, pane: 'designs' }, []);
+
+      // Act
+      await drawn(client, [aDeck()]);
+
+      // Assert
+      expect(kept()).toEqual(
+        expect.objectContaining({ open: true, pane: 'presentations', deck: 'deck-1' }),
+      );
+    });
+
+    it('switches an open pane to the design that arrived', async () => {
+      // Arrange
+      const { client } = start({ pane: 'people' }, [aMockup()]);
+
+      // Act
+      await drawn(client, [aMockup(), aDeck()]);
+
+      // Assert
+      expect(kept()).toEqual(expect.objectContaining({ pane: 'presentations', deck: 'deck-1' }));
+    });
+
+    it('shows the newest of several that arrive together, all with tabs', async () => {
+      // Arrange
+      const { client } = start({ open: false }, []);
+
+      // Act
+      await drawn(client, [aMockup(), aMockup({ id: 'design-2', title: 'Cart' }), aDeck()]);
+
+      // Assert
+      expect(kept()).toEqual(
+        expect.objectContaining({
+          pane: 'presentations',
+          deck: 'deck-1',
+          designs: ['design-1', 'design-2', 'deck-1'],
+        }),
+      );
+    });
+
+    it('shows the new version of the design that is open without the user doing anything', async () => {
+      // Arrange
+      const { client } = start({ designs: ['design-1'], design: 'design-1' });
+      await frame();
+
+      // Act
+      await drawn(client, [aMockup({ version: 2, title: 'Checkout v2' })]);
+
+      // Assert
+      expect(await screen.findByRole('tab', { name: 'Ada · Checkout v2' })).toBeTruthy();
+    });
+
+    it('does not open anything for the designs the office already had when it loaded', async () => {
+      // Arrange / Act
+      start({ open: false, pane: 'terminal' });
+
+      // Assert
+      expect(kept()).toEqual(expect.objectContaining({ open: false, designs: [] }));
+    });
+
+    it('does not switch the pane while the user types, but adds the tab', async () => {
+      // Arrange
+      const { client } = start({ pane: 'people' }, []);
+      const field = document.body.appendChild(document.createElement('textarea'));
+      field.focus();
+
+      // Act
+      await drawn(client, [aMockup()]);
+      field.remove();
+
+      // Assert
+      expect(kept()).toEqual(expect.objectContaining({ pane: 'people', designs: ['design-1'] }));
+    });
+
+    it('also holds back for a content-editable field', async () => {
+      // Arrange
+      const { client } = start({ pane: 'people' }, []);
+      const field = document.body.appendChild(document.createElement('div'));
+      field.setAttribute('contenteditable', 'true');
+      field.tabIndex = 0;
+      field.focus();
+
+      // Act
+      await drawn(client, [aMockup()]);
+      field.remove();
+
+      // Assert
+      expect(kept().pane).toBe('people');
+    });
+
+    it('leaves the dock of the floor the user is on alone for a design drawn on another floor', async () => {
+      // Arrange
+      const { client } = start({ open: false, pane: 'terminal' }, []);
+
+      // Act
+      await drawn(client, [aMockup({ floorId: 'floor-2' })]);
+
+      // Assert
+      expect(kept()).toEqual(
+        expect.objectContaining({ open: false, pane: 'terminal', designs: ['design-1'] }),
+      );
+    });
+
+    it('opens, once, the newest design drawn on a floor while the user was away when they open it', async () => {
+      // Arrange
+      const { client, user } = renderWithOffice(
+        <>
+          <Dock />
+          <Link to="/floors/floor-2">billing</Link>
+          <Link to="/floors/floor-1">main</Link>
+        </>,
+        {
+          client: new FakeOfficeClient(),
+          snapshot: aSnapshot({ ...TWO_FLOORS, tasks: [aTask()] }),
+          route: '/floors/floor-1',
+          path: '/floors/:floorId',
+        },
+      );
+      localStorage.removeItem(DOCK_KEY);
+      await drawn(client, [
+        aMockup({ id: 'old', floorId: 'floor-2' }),
+        aDeck({ id: 'newest', floorId: 'floor-2' }),
+      ]);
+      const away = kept();
+
+      // Act
+      await user.click(screen.getByRole('link', { name: 'billing' }));
+      const arrived = kept();
+      await user.click(screen.getByRole('button', { name: 'Close the dock' }));
+      await user.click(screen.getByRole('link', { name: 'main' }));
+      await user.click(screen.getByRole('link', { name: 'billing' }));
 
       // Assert
       expect({
-        designs: readDock(localStorage.getItem(DOCK_KEY)).designs,
-        mockups:
-          screen.getByRole('button', {
-            name: 'Open the mock-ups: 1 tab an agent opened',
-          }) instanceof HTMLElement,
-        decks:
-          screen.getByRole('button', {
-            name: 'Open the slide decks: 1 tab an agent opened',
-          }) instanceof HTMLElement,
-      }).toEqual({ designs: ['design-1', 'deck-1'], mockups: true, decks: true });
+        away: away.open,
+        arrived: [arrived.open, arrived.pane, arrived.deck],
+        again: kept().open,
+      }).toEqual({
+        away: false,
+        arrived: [true, 'presentations', 'newest'],
+        again: false,
+      });
+    });
+
+    describe('across floors', () => {
+      const withLinks = (edit?: ComponentProps<typeof Edit>) => {
+        const rendered = renderWithOffice(
+          <>
+            <Dock />
+            <Link to="/floors/floor-2">billing</Link>
+            <Link to="/floors/floor-1">main</Link>
+            {edit && <Edit {...edit} />}
+          </>,
+          {
+            client: new FakeOfficeClient(),
+            snapshot: aSnapshot({ ...TWO_FLOORS, tasks: [aTask()] }),
+            route: '/floors/floor-1',
+            path: '/floors/:floorId',
+          },
+        );
+        localStorage.removeItem(DOCK_KEY);
+        return rendered;
+      };
+      const snapshotOf = async (client: FakeOfficeClient, designs: DesignView[]) =>
+        drawn(client, designs);
+
+      it('does not open the dock for a design deleted while the user was away', async () => {
+        // Arrange
+        const { client, user } = withLinks();
+        await snapshotOf(client, [aMockup({ floorId: 'floor-2' })]);
+        await snapshotOf(client, []);
+
+        // Act
+        await user.click(screen.getByRole('link', { name: 'billing' }));
+
+        // Assert
+        expect(kept()).toEqual(expect.objectContaining({ open: false, pane: 'terminal' }));
+      });
+
+      it('does not bring back a tab the user closed while away', async () => {
+        // Arrange
+        const { client, user } = withLinks({
+          label: 'close tab',
+          edit: (now) => ({ ...now, designs: [] }),
+        });
+        await snapshotOf(client, [aMockup({ floorId: 'floor-2' })]);
+        await user.click(screen.getByRole('button', { name: 'close tab' }));
+
+        // Act
+        await user.click(screen.getByRole('link', { name: 'billing' }));
+
+        // Assert
+        expect(kept()).toEqual(expect.objectContaining({ open: false, designs: [] }));
+      });
+
+      it('does nothing when the design is already the one shown in the open dock', async () => {
+        // Arrange
+        const { client, user } = withLinks({
+          label: 'show it',
+          edit: (now) => ({ ...now, open: true, pane: 'designs', design: 'design-1' }),
+        });
+        await snapshotOf(client, [aMockup({ floorId: 'floor-2' })]);
+        await user.click(screen.getByRole('button', { name: 'show it' }));
+        const before = kept();
+
+        // Act
+        await user.click(screen.getByRole('link', { name: 'billing' }));
+
+        // Assert
+        expect(kept()).toEqual(before);
+      });
+
+      it('keeps the tabs of the floor the user works on when a busy floor draws many', async () => {
+        // Arrange
+        const { client } = withLinks();
+        const busy = (count: number) =>
+          Array.from({ length: count }, (_, at) =>
+            aMockup({ id: `busy-${at}`, floorId: 'floor-2', title: `Busy ${at}` }),
+          );
+        await snapshotOf(client, [aMockup({ id: 'mine' })]);
+
+        // Act
+        await snapshotOf(client, [aMockup({ id: 'mine' }), ...busy(MAX_DESIGN_TABS)]);
+        const full = kept().designs;
+        await snapshotOf(client, [aMockup({ id: 'mine' }), ...busy(MAX_DESIGN_TABS + 1)]);
+
+        // Assert
+        expect([full.includes('mine'), full.length]).toEqual([true, MAX_DESIGN_TABS + 1]);
+        expect(kept().designs).toEqual([
+          'mine',
+          ...busy(MAX_DESIGN_TABS + 1)
+            .slice(1)
+            .map((design) => design.id),
+        ]);
+      });
     });
   });
 });

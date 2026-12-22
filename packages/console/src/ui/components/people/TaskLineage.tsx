@@ -8,7 +8,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { TaskTree } from '../../../domain/models/TaskTree';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { useDock } from '../dock/DockControl';
-import { withDesign } from '../dock/DockState';
+import { designIdsOn, withDesign } from '../dock/DockState';
 import { TaskFlowView } from '../drawer/TaskFlowView';
 import { cn } from '../primitives/utils';
 import { Avatar } from './Avatar';
@@ -115,6 +115,9 @@ export function TaskDesigns({ task }: { task: TaskView }) {
   const designModel = useInjection(Designs);
   const { t } = useTranslation();
   const designs = useOfficeView((snapshot) => designModel.designsOfTask(snapshot, task.id));
+  const all = useOfficeView((snapshot) =>
+    snapshot.designs.map(({ id, floorId }) => ({ id, floorId })),
+  );
   const { change } = useDock();
   if (designs.length === 0) return null;
   return (
@@ -127,7 +130,11 @@ export function TaskDesigns({ task }: { task: TaskView }) {
             <li key={design.id}>
               <button
                 type="button"
-                onClick={() => change((now) => withDesign(now, design.id, design.kind))}
+                onClick={() =>
+                  change((now) =>
+                    withDesign(now, design.id, design.kind, designIdsOn(all, design.floorId)),
+                  )
+                }
                 className="flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs hover:bg-accent/60 [&_svg]:size-3.5"
               >
                 <Icon aria-hidden />
