@@ -81,7 +81,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         const now = office.task(task.id);
         expect(now?.status === 'idle' && now.review !== undefined).toBe(true);
       },
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     return task.id;
   }
@@ -112,7 +112,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
       expect(await readFile(join(worktreeOf(taskId), '.cubo', '.gitignore'), 'utf8')).toBe(
         'attachments/\nscripts/\n.gitignore\n',
       );
-    }, 40_000);
+    });
 
     it('neither lists nor commits a file the agent wrote in .cubo/scripts, so the packet ships as an answer', async () => {
       // Arrange
@@ -129,7 +129,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         answer: review?.answer,
         status: await git(worktreeOf(taskId), 'status', '--porcelain', '--untracked-files=all'),
       }).toEqual({ written: true, uncommitted: undefined, answer: true, status: '' });
-    }, 40_000);
+    });
 
     it('closes on its own a task whose only file is in .cubo/scripts, merging nothing', async () => {
       // Arrange
@@ -156,8 +156,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
 
       // Act
       await vi.waitFor(() => expect(office.task(task.id)?.status).toBe('closed'), {
-        timeout: 20_000,
-        interval: 100,
+        timeout: 4_500,
+        interval: 10,
       });
 
       // Assert
@@ -165,7 +165,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         merged: (await commitsOnMain()) - before,
         onMain: (await onMain()).some((path) => path.startsWith('.cubo/')),
       }).toEqual({ merged: 0, onMain: false });
-    }, 40_000);
+    });
 
     it('lists a file in .cubo/apps as uncommitted, and Commit and merge puts it on main', async () => {
       // Arrange
@@ -193,7 +193,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         app: true,
         scratch: [],
       });
-    }, 40_000);
+    });
 
     it('keeps .cubo/.gitignore as it was when a file is attached to the task', async () => {
       // Arrange
@@ -220,7 +220,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
       await vi.waitFor(
         () =>
           expect(existsSync(join(worktreeOf(taskId), '.cubo/attachments/notes.txt'))).toBe(true),
-        { timeout: 20_000, interval: 100 },
+        { timeout: 4_500, interval: 10 },
       );
 
       // Assert
@@ -238,7 +238,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         attachmentsIgnore: '*\n',
         status: '',
       });
-    }, 40_000);
+    });
   });
 
   describe('a branch already in main', () => {
@@ -266,7 +266,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         newCommits: 0,
         told: ['main'],
       });
-    }, 40_000);
+    });
 
     it('still has nothing to merge for a branch with no commits, and is not delivered', async () => {
       // Arrange: the agent changed nothing, so its branch sits on main's tip with no commit of its own.
@@ -295,7 +295,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         main: before,
         told: [],
       });
-    }, 40_000);
+    });
 
     /** Main moves on with a commit of its own, made by hand in the project. */
     async function mainMovesOn() {
@@ -341,7 +341,6 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
           told: [],
         });
       },
-      40_000,
     );
 
     it('is delivered as already in main for a branch with its own commit that main fast-forwarded to by hand', async () => {
@@ -361,7 +360,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         newCommits: (await commitsOnMain()) - before,
         told: await alreadyMerged(),
       }).toEqual({ ok: true, outcome: 'delivered', newCommits: 0, told: ['main'] });
-    }, 40_000);
+    });
 
     it('is delivered as already in main for a branch with its own commit, rebased onto a main that moved on and then merged by hand', async () => {
       // Arrange
@@ -391,7 +390,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         newCommits: 0,
         told: ['main'],
       });
-    }, 40_000);
+    });
   });
 
   describe('a main that took copies of the branch’s commits', () => {
@@ -406,7 +405,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
             now?.status === 'idle' && now.review !== undefined && (now.turns ?? 0) > turns,
           ).toBe(true);
         },
-        { timeout: 20_000, interval: 100 },
+        { timeout: 4_500, interval: 10 },
       );
     }
 
@@ -469,7 +468,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         main: before,
         told: ['main'],
       });
-    }, 60_000);
+    });
 
     it('merges as usual when main cherry-picked only some of the commits', async () => {
       // Arrange
@@ -502,7 +501,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         files: ['notes.txt', 'more.txt'],
         told: [],
       });
-    }, 60_000);
+    });
 
     it('merges for real, with no already-in notice, when main cherry-picked the branch’s commit and then reverted it', async () => {
       // Arrange: main moves on, so its pick is a copy with a parent of its own; then main reverts the copy.
@@ -547,7 +546,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         notes: 'Written by the fake agent on turn 1.\n',
         told: [],
       });
-    }, 60_000);
+    });
 
     it('is delivered as already in main, with the notice and no new commit, when main squash-merged the branch’s two commits by hand', async () => {
       // Arrange
@@ -583,7 +582,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         files: ['notes.txt', 'more.txt'],
         told: ['main'],
       });
-    }, 60_000);
+    });
 
     it('has nothing to merge when the branch’s only commit is a fix it cherry-picked from main, and is not delivered', async () => {
       // Arrange: main gets a fix after the task started, and the task's branch picks it, a copy with a parent of its own.
@@ -615,7 +614,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         main: before,
         told: [],
       });
-    }, 40_000);
+    });
 
     it('has nothing to merge, and is not delivered, when the agent cherry-picked main’s fix and then rebased onto main', async () => {
       // Arrange: the agent picks main's fix, then rebases, which drops the copy as main has it.
@@ -651,7 +650,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         main: before,
         told: [],
       });
-    }, 40_000);
+    });
   });
 
   describe('a main whose checkout has changes nobody committed', () => {
@@ -683,7 +682,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         main: before,
         status: ' M README.md\n',
       });
-    }, 40_000);
+    });
   });
 
   describe('a merge that conflicts', () => {
@@ -735,7 +734,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         conflict: { into: 'main', files: ['shared.txt'] },
         shown: { into: 'main', files: ['shared.txt'] },
       });
-    }, 60_000);
+    });
 
     it('keeps the conflict on the packet across a restart', async () => {
       // Arrange
@@ -755,7 +754,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         conflict: { into: 'main', files: ['shared.txt'] },
         shown: { into: 'main', files: ['shared.txt'] },
       });
-    }, 60_000);
+    });
 
     it('sends the task the message to resolve, and its next packet no longer has the conflict', async () => {
       // Arrange: the message is the one "Send back to resolve" sends.
@@ -785,7 +784,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
           const now = office.task(second);
           expect(now?.status === 'idle' && now.review !== undefined).toBe(true);
         },
-        { timeout: 20_000, interval: 100 },
+        { timeout: 4_500, interval: 10 },
       );
 
       // Assert
@@ -798,7 +797,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         conflict: office.task(second)?.review?.mergeConflict,
         shown: (await snapshotReview(second))?.mergeConflict,
       }).toEqual({ sent: true, received: true, conflict: undefined, shown: undefined });
-    }, 60_000);
+    });
   });
 
   describe('commit, then a merge that fails', () => {
@@ -834,6 +833,6 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         record: undefined,
         shown: undefined,
       });
-    }, 60_000);
+    });
   });
 });

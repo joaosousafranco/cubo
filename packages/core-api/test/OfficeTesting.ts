@@ -3,7 +3,6 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { CommandResult } from '@cubo/contract/contract/Commands';
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
@@ -12,6 +11,7 @@ import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
 import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
 import request from 'supertest';
+import { vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { z } from 'zod';
 
@@ -20,8 +20,10 @@ import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
 import type { Task } from '../src/domain/models/Task';
+import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { quietLogger } from './CommunicationTesting';
+import { FakeTestBrowsers } from './FakeTestBrowsers';
 
 function portOf(address: AddressInfo | string | null): number {
   return typeof address === 'object' && address ? address.port : 0;
@@ -29,14 +31,13 @@ function portOf(address: AddressInfo | string | null): number {
 
 /** The fake ACP agent every end-to-end test runs, never a real one or this computer's credentials. */
 export const FAKE_AGENT = join(__dirname, 'fixtures/fake-acp-agent.mts');
-const TSX = pathToFileURL(require.resolve('tsx')).href;
 
 /** What `harnesses.create` takes to run the fake agent, with the environment it reads. */
 export function fakeHarness(name: string, env?: Record<string, string>): object {
   return {
     name,
     command: process.execPath,
-    args: ['--import', TSX, FAKE_AGENT],
+    args: [FAKE_AGENT],
     ...(env ? { env } : {}),
   };
 }
@@ -76,8 +77,14 @@ export class OfficeTesting {
 
   /** Boots the office on its data folder and starts it; `listen` also serves it on a free loopback port. */
   async start({ listen = false }: { listen?: boolean } = {}): Promise<void> {
-    process.env.CUBO_DATA_DIR = this.dataDir;
-    const testingModule = await createTestingModule({ logger: quietLogger }, AppModule);
+    // Files share a worker's process: the variable is put back when the file ends (test/test.setup.ts)
+    vi.stubEnv('CUBO_DATA_DIR', this.dataDir);
+    const testingModule = await createTestingModule(
+      // A person of a type that tests in a browser would start this computer's Chrome, whose launch (and, when it hangs, its
+      // 15 s wait) belongs to no test of the office: only the Chrome e2e test, through FloorBrowsers, runs the real one.
+      { logger: quietLogger, providers: [{ type: TestBrowsers, value: new FakeTestBrowsers() }] },
+      AppModule,
+    );
     const existentApp = testingModule.createNestApplication();
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
     const { app } = await createApp({ existentApp, existentLogger: quietLogger });
@@ -102,6 +109,8 @@ export class OfficeTesting {
     const app = this.app;
     this.app = undefined;
     if (!app) return;
+    // A connection a request left open would hold `close` for seconds, as a server waits out its keep-alive.
+    app.getHttpServer().closeAllConnections();
     await app.close();
     if (this.started) await app.get(OfficeLifecycle).stop();
     this.started = false;

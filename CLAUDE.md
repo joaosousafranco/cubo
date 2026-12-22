@@ -56,6 +56,28 @@ and every dependency, follow [docs/UPDATING-DEPENDENCIES.md](docs/UPDATING-DEPEN
   system themes.
 - Runs on Windows, macOS and Linux.
 
+## Testing
+
+TDD, 100% coverage, AAA. These rules hold in every package; each package's CLAUDE.md (*Testing*) holds its helpers.
+
+- **Every test runs in milliseconds and never waits on the clock.** Vitest's 5 s default is never raised: each
+  package's setup file fails a test that sets its own timeout. A slow test is made fast at its cause (a fake or mock in
+  place of real work, fake timers in place of waiting, a unit test in place of a booted office, the part rendered
+  instead of the page), never given more time. No test asserts how long something took.
+- **Time moves only by fake timers**, advanced by the code's own exported constant; a delay the code keeps private is
+  exported for its test. Show that something does not happen by advancing to `DELAY - 1`, never by sleeping.
+- **Unit tests are the default**: the class under test with its collaborators faked or mocked (`mock<T>()`, IoC
+  overrides). Booting the whole office or spawning a process is kept for the few tests only that can prove it.
+- **Files share their worker's modules** (`isolate: false`). A file that calls `vi.mock` is detected and keeps its own
+  module graph, so it costs seconds: mock through IoC overrides instead.
+- **Parallel-safe and order-independent**: unique ids and temp folders per test, state held in memory fresh per test,
+  no test leaning on another's leftovers.
+- **Deterministic**: fixed dates and exact expected values, nothing from the machine (no network, no credentials, no
+  real `~/.cubo`).
+- **Clean output**: no `stderr |` / `stdout |` lines and no `act(` warnings, fixed at the cause, never silenced
+  globally. Check with `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT npm run test:coverage`: inside an agent,
+  Vitest's agent reporter hides that noise.
+
 ## Testing agents
 
 Tests and local checks use the fake ACP agent (`packages/core-api/test/fixtures/fake-acp-agent.mts`). Never use the host's own

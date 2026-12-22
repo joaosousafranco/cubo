@@ -109,7 +109,7 @@ describe('PlaywrightRun', () => {
       const { file, source } = playwright.watchedConfig('playwright.config.mjs');
       await writeFile(join(dir, file), source);
       await writeFile(join(dir, 'package.json'), '{"type":"module"}');
-      process.env[DEBUG_PORT_VARIABLE] = '9333';
+      vi.stubEnv(DEBUG_PORT_VARIABLE, '9333');
 
       // Act
       const { default: config } = await import(join(dir, file));

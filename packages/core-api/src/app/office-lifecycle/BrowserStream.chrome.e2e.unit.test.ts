@@ -35,12 +35,12 @@ describe.skipIf(!new ChromeLocations().find())(
   () => {
     let office: OfficeTesting;
 
-    beforeEach(async () => {
+    beforeAll(async () => {
       office = await OfficeTesting.create();
       await office.start({ listen: true });
     });
 
-    afterEach(async () => {
+    afterAll(async () => {
       await office.get(FloorBrowsers).shutdown();
       await office.dispose();
     });

@@ -78,7 +78,7 @@ describe('Notices (end to end with a real ACP agent process)', () => {
         expect(office.tasks().find((t) => t.id === taskId)).toEqual(
           expect.objectContaining({ status: 'idle', turns }),
         ),
-      { timeout: 15_000 },
+      { timeout: 4_500 },
     );
     await office.flushEvents();
   }
@@ -104,7 +104,7 @@ describe('Notices (end to end with a real ACP agent process)', () => {
 
       // Assert
       expect(await toldNotices()).toEqual([[expect.any(String), 'told', 'Run tests', 3, false]]);
-    }, 60_000);
+    });
 
     it('starts a new went-ahead notice once the user read the last one', async () => {
       // Arrange
@@ -122,7 +122,7 @@ describe('Notices (end to end with a real ACP agent process)', () => {
         [expect.not.stringMatching(readId), 'told', 'Run tests', 1, false],
         [readId, 'told', 'Run tests', 2, true],
       ]);
-    }, 60_000);
+    });
 
     it('posts no notice for giving a task to someone already in the office', async () => {
       // Arrange
@@ -133,6 +133,6 @@ describe('Notices (end to end with a real ACP agent process)', () => {
 
       // Assert: the user's own hire of Ada is told; Ada taking the task is not.
       expect(notices.map((notice) => notice.kind)).toEqual(['told', 'hired']);
-    }, 30_000);
+    });
   });
 });

@@ -1,8 +1,9 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { TaskFiles } from './TaskFiles';
 import { TaskPanel } from './TaskPanel';
@@ -131,7 +132,7 @@ describe('TaskFiles', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
 
     // Assert
-    await waitFor(() =>
+    await eventually(() =>
       expect(client.fileRequests.filter((request) => request === 'files task-1')).toHaveLength(2),
     );
   });

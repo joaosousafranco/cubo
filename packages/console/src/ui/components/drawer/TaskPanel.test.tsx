@@ -1277,7 +1277,6 @@ describe('RunModeSelect', () => {
       // Assert
       expect(screen.getAllByText('Dada por si').length).toBeGreaterThan(0);
       expect(finished).toBe('Dada por si · Concluído');
-      await i18n.changeLanguage('en');
     });
   });
 });

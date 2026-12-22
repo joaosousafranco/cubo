@@ -3,6 +3,7 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../test/FakeOfficeClient';
 import { aSnapshot } from '../../../test/fixtures';
+import { eventually } from '../../../test/flush';
 import { DOCK_KEY } from '../../../test/kept-keys';
 import { renderWithOffice } from '../../../test/renderWithOffice';
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
@@ -111,7 +112,7 @@ describe('TextLink', () => {
     fireEvent.click(screen.getByRole('link', { name: 'the docs' }));
 
     // Assert
-    await waitFor(() => expect(client.commands).toHaveLength(1));
+    await eventually(() => expect(client.commands).toHaveLength(1));
     expect(screen.queryByRole('tab', { name: 'Browser' })).toBeNull();
   });
 

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
+import { eventually } from '../../../../test/flush';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { useDialogs } from './DialogsContext';
@@ -137,6 +138,7 @@ describe('AddFloorDialog', () => {
     await user.type(screen.getByLabelText('Floor name'), '  billing  ');
     await user.click(screen.getByRole('button', { name: 'Open this folder' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await eventually(() => expect(locationSpy.current).toBe('/floors/floor-9'));
 
     // Assert
     expect({

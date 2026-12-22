@@ -66,7 +66,7 @@ describe('App changes (end to end with a real ACP agent process)', () => {
       request: task?.prompt.includes('Count the notes twice'),
       folder: task?.prompt.includes(`\`${folder}\``),
     }).toEqual({ floorId: floor.id, request: true, folder: true });
-  }, 30_000);
+  });
 
   it('refuses to change an app that is not installed', async () => {
     // Act
