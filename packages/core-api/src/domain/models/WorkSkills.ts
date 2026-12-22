@@ -122,6 +122,7 @@ export const WORK_SKILLS: readonly BuiltInSkill[] = [
       'consistency with the product, compatibility or upkeep is never applied or dropped silently. Show the user the',
       'options, accepting the risk included, each with the risk it leaves, its cost and its effect on users; recommend one;',
       'let the user decide. Record a significant decision (`record-a-decision`).',
+      'Reviewing → recommend the fix, do not make it. In a sub-task → put the options in your report for the colleague who gave it to you, who takes them to the user.',
     ].join('\n'),
   },
   {
