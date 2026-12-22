@@ -29,6 +29,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Files share their worker's globals: spies and stubs a test makes are undone after it.
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
     setupFiles: ['./test/setup.ts'],
     projects: [
       {
