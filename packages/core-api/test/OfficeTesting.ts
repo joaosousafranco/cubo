@@ -20,8 +20,10 @@ import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
 import type { Task } from '../src/domain/models/Task';
+import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { quietLogger } from './CommunicationTesting';
+import { FakeTestBrowsers } from './FakeTestBrowsers';
 
 function portOf(address: AddressInfo | string | null): number {
   return typeof address === 'object' && address ? address.port : 0;
@@ -77,7 +79,12 @@ export class OfficeTesting {
   async start({ listen = false }: { listen?: boolean } = {}): Promise<void> {
     // Files share a worker's process: the variable is put back when the file ends (test/test.setup.ts)
     vi.stubEnv('CUBO_DATA_DIR', this.dataDir);
-    const testingModule = await createTestingModule({ logger: quietLogger }, AppModule);
+    const testingModule = await createTestingModule(
+      // A person of a type that tests in a browser would start this computer's Chrome, whose launch (and, when it hangs, its
+      // 15 s wait) belongs to no test of the office: only the Chrome e2e test, through FloorBrowsers, runs the real one.
+      { logger: quietLogger, providers: [{ type: TestBrowsers, value: new FakeTestBrowsers() }] },
+      AppModule,
+    );
     const existentApp = testingModule.createNestApplication();
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
     const { app } = await createApp({ existentApp, existentLogger: quietLogger });
