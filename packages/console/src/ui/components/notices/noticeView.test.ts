@@ -501,6 +501,18 @@ describe('noticeView', () => {
     });
   });
 
+  it('tells that the office added security rules, switched on, to switch off in Rules', () => {
+    // Act
+    const view = viewOf({ kind: 'securityRules', count: 14 });
+
+    // Assert
+    expect(view).toEqual({
+      title:
+        'The office added 14 security rules, switched on (publishing a package is left off). Switch any off in Rules.',
+      tone: 'info',
+    });
+  });
+
   describe('libraryCleaned', () => {
     const cleanedUp = (removed: number, kept: number): NoticeBody => ({
       kind: 'libraryCleaned',

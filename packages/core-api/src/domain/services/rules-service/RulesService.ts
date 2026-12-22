@@ -13,6 +13,7 @@ import {
   type Rule,
   type RulePlace,
   type RuleProposer,
+  SECURITY_RULES,
 } from '../../models/Rule';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RuleMatching } from '../../models/RuleMatching';
@@ -79,6 +80,31 @@ export class RulesService implements LimitKeeper {
     const [records, failure] = await this.repository.list();
     if (failure) return Fail(failure);
     for (const record of records) this.records.set(record.id, record);
+    return this.meetSecurityRules();
+  }
+
+  /**
+   * The security rules are kept as switches the first time an office starts with them, so they are known from then on.
+   * An office that already had rules or floors is told once; a brand-new one has nothing to be told about.
+   */
+  private async meetSecurityRules(): Promise<Result<void, StorageFailure>> {
+    if (SECURITY_RULES.some((rule) => this.records.has(rule.id))) return Ok(undefined);
+    const [floors, failure] = await this.floors.list();
+    if (failure) return Fail(failure);
+    const existing = this.records.size > 0 || floors.length > 0;
+    for (const rule of SECURITY_RULES) {
+      // Only the user's own switch is kept: the shipped default (`off`) is read from the rule itself.
+      const { off: _off, ...record } = rule;
+      this.records.set(rule.id, record);
+      const [, saveFailure] = await this.repository.save(record);
+      if (saveFailure) return Fail(saveFailure);
+    }
+    if (existing) {
+      this.events.publish({
+        type: 'notice',
+        notice: { kind: 'securityRules', count: SECURITY_RULES.length },
+      });
+    }
     return Ok(undefined);
   }
 
