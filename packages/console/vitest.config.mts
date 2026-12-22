@@ -9,7 +9,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // their worker's modules and document, and test/setup.ts resets what a file may leave behind. A
 // file that mocks a module itself, or resets the modules, needs a fresh module graph for its mocks
 // to apply and must not hand them to the files after it, so it keeps its own.
-const OWN_MODULES = /vi\.(mock|doMock|resetModules)\(/;
+const OWN_MODULES = /\bvi\s*\.\s*(mock|doMock|unmock|doUnmock|hoisted|resetModules)\b/;
 const INCLUDE = ['src/**/*.test.{ts,tsx}'];
 
 const filesWithOwnModules = globSync(INCLUDE, { cwd: import.meta.dirname }).filter((file) =>
