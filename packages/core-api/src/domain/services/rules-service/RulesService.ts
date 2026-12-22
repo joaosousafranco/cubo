@@ -93,8 +93,11 @@ export class RulesService implements LimitKeeper {
     if (failure) return Fail(failure);
     const existing = this.records.size > 0 || floors.length > 0;
     for (const rule of SECURITY_RULES) {
-      this.records.set(rule.id, rule);
-      void this.repository.save(rule);
+      // Only the user's own switch is kept: the shipped default (`off`) is read from the rule itself.
+      const { off: _off, ...record } = rule;
+      this.records.set(rule.id, record);
+      const [, saveFailure] = await this.repository.save(record);
+      if (saveFailure) return Fail(saveFailure);
     }
     if (existing) {
       this.events.publish({
