@@ -19,6 +19,7 @@ import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { InvalidTaskFailure } from '../../models/InvalidTaskFailure';
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
+import type { MessageAlreadySentFailure } from '../../models/MessageAlreadySentFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Naming } from '../../models/Naming';
 import type { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
@@ -682,6 +683,20 @@ export class TasksService {
     } else {
       this.journal.save(this.taskLifecycle.queueMessage(task, message, this.clock.now())[0]!);
     }
+    return Ok(undefined);
+  }
+
+  /** Takes back a message still waiting in the queue; it fails when it was sent meanwhile, so a cancel never races a send. */
+  unqueue(
+    taskId: string,
+    index: number,
+    text: string,
+  ): Result<void, TaskNotFoundFailure | MessageAlreadySentFailure> {
+    const [task, notFound] = this.find(taskId);
+    if (notFound) return Fail(notFound);
+    const [kept, failure] = this.taskLifecycle.unqueueMessage(task, index, text, this.clock.now());
+    if (failure) return Fail(failure);
+    this.journal.save(kept);
     return Ok(undefined);
   }
 

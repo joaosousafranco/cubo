@@ -40,6 +40,7 @@ import { NeedsQuestions } from './NeedsQuestions';
 import { PermissionCard } from './PermissionCard';
 import { PlanList } from './PlanList';
 import { PlaybookSteps } from './PlaybookSteps';
+import { QueuedMessages } from './QueuedMessages';
 import { RunModeSelect } from './RunModeSelect';
 import { TaskBrowser } from './TaskBrowser';
 import { TaskFiles } from './TaskFiles';
@@ -442,6 +443,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
       ) : (
         <>
           <Conversation task={task} person={person} />
+          <QueuedMessages task={task} personName={person.name} />
           <Composer task={task} personName={person.name} />
         </>
       )}

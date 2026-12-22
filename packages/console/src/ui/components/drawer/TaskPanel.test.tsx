@@ -296,6 +296,18 @@ describe('TaskPanel', () => {
     });
   });
 
+  describe('queued messages', () => {
+    it('lists them above the box to write in', async () => {
+      // Act
+      await renderConversation(aTask({ status: 'working', queuedMessages: ['and the docs'] }));
+
+      // Assert
+      const list = screen.getByRole('list', { name: 'Queued messages' });
+      const box = screen.getByRole('textbox');
+      expect(list.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  });
+
   describe('intended change', () => {
     /** The summary of the task's intended change, under its plan, and whether it opens by itself. */
     const changeShown = () => {

@@ -1,7 +1,7 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { act, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-
+import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
@@ -26,10 +26,25 @@ const RECOMMENDS = aTask({
   ],
 });
 
+const ANSWERED = aTask({ ...ASKS, queuedMessages: ['Update the docs too?\n→ Yes'] });
+
 const NEXT = aTask({
   status: 'idle',
   needsReply: [{ text: 'Then?', options: ['G', 'H'], recommended: 'H' }],
 });
+
+/** A task whose answer waits in the queue, and a button that takes it back. */
+function Cancelling() {
+  const [task, setTask] = useState<TaskView>(ANSWERED);
+  return (
+    <>
+      <button type="button" onClick={() => setTask(ASKS)}>
+        take back
+      </button>
+      <NeedsQuestions task={task} personName="Ada" />
+    </>
+  );
+}
 
 /** A task whose next turn asks new questions, at the click of a button. */
 function Turns() {
@@ -118,6 +133,40 @@ describe('NeedsQuestions', () => {
       await act(() => i18n.changeLanguage('en'));
     },
   );
+
+  it('hides the card while the answer waits in the queue, and brings it back when the answer is taken back', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<Cancelling />, {
+      snapshot: aSnapshot({ tasks: [ANSWERED] }),
+    });
+    const card = () => screen.queryByRole('region', { name: 'Ada needs you' });
+
+    // Act
+    const hidden = card();
+    await user.click(screen.getByRole('button', { name: 'take back' }));
+
+    // Assert
+    expect({ hidden, back: card() !== null }).toEqual({ hidden: null, back: true });
+  });
+
+  it('keeps the button off while the answer is being sent, so it goes once', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('tasks.send');
+    const { user } = renderWithOffice(<NeedsQuestions task={RECOMMENDS} personName="Ada" />, {
+      client,
+      snapshot: aSnapshot({ tasks: [RECOMMENDS] }),
+    });
+
+    // Act
+    await user.dblClick(send());
+
+    // Assert
+    expect({ sent: client.commands.length, disabled: send().hasAttribute('disabled') }).toEqual({
+      sent: 1,
+      disabled: true,
+    });
+  });
 
   it('shows no pick, star or note, and keeps Send off, when nothing is recommended', () => {
     // Act

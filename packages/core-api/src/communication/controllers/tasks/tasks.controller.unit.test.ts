@@ -47,6 +47,7 @@ describe('TasksController', () => {
       ),
       cancelStart: vi.fn().mockReturnValue(true),
       send: answering(),
+      unqueue: answering(),
       answer: answering(),
       stop: answering(),
       interrupt: answering(),
@@ -102,6 +103,12 @@ describe('TasksController', () => {
         { taskId: 'task-1', text: 'Go on', attachments },
         () => tasks.send,
         ['task-1', 'Go on', attachments],
+      ],
+      [
+        'tasks.unqueue',
+        { taskId: 'task-1', index: 1, text: 'Go on' },
+        () => tasks.unqueue,
+        ['task-1', 1, 'Go on'],
       ],
       [
         'tasks.answer',
