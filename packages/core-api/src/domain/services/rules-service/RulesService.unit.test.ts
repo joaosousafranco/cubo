@@ -168,6 +168,27 @@ describe('RulesService', () => {
       }).toEqual({ told: 1, publish: undefined });
     });
 
+    it('keeps the user’s switch on a security rule across a restart, without telling again', async () => {
+      // Arrange
+      const first = setup([], []);
+      await first.service.load();
+      first.service.update('builtin:secret-env', { off: true });
+      first.service.update('builtin:npm-publish', { off: false });
+      const saved = (await first.repository.list())[0] ?? [];
+      const second = setup([...saved], []);
+
+      // Act
+      await second.service.load();
+
+      // Assert
+      const find = (id: string) => second.service.list().find((rule) => rule.id === id);
+      expect({
+        env: find('builtin:secret-env')?.off,
+        publish: find('builtin:npm-publish')?.off,
+        notices: second.events.ofType('notice'),
+      }).toEqual({ env: true, publish: undefined, notices: [] });
+    });
+
     it('fails when the floors cannot be read to tell whether the office is new', async () => {
       // Arrange
       const { service, floorRecords } = setup();
@@ -580,6 +601,53 @@ describe('RulesService', () => {
       // Assert
       expect(broken).toBeUndefined();
     });
+  });
+
+  it('puts the six security instructions and the security limits in a new task’s rules block, without the publishing limit', async () => {
+    // Arrange
+    const { service } = setup([], []);
+    await service.load();
+    const place = { floorId: 'floor-1', agentTypeId: 'software-engineer' };
+
+    // Act
+    const block = models.ruleMatching.rulesBlock(service.forPlace(place));
+
+    // Assert
+    const instructions = SECURITY_RULES.filter((rule) => rule.kind === 'instruction');
+    expect({
+      instructions: instructions.length,
+      allInstructionsPresent: instructions.every((rule) => block.includes(`- ${rule.title}: `)),
+      limits: [
+        'curl*|*sh',
+        'wget*|*sh',
+        'git*--no-verify',
+        'chmod*777',
+        '**.env',
+        '**.pem',
+        '**id_rsa*',
+      ].map((text) => block.includes(text)),
+      publish: block.includes('npm publish'),
+    }).toEqual({
+      instructions: 6,
+      allInstructionsPresent: true,
+      limits: [true, true, true, true, true, true, true],
+      publish: false,
+    });
+  });
+
+  it('puts the publishing limit in the block once the user switches it on', async () => {
+    // Arrange
+    const { service } = setup([], []);
+    await service.load();
+    service.update('builtin:npm-publish', { off: false });
+
+    // Act
+    const block = models.ruleMatching.rulesBlock(
+      service.forPlace({ floorId: 'floor-1', agentTypeId: 'software-engineer' }),
+    );
+
+    // Assert
+    expect(block).toContain('- Never publish a package: no commands matching npm publish');
   });
 
   it('gives the rules that apply to a place', async () => {
