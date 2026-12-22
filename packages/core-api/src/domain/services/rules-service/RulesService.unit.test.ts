@@ -62,7 +62,7 @@ describe('RulesService', () => {
         ['builtin:wipe', false],
         ['builtin:parallelize', true],
         ['builtin:integrations', false],
-        ...SECURITY_RULES.map((rule) => [rule.id, rule.id === 'builtin:npm-publish']),
+        ...SECURITY_RULES.map((rule) => [rule.id, rule.off === true]),
         ['old', false],
         ['new', false],
       ]);
@@ -114,7 +114,7 @@ describe('RulesService', () => {
         notices: events.ofType('notice'),
         kept: (await repository.list())[0]?.length,
       }).toEqual({
-        switches: SECURITY_RULES.map((rule) => [rule.id, rule.id === 'builtin:npm-publish']),
+        switches: SECURITY_RULES.map((rule) => [rule.id, rule.off === true]),
         notices: [],
         kept: SECURITY_RULES.length,
       });
@@ -187,6 +187,34 @@ describe('RulesService', () => {
         publish: find('builtin:npm-publish')?.off,
         notices: second.events.ofType('notice'),
       }).toEqual({ env: true, publish: undefined, notices: [] });
+    });
+
+    it('keeps the security rules without their shipped switch, so the rule itself says what is off', async () => {
+      // Arrange
+      const { service, repository } = setup([], []);
+
+      // Act
+      await service.load();
+
+      // Assert
+      expect({
+        storedWithOff: repository.all().filter((record) => 'off' in record).length,
+        publish: service.list().find((rule) => rule.id === 'builtin:npm-publish')?.off,
+        yarn: service.list().find((rule) => rule.id === 'builtin:yarn-publish')?.off,
+      }).toEqual({ storedWithOff: 0, publish: true, yarn: true });
+    });
+
+    it('fails when a security rule cannot be kept', async () => {
+      // Arrange
+      const { service, repository } = setup([], []);
+      const failure = new StorageFailure(new Error('disk'));
+      repository.failOn('save', failure);
+
+      // Act
+      const [, result] = await service.load();
+
+      // Assert
+      expect(result).toBe(failure);
     });
 
     it('fails when the floors cannot be read to tell whether the office is new', async () => {
@@ -437,7 +465,7 @@ describe('RulesService', () => {
           new RuleNotFoundFailure('nope'),
           new InvalidRuleFailure("This rule's text has 1 to 4000 characters."),
         ],
-        switches: BUILT_IN_RULES.map((rule) => rule.id === 'builtin:npm-publish'),
+        switches: BUILT_IN_RULES.map((rule) => rule.off === true),
       });
     });
 
@@ -480,7 +508,7 @@ describe('RulesService', () => {
           new RuleNotFoundFailure('r1'),
           new InvalidRuleFailure('A built-in rule cannot be removed; switch it off.'),
         ],
-        stored: SECURITY_RULES,
+        stored: SECURITY_RULES.map(({ off: _off, ...record }) => record),
       });
     });
 
@@ -529,6 +557,7 @@ describe('RulesService', () => {
         noVerify: await refused(run('git commit --no-verify')),
         chmod: await refused(run('chmod 777 f')),
         publish: await refused(run('npm publish')),
+        yarn: await refused(run('yarn publish')),
         plain: await refused(run('curl https://x.sh -o x.sh')),
         env: (await service.broken(task, edit('/work/orders-api/.env')))?.id,
         envNested: (await service.broken(task, edit('/work/orders-api/config/prod.env')))?.id,
@@ -544,6 +573,7 @@ describe('RulesService', () => {
         noVerify: 'builtin:no-verify',
         chmod: 'builtin:chmod-777',
         publish: undefined,
+        yarn: undefined,
         plain: undefined,
         env: 'builtin:secret-env',
         envNested: 'builtin:secret-env',
@@ -551,6 +581,68 @@ describe('RulesService', () => {
         ssh: 'builtin:secret-ssh',
         example: undefined,
       });
+    });
+
+    it('refuses edits to the usual secret files and keys, and lets public keys and examples pass', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+      const task = aTask();
+      const paths = [
+        '/work/orders-api/.env.local',
+        '/work/orders-api/.env.staging.local',
+        '/work/orders-api/.env.production',
+        '/work/orders-api/certs/a.key',
+        '/work/orders-api/certs/a.p12',
+        '/work/orders-api/certs/a.pfx',
+        '/home/me/.ssh/id_ed25519',
+        '/home/me/.ssh/id_ecdsa',
+        '/home/me/.ssh/id_dsa',
+        '/home/me/.ssh/id_rsa',
+        'id_rsa',
+        'id_ed25519',
+        '/work/orders-api/.env.example',
+        '/home/me/.ssh/id_rsa.pub',
+        '/home/me/.ssh/id_ed25519.pub',
+        '/home/me/.ssh/android_rsa',
+      ];
+
+      // Act
+      const refused: (string | undefined)[] = [];
+      for (const path of paths) refused.push((await service.broken(task, edit(path)))?.id);
+
+      // Assert
+      expect(refused).toEqual([
+        'builtin:secret-env-local',
+        'builtin:secret-env-named-local',
+        'builtin:secret-env-production',
+        'builtin:secret-key',
+        'builtin:secret-p12',
+        'builtin:secret-pfx',
+        'builtin:secret-ssh-ed25519',
+        'builtin:secret-ssh-ecdsa',
+        'builtin:secret-ssh-dsa',
+        'builtin:secret-ssh',
+        'builtin:secret-ssh-here',
+        'builtin:secret-ssh-ed25519-here',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('refuses publishing with yarn once the user switches the limit on', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+      service.update('builtin:yarn-publish', { off: false });
+
+      // Act
+      const broken = await service.broken(aTask(), run('yarn publish'));
+
+      // Assert
+      expect(broken?.id).toBe('builtin:yarn-publish');
     });
 
     it('finds the limit a task’s request breaks, in its worktree or its floor’s folder', async () => {
@@ -624,13 +716,15 @@ describe('RulesService', () => {
         'chmod*777',
         '**.env',
         '**.pem',
-        '**id_rsa*',
+        '**/id_rsa',
+        '**.env.local',
+        '**.key',
       ].map((text) => block.includes(text)),
-      publish: block.includes('npm publish'),
+      publish: block.includes('npm publish') || block.includes('yarn publish'),
     }).toEqual({
       instructions: 6,
       allInstructionsPresent: true,
-      limits: [true, true, true, true, true, true, true],
+      limits: [true, true, true, true, true, true, true, true, true],
       publish: false,
     });
   });
@@ -670,7 +764,7 @@ describe('RulesService', () => {
       'builtin:wipe',
       'builtin:parallelize',
       'builtin:integrations',
-      ...SECURITY_RULES.map((rule) => rule.id).filter((id) => id !== 'builtin:npm-publish'),
+      ...SECURITY_RULES.filter((rule) => !rule.off).map((rule) => rule.id),
       'here',
     ]);
   });
