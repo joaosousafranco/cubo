@@ -153,35 +153,70 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
   }
 
   describe('who leaves and who stays', () => {
-    it('lets go only the person the office hired whose only task closed; another open task, a stopped task and a hire by hand, after her task too, keep theirs', async () => {
+    it('lets go the person the office hired once their only task closes', async () => {
       // Arrange
-      const { floorId, departmentId } = await aFloor();
-      const [
-        { taskId: anasTask },
-        { staffId: bea, taskId: beasFirst },
-        { taskId: joanasTask },
-        ines,
-      ] = await Promise.all([
-        hiredForATask(floorId, 'Ana', 'software-engineer'),
-        hiredForATask(floorId, 'Bea', 'tech-lead'),
-        hiredForATask(floorId, 'Joana', 'functional-qa'),
-        hire(floorId, departmentId, 'Inês', 'automation-qa'),
-      ]);
-      await Promise.all([anasTask, beasFirst, joanasTask].map(idle));
-      const [, inesTask] = await Promise.all([aTaskFor(floorId, bea), aTaskFor(floorId, ines)]);
+      const { floorId } = await aFloor();
+      const { taskId: anasTask } = await hiredForATask(floorId, 'Ana', 'software-engineer');
+      await idle(anasTask);
 
       // Act
       await close(anasTask);
+
+      // Assert
+      expect({ staff: await names(), left: await leftNotices() }).toEqual({
+        staff: [],
+        left: [['Ana']],
+      });
+    });
+
+    it('keeps the person the office hired when another task of theirs is open after their first closes', async () => {
+      // Arrange
+      const { floorId } = await aFloor();
+      const { staffId: bea, taskId: beasFirst } = await hiredForATask(floorId, 'Bea', 'tech-lead');
+      await idle(beasFirst);
+      await aTaskFor(floorId, bea);
+
+      // Act
       await close(beasFirst);
+
+      // Assert
+      expect({ staff: await names(), left: await leftNotices() }).toEqual({
+        staff: ['Bea'],
+        left: [],
+      });
+    });
+
+    it('keeps the person the office hired when their task is stopped', async () => {
+      // Arrange
+      const { floorId } = await aFloor();
+      const { taskId: joanasTask } = await hiredForATask(floorId, 'Joana', 'functional-qa');
+      await idle(joanasTask);
+
+      // Act
       valueIn(await office.run('tasks.stop', { taskId: joanasTask }), z.unknown());
-      await close(inesTask);
 
       // Assert
       expect({
         staff: await names(),
         left: await leftNotices(),
         joanasTask: office.task(joanasTask)?.status,
-      }).toEqual({ staff: ['Bea', 'Inês', 'Joana'], left: [['Ana']], joanasTask: 'stopped' });
+      }).toEqual({ staff: ['Joana'], left: [], joanasTask: 'stopped' });
+    });
+
+    it('keeps a person the user hired by hand after their task closes', async () => {
+      // Arrange
+      const { floorId, departmentId } = await aFloor();
+      const ines = await hire(floorId, departmentId, 'Inês', 'automation-qa');
+      const inesTask = await aTaskFor(floorId, ines);
+
+      // Act
+      await close(inesTask);
+
+      // Assert
+      expect({ staff: await names(), left: await leftNotices() }).toEqual({
+        staff: ['Inês'],
+        left: [],
+      });
     });
 
     it('keeps the person whose task closed while work of their type is queued, and gives it to them', async () => {
