@@ -127,18 +127,25 @@ export function withoutPerson(dock: DockState, staffId: string): DockState {
 export const designPane = (kind: DesignKind): 'designs' | 'presentations' =>
   kind === 'deck' ? 'presentations' : 'designs';
 
+/** The ids of the designs on a floor: what the tab cap counts, so a floor's tabs never push out another floor's. */
+export const designIdsOn = (
+  designs: readonly { readonly id: string; readonly floorId: string }[],
+  floorId: string,
+): readonly string[] =>
+  designs.filter((design) => design.floorId === floorId).map((design) => design.id);
+
 /**
- * The dock with a design's tab, without opening it or changing the tab shown. With `sameFloor` (the ids of the designs
- * on the new tab's floor), the cap counts only that floor's tabs and closes that floor's oldest.
+ * The dock with a design's tab, without opening it or changing the tab shown. `sameFloor` is the ids of the designs
+ * on the new tab's floor: the cap counts only that floor's tabs and closes that floor's oldest.
  */
 export function addDesign(
   dock: DockState,
   designId: string,
-  sameFloor?: readonly string[],
+  sameFloor: readonly string[],
 ): DockState {
   if (dock.designs.includes(designId)) return dock;
   const added = [...dock.designs, designId];
-  const counted = sameFloor ? added.filter((id) => sameFloor.includes(id)) : added;
+  const counted = added.filter((id) => sameFloor.includes(id));
   const dropped = new Set(counted.slice(0, -MAX_DESIGN_TABS));
   const designs = added.filter((id) => !dropped.has(id));
   const { design, deck, ...rest } = dock;
@@ -155,7 +162,7 @@ export function withDesign(
   dock: DockState,
   designId: string,
   kind: DesignKind,
-  sameFloor?: readonly string[],
+  sameFloor: readonly string[],
 ): DockState {
   const shown = kind === 'deck' ? { deck: designId } : { design: designId };
   return { ...addDesign(dock, designId, sameFloor), open: true, pane: designPane(kind), ...shown };
