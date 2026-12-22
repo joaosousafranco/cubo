@@ -40,7 +40,7 @@ describe('Delegation (end to end with a real ACP agent process)', () => {
           `no reply saying "${marker}"; last: ${replies.at(-1)?.slice(0, 300)}`,
         ).toBeDefined();
       },
-      { timeout: 15_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     return reply ?? '';
   }
@@ -93,7 +93,7 @@ describe('Delegation (end to end with a real ACP agent process)', () => {
           const task = (await office.snapshot())?.tasks.find((each) => each.id === lead.id);
           expect(task?.status).toBe('idle');
         },
-        { timeout: 15_000, interval: 100 },
+        { timeout: 4_500, interval: 10 },
       );
       const after = await office.snapshot();
       const leadPrompts = await texts(lead.id, 'user');

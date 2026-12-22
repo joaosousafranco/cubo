@@ -3,7 +3,6 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { CommandResult } from '@cubo/contract/contract/Commands';
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ServerEvent } from '@cubo/contract/contract/ServerEvent';
@@ -29,14 +28,13 @@ function portOf(address: AddressInfo | string | null): number {
 
 /** The fake ACP agent every end-to-end test runs, never a real one or this computer's credentials. */
 export const FAKE_AGENT = join(__dirname, 'fixtures/fake-acp-agent.mts');
-const TSX = pathToFileURL(require.resolve('tsx')).href;
 
 /** What `harnesses.create` takes to run the fake agent, with the environment it reads. */
 export function fakeHarness(name: string, env?: Record<string, string>): object {
   return {
     name,
     command: process.execPath,
-    args: ['--import', TSX, FAKE_AGENT],
+    args: [FAKE_AGENT],
     ...(env ? { env } : {}),
   };
 }

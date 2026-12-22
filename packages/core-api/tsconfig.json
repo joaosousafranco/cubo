@@ -13,5 +13,5 @@
     }
   },
   "include": ["src/**/*", "test/**/*", "scripts/**/*"],
-  "exclude": ["test/fixtures/**/*.mts", "vitest.config.mts"]
+  "exclude": ["test/fixtures/**/*.mts", "test/vitest-projects.mts", "vitest.config.mts"]
 }

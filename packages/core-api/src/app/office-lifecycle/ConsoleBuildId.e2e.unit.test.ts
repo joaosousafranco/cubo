@@ -52,7 +52,7 @@ describe('The console build the snapshot names (end to end)', () => {
         same: again === first,
         anew: next !== undefined && next !== first,
       }).toEqual({ first: true, same: true, anew: true });
-    }, 60_000);
+    });
   });
 
   describe('error handling', () => {
@@ -66,6 +66,6 @@ describe('The console build the snapshot names (end to end)', () => {
         hasBuildId: false,
         floors: [],
       });
-    }, 60_000);
+    });
   });
 });

@@ -196,7 +196,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         pwned: false,
         longest: 200,
       });
-    }, 60_000);
+    });
 
     it('keeps handing work to its lead when it is installed again with the same lead and leads, in another order', async () => {
       // Arrange
@@ -221,7 +221,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         note: { kind: 'started', taskId: tasks[0]?.id },
         types: [board.builder],
       });
-    }, 30_000);
+    });
   });
 
   describe('error handling', () => {
@@ -239,7 +239,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         runs: (await appView(board))?.runs.length,
         pwned: existsSync(marker),
       }).toEqual({ ok: false, runs: 0, pwned: false });
-    }, 30_000);
+    });
 
     it('starts no task when a Lead: yes command fails, or prints nothing but spaces', async () => {
       // Arrange
@@ -259,7 +259,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         quiet: [true, { kind: 'nothingPrinted' }],
         tasks: 0,
       });
-    }, 30_000);
+    });
 
     it('starts no task when the user switched handing work to its lead off', async () => {
       // Arrange
@@ -284,7 +284,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         note: { kind: 'leadOff', app: 'Board' },
         tasks: 0,
       });
-    }, 30_000);
+    });
 
     it('refuses a type its leads list once the office deleted it', async () => {
       // Arrange
@@ -300,7 +300,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         note: { kind: 'unknownAgentType', agentType: board.spare },
         tasks: 0,
       });
-    }, 30_000);
+    });
 
     it.each([
       ['its leads', (board: Board) => appMd(board.lead, board.builder)],
@@ -329,7 +329,6 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
           tasks: 0,
         });
       },
-      30_000,
     );
 
     it('refuses the same command while it runs, and starts one task', async () => {
@@ -337,7 +336,7 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
       const board = await aBoard(office);
       const first = runOn(board, 'start', 'hold');
       await vi.waitFor(async () => expect((await appView(board))?.running).toEqual(['start']), {
-        timeout: 10_000,
+        timeout: 4_500,
       });
 
       // Act
@@ -361,6 +360,6 @@ describe('Apps: a page’s input and Lead: yes commands (end to end with a real 
         tasks: [board.builder],
         prompt: expect.stringContaining('The user asks:\nBuild card hold'),
       });
-    }, 30_000);
+    });
   });
 });

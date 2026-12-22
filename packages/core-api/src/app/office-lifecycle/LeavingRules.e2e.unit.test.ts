@@ -9,7 +9,7 @@ const created = z.object({ id: z.string() });
 const started = z.object({ task: z.object({ id: z.string() }) });
 const floorWithDepartment = z.object({ departments: z.tuple([z.object({ id: z.string() })]) });
 const records = z.array(z.record(z.string(), z.unknown()));
-const WAIT = { timeout: 20_000, interval: 50 };
+const WAIT = { timeout: 4_500, interval: 10 };
 const SECOND_MS = 1000;
 /** A time well clear of now, so the clock a test sets never meets a notice the office posted on its own. */
 const T0 = Date.parse('2027-03-01T10:00:00.000Z');
@@ -205,7 +205,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         joanasTask: 'stopped',
         queuedTakenBy: rui,
       });
-    }, 90_000);
+    });
 
     it('keeps a helper while their lead’s task is open, and lets lead and helper go in one notice when it closes', async () => {
       // Arrange
@@ -221,7 +221,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         after: [],
         left: [['Grace', helper]],
       });
-    }, 90_000);
+    });
 
     it('lets a helper go when their lead dismisses them, while the lead stays on their open task', async () => {
       // Arrange
@@ -244,7 +244,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
 
       // Assert
       expect(office.task(leadTask)?.status).not.toBe('closed');
-    }, 90_000);
+    });
 
     it('lets the idle helper go when their lead is fired', async () => {
       // Arrange
@@ -259,7 +259,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         leadTask: office.task(leadTask)?.status,
         left: await leftNotices(),
       }).toEqual({ staff: [], leadTask: 'closed', left: [[helper]] });
-    }, 90_000);
+    });
 
     it('lets the person of a finished playbook step go when the task is handed to the next type, and the task goes on', async () => {
       // Arrange: a playbook of two steps, a software engineer's and then a code reviewer's.
@@ -313,7 +313,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         left: await leftNotices(),
       }).toEqual({ anaStays: false, holder: 'code-reviewer', status: 'idle', left: [['Ana']] });
       await office.run('tasks.stop', { taskId: task.id });
-    }, 90_000);
+    });
   });
 
   describe('notices', () => {
@@ -347,7 +347,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         folded: [['Ana', 'Rui']],
         after: [['Eva'], ['Ana', 'Rui']],
       });
-    }, 90_000);
+    });
 
     it('takes names into a notice up to fifty, then starts a new one', async () => {
       // Arrange: 49 people an earlier office hired for tasks, with none left, and Ana and Rui at work.
@@ -391,7 +391,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         after: [1, 50],
         newest: ['Rui'],
       });
-    }, 90_000);
+    });
   });
 
   describe('departments', () => {
@@ -437,7 +437,7 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         departments: [departmentId],
       });
       await office.run('tasks.stop', { taskId: task.id });
-    }, 90_000);
+    });
   });
 
   describe('old clients', () => {
@@ -483,6 +483,6 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
         // The setting is ignored: the floor stores no release and keeps following the office's auto-hire.
         stored: {},
       });
-    }, 60_000);
+    });
   });
 });

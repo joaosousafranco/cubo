@@ -104,5 +104,5 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
       read: { text: expect.stringContaining('Hello Ada L') },
       picture: { image: expect.stringMatching(/^iVBOR/) },
     });
-  }, 30000);
+  });
 });
