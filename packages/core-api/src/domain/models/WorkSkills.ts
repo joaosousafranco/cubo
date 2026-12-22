@@ -17,7 +17,13 @@ export const WORK_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'explore-options-before-building',
-    types: ['tech-lead', 'product-owner', 'business-analyst', 'unit-director'],
+    types: [
+      'tech-lead',
+      'product-owner',
+      'business-analyst',
+      'unit-director',
+      'security-architect',
+    ],
     text: '---\nname: explore-options-before-building\ndescription: "Before building something new or non-trivial, learn what is really wanted and why, lay out two or three approaches with trade-offs, and get one approved as a short design."\n---\n\n# Explore options before building\n\nWhat you think is wanted is usually thinner than it feels. Find out before anything is built.\n\n## 1. Decide if this applies\n\n- **Everything that matters is in the request** → do it, and say what you did.\n- **A small standalone thing with obvious defaults** → build it, and name the defaults you chose.\n- **Something that matters is missing, or there are several sensible ways** → go on.\n\n## 2. Look before you ask\n\nRead what the request points to: files, work items, earlier decisions, the code it would touch. Keep reading until you can explain how things work today and what the change would touch. Never ask what the project already answers, and never reopen what was already decided.\n\n## 3. Echo, then ask\n\nIn your own words, say what is wanted, for whom and why. Add what you found that changes the request: a constraint, a conflict, a cheaper path. Then ask the one question whose answer changes the design most, in the user\'s terms, and say why you ask. One question at a time.\n\n## 4. Lay out the approaches\n\nGive two or three real approaches. For each:\n- what the user would see and do;\n- what it costs to build and to keep;\n- its main risk.\n\nSay which you recommend and why. Prefer the smallest approach that meets the goal. Leave out what nobody asked for.\n\n## 5. Write the short design\n\nOnce one is chosen, write it down:\n- **Goal** — and who it is for;\n- **Approach** — and why the others were dropped;\n- **What it does** — screens, commands or flows, and the rules that matter;\n- **Not doing** — and why;\n- **Open questions and assumptions** — to check.\n\nAsk for approval before any code. Approved → plan it (`write-an-implementation-plan`), or write the requirements first when there are none (`clarify-and-break-down`). A hard choice worth keeping → `record-a-decision`.\n\n## Report\n\nThe chosen approach, the design\'s path or text, what was decided and by whom, and the questions still open.\n',
   },
   {
@@ -43,7 +49,14 @@ export const WORK_SKILLS: readonly BuiltInSkill[] = [
   {
     id: 'security-review',
     earlier: ['48270539'],
-    types: ['code-reviewer', 'tech-lead', 'software-engineer'],
+    types: [
+      'code-reviewer',
+      'tech-lead',
+      'software-engineer',
+      'backend-security-engineer',
+      'frontend-security-engineer',
+      'supply-chain-security-engineer',
+    ],
     text: [
       '---',
       'name: security-review',
@@ -147,7 +160,7 @@ export const WORK_SKILLS: readonly BuiltInSkill[] = [
   },
   {
     id: 'record-a-decision',
-    types: ['tech-lead', 'unit-director', 'product-owner'],
+    types: ['tech-lead', 'unit-director', 'product-owner', 'security-architect'],
     text: '---\nname: record-a-decision\ndescription: "Write an architecture decision record for a significant technical or product choice: context, options with trade-offs, the decision and its consequences, kept beside the code it governs."\n---\n\n# Record a decision\n\nA record tells the next person why things are as they are, so they neither reopen settled questions nor undo them by accident.\n\n## 1. Decide if it needs a record\n\nWrite one when the choice is hard to reverse or will surprise someone later:\n- a framework, database, protocol, storage format or hosting choice;\n- a structure or pattern the whole code base follows;\n- a trade-off against the obvious option (speed over simplicity, a duplicated model, a deliberate limit);\n- a public interface or a breaking change.\n\nSmall, local or easily reversed choices → a code comment or the pull request description is enough.\n\n## 2. Follow the house style\n\nLook for existing records (`docs/adr`, `docs/decisions`, `architecture/`). Use their folder, numbering and template. None → create `docs/adr/` and number from `0001`.\n\n## 3. Write it\n\nFile name: `NNNN-short-title.md`. Sections:\n- **Title** — the decision, as a short phrase.\n- **Status** — proposed, accepted, deprecated, or superseded by `NNNN`.\n- **Date** and **deciders**.\n- **Context** — the problem, the forces and the constraints, as facts. What happens if nothing is decided.\n- **Options** — two or more real ones, each with pros, cons and cost.\n- **Decision** — what was chosen, and the main reason.\n- **Consequences** — what becomes easier, what becomes harder, the risks, and the work that now follows (migration, docs, follow-up items).\n\nKeep it to a page or two, in plain words. Link to the work item, the design and the code.\n\n## 4. Keep it honest\n\n- Never rewrite an accepted decision. A new decision → a new record that supersedes the old one; change only the old one\'s status.\n- It stays "proposed" until the person who decides accepts it. Unclear who decides → ask the user.\n\n## Report\n\nThe record\'s path, its status, the decision in one line, and who still has to accept it.\n',
   },
   {

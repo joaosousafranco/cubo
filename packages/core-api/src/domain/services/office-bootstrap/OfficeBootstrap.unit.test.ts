@@ -130,6 +130,40 @@ describe('OfficeBootstrap', () => {
       }).toEqual({ failure: undefined, type: current('documentation-producer'), seeded: true });
     });
 
+    it('seeds the four security types into an existing office that predates them, and not one the user removed', async () => {
+      // Arrange
+      const security = [
+        'security-architect',
+        'backend-security-engineer',
+        'frontend-security-engineer',
+        'supply-chain-security-engineer',
+      ];
+      const before = BUILT_IN_AGENT_TYPES.filter((type) => !security.includes(type.id));
+      const office = testOffice({
+        agentTypes: before,
+        typeSeeds: [...before.map((type) => ({ id: type.id })), { id: 'security-architect' }],
+      });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect({
+        failure,
+        types: security.map((id) => office.agentTypes.find(id)),
+        seeded: security.map((id) => office.typeSeeds.all().some((seed) => seed.id === id)),
+      }).toEqual({
+        failure: undefined,
+        types: [
+          undefined,
+          current('backend-security-engineer'),
+          current('frontend-security-engineer'),
+          current('supply-chain-security-engineer'),
+        ],
+        seeded: [true, true, true, true],
+      });
+    });
+
     it('seeds a built-in added in a later version once, and not one the user removed', async () => {
       // Arrange
       const office = testOffice({
@@ -253,7 +287,13 @@ describe('OfficeBootstrap', () => {
               !line.includes('A security measure with a cost'),
           )
           .map((line) =>
-            line.replace(/ A change that touches authentication.*?look there first\./, ''),
+            line
+              .replace(/ A change that touches authentication.*?look there first\./, '')
+              .replace(
+                / When the change alters who may do what.*?a supply-chain-security-engineer\./s,
+                '',
+              )
+              .replace('; a design that crosses a trust boundary → a security-architect too.', '.'),
           );
         return { ...type, instructions: lines.join('\n') };
       };
@@ -288,6 +328,51 @@ describe('OfficeBootstrap', () => {
       }).toEqual({
         failure: undefined,
         asShipped: [true, true],
+        owner: current('product-owner').instructions,
+        lead: current('tech-lead').instructions,
+        kept: 'My own way.',
+      });
+    });
+
+    it('brings the product owner and the tech lead up to date from their text before the security routing, and keeps an edited one', async () => {
+      // Arrange: each type as the office shipped it before the routing lines, found by taking those words out.
+      const asBefore = (type: AgentType): AgentType => ({
+        ...type,
+        instructions: type.instructions
+          .replace(
+            / When the change alters who may do what.*?a supply-chain-security-engineer\./s,
+            '',
+          )
+          .replace('; a design that crosses a trust boundary → a security-architect too.', '.')
+          .replace('(`threat-model`) or a security-architect.', '(`threat-model`).'),
+      });
+      const fingerprints = new Fingerprint();
+      const owner = onOther(asBefore(current('product-owner')));
+      const lead = onOther(asBefore(current('tech-lead')));
+      const edited = { ...onOther(current('product-owner')), instructions: 'My own way.' };
+      const office = testOffice({
+        agentTypes: [owner, lead],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+      const editedOffice = testOffice({
+        agentTypes: [edited],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+      const print = (type: AgentType) =>
+        fingerprints.fingerprint(`${type.description}\n${type.instructions}`);
+
+      // Act
+      await office.bootstrap.seed();
+      await editedOffice.bootstrap.seed();
+
+      // Assert
+      expect({
+        prints: [print(owner), print(lead)],
+        owner: office.agentTypes.find('product-owner')?.instructions,
+        lead: office.agentTypes.find('tech-lead')?.instructions,
+        kept: editedOffice.agentTypes.find('product-owner')?.instructions,
+      }).toEqual({
+        prints: ['035020fa', '1eeb4d1a'],
         owner: current('product-owner').instructions,
         lead: current('tech-lead').instructions,
         kept: 'My own way.',
@@ -398,11 +483,15 @@ describe('OfficeBootstrap', () => {
           .map((type) => type.id)
           .sort(),
       ).toEqual([
+        'backend-security-engineer',
         'business-analyst',
         'documentation-producer',
         'floor-director',
+        'frontend-security-engineer',
         'functional-qa',
+        'security-architect',
         'software-engineer',
+        'supply-chain-security-engineer',
         'unit-director',
       ]);
     });
