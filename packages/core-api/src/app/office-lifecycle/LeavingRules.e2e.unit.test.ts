@@ -153,28 +153,47 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
   }
 
   describe('who leaves and who stays', () => {
-    it('lets go only the person the office hired whose only task closed; another open task, a stopped task, queued work of their type and a hire by hand, after her task too, keep theirs', async () => {
+    it('lets go only the person the office hired whose only task closed; another open task, a stopped task and a hire by hand, after her task too, keep theirs', async () => {
       // Arrange
       const { floorId, departmentId } = await aFloor();
-      // The five people start together: each start is a real process, and one after another they would use up the test's 5 s.
       const [
         { taskId: anasTask },
         { staffId: bea, taskId: beasFirst },
         { taskId: joanasTask },
-        { staffId: rui, taskId: ruisTask },
         ines,
       ] = await Promise.all([
         hiredForATask(floorId, 'Ana', 'software-engineer'),
         hiredForATask(floorId, 'Bea', 'tech-lead'),
         hiredForATask(floorId, 'Joana', 'functional-qa'),
-        hiredForATask(floorId, 'Rui', 'code-reviewer'),
         hire(floorId, departmentId, 'Inês', 'automation-qa'),
       ]);
-      await Promise.all([anasTask, beasFirst, joanasTask, ruisTask].map(idle));
-      const [beasSecond, inesTask] = await Promise.all([
-        aTaskFor(floorId, bea),
-        aTaskFor(floorId, ines),
-      ]);
+      await Promise.all([anasTask, beasFirst, joanasTask].map(idle));
+      const [, inesTask] = await Promise.all([aTaskFor(floorId, bea), aTaskFor(floorId, ines)]);
+
+      // Act
+      await close(anasTask);
+      await close(beasFirst);
+      valueIn(await office.run('tasks.stop', { taskId: joanasTask }), z.unknown());
+      await close(inesTask);
+
+      // Assert
+      expect({
+        staff: await names(),
+        left: await leftNotices(),
+        joanasTask: office.task(joanasTask)?.status,
+      }).toEqual({ staff: ['Bea', 'Inês', 'Joana'], left: [['Ana']], joanasTask: 'stopped' });
+    });
+
+    it('keeps the person whose task closed while work of their type is queued, and gives it to them', async () => {
+      // Arrange
+      const { floorId } = await aFloor();
+      const [{ staffId: bea, taskId: beasFirst }, { staffId: rui, taskId: ruisTask }] =
+        await Promise.all([
+          hiredForATask(floorId, 'Bea', 'tech-lead'),
+          hiredForATask(floorId, 'Rui', 'code-reviewer'),
+        ]);
+      await Promise.all([beasFirst, ruisTask].map(idle));
+      const beasSecond = await aTaskFor(floorId, bea);
       // Room for one at work, taken by Bea's long turn: a task for a code reviewer queues behind it.
       await office.run('settings.update', { maxWorking: 1 });
       await office.run('tasks.send', { taskId: beasSecond, text: 'fake: slow' });
@@ -191,27 +210,17 @@ describe('Who leaves when work ends (end to end with a real ACP agent process)',
       const whileQueued = office.task(queued)?.status;
 
       // Act
-      await close(anasTask);
-      await close(beasFirst);
-      valueIn(await office.run('tasks.stop', { taskId: joanasTask }), z.unknown());
       await close(ruisTask);
-      await close(inesTask);
-      const afterEndings = { staff: await names(), left: await leftNotices() };
+      const afterClosing = await names();
       valueIn(await office.run('tasks.stop', { taskId: beasSecond }), z.unknown());
       await vi.waitFor(() => expect(office.task(queued)?.status).toBe('idle'), WAIT);
 
       // Assert
       expect({
         whileQueued,
-        afterEndings,
-        joanasTask: office.task(joanasTask)?.status,
+        afterClosing,
         queuedTakenBy: office.task(queued)?.staffId,
-      }).toEqual({
-        whileQueued: 'queued',
-        afterEndings: { staff: ['Bea', 'Inês', 'Joana', 'Rui'], left: [['Ana']] },
-        joanasTask: 'stopped',
-        queuedTakenBy: rui,
-      });
+      }).toEqual({ whileQueued: 'queued', afterClosing: ['Bea', 'Rui'], queuedTakenBy: rui });
     });
 
     it('keeps a helper while their lead’s task is open, and lets lead and helper go in one notice when it closes', async () => {
