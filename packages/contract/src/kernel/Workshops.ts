@@ -1,3 +1,6 @@
+import type { OfficeToolName } from './OfficeTools';
+import type { RunMode } from './RunMode';
+
 /**
  * What a workshop writes: an agent type (AGENT.md), a skill (SKILL.md), a guard rail (RULE.md), a playbook
  * (PLAYBOOK.md), a connection (CONNECTION.md) or a harness (HARNESS.md).
@@ -22,3 +25,18 @@ export const CONNECTION_SIGN_IN_FIELD = 'sign-in';
  * blank field keeps it.
  */
 export type WorkshopSecretField = { readonly name: string; readonly kept: boolean };
+
+/**
+ * The settings the user chose in an agent type's form before its workshop opened: only the ones they changed from their
+ * defaults. The workshop's agent keeps them in the AGENT.md it writes.
+ */
+export type WorkshopPreferences = {
+  readonly defaultRunMode?: RunMode;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly tools?: readonly OfficeToolName[];
+  readonly skills?: readonly string[];
+  readonly recurrent?: boolean;
+  readonly mayWrite?: boolean;
+  readonly mayRun?: boolean;
+};

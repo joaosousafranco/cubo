@@ -162,6 +162,39 @@ describe('Workshops', () => {
     });
   });
 
+  it('gives the agent the settings the user chose in its first prompt, and keeps them out of the transcript', async () => {
+    // Arrange
+    const { workshops, runtime } = setup();
+
+    // Act
+    await workshops.start('agentType', 'A reviewer for SQL', {
+      preferences: { defaultRunMode: 'streamlined', tools: [] },
+    });
+    const [entries] = await workshops.transcript('workshop-1');
+
+    // Assert
+    expect({
+      prompt: runtime.lastSession.prompts,
+      transcript: entries?.map((entry) => (entry.kind === 'user' ? entry.text : entry.kind)),
+    }).toEqual({
+      prompt: [
+        'The user chose these settings; keep them in the AGENT.md frontmatter unless asked to change them: run-mode: streamlined; tools: none.\n\nA reviewer for SQL',
+      ],
+      transcript: ['A reviewer for SQL'],
+    });
+  });
+
+  it('sends only what the user wrote when no setting was chosen', async () => {
+    // Arrange
+    const { workshops, runtime } = setup();
+
+    // Act
+    await workshops.start('agentType', 'A reviewer for SQL', { preferences: {} });
+
+    // Assert
+    expect(runtime.lastSession.prompts).toEqual(['A reviewer for SQL']);
+  });
+
   it('keeps the conversation, and lets the agent write only in its folder', async () => {
     // Arrange
     const { workshops, runtime, said } = setup();

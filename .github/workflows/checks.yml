@@ -45,6 +45,10 @@ jobs:
       - name: Tests with coverage
         run: npm run test:coverage
 
+      # Real-Chrome suites, apart from the coverage gate: they skip where there is no Chrome.
+      - name: Real-Chrome tests
+        run: npm run test:chrome -w @cubo/core-api
+
       - name: Build
         run: npm run build
 

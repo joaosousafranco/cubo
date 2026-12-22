@@ -104,6 +104,28 @@ An abstract token in `repositories/<x>-repository/<X>Repository.ts` (extends the
 - Controllers, gateway, middleware, MCP: `createTestingApp` over a small module with mocked services, `supertest`.
 - The office end to end: `test/OfficeTesting.ts` boots the real `AppModule` on a temp data folder and drives it over
   HTTP, with the fake ACP agent (`test/fixtures/fake-acp-agent.mts`) — never a real agent or the host's credentials.
+- **Every test runs within Vitest's default 5 s and never raises its own timeout**: `test/test.setup.ts` fails one that
+  does, and a `vi.waitFor` stays inside it (`timeout: 4_500`, `interval: 10`). A slow test is fixed at its cause: a fake
+  in place of real work, fake timers in place of waiting (advance by the code's exported constant), a smaller example in
+  place of a stress loop (`LeavingRace` runs 6 sweeps, not 30), a fake agent that pauses 20 ms between streamed updates
+  (`FAKE_ACP_STREAM_MS`), not 100. A new test does not sleep to show something does not happen.
+- **Test runtime.** Test files share their worker's modules (`isolate: false`, projects in `test/vitest-projects.mts`);
+  a file that calls `vi.mock`/`vi.doMock` is detected and runs in the `unit-own-modules` project with its own module graph,
+  which costs seconds: mock through IoC overrides instead. `test/test.setup.ts` undoes fake timers, stubbed env/globals and
+  spies after each file, and `restoreMocks` restores spies before each test. The office end to end boots one `AppModule`
+  per test on its own data folder (`OfficeTesting`): its state is the data folder, so unlike a stateless app it is not shared
+  across a file's tests. What it spawns is cheap on purpose: the fake agent runs on Node's own type stripping
+  (`node fake-acp-agent.mts`, no `tsx`: about 130 ms a start instead of 350), so keep it to erasable TypeScript syntax
+  (no enums, namespaces or parameter properties).
+- **Real-Chrome suites run apart.** A `*.chrome.*.test.ts` file drives this computer's Chrome (a launch costs seconds,
+  and it skips where there is none), so coverage cannot rely on it: `npm run test` and `test:coverage` leave it out,
+  `npm run test:chrome` runs it (`vitest.chrome.config.mts`, project `chrome`) and CI runs that after the coverage step.
+  Files run one at a time, each launching Chrome once in `beforeAll` and sharing it across its tests; never raise a timeout. A global setup (`test/chrome.global-setup.ts`) starts and stops one
+  Chrome first: the first Chrome on a fresh machine took 14 s to open (0.1 s after), more than a file's 10 s hook. The code
+  these suites reach is covered by unit tests with fakes.
+- **Clean output**: no `stdout |` / `stderr |` lines, fixed at the cause. Check with
+  `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT npm run test:coverage`: inside an agent, Vitest's agent
+  reporter hides them. Keep `NODE_OPTIONS=--no-experimental-webstorage` on every `test*` script.
 - Run with `env -u AI_AGENT -u CLAUDECODE` when started from an agent. 100% on every metric. Gate:
   `npx tsc -p tsconfig.json --noEmit`, `npx biome check src test`, `npx vitest run --coverage`, `npm run build`.
 - `npm run dev` compiles with `tsc --watch` and runs `node --watch-path=dist dist/src/main.js --dev`: tsx cannot run

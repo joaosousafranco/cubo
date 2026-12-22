@@ -28,7 +28,7 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
         prompt = /\| system ([\s\S]*) \| prompt /.exec(text)?.[1] ?? '';
         expect(prompt).not.toBe('');
       },
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     return prompt;
   }
@@ -91,6 +91,6 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
         ruiIs: true,
         adaNotRui: false,
       });
-    }, 60_000);
+    });
   });
 });

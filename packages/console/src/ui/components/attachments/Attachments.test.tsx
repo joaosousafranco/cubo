@@ -1,6 +1,7 @@
 import { Fail } from '@jsfsi-core/ts-crossplatform';
-import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, screen, within } from '@testing-library/react';
 import { aSnapshot, aTask } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { OfficeFailure } from '../../../domain/models/OfficeFailure';
 import { Composer } from '../drawer/Composer';
@@ -171,7 +172,7 @@ describe('attachments', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     // Assert
-    await waitFor(() => expect(client.commands).toHaveLength(1));
+    await eventually(() => expect(client.commands).toHaveLength(1));
     expect(screen.getByText('notes.txt')).toBeInTheDocument();
   });
 });

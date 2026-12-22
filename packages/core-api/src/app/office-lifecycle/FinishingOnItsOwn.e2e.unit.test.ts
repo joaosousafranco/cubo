@@ -88,7 +88,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         const now = office.task(task.id);
         expect(now?.status === 'closed' || (now?.status === 'idle' && now.review)).toBeTruthy();
       },
-      { timeout: 20_000, interval: 100 },
+      { timeout: 4_500, interval: 10 },
     );
     // A packet left for the user stays so: give the desk a moment to prove it does not ship it after all.
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -117,7 +117,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: task?.outcome,
         merged: (await merges()) - before,
       }).toEqual({ status: 'closed', outcome: undefined, merged: 0 });
-    }, 40_000);
+    });
 
     it('closes an answer without counting it delivered', async () => {
       // Arrange: the fake agent changes no file, so its packet is an answer.
@@ -132,8 +132,8 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         started,
       );
       await vi.waitFor(() => expect(office.task(task.id)?.review).toBeDefined(), {
-        timeout: 20_000,
-        interval: 100,
+        timeout: 4_500,
+        interval: 10,
       });
 
       // Act
@@ -145,7 +145,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         status: office.task(task.id)?.status,
         delivered: office.task(task.id)?.outcome === 'delivered',
       }).toEqual({ closed: true, status: 'closed', delivered: false });
-    }, 40_000);
+    });
   });
 
   describe('error handling', () => {
@@ -166,7 +166,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: task?.outcome,
         merged: (await merges()) - before,
       }).toEqual({ status: 'idle', inReview: true, checks: [], outcome: undefined, merged: 0 });
-    }, 40_000);
+    });
 
     it('leaves the work in Review when its one check fails', async () => {
       // Arrange
@@ -183,7 +183,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: task?.outcome,
         checks: task?.review?.checks.map((check) => check.passed),
       }).toEqual({ status: 'idle', outcome: undefined, checks: [false] });
-    }, 40_000);
+    });
   });
 
   describe('work that changed files', () => {
@@ -202,8 +202,8 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
       // The packet rests in Review for a moment while its merge runs, and the task closes before its outcome is saved:
       // wait for the outcome.
       await vi.waitFor(() => expect(office.task(taskId)?.outcome).toBeDefined(), {
-        timeout: 20_000,
-        interval: 100,
+        timeout: 4_500,
+        interval: 10,
       });
 
       // Assert
@@ -214,7 +214,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         merged: (await merges()) > before,
         onMain: (await onMain()).includes('notes.txt'),
       }).toEqual({ status: 'closed', outcome: 'delivered', merged: true, onMain: true });
-    }, 40_000);
+    });
 
     it('leaves committed work in Review, not as an answer, on a floor with no checks', async () => {
       // Arrange
@@ -243,7 +243,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: undefined,
         merged: 0,
       });
-    }, 40_000);
+    });
   });
 
   describe('work nobody committed', () => {
@@ -273,7 +273,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: undefined,
         merged: 0,
       });
-    }, 40_000);
+    });
 
     it('lists a tracked file the work changed and did not commit', async () => {
       // Arrange
@@ -289,7 +289,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         status: 'idle',
         uncommitted: { paths: ['README.md'], count: 1 },
       });
-    }, 40_000);
+    });
 
     it('refuses Merge, leaving main and the packet as they were', async () => {
       // Arrange
@@ -317,7 +317,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         merged: 0,
         onMain: false,
       });
-    }, 40_000);
+    });
 
     it('lists on the packet a file left in the worktree after the packet was built, when Merge is refused', async () => {
       // Arrange: the packet is built clean; a file then appears in the worktree before the user ships it.
@@ -345,7 +345,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         status: 'idle',
         uncommitted: { paths: ['later.txt'], count: 1 },
       });
-    }, 40_000);
+    });
 
     it('commits the file and merges it when the user asks to commit and merge', async () => {
       // Arrange
@@ -370,7 +370,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         onMain: true,
         text: 'Written by the fake agent on turn 1.\n',
       });
-    }, 40_000);
+    });
   });
 
   describe('a branch that adds nothing to its base', () => {
@@ -400,7 +400,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
           .filter((notice) => notice.kind === 'alreadyMerged')
           .map((notice) => 'into' in notice && notice.into),
       }).toEqual({ ok: true, status: 'closed', outcome: 'delivered', merged: 0, told: ['main'] });
-    }, 40_000);
+    });
   });
 
   describe('a file list the office cannot read', () => {
@@ -424,7 +424,7 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         outcome: task?.outcome,
         merged: (await merges()) - before,
       }).toEqual({ status: 'idle', answer: undefined, outcome: undefined, merged: 0 });
-    }, 40_000);
+    });
   });
 
   describe('the folder-tree limit', () => {
@@ -446,6 +446,6 @@ describe('Finishing on its own (end to end with a real ACP agent process)', () =
         fresh: false,
         afterRestart: true,
       });
-    }, 40_000);
+    });
   });
 });

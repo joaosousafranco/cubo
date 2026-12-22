@@ -13,7 +13,7 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
   });
 
   afterEach(async () => {
-    await office.dispose();
+    await office?.dispose();
   });
 
   /** A person whose first turn never ends on its own, so what the user sends to them waits in the queue. */
@@ -57,7 +57,7 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
         expect(office.tasks().find((t) => t.id === task.id)).toEqual(
           expect.objectContaining({ status: 'working' }),
         ),
-      { timeout: 15_000 },
+      { timeout: 4_500, interval: 10 },
     );
     return task.id;
   }
@@ -78,7 +78,7 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
 
     // Assert
     expect({ ok: result.ok, queued: queuedOf(taskId) }).toEqual({ ok: true, queued: ['second'] });
-  }, 60_000);
+  });
 
   it('refuses to cancel a message the queue no longer holds at that place', async () => {
     // Arrange
@@ -100,7 +100,7 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
       gone: 'MessageAlreadySentFailure',
       queued: ['first'],
     });
-  }, 60_000);
+  });
 
   it('refuses to cancel a message of a task that does not exist', async () => {
     // Arrange
@@ -111,5 +111,5 @@ describe('Queued messages (end to end with a real ACP agent process)', () => {
 
     // Assert
     expect(result.ok ? undefined : result.failure.name).toBe('TaskNotFoundFailure');
-  }, 60_000);
+  });
 });
