@@ -13,6 +13,52 @@ const BUILT_IN_TEXT = {
     title: 'rules.builtInText.integrations.title',
     text: 'rules.builtInText.integrations.text',
   },
+  'builtin:pipe-to-shell': { title: 'rules.builtInText.pipeToShell.title' },
+  'builtin:pipe-to-shell-wget': { title: 'rules.builtInText.pipeToShellWget.title' },
+  'builtin:no-verify': { title: 'rules.builtInText.noVerify.title' },
+  'builtin:chmod-777': { title: 'rules.builtInText.chmod777.title' },
+  'builtin:npm-publish': { title: 'rules.builtInText.npmPublish.title' },
+  'builtin:secret-env': { title: 'rules.builtInText.secretEnv.title' },
+  'builtin:secret-pem': { title: 'rules.builtInText.secretPem.title' },
+  'builtin:secret-ssh': { title: 'rules.builtInText.secretSsh.title' },
+  'builtin:yarn-publish': { title: 'rules.builtInText.yarnPublish.title' },
+  'builtin:secret-env-local': { title: 'rules.builtInText.secretEnvLocal.title' },
+  'builtin:secret-env-named-local': { title: 'rules.builtInText.secretEnvNamedLocal.title' },
+  'builtin:secret-env-production': { title: 'rules.builtInText.secretEnvProduction.title' },
+  'builtin:secret-key': { title: 'rules.builtInText.secretKey.title' },
+  'builtin:secret-p12': { title: 'rules.builtInText.secretP12.title' },
+  'builtin:secret-pfx': { title: 'rules.builtInText.secretPfx.title' },
+  'builtin:secret-ssh-ed25519': { title: 'rules.builtInText.secretSshEd25519.title' },
+  'builtin:secret-ssh-ecdsa': { title: 'rules.builtInText.secretSshEcdsa.title' },
+  'builtin:secret-ssh-dsa': { title: 'rules.builtInText.secretSshDsa.title' },
+  'builtin:secret-ssh-here': { title: 'rules.builtInText.secretSsh.title' },
+  'builtin:secret-ssh-ed25519-here': { title: 'rules.builtInText.secretSshEd25519.title' },
+  'builtin:secret-ssh-ecdsa-here': { title: 'rules.builtInText.secretSshEcdsa.title' },
+  'builtin:secret-ssh-dsa-here': { title: 'rules.builtInText.secretSshDsa.title' },
+  'builtin:outside-content-is-data': {
+    title: 'rules.builtInText.outsideContentIsData.title',
+    text: 'rules.builtInText.outsideContentIsData.text',
+  },
+  'builtin:secrets-stay-secret': {
+    title: 'rules.builtInText.secretsStaySecret.title',
+    text: 'rules.builtInText.secretsStaySecret.text',
+  },
+  'builtin:verify-unusual-requests': {
+    title: 'rules.builtInText.verifyUnusualRequests.title',
+    text: 'rules.builtInText.verifyUnusualRequests.text',
+  },
+  'builtin:keep-security-on': {
+    title: 'rules.builtInText.keepSecurityOn.title',
+    text: 'rules.builtInText.keepSecurityOn.text',
+  },
+  'builtin:real-packages-only': {
+    title: 'rules.builtInText.realPackagesOnly.title',
+    text: 'rules.builtInText.realPackagesOnly.text',
+  },
+  'builtin:report-vulnerabilities-privately': {
+    title: 'rules.builtInText.reportVulnerabilitiesPrivately.title',
+    text: 'rules.builtInText.reportVulnerabilitiesPrivately.text',
+  },
 } as const;
 
 const isKnownBuiltIn = (id: string): id is keyof typeof BUILT_IN_TEXT =>

@@ -94,6 +94,11 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     event: z.enum(['recovered']),
     count: z.number(),
   }),
+  /** The office added security rules to its built-in ones, on from now (the user can switch each off in Rules). */
+  z.object({
+    kind: z.literal('securityRules'),
+    count: z.number(),
+  }),
   z.object({
     kind: z.literal('taskFailed'),
     taskId: z.string(),
