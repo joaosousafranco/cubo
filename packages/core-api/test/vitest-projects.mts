@@ -26,11 +26,10 @@ const filesMatching = (patterns: string[], pattern: RegExp): string[] =>
     pattern.test(readFileSync(join(PACKAGE_DIRECTORY, file), 'utf8')),
   );
 
-const chromeFiles = (): string[] => globSync(CHROME_TEST_FILES, { cwd: PACKAGE_DIRECTORY });
-
 export const unitProjects = (): TestProjectInlineConfiguration[] => {
+  const chromeFiles = globSync(CHROME_TEST_FILES, { cwd: PACKAGE_DIRECTORY });
   const ownModules = filesMatching(UNIT_TEST_FILES, OWN_MODULES).filter(
-    (file) => !chromeFiles().includes(file),
+    (file) => !chromeFiles.includes(file),
   );
   const test = {
     globals: true,
@@ -60,7 +59,6 @@ export const unitProjects = (): TestProjectInlineConfiguration[] => {
               ...test,
               name: 'unit-own-modules',
               include: ownModules,
-              exclude: CHROME_TEST_FILES,
             },
           },
         ]
@@ -74,7 +72,7 @@ export const chromeProjects = (): TestProjectInlineConfiguration[] => [
     test: {
       globals: true,
       environment: 'node',
-      setupFiles: ['./test/test.setup.ts'],
+      setupFiles: ['./test/test.setup.ts', './test/chrome.setup.ts'],
       restoreMocks: true,
       name: 'chrome',
       include: CHROME_TEST_FILES,

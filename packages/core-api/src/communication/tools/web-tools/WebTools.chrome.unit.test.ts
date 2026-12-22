@@ -77,7 +77,12 @@ describe.skipIf(!chrome)('WebTools with this computer’s Chrome', () => {
         .tools()
         .map((tool): [string, OfficeTool] => [tool.name, tool]),
     );
-    await call('web_open', { url: `data:text/html,${encodeURIComponent(FORM)}` });
+    const opened = await call('web_open', {
+      url: `data:text/html,${encodeURIComponent(FORM)}`,
+    });
+    if (typeof opened === 'string' || !opened?.text.startsWith('Opened tab 1.')) {
+      throw new Error(`web_open did not open tab 1: ${JSON.stringify(opened)}`);
+    }
   });
 
   afterAll(async () => {

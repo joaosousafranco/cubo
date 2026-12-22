@@ -127,12 +127,14 @@ describe.skipIf(!chrome)('ChromeTestBrowsers with this computer’s Chrome', () 
   });
 
   it('removes the task’s browser folder once closed', async () => {
+    // Arrange
+    const folder = join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser');
+    const existedBefore = existsSync(folder);
+
     // Act
     await browsers.closeAll();
 
     // Assert
-    expect(existsSync(join(root, 'floors', 'floor-1', 'tasks', 'task-1', 'test-browser'))).toBe(
-      false,
-    );
+    expect([existedBefore, existsSync(folder)]).toEqual([true, false]);
   });
 });
