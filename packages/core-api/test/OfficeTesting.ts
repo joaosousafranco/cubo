@@ -102,6 +102,8 @@ export class OfficeTesting {
     const app = this.app;
     this.app = undefined;
     if (!app) return;
+    // A connection a request left open would hold `close` for seconds, as a server waits out its keep-alive.
+    app.getHttpServer().closeAllConnections();
     await app.close();
     if (this.started) await app.get(OfficeLifecycle).stop();
     this.started = false;
