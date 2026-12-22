@@ -4,5 +4,5 @@
     "lib": ["ES2023"],
     "types": ["vitest/globals"]
   },
-  "include": ["src/**/*", "vitest.config.mts"]
+  "include": ["src/**/*", "test/**/*", "vitest.config.mts"]
 }
