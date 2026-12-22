@@ -122,7 +122,7 @@ function Row({
       )}
     >
       <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3">{children}</div>
     </li>
   );
 }
@@ -394,12 +394,21 @@ function DecisionRow({
 }) {
   const { t } = useTranslation();
   const { run } = useInjection(OfficeStore);
+  const selectors = useInjection(OfficeSelectors);
   const held = useNameOf('task' in decision ? decision.task.staffId : undefined);
   const name = held ?? t('toast.someone');
   switch (decision.kind) {
     case 'permission':
       return <PermissionRow decision={decision} onStanding={onStanding} />;
     case 'question': {
+      // A playbook step offers its own actions, the drawer's same buttons, beside opening its task.
+      const actions = (
+        <>
+          {decision.display.need === 'step' && <PlaybookStepActions task={decision.task} />}
+          <OpenTask task={decision.task} />
+        </>
+      );
+      const asking = selectors.needsReply(decision.task);
       return (
         <Row icon={<MessageCircleQuestion />} tone="warning" task={decision.task}>
           <StateTag tone="warning">{stateText(t, decision.display)}</StateTag>
@@ -410,6 +419,7 @@ function DecisionRow({
           {/* A permission has its own row; a question row shows only the question the agent asks. */}
           {decision.task.pendingPermission?.question && (
             <RequestCard
+              embedded
               request={decision.task.pendingPermission}
               personName={name}
               onAnswer={(optionId) =>
@@ -417,13 +427,10 @@ function DecisionRow({
               }
             />
           )}
-          <NeedsQuestions task={decision.task} personName={name} />
+          <NeedsQuestions task={decision.task} personName={name} embedded actions={actions} />
           {decision.display.need === 'message' && <MessageBox task={decision.task} name={name} />}
-          {/* A playbook step offers its own actions here, the drawer's same buttons, beside opening its task. */}
-          <div className="flex flex-wrap gap-2">
-            {decision.display.need === 'step' && <PlaybookStepActions task={decision.task} />}
-            <OpenTask task={decision.task} />
-          </div>
+          {/* Questions on show carry the actions beside Send; otherwise they get their own row. */}
+          {!asking && <div className="flex flex-wrap gap-2">{actions}</div>}
         </Row>
       );
     }

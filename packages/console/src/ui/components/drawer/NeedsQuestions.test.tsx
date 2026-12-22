@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
 import { aSnapshot, aTask } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import i18n from '../../i18n/i18n';
 import { NeedsQuestions } from './NeedsQuestions';
 
@@ -471,5 +472,42 @@ describe('NeedsQuestions', () => {
 
     // Assert
     expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  describe('embedded', () => {
+    it('keeps its accessible name without the visible heading and shows the actions beside Send', async () => {
+      // Arrange
+      renderWithOffice(
+        <NeedsQuestions
+          task={ASKS}
+          personName="Ada"
+          embedded
+          actions={<button type="button">Open it</button>}
+        />,
+        { snapshot: aSnapshot({ tasks: [ASKS] }) },
+      );
+
+      // Act
+      await settle();
+      const region = screen.getByRole('region', { name: 'Ada needs you' });
+
+      // Assert
+      expect({
+        heading: screen.queryByRole('heading', { name: 'Ada needs you' }),
+        send: within(region).getAllByRole('button', { name: /^Send/ }).length,
+        action: within(region).getByRole('button', { name: 'Open it' }).textContent,
+      }).toEqual({ heading: null, send: 1, action: 'Open it' });
+    });
+
+    it('still shows the heading when it is not embedded', async () => {
+      // Arrange
+      render(ASKS, 'Ada');
+
+      // Act
+      await settle();
+
+      // Assert
+      expect(screen.getByRole('heading', { name: 'Ada needs you' })).toBeTruthy();
+    });
   });
 });
