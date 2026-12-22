@@ -18,14 +18,23 @@ describe('SECURITY_SKILLS', () => {
 
     // Assert
     expect(given).toEqual([
-      ['threat-model', ['tech-lead']],
-      ['security-requirements', ['business-analyst', 'product-owner']],
-      ['secure-backend', ['software-engineer', 'code-reviewer', 'automation-qa']],
-      ['secure-frontend', ['software-engineer', 'code-reviewer']],
-      ['supply-chain-check', ['software-engineer', 'code-reviewer']],
-      ['secrets-hygiene', ['software-engineer', 'code-reviewer']],
+      ['threat-model', ['tech-lead', 'security-architect']],
+      ['security-requirements', ['business-analyst', 'product-owner', 'security-architect']],
+      [
+        'secure-backend',
+        ['software-engineer', 'code-reviewer', 'automation-qa', 'backend-security-engineer'],
+      ],
+      ['secure-frontend', ['software-engineer', 'code-reviewer', 'frontend-security-engineer']],
+      [
+        'supply-chain-check',
+        ['software-engineer', 'code-reviewer', 'supply-chain-security-engineer'],
+      ],
+      ['secrets-hygiene', ['software-engineer', 'code-reviewer', 'supply-chain-security-engineer']],
       ['spot-social-engineering', ['customer-success', 'product-owner', 'unit-director']],
-      ['agent-safety-review', ['tech-lead', 'code-reviewer']],
+      [
+        'agent-safety-review',
+        ['tech-lead', 'code-reviewer', 'security-architect', 'backend-security-engineer'],
+      ],
     ]);
   });
 
@@ -151,7 +160,14 @@ describe('SECURITY_SKILLS', () => {
       ].map((word) => text.includes(word)),
     }).toEqual({
       earlier: ['48270539'],
-      types: ['code-reviewer', 'tech-lead', 'software-engineer'],
+      types: [
+        'code-reviewer',
+        'tech-lead',
+        'software-engineer',
+        'backend-security-engineer',
+        'frontend-security-engineer',
+        'supply-chain-security-engineer',
+      ],
       points: [true, true, true, true, true],
       principles: [true, true, true, true, true],
     });
