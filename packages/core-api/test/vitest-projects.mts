@@ -38,6 +38,7 @@ export const unitProjects = (): TestProjectInlineConfiguration[] => {
       test: {
         ...test,
         name: 'unit',
+        setupFiles: ['./test/test.setup.ts', './test/shared-modules.setup.ts'],
         include: UNIT_TEST_FILES,
         exclude: ownModules,
         isolate: false,
