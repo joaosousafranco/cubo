@@ -1,9 +1,10 @@
 import { anAgentType } from '../../../../test/builders';
+import { SECURITY_REVIEW_AS_SHIPPED } from '../../../../test/fixtures/securityReviewAt1978386';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
-import type { BuiltInSkill } from '../../models/BuiltInSkills';
+import { BUILT_IN_SKILLS, type BuiltInSkill } from '../../models/BuiltInSkills';
 import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
@@ -322,6 +323,61 @@ describe('SkillLibrary', () => {
           },
           changed,
         ],
+      });
+    });
+
+    it('brings the security review up to date from its text as shipped before the security skills, and keeps one the user changed', async () => {
+      // Arrange
+      const stored = (text: string) =>
+        aSkill('security-review', { text, builtIn: true, createdAt: 'then' });
+      const unedited = await library([stored(SECURITY_REVIEW_AS_SHIPPED)]);
+      const edited = await library([stored(`${SECURITY_REVIEW_AS_SHIPPED}\nMine.`)]);
+      const seeds = () =>
+        new InMemoryRepository<Identified>(BUILT_IN_SKILLS.map(({ id }) => ({ id })));
+      const current = BUILT_IN_SKILLS.find((skill) => skill.id === 'security-review')?.text;
+
+      // Act
+      const [, failure] = await unedited.skillLibrary.seed(BUILT_IN_SKILLS, seeds());
+      await edited.skillLibrary.seed(BUILT_IN_SKILLS, seeds());
+
+      // Assert
+      expect({
+        failure,
+        upgraded: unedited.repository.all().find((skill) => skill.id === 'security-review')?.text,
+        kept: edited.repository.all().find((skill) => skill.id === 'security-review')?.text,
+      }).toEqual({
+        failure: undefined,
+        upgraded: current,
+        kept: `${SECURITY_REVIEW_AS_SHIPPED}\nMine.`,
+      });
+    });
+
+    it('seeds the eight security skills in a new office', async () => {
+      // Arrange
+      const { skillLibrary, repository } = await library();
+
+      // Act
+      const [, failure] = await skillLibrary.seed(
+        BUILT_IN_SKILLS,
+        new InMemoryRepository<Identified>([]),
+      );
+
+      // Assert
+      expect({
+        failure,
+        security: [
+          'threat-model',
+          'security-requirements',
+          'secure-backend',
+          'secure-frontend',
+          'supply-chain-check',
+          'secrets-hygiene',
+          'spot-social-engineering',
+          'agent-safety-review',
+        ].map((id) => repository.all().some((skill) => skill.id === id && skill.builtIn)),
+      }).toEqual({
+        failure: undefined,
+        security: [true, true, true, true, true, true, true, true],
       });
     });
 

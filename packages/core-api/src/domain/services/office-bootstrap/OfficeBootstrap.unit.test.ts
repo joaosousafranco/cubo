@@ -3,8 +3,13 @@ import { EARLIER_BUILT_IN_TYPES_AS_SHIPPED as EARLIER } from '../../../../test/f
 import { testOffice } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
-import { BUILT_IN_AGENT_TYPES, FLOOR_DIRECTOR_TYPE_ID } from '../../models/BuiltInAgentTypes';
+import {
+  BUILT_IN_AGENT_TYPES,
+  EARLIER_BUILT_IN_TYPES,
+  FLOOR_DIRECTOR_TYPE_ID,
+} from '../../models/BuiltInAgentTypes';
 import { BUILT_IN_HARNESSES, CLAUDE_CODE_HARNESS_ID } from '../../models/BuiltInHarnesses';
+import { Fingerprint } from '../../models/Fingerprint';
 import { StorageFailure } from '../../models/StorageFailure';
 
 const STORAGE = new StorageFailure('disk full');
@@ -232,6 +237,59 @@ describe('OfficeBootstrap', () => {
       }).toEqual({
         failure: undefined,
         upgraded: [true, true, true, true, true],
+        kept: 'My own way.',
+      });
+    });
+
+    it('brings the product owner and the tech lead up to date from their text as shipped before the security lines, and keeps an edited one', async () => {
+      // Arrange: each type as the office shipped it at 1978386, found by taking the security words out of today's text.
+      const asBefore = (type: AgentType): AgentType => {
+        const lines = type.instructions
+          .split('\n')
+          .filter(
+            (line) =>
+              !line.includes('A design that crosses a trust boundary') &&
+              !line.includes('(`threat-model`).') &&
+              !line.includes('A security measure with a cost'),
+          )
+          .map((line) =>
+            line.replace(/ A change that touches authentication.*?look there first\./, ''),
+          );
+        return { ...type, instructions: lines.join('\n') };
+      };
+      const fingerprints = new Fingerprint();
+      const owner = onOther(asBefore(current('product-owner')));
+      const lead = onOther(asBefore(current('tech-lead')));
+      const edited = { ...onOther(current('tech-lead')), instructions: 'My own way.' };
+      const office = testOffice({
+        agentTypes: [owner, lead],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+      const editedOffice = testOffice({
+        agentTypes: [edited],
+        typeSeeds: BUILT_IN_AGENT_TYPES.map((type) => ({ id: type.id })),
+      });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+      await editedOffice.bootstrap.seed();
+
+      // Assert
+      const known = (type: AgentType) =>
+        EARLIER_BUILT_IN_TYPES[type.id]?.includes(
+          fingerprints.fingerprint(`${type.description}\n${type.instructions}`),
+        );
+      expect({
+        failure,
+        asShipped: [known(owner), known(lead)],
+        owner: office.agentTypes.find('product-owner')?.instructions,
+        lead: office.agentTypes.find('tech-lead')?.instructions,
+        kept: editedOffice.agentTypes.find('tech-lead')?.instructions,
+      }).toEqual({
+        failure: undefined,
+        asShipped: [true, true],
+        owner: current('product-owner').instructions,
+        lead: current('tech-lead').instructions,
         kept: 'My own way.',
       });
     });

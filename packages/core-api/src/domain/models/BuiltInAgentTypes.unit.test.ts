@@ -69,6 +69,40 @@ describe('BuiltInAgentTypes', () => {
       expect(found).toEqual(Object.values(marks).map(() => true));
     });
 
+    it('lists the security skills on the built-in types that use them', () => {
+      // Arrange
+      const wanted: Record<string, string[]> = {
+        'tech-lead': ['threat-model', 'agent-safety-review'],
+        'business-analyst': ['security-requirements'],
+        'product-owner': ['security-requirements', 'spot-social-engineering'],
+        'software-engineer': [
+          'secure-backend',
+          'secure-frontend',
+          'supply-chain-check',
+          'secrets-hygiene',
+        ],
+        'code-reviewer': [
+          'secure-backend',
+          'secure-frontend',
+          'supply-chain-check',
+          'secrets-hygiene',
+          'agent-safety-review',
+        ],
+        'automation-qa': ['secure-backend'],
+        'customer-success': ['spot-social-engineering'],
+        'unit-director': ['spot-social-engineering'],
+      };
+
+      // Act
+      const listed = Object.entries(wanted).map(([id, skills]) => {
+        const has = BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.skills ?? [];
+        return skills.filter((skill) => !has.includes(skill));
+      });
+
+      // Assert
+      expect(listed).toEqual(Object.values(wanted).map(() => []));
+    });
+
     it('hides no other built-in', () => {
       // Arrange
       const others = BUILT_IN_AGENT_TYPES.filter((type) => type.id !== FLOOR_DIRECTOR_TYPE_ID);
