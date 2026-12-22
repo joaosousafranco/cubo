@@ -130,6 +130,40 @@ describe('OfficeBootstrap', () => {
       }).toEqual({ failure: undefined, type: current('documentation-producer'), seeded: true });
     });
 
+    it('seeds the four security types into an existing office that predates them, and not one the user removed', async () => {
+      // Arrange
+      const security = [
+        'security-architect',
+        'backend-security-engineer',
+        'frontend-security-engineer',
+        'supply-chain-security-engineer',
+      ];
+      const before = BUILT_IN_AGENT_TYPES.filter((type) => !security.includes(type.id));
+      const office = testOffice({
+        agentTypes: before,
+        typeSeeds: [...before.map((type) => ({ id: type.id })), { id: 'security-architect' }],
+      });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+
+      // Assert
+      expect({
+        failure,
+        types: security.map((id) => office.agentTypes.find(id)),
+        seeded: security.map((id) => office.typeSeeds.all().some((seed) => seed.id === id)),
+      }).toEqual({
+        failure: undefined,
+        types: [
+          undefined,
+          current('backend-security-engineer'),
+          current('frontend-security-engineer'),
+          current('supply-chain-security-engineer'),
+        ],
+        seeded: [true, true, true, true],
+      });
+    });
+
     it('seeds a built-in added in a later version once, and not one the user removed', async () => {
       // Arrange
       const office = testOffice({
