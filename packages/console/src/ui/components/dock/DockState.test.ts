@@ -2,9 +2,11 @@ import {
   addDesign,
   DEFAULT_DOCK,
   type DockState,
+  designIdsOn,
   dockWidth,
   MAX_DESIGN_TABS,
   MAX_PEOPLE_TABS,
+  MAX_STORED_DESIGN_TABS,
   MIN_DOCK_WIDTH,
   namesFit,
   readDock,
@@ -205,7 +207,11 @@ describe('DockState', () => {
       const dock: DockState = { ...DEFAULT_DOCK, designs: ['a', 'd'], design: 'a', deck: 'd' };
 
       // Act
-      const added = [addDesign(dock, 'b'), addDesign(dock, 'a'), addDesign(DEFAULT_DOCK, 'a')];
+      const added = [
+        addDesign(dock, 'b', ['a', 'b']),
+        addDesign(dock, 'a', ['a']),
+        addDesign(DEFAULT_DOCK, 'a', ['a']),
+      ];
 
       // Assert
       expect(added).toEqual([
@@ -213,6 +219,49 @@ describe('DockState', () => {
         dock,
         { ...DEFAULT_DOCK, designs: ['a'] },
       ]);
+    });
+
+    it('trims only the oldest tab of the same floor when one more would be too many', () => {
+      // Arrange
+      const floor2 = Array.from({ length: MAX_DESIGN_TABS }, (_, at) => `two-${at}`);
+      const dock: DockState = { ...DEFAULT_DOCK, designs: ['one-0', ...floor2] };
+
+      // Act
+      const added = addDesign(dock, 'two-new', [...floor2, 'two-new']);
+      const other = addDesign(dock, 'one-1', ['one-0', 'one-1']);
+
+      // Assert
+      expect(added.designs).toEqual(['one-0', ...floor2.slice(1), 'two-new']);
+      expect(other.designs).toEqual([...dock.designs, 'one-1']);
+    });
+
+    it('keeps the tabs of other floors when a manual open fills its own floor', () => {
+      // Arrange
+      const floor = (name: string) =>
+        Array.from({ length: MAX_DESIGN_TABS }, (_, at) => `${name}-${at}`);
+      const [one, two, three] = [floor('one'), floor('two'), floor('three')];
+      const dock: DockState = { ...DEFAULT_DOCK, designs: [...one, ...two, ...three] };
+      const designs = [...one, ...two, ...three, 'two-new'].map((id) => ({
+        id,
+        floorId: id.split('-')[0] as string,
+      }));
+
+      // Act
+      const opened = withDesign(dock, 'two-new', 'mockup', designIdsOn(designs, 'two'));
+
+      // Assert
+      expect(opened.designs).toEqual([...one, ...two.slice(1), ...three, 'two-new']);
+    });
+
+    it('reads back the design tabs of every floor, up to the most it keeps', () => {
+      // Arrange
+      const designs = Array.from({ length: MAX_STORED_DESIGN_TABS + 1 }, (_, at) => `d-${at}`);
+
+      // Act
+      const read = readDock(JSON.stringify({ ...DEFAULT_DOCK, designs }));
+
+      // Assert
+      expect(read.designs).toEqual(designs.slice(1));
     });
 
     it('opens the Designs pane on a mock-up, closing the tab opened first when one more would be too many', () => {
@@ -224,6 +273,7 @@ describe('DockState', () => {
         { ...DEFAULT_DOCK, designs, design: 'design-0', deck: 'design-1' },
         'new',
         'mockup',
+        [...designs, 'new'],
       );
 
       // Assert
@@ -239,7 +289,10 @@ describe('DockState', () => {
 
     it('opens the Presentations pane on a deck, keeping the mock-up shown in Designs', () => {
       // Act
-      const opened = withDesign({ ...DEFAULT_DOCK, designs: ['a'], design: 'a' }, 'd', 'deck');
+      const opened = withDesign({ ...DEFAULT_DOCK, designs: ['a'], design: 'a' }, 'd', 'deck', [
+        'a',
+        'd',
+      ]);
 
       // Assert
       expect(opened).toEqual({

@@ -35,8 +35,14 @@ export type DockState = {
 /** The most people the People pane keeps open: opening one more closes the one opened first. */
 export const MAX_PEOPLE_TABS = 12;
 
-/** The most designs the Designs and Presentations panes keep open: opening one more closes the one opened first. */
+/**
+ * The most designs of one floor the Designs and Presentations panes keep open: opening one more closes the one on that
+ * floor opened first.
+ */
 export const MAX_DESIGN_TABS = 12;
+
+/** The most design tabs, over every floor, the dock reads back from the browser. */
+export const MAX_STORED_DESIGN_TABS = 120;
 
 /** The name the dock is kept under in this browser. */
 export const DOCK = 'dock';
@@ -67,7 +73,7 @@ export function readDock(stored: string | null): DockState {
       'width' in kept && typeof kept.width === 'number' ? kept.width : DEFAULT_DOCK.width;
     const people = ids('people' in kept ? kept.people : undefined, MAX_PEOPLE_TABS);
     const person = 'person' in kept ? people.find((id) => id === kept.person) : undefined;
-    const designs = ids('designs' in kept ? kept.designs : undefined, MAX_DESIGN_TABS);
+    const designs = ids('designs' in kept ? kept.designs : undefined, MAX_STORED_DESIGN_TABS);
     const design = 'design' in kept ? designs.find((id) => id === kept.design) : undefined;
     const deck = 'deck' in kept ? designs.find((id) => id === kept.deck) : undefined;
     const app = 'app' in kept && typeof kept.app === 'string' ? kept.app : undefined;
@@ -121,10 +127,27 @@ export function withoutPerson(dock: DockState, staffId: string): DockState {
 export const designPane = (kind: DesignKind): 'designs' | 'presentations' =>
   kind === 'deck' ? 'presentations' : 'designs';
 
-/** The dock with a design's tab, without opening it or changing the tab shown. */
-export function addDesign(dock: DockState, designId: string): DockState {
+/** The ids of the designs on a floor: what the tab cap counts, so a floor's tabs never push out another floor's. */
+export const designIdsOn = (
+  designs: readonly { readonly id: string; readonly floorId: string }[],
+  floorId: string,
+): readonly string[] =>
+  designs.filter((design) => design.floorId === floorId).map((design) => design.id);
+
+/**
+ * The dock with a design's tab, without opening it or changing the tab shown. `sameFloor` is the ids of the designs
+ * on the new tab's floor: the cap counts only that floor's tabs and closes that floor's oldest.
+ */
+export function addDesign(
+  dock: DockState,
+  designId: string,
+  sameFloor: readonly string[],
+): DockState {
   if (dock.designs.includes(designId)) return dock;
-  const designs = [...dock.designs, designId].slice(-MAX_DESIGN_TABS);
+  const added = [...dock.designs, designId];
+  const counted = added.filter((id) => sameFloor.includes(id));
+  const dropped = new Set(counted.slice(0, -MAX_DESIGN_TABS));
+  const designs = added.filter((id) => !dropped.has(id));
   const { design, deck, ...rest } = dock;
   return {
     ...rest,
@@ -135,9 +158,14 @@ export function addDesign(dock: DockState, designId: string): DockState {
 }
 
 /** The dock opened on a design's tab, in the Designs pane for a mock-up, Presentations for a deck. */
-export function withDesign(dock: DockState, designId: string, kind: DesignKind): DockState {
+export function withDesign(
+  dock: DockState,
+  designId: string,
+  kind: DesignKind,
+  sameFloor: readonly string[],
+): DockState {
   const shown = kind === 'deck' ? { deck: designId } : { design: designId };
-  return { ...addDesign(dock, designId), open: true, pane: designPane(kind), ...shown };
+  return { ...addDesign(dock, designId, sameFloor), open: true, pane: designPane(kind), ...shown };
 }
 
 /** The dock without a design's tab; the tab next to it of the same kind is shown when it was the one shown. */

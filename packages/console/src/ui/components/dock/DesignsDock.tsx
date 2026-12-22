@@ -17,7 +17,7 @@ import {
 import { cn } from '../primitives/utils';
 import { useDock } from './DockControl';
 import { DOCK_ICONS } from './DockIcons';
-import { designPane, withDesign, withoutDesign } from './DockState';
+import { designIdsOn, designPane, withDesign, withoutDesign } from './DockState';
 import { designTabs, useDockModels } from './DockTabs';
 
 const KIND_ICONS = { mockup: LayoutTemplate, deck: Presentation } as const;
@@ -51,7 +51,10 @@ export function DesignsDock({
   const closed = designModel
     .designsOn(snapshot, floor.id)
     .filter((design) => design.kind === kind && !tabs.includes(design));
-  const open = (design: DesignView) => change((now) => withDesign(now, design.id, design.kind));
+  const open = (design: DesignView) =>
+    change((now) =>
+      withDesign(now, design.id, design.kind, designIdsOn(snapshot.designs, design.floorId)),
+    );
   const show = (design: DesignView) =>
     change((now) =>
       kind === 'deck' ? { ...now, deck: design.id } : { ...now, design: design.id },
@@ -71,7 +74,9 @@ export function DesignsDock({
       ...(link.optionId ? { optionId: link.optionId } : {}),
       ...(link.screenId ? { screenId: link.screenId } : {}),
     });
-    change((now) => withDesign(now, link.designId, 'mockup'));
+    change((now) =>
+      withDesign(now, link.designId, 'mockup', designIdsOn(snapshot.designs, floor.id)),
+    );
   };
 
   const picker = closed.length > 0 && (
