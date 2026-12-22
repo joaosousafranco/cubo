@@ -1,7 +1,7 @@
 import type { TaskView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
 import { MessageCircleQuestion, Send } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Answers } from '../../../domain/models/Answers';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
@@ -30,7 +30,17 @@ function recommendedOf(question: Question): string | undefined {
  * opens a box for an answer of the user's own; an open question, which names none, has only the box. The answer the
  * agent recommends opens picked and starred. The answers given go to the task as one message.
  */
-export function NeedsQuestions({ task, personName }: { task: TaskView; personName: string }) {
+export function NeedsQuestions({
+  task,
+  personName,
+  embedded,
+  actions,
+}: {
+  task: TaskView;
+  personName: string;
+  embedded?: boolean;
+  actions?: ReactNode;
+}) {
   const selectors = useInjection(OfficeSelectors);
   const questions = task.needsReply ?? [];
   // An answer already queued is on its way, so the card has nothing left to ask; taking it back brings the card back.
@@ -41,6 +51,8 @@ export function NeedsQuestions({ task, personName }: { task: TaskView; personNam
       taskId={task.id}
       questions={questions}
       personName={personName}
+      embedded={embedded}
+      actions={actions}
     />
   );
 }
@@ -50,10 +62,14 @@ function QuestionsCard({
   taskId,
   questions,
   personName,
+  embedded,
+  actions,
 }: {
   taskId: string;
   questions: readonly Question[];
   personName: string;
+  embedded?: boolean;
+  actions?: ReactNode;
 }) {
   const replies = useInjection(Answers);
   const { t } = useTranslation();
@@ -91,7 +107,7 @@ function QuestionsCard({
   // a word too long for the card breaks rather than overflowing it.
   const chip = (pressed: boolean) =>
     cn(
-      'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-accent',
+      'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-left text-xs leading-snug [overflow-wrap:anywhere] hover:bg-accent',
       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       pressed && 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
     );
@@ -109,18 +125,26 @@ function QuestionsCard({
   return (
     <section
       aria-label={t('needs.title', { name: personName })}
-      className="flex flex-col gap-3 rounded-lg border border-warning/60 bg-warning/10 p-3 text-sm"
+      className={cn(
+        'flex flex-col gap-3 text-sm',
+        !embedded && 'rounded-lg border border-warning/60 bg-warning/10 p-3',
+      )}
     >
-      <h4 className="flex items-center gap-2 font-medium">
-        <MessageCircleQuestion className="size-4 shrink-0" />
-        {t('needs.title', { name: personName })}
-      </h4>
+      {!embedded && (
+        <h4 className="flex items-center gap-2 font-medium">
+          <MessageCircleQuestion className="size-4 shrink-0" />
+          {t('needs.title', { name: personName })}
+        </h4>
+      )}
       <ol className="flex flex-col gap-3">
         {questions.map((question, index) => {
           const recommended = recommendedOf(question);
           const note = `${noteId}-${index}`;
           return (
-            <li key={question.text} className="flex flex-col gap-1.5">
+            <li
+              key={question.text}
+              className={cn('flex flex-col gap-1.5', index > 0 && 'border-t pt-3')}
+            >
               <p>{question.text}</p>
               {question.options.length === 0 ? (
                 ownBox(index, question, false)
@@ -164,15 +188,17 @@ function QuestionsCard({
           );
         })}
       </ol>
-      <Button
-        size="sm"
-        className="self-start"
-        disabled={picked.length === 0 || sending}
-        onClick={() => void sendAnswers()}
-      >
-        <Send />
-        {picked.length === 0 ? t('needs.sendNone') : t('needs.send', { count: picked.length })}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          disabled={picked.length === 0 || sending}
+          onClick={() => void sendAnswers()}
+        >
+          <Send />
+          {picked.length === 0 ? t('needs.sendNone') : t('needs.send', { count: picked.length })}
+        </Button>
+        {actions}
+      </div>
     </section>
   );
 }

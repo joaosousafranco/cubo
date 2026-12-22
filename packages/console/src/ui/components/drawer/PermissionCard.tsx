@@ -7,6 +7,7 @@ import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { useOfficeView } from '../../app/OfficeHooks';
 import { Button } from '../primitives/button';
+import { cn } from '../primitives/utils';
 import { IntendedChange } from '../spec/IntendedChange';
 import { answerLabel } from './answerLabel';
 import { FolderAccessCard } from './FolderAccessCard';
@@ -68,11 +69,13 @@ export function RequestCard({
   request,
   personName,
   aside,
+  embedded,
   onAnswer,
 }: {
   request: PermissionRequestView;
   personName: string;
   aside?: ReactNode;
+  embedded?: boolean;
   onAnswer: (optionId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -103,12 +106,17 @@ export function RequestCard({
   return (
     <section
       aria-label={heading}
-      className="flex flex-col gap-3 rounded-xl border-2 border-warning bg-warning/10 p-4"
+      className={cn(
+        'flex flex-col gap-3',
+        !embedded && 'rounded-xl border-2 border-warning bg-warning/10 p-4',
+      )}
     >
-      <h3 className="flex items-center gap-2 text-sm font-semibold">
-        <Icon className="size-4" />
-        {heading}
-      </h3>
+      {!embedded && (
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon className="size-4" />
+          {heading}
+        </h3>
+      )}
       <p className="text-sm font-medium">{request.title}</p>
       {request.detail && (
         <pre className="max-h-48 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
