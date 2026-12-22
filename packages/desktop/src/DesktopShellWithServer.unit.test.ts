@@ -78,12 +78,24 @@ class FakeApp implements AppLifecycle {
   }
 }
 
+const handedOut = new Set<number>();
+
+/**
+ * A port nobody listens on and no other test of this file was given: tests run side by side, and a port a probe has
+ * closed could be handed to the next probe before its server has taken it.
+ */
 async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return typeof address === 'object' && address ? address.port : 0;
+  for (;;) {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const port = typeof address === 'object' && address ? address.port : 0;
+    if (!handedOut.has(port)) {
+      handedOut.add(port);
+      return port;
+    }
+  }
 }
 
 /** What a test runs against: its own home, port and server process, so the tests of this file run side by side. */
