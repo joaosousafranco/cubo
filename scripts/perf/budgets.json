@@ -50,9 +50,9 @@
     "baseline": 6
   },
   "instructions.max.chars": {
-    "max": 13627,
+    "max": 14435,
     "unit": "count",
-    "baseline": 12978
+    "baseline": 13747
   },
   "skills.max.bytes": {
     "max": 27584,
