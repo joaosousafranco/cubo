@@ -1,7 +1,6 @@
 import type { OfficeSnapshot } from '@cubo/contract/contract/OfficeSnapshot';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import { render } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LocalStore } from '../src/adapters/local-store/LocalStore';
@@ -19,6 +18,7 @@ import { FakeFramePainter } from './FakeFramePainter';
 import { FakeOfficeClient } from './FakeOfficeClient';
 import { FakeThemeEnvironment } from './FakeThemeEnvironment';
 import { aSnapshot } from './fixtures';
+import { setupUser } from './user';
 
 export type RenderOptions = {
   readonly snapshot?: OfficeSnapshot | null;
@@ -64,7 +64,7 @@ export function renderWithOffice(ui: ReactNode, options: RenderOptions = {}) {
   }
   const preferences = new PreferencesService(new LocalStore(localStorage), new FakeOfficeClient());
   const theme = options.theme ?? new FakeThemeEnvironment();
-  const user = userEvent.setup();
+  const user = setupUser();
   const bindings = AppBindingsOverrides({
     overrides: [
       ...(options.overrides ?? []),

@@ -582,8 +582,7 @@ describe('FilesPage', () => {
         cut: Boolean(cut),
         rows: within(viewer()).getAllByRole('row').length,
       }).toEqual({ tooLarge: true, cut: true, rows: MAX_DIFF_LINES + 1 });
-      // It draws a few thousand rows, slow under coverage.
-    }, 20_000);
+    });
 
     it('says when a change cannot be read', async () => {
       // Arrange

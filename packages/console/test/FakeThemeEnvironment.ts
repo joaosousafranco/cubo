@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react';
 import type { ColorSchemeQuery, ThemeEnvironment } from '../src/ui/theme/Theme';
 
 /** A page and computer whose light or dark preference tests can flip. */
@@ -34,6 +35,9 @@ export class FakeThemeEnvironment implements ThemeEnvironment {
 
   switchSystem(dark: boolean): void {
     this.systemDark = dark;
-    for (const listener of this.listeners) listener();
+    // The listeners set React state: inside act, as the browser's own change would land.
+    act(() => {
+      for (const listener of this.listeners) listener();
+    });
   }
 }

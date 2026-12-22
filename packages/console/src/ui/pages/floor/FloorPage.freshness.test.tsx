@@ -6,6 +6,7 @@ import { aFloor, aPerson, aSnapshot, aTask } from '../../../../test/fixtures';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { Dock } from '../../components/dock/Dock';
+import { HOVER_DELAY_MS } from '../../components/people/PersonHover';
 import { FloorPage } from './FloorPage';
 
 /**
@@ -281,9 +282,11 @@ describe('FloorPage freshness', () => {
 
     it('shows the new tokens in the hover card of a person whose card is open', async () => {
       // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { client, user } = renderWithOffice(<FloorPage />, { ...route, snapshot: reference });
       await user.hover(screen.getByRole('button', { name: 'Ada, Working' }));
-      await screen.findByText('1K tokens today', {}, { timeout: 2000 });
+      await act(() => vi.advanceTimersByTimeAsync(HOVER_DELAY_MS));
+      await screen.findByText('1K tokens today');
 
       // Act
       send(client, {

@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 
 import { anAgentType, aSnapshot } from '../../../../test/fixtures';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
+import { settle } from '../../../../test/settle';
 import i18n from '../../i18n/i18n';
 import { LibraryPage } from './LibraryPage';
 
@@ -61,22 +62,26 @@ describe('LibraryPage', () => {
     ['/library?tab=skills', ['Write with an agent', 'Add skill']],
     ['/library?tab=connections', ['Write with an agent', 'Add connection']],
     ['/library?tab=apps', ['Write with an agent', 'Install from a folder']],
-  ])('puts the agent first and highlighted on %s, and the manual ways after it', (route, names) => {
-    // Act
-    renderPage({}, route);
+  ])(
+    'puts the agent first and highlighted on %s, and the manual ways after it',
+    async (route, names) => {
+      // Act
+      renderPage({}, route);
+      await settle();
 
-    // Assert
-    const buttons = names.map((name) => screen.getByRole('button', { name }));
-    expect({
-      inOrder: buttons.every(
-        (button, index) =>
-          index === 0 ||
-          (buttons[index - 1]?.compareDocumentPosition(button) ?? 0) &
-            Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-      outlined: buttons.map((button) => button.className.includes('bg-background')),
-    }).toEqual({ inOrder: true, outlined: names.map((_, index) => index > 0) });
-  });
+      // Assert
+      const buttons = names.map((name) => screen.getByRole('button', { name }));
+      expect({
+        inOrder: buttons.every(
+          (button, index) =>
+            index === 0 ||
+            (buttons[index - 1]?.compareDocumentPosition(button) ?? 0) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+        outlined: buttons.map((button) => button.className.includes('bg-background')),
+      }).toEqual({ inOrder: true, outlined: names.map((_, index) => index > 0) });
+    },
+  );
 
   it('highlights writing a guard rail with an agent on the rules section', () => {
     // Act

@@ -64,7 +64,27 @@ paint.
 - Render through `test/renderWithOffice.tsx`, which mounts `AppProviders` with `AppBindingsOverrides`: by default the
   office and preferences talk to `FakeOfficeClient`, so no test reaches the network. Replace a class with
   `overrides: [{ type: X, instance: mock<X>({ … }) }]` — not `vi.mock` of our own modules.
-- Use Testing Library's `waitFor` (not `vi.waitFor`) and `test/settle.ts` so updates land inside `act`; the suite
-  prints no act() warnings.
+- **Fast:** `vitest.config.mts` runs test files in the `shared-modules` project (`isolate: false`: files share their
+  worker's modules and document); a file with `vi.mock`, `vi.doMock` or `vi.resetModules` is detected and runs in
+  `own-modules` with a fresh module graph, which costs seconds: prefer IoC overrides. `test/setup.ts` resets what a
+  file may leave behind (real timers, unstubbed globals and env, cleared storage, English) and fails a test that raises
+  its own timeout above 5 s: no `timeout:` option, no `, 20_000` on a test, `findBy` or `waitFor`; a slow test is
+  fixed at its cause.
+- **User:** interact through `setupUser()` (`test/user.ts`, `delay: null`), or the `user` from `renderWithOffice`;
+  never `userEvent.setup()` or `userEvent.click` directly. Without the delay a key or click no longer yields a turn,
+  so after one that opens a Radix menu or starts async work, `await flushPromises()` before reading focus.
+- **Waiting:** `waitFor`/`findBy*` only for something that appears in the DOM; for anything else (`client.commands`,
+  `document.activeElement`, `locationSpy`, a mock's calls) use `eventually(...)` from `test/flush.ts`, which retries
+  every turn of the event loop instead of every 50 ms and prints no DOM per try. `flushPromises()` (same file) lets
+  resolved promises land inside `act`; `test/settle.ts` does the same for a test with nothing on screen to wait for.
+- **Time** moves by fake timers (`vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })`, faking only what the
+  test needs) advanced inside `act` by the code's own exported constant (`HOVER_DELAY_MS`, `REPLAY_STEP_MS`), never by
+  waiting real time; absence is shown at `DELAY - 1`. `test/setup.ts` hands Testing Library the fake-timer advance, so
+  `findBy` works under fake timers; it restores real timers after each test.
+- **Clean output:** no `stderr |` or `stdout |` lines and no `act(` warnings. Wrap what changes state outside React
+  (`FakeThemeEnvironment.switchSystem`, `client.emit`) in `act`, and `settle()` a test that renders and asserts at
+  once. Check with `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT npx vitest run --coverage`: inside an
+  agent, Vitest's agent reporter hides that noise.
+- Render the part a test is about, not the whole page.
 - 100% statements, branches, functions and lines. Gate: `npx tsc -p tsconfig.json --noEmit`, `npx biome check src test`,
   `npx vitest run --coverage`, `npx vite build`.

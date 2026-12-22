@@ -1,7 +1,7 @@
 import type { PlaybookView, StaffingCheckView } from '@cubo/contract/contract/OfficeSnapshot';
 import { DEFAULT_COMPACTION } from '@cubo/contract/kernel/Compaction';
 import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -14,6 +14,7 @@ import {
   aSnapshot,
   aTask,
 } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { stubMicrophone } from '../../../../test/microphone';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
@@ -196,7 +197,7 @@ describe('NewTaskDialog', () => {
       await user.click(screen.getByRole('button', { name: 'Give task' }));
 
       // Assert
-      await waitFor(() =>
+      await eventually(() =>
         expect(client.commands.map((command) => command.name)).toEqual([
           'tasks.create',
           'tasks.close',
