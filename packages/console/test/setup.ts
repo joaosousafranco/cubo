@@ -17,6 +17,10 @@ beforeEach(async ({ task }) => {
       `"${task.name}" raises its timeout to ${task.timeout} ms; a test runs within ${TEST_TIMEOUT_CEILING_MS} ms`,
     );
   }
+  // Testing Library turns this off while it waits and puts back what it found. Two acts that overlap
+  // (an action not awaited before the next wait) make it put back "off", and every test after it in
+  // the shared worker then fails; each test starts with it on, so one's slip stays its own.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   await i18n.changeLanguage('en');
 });
 
