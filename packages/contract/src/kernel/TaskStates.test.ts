@@ -184,7 +184,7 @@ describe('TaskStates', () => {
       ]);
     });
 
-    it("names the director's desk Needs you only while it asks the user something, else working", () => {
+    it("names the director's desk Needs you only while it asks the user something, else watching over the floor", () => {
       // Arrange
       const desks = [
         task({ desk: true, status: 'waiting', pendingPermission: permission() }),
@@ -203,8 +203,8 @@ describe('TaskStates', () => {
         { state: 'needsYou', need: 'approve', title: 'npm test' },
         { state: 'needsYou', need: 'question' },
         { state: 'needsYou', need: 'question' },
-        { state: 'working' },
-        { state: 'working' },
+        { state: 'working', on: 'watching' },
+        { state: 'working', on: 'watching' },
         { state: 'working' },
       ]);
     });

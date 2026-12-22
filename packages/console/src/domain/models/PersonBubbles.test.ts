@@ -113,6 +113,16 @@ describe('PersonBubbles', () => {
         { tone: 'work', says: 'merging' },
       ],
       [
+        "shows the director's quiet desk as monitoring",
+        [aTask({ status: 'idle', desk: true })],
+        { tone: 'work', says: 'monitoring' },
+      ],
+      [
+        "keeps the director's desk mid-turn thinking",
+        [aTask({ status: 'working', desk: true })],
+        { tone: 'work', says: 'thinking' },
+      ],
+      [
         'is finishing between its turn and its packet, never needing the user',
         [aTask({ status: 'idle' })],
         { tone: 'work', says: 'finishing' },

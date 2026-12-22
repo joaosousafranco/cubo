@@ -46,6 +46,7 @@ export const en = {
   },
   bubble: {
     thinking: 'thinking…',
+    monitoring: 'monitoring…',
     compacting: 'compacting…',
     new: 'just hired',
     nextRound: 'next round in {{time}}',
@@ -202,6 +203,7 @@ export const en = {
     noTask: 'No task',
     starting: 'starting',
     finishing: 'finishing',
+    monitoring: 'monitoring',
     merging: 'waiting for the pull request to merge',
     with: 'with {{name}}',
     withMore: 'with {{name}} +{{more}}',
@@ -713,6 +715,7 @@ export const en = {
       reading: 'reading',
       running: 'running a command',
       browsing: 'in a browser',
+      watching: 'monitoring',
       thinking: 'thinking',
       waiting: 'waiting',
     },

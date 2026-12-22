@@ -20,7 +20,7 @@ export type PersonBubble =
       readonly name: string;
       readonly more: number;
     }
-  | { readonly tone: 'work'; readonly says: 'finishing' | 'merging' }
+  | { readonly tone: 'work'; readonly says: 'finishing' | 'merging' | 'monitoring' }
   | {
       readonly tone: 'hand';
       readonly says: 'needsYou';

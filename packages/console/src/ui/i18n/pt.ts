@@ -48,6 +48,7 @@ export const pt: Dictionary = {
   },
   bubble: {
     thinking: 'a pensar…',
+    monitoring: 'a monitorizar…',
     compacting: 'a compactar…',
     new: 'acabou de ser contratado',
     nextRound: 'próxima ronda em {{time}}',
@@ -204,6 +205,7 @@ export const pt: Dictionary = {
     noTask: 'Sem tarefa',
     starting: 'a arrancar',
     finishing: 'a terminar',
+    monitoring: 'a monitorizar',
     merging: 'à espera de que o pull request seja integrado',
     with: 'com {{name}}',
     withMore: 'com {{name}} +{{more}}',
@@ -726,6 +728,7 @@ export const pt: Dictionary = {
       reading: 'a ler',
       running: 'a correr um comando',
       browsing: 'num browser',
+      watching: 'a monitorizar',
       thinking: 'a pensar',
       waiting: 'à espera',
     },

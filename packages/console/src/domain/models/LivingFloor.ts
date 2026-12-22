@@ -7,7 +7,8 @@ import type {
 import { BOARD_COLUMNS, type BoardColumn, type OfficeSelectors } from './OfficeSelectors';
 
 /** How a person at their desk is drawn: what they are doing now, or waiting. */
-export type Pose = 'typing' | 'reading' | 'running' | 'browsing' | 'thinking' | 'waiting';
+export type Pose =
+  'typing' | 'reading' | 'running' | 'browsing' | 'watching' | 'thinking' | 'waiting';
 
 /** Every cue the floor draws, in the order its legend explains them. */
 export const FLOOR_CUES = [
@@ -74,9 +75,10 @@ export class LivingFloor {
     const task = this.selectors.currentTaskOf(snapshot, person.id);
     if (!task) return undefined;
     if (AT_WORK.has(task.status)) return task.doing ?? 'thinking';
+    const display = this.selectors.displayStateOf(snapshot, task);
+    if (display.state === 'working' && display.on === 'watching') return 'watching';
     if (task.status === 'waiting') return 'waiting';
     if (task.status !== 'idle') return undefined;
-    const display = this.selectors.displayStateOf(snapshot, task);
     const waits =
       display.state === 'needsYou' ||
       (display.state === 'working' && (display.on === 'colleagues' || display.on === 'lead'));

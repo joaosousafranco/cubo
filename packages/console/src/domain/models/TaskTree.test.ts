@@ -106,6 +106,12 @@ describe('TaskTree', () => {
         'lead',
         { kind: 'merging' },
       ],
+      [
+        "the director's quiet desk is monitoring",
+        [lead({ status: 'idle', desk: true })],
+        'lead',
+        { kind: 'monitoring' },
+      ],
       ['a task at work says nothing more', [lead()], 'lead', undefined],
     ])('details where a task stands: %s', (_, tasks, id, expected) => {
       // Arrange
