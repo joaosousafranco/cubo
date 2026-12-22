@@ -33,13 +33,16 @@ describe('the office never changes access itself', () => {
     expect(changing.map(({ name }) => name)).toEqual([]);
   });
 
-  it('names chown, chmod or the like only in the command it tells the person to type', () => {
+  it('names chown, chmod or the like only in the command it tells the person to type, and in the limit that refuses one', () => {
     // Act
     const naming = sources.filter(({ text }) =>
       /\b(chown|chmod|takeown|icacls|setfacl)\b/.test(text),
     );
 
     // Assert
-    expect(naming.map(({ name }) => name)).toEqual(['contract/src/kernel/FolderAccess.ts']);
+    expect(naming.map(({ name }) => name)).toEqual([
+      'core-api/src/domain/models/Rule.ts',
+      'contract/src/kernel/FolderAccess.ts',
+    ]);
   });
 });
