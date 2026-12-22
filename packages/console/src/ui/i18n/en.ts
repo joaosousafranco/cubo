@@ -2040,6 +2040,10 @@ export const en = {
         title: 'Never switch security off to get green',
         text: 'Do not disable TLS checks, security audits, security lint rules, authentication or tests to make a check pass; fix the cause or ask the user.',
       },
+      securityTradeoffs: {
+        title: 'Let the user decide security trade-offs',
+        text: 'When a security measure costs money, time, usability, performance or consistency, do not apply it or drop it silently: show the user the options, including accepting the risk, with what each costs and leaves open, recommend one, and let the user decide.',
+      },
       realPackagesOnly: {
         title: 'Check a package is real before adding it',
         text: 'Before adding a dependency, check it is the package you mean: exact name, publisher, age, downloads and repository. Do not allow its install scripts unless the project already allows them.',
