@@ -371,6 +371,24 @@ describe('AgentTypeDialog', () => {
     ).toEqual(['false', 'false', 'true']);
   });
 
+  it('proposes a new agent type from its instructions to iterate on, instead of creating it unseen', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['workshops.start'] = Ok({ id: 'w-1' });
+    const { user } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
+      client,
+      snapshot,
+    });
+    await screen.findByRole('dialog', { name: 'New agent type' });
+
+    // Act
+    await user.type(screen.getByLabelText('Instructions'), 'Keep the changelog.');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // Assert
+    expect(client.commands.map((command) => command.name)).toEqual(['workshops.start']);
+  });
+
   it('creates an agent type from its instructions alone, on any harness', async () => {
     // Arrange
     const { user, client } = renderWithOffice(<Open request={{ kind: 'agentType' }} />, {
