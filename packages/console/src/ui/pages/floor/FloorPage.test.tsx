@@ -15,6 +15,7 @@ import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { settle } from '../../../../test/settle';
 import { readDock } from '../../components/dock/DockState';
+import { HOVER_DELAY_MS } from '../../components/people/PersonHover';
 import i18n from '../../i18n/i18n';
 import { FloorPage } from './FloorPage';
 
@@ -1895,13 +1896,11 @@ describe('FloorPage', () => {
 
     it('shows who someone is after the pointer rests on them a second, and follows them from there', async () => {
       // Arrange
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { user } = renderWithOffice(<FloorPage />, { ...route, snapshot });
       await user.hover(screen.getByRole('button', { name: 'Ada, Working' }));
-      const card = await screen.findByText(
-        'Software Engineer · Engineering',
-        {},
-        { timeout: 2000 },
-      );
+      await act(() => vi.advanceTimersByTimeAsync(HOVER_DELAY_MS));
+      const card = await screen.findByText('Software Engineer · Engineering');
 
       // Act
       await user.click(screen.getByRole('button', { name: 'Open in the side pane' }));

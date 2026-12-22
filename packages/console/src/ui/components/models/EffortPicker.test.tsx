@@ -1,10 +1,10 @@
 import type { HarnessView } from '@cubo/contract/contract/OfficeSnapshot';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
 import '../../i18n/i18n';
 import { aHarness, NOW } from '../../../../test/fixtures';
+import { setupUser } from '../../../../test/user';
 import { EffortPicker } from './EffortPicker';
 
 const offering = aHarness({
@@ -67,7 +67,7 @@ describe('EffortPicker', () => {
   it('picks a listed effort, and back to the default', async () => {
     // Arrange
     const seen: string[] = [];
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<Picker initial="" harness={offering} seen={seen} />);
 
     // Act
@@ -81,7 +81,7 @@ describe('EffortPicker', () => {
   it('takes another effort typed in when the harness lists none', async () => {
     // Arrange
     const seen: string[] = [];
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<Picker initial="" seen={seen} />);
 
     // Act

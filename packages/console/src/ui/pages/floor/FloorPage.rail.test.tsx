@@ -3,9 +3,10 @@ import type {
   PermissionRequestView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { Link } from 'react-router-dom';
 import { aFloor, aPerson, aSnapshot, aTask, NOW } from '../../../../test/fixtures';
+import { eventually } from '../../../../test/flush';
 import { DOCK_KEY } from '../../../../test/kept-keys';
 import { locationSpy, renderWithOffice } from '../../../../test/renderWithOffice';
 import { Elevator } from '../../app/shell/Elevator';
@@ -290,7 +291,7 @@ describe('FloorPage · the Needs-you rail', () => {
 
       // Act
       await user.click(within(railCards()[1]!).getByRole('button', { name: 'Allow' }));
-      await waitFor(() =>
+      await eventually(() =>
         expect(client.commands).toContainEqual({
           name: 'tasks.answer',
           input: { taskId: 'ask', optionId: 'yes' },
@@ -395,7 +396,7 @@ describe('FloorPage · the Needs-you rail', () => {
 
         // Act
         await user.click(within(railCards()[0]!).getByRole('button', { name: allowAll }));
-        await waitFor(() =>
+        await eventually(() =>
           expect(client.commands.filter((command) => command.name === 'tasks.answer')).toEqual([
             { name: 'tasks.answer', input: { taskId: 'ask', optionId: 'yes' } },
             { name: 'tasks.answer', input: { taskId: 'ask-2', optionId: 'yes' } },

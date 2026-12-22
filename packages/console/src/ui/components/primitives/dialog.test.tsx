@@ -1,9 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-
+import { eventually } from '../../../../test/flush';
+import { setupUser } from '../../../../test/user';
 import { Dialog, DialogContent, DialogTitle } from './dialog';
 
 /** A dialog opened the way the office opens them: from anywhere, with no trigger. */
@@ -126,7 +126,7 @@ function OpensOnKeyWithFallback() {
 }
 
 async function openAndEscape(ui: ReactElement) {
-  const user = userEvent.setup();
+  const user = setupUser();
   render(ui);
   await user.click(screen.getByRole('button', { name: 'open' }));
   await screen.findByRole('dialog', { name: 'Plan' });
@@ -143,7 +143,7 @@ describe('DialogContent', () => {
     await openAndEscape(ui);
 
     // Assert
-    await waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'open' })),
     );
   });
@@ -161,7 +161,7 @@ describe('DialogContent', () => {
     await openAndEscape(<Opener onCloseAutoFocus={placeIt} />);
 
     // Assert
-    await waitFor(() => expect(document.activeElement).toBe(elsewhere));
+    await eventually(() => expect(document.activeElement).toBe(elsewhere));
     elsewhere.remove();
   });
 
@@ -173,12 +173,12 @@ describe('DialogContent', () => {
     await openAndEscape(ui);
 
     // Assert
-    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    await eventually(() => expect(document.activeElement).toBe(document.body));
   });
 
   it('gives the focus back to the button that opened it each time, when its content stays rendered', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<AlwaysThere />);
     const backTo = async (name: string) => {
       await user.click(screen.getByRole('button', { name }));
@@ -199,7 +199,7 @@ describe('DialogContent', () => {
   it('leaves the focus alone when nothing had it as the dialog opened', async () => {
     // Arrange
     const focusBody = vi.spyOn(document.body, 'focus');
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<OpenAtOnce />);
 
     // Act
@@ -214,7 +214,7 @@ describe('DialogContent', () => {
 
   it('gives the focus back to a spot drawn in SVG that opened it', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const spot = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     spot.setAttribute('tabindex', '0');
@@ -228,13 +228,13 @@ describe('DialogContent', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(spot));
+    await eventually(() => expect(document.activeElement).toBe(spot));
     drawing.remove();
   });
 
   it('gives the focus to the menu’s button when the menu item that opened it has gone with its menu', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     const trigger = document.createElement('button');
     trigger.id = 'floor-menu';
     const menu = document.createElement('div');
@@ -252,13 +252,13 @@ describe('DialogContent', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await eventually(() => expect(document.activeElement).toBe(trigger));
     trigger.remove();
   });
 
   it('leaves the focus to Radix when the menu that opened it is labelled by something that cannot take the focus', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     const label = document.createElement('span');
     label.id = 'floor-menu-label';
     const menu = document.createElement('div');
@@ -276,7 +276,7 @@ describe('DialogContent', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'trigger' })),
     );
     label.remove();
@@ -284,7 +284,7 @@ describe('DialogContent', () => {
 
   it('tries the next place for the focus when the one before it cannot take it', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     const trigger = document.createElement('button');
     trigger.id = 'floor-menu-disabled';
     trigger.disabled = true;
@@ -305,7 +305,7 @@ describe('DialogContent', () => {
 
     // Assert
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'fallback' })),
     );
     trigger.remove();
@@ -313,7 +313,7 @@ describe('DialogContent', () => {
 
   it('keeps the focus where the menu’s label passed it on, when the label gives it to something inside', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     const label = document.createElement('div');
     label.id = 'floor-menu-wrapper';
     const inner = document.createElement('button');
@@ -341,7 +341,7 @@ describe('DialogContent', () => {
 
   it('leaves the focus where something else put it as the dialog closed', async () => {
     // Arrange
-    const user = userEvent.setup();
+    const user = setupUser();
     render(<ClosesToAField />);
     await user.click(screen.getByRole('button', { name: 'open' }));
     await screen.findByRole('dialog', { name: 'Plan' });
