@@ -2,7 +2,8 @@
 title: Cubo launch post
 channel: LinkedIn
 proposed: 2026-12-23 13:00 Europe/Lisbon
-status: pending-approval
+status: approved
+approved: 0cbd60d9cf91
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/launch-30s.mp4
 notes: The launch post (v2, 2026-12-23): adds that an office is not only for code, with this marketing director as the example, at the maintainer's request. The link and the music credit (required by CC BY 4.0) go in a first comment, which the publisher adds right after the post (links in the post body cut LinkedIn reach). About 1,900 characters.
