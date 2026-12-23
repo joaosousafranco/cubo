@@ -1,8 +1,38 @@
-# Cubo
+<p align="center"><img src="docs/brand/cubo-icon.svg" alt="" width="80" height="80"></p>
 
-An office for your coding agents. Each **floor** is a project folder; you open **departments** on it, **hire** agents into them and hand them **tasks**. While they work you see their transcripts, plans, tool calls and file diffs. When an agent needs your OK, you answer from its drawer or from the attention center.
+<h1 align="center">Cubo</h1>
 
-The agents are not tied to one vendor. Cubo talks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), so any harness that speaks ACP can join the office. **Claude Code** comes bundled (through `@agentclientprotocol/claude-agent-acp`). **Gemini CLI**, **Codex**, **OpenCode** and **Goose** are built in, and you can register your own harness command from the UI.
+<p align="center"><strong>An office for your coding agents: a team from any ACP harness, working on your own machine, where you see everything they do.</strong></p>
+
+<p align="center">
+  <a href="#download">Download</a> · <a href="docs/ONBOARDING.md">Onboarding</a> · <a href="docs/FEATURES.md">Features</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="A 36-second tour: giving a team a task, the product owner handing work to an engineer and a reviewer, an approval in the attention center, and the finished work arriving at the review desk" width="900">
+</p>
+
+## What makes it different
+
+- **A team, not a row of terminals.** Agents have roles (product owner, tech lead, software engineer, code reviewer, QA) and give parts of a task to each other. Each task works in its own git worktree.
+- **Finished work comes to you for review.** It arrives at a review desk as a packet: a summary, the floor's checks and the diff with line comments. On git you merge, open a pull request or keep the branch.
+- **Only what needs you reaches you.** One attention center sorts approvals, questions and work to review, across all floors. Run modes decide how much an agent does without asking.
+- **Any vendor, on one floor.** Cubo talks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). **Claude Code** comes bundled; **Gemini CLI**, **Codex**, **OpenCode** and **Goose** are built in, and you can register your own harness command from the UI.
+- **On your machine, free.** A desktop app for macOS, Windows and Linux with a server on `127.0.0.1` only. Your code, keys and transcripts stay on your computer. Open source under Apache-2.0.
+
+## Quick start
+
+1. **Install the desktop app** from [Download](#download), or on macOS with Homebrew:
+
+   ```bash
+   brew install --cask joaosousafranco/tap/cubo
+   ```
+
+   The packages are not signed with a paid certificate, so the first start needs a one-time approval; [Download](#download) shows how on each system.
+2. **Open Cubo.** It lives in the tray (the menu bar on macOS) and opens the office in your browser.
+3. **Add a project folder as a floor, hire a team and give it a task.** The onboarding interview reads the folder and proposes a starter team. While they work you see their transcripts, plans, tool calls and diffs; when an agent needs your OK, the attention center asks you.
+
+New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you to a first finished task. [docs/FEATURES.md](docs/FEATURES.md) lists every feature.
 
 ## Download
 
@@ -78,7 +108,7 @@ Options:
 
 Data (floors, staff, agent types, harnesses, tasks, transcripts and the access token) lives in `~/.cubo`: `global/` holds what belongs to the whole office, and `floors/<floor>/` holds everything of one floor (its record, people, tasks, transcripts, usage and browser profile). Closing a floor deletes its folder; to back a floor up, copy its folder while the office is stopped, and copy it back into `floors/` to restore it. Set `CUBO_HOME` to keep it elsewhere. An office kept under the old `~/.xp-office` is still used when `~/.cubo` is absent.
 
-Once published, the same thing runs as `npx cubo`. The package is still marked `private` until we decide to publish it.
+Cubo is not published on npm: run it from the desktop app or from source as above.
 
 ### Development
 
@@ -123,7 +153,7 @@ Each harness can start its agent with extra environment variables, on top of the
 
 The card lists the variable names, never their values. New sessions use the variables; probe the harness again to see what the agent offers through the gateway. Built-in harnesses always start the same way, so the environment is the only thing you can change on them. Custom harnesses take an environment too, in the same dialog as their command.
 
-Instead, you can export the variables before starting Cubo (`ANTHROPIC_BASE_URL=… ANTHROPIC_API_KEY=… npx cubo`): every agent inherits Cubo's environment.
+Instead, you can export the variables before starting Cubo (`ANTHROPIC_BASE_URL=… ANTHROPIC_API_KEY=… npm start`): every agent inherits Cubo's environment.
 
 The values are stored in `~/.cubo/global/harnesses.json`. Like all of Cubo's data files, it is readable by your user only.
 
@@ -208,3 +238,5 @@ Cubo runs agents that can read and change files on your computer, so its server 
 ## License
 
 Cubo is open source under the [Apache License 2.0](LICENSE).
+
+Made by [Joao Franco](https://www.linkedin.com/in/jsfsi/).
