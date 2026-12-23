@@ -1,0 +1,50 @@
+# Cubo growth metrics
+
+The numbers that say whether [the strategy](STRATEGY.md) works. Automatic rows come from
+`node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --exclude joaofranco-aw --append`, which reads
+GitHub through the `gh` CLI's own sign-in. Traffic numbers are GitHub's rolling 14-day window. "Outside" excludes the
+owner, collaborators, bots and the accounts passed with `--exclude`.
+
+Assumption (unverified): `joaofranco-aw` is the maintainer's second account, so it is excluded from outside
+contributors, issues and PRs. Remove it from `--exclude` if that is wrong.
+
+## Targets
+
+| Metric | Key | Goal | Source | Baseline | Target | Why it matters |
+| --- | --- | --- | --- | --- | --- | --- |
+| Stars | stars | growth | GitHub API | 0 | 300 | Social proof and GitHub search ranking |
+| Unique visitors, 14 days | uniques14d | growth | GitHub traffic API | 27 | 1500 | Whether launches and links bring people to the landing page |
+| Release downloads, total | downloads | growth | GitHub releases API | 262 | 2500 | People who try it (includes updates; read the trend, not the total) |
+| Outside contributors | outsideContributors | growth | GitHub contributors API | 0 | 5 | The real sign of a living project |
+| Outside issues | outsideIssues | growth | GitHub issues API | 0 | 25 | Users who care enough to report or ask |
+| Outside PRs | outsidePrs | growth | GitHub issues API | 0 | 8 | Contributors in the making |
+| Maintainer GitHub followers | authorFollowers | reputation | GitHub users API | 15 | 60 | Reputation carried beyond this repo |
+| LinkedIn posts published | linkedinPosts | reputation | Manual | 0 | 6 | The self-promotion loop is running |
+| Talks accepted | talksAccepted | reputation | Manual | 0 | 1 | Highest-value reputation asset |
+| Inbound opportunities | inbound | reputation | Manual (maintainer tells the director) | 0 | 3 | The point of the reputation goal: work, roles, collaborations |
+| Mentions by others | mentions | growth | Manual (search) | 0 | 10 | Word of mouth: posts, newsletters, videos we did not write |
+
+Targets are for 2027-03-31.
+
+## Snapshots
+
+| Date | Stars | Forks | Views 14d | Uniques 14d | Downloads | Outside contributors | Outside issues | Outside PRs | Author followers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 | 0 | 1 | 201 | 27 | 262 | 0 | 0 | 0 | 15 |
+
+## Manual
+
+Values that have no API we can use yet. Each row is the running total on that date.
+
+| Date | Key | Value | Note |
+| --- | --- | --- | --- |
+| 2026-12-23 | linkedinPosts | 0 | Baseline |
+| 2026-12-23 | talksAccepted | 0 | Baseline |
+| 2026-12-23 | inbound | 0 | Baseline |
+| 2026-12-23 | mentions | 0 | Baseline: no outside mentions found |
+
+## Referrers (latest 14 days)
+
+As of 2026-12-23:
+
+- github.com: 4 unique
