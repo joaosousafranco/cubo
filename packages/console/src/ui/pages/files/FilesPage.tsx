@@ -40,6 +40,7 @@ import {
 } from '../../components/primitives/dialog';
 import { Input } from '../../components/primitives/input';
 import { NativeSelect } from '../../components/primitives/select';
+import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
 import { PageHeader } from '../PageHeader';
 
@@ -335,39 +336,101 @@ function FolderItems({
   );
 }
 
+/** What the changes panel needs to commit the ticked changes; absent where nothing can be committed. */
+type Committing = {
+  readonly message: string;
+  readonly busy: boolean;
+  readonly done: string | undefined;
+  readonly onMessage: (message: string) => void;
+  readonly onCommit: () => void;
+};
+
+function CommitBox({ committing, ticked }: { committing: Committing; ticked: number }) {
+  const { t } = useTranslation();
+  const { message, busy, done, onMessage, onCommit } = committing;
+  return (
+    <div className="mt-2 flex flex-col gap-1.5 px-1">
+      <Textarea
+        aria-label={t('files.commit.message')}
+        placeholder={t('files.commit.placeholder')}
+        value={message}
+        disabled={busy}
+        onChange={(event) => onMessage(event.target.value)}
+        className="min-h-14 text-sm"
+      />
+      <Button size="sm" disabled={busy || ticked === 0 || message.trim() === ''} onClick={onCommit}>
+        {busy ? t('files.commit.committing') : t('files.commit.button', { count: ticked })}
+      </Button>
+      {done !== undefined && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('files.commit.done', { hash: done })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ChangesList({
   changes,
   chosen,
+  selected,
   onShow,
+  onToggleSelected,
+  onToggleAll,
+  committing,
 }: {
   changes: readonly FileChangeView[];
   chosen: string | undefined;
+  selected: ReadonlySet<string>;
   onShow: (change: FileChangeView) => void;
+  onToggleSelected: (path: string) => void;
+  onToggleAll: () => void;
+  committing: Committing | undefined;
 }) {
   const fileKinds = useInjection(FileKinds);
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   return (
     <section aria-label={t('files.changes')} className="border-b px-2 py-2">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="flex w-full cursor-pointer items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground [&_svg]:size-3.5"
-      >
-        {expanded ? <ChevronDown /> : <ChevronRight />}
-        {t('files.changes')} · {changes.length}
-      </button>
+      <div className="flex items-center gap-1.5">
+        {committing && (
+          <input
+            type="checkbox"
+            aria-label={t('files.commit.selectAll')}
+            checked={selected.size === changes.length}
+            onChange={onToggleAll}
+            className="ml-1 size-3.5 shrink-0 cursor-pointer"
+          />
+        )}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="flex w-full cursor-pointer items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground [&_svg]:size-3.5"
+        >
+          {expanded ? <ChevronDown /> : <ChevronRight />}
+          {t('files.changes')} · {changes.length}
+        </button>
+      </div>
       {expanded && (
         <ul className="mt-1">
           {changes.map((change) => {
             const { name, folder } = fileKinds.splitPath(change.path);
             return (
-              <li key={change.path}>
+              <li key={change.path} className="flex items-center gap-1">
+                {committing && (
+                  <input
+                    type="checkbox"
+                    aria-label={change.path}
+                    checked={selected.has(change.path)}
+                    onChange={() => onToggleSelected(change.path)}
+                    className="ml-1 size-3.5 shrink-0 cursor-pointer"
+                  />
+                )}
                 <button
                   type="button"
                   aria-current={chosen === change.path ? 'true' : undefined}
-                  className={cn(itemClass(chosen === change.path), 'pl-2')}
+                  className={cn(itemClass(chosen === change.path), 'min-w-0 flex-1 pl-2')}
                   title={`${change.path} · ${t(`files.change.${change.change}`)}`}
                   onClick={() => onShow(change)}
                 >
@@ -383,6 +446,7 @@ function ChangesList({
           })}
         </ul>
       )}
+      {committing && <CommitBox committing={committing} ticked={selected.size} />}
     </section>
   );
 }
@@ -404,6 +468,10 @@ export function FilesPage() {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(['']));
   const [changes, setChanges] = useState<readonly FileChangeView[]>([]);
   const [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string>();
   const viewer = useFileViewer(floorId, workspaceId);
   const { run } = useInjection(OfficeStore);
   const [naming, setNaming] = useState<Naming>();
@@ -421,9 +489,11 @@ export function FilesPage() {
 
   useEffect(() => {
     let current = true;
-    void files
-      .fileChanges({ floorId, workspaceId })
-      .then(([found]) => current && setChanges(found ?? []));
+    void files.fileChanges({ floorId, workspaceId }).then(([found]) => {
+      if (!current) return;
+      setChanges(found ?? []);
+      setSelected(new Set((found ?? []).map((change) => change.path)));
+    });
     return () => {
       current = false;
     };
@@ -581,6 +651,39 @@ export function FilesPage() {
   };
 
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId);
+
+  const toggleSelected = (path: string) =>
+    setSelected((now) => {
+      const next = new Set(now);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+
+  const toggleAll = () =>
+    setSelected(
+      selected.size === changes.length ? new Set() : new Set(changes.map((change) => change.path)),
+    );
+
+  const commit = async () => {
+    setBusy(true);
+    const [hash, failure] = await run('files.commit', {
+      floorId,
+      workspaceId,
+      paths: changes.filter((change) => selected.has(change.path)).map((change) => change.path),
+      message,
+    });
+    setBusy(false);
+    if (failure) return;
+    setMessage('');
+    setDone(String(hash));
+    setVersion((at) => at + 1);
+  };
+
+  const canCommit =
+    workspace?.kind === 'worktree' || (workspaceId === FLOOR_WORKSPACE && floor.git);
+  const committing: Committing | undefined = canCommit
+    ? { message, busy, done, onMessage: setMessage, onCommit: () => void commit() }
+    : undefined;
   return (
     <div className="flex h-full flex-col">
       <PageHeader
@@ -653,7 +756,15 @@ export function FilesPage() {
             </IconButton>
           </div>
           {changes.length > 0 && (
-            <ChangesList changes={changes} chosen={viewer.shown?.path} onShow={showChange} />
+            <ChangesList
+              changes={changes}
+              chosen={viewer.shown?.path}
+              selected={selected}
+              onShow={showChange}
+              onToggleSelected={toggleSelected}
+              onToggleAll={toggleAll}
+              committing={committing}
+            />
           )}
           <div
             role="tree"

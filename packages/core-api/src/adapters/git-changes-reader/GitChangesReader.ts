@@ -9,7 +9,7 @@ import {
   type TaskArtifact,
 } from '../../domain/models/Files';
 import type { WorkspaceFailure } from '../../domain/models/WorkspaceFailure';
-import type { GitChanges } from '../../domain/ports/GitChanges';
+import type { CommitPath, GitChanges } from '../../domain/ports/GitChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { GitCommand } from '../git-command/GitCommand';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -84,6 +84,34 @@ export class GitChangesReader implements GitChanges {
       .filter((path) => path.length > 0)
       .map((path): TaskArtifact => ({ path, change: 'new' }));
     return Ok([...this.files.parseNameStatus(diff), ...fresh]);
+  }
+
+  async commit(
+    root: string,
+    changes: readonly CommitPath[],
+    message: string,
+  ): Promise<Result<string, WorkspaceFailure>> {
+    // The paths go in on standard input, NUL apart: no limit of a command line, and none of them is read as an option.
+    const staged = changes.map(({ path }) => `${path}\0`).join('');
+    // A rename is staged already, its old path gone from the index: git cannot add it, only commit it.
+    const committed = changes.flatMap(({ path, from }) => (from ? [path, from] : [path]));
+    const input = committed.map((path) => `${path}\0`).join('');
+    const pathspecs = ['--literal-pathspecs'];
+    const fromInput = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+    const [, addFailure] = await this.git.runWithInput(
+      root,
+      [...pathspecs, 'add', '-A', ...fromInput],
+      staged,
+    );
+    if (addFailure) return Fail(addFailure);
+    const [, commitFailure] = await this.git.runWithInput(
+      root,
+      [...pathspecs, 'commit', '-m', message, ...fromInput],
+      input,
+    );
+    if (commitFailure) return Fail(commitFailure);
+    const [hash, hashFailure] = await this.git.run(root, ['rev-parse', '--short', 'HEAD']);
+    return hashFailure ? Fail(hashFailure) : Ok(hash.trim());
   }
 
   private async contentAt(

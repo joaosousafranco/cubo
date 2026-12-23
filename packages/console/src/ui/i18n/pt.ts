@@ -1497,6 +1497,14 @@ export const pt: Dictionary = {
     pick: 'Escolha um ficheiro para o ver aqui.',
     viewer: 'Visualizador de ficheiros',
     changes: 'Alterações',
+    commit: {
+      message: 'Mensagem do commit',
+      placeholder: 'Descreva o que estas alterações fazem…',
+      button: 'Fazer commit ({{count}})',
+      committing: 'A fazer commit…',
+      done: 'Commit feito como {{hash}}. Nada foi enviado.',
+      selectAll: 'Todas as alterações',
+    },
     holdsChanges: 'Contém ficheiros alterados',
     change: {
       modified: 'Modificado',

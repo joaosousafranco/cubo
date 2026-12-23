@@ -551,6 +551,12 @@ export const COMMANDS = {
     to: z.string().max(4000),
   }),
   'files.remove': z.object({ floorId: id, workspaceId: id, path: z.string().max(4000) }),
+  'files.commit': z.object({
+    floorId: id,
+    workspaceId: id,
+    paths: z.array(z.string().max(4000)).min(1).max(5000),
+    message: z.string().trim().min(1).max(10000),
+  }),
   'terminals.open': z.object({
     floorId: id,
     cols: z.number().int().min(1).max(1000).optional(),
