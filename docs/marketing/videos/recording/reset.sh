@@ -8,7 +8,7 @@ umask 077
 : "${DEMO_DIR:?set DEMO_DIR to a private folder: export DEMO_DIR=\$(mktemp -d /tmp/cubo-demo.XXXXXX)}"
 [ -d "$DEMO_DIR" ] && [ -O "$DEMO_DIR" ] || { echo "DEMO_DIR must be a folder you own" >&2; exit 1; }
 chmod 700 "$DEMO_DIR"
-source ~/.nvm/nvm.sh; nvm use >/dev/null 2>&1
+source ~/.nvm/nvm.sh; (cd "${CUBO_REPO:?}" && nvm use >/dev/null 2>&1) || true
 PIDS=$(lsof -ti tcp:4617 2>/dev/null || true); [ -n "$PIDS" ] && kill $PIDS; sleep 1
 node -e "require('fs').rmSync(process.argv[1],{recursive:true,force:true})" "$DEMO_DIR/demo"
 mkdir -p "$DEMO_DIR/demo/harbor-shop" && cd "$DEMO_DIR/demo/harbor-shop" && git init -q -b main
@@ -19,6 +19,6 @@ export CUBO_HOME=$(mktemp -d "$DEMO_DIR/home.XXXX")
 export CUBO_PORT=4617 DEMO_SCRIPT="$DEMO_DIR/scripts/demo-script.json"
 cd "${CUBO_REPO:?set CUBO_REPO to the cubo checkout}/packages/core-api"
 nohup npm start -- --no-open > "$DEMO_DIR/demo.log" 2>&1 &
-sleep 7
+sleep 12
 cd "$DEMO_DIR/scripts" && node setup1.mjs >/dev/null && node setup2.mjs $1 >/dev/null
 echo ready
