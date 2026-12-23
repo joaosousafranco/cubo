@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Marketing strategy</title>
+    <style>
+      :root {
+        --bg: #f6f7fb; --card: #ffffff; --fg: #161a2b; --muted: #5b6178; --quiet: #eef0f7; --border: #e2e5ef;
+        --primary: #4f46e5; --on-primary: #ffffff; --brand: #4338ca; --accent: #e8e7ff;
+        --ok: #1f8a5b; --warn: #b45309; --bad: #c2410c; --info: #0369a1;
+        --top: #c7d2fe; --side: #818cf8; --shade: #4f46e5; --hub: #161a2b;
+      }
+      .dark {
+        --bg: #0f1220; --card: #181c2e; --fg: #e9ebf5; --muted: #9aa1bd; --quiet: #1e2338; --border: #2a3050;
+        --primary: #8b8cff; --on-primary: #0f1220; --brand: #a5a6ff; --accent: #262b52;
+        --ok: #3cc48a; --warn: #f5b454; --bad: #fb8a5c; --info: #5cc0f5;
+        --top: #c7c8ff; --side: #a5a6ff; --shade: #6366f1; --hub: #f6f7fb;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      main { max-width: 1180px; margin: 0 auto; padding: 18px 18px 40px; }
+      header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+      header h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
+      header .meta { color: var(--muted); font-size: 12px; margin-left: auto; text-align: right; }
+      button { font: inherit; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); padding: 5px 11px; cursor: pointer; }
+      button:hover:not(:disabled) { background: var(--accent); }
+      button:disabled { opacity: 0.55; cursor: progress; }
+      button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--primary); }
+      button.danger { color: var(--bad); }
+      button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+      .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 22px 0 8px; display: flex; gap: 8px; align-items: baseline; }
+      h2 .count { background: var(--accent); color: var(--brand); border-radius: 99px; padding: 0 7px; font-size: 11px; letter-spacing: 0; }
+      .hero .line { font-size: 16px; font-weight: 600; line-height: 1.4; margin: 0 0 8px; }
+      .hero p { margin: 4px 0; color: var(--muted); }
+      .hero b { color: var(--fg); font-weight: 600; }
+      .grid { display: grid; gap: 10px; }
+      .metrics { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+      .two { grid-template-columns: 1fr 1fr; }
+      @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+      .metric { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+      .metric .name { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+      .metric .value { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+      .metric .value small { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+      .metric .src { color: var(--muted); font-size: 11px; }
+      .bar { height: 5px; background: var(--quiet); border-radius: 99px; overflow: hidden; }
+      .bar > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+      .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 99px; padding: 0 6px; border: 1px solid var(--border); color: var(--muted); }
+      .tag.reputation { color: var(--brand); border-color: var(--accent); background: var(--accent); }
+      .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
+      svg.spark { width: 100%; height: 28px; display: block; }
+      ol, ul { margin: 0; padding-left: 18px; }
+      li { margin: 4px 0; }
+      table { width: 100%; border-collapse: collapse; }
+      td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+      th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+      tr:last-child td { border-bottom: 0; }
+      td.date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+      tr.past td { opacity: 0.55; }
+      tr.next td { background: var(--accent); }
+      .pill { display: inline-block; font-size: 11px; border-radius: 99px; padding: 1px 8px; background: var(--quiet); color: var(--muted); white-space: nowrap; }
+      .pill.done, .pill.published, .pill.approved { color: var(--ok); }
+      .pill.wait { color: var(--warn); }
+      .pill.drafted, .pill.review { color: var(--info); }
+      .approval { display: flex; flex-direction: column; gap: 8px; }
+      .approval .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .approval .title { font-weight: 600; font-size: 14px; }
+      .approval .when { color: var(--muted); margin-left: auto; font-size: 12px; }
+      .approval .headline { font-weight: 600; }
+      .post { white-space: pre-wrap; background: var(--quiet); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.55; max-height: 340px; overflow: auto; }
+      .post + .post { margin-top: 6px; }
+      .collapsed .post { max-height: 96px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+      .collapsed .post:nth-child(n+2) { display: none; }
+      button.link { border: 0; background: none; color: var(--brand); padding: 0; }
+      .post .n { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+      .notes { color: var(--muted); font-size: 12px; }
+      .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .actions .hash { margin-left: auto; color: var(--muted); font: 11px ui-monospace, monospace; }
+      .empty { color: var(--muted); }
+      .feed li { list-style: none; margin: 0; padding: 6px 0; border-bottom: 1px solid var(--border); display: flex; gap: 10px; }
+      .feed { padding: 0; }
+      .feed li:last-child { border-bottom: 0; }
+      .feed .kind { width: 78px; flex: none; }
+      .channels td:first-child { width: 28px; color: var(--muted); font-variant-numeric: tabular-nums; }
+      .why { color: var(--muted); font-size: 12px; }
+      details summary { cursor: pointer; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main id="app"><p class="empty" id="boot">Loading…</p></main>
+    <script>
+      const T = {
+        en: {
+          title: 'Marketing strategy', refresh: 'Refresh', refreshing: 'Refreshing…', from: 'From', at: 'updated',
+          noState: 'No state yet. Refresh to read the strategy from the repository.',
+          glance: 'Strategy at a glance', problem: 'Problem', audience: 'For', metrics: 'Success metrics',
+          target: 'target', by: 'by', live: 'live from GitHub', baseline: 'baseline', growth: 'growth', reputation: 'reputation',
+          priorities: 'Current priorities', calendar: 'Upcoming calendar', approvals: 'Pending approvals',
+          noApprovals: 'Nothing waits for your decision.', approve: 'Approve', reject: 'Reject',
+          confirmApprove: 'Confirm: approve this exact text', confirmReject: 'Confirm reject', cancel: 'Cancel',
+          sent: 'Sent to the director.', more: 'Show full text', less: 'Show less', channel: 'Channel', proposed: 'Proposed', part: 'Post',
+          activity: 'Recent activity', channels: 'Channels', audiences: 'Audiences', referrers: 'Top referrers',
+          date: 'Date', what: 'What', owner: 'Owner', status: 'Status', drafts: 'Drafts by status',
+          approveHint: 'Approving hands this exact text (checked by its hash) to the director to publish on the channel and time shown.',
+        },
+        pt: {
+          title: 'Estratégia de marketing', refresh: 'Atualizar', refreshing: 'A atualizar…', from: 'De', at: 'atualizado',
+          noState: 'Ainda sem estado. Atualize para ler a estratégia do repositório.',
+          glance: 'A estratégia num relance', problem: 'Problema', audience: 'Para', metrics: 'Métricas de sucesso',
+          target: 'meta', by: 'até', live: 'ao vivo do GitHub', baseline: 'ponto de partida', growth: 'crescimento', reputation: 'reputação',
+          priorities: 'Prioridades atuais', calendar: 'Próximo calendário', approvals: 'Aprovações pendentes',
+          noApprovals: 'Nada espera pela sua decisão.', approve: 'Aprovar', reject: 'Rejeitar',
+          confirmApprove: 'Confirmar: aprovar este texto exato', confirmReject: 'Confirmar rejeição', cancel: 'Cancelar',
+          sent: 'Enviado ao diretor.', more: 'Ver texto completo', less: 'Ver menos', channel: 'Canal', proposed: 'Proposto', part: 'Publicação',
+          activity: 'Atividade recente', channels: 'Canais', audiences: 'Públicos', referrers: 'Principais origens',
+          date: 'Data', what: 'O quê', owner: 'Responsável', status: 'Estado', drafts: 'Rascunhos por estado',
+          approveHint: 'Aprovar entrega este texto exato (verificado pelo hash) ao diretor para o publicar no canal e hora indicados.',
+        },
+      };
+      let last = { state: null, running: [], language: 'en', theme: 'light' };
+      let confirming = null;
+      const sent = new Set();
+      const expanded = new Set();
+
+      function h(tag, props, ...children) {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(props || {})) {
+          if (v === null || v === undefined || v === false) continue;
+          if (k === 'class') el.className = v;
+          else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+          else el.setAttribute(k, v === true ? '' : v);
+        }
+        for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
+        return el;
+      }
+      const md = (text) => String(text || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`([^`]+)`/g, '$1');
+      const fmt = (n, lang) => (n === null || n === undefined ? '—' : Number(n).toLocaleString(lang === 'pt' ? 'pt-PT' : 'en-GB'));
+      const run = (command, input) => parent.postMessage(input ? { type: 'cubo:run', command, input } : { type: 'cubo:run', command }, '*');
+      const statusClass = (s) => {
+        const v = String(s || '').toLowerCase();
+        if (/done|published|approved/.test(v)) return 'done';
+        if (/wait/.test(v)) return 'wait';
+        if (/draft|review/.test(v)) return 'drafted';
+        return '';
+      };
+
+      function spark(history) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'spark');
+        svg.setAttribute('viewBox', '0 0 100 28');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        const values = history.map((p) => p.value);
+        if (values.length === 0) return svg;
+        const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+        const pts = values.length === 1 ? [[0, 20], [100, 20]] : values.map((v, i) => [(i / (values.length - 1)) * 100, 24 - ((v - min) / span) * 20]);
+        const line = document.createElementNS(svg.namespaceURI, 'polyline');
+        line.setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', 'var(--primary)');
+        line.setAttribute('stroke-width', '1.6');
+        line.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.append(line);
+        return svg;
+      }
+
+      function mark() {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 64 64');
+        svg.setAttribute('width', '22');
+        svg.setAttribute('height', '22');
+        svg.setAttribute('aria-hidden', 'true');
+        const faces = [['M32 6 L56 19 L32 32 L8 19 Z', 'var(--top)'], ['M8 19 L32 32 L32 58 L8 45 Z', 'var(--side)'], ['M56 19 L32 32 L32 58 L56 45 Z', 'var(--shade)']];
+        for (const [d, fill] of faces) {
+          const p = document.createElementNS(svg.namespaceURI, 'path');
+          p.setAttribute('d', d); p.setAttribute('fill', fill); svg.append(p);
+        }
+        const c = document.createElementNS(svg.namespaceURI, 'circle');
+        c.setAttribute('cx', '32'); c.setAttribute('cy', '32'); c.setAttribute('r', '5'); c.setAttribute('fill', 'var(--hub)');
+        svg.append(c);
+        return svg;
+      }
+
+      function render() {
+        const { state, running, language, theme } = last;
+        const t = T[language === 'pt' ? 'pt' : 'en'];
+        document.documentElement.lang = language === 'pt' ? 'pt-PT' : 'en';
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.title = t.title;
+        const busy = running.includes('refresh');
+        const app = document.getElementById('app');
+        const header = h('header', null, mark(), h('h1', null, t.title),
+          h('div', { class: 'meta' }, state ? `${t.from} ${state.source} · ${t.at} ${new Date(state.generatedAt).toLocaleString(language === 'pt' ? 'pt-PT' : 'en-GB')}` : ''),
+          h('button', { class: 'primary', disabled: busy, onclick: () => run('refresh') }, busy ? t.refreshing : t.refresh));
+        if (!state) { app.replaceChildren(header, h('p', { class: 'empty' }, t.noState)); return; }
+        const s = state.strategy;
+        const today = new Date().toISOString().slice(0, 10);
+
+        const hero = h('div', { class: 'card hero' },
+          h('p', { class: 'line' }, s.oneLiner),
+          s.problem && h('p', null, h('b', null, `${t.problem}: `), md(s.problem)),
+          s.audience && h('p', null, h('b', null, `${t.audience}: `), md(s.audience)),
+          s.pillars && h('p', null, md(s.pillars)));
+
+        const metrics = h('div', { class: 'grid metrics' }, state.metrics.map((m) => {
+          const span = (m.target ?? 0) - (m.baseline ?? 0);
+          const pct = m.current === null || !span ? 0 : Math.max(0, Math.min(100, ((m.current - (m.baseline ?? 0)) / span) * 100));
+          return h('div', { class: 'card metric', title: m.why },
+            h('div', { class: 'name' }, m.name, m.live && h('span', { class: 'live', title: t.live }), h('span', { class: `tag ${m.goal}`, style: 'margin-left:auto' }, t[m.goal] || m.goal)),
+            h('div', { class: 'value' }, fmt(m.current, language), ' ', h('small', null, `/ ${fmt(m.target, language)} ${t.target}`)),
+            h('div', { class: 'bar' }, h('i', { style: `width:${pct.toFixed(1)}%` })),
+            spark(m.history),
+            h('div', { class: 'src' }, `${m.source} · ${t.baseline} ${fmt(m.baseline, language)}`));
+        }));
+
+        const upcoming = s.calendar.filter((c) => c.date >= today || !/done/i.test(c.status));
+        const nextDate = upcoming.find((c) => c.date >= today)?.date;
+        const calendar = h('div', { class: 'card' }, h('table', null,
+          h('tr', null, h('th', null, t.date), h('th', null, t.what), h('th', null, t.status)),
+          s.calendar.map((c) => h('tr', { class: c.date < today && /done/i.test(c.status) ? 'past' : c.date === nextDate ? 'next' : '' },
+            h('td', { class: 'date' }, c.date),
+            h('td', null, md(c.what), h('div', { class: 'why' }, `${c.channel} · ${c.owner}`)),
+            h('td', null, h('span', { class: `pill ${statusClass(c.status)}` }, c.status))))));
+
+        const approvals = state.approvals.length === 0
+          ? h('div', { class: 'card empty' }, t.noApprovals)
+          : h('div', { class: 'grid' }, state.approvals.map((a) => {
+              const key = a.id;
+              const deciding = running.includes('approve-post') || running.includes('reject-post');
+              const actions = sent.has(key)
+                ? [h('span', { class: 'pill done' }, t.sent)]
+                : confirming && confirming.id === key
+                  ? [h('button', { class: confirming.kind === 'approve' ? 'primary' : 'danger', disabled: deciding, onclick: () => { run(confirming.kind === 'approve' ? 'approve-post' : 'reject-post', key); sent.add(key); confirming = null; render(); } }, confirming.kind === 'approve' ? t.confirmApprove : t.confirmReject),
+                     h('button', { onclick: () => { confirming = null; render(); } }, t.cancel)]
+                  : [h('button', { class: 'primary', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'approve' }; render(); } }, t.approve),
+                     h('button', { class: 'danger', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'reject' }; render(); } }, t.reject)];
+              return h('div', { class: 'card approval' },
+                h('div', { class: 'top' }, h('span', { class: 'title' }, a.title), h('span', { class: 'pill' }, a.channel), h('span', { class: 'when' }, `${t.proposed}: ${a.proposed || '—'}`)),
+                a.headline && h('div', { class: 'headline' }, a.headline),
+                a.link && h('div', { class: 'notes' }, a.link),
+                h('div', { class: expanded.has(key) ? '' : 'collapsed' }, a.parts.map((p, i) => h('div', { class: 'post' }, a.parts.length > 1 && h('span', { class: 'n' }, `${t.part} ${i + 1}/${a.parts.length}`), p))),
+                h('div', null, h('button', { class: 'link', onclick: () => { expanded.has(key) ? expanded.delete(key) : expanded.add(key); render(); } }, expanded.has(key) ? t.less : t.more)),
+                expanded.has(key) && a.notes && h('div', { class: 'notes' }, md(a.notes)),
+                h('div', { class: 'actions' }, actions, h('span', { class: 'hash', title: t.approveHint }, `#${a.hash}`)));
+            }));
+
+        const kinds = { strategy: 'review', delivered: 'drafted', published: 'done', decision: 'wait' };
+        const feed = h('div', { class: 'card' }, state.activity.length === 0 ? h('span', { class: 'empty' }, '—') : h('ul', { class: 'feed' },
+          state.activity.map((a) => h('li', null, h('span', { class: 'date', style: 'color:var(--muted);white-space:nowrap' }, a.date), h('span', { class: 'kind' }, h('span', { class: `pill ${kinds[a.kind] || ''}` }, a.kind)), h('span', null, md(a.text))))));
+
+        const channels = h('div', { class: 'card channels' }, h('table', null,
+          s.channels.map((c) => h('tr', null, h('td', null, c.rank), h('td', null, md(c.name), h('div', { class: 'why' }, md(c.why))), h('td', null, h('span', { class: `pill ${statusClass(c.status)}` }, c.status))))));
+
+        const audiences = h('div', { class: 'card' }, h('table', null,
+          s.audiences.map((a) => h('tr', null, h('td', null, h('b', null, a.segment), h('div', { class: 'why' }, a.who)), h('td', null, md(a.message), h('div', { class: 'why' }, a.where))))));
+
+        const counts = Object.entries(state.draftCounts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+
+        app.replaceChildren(header,
+          h('h2', null, t.approvals, h('span', { class: 'count' }, state.approvals.length)), approvals,
+          h('h2', null, t.glance), hero,
+          h('h2', null, t.metrics, state.targetDate && h('span', { style: 'text-transform:none;letter-spacing:0' }, `${t.target} ${t.by} ${state.targetDate}`)), metrics,
+          state.referrers.length ? h('p', { class: 'why' }, `${t.referrers}: ${state.referrers.join(' · ')}`) : null,
+          h('div', { class: 'grid two' },
+            h('div', null, h('h2', null, t.priorities), h('div', { class: 'card' }, h('ol', null, s.priorities.map((p) => h('li', null, md(p)))))),
+            h('div', null, h('h2', null, t.activity), feed)),
+          h('h2', null, t.calendar), calendar,
+          h('div', { class: 'grid two' },
+            h('div', null, h('h2', null, t.channels), channels),
+            h('div', null, h('h2', null, t.audiences), audiences)),
+          counts ? h('p', { class: 'why' }, `${t.drafts}: ${counts}`) : null);
+      }
+
+      window.addEventListener('message', (event) => {
+        const m = event.data;
+        if (!m || m.type !== 'cubo:state') return;
+        let state = null;
+        if (m.state) { try { state = JSON.parse(m.state); } catch { state = null; } }
+        last = { state: state || last.state, running: Array.isArray(m.running) ? m.running : [], language: m.language || 'en', theme: m.theme || 'light' };
+        if (state) for (const id of [...sent]) if (!state.approvals.some((a) => a.id === id)) sent.delete(id);
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>
