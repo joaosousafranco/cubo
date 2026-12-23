@@ -34,6 +34,16 @@ function read(path) {
   }
 }
 
+// The git blob id of an attached file, so an approval covers the video's bytes, not only its name.
+function blob(path) {
+  if (!path) return '';
+  try {
+    return (local ? run('git', ['hash-object', '--', path]) : run('git', ['rev-parse', `origin/main:${path}`])).trim();
+  } catch {
+    return 'missing';
+  }
+}
+
 function list(dir) {
   try {
     if (local) return readdirSync(dir).map((name) => `${dir}/${name}`);
@@ -195,10 +205,11 @@ const drafts = list(`${ROOT}/drafts`)
       headline: meta.headline ?? '',
       link: meta.link ?? '',
       media: meta.media ?? '',
+      flair: meta.flair ?? '',
       notes: meta.notes ?? '',
       // Same computation as decide.mjs: what will go out, including where and when.
       hash: createHash('sha256')
-        .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', body]))
+        .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', blob(meta.media), meta.flair ?? '', body]))
         .digest('hex')
         .slice(0, 12),
       parts: body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim()),
