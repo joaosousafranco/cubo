@@ -86,21 +86,22 @@ review*); (4) the **Updates** tab, hires and finished work to read later (*Updat
 ## Re-recording after a UI change
 
 Needs Node 26 (`nvm use`), `ffmpeg` and the repository built (`npm run setup && npm run build`). The scripts are in
-[`recording/`](recording/); they use `/tmp` for their work (copy the folder to `/tmp/demo-scripts`, which is where they expect to be, and
-link `node_modules` to the repository's, so `playwright` resolves).
+[`recording/`](recording/). They work in one private folder, `DEMO_DIR` (made with `mktemp -d`, readable by you only),
+so no other user of the computer can read the demo office's key from its log or plant files the scripts run. Copy the
+scripts there and link `node_modules` to the repository's, so `playwright` resolves.
 
 ```bash
-cp -R docs/marketing/videos/recording /tmp/demo-scripts && ln -s "$PWD/node_modules" /tmp/demo-scripts/node_modules
-cd /tmp/demo-scripts
-mkdir -p /tmp/demo-bin && ln -sf "$(which node)" /tmp/demo-bin/node      # a path without a user name for the Harnesses page
-export CUBO_REPO=<the cubo checkout>
+export DEMO_DIR=$(mktemp -d /tmp/cubo-demo.XXXXXX) CUBO_REPO="$PWD"
+cp -R docs/marketing/videos/recording "$DEMO_DIR/scripts" && ln -s "$PWD/node_modules" "$DEMO_DIR/scripts/node_modules"
+mkdir -p "$DEMO_DIR/bin" "$DEMO_DIR/takes" && ln -sf "$(which node)" "$DEMO_DIR/bin/node"   # a path without a user name for the Harnesses page
+cd "$DEMO_DIR/scripts"
 node gen-script.mjs                                                        # demo-script.json: titles, steps, file contents
 node make-agent.mjs "$CUBO_REPO/packages/core-api/test/fixtures/fake-acp-agent.mts"   # demo-acp-agent.mts
 
 zsh reset.sh                         # new CUBO_HOME (temp), port 4617, Harbor Shop floor with the five-person team
-node scenes.mjs demo                 # -> /tmp/demo-takes/demo-30s.webm (+ .json with the stretches to speed up)
-node edit.mjs demo-30s 0.6           # -> /tmp/demo-takes/demo-30s.mp4 (drops the first 0.6 s, speeds up waits)
-zsh gif.sh /tmp/demo-takes/demo-30s.mp4 docs/screenshots/demo.gif 1280 10  # use 960 12 if it is over ~8 MB
+node scenes.mjs demo                 # -> $DEMO_DIR/takes/demo-30s.webm (+ .json with the stretches to speed up)
+node edit.mjs demo-30s 0.6           # -> $DEMO_DIR/takes/demo-30s.mp4 (drops the first 0.6 s, speeds up waits)
+zsh gif.sh "$DEMO_DIR/takes/demo-30s.mp4" "$CUBO_REPO/docs/screenshots/demo.gif" 1280 10  # use 960 12 if it is over ~8 MB
 
 zsh reset.sh && node scenes.mjs clipTeam        # clip 2
 zsh reset.sh && node prep.mjs review    && node scenes.mjs clipReview      # clip 3
@@ -108,7 +109,8 @@ zsh reset.sh && node prep.mjs attention && node scenes.mjs clipAttention   # cli
 # each: node edit.mjs <clip-name> 0.6   (clip-team-task, clip-review-desk, clip-attention-center)
 ```
 
-Notes: `reset.sh` kills whatever listens on port 4617 and recreates `/tmp/demo`, never touches `~/.cubo` and never port 4517.
-`lib.mjs` starts Chromium from the Playwright cache (`chromium_headless_shell-1260`): change that folder name if your
-Playwright version is another. If a selector no longer matches after a UI change, the failing scene saves `/tmp/fail.png`.
+Notes: `reset.sh` kills whatever listens on port 4617 and recreates `$DEMO_DIR/demo`, never touches `~/.cubo` and never
+port 4517. `lib.mjs` starts Chromium from the Playwright cache (`chromium_headless_shell-1260`): change that folder name
+if your Playwright version is another. If a selector no longer matches after a UI change, the failing scene saves
+`$DEMO_DIR/fail.png`.
 Captions sit at the bottom, or at the top where a dialog or the decision buttons are there (`t.caption(text, 'top')`).
