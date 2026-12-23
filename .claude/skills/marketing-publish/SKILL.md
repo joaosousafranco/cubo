@@ -6,8 +6,10 @@ description: Record a post the maintainer approved in the Marketing strategy app
 # Publish an approved post
 
 Nothing goes out without the maintainer's approval of the exact draft. The approval is bound to the content hash
-(sha256 of JSON `[channel, proposed, headline, link, media, body]`, first 12 hex characters; the same in `state.mjs`,
-`decide.mjs` and `publish.mjs`).
+(sha256 of JSON `[channel, proposed, headline, link, media, media git blob id, body]`, first 12 hex characters; the same
+in `state.mjs`, `decide.mjs` and `publish.mjs`), so it covers the video's bytes too. The app's Approve button
+(`decide.mjs`) writes the approval record to `~/Library/Application Support/cubo-marketing/approvals/<id>.json`;
+`publish.mjs` requires that record for the current hash. Never write or edit those records yourself.
 
 ## When the app sends "APPROVED draft <id> … hash <h>"
 
@@ -18,10 +20,11 @@ Nothing goes out without the maintainer's approval of the exact draft. The appro
 
 ## On its proposed day (daily run)
 
-1. For each draft with `status: approved` whose proposed date is today or earlier:
+1. Sync the worktree with origin/main (the publisher reads the draft and video from origin/main and refuses a local
+   copy that differs). For each draft with `status: approved` whose proposed date is today or earlier:
    `node docs/marketing/scripts/publish.mjs docs/marketing/drafts/<id>.md`
-2. The script refuses a draft whose hash differs from `approved:` (a change needs a new approval), one not yet due,
-   or a multi-part draft. Never edit `approved:` to make it pass.
+2. The script refuses a draft without an app approval record for its current hash, one whose `approved:` does not
+   match, one not yet due, a linked or non-media file, or a multi-part draft. Never edit `approved:` to make it pass.
 3. On success it sets `status: published` and `published: <date> <link>` and adds the line to `LOG.md` > Published.
    Merge that through a PR and tell the maintainer the link.
 4. If a site asks for a captcha, a new sign-in or shows a changed layout, stop: open the window with
