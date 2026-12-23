@@ -93,25 +93,30 @@ const parts = body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim());
 const [postText, firstComment] = parts;
 if (parts.length > 2 || (parts.length === 2 && kind !== 'linkedin')) fail('Only LinkedIn supports a second part (its first comment).');
 
+// Since 2026-12-23 the maintainer lets the marketing director publish without asking (standing authorization): a
+// draft merged on origin/main with `approved-by: standing` and `approved: <hash>` is enough. Otherwise the app's
+// approval record is required and consumed.
+const STANDING = 'standing';
 if (!dryRun) {
-  const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
-  let record;
-  try {
-    record = JSON.parse(readFileSync(recordPath, 'utf8'));
-  } catch {
-    fail('No approval from the app for this draft. Ask the maintainer to approve it in the Marketing strategy app.');
-  }
-  if (record.decision !== 'approve' || record.hash !== hash) fail('The draft changed since it was approved, or it was not approved. Ask again.');
-  if (meta.status !== 'approved' || meta.approved !== hash) fail('The draft does not record this approval: set status and approved, merge, then publish.');
+  if (meta.status !== 'approved' || meta.approved !== hash) fail('The draft does not record an approval of this exact content: set status and approved, merge, then publish.');
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
-  // One approval, one post: consume the record atomically before the browser opens. If anything fails after this,
-  // the maintainer checks the channel and approves again in the app.
-  try {
-    renameSync(recordPath, `${recordPath}.used-${Date.now()}`);
-  } catch {
-    fail('The approval was already used by another run. Ask the maintainer to approve again.');
+  if (meta['approved-by'] !== STANDING) {
+    const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
+    let record;
+    try {
+      record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    } catch {
+      fail('No approval from the app for this draft.');
+    }
+    if (record.decision !== 'approve' || record.hash !== hash) fail('The draft changed since it was approved, or it was not approved.');
+    // One approval, one post: consume the record atomically before the browser opens.
+    try {
+      renameSync(recordPath, `${recordPath}.used-${Date.now()}`);
+    } catch {
+      fail('The approval was already used by another run.');
+    }
   }
 }
 // A LinkedIn post link the publisher may open and comment on: https://www.linkedin.com/feed/update/urn:li:<kind>:<id>.
