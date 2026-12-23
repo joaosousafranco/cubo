@@ -99,7 +99,7 @@ does not speak in public (see *Decisions*).
 | 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions | Live (link-card image waiting for upload) | GitHub search, a good card on every share, a place for questions | Low |
-| 6 | Reddit r/ClaudeAI | Drafted | Primary users; the bundled harness's community; disclose authorship | Low |
+| 6 | Reddit r/ClaudeAI, from the maintainer's own account | Drafted | Primary users; the bundled harness's community; a real account with history is trusted where new ones are not; disclose authorship and answer comments (replies drafted for approval) | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
 | 9 | Newsletters (Console.dev first) | Drafted | Free reach once the article exists | Low |
@@ -143,7 +143,7 @@ speaking:
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer posts (after approval) | Drafted |
 | 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Maintainer posts (after approval) | Planned |
-| 2027-01-20 | Launch post following the subreddit's rules | r/ClaudeAI | Maintainer | Drafted |
+| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Maintainer posts from his account (after approval) | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
@@ -178,6 +178,8 @@ weight shifts to the written article, newsletters and more directory listings.
   No passwords are seen or stored.
 - **Repository basics (2026-12-23):** topics, description, link-card image and Discussions approved and applied; the five
   starter issues were declined, so the community goal relies on answering newcomers fast instead.
+- **Reddit (2026-12-23):** the maintainer has a Reddit account and offered it; r/ClaudeAI goes out from that account,
+  posted by the maintainer from his own browser after approval, like LinkedIn and Instagram.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
 - **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
@@ -199,3 +201,5 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Repository basics applied with the maintainer's OK (17 topics, the positioning as description,
   Discussions on); link-card image made for upload; starter issues declined; posting moves to a system browser because
   the floor browser is too slow.
+- 2026-12-23 · Reddit confirmed as the maintainer's own account (offered on the deck); deck v3 drawn with every decision so
+  far, including posting from the maintainer's own browser.
