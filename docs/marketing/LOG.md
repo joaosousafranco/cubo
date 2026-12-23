@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · delivered · Series clips 1-3 by the Documentation Producer (marketing team, review desk Reel, folder floor), merged in #52; posts 1 and 2 drafted for LinkedIn and Instagram (29 and 31 December)
 - 2026-12-23 · published · PR adding Cubo to the ACP clients directory, Teams and automation table (https://github.com/agentclientprotocol/agent-client-protocol/pull/3189)
 - 2026-12-23 · published · Replies on the LinkedIn launch post to Raymond Bello (thanks) and Alexzander Cowell (worktree sprawl: Cubo removes a task's worktree on close)
 - 2026-12-23 · decision · The maintainer gave a standing authorization: publish and reply to comments without asking for approval
