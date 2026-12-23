@@ -122,8 +122,8 @@ speaking:
 
 ## Current priorities
 
-1. Maintainer signs in to LinkedIn and Instagram in the marketing Chrome window (Reddit and GitHub done).
-2. Build and dry-run the publishing step per channel, without posting.
+1. Maintainer reviews the three launch posts in the app (LinkedIn 13 Jan, Instagram Reel 14 Jan, r/ClaudeAI 20 Jan).
+2. Publishing is built and dry-run on all three channels; approved posts go out on their day.
 3. LinkedIn launch post and Instagram Reel with the launch videos (with music), for approval in the app.
 4. Answer every first outside issue or discussion within a day.
 4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
@@ -143,7 +143,7 @@ speaking:
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
-| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Planned |
+| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
 | 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Director publishes from the maintainer's account (after approval) | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
@@ -215,3 +215,6 @@ weight shifts to the written article, newsletters and more directory listings.
   post with a video ends with the three-line credit (docs/marketing/videos/README.md, Music).
 - 2026-12-23 · Link-card image uploaded on GitHub. Publishing switched to the marketing Chrome window for every
   channel at the maintainer's request (no developer apps); Reddit and GitHub signed in.
+- 2026-12-23 · Automatic publishing built (scripts/publish.mjs) and dry-run on LinkedIn, Instagram and r/ClaudeAI with
+  the real drafts, nothing posted; the attached video is now part of what an approval covers. Instagram Reel caption
+  drafted for approval.

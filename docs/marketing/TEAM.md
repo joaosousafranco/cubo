@@ -16,7 +16,8 @@ for it. Nothing the team writes is published without the maintainer's explicit a
 | --- | --- | --- | --- |
 | [marketing-social-post](../../.claude/skills/marketing-social-post/SKILL.md) | The approval-ready draft format and the writing rules for anything that goes out | Writing any post, submission, email or CFP | Added 2026-12-23 |
 | [marketing-metrics-snapshot](../../.claude/skills/marketing-metrics-snapshot/SKILL.md) | Run the collector, read what moved, keep `METRICS.md` current | Every recurring run | Added 2026-12-23 |
-| [marketing-cubo-app](../../.claude/skills/marketing-cubo-app/SKILL.md) | Change, test and reinstall the Marketing strategy app | The app's data shape, page or commands change | Added 2026-12-23 |
+| [marketing-cubo-app](../../.claude/skills/marketing-cubo-app/SKILL.md) | Change, test and reinstall the Marketing strategy app | The app's data shape, page or commands change | Added 2026-12-23; changed 2026-12-23 (media in the approval hash) |
+| [marketing-publish](../../.claude/skills/marketing-publish/SKILL.md) | Record an approval and publish the approved post on its day through the marketing Chrome window | An approval arrives from the app; daily run with approved posts due; dry-running a new draft | Added 2026-12-23 |
 
 ## Not hired (yet)
 
