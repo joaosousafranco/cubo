@@ -14,7 +14,8 @@ floor browser.
 3. The director records the approval (`status: approved`, `approved: <hash>` in the draft). On the proposed day,
    `scripts/publish.mjs` publishes exactly the approved text and video through the marketing Chrome window; it refuses
    a draft whose hash (text, video bytes, channel, time) no longer matches the approval the app's Approve button
-   recorded under `~/Library/Application Support/cubo-marketing/approvals/` (outside the repository). Each approval is used once: the publisher consumes it before posting. Procedure: the `marketing-publish` skill.
+   recorded under `~/Library/Application Support/cubo-marketing/approvals/` (outside the repository), after the maintainer confirms in a native macOS dialog (Cancel by default, gives up after
+   five minutes). Each approval is used once: the publisher consumes it before posting. Procedure: the `marketing-publish` skill.
 4. The post's link, time and channel go into `LOG.md` (*Published*) and the app; its numbers go into the scorecard.
 
 ## Where secrets live
