@@ -2,9 +2,9 @@
 title: Launch thread with the demo clip
 channel: Bluesky
 proposed: 2027-01-13 10:00 US Eastern
-status: pending-approval
+status: draft
 link: https://github.com/joaosousafranco/cubo
-notes: Attach the 30 s demo GIF or video to the first post (you record it; Bluesky takes video up to 3 minutes, unverified). Post after the Show HN is up; do not link to HN or ask for votes. Every post is under 300 characters.
+notes: ON HOLD 2026-12-23: only if the maintainer has or wants an account here. Attach the 30 s demo GIF or video to the first post (you record it; Bluesky takes video up to 3 minutes, unverified). Post after the Show HN is up; do not link to HN or ask for votes. Every post is under 300 characters.
 ---
 I built Cubo, a free desktop app where coding agents work as a team on your own machine: roles that delegate to each other, a git worktree per task, a review desk for finished work, and one attention center that asks you only what needs you.
 

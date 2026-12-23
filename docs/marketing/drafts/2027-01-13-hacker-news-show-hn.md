@@ -2,10 +2,10 @@
 title: Show HN launch post
 channel: Hacker News
 proposed: 2027-01-13 08:30 US Eastern
-status: pending-approval
+status: rejected
 headline: "Show HN: Cubo – Coding agents from any ACP harness, working as a team"
 link: https://github.com/joaosousafranco/cubo
-notes: HN bans AI-written posts and comments and is strict with new-account Show HNs - rewrite this in your own words before posting, post from your own established account, and answer every comment personally all day. Submit as a link post to the repo with this text; README landing, demo GIF and v0.2.0 must be live first. Rules checked against the brief (Show HN prefix, no superlatives); re-read news.ycombinator.com/showhn.html on the day.
+notes: REJECTED 2026-12-23: no Show HN, by the maintainer's decision. HN bans AI-written posts and comments and is strict with new-account Show HNs - rewrite this in your own words before posting, post from your own established account, and answer every comment personally all day. Submit as a link post to the repo with this text; README landing, demo GIF and v0.2.0 must be live first. Rules checked against the brief (Show HN prefix, no superlatives); re-read news.ycombinator.com/showhn.html on the day.
 ---
 Cubo is a free, open-source desktop app (macOS, Windows, Linux) where coding agents work as a team on your own machine. You open a project folder as a floor, hire agents into departments and give them tasks. An isometric office shows who is working, who is waiting and who needs you.
 

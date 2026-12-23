@@ -171,6 +171,7 @@ const metrics = table(metricsDoc.Targets).map((target) => {
     target: num(target.Target),
     why: target['Why it matters'],
     current: liveValue ?? recorded,
+    previous: history.length > 1 ? history.at(-2) : null,
     live: liveValue !== null,
     history,
   };
@@ -229,6 +230,7 @@ const activity = [
 const state = {
   generatedAt: new Date().toISOString(),
   source: local ? 'working tree' : 'origin/main',
+  scorecard: table(strategy.Scorecard).map((row) => ({ goal: row.Goal, status: row.Status, why: row.Why, next: row.Next })),
   strategy: {
     oneLiner: quote,
     problem: pick('The problem.'),

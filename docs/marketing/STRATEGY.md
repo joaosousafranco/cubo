@@ -8,7 +8,7 @@ Two goals, served together by every action:
 
 1. **Project growth**: people who install Cubo and keep using it, stars, outside contributors, an active community.
 2. **Author reputation**: Cubo is the maintainer's showcase of product judgment, architecture (hexagonal, DDD, 100%
-   coverage, the jsfsi-core libraries) and craft. It should open doors: consulting, roles, talks, collaborations.
+   coverage, the jsfsi-core libraries) and craft. It should open doors: consulting, roles, collaborations.
 
 No ad budget, no sales team. Credibility is the currency: real demos, honest trade-offs, respect for each venue's rules.
 
@@ -24,8 +24,20 @@ No ad budget, no sales team. Credibility is the currency: real demos, honest tra
 - Binaries are unsigned (deliberately: distribution must stay free). On macOS 15+ the first start needs a trip to
   System Settings. That is the biggest drop-off point between interest and a running office.
 
-Conclusion: this is a **pre-launch** strategy. First make the landing page convert, then launch once, properly, then
-compound with evergreen content.
+Conclusion: this is a **pre-launch** strategy. First make the landing page convert, then a quiet, written launch led by
+short videos, then compound with evergreen written content.
+
+## Scorecard
+
+Is the strategy working, and why? Updated on every run; the app shows it first. Status is one of Not started, On track,
+Behind, Ahead.
+
+| Goal | Status | Why | Next |
+| --- | --- | --- | --- |
+| People find Cubo | Not started | 27 unique visitors in 14 days, almost all the maintainer; no listing, post or link points to the repo yet | README landing and demo video, then the ACP directory and awesome-claude-code listings |
+| Visitors try it | Not started | The README had no picture or quick start; unsigned binaries add a first-start step | Merge the README rework with the demo GIF; watch downloads against visitors |
+| A community forms | Not started | 0 outside issues, PRs or contributors; no good first issues or Discussions | Repository basics and 5 good first issues, after the maintainer's OK |
+| The maintainer's reputation grows | Not started | No author line yet; no LinkedIn posts about Cubo | Author line (in the README rework), then the LinkedIn launch post with the video |
 
 ## Positioning
 
@@ -68,76 +80,70 @@ Message pillars, in this order: (1) a team with roles that delegates and reviews
 
 | Segment | Who | What they need to hear | Where they are |
 | --- | --- | --- | --- |
-| Primary users | Developers using coding agents daily who want 2+ running in parallel | Run a team of agents without juggling terminals; see who needs you | HN, r/ClaudeAI, r/ChatGPTCoding, X/Bluesky AI-dev circles |
-| Multi-vendor tinkerers | People who switch harnesses or run local models | Any ACP harness, mix vendors on one floor | ACP ecosystem, r/LocalLLaMA, Discords of the open harnesses |
-| Team leads | Engineering managers exploring agent workflows | Roles, review desk, playbooks: a process you can trust | LinkedIn, newsletters, conference talks |
+| Primary users | Developers using coding agents daily who want 2+ running in parallel | Run a team of agents without juggling terminals; see who needs you | r/ClaudeAI, r/ChatGPTCoding, X/Bluesky AI-dev circles, LinkedIn |
+| Multi-vendor tinkerers | People who switch harnesses or run local models | Any ACP harness, mix vendors on one floor | ACP ecosystem directory, Discords of the open harnesses |
+| Team leads | Engineering managers exploring agent workflows | Roles, review desk, playbooks: a process you can trust | LinkedIn, newsletters |
 | Contributors | TypeScript / React / NestJS developers who like agent tooling, designers | A clean, tested hexagonal codebase; good first issues; your name in the release notes | GitHub, dev.to, the architecture write-up |
-| Reputation audience | Hiring managers, consulting clients, conference organisers, peers | The maintainer builds serious, well-made products and thinks clearly about AI engineering | LinkedIn, the personal site, talks, the "how I built it" story |
+| Reputation audience | Hiring managers, consulting clients, peers | The maintainer builds serious, well-made products and thinks clearly about AI engineering | LinkedIn, the README author line, the "how I built it" article |
 
 ## Channels
 
-Ranked by expected impact for the effort, for the next 12 weeks.
+Ranked by expected impact for the effort, for the next 12 weeks. Everything is written or shown on video: the maintainer
+does not speak in public (see *Decisions*).
 
 | Rank | Channel | Status | Why | Effort |
 | --- | --- | --- | --- | --- |
-| 1 | GitHub README as landing page | Preparing | Every other channel lands here; today it does not convert | Medium (proposal branch + a 30 s GIF) |
-| 2 | Repository hygiene: topics, description, social preview, Discussions, good first issues | Waiting for approval | Discoverability in GitHub search and a good link card on every share | Low |
-| 3 | Show HN | Drafted | The single biggest burst a dev tool can get without a budget | Medium (one shot, needs the README ready) |
-| 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referral traffic from people already looking for ACP clients; the ACP directory is a one-row PR, awesome-claude-code opens to us on 2026-12-28 | Low |
-| 5 | LinkedIn (maintainer's own profile) | Drafted | Warm network, reputation audience, works for both goals | Low |
-| 6 | Reddit (r/ClaudeAI first) | Drafted | Primary users live there; strict self-promotion rules | Low |
-| 7 | X and Bluesky threads | Drafted | Short demo clips travel there; follows the launch | Low |
-| 8 | Technical blog post ("how I built it": ACP, hexagonal, agents building the product) | Planned | Evergreen, SEO, newsletters pick it up, best reputation asset | High |
-| 9 | Newsletters (AI-dev and JS/Node weeklies) | Planned | Free reach once there is a story to point at | Low |
-| 10 | Conference CFPs and podcasts | Drafted (urgent deadlines) | Highest reputation value; AI Engineer Europe closes 2026-12-31, JNation (Coimbra) 2027-01-08, dxday 2027-01-10 | Medium |
-| 11 | Product Hunt | Deferred | Weak fit for a local dev tool; reconsider after 0.3 | Medium |
-| — | r/opensource, awesome-selfhosted, FOSDEM 2027 | Closed | Rules exclude AI-focused projects or desktop apps; FOSDEM CFPs closed | — |
+| 1 | GitHub README as landing page | In progress | Every other channel lands here; reworked with a promise, a demo GIF and a quick start, waiting for the GIF | Medium |
+| 2 | Short demo videos (silent, captioned) | In progress | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
+| 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
+| 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
+| 5 | Repository basics: topics, description, link-card image, Discussions, good first issues | Waiting for approval | GitHub search, a good card on every share, an easy first contribution | Low |
+| 6 | Reddit r/ClaudeAI | Drafted | Primary users; the bundled harness's community; disclose authorship | Low |
+| 7 | X and Bluesky | Waiting for the maintainer | Video clips travel well there; only if the maintainer has or wants accounts | Low |
+| 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
+| 9 | Newsletters (Console.dev first) | Drafted | Free reach once the article exists | Low |
+| — | Show HN | Dropped | Maintainer's decision: no Hacker News launch | — |
+| — | Talks, podcasts, CFPs | Dropped | Maintainer's decision: no public speaking | — |
+| — | Product Hunt, r/opensource, awesome-selfhosted | Closed | Poor fit, or the venue's rules exclude AI-focused projects or desktop apps | — |
 
 ## Self-promotion loop
 
-Every piece of project work becomes brand capital without putting the person ahead of the product:
+Every piece of project work becomes brand capital without putting the person ahead of the product, and without public
+speaking:
 
-1. **A short author line**, not a banner: "Made by Joao Franco (JSFSI)" with a link in the README footer and the About
-   dialog. Proposal only; the maintainer decides wording and whether to add it.
-2. **Every launch moment gets a first-person LinkedIn post** from the maintainer's profile: what was built, a decision
-   behind it, a picture. Posts link to the repo, never the reverse.
-3. **The architecture is the case study.** Cubo shows hexagonal architecture, DDD and 100% coverage across four
-   packages, built on the maintainer's own jsfsi-core libraries. The "how I built it" article and the talk tell that
-   story, and cross-link jsfsi-core.
-4. **Agents built Cubo with Cubo.** The office's own floor, its agent types and PRs are a live demo of running AI
-   engineering well: a strong hook for talks and consulting conversations.
-5. **Every outside contributor is thanked by name** in release notes and on social. Being generous in public builds
-   the reputation faster than self-promotion.
+1. **Name and LinkedIn, nothing more.** The README ends with "Made by Joao Franco", linked to the maintainer's
+   LinkedIn profile. No photo, no bio block.
+2. **Every launch moment is a first-person LinkedIn post** with a short video: what was built, one decision behind
+   it. Posts link to the repo.
+3. **The architecture is the case study, in writing.** The "how I built it" article tells the hexagonal, DDD, 100%
+   coverage and jsfsi-core story, and that agents built Cubo inside Cubo.
+4. **Every outside contributor is thanked by name** in release notes and on LinkedIn.
 
 ## Current priorities
 
-1. Approve and submit the talk to AI Engineer Europe before 2026-12-31, then JNation (2027-01-08) and dxday (2027-01-10): the only hard deadlines in the plan, and the strongest reputation move.
-2. Turn the README into a landing page: one-line promise, a 30-second GIF of the office at work, a three-step quick start, then the details (proposal on branch `marketing/readme-landing`).
-3. Get the maintainer's approval for repository hygiene: topics, description, social preview image, Discussions on, 5 good first issues.
-4. Decide the `npx cubo` line: rename the npm package (for example `@cubo/office` or `cubo-office`) or remove the promise.
-5. Approve the launch kit for the week of 2027-01-11: Show HN post, first comment, LinkedIn post, X/Bluesky thread, r/ClaudeAI post, all waiting for approval in the app.
-6. Cut a named milestone release (v0.2.0) with handwritten notes for the launch, so visitors see a story, not 60 automatic releases.
+1. Merge the README rework (promise, demo GIF, quick start, author line, honest npm line) as soon as the demo GIF is recorded.
+2. Record the demo videos: a 30 s tour and 2 or 3 clips for posts (Documentation Producer, in progress).
+3. Get the maintainer's OK for repository basics: topics, description, link-card image, Discussions on, 5 good first issues.
+4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
+5. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 
 ## Calendar
 
 | Date | What | Channel | Owner | Status |
 | --- | --- | --- | --- | --- |
 | 2026-12-23 | Strategy, metrics baseline, marketing app on the floor | Repo | Director | Done |
-| 2026-12-23 | Launch kit drafts (Show HN, LinkedIn, X/Bluesky, Reddit) | Drafts | Content Writer | In review |
-| 2026-12-29 | Submit to awesome-claude-code through its issue form (eligible from 2026-12-28) | Awesome list | Maintainer | Drafted |
-| 2026-12-30 | Talk submitted to AI Engineer Europe 2027 (CFP closes 2026-12-31) | CFP | Maintainer | Drafted |
-| 2026-12-30 | README landing proposal with demo GIF on a branch | GitHub | Content Writer | Planned |
-| 2027-01-05 | Repository hygiene applied (after approval) | GitHub | Maintainer | Waiting for approval |
+| 2026-12-23 | Strategy deck reviewed with the maintainer; talks and Show HN dropped | Repo | Director | Done |
+| 2026-12-30 | Demo videos recorded (30 s tour, 2 to 3 clips) | Video | Documentation Producer | In progress |
+| 2026-12-30 | README rework merged with the demo GIF | GitHub | Director | In progress |
+| 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
+| 2027-01-05 | Repository basics applied (after approval) | GitHub | Director | Waiting for approval |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
-| 2027-01-07 | "Why I built Cubo" post (soft launch to the warm network) | LinkedIn | Maintainer | Drafted |
-| 2027-01-07 | Talk submitted to JNation 2027, Coimbra (CFP closes 2027-01-08) | CFP | Maintainer | Drafted |
-| 2027-01-09 | Talk submitted to dxday AI Edition 2027 (CFP closes 2027-01-10) | CFP | Maintainer | Drafted |
-| 2027-01-12 | v0.2.0 release with handwritten notes and a 60 s demo video | GitHub | Maintainer | Planned |
-| 2027-01-13 | Show HN, about 08:30 US Eastern (13:30 Lisbon), maintainer answers comments all day | Hacker News | Maintainer | Drafted |
-| 2027-01-13 | Launch thread with the demo clip | X, Bluesky | Maintainer | Drafted |
-| 2027-01-20 | Launch post following the subreddit's self-promotion rules | r/ClaudeAI | Maintainer | Drafted |
+| 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
+| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer | Drafted |
+| 2027-01-13 | Launch thread with a clip (if the accounts exist) | X, Bluesky | Maintainer | Waiting for the maintainer |
+| 2027-01-20 | Launch post following the subreddit's rules | r/ClaudeAI | Maintainer | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
-| 2027-02-03 | Newsletter submissions with the article (Console.dev first) | Newsletters | Community Manager | Drafted |
+| 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
 | 2027-03-17 | 0.3 release wave and a 12-week retrospective of this strategy | All | Director | Planned |
 
@@ -149,10 +155,10 @@ revisit after the launch week.
 
 - **Adoption (leading):** unique visitors (14 days), release downloads, stars.
 - **Community (the real goal):** outside contributors, outside issues, outside PRs.
-- **Reputation:** maintainer's GitHub followers, LinkedIn post engagement, talk acceptances, inbound opportunities.
+- **Reputation:** maintainer's GitHub followers, LinkedIn posts and their reactions, inbound opportunities.
 
-What would change the plan: if Show HN lands under 20 points, we keep the README work and shift weight to the
-evergreen article, newsletters and Reddit, and retry HN only with a materially new release.
+What would change the plan: if the launch week brings under 200 unique visitors, the README and videos stay, and the
+weight shifts to the written article, newsletters and more directory listings.
 
 ## Decisions
 
@@ -161,11 +167,14 @@ evergreen article, newsletters and Reddit, and retry HN only with a materially n
   maintainer, factually.
 - **Harness names are facts, not comparisons.** Launch posts may say which harnesses Cubo works with, as the README
   does, because that is what people search for.
+- **Maintainer's decisions (2026-12-23):** the director owns the marketing choices; no talks, podcasts or other public
+  speaking; no Show HN; the README is reworked; videos go with the posts; the author shows as name plus LinkedIn; the
+  app adapts with the strategy and must show whether it works and why.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
-- **The maintainer writes in their own words.** HN bans AI-written comments; every draft is a starting point the
+- **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
   maintainer rewrites, and only the maintainer answers comments.
-- **One launch, done well.** We launch on HN once, with the README, GIF and v0.2.0 ready, rather than testing it early.
+- **One quiet launch, done well.** README, video and v0.2.0 ready first; then LinkedIn and Reddit in the same week.
 
 ## Changelog
 
@@ -174,3 +183,5 @@ evergreen article, newsletters and Reddit, and retry HN only with a materially n
 - 2026-12-23 · Landscape research folded in: pitch leads with the team model and review/attention (parallel worktrees
   is crowded); added three CFPs with hard deadlines as priority 1, the ACP directory and awesome-claude-code dates,
   and the venues closed to AI-focused projects.
+- 2026-12-23 · Reviewed with the maintainer: dropped talks, podcasts and Show HN; README rework approved; videos lead
+  every post; author shown as name plus LinkedIn; added the Scorecard (is it working, and why) that the app shows first.
