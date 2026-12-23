@@ -62,9 +62,9 @@ const CLIPS = {
       { img: C + 'race-kept.png', t: [11.4, 14.3], wide: { w: 860, x: 1440, y: 700, z: 140, ry: -13, rx: 3 }, reel: { w: 900, x: 570, y: 1440, z: 100, ry: -8, rx: 2 } },
     ] },
   // 6. Use case: every change gets a code reviewer and a QA
-  'series-06': { duration: 21.0, end: [17.6, 18.7], tag: TAG('06'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Every change is reviewed and tested before you see it.', oneReel: 'Every change is reviewed\nand tested before you see it.',
+  'series-06': { duration: 21.0, end: [17.6, 18.7], tag: TAG('06'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Your lead staffs the review and the tests.',
     beats: [
-      { t: [.4, 4.0], kick: 'EVERY CHANGE', lines: [['Every change', 0], ['gets a reviewer', 0], ['and a QA.', 1]], sub: 'You give a lead the task. The floor has a product owner and one engineer.' },
+      { t: [.4, 4.0], kick: 'WHEN A LEAD TAKES IT', lines: [['A reviewer', 0], ['and a QA,', 0], ['hired for you.', 1]], sub: 'You give a lead the task. The floor has a product owner and one engineer.' },
       { t: [4.2, 8.2], kick: 'STAFFED FOR YOU', lines: [['Hired on', 0], ['the spot.', 1]], sub: 'The lead asks for a review and for tests. The office hires a reviewer and a QA, nobody sets them up.' },
       { t: [8.4, 12.9], kick: 'AT THE SAME TIME', lines: [['Review and', 0], ['tests run', 0], ['together.', 1]], sub: 'The engineer builds, the reviewer reads the branch, the QA runs the checks and the tests.' },
       { t: [13.1, 17.2], kick: 'BEFORE IT REACHES YOU', lines: [['Their reports', 0], ['go to the', 0], ['lead first.', 1]], sub: 'You get one summary, with what the reviewer and the QA found.' },
