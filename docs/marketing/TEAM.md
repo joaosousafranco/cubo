@@ -1,0 +1,25 @@
+# Growth & marketing team
+
+Led by the Growth & Marketing Director, who sets the strategy, briefs the team, reviews everything and is accountable
+for it. Nothing the team writes is published without the maintainer's explicit approval of the exact text.
+
+## Agents
+
+| Agent | Purpose | Use when | Hired / changed |
+| --- | --- | --- | --- |
+| [marketing-content-writer](../../.claude/agents/marketing-content-writer.md) | Launch and social posts, README and docs proposals, articles, milestone release notes, talk abstracts, in the maintainer's voice | The strategy calls for a written asset | Hired 2026-12-23 |
+| [marketing-community-manager](../../.claude/agents/marketing-community-manager.md) | Venues and their rules (awesome lists, ACP directory, subreddits, newsletters, podcasts, CFPs), submissions as drafts, good first issues, mentions | The strategy calls for outreach targets or submissions | Hired 2026-12-23 |
+
+## Skills
+
+| Skill | Purpose | Use when | Added / changed |
+| --- | --- | --- | --- |
+| [marketing-social-post](../../.claude/skills/marketing-social-post/SKILL.md) | The approval-ready draft format and the writing rules for anything that goes out | Writing any post, submission, email or CFP | Added 2026-12-23 |
+| [marketing-metrics-snapshot](../../.claude/skills/marketing-metrics-snapshot/SKILL.md) | Run the collector, read what moved, keep `METRICS.md` current | Every recurring run | Added 2026-12-23 |
+| [marketing-cubo-app](../../.claude/skills/marketing-cubo-app/SKILL.md) | Change, test and reinstall the Marketing strategy app | The app's data shape, page or commands change | Added 2026-12-23 |
+
+## Not hired (yet)
+
+- **Designer** (social preview image, diagrams): the brand board already has the assets; hire when the social preview
+  and the demo GIF need more than a crop of existing screenshots.
+- **Metrics analyst**: a script and a skill cover it while the numbers are small.
