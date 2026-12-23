@@ -215,7 +215,22 @@ async function instagram(page) {
     async submit() {
       await visible(page.getByRole('button', { name: 'Share', exact: true })).first().click();
       await visible(page.getByText(/your reel has been shared|reel shared|post shared/i)).first().waitFor({ timeout: 300000 });
-      return 'https://www.instagram.com/';
+      // The newest reel or post on the account's own profile whose page shows this caption's first line.
+      await page.goto('https://www.instagram.com/', { waitUntil: 'domcontentloaded' });
+      await pause(page, 4000);
+      const profile = await page.locator('a[href^="/"][role="link"]').filter({ has: page.locator('img[alt*="profile picture"]') }).first().getAttribute('href').catch(() => null);
+      if (profile && /^\/[A-Za-z0-9._]+\/$/.test(profile)) {
+        await page.goto(`https://www.instagram.com${profile}`, { waitUntil: 'domcontentloaded' });
+        await pause(page, 6000);
+        const newest = await page.locator('a[href*="/reel/"], a[href*="/p/"]').first().getAttribute('href').catch(() => null);
+        if (newest && /^\/([A-Za-z0-9._]+\/)?(reel|p)\/[A-Za-z0-9_-]+\/$/.test(newest)) {
+          const url = `https://www.instagram.com${newest}`;
+          await page.goto(url, { waitUntil: 'domcontentloaded' });
+          await pause(page, 5000);
+          if ((await page.getByText(body.split('\n')[0].slice(0, 60), { exact: false }).count()) > 0) return url;
+        }
+      }
+      return 'https://www.instagram.com/ (shared; link not found: check the profile)';
     },
     async discard() {
       await visible(page.locator('svg[aria-label="Close"]')).first().click({ force: true });
@@ -264,8 +279,13 @@ async function reddit(page) {
   return {
     async submit() {
       await post.click();
-      await page.waitForURL(/\/comments\//, { timeout: 180000 });
-      return page.url();
+      const landed = await page.waitForURL(/\/comments\//, { timeout: 180000 }).then(() => true, () => false);
+      if (landed) return page.url().split('?')[0];
+      // Posted without landing on the post: the newest submission in this subreddit with this title.
+      await page.goto('https://www.reddit.com/user/me/submitted/', { waitUntil: 'domcontentloaded' });
+      await pause(page, 6000);
+      const found = await page.locator(`a[href*="/r/${subreddit}/comments/"]`).filter({ hasText: meta.headline.slice(0, 40) }).first().getAttribute('href').catch(() => null);
+      return found ? new URL(found, 'https://www.reddit.com').href.split('?')[0] : 'https://www.reddit.com/user/me/submitted/ (posted?; link not found: check the profile)';
     },
     async discard() {},
   };
@@ -295,6 +315,13 @@ try {
     );
     writeFileSync(logPath, log);
     console.log(`Published on ${kind}: ${link}`);
+    if (kind === 'reddit' && link.includes('/comments/')) {
+      await page.goto(link, { waitUntil: 'domcontentloaded' });
+      await pause(page, 6000);
+      if (/has been removed by the moderators|removed by reddit/i.test(await page.locator('body').innerText())) {
+        console.log('Note: the subreddit removed the post (moderators or filters). Do not repost; tell the maintainer.');
+      }
+    }
     if (firstComment) {
       let done = false;
       for (let attempt = 1; attempt <= 3 && !done; attempt++) {

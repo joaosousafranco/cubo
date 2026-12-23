@@ -223,3 +223,7 @@ weight shifts to the written article, newsletters and more directory listings.
   comment (reach); every video carries the credited music; approvals need a native macOS confirm.
 - 2026-12-23 · The maintainer wants the launch live now, not in January: the three launch posts move to today and go back
   to approval (a new date is a new fingerprint). The January dates were chosen for post-holiday reach.
+- 2026-12-23 · Launched: LinkedIn and the Instagram Reel are live; the r/ClaudeAI post was removed by its moderators
+  (likely the account's age or karma, or the self-promotion filter). Lesson: check a subreddit's karma and age rules
+  and build some history there before posting; do not repost. Next: a modmail to ask for review, only with the
+  maintainer's approval of its text.
