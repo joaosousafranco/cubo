@@ -1,0 +1,41 @@
+// Full-viewport shots (1440x1100 at 2x, light theme) of a race of 3 on the Harbor Shop floor, for series-05. Run after reset-series2.sh race.
+import { launch, token, base } from './lib.mjs';
+const D = process.env.DEMO_DIR; const S = `${D}/shots`;
+const b = await launch();
+const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, colorScheme: 'light' });
+const p = await ctx.newPage();
+const hide = (which) => p.evaluate((which) => { for (const t of which) { for (const el of [...document.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim().startsWith(t))) { let n = el; while (n.parentElement && n.parentElement.getBoundingClientRect().width <= (t === 'Visitors' ? 205 : 335) && n.parentElement.getBoundingClientRect().left < 300) n = n.parentElement; const r = n.getBoundingClientRect(); if (r.left < 300 && r.height < 400) n.style.visibility = 'hidden'; } } }, which);
+const unhide = () => p.evaluate(() => document.querySelectorAll('*').forEach((e) => { if (e.style.visibility === 'hidden') e.style.visibility = ''; }));
+const shot = (n) => p.screenshot({ path: `${S}/R-${n}.png` });
+await p.goto(`${base}/?token=${token}`);
+await p.getByRole('button', { name: 'New task' }).waitFor();
+await p.waitForTimeout(2500);
+await hide(['Visitors', 'The wall']); await shot('idle'); await unhide();
+await p.getByRole('button', { name: 'New task' }).click();
+await p.getByPlaceholder(/Describe the task/).fill('Add a discount code to the checkout');
+await p.getByText('A specific person', { exact: true }).click();
+await p.waitForTimeout(400);
+await p.locator('[role=dialog] select').nth(1).selectOption({ index: await p.evaluate(() => [...document.querySelectorAll('[role=dialog] select')[1].options].findIndex((o) => o.text.includes('Alan Turing'))) });
+await p.locator('[role=dialog] select[aria-label="Run mode"]').selectOption({ label: 'Balanced' });
+await p.getByText('Race 3', { exact: true }).click();
+await p.waitForTimeout(900);
+await shot('newtask');
+console.log(await p.evaluate(() => document.querySelector('[role=dialog]')?.innerText.slice(-700)));
+await p.getByRole('button', { name: /^Give (task|to)|Hire|Queue/ }).last().click();
+await p.waitForTimeout(500);
+const seen = new Set();
+for (let i = 0; i < 90; i++) { await p.waitForTimeout(500); const txt = await p.evaluate(() => document.body.innerText);
+  if (!seen.has('working') && (txt.match(/Working\W+Discount code/g) || []).length >= 3) { seen.add('working'); await hide(['Visitors']); await shot('working'); await unhide(); }
+  if (/3 to review|Open in Review/.test(txt) && (txt.match(/Open in Review/g) || []).length >= 1) { console.log('ready at', i); break; } }
+await p.waitForTimeout(7000);
+await hide(['Visitors', 'The wall']); await shot('ready'); await unhide();
+await p.goto(`${base}/review?token=${token}`);
+await p.waitForTimeout(2500);
+await p.getByText('Look at it', { exact: true }).first().click();
+await p.waitForTimeout(1200);
+await shot('compare');
+await p.getByRole('button', { name: 'Keep this one' }).first().click();
+await p.waitForTimeout(2500);
+await shot('kept');
+console.log(await p.evaluate(() => document.body.innerText.slice(0, 900)));
+await b.close();
