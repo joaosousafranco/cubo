@@ -1,7 +1,80 @@
 # Cubo marketing videos
 
-Silent screen recordings with short on-screen captions (no voice-over), for the README, LinkedIn, Reddit r/ClaudeAI and X/Bluesky.
-All are 1280×720 (16:9), light theme, H.264 `.mp4`, recorded from the real app: nothing on screen is mocked up.
+Two kinds of video live here, both silent with short on-screen headlines (no voice-over):
+
+1. **Launch videos** (motion graphics, 1080p) lead every launch post: real UI cut out as floating cards on a dark stage. See [Launch videos](#launch-videos-motion-graphics).
+2. **Screen recordings** (1280×720, light theme), recorded from the real app: nothing on screen is mocked up. See below.
+
+## Launch videos (motion graphics)
+
+| File | Format | Length | Size | For |
+| --- | --- | --- | --- | --- |
+| [`launch-30s.mp4`](launch-30s.mp4) · poster [`launch-30s-poster.png`](launch-30s-poster.png) | 16:9, 1920×1080, 30 fps | 30 s | 10 MB | The lead of the LinkedIn post, the r/ClaudeAI post and the README. |
+| [`launch-reel.mp4`](launch-reel.mp4) · poster [`launch-reel-poster.png`](launch-reel-poster.png) | 9:16, 1080×1920, 30 fps | 19.3 s | 7.8 MB | The Instagram Reel (and any vertical placement). Same story, headline on top, cards below. |
+
+H.264, yuv420p, `+faststart`, no audio track. The posters are real frames from the videos (the review beat).
+
+**Style.** A dark stage in the brand ink (`#161A2B`) with an indigo glow, a floor line and a soft reflection. Real UI
+element screenshots (taken at 2×) float as cards with rounded corners, a light glass edge and a soft shadow, in slow 3D tilt
+and parallax; they slide in, stack and come to the front. A big headline on the left (on top in the reel) with one accent
+word in `#A5A6FF`, changing about every 5 s. It ends on the Hub mark (from `docs/brand/cubo-icon.svg`) and the drawn wordmark
+(`docs/brand/cubo-wordmark.svg`, recoloured `#F6F7FB`) with the one-liner and the call to action. "Cubo" is never set in a font.
+A small footer says what is on screen: *Real UI · demo agents on a sample project*.
+
+**Storyboard** (design time of the 30 s cut; the reel plays the same beats compressed, 19.3 s)
+
+| Beat | Time | Headline | Cards | Claim |
+| --- | --- | --- | --- | --- |
+| 1 | 0.5–5 s | Give a **team a task.** | New task dialog | Give a task to a person, a type, or let the office choose. |
+| 2 | 5.5–10 s | They split **the work.** | The isometric floor with the agents' bubbles; the wall listing who handed what to whom | A product owner hands the build and the review to colleagues. |
+| 3 | 10.5–15 s | Only what needs you **reaches you.** | Attention center, the approval card (a ring pulses on **Allow**) | Approvals and questions in one place. |
+| 4 | 15.5–20 s | Review, **then merge.** | Review packet (summary, the floor's check, changes); the diff with the merge / pull request / keep / drop choices (a ring pulses on **Merge into main**) | Summary, checks and the diff, then merge, pull request or keep the branch. |
+| 5 | 20.5–25 s | Any ACP **harness.** | Claude Code, Gemini CLI, Codex, OpenCode, Goose | Mixed on one floor, or your own. |
+| End | 25.5–30 s | Logo card | Hub mark, wordmark | *An office for your coding agents.* · Open source · free · on your machine · `github.com/joaosousafranco/cubo` |
+
+Other products are named only on the harness cards, as the README does. The agents behind the cards are the demo ACP agent
+described below, not a model.
+
+### Re-render (when the UI or the words change)
+
+Needs Node 26 (`nvm use`), `ffmpeg` and the repository's `node_modules` (Playwright). It adds no dependency.
+
+```bash
+cd docs/marketing/videos
+node motion/render.mjs wide launch-30s.mp4          # ~7 min: one screenshot per frame, piped to ffmpeg
+node motion/render.mjs reel launch-reel.mp4         # ~5 min
+node motion/render.mjs wide launch-30s-poster.png --still 18.6      # a poster / any single frame
+node motion/render.mjs reel launch-reel-poster.png --still 11.5
+node motion/render.mjs wide /tmp/sheet.png --sheet 1:29:2           # contact sheet, a frame every 2 s, to check a change
+```
+
+- [`motion/scene.html`](motion/scene.html) is the one scene (`?f=wide` or `?f=reel`). Everything on screen is a function of time
+  (`window.setTime(seconds)`): card keyframes (`CARDS`), headlines (`BLOCKS`), the end card, the reel's time compression
+  (`remap`). Edit the words and the timing there.
+- [`motion/render.mjs`](motion/render.mjs) sets the time, screenshots every frame with Playwright's Chromium and encodes with
+  ffmpeg (`FFMPEG=/path/to/ffmpeg` if it is not on the path). The headline font is the system UI font (SF Pro on a Mac), so
+  re-render on the same kind of machine for identical type.
+- Contact sheets of the current videos: [`motion/contact-launch-30s.png`](motion/contact-launch-30s.png),
+  [`motion/contact-launch-reel.png`](motion/contact-launch-reel.png).
+
+### Re-capturing the cards (when the app's look changes)
+
+The cards in [`motion/assets/cards/`](motion/assets/cards/) are element crops, taken at 2× in the light theme, from a real
+office running the demo agent. Same private-folder setup as "Re-recording after a UI change" below, then:
+
+```bash
+# in $DEMO_DIR/scripts, after: zsh reset.sh
+cp "$CUBO_REPO"/docs/marketing/videos/motion/capture/capture-shots.mjs .
+node capture-shots.mjs                               # -> $DEMO_DIR/shots/full-*.png (drives one task end to end, ~2 min)
+DEMO_DIR=$DEMO_DIR zsh "$CUBO_REPO"/docs/marketing/videos/motion/capture/crop-cards.sh
+```
+
+`crop-cards.sh` holds the crop rectangles in CSS pixels; adjust them if the layout moves. The capture hides the "Visitors"
+box and the wall where a card should not show them.
+
+## Screen recordings
+
+Silent screen recordings with short on-screen captions, for the README and as longer cuts. All are 1280×720 (16:9), light theme, H.264 `.mp4`.
 
 | File | Length | Size | Shows |
 | --- | --- | --- | --- |
@@ -11,6 +84,8 @@ All are 1280×720 (16:9), light theme, H.264 `.mp4`, recorded from the real app:
 | [`the-attention-center.mp4`](the-attention-center.mp4) | 18 s | 0.6 MB | The bell: Decide (an approval and a piece of work to review), Updates and Health for later, one click on Allow. |
 
 ## Captions for the posts (one line each)
+
+- **launch-30s / launch-reel:** An office for your coding agents. Give a team a task: they split the work, only what needs you reaches you, you review and merge. Any ACP harness, on your machine, free and open source.
 
 - **demo-30s / README GIF:** A team of coding agents with roles that hand work to each other: you only see what needs you. Any ACP harness, on your machine, free and Apache-2.0.
 - **give-a-team-a-task:** Give your agents roles: the product owner reads the task and hands the build and the review to colleagues.
@@ -114,3 +189,5 @@ port 4517. `lib.mjs` starts Chromium from the Playwright cache (`chromium_headle
 if your Playwright version is another. If a selector no longer matches after a UI change, the failing scene saves
 `$DEMO_DIR/fail.png`.
 Captions sit at the bottom, or at the top where a dialog or the decision buttons are there (`t.caption(text, 'top')`).
+
+The launch videos reuse this setup. Fixes made along the way: `lib.mjs` and `gen-script.mjs` used `D` before defining it (the line sat in the wrong place), and `reset.sh` aborted on `nvm use` outside the repo and waited too short for the office to start.
