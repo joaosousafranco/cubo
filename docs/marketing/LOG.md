@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · delivered · Music added to the launch videos (Beauty Flow, Kevin MacLeod, CC BY 4.0; credit line in every post); the maintainer approved the videos for use
 - 2026-12-23 · decision · Automatic publishing: APIs for LinkedIn and Instagram, Chrome window for Reddit (PUBLISHING.md)
 - 2026-12-23 · delivered · Launch videos in motion-graphics style: launch-30s.mp4 and launch-reel.mp4 (docs/marketing/videos)
 - 2026-12-23 · decision · Posting becomes automatic once a post is approved in the app; connection method pending
