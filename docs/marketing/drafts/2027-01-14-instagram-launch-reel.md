@@ -1,9 +1,8 @@
 ---
 title: Instagram launch Reel
 channel: Instagram (Reel)
-proposed: 2027-01-14 12:30 Europe/Lisbon
-status: approved
-approved: b5d34fb20d3b
+proposed: 2026-12-23 13:00 Europe/Lisbon
+status: pending-approval
 media: docs/marketing/videos/launch-reel.mp4
 notes: The vertical 19 s launch video as a Reel from your account. Links in Instagram captions are not clickable; if you want people to reach the repo, add github.com/joaosousafranco/cubo to your bio (your call). The music credit at the end is required by its CC BY 4.0 licence. The AI-label switch stays off: the video is motion graphics of the real app, not AI-generated imagery.
 ---
