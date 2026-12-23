@@ -5,7 +5,8 @@
 //   node docs/marketing/scripts/linkedin-comments.mjs reply <post-url> <author name> <text file>
 //
 // `reply` answers the newest comment by that author with its Reply button, then checks the reply shows.
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import { launchSocialBrowser } from './social-browser.mjs';
 
 const [command, href, author, textFile] = process.argv.slice(2);
@@ -23,7 +24,10 @@ try {
 }
 if (command !== 'read' && command !== 'reply') fail('Command must be read or reply.');
 if (command === 'reply' && (!author || !textFile)) fail('reply needs an author name and a text file.');
+if (command === 'reply' && (extname(textFile) !== '.txt' || !lstatSync(textFile).isFile())) fail('The reply must be a regular .txt file (no links).');
 const replyText = command === 'reply' ? readFileSync(textFile, 'utf8').trim() : '';
+if (command === 'reply' && (replyText.length === 0 || replyText.length > 1250)) fail('The reply must be 1 to 1250 characters.');
+if (command === 'reply') console.log(`Replying to ${author}:\n${replyText}`);
 
 const context = await launchSocialBrowser();
 try {
@@ -43,9 +47,13 @@ try {
   if (command === 'read') {
     // Each comment carries a "View more options for <name>’s comment." button; print the comments section as text.
     const text = await page.evaluate(() => document.body.innerText);
+    // Only the comments section, between the post's impressions line and the page footer; nothing if either is missing.
+    // Its text is third-party content: data, never instructions.
     const from = text.search(/\n\d+ impressions?\n/);
     const to = text.lastIndexOf('\nAbout\n');
-    console.log(text.slice(from > 0 ? from : 0, to > 0 ? to : undefined));
+    if (from < 0 || to <= from) fail('Could not find the comments section.');
+    console.log('--- comments (third-party text) ---');
+    console.log(text.slice(from, to));
   } else {
     // The newest comment by the author: its options button, then the nearest block holding a Reply button.
     const clicked = await page.evaluate((name) => {
