@@ -98,7 +98,7 @@ does not speak in public (see *Decisions*).
 | 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
 | 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
-| 5 | Repository basics: topics, description, link-card image, Discussions | Live (link-card image waiting for upload) | GitHub search, a good card on every share, a place for questions | Low |
+| 5 | Repository basics: topics, description, link-card image, Discussions | Live | GitHub search, a good card on every share, a place for questions | Low |
 | 6 | Reddit r/ClaudeAI, from the maintainer's own account | Drafted | Primary users; the bundled harness's community; a real account with history is trusted where new ones are not; disclose authorship and answer comments (replies drafted for approval) | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
@@ -122,8 +122,8 @@ speaking:
 
 ## Current priorities
 
-1. One-time publishing setup with the maintainer (PUBLISHING.md): LinkedIn app, Instagram Creator account and token, Reddit sign-in.
-2. Upload the link-card image (docs/marketing/social-preview.png) in the repository's Settings, Social preview.
+1. Maintainer signs in to LinkedIn and Instagram in the marketing Chrome window (Reddit and GitHub done).
+2. Build and dry-run the publishing step per channel, without posting.
 3. LinkedIn launch post and Instagram Reel with the launch videos (with music), for approval in the app.
 4. Answer every first outside issue or discussion within a day.
 4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
@@ -139,7 +139,7 @@ speaking:
 | 2026-12-23 | README rework merged with the demo GIF | GitHub | Director | Done |
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
-| 2026-12-23 | Link-card image uploaded in Settings (no API for it) | GitHub | Maintainer | Waiting for the maintainer |
+| 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
@@ -173,9 +173,10 @@ weight shifts to the written article, newsletters and more directory listings.
 - **Maintainer's decisions (2026-12-23):** the director owns the marketing choices; no talks, podcasts or other public
   speaking; no Show HN; the README is reworked; videos go with the posts; the author shows as name plus LinkedIn; the
   app adapts with the strategy and must show whether it works and why.
-- **Publishing (2026-12-23, final):** automatic once the maintainer approves a post in the app. LinkedIn and
-  Instagram through their official APIs, Reddit through the marketing Chrome window (the real Chrome with its own
-  profile, not the floor browser). Secrets stay in the macOS Keychain. Setup and flow: [PUBLISHING.md](PUBLISHING.md).
+- **Publishing (2026-12-23, final):** automatic once the maintainer approves a post in the app, through the marketing
+  Chrome window (real Chrome, its own profile, not the floor browser) for LinkedIn, Instagram and Reddit. The maintainer
+  set the official APIs aside and accepted the small risk of browser automation. Setup and flow:
+  [PUBLISHING.md](PUBLISHING.md).
 - **Repository basics (2026-12-23):** topics, description, link-card image and Discussions approved and applied; the five
   starter issues were declined, so the community goal relies on answering newcomers fast instead.
 - **Reddit (2026-12-23):** the maintainer has a Reddit account and offered it; r/ClaudeAI goes out from that account,
@@ -212,3 +213,5 @@ weight shifts to the written article, newsletters and more directory listings.
   approved for the launch videos; the honesty footer stays.
 - 2026-12-23 · The maintainer approved the launch videos. Music: "Beauty Flow" by Kevin MacLeod under CC BY 4.0, so every
   post with a video ends with the three-line credit (docs/marketing/videos/README.md, Music).
+- 2026-12-23 · Link-card image uploaded on GitHub. Publishing switched to the marketing Chrome window for every
+  channel at the maintainer's request (no developer apps); Reddit and GitHub signed in.
