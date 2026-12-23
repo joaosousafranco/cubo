@@ -114,6 +114,18 @@ if (!dryRun) {
     fail('The approval was already used by another run. Ask the maintainer to approve again.');
   }
 }
+// A LinkedIn post link the publisher may open and comment on: https://www.linkedin.com/feed/update/urn:li:<kind>:<id>.
+function linkedinPost(href) {
+  try {
+    const url = new URL(href, 'https://www.linkedin.com');
+    if (url.protocol !== 'https:' || url.hostname !== 'www.linkedin.com') return undefined;
+    if (!/^\/feed\/update\/urn:li:(activity|share|ugcPost):\d+\/?$/.test(url.pathname)) return undefined;
+    return `https://www.linkedin.com${url.pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
 const visible = (locator) => locator.locator('visible=true');
 const pause = (page, ms) => page.waitForTimeout(ms);
 
@@ -151,17 +163,17 @@ async function linkedin(page) {
       const view = page.getByRole('link', { name: /view post/i });
       await view.first().waitFor({ timeout: 180000 }).catch(() => undefined);
       const href = await view.first().getAttribute('href').catch(() => null);
-      if (href) return new URL(href, 'https://www.linkedin.com').href.split('?')[0];
-      // No "View post" link: the newest post on the author's activity page is the one just published.
-      await page.goto('https://www.linkedin.com/in/me/recent-activity/all/', { waitUntil: 'domcontentloaded' });
-      await pause(page, 6000);
-      const newest = await page.locator('a[href*="/feed/update/"]').first().getAttribute('href').catch(() => null);
-      return newest ? new URL(newest, 'https://www.linkedin.com').href.split('?')[0] : 'https://www.linkedin.com/in/me/recent-activity/all/';
+      // Without a valid "View post" link the post is still recorded, but no comment is attempted (see comment()).
+      return linkedinPost(href ?? '') ?? 'https://www.linkedin.com/in/me/recent-activity/all/';
     },
     async comment(link, value) {
-      if (!link.includes('/feed/update/')) throw new Error('No post link to comment on.');
-      await page.goto(link, { waitUntil: 'domcontentloaded' });
+      const target = linkedinPost(link);
+      if (!target) throw new Error('unverified');
+      await page.goto(target, { waitUntil: 'domcontentloaded' });
       await pause(page, 6000);
+      // Comment only on the post just published: the page must show the start of its own text.
+      const opening = postText.split('\n')[0].slice(0, 80);
+      if ((await page.getByText(opening, { exact: false }).count()) === 0) throw new Error('unverified');
       const editor = page.locator('[contenteditable=true][aria-label="Text editor for creating comment"]').first();
       await editor.click({ timeout: 30000 });
       await typeLines(page, value);
@@ -289,7 +301,8 @@ try {
         try {
           await step.comment(link, firstComment);
           done = true;
-        } catch {
+        } catch (error) {
+          if (error instanceof Error && error.message === 'unverified') break;
           await pause(page, 5000);
         }
       }

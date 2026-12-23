@@ -67,6 +67,7 @@ Before the maintainer approves a post, and again before it goes out, show them t
 
 Links in a LinkedIn post body cut its reach, so a LinkedIn draft may add a second part after `<!-- next -->`: the
 first comment (the link and any credit lines). It is part of the approved content (inside the hash). publish.mjs posts,
-then opens the new post and adds the comment (three tries). If it still fails, the post is recorded as published and
+then opens the new post (a strictly checked linkedin.com post link whose page shows the post's opening line) and adds
+the comment (three tries; none when the post cannot be verified). If it still fails, the post is recorded as published and
 the script says so: tell the maintainer; never add the comment another way without asking. Other channels refuse a
 second part.
