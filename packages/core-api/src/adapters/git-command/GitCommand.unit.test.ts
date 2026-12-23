@@ -52,6 +52,23 @@ describe('GitCommand', () => {
       });
     });
 
+    it('tells the failure, never a broken pipe, when git exits before reading all its input', async () => {
+      // Arrange: a program that exits at once, given more input than a pipe holds, so writing it always breaks.
+      class QuitsAtOnce extends GitCommand {
+        protected override readonly program = process.execPath;
+      }
+
+      // Act
+      const [, failure] = await new QuitsAtOnce().runWithInput(
+        folder,
+        ['-e', 'process.exit(3)'],
+        'x'.repeat(1024 * 1024),
+      );
+
+      // Assert
+      expect(isFailure(GitFailure)(failure) && failure.exitCode).toBe(3);
+    });
+
     it('tells the code git exited with, and none when git could not run at all', async () => {
       // Arrange
       class Missing extends GitCommand {
