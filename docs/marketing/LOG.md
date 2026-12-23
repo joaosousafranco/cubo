@@ -1,0 +1,30 @@
+# Marketing activity log
+
+What was published, what the team delivered and what changed in the strategy, newest first. Each line:
+`- <date> · <published | delivered | strategy | decision> · <what> (<link when there is one>)`.
+
+## Activity
+
+- 2026-12-23 · delivered · CFP talk for AI Engineer Europe 2027, closes 2026-12-31 (drafts/2026-12-30-cfp-ai-engineer-europe.md)
+- 2026-12-23 · delivered · CFP talk for JNation 2027, closes 2027-01-08 (drafts/2027-01-07-cfp-jnation.md)
+- 2026-12-23 · delivered · CFP talk for dxday AI Edition 2027, closes 2027-01-10 (drafts/2027-01-09-cfp-dxday.md)
+- 2026-12-23 · delivered · ACP clients directory PR: row, title and description (drafts/2027-01-06-acp-clients-directory-pr.md)
+- 2026-12-23 · delivered · awesome-claude-code issue-form fields, to file by hand from 2026-12-28 (drafts/2026-12-29-awesome-claude-code-submission.md)
+- 2026-12-23 · delivered · Console.dev newsletter suggestion email (drafts/2027-02-03-newsletter-console-dev.md)
+- 2026-12-23 · delivered · Outreach targets with venue rules, fit and dates (drafts/outreach-targets.md)
+- 2026-12-23 · delivered · Five good first issues to open (drafts/good-first-issues.md)
+- 2026-12-23 · delivered · Show HN post (drafts/2027-01-13-hacker-news-show-hn.md)
+- 2026-12-23 · delivered · Show HN first comment, how it works (drafts/2027-01-13-hacker-news-first-comment.md)
+- 2026-12-23 · delivered · LinkedIn "Why I built Cubo" soft launch (drafts/2027-01-07-linkedin-why-i-built-cubo.md)
+- 2026-12-23 · delivered · X launch thread (drafts/2027-01-13-x-launch-thread.md)
+- 2026-12-23 · delivered · Bluesky launch thread (drafts/2027-01-13-bluesky-launch-thread.md)
+- 2026-12-23 · delivered · r/ClaudeAI launch post (drafts/2027-01-20-reddit-claudeai-launch.md)
+- 2026-12-23 · delivered · README landing proposal, footer and npx line (drafts/readme-landing-proposal.md)
+- 2026-12-23 · strategy · First strategy: pre-launch plan, Show HN in the week of 2027-01-11 ([STRATEGY.md](STRATEGY.md))
+- 2026-12-23 · delivered · Metrics baseline and collector script ([METRICS.md](METRICS.md))
+- 2026-12-23 · delivered · Marketing strategy app on the floor's wall (docs/marketing/app)
+- 2026-12-23 · delivered · Team hired: Content Writer and Community Manager, three skills ([TEAM.md](TEAM.md))
+
+## Published
+
+Nothing published yet. Each published post gets a line here: date, channel, link, and the draft it came from.
