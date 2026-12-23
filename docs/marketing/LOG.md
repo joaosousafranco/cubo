@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · published · Launch day at the maintainer's request: LinkedIn (with the link in a first comment), Instagram Reel and r/ClaudeAI (removed by the moderators)
 - 2026-12-23 · decision · The maintainer approved the three launch posts after the previews (macOS confirm in the app): LinkedIn 13 Jan, Instagram Reel 14 Jan, r/ClaudeAI 20 Jan; schedule kept
 - 2026-12-23 · delivered · LinkedIn launch v2 (an office is not only for code; link in a first comment); music on all six videos; post previews before every approval
 - 2026-12-23 · delivered · Automatic publishing ready: dry runs passed on LinkedIn, Instagram and r/ClaudeAI (nothing posted)
@@ -47,4 +48,6 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Published
 
-Nothing published yet. Each published post gets a line here: date, channel, link, and the draft it came from.
+- 2026-12-23 · Reddit r/ClaudeAI · https://www.reddit.com/r/ClaudeAI/comments/1yrt2t1/i_built_a_free_desktop_app_where_claude_code/ · drafts/2027-01-20-reddit-claudeai-launch.md · removed by the subreddit moderators
+- 2026-12-23 · Instagram (Reel) · https://www.instagram.com/mrshogun/reel/DhStTM_opQR/ · drafts/2027-01-14-instagram-launch-reel.md
+- 2026-12-23 · LinkedIn · https://www.linkedin.com/feed/update/urn:li:activity:7541490803248918528/ · drafts/2027-01-13-linkedin-launch.md

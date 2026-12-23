@@ -2,7 +2,8 @@
 title: r/ClaudeAI launch post
 channel: Reddit r/ClaudeAI
 proposed: 2026-12-23 13:00 Europe/Lisbon
-status: approved
+status: published
+published: 2026-12-23 https://www.reddit.com/r/ClaudeAI/comments/1yrt2t1/i_built_a_free_desktop_app_where_claude_code/ (removed by the r/ClaudeAI moderators shortly after posting)
 approved: dfd347a6986c
 headline: I built a free desktop app where Claude Code agents work as a team (product owner, engineer, reviewer, QA)
 link: https://github.com/joaosousafranco/cubo
