@@ -12,7 +12,7 @@
 // LOG.md's Published section; commit those changes through the usual PR.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,7 +102,17 @@ if (!dryRun) {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
-  if (meta['approved-by'] !== STANDING) {
+  if (meta['approved-by'] === STANDING) {
+    // One draft content, one post: a marker created exclusively before the browser opens, so a crash after posting
+    // never leads to a second post on a re-run.
+    const id = relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '');
+    mkdirSync(APPROVALS, { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(join(APPROVALS, `${id}.${hash}.standing-used`), new Date().toISOString(), { flag: 'wx', mode: 0o600 });
+    } catch {
+      fail('This exact draft was already published (or attempted). Check the channel; change the draft to post again.');
+    }
+  } else {
     const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
     let record;
     try {
