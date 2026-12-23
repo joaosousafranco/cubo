@@ -47,7 +47,7 @@ described below, not a model.
 
 CC BY 4.0 allows commercial and social-media use and redistribution inside a video, **as long as the credit is given where
 someone who wants to know where the music came from can find it** (not hidden). Paste this credit, as is, in the description of
-every post or page that uses a launch video (LinkedIn, Reddit, Instagram caption, the README or release page):
+every post or page that uses one of these videos (all six carry the music since 2026-12-23) (LinkedIn, Reddit, Instagram caption, the README or release page):
 
 ```
 Beauty Flow by Kevin MacLeod (incompetech.com)
