@@ -1,21 +1,26 @@
 // Publishes one approved draft through the marketing Chrome window (social-browser.mjs): LinkedIn, Instagram or a
-// subreddit. It posts only a draft whose frontmatter says `status: approved` with `approved: <hash>` equal to the
-// draft's current content hash (the same sha256 over [channel, proposed, headline, link, media, body] the app shows),
-// so a text, video, channel or time changed after approval is refused. Never prints cookies or page content.
+// subreddit. It reads the draft and its video from a freshly fetched origin/main (the local copy must match), and posts
+// only when the app's Approve button recorded an approval for the draft's current content hash: sha256 over
+// [channel, proposed, headline, link, media, media blob id, body], the same as the app shows. A text, video, channel
+// or time changed after approval is refused. Never prints cookies or page content.
 //
 //   node docs/marketing/scripts/publish.mjs <draft.md> --dry-run   fill everything, screenshot, discard (any status)
 //   node docs/marketing/scripts/publish.mjs <draft.md>             publish, if approved and due today or earlier
 //
 // After publishing it sets `status: published` and `published: <date> <link>` in the draft and adds a line to
 // LOG.md's Published section; commit those changes through the usual PR.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchSocialBrowser } from './social-browser.mjs';
 
-const MARKETING = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = resolve(MARKETING, '..', '..');
+const MARKETING = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
+const REPO = realpathSync(resolve(MARKETING, '..', '..'));
+const APPROVALS = join(homedir(), 'Library', 'Application Support', 'cubo-marketing', 'approvals');
+const MEDIA_TYPES = new Set(['.mp4', '.mov', '.png', '.jpg', '.jpeg']);
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
 const draftArg = args.find((a) => !a.startsWith('--'));
@@ -24,11 +29,28 @@ function fail(message) {
   console.error(message);
   process.exit(1);
 }
+const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 });
 
 if (!draftArg) fail('Usage: publish.mjs <draft.md> [--dry-run]');
 const draftPath = resolve(draftArg);
-if (!draftPath.startsWith(join(MARKETING, 'drafts') + '/') || !draftPath.endsWith('.md')) fail('The draft must be a .md file in docs/marketing/drafts/.');
-const text = readFileSync(draftPath, 'utf8');
+if (!existsSync(draftPath)) fail('No such draft.');
+const draftReal = realpathSync(draftPath);
+if (!draftReal.startsWith(join(MARKETING, 'drafts') + sep) || extname(draftReal) !== '.md' || !lstatSync(draftPath).isFile()) {
+  fail('The draft must be a regular .md file in docs/marketing/drafts/.');
+}
+const draftRel = relative(REPO, draftReal).split(sep).join('/');
+try {
+  git('fetch', '--quiet', 'origin', 'main');
+} catch {
+  fail('Could not fetch origin/main.');
+}
+let text;
+try {
+  text = git('show', `origin/main:${draftRel}`);
+} catch {
+  fail('The draft is not on origin/main: merge it first.');
+}
+if (readFileSync(draftReal, 'utf8') !== text) fail('The local draft differs from origin/main: sync it first.');
 const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
 if (!match) fail('The draft has no frontmatter.');
 const meta = {};
@@ -37,25 +59,43 @@ for (const line of match[1].split('\n')) {
   if (at > 0) meta[line.slice(0, at).trim()] = line.slice(at + 1).trim().replace(/^(["'])(.*)\1$/, '$2');
 }
 const body = match[2].trim();
+
+let media;
+let mediaBlob = '';
+if (meta.media) {
+  const candidate = resolve(REPO, meta.media);
+  if (!existsSync(candidate) || !lstatSync(candidate).isFile()) fail('The media must be a regular file (no links).');
+  media = realpathSync(candidate);
+  if (!media.startsWith(MARKETING + sep) || !MEDIA_TYPES.has(extname(media).toLowerCase())) {
+    fail('The media must be an .mp4, .mov, .png or .jpg inside docs/marketing.');
+  }
+  try {
+    mediaBlob = git('rev-parse', `origin/main:${meta.media}`).trim();
+  } catch {
+    fail('The media is not on origin/main: merge it first.');
+  }
+  if (git('hash-object', '--', media).trim() !== mediaBlob) fail('The local media differs from origin/main: sync it first.');
+}
 const hash = createHash('sha256')
-  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', body]))
+  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', mediaBlob, body]))
   .digest('hex')
   .slice(0, 12);
 
 if (!dryRun) {
-  if (meta.status !== 'approved') fail(`Not approved: status is ${meta.status ?? 'missing'}.`);
-  if (meta.approved !== hash) fail(`The draft changed since it was approved (approved ${meta.approved ?? 'none'}, now ${hash}). Ask again.`);
+  const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
+  let record;
+  try {
+    record = JSON.parse(readFileSync(recordPath, 'utf8'));
+  } catch {
+    fail('No approval from the app for this draft. Ask the maintainer to approve it in the Marketing strategy app.');
+  }
+  if (record.decision !== 'approve' || record.hash !== hash) fail('The draft changed since it was approved, or it was not approved. Ask again.');
+  if (meta.status !== 'approved' || meta.approved !== hash) fail('The draft does not record this approval: set status and approved, merge, then publish.');
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
 }
 if (/<!-- next -->/.test(body)) fail('Multi-part drafts (threads, first comments) are not supported yet.');
-
-let media;
-if (meta.media) {
-  media = resolve(REPO, meta.media);
-  if (!media.startsWith(MARKETING + '/') || !existsSync(media)) fail(`Media not found inside docs/marketing: ${meta.media}`);
-}
 
 const channel = meta.channel ?? '';
 const subreddit = /\br\/([A-Za-z0-9_]+)/.exec(channel)?.[1];
@@ -199,18 +239,18 @@ try {
   await page.screenshot({ path: shot });
   if (dryRun) {
     await step.discard();
-    console.log(`Dry run OK on ${kind}: everything filled, nothing posted. Screenshot: ${shot}`);
+    console.log(`Dry run OK on ${kind} (content hash ${hash}): everything filled, nothing posted. Screenshot: ${shot}`);
   } else {
     const link = await step.submit();
     const date = new Date().toISOString().slice(0, 10);
     writeFileSync(
-      draftPath,
+      draftReal,
       text.replace(/^status: approved$/m, `status: published\npublished: ${date} ${link}`),
     );
     const logPath = join(MARKETING, 'LOG.md');
     const log = readFileSync(logPath, 'utf8').replace(
       /(## Published\n\n)(Nothing published yet\.[^\n]*\n)?/,
-      `$1- ${date} · ${channel} · ${link} · ${relative(MARKETING, draftPath)}\n`,
+      `$1- ${date} · ${channel} · ${link} · ${relative(MARKETING, draftReal)}\n`,
     );
     writeFileSync(logPath, log);
     console.log(`Published on ${kind}: ${link}`);
