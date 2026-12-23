@@ -21,6 +21,7 @@ contributors, issues and PRs. Remove it from `--exclude` if that is wrong.
 | Maintainer GitHub followers | authorFollowers | reputation | GitHub users API | 15 | 60 | Reputation carried beyond this repo |
 | LinkedIn posts published | linkedinPosts | reputation | Manual | 0 | 6 | The self-promotion loop is running |
 | LinkedIn reactions on Cubo posts | linkedinReactions | reputation | Manual (the maintainer or the post page) | 0 | 300 | Whether the posts reach the maintainer's network |
+| Instagram Reel views | instagramViews | reputation | Manual (read from the Reels once signed in) | 0 | 5000 | Whether the clips reach people beyond the maintainer's network |
 | Inbound opportunities | inbound | reputation | Manual (maintainer tells the director) | 0 | 3 | The point of the reputation goal: work, roles, collaborations |
 | Mentions by others | mentions | growth | Manual (search) | 0 | 10 | Word of mouth: posts, newsletters, videos we did not write |
 
@@ -40,6 +41,7 @@ Values that have no API we can use yet. Each row is the running total on that da
 | --- | --- | --- | --- |
 | 2026-12-23 | linkedinPosts | 0 | Baseline |
 | 2026-12-23 | linkedinReactions | 0 | Baseline |
+| 2026-12-23 | instagramViews | 0 | Baseline |
 | 2026-12-23 | inbound | 0 | Baseline |
 | 2026-12-23 | mentions | 0 | Baseline: no outside mentions found |
 
