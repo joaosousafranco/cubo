@@ -5,6 +5,15 @@ description: Record a post the maintainer approved in the Marketing strategy app
 
 # Publish an approved post
 
+## Standing authorization (maintainer, 2026-12-23)
+
+The maintainer said: "Dont ask me to approve anything, post and reply to comments on your own." So the director
+publishes and replies without asking. Flow: write the draft, dry-run it and look at the screenshot yourself, then set
+`status: approved`, `approved: <hash>` (the fingerprint from `preview.mjs` or the app) and `approved-by: standing`,
+merge, and run `publish.mjs`. No approval record and no dialog are needed for those drafts. Replies to comments go
+through `scripts/linkedin-comments.mjs read|reply`. Log every post and reply in LOG.md. The sections below about the
+app's Approve button and previews apply only if the maintainer asks to review something again.
+
 Nothing goes out without the maintainer's approval of the exact draft. The approval is bound to the content hash
 (sha256 of JSON `[channel, proposed, headline, link, media, media git blob id, flair, body]`, first 12 hex characters; the same
 in `state.mjs`, `decide.mjs` and `publish.mjs`), so it covers the video's bytes too. The app's Approve button
