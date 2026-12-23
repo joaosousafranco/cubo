@@ -2,8 +2,8 @@
 title: Good first issues to open
 channel: GitHub issues
 proposed: 2027-01-05
-status: draft
-notes: Five small, real gaps found by reading the repository on 2026-12-23 (each checked in the files named). Open them yourself with the label "good first issue" once repository hygiene is approved; edit freely. None is a bug report.
+status: rejected
+notes: REJECTED 2026-12-23: the maintainer does not want starter issues opened. Five small, real gaps found by reading the repository on 2026-12-23 (each checked in the files named). Open them yourself with the label "good first issue" once repository hygiene is approved; edit freely. None is a bug report.
 ---
 # Good first issues
 

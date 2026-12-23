@@ -36,8 +36,8 @@ Behind, Ahead.
 | --- | --- | --- | --- |
 | People find Cubo | Not started | 27 unique visitors in 14 days, almost all the maintainer; no listing, post or link points to the repo yet | README landing and demo video, then the ACP directory and awesome-claude-code listings |
 | Visitors try it | Not started | The README now has the demo GIF and a quick start, but nobody is sent to it yet; unsigned binaries still add a first-start step | Watch downloads against visitors once the launch posts go out |
-| A community forms | Not started | 0 outside issues, PRs or contributors; no good first issues or Discussions | Repository basics and 5 good first issues, after the maintainer's OK |
-| The maintainer's reputation grows | Not started | The README now ends with the author line; no LinkedIn or Instagram posts yet | Maintainer signs in; LinkedIn launch post with the video on 2027-01-13 |
+| A community forms | Not started | 0 outside issues, PRs or contributors; Discussions turned on 2026-12-23, no starter issues (the maintainer declined them) | Thank and answer the first outside issue or discussion within a day |
+| The maintainer's reputation grows | Not started | The README now ends with the author line; no LinkedIn or Instagram posts yet | LinkedIn launch post with the video on 2027-01-13, posted from the maintainer's own browser |
 
 ## Positioning
 
@@ -98,7 +98,7 @@ does not speak in public (see *Decisions*).
 | 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
 | 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
-| 5 | Repository basics: topics, description, link-card image, Discussions, good first issues | Waiting for approval | GitHub search, a good card on every share, an easy first contribution | Low |
+| 5 | Repository basics: topics, description, link-card image, Discussions | Live (link-card image waiting for upload) | GitHub search, a good card on every share, a place for questions | Low |
 | 6 | Reddit r/ClaudeAI | Drafted | Primary users; the bundled harness's community; disclose authorship | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
@@ -122,9 +122,9 @@ speaking:
 
 ## Current priorities
 
-1. Maintainer signs in to LinkedIn and Instagram in the floor browser.
-2. LinkedIn launch post and Instagram Reel with the demo videos, for approval in the app.
-3. Get the maintainer's OK for repository basics: topics, description, link-card image, Discussions on, 5 good first issues.
+1. Upload the link-card image (docs/marketing/social-preview.png) in the repository's Settings, Social preview.
+2. LinkedIn launch post and Instagram Reel with the demo videos, for approval in the app; the maintainer posts them from a system browser.
+3. Answer every first outside issue or discussion within a day.
 4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
 5. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 
@@ -137,12 +137,12 @@ speaking:
 | 2026-12-23 | Demo videos recorded: 36 s tour and 3 clips (docs/marketing/videos) | Video | Documentation Producer | Done |
 | 2026-12-23 | README rework merged with the demo GIF | GitHub | Director | Done |
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
-| 2027-01-05 | Repository basics applied (after approval) | GitHub | Director | Waiting for approval |
+| 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
+| 2026-12-23 | Link-card image uploaded in Settings (no API for it) | GitHub | Maintainer | Waiting for the maintainer |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
-| 2026-12-23 | Maintainer signs in to LinkedIn and Instagram in the floor browser | Floor browser | Maintainer | Waiting for the maintainer |
-| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Director (after approval) | Drafted |
-| 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Director (after approval) | Planned |
+| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer posts (after approval) | Drafted |
+| 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Maintainer posts (after approval) | Planned |
 | 2027-01-20 | Launch post following the subreddit's rules | r/ClaudeAI | Maintainer | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
@@ -172,9 +172,12 @@ weight shifts to the written article, newsletters and more directory listings.
 - **Maintainer's decisions (2026-12-23):** the director owns the marketing choices; no talks, podcasts or other public
   speaking; no Show HN; the README is reworked; videos go with the posts; the author shows as name plus LinkedIn; the
   app adapts with the strategy and must show whether it works and why.
-- **Publishing (2026-12-23):** the maintainer signs in to LinkedIn and Instagram in the floor's browser; after approving
-  a post in the app, the director publishes exactly that text and video there, then records the link. No passwords are
-  seen or stored.
+- **Publishing (2026-12-23, revised):** the floor browser is too slow for the maintainer, so LinkedIn and Instagram are
+  used from a system browser. The director prepares the exact text and video; once approved in the app, the maintainer
+  posts it (or the director drives a regular Chrome window if the maintainer signs in there), then the link is recorded.
+  No passwords are seen or stored.
+- **Repository basics (2026-12-23):** topics, description, link-card image and Discussions approved and applied; the five
+  starter issues were declined, so the community goal relies on answering newcomers fast instead.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
 - **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
@@ -193,3 +196,6 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Deck v2 with the agreed plan; Instagram added (Reels from the same clips), X and Bluesky dropped;
   publishing through the floor browser after approval.
 - 2026-12-23 · Demo videos recorded (36 s tour + 3 clips) and the README rework merged with the GIF and author line.
+- 2026-12-23 · Repository basics applied with the maintainer's OK (17 topics, the positioning as description,
+  Discussions on); link-card image made for upload; starter issues declined; posting moves to a system browser because
+  the floor browser is too slow.
