@@ -221,3 +221,5 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Launch posts approved by the maintainer after visual previews; schedule kept (LinkedIn 13 Jan, Instagram
   14 Jan, r/ClaudeAI 20 Jan). New rules: a preview before every approval and before posting; LinkedIn links go in a first
   comment (reach); every video carries the credited music; approvals need a native macOS confirm.
+- 2026-12-23 · The maintainer wants the launch live now, not in January: the three launch posts move to today and go back
+  to approval (a new date is a new fingerprint). The January dates were chosen for post-holiday reach.
