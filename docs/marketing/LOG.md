@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · delivered · Launch videos in motion-graphics style: launch-30s.mp4 and launch-reel.mp4 (docs/marketing/videos)
+- 2026-12-23 · decision · Posting becomes automatic once a post is approved in the app; connection method pending
 - 2026-12-23 · decision · r/ClaudeAI launch goes out from the maintainer's own Reddit account; deck v3 drawn
 - 2026-12-23 · decision · Starter issues declined; posts go out from a system browser, not the floor browser
 - 2026-12-23 · delivered · Repository topics, description and Discussions live; link-card image ready (docs/marketing/social-preview.png)

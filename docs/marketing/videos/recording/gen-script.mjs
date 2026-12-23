@@ -1,3 +1,5 @@
+const D = process.env.DEMO_DIR;
+if (!D) throw new Error('Set DEMO_DIR to the private folder reset.sh printed (see ../README.md).');
 import { writeFileSync } from 'node:fs';
 const delegateEngineer = { tool: 'colleagues_delegate', args: { agentType: 'software-engineer', to: 'Grace Hopper', brief: 'Add a discount-code field to checkout\nCustomers can type a code; apply it to the order total and show the saving. Keep the change in src/checkout.' } };
 const delegateReviewer = { tool: 'colleagues_delegate', args: { agentType: 'code-reviewer', to: 'Edsger Dijkstra', brief: 'Review the discount-code change\nRead the engineer\'s branch for correctness and edge cases (expired codes, totals below zero) and report back.' } };
@@ -21,8 +23,6 @@ export function applyDiscount(total: number, code: string, today: string): numbe
 `;
 const test = `import { describe, expect, it } from 'vitest';
 import { applyDiscount } from './applyDiscount';
-const D = process.env.DEMO_DIR;
-if (!D) throw new Error('Set DEMO_DIR to the private folder reset.sh printed (see ../README.md).');
 
 describe('applyDiscount', () => {
   it('takes 10% off with HARBOR10', () => {
