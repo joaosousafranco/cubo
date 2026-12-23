@@ -1,6 +1,7 @@
 // Renders a launch video frame by frame: sets the scene's time, screenshots it, pipes the frames to ffmpeg (H.264, yuv420p, +faststart).
 //   node render.mjs wide out.mp4            -> 1920x1080, 30 s
 //   node render.mjs reel out.mp4            -> 1080x1920, 19.3 s
+//   node render.mjs wide out.mp4 --music 8.889   -> also adds the music: renders out-silent.mp4, then out.mp4 with the track cut from that second (motion/add-music.sh)
 //   node render.mjs wide out.png --still 17.5     -> one frame (seconds), for posters and checks
 //   node render.mjs wide out.png --sheet 0:30:2   -> contact sheet, a frame every 2 s (from:to:step), 5 columns
 // Needs Node, ffmpeg on PATH (or FFMPEG=/path/to/ffmpeg) and the repository's node_modules (playwright). Adds no dependency.
@@ -40,9 +41,13 @@ else if (flag === '--sheet') {
   execFileSync(ffmpeg, ['-v', 'error', '-y', '-i', join(dir, 'f%03d.png'), '-vf', `scale=${reel ? 360 : 640}:-1,tile=${cols}x${rows}:padding=6:color=0x0b0d18`, '-frames:v', '1', out]);
   rmSync(dir, { recursive: true, force: true });
 } else {
-  const ff = spawn(ffmpeg, ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', resolve(out)], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const music = flag === '--music' ? rest[1] : undefined;
+  if (flag === '--music' && !music) { console.error('--music needs the start second in the track, e.g. --music 8.889'); process.exit(1); }
+  const target = music ? resolve(out).replace(/\.mp4$/, '-silent.mp4') : resolve(out);
+  const ff = spawn(ffmpeg, ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target], { stdio: ['pipe', 'inherit', 'inherit'] });
   const frames = Math.round(total * FPS);
   for (let i = 0; i < frames; i++) { if (!ff.stdin.write(await frame(i / FPS))) await new Promise((r) => ff.stdin.once('drain', r)); if (i % 90 === 0) console.log(`frame ${i}/${frames}`); }
   ff.stdin.end(); await new Promise((r) => ff.on('close', r));
+  if (music) execFileSync('bash', [join(here, 'add-music.sh'), target, resolve(out), music], { stdio: 'inherit', env: { ...process.env, FFMPEG: ffmpeg } });
 }
 await browser.close();

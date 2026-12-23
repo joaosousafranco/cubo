@@ -1,6 +1,6 @@
 # Cubo marketing videos
 
-Two kinds of video live here, both silent with short on-screen headlines (no voice-over):
+Two kinds of video live here, with short on-screen headlines and no voice-over. The launch videos have a music track; the screen recordings are silent:
 
 1. **Launch videos** (motion graphics, 1080p) lead every launch post: real UI cut out as floating cards on a dark stage. See [Launch videos](#launch-videos-motion-graphics).
 2. **Screen recordings** (1280×720, light theme), recorded from the real app: nothing on screen is mocked up. See below.
@@ -9,10 +9,10 @@ Two kinds of video live here, both silent with short on-screen headlines (no voi
 
 | File | Format | Length | Size | For |
 | --- | --- | --- | --- | --- |
-| [`launch-30s.mp4`](launch-30s.mp4) · poster [`launch-30s-poster.png`](launch-30s-poster.png) | 16:9, 1920×1080, 30 fps | 30 s | 10 MB | The lead of the LinkedIn post, the r/ClaudeAI post and the README. |
-| [`launch-reel.mp4`](launch-reel.mp4) · poster [`launch-reel-poster.png`](launch-reel-poster.png) | 9:16, 1080×1920, 30 fps | 19.3 s | 7.8 MB | The Instagram Reel (and any vertical placement). Same story, headline on top, cards below. |
+| [`launch-30s.mp4`](launch-30s.mp4) · poster [`launch-30s-poster.png`](launch-30s-poster.png) | 16:9, 1920×1080, 30 fps | 30 s | 11.2 MB | The lead of the LinkedIn post, the r/ClaudeAI post and the README. |
+| [`launch-reel.mp4`](launch-reel.mp4) · poster [`launch-reel-poster.png`](launch-reel-poster.png) | 9:16, 1080×1920, 30 fps | 19.3 s | 8.3 MB | The Instagram Reel (and any vertical placement). Same story, headline on top, cards below. |
 
-H.264, yuv420p, `+faststart`, no audio track. The posters are real frames from the videos (the review beat).
+H.264, yuv420p, `+faststart`, AAC 192 kbps stereo audio (the [music](#music)). The silent masters (`launch-30s-silent.mp4`, `launch-reel-silent.mp4`, same video stream byte for byte) are rebuilt by `motion/render.mjs` and not committed. The posters are real frames from the videos (the review beat).
 
 **Style.** A dark stage in the brand ink (`#161A2B`) with an indigo glow, a floor line and a soft reflection. Real UI
 element screenshots (taken at 2×) float as cards with rounded corners, a light glass edge and a soft shadow, in slow 3D tilt
@@ -35,14 +35,53 @@ A small footer says what is on screen: *Real UI · demo agents on a sample proje
 Other products are named only on the harness cards, as the README does. The agents behind the cards are the demo ACP agent
 described below, not a model.
 
+### Music
+
+| | |
+| --- | --- |
+| Track | **Beauty Flow** (synths, bass and percussion, 108 BPM, no vocals), 7:13 |
+| Artist | Kevin MacLeod ([incompetech.com](https://incompetech.com)) |
+| Track page | <https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900008> (ISRC USUAN1900008) |
+| Download | <https://incompetech.com/music/royalty-free/mp3-royaltyfree/Beauty%20Flow.mp3> |
+| Licence | Creative Commons Attribution 4.0 (CC BY 4.0): <https://creativecommons.org/licenses/by/4.0/>; Incompetech's licence page: <https://incompetech.com/music/royalty-free/licenses/> and FAQ: <https://incompetech.com/music/royalty-free/faq.html> |
+
+CC BY 4.0 allows commercial and social-media use and redistribution inside a video, **as long as the credit is given where
+someone who wants to know where the music came from can find it** (not hidden). Paste this credit, as is, in the description of
+every post or page that uses a launch video (LinkedIn, Reddit, Instagram caption, the README or release page):
+
+```
+Beauty Flow by Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+```
+
+Instagram and LinkedIn have no description field for a credit on the video itself: put the three lines at the end of the
+caption (or the first comment). Nothing is added to the picture. The music was changed (cut, faded, loudness-normalised); the
+credit above is all the licence asks. A track that needs no credit (for example one under the Pixabay Content License) would have to be downloaded by hand: it was not tried here, because Incompetech publishes its catalogue and files for automated use.
+
+**Mix.** The 30 s cut starts at 0:08.889 of the track (16 beats in), the reel's 19.3 s at 1:40. Loudness normalised to
+-16 LUFS (ffmpeg `loudnorm`, measured -16.0 and -16.2), 0.5 s fade in, 1.5 s fade out that ends with the logo card, AAC 192 kbps.
+The video stream is copied untouched (`-c:v copy`).
+
+**Files.** [`motion/assets/audio/beauty-flow-excerpt.mp3`](motion/assets/audio/beauty-flow-excerpt.mp3) is the first 2:10 of the
+track, cut without re-encoding (5.2 MB), enough for both starts. CC BY allows redistributing it with the credit above. The
+whole track is at the download link.
+
+To add the music to a silent video (the stand-alone step, no re-render):
+
+```bash
+bash motion/add-music.sh launch-30s-silent.mp4   launch-30s.mp4   8.889
+bash motion/add-music.sh launch-reel-silent.mp4  launch-reel.mp4   100
+```
+
 ### Re-render (when the UI or the words change)
 
 Needs Node 26 (`nvm use`), `ffmpeg` and the repository's `node_modules` (Playwright). It adds no dependency.
 
 ```bash
 cd docs/marketing/videos
-node motion/render.mjs wide launch-30s.mp4          # ~7 min: one screenshot per frame, piped to ffmpeg
-node motion/render.mjs reel launch-reel.mp4         # ~5 min
+node motion/render.mjs wide launch-30s.mp4 --music 8.889   # ~7 min: one screenshot per frame, piped to ffmpeg; writes launch-30s-silent.mp4, then launch-30s.mp4 with the music
+node motion/render.mjs reel launch-reel.mp4 --music 100    # ~5 min (without --music: a silent video only)
 node motion/render.mjs wide launch-30s-poster.png --still 18.6      # a poster / any single frame
 node motion/render.mjs reel launch-reel-poster.png --still 11.5
 node motion/render.mjs wide /tmp/sheet.png --sheet 1:29:2           # contact sheet, a frame every 2 s, to check a change
