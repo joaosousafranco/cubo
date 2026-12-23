@@ -133,7 +133,7 @@ Captions (the music credit above goes at the end of each, as for the launch vide
 - **series-02:** Finished work arrives as a packet: a summary, the checks the floor ran and the diff with line comments. Then merge, ask for a pull request or keep the branch. What do you check first when you review?
 - **series-03:** Not only code: a floor can be a plain folder of documents. Two tasks, each on its own copy, and the changes come back when you accept them. What folder would you hand to a team?
 - **series-05:** Race 2 or 3 attempts at one task. Each attempt works in its own worktree, the review packet sets them side by side (who did it, the checks, the tokens, the summary), and "Keep this one" drops the rest with their branches. Would you rather review one answer or pick from three?
-- **series-06:** Every change gets a code reviewer and a QA. The lead asks for a review and for tests, the office hires a reviewer and a QA on the spot, and their reports go back to the lead before the work reaches you. Who reviews your changes today?
+- **series-06:** Give a lead the task and it asks for a review and tests: the office hires a Code Reviewer and an Automation QA on the spot, they work alongside the engineer, and their reports reach the lead before you. Who would you add to every change?
 - **series-08:** Every turn of a task is kept. Replay it step by step, or rewind to any turn: Cubo lists the files it will put back, then restores them and the conversation. Where would you rewind to first?
 
 What is real and what is scripted: the floors, people, delegation, own copies, Review and Accept are the real office; the agent content (titles,
