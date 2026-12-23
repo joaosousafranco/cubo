@@ -2,7 +2,8 @@
 title: Instagram launch Reel (repost, uncropped)
 channel: Instagram (Reel)
 proposed: 2026-12-23 13:34 Europe/Lisbon
-status: pending-approval
+status: approved
+approved: 597aa2aa23b7
 media: docs/marketing/videos/launch-reel.mp4
 notes: Same caption and video as the launch Reel, posted again because Instagram cropped the first upload to a square (https://www.instagram.com/mrshogun/reel/DhStTM_opQR/). The publisher now keeps the original 9:16 shape. Whether to delete the cropped Reel first is the maintainer's call.
 ---
