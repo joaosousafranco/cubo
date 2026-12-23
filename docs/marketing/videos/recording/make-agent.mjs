@@ -39,7 +39,7 @@ must("const command = commandOf(text);", `const demo = demoSteps().find((s) => s
       const then = demo.then;
       let reply = demo.say ?? '';
       for (const one of then?.call ?? []) reply = (reply ? reply + '\\n\\n' : '') + (await callOfficeTool(sessionId, one.tool, one.args));
-      if (then?.write) {
+      if (then?.write && !text.startsWith('The user gave the office this task')) {   // that prompt comes from the office's own router session, which runs in the floor folder itself: never write there
         const folder = sessionFolders.get(sessionId) ?? process.cwd();
         for (const file of then.write) {
           mkdirSync(dirname(join(folder, file.path)), { recursive: true });
@@ -48,7 +48,9 @@ must("const command = commandOf(text);", `const demo = demoSteps().find((s) => s
         if (then.commit) {
           const git = (...args: string[]) => execFileSync('git', args, { cwd: folder, stdio: 'ignore' });
           git('add', '--', ...then.write.map((file) => file.path));
-          git('-c', 'user.name=Grace Hopper', '-c', 'user.email=agent@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', demo.title ?? 'Update');
+          let changed = false;
+          try { git('diff', '--cached', '--quiet', '--', ...then.write.map((file) => file.path)); } catch { changed = true; }
+          if (changed) git('-c', 'user.name=Grace Hopper', '-c', 'user.email=agent@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', demo.title ?? 'Update', '--', ...then.write.map((file) => file.path));
         }
       }
       if (then?.permission) {
