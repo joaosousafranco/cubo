@@ -1,8 +1,9 @@
 // Publishes one approved draft through the marketing Chrome window (social-browser.mjs): LinkedIn, Instagram or a
 // subreddit. It reads the draft and its video from a freshly fetched origin/main (the local copy must match), and posts
 // only when the app's Approve button recorded an approval for the draft's current content hash: sha256 over
-// [channel, proposed, headline, link, media, media blob id, body], the same as the app shows. A text, video, channel
-// or time changed after approval is refused. Never prints cookies or page content.
+// [channel, proposed, headline, link, media, media blob id, flair, body], the same as the app shows. A text, video, channel
+// or time changed after approval is refused. A LinkedIn draft may hold a second part after `<!-- next -->`: its first
+// comment (for the link), added on the new post right after publishing. Never prints cookies or page content.
 //
 //   node docs/marketing/scripts/publish.mjs <draft.md> --dry-run   fill everything, screenshot, discard (any status)
 //   node docs/marketing/scripts/publish.mjs <draft.md>             publish, if approved and due today or earlier
@@ -81,6 +82,17 @@ const hash = createHash('sha256')
   .digest('hex')
   .slice(0, 12);
 
+const channel = meta.channel ?? '';
+const subreddit = /\br\/([A-Za-z0-9_]+)/.exec(channel)?.[1];
+const kind = /linkedin/i.test(channel) ? 'linkedin' : /instagram/i.test(channel) ? 'instagram' : subreddit ? 'reddit' : undefined;
+if (!kind) fail(`No publisher for channel "${channel}".`);
+if ((kind === 'instagram') && !media) fail('Instagram needs a video or image in `media:`.');
+if (kind === 'reddit' && !meta.headline) fail('A Reddit post needs a `headline:` (its title).');
+// A second part (after `<!-- next -->`) is LinkedIn's first comment, added right after the post.
+const parts = body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim());
+const [postText, firstComment] = parts;
+if (parts.length > 2 || (parts.length === 2 && kind !== 'linkedin')) fail('Only LinkedIn supports a second part (its first comment).');
+
 if (!dryRun) {
   const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
   let record;
@@ -94,7 +106,6 @@ if (!dryRun) {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
-  if (/<!-- next -->/.test(body)) fail('Multi-part drafts (threads, first comments) are not supported yet.');
   // One approval, one post: consume the record atomically before the browser opens. If anything fails after this,
   // the maintainer checks the channel and approves again in the app.
   try {
@@ -103,15 +114,6 @@ if (!dryRun) {
     fail('The approval was already used by another run. Ask the maintainer to approve again.');
   }
 }
-if (/<!-- next -->/.test(body)) fail('Multi-part drafts (threads, first comments) are not supported yet.');
-
-const channel = meta.channel ?? '';
-const subreddit = /\br\/([A-Za-z0-9_]+)/.exec(channel)?.[1];
-const kind = /linkedin/i.test(channel) ? 'linkedin' : /instagram/i.test(channel) ? 'instagram' : subreddit ? 'reddit' : undefined;
-if (!kind) fail(`No publisher for channel "${channel}".`);
-if ((kind === 'instagram') && !media) fail('Instagram needs a video or image in `media:`.');
-if (kind === 'reddit' && !meta.headline) fail('A Reddit post needs a `headline:` (its title).');
-
 const visible = (locator) => locator.locator('visible=true');
 const pause = (page, ms) => page.waitForTimeout(ms);
 
@@ -139,7 +141,7 @@ async function linkedin(page) {
     await pause(page, 2500);
   }
   await dialog().locator('[contenteditable=true]').click();
-  await typeLines(page, body);
+  await typeLines(page, postText);
   const post = dialog().getByRole('button', { name: /^post$/i });
   await post.waitFor({ timeout: 120000 });
   for (let i = 0; i < 60 && !(await post.isEnabled()); i++) await pause(page, 2000);
@@ -148,7 +150,25 @@ async function linkedin(page) {
       await post.click();
       const view = page.getByRole('link', { name: /view post/i });
       await view.first().waitFor({ timeout: 180000 }).catch(() => undefined);
-      return (await view.first().getAttribute('href').catch(() => null)) ?? 'https://www.linkedin.com/in/me/recent-activity/all/';
+      const href = await view.first().getAttribute('href').catch(() => null);
+      if (href) return new URL(href, 'https://www.linkedin.com').href.split('?')[0];
+      // No "View post" link: the newest post on the author's activity page is the one just published.
+      await page.goto('https://www.linkedin.com/in/me/recent-activity/all/', { waitUntil: 'domcontentloaded' });
+      await pause(page, 6000);
+      const newest = await page.locator('a[href*="/feed/update/"]').first().getAttribute('href').catch(() => null);
+      return newest ? new URL(newest, 'https://www.linkedin.com').href.split('?')[0] : 'https://www.linkedin.com/in/me/recent-activity/all/';
+    },
+    async comment(link, value) {
+      if (!link.includes('/feed/update/')) throw new Error('No post link to comment on.');
+      await page.goto(link, { waitUntil: 'domcontentloaded' });
+      await pause(page, 6000);
+      const editor = page.locator('[contenteditable=true][aria-label="Text editor for creating comment"]').first();
+      await editor.click({ timeout: 30000 });
+      await typeLines(page, value);
+      await pause(page, 1500);
+      const form = editor.locator('xpath=ancestor::*[.//button[normalize-space()="Comment"]][1]');
+      await form.getByRole('button', { name: /^comment$/i }).first().click();
+      await pause(page, 5000);
     },
     async discard() {
       await dialog().getByRole('button', { name: 'Dismiss' }).first().click();
@@ -248,6 +268,7 @@ try {
   if (dryRun) {
     await step.discard();
     console.log(`Dry run OK on ${kind} (content hash ${hash}): everything filled, nothing posted. Screenshot: ${shot}`);
+    if (firstComment) console.log(`After posting, it adds the first comment (${firstComment.length} characters) on the new post.`);
   } else {
     const link = await step.submit();
     const date = new Date().toISOString().slice(0, 10);
@@ -262,6 +283,19 @@ try {
     );
     writeFileSync(logPath, log);
     console.log(`Published on ${kind}: ${link}`);
+    if (firstComment) {
+      let done = false;
+      for (let attempt = 1; attempt <= 3 && !done; attempt++) {
+        try {
+          await step.comment(link, firstComment);
+          done = true;
+        } catch {
+          await pause(page, 5000);
+        }
+      }
+      if (!done) fail(`Posted, but the first comment could not be added to ${link}. Tell the maintainer; do not post it another way without asking.`);
+      console.log('First comment added.');
+    }
   }
 } finally {
   await context.close();

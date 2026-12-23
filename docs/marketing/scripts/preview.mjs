@@ -44,6 +44,7 @@ const cards = args.map((arg, i) => {
   }
   let shotFile = '';
   if (shot) { shotFile = `composer-${i}${shot.slice(shot.lastIndexOf('.'))}`; copyFileSync(shot, join(out, shotFile)); }
+  const [postText, firstComment] = body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim());
   const fold = { linkedin: 210, instagram: 125, reddit: 0 }[kind] ?? 0;
   const media = poster ? `<div class="media ${kind}"><img src="${poster}" alt=""><span class="play">▶</span></div>` : '';
   const head = {
@@ -53,12 +54,13 @@ const cards = args.map((arg, i) => {
   }[kind] ?? '';
   const title = meta.headline ? `<h3>${esc(meta.headline)}</h3>` : '';
   const flair = meta.flair ? `<span class="flair">${esc(meta.flair)}</span>` : '';
-  const above = fold ? `<div class="fold">The first ~${fold} characters show before “…more”:<br><i>${esc(body.slice(0, fold))}…</i></div>` : '';
-  const order = kind === 'reddit' ? `${title}${flair}${media}<div class="text">${linkify(body)}</div>` : `<div class="text">${linkify(body)}</div>${media}`;
+  const above = fold ? `<div class="fold">The first ~${fold} characters show before “…more”:<br><i>${esc(postText.slice(0, fold))}…</i></div>` : '';
+  const order = kind === 'reddit' ? `${title}${flair}${media}<div class="text">${linkify(postText)}</div>` : `<div class="text">${linkify(postText)}</div>${media}`;
+  const comment = firstComment ? `<div class="comment"><b>First comment (added right after posting)</b><div class="text">${linkify(firstComment)}</div></div>` : '';
   return `<section>
     <header><h2>${esc(meta.title ?? basename(draft))}</h2><p>${esc(channel)} · ${esc(meta.proposed ?? '')} · ${esc(meta.status ?? '')} · fingerprint <b>${hash}</b></p></header>
     <div class="row">
-      <div class="col"><h4>How it will look</h4><div class="post ${kind}">${head}${order}</div>${above}</div>
+      <div class="col"><h4>How it will look</h4><div class="post ${kind}">${head}${order}${comment}</div>${above}</div>
       ${shotFile ? `<div class="col"><h4>Real composer (dry run, nothing posted)</h4><img class="shot" src="${shotFile}" alt=""></div>` : ''}
     </div></section>`;
 });
@@ -76,6 +78,7 @@ header h2{margin:0}header p{margin:4px 0 12px;color:#666}
 .media.instagram{max-width:300px}.play{position:absolute;inset:0;display:grid;place-items:center;font-size:48px;color:#fff;text-shadow:0 2px 8px #000}
 .reddit h3{margin:4px 0 6px;font-size:18px}.flair{background:#ff6314;color:#fff;border-radius:12px;padding:2px 10px;font-size:12px}
 .reddit .text{font-family:inherit;margin-top:10px}.fold{margin-top:10px;font-size:13px;color:#555;background:#fafafa;border-left:3px solid #ccc;padding:6px 10px;max-width:540px}
+.comment{margin-top:12px;border-top:1px solid #eee;padding-top:10px;font-size:14px}.comment b{display:block;color:#555;margin-bottom:4px}
 .shot{width:100%;border:1px solid #ddd;border-radius:8px}
 </style>${cards.join('\n')}`);
 console.log(join(out, 'index.html'));

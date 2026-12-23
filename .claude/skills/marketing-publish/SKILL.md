@@ -62,3 +62,11 @@ Before the maintainer approves a post, and again before it goes out, show them t
    browser so it shows in the maintainer's side pane. Ask them to validate.
 4. Publish only after they validated the preview and approved in the app. Anything changed afterwards needs a new
    preview and approval.
+
+## LinkedIn first comment
+
+Links in a LinkedIn post body cut its reach, so a LinkedIn draft may add a second part after `<!-- next -->`: the
+first comment (the link and any credit lines). It is part of the approved content (inside the hash). publish.mjs posts,
+then opens the new post and adds the comment (three tries). If it still fails, the post is recorded as published and
+the script says so: tell the maintainer; never add the comment another way without asking. Other channels refuse a
+second part.
