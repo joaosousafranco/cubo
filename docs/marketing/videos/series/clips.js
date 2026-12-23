@@ -47,4 +47,47 @@ const CLIPS = {
       { img: C + 'fit-diff.png', t: [10.4, 15.0], wide: { w: 700, x: 1300, y: 370, z: 0, ry: -15, rx: 3 }, reel: { w: 900, x: 540, y: 1040, z: 0, ry: -8, rx: 2 } },
       { img: C + 'fit-accept.png', t: [10.9, 15.0], wide: { w: 640, x: 1450, y: 720, z: 140, ry: -13, rx: 3 }, reel: { w: 820, x: 570, y: 1440, z: 100, ry: -8, rx: 2 }, ring: { at: [12.4, 14.6], box: [.755, .66, .13, .26] } },
     ] },
+  // 5. Feature: race 2 or 3 attempts at one task
+  'series-05': { duration: 18.0, end: [14.5, 15.6], tag: TAG('05'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Race attempts at one task. Keep the best.',
+    beats: [
+      { t: [.4, 3.8], kick: 'RACE', lines: [['Race three', 0], ['attempts at', 0], ['one task.', 1]], sub: 'On New task, pick Race 2 or Race 3. Nothing else changes.' },
+      { t: [4.0, 7.2], kick: 'SAME TASK', lines: [['Three people,', 0], ['one task,', 0], ['own copies.', 1]], sub: 'Each attempt works in its own worktree, so they never step on each other.' },
+      { t: [7.4, 11.2], kick: 'SIDE BY SIDE', lines: [['Compare them', 0], ['side by', 0], ['side.', 1]], sub: 'Who did it, the checks, the tokens and each summary.' },
+      { t: [11.4, 14.2], kick: 'YOUR CHOICE', lines: [['Keep this', 0], ['one.', 1]], sub: 'The other attempts are dropped, with their branches.' },
+    ],
+    cards: [
+      { img: C + 'race-newtask.png', t: [.4, 4.0], wide: { w: 600, x: 1380, y: 520, z: 0, ry: -15, rx: 3 }, reel: { w: 640, x: 540, y: 1210, z: 0, ry: -9, rx: 2 }, ring: { at: [1.4, 3.6], box: [.185, .76, .105, .05] } },
+      { img: C + 'race-working.png', t: [3.9, 7.4], wide: { w: 880, x: 1380, y: 500, z: 0, ry: -15, rx: 4 }, reel: { w: 960, x: 540, y: 1190, z: 0, ry: -9, rx: 3 } },
+      { img: C + 'race-compare.png', t: [7.3, 14.3], wide: { w: 960, x: 1390, y: 400, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1080, z: 0, ry: -9, rx: 2 }, ring: { at: [8.4, 10.6], box: [.655, .445, .2, .07] } },
+      { img: C + 'race-kept.png', t: [11.4, 14.3], wide: { w: 860, x: 1440, y: 700, z: 140, ry: -13, rx: 3 }, reel: { w: 900, x: 570, y: 1440, z: 100, ry: -8, rx: 2 } },
+    ] },
+  // 6. Use case: every change gets a code reviewer and a QA
+  'series-06': { duration: 21.0, end: [17.6, 18.7], tag: TAG('06'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Every change is reviewed and tested before you see it.', oneReel: 'Every change is reviewed\nand tested before you see it.',
+    beats: [
+      { t: [.4, 4.0], kick: 'EVERY CHANGE', lines: [['Every change', 0], ['gets a reviewer', 0], ['and a QA.', 1]], sub: 'You give a lead the task. The floor has a product owner and one engineer.' },
+      { t: [4.2, 8.2], kick: 'STAFFED FOR YOU', lines: [['Hired on', 0], ['the spot.', 1]], sub: 'The lead asks for a review and for tests. The office hires a reviewer and a QA, nobody sets them up.' },
+      { t: [8.4, 12.9], kick: 'AT THE SAME TIME', lines: [['Review and', 0], ['tests run', 0], ['together.', 1]], sub: 'The engineer builds, the reviewer reads the branch, the QA runs the checks and the tests.' },
+      { t: [13.1, 17.2], kick: 'BEFORE IT REACHES YOU', lines: [['Their reports', 0], ['go to the', 0], ['lead first.', 1]], sub: 'You get one summary, with what the reviewer and the QA found.' },
+    ],
+    cards: [
+      { img: C + 'team-idle.png', t: [.4, 4.3], wide: { w: 860, x: 1380, y: 500, z: 0, ry: -15, rx: 4 }, reel: { w: 940, x: 540, y: 1230, z: 0, ry: -9, rx: 3 } },
+      { img: C + 'team-hired.png', t: [4.2, 8.5], wide: { w: 880, x: 1380, y: 440, z: 0, ry: -15, rx: 4 }, reel: { w: 960, x: 540, y: 1130, z: 0, ry: -9, rx: 3 } },
+      { img: C + 'team-wall.png', t: [4.7, 8.5], wide: { w: 420, x: 1230, y: 790, z: 140, ry: -13, rx: 3 }, reel: { w: 480, x: 360, y: 1450, z: 110, ry: -9, rx: 3 } },
+      { img: C + 'team-flow.png', t: [8.4, 13.2], wide: { w: 900, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'team-summary.png', t: [13.1, 17.3], wide: { w: 880, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1210, z: 0, ry: -9, rx: 2 } },
+    ] },
+  // 8. Feature: turns, replay and rewind
+  'series-08': { duration: 19.4, end: [15.9, 17.0], tag: TAG('08'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Go back to any turn.',
+    beats: [
+      { t: [.4, 3.9], kick: 'THE TURNS TAB', lines: [['Every turn', 0], ['of a task', 0], ['is kept.', 1]], sub: 'Each message, with the operations the agent did for it.' },
+      { t: [4.1, 7.6], kick: 'REPLAY', lines: [['Replay it', 0], ['step by', 0], ['step.', 1]], sub: 'Walk through a turn’s operations, by hand or on its own.' },
+      { t: [7.8, 11.8], kick: 'REWIND TO HERE', lines: [['Go back to', 0], ['any turn.', 1]], sub: 'It lists the files it will put back before you confirm.' },
+      { t: [12.0, 15.5], kick: 'RESTORED', lines: [['Files and', 0], ['conversation,', 0], ['back.', 1]], sub: 'The next message starts a new session from a recap.' },
+    ],
+    cards: [
+      { img: C + 'rewind-turns.png', t: [.4, 4.1], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 900, x: 540, y: 1220, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'rewind-replay.png', t: [4.0, 7.8], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1220, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'rewind-confirm.png', t: [7.7, 12.1], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 }, ring: { at: [9.6, 11.8], box: [.845, .572, .125, .078] } },
+      { img: C + 'rewind-after.png', t: [11.9, 15.6], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1230, z: 0, ry: -9, rx: 2 } },
+    ] },
 };
