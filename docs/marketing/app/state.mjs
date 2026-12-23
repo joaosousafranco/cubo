@@ -194,7 +194,11 @@ const drafts = list(`${ROOT}/drafts`)
       headline: meta.headline ?? '',
       link: meta.link ?? '',
       notes: meta.notes ?? '',
-      hash: createHash('sha256').update(body).digest('hex').slice(0, 12),
+      // Same computation as decide.mjs: what will go out, including where and when.
+      hash: createHash('sha256')
+        .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', body]))
+        .digest('hex')
+        .slice(0, 12),
       parts: body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim()),
     };
   });
