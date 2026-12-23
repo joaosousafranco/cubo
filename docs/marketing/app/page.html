@@ -231,10 +231,10 @@
               const actions = sent.has(key)
                 ? [h('span', { class: 'pill done' }, t.sent)]
                 : confirming && confirming.id === key
-                  ? [h('button', { class: confirming.kind === 'approve' ? 'primary' : 'danger', disabled: deciding, onclick: () => { run(confirming.kind === 'approve' ? 'approve-post' : 'reject-post', `${key}-${a.hash}`); sent.add(key); confirming = null; render(); } }, confirming.kind === 'approve' ? t.confirmApprove : t.confirmReject),
+                  ? [h('button', { class: confirming.kind === 'approve' ? 'primary' : 'danger', disabled: deciding, onclick: () => { run(confirming.kind === 'approve' ? 'approve-post' : 'reject-post', `${key}-${confirming.hash}`); sent.add(key); confirming = null; render(); } }, confirming.kind === 'approve' ? t.confirmApprove : t.confirmReject),
                      h('button', { onclick: () => { confirming = null; render(); } }, t.cancel)]
-                  : [h('button', { class: 'primary', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'approve' }; render(); } }, t.approve),
-                     h('button', { class: 'danger', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'reject' }; render(); } }, t.reject)];
+                  : [h('button', { class: 'primary', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'approve', hash: a.hash }; render(); } }, t.approve),
+                     h('button', { class: 'danger', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'reject', hash: a.hash }; render(); } }, t.reject)];
               return h('div', { class: 'card approval' },
                 h('div', { class: 'top' }, h('span', { class: 'title' }, a.title), h('span', { class: 'pill' }, a.channel), h('span', { class: 'when' }, `${t.proposed}: ${a.proposed || '—'}`)),
                 a.headline && h('div', { class: 'headline' }, a.headline),
@@ -274,10 +274,11 @@
 
       window.addEventListener('message', (event) => {
         const m = event.data;
-        if (!m || m.type !== 'cubo:state') return;
+        if (event.source !== parent || !m || m.type !== 'cubo:state') return;
         let state = null;
         if (m.state) { try { state = JSON.parse(m.state); } catch { state = null; } }
         last = { state: state || last.state, running: Array.isArray(m.running) ? m.running : [], language: m.language || 'en', theme: m.theme || 'light' };
+        if (state && confirming && !state.approvals.some((a) => a.id === confirming.id && a.hash === confirming.hash)) confirming = null;
         if (state) for (const id of [...sent]) if (!state.approvals.some((a) => a.id === id)) sent.delete(id);
         render();
       });
