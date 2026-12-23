@@ -123,19 +123,25 @@ cards between y 830 and 1590, clear of Instagram's top and bottom bars.
 | 1 · use case, 2026-12-29 | [`series-01-marketing-team-16x9.mp4`](series/series-01-marketing-team-16x9.mp4) · [`…-9x16.mp4`](series/series-01-marketing-team-9x16.mp4) · poster [`series-01-marketing-team-poster.png`](series/series-01-marketing-team-poster.png) | 18.6 s | 6.5 MB · 7.2 MB | A floor staffed with a Growth & Marketing Director, a Content Writer and a Community Manager; the task "Plan the launch posts and answer comments"; the director hands the post and the replies to colleagues; the draft post arrives in Review. |
 | 2 · feature, 2026-12-31 | [`series-02-review-desk-9x16.mp4`](series/series-02-review-desk-9x16.mp4) · poster [`series-02-review-desk-poster.png`](series/series-02-review-desk-poster.png) | 16.3 s | 5.1 MB | The Reel cut of [`the-review-desk.mp4`](the-review-desk.mp4) (16:9 already above): summary and checks, the diff with line comments, merge / pull request / keep. Same Harbor Shop cards as the launch videos. |
 | 3 · use case, 2027-01-05 | [`series-03-folder-floor-16x9.mp4`](series/series-03-folder-floor-16x9.mp4) · [`…-9x16.mp4`](series/series-03-folder-floor-9x16.mp4) · poster [`series-03-folder-floor-poster.png`](series/series-03-folder-floor-poster.png) | 18.4 s | 6.1 MB · 6.7 MB | A floor that is a plain folder (no git) of documents; two tasks, each on its own copy ("Own copy"); both come back for review; the diff, then Accept writes the changes to the folder (FEATURES.md J11). |
+| 5 · feature, 2027-01-12 | [`series-05-race-16x9.mp4`](series/series-05-race-16x9.mp4) · [`…-9x16.mp4`](series/series-05-race-9x16.mp4) · poster [`series-05-race-poster.png`](series/series-05-race-poster.png) | 18.0 s | 6.5 MB · 6.6 MB | New task with Race 3 chosen; three people on the same task, each in its own worktree; the review packet sets the attempts side by side (who, checks, tokens, summary); "Keep this one" drops the others (ROADMAP 3.2, FEATURES R16). One attempt has no tests, so one check fails. |
+| 6 · use case, 2027-01-14 | [`series-06-reviewer-and-tester-16x9.mp4`](series/series-06-reviewer-and-tester-16x9.mp4) · [`…-9x16.mp4`](series/series-06-reviewer-and-tester-9x16.mp4) · poster [`series-06-reviewer-and-tester-poster.png`](series/series-06-reviewer-and-tester-poster.png) | 21.0 s | 6.8 MB · 7.0 MB | A floor with a product owner and one engineer; the lead hands the build over, then asks for a review and for tests: a Code Reviewer and an Automation QA are hired on the spot ("just hired", a Quality department, the wall says who got what); the Flow view shows the reports going back to the lead; the review packet has one summary (FEATURES F1, D4, L3). |
+| 8 · feature, 2027-01-21 | [`series-08-rewind-16x9.mp4`](series/series-08-rewind-16x9.mp4) · [`…-9x16.mp4`](series/series-08-rewind-9x16.mp4) · poster [`series-08-rewind-poster.png`](series/series-08-rewind-poster.png) | 19.4 s | 6.2 MB · 6.3 MB | The Turns tab of a task with three turns; Replay stepping through a turn's operations; "Rewind to here" listing the two files it puts back; afterwards the conversation ends at turn 1 with a "Rewound" note (ROADMAP 3.2, FEATURES R16). |
 
 Captions (the music credit above goes at the end of each, as for the launch videos):
 
 - **series-01:** Cubo is not only for code. A Growth & Marketing Director, a Content Writer and a Community Manager on one floor: give them a task, they split the work, and a draft arrives for your review. Any work you can describe, you can staff. What would you staff first?
 - **series-02:** Finished work arrives as a packet: a summary, the checks the floor ran and the diff with line comments. Then merge, ask for a pull request or keep the branch. What do you check first when you review?
 - **series-03:** Not only code: a floor can be a plain folder of documents. Two tasks, each on its own copy, and the changes come back when you accept them. What folder would you hand to a team?
+- **series-05:** Race 2 or 3 attempts at one task. Each attempt works in its own worktree, the review packet sets them side by side (who did it, the checks, the tokens, the summary), and "Keep this one" drops the rest with their branches. Would you rather review one answer or pick from three?
+- **series-06:** Every change gets a code reviewer and a QA. The lead asks for a review and for tests, the office hires a reviewer and a QA on the spot, and their reports go back to the lead before the work reaches you. Who reviews your changes today?
+- **series-08:** Every turn of a task is kept. Replay it step by step, or rewind to any turn: Cubo lists the files it will put back, then restores them and the conversation. Where would you rewind to first?
 
 What is real and what is scripted: the floors, people, delegation, own copies, Review and Accept are the real office; the agent content (titles,
 steps, the post text, the replies, the contract edits) is the demo ACP agent described under
 [What the recordings are, honestly](#what-the-recordings-are-honestly). The three marketing roles are agent types made for the demo office
 (they are not built in). The folder floor is the made-up "Harbor Café fit-out" (proposal, contract, notes).
 
-Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s.
+Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s, series-05 50 s, series-06 68 s, series-08 106 s.
 
 ### Re-making the series clips
 
@@ -150,6 +156,9 @@ node render.mjs series-01 reel series-01-marketing-team-9x16.mp4 --music 30
 node render.mjs series-02 reel series-02-review-desk-9x16.mp4 --music 44.444
 node render.mjs series-03 wide series-03-folder-floor-16x9.mp4 --music 83.333
 node render.mjs series-03 reel series-03-folder-floor-9x16.mp4 --music 83.333
+node render.mjs series-05 wide series-05-race-16x9.mp4 --music 50                 # and reel -> series-05-race-9x16.mp4
+node render.mjs series-06 wide series-06-reviewer-and-tester-16x9.mp4 --music 68   # and reel
+node render.mjs series-08 wide series-08-rewind-16x9.mp4 --music 106               # and reel
 node render.mjs series-01 wide series-01-marketing-team-poster.png --still 13.2   # a poster; --sheet 0:18:1.5 gives a contact sheet
 ```
 
@@ -158,6 +167,8 @@ office on the demo agent; to re-capture them follow "Re-recording after a UI cha
 then `CUBO_REPO=… DEMO_DIR=… zsh series/capture/run-capture.sh` (a new temporary `CUBO_HOME`, port 4617, never `~/.cubo`): it sets up
 the "Launch" and "Fit-out" floors (`reset-series.sh`, `setup-series.mjs`, `series-script.mjs`), drives them
 (`capture-launch.mjs`, `capture-folder*.mjs`) and crops the cards (`crop-series-cards.sh`).
+
+Clips 5, 6 and 8 use the Harbor Shop floor of the launch videos, one fresh office per clip: copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs` (it now also gives a race's attempts different answers and token counts), then `zsh reset-series2.sh race|team|rewind` followed by `node capture-race.mjs`, `capture-team.mjs` or `capture-rewind.mjs`, and `zsh crop-series2-cards.sh` for the cards. Same temporary `CUBO_HOME`, port 4617, never `~/.cubo`.
 
 ## Screen recordings
 
