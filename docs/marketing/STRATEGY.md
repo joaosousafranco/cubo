@@ -125,8 +125,38 @@ speaking:
 1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
 2. Ecosystem listings: the ACP clients directory PR is open (#3189, watch for review); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
 3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
-4. The "How I built Cubo" article, then a LinkedIn follow-up post with one of the feature clips each week.
+4. The "One thing Cubo does" series: two short posts a week (features and use cases), from 2026-12-29; then the "How I built Cubo" article.
 5. Answer every first outside issue or discussion within a day.
+
+## Series: "One thing Cubo does" (from 2026-12-29)
+
+Short, recurring posts, each showing one feature or one use case, so people see what Cubo is for, not only what it is.
+Features show the product; use cases show it is not only for code (the maintainer's point). Every post is one idea,
+one clip, under 120 words, ending on a question that invites replies. Link to the repo in the first comment on
+LinkedIn (reach), in the bio on Instagram.
+
+- **Cadence:** Tuesday and Thursday, 09:00 Lisbon, on LinkedIn; the same clip as an Instagram Reel the same day.
+  Two a week builds a habit without tiring the audience; the launch post gets its first days alone.
+- **Order:** alternate a use case and a feature.
+- **Assets:** the Documentation Producer makes each clip in the launch-video style (music with credit, 16:9 for
+  LinkedIn, 9:16 for the Reel), two weeks ahead of the post.
+- **Measure:** impressions, reactions, comments and repo visits from linkedin.com/instagram.com per post. After six
+  posts keep the three best-performing themes and drop the weakest.
+
+| # | Date | Kind | Topic | Clip |
+| --- | --- | --- | --- | --- |
+| 1 | 2026-12-29 | Use case | A marketing team in Cubo is running this launch: strategy, posts, replies, metrics | New: the marketing floor |
+| 2 | 2026-12-31 | Feature | The review desk: finished work arrives with its diff and checks | the-review-desk.mp4 |
+| 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | New |
+| 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | the-attention-center.mp4 |
+| 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | New |
+| 6 | 2027-01-14 | Use case | Every change gets a reviewer and a tester, staffed automatically | New |
+| 7 | 2027-01-19 | Feature | Give a team a task: the lead splits and delegates | give-a-team-a-task.mp4 |
+| 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | New |
+| 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | New |
+| 10 | 2027-01-28 | Feature | Mix harnesses on one floor: Claude Code, Gemini CLI, Codex | New |
+| 11 | 2027-02-02 | Use case | The launch videos were made by an agent in Cubo | demo-30s.mp4 |
+| 12 | 2027-02-04 | Feature | Watch an agent test your app in its own browser, live | New |
 
 ## Calendar
 
@@ -232,3 +262,7 @@ weight shifts to the written article, newsletters and more directory listings.
   asking (drafts carry `approved-by: standing`; publish.mjs accepts it). Priorities reset for the post-launch days:
   replies first, the ACP directory PR moved up to today, then v0.2.0 and the article. Replied to two more LinkedIn
   comments with a new helper, scripts/linkedin-comments.mjs.
+
+- 2026-12-23 · Added the "One thing Cubo does" series at the maintainer's suggestion: two short posts a week on
+  LinkedIn and Instagram, alternating features and use cases, 12 topics to 2027-02-04, clips by the Documentation
+  Producer. It replaces the vague weekly follow-up. Starts 2026-12-29 so the launch post runs alone over Christmas.
