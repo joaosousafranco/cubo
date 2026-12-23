@@ -1,5 +1,7 @@
 # Automatic publishing
 
+**Since 2026-12-23 (later that day) the maintainer gave a standing authorization: the director publishes posts and replies to comments without asking.** Drafts then carry `approved-by: standing` with `approved: <hash>`, and `publish.mjs` accepts that in place of an app approval record. The app-approval flow below stays available for anything the maintainer wants to see first.
+
 How an approved post goes out on its own, and the one-time setup it needs. Decided with the maintainer on 2026-12-23:
 every channel goes through the marketing Chrome window: the real Google Chrome on this Mac, with a profile of its own
 under `~/Library/Application Support/cubo-marketing/`, separate from the maintainer's everyday Chrome and from the

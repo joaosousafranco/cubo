@@ -12,7 +12,7 @@
 // LOG.md's Published section; commit those changes through the usual PR.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,25 +93,40 @@ const parts = body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim());
 const [postText, firstComment] = parts;
 if (parts.length > 2 || (parts.length === 2 && kind !== 'linkedin')) fail('Only LinkedIn supports a second part (its first comment).');
 
+// Since 2026-12-23 the maintainer lets the marketing director publish without asking (standing authorization): a
+// draft merged on origin/main with `approved-by: standing` and `approved: <hash>` is enough. Otherwise the app's
+// approval record is required and consumed.
+const STANDING = 'standing';
 if (!dryRun) {
-  const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
-  let record;
-  try {
-    record = JSON.parse(readFileSync(recordPath, 'utf8'));
-  } catch {
-    fail('No approval from the app for this draft. Ask the maintainer to approve it in the Marketing strategy app.');
-  }
-  if (record.decision !== 'approve' || record.hash !== hash) fail('The draft changed since it was approved, or it was not approved. Ask again.');
-  if (meta.status !== 'approved' || meta.approved !== hash) fail('The draft does not record this approval: set status and approved, merge, then publish.');
+  if (meta.status !== 'approved' || meta.approved !== hash) fail('The draft does not record an approval of this exact content: set status and approved, merge, then publish.');
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
-  // One approval, one post: consume the record atomically before the browser opens. If anything fails after this,
-  // the maintainer checks the channel and approves again in the app.
-  try {
-    renameSync(recordPath, `${recordPath}.used-${Date.now()}`);
-  } catch {
-    fail('The approval was already used by another run. Ask the maintainer to approve again.');
+  if (meta['approved-by'] === STANDING) {
+    // One draft content, one post: a marker created exclusively before the browser opens, so a crash after posting
+    // never leads to a second post on a re-run.
+    const id = relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '');
+    mkdirSync(APPROVALS, { recursive: true, mode: 0o700 });
+    try {
+      writeFileSync(join(APPROVALS, `${id}.${hash}.standing-used`), new Date().toISOString(), { flag: 'wx', mode: 0o600 });
+    } catch {
+      fail('This exact draft was already published (or attempted). Check the channel; change the draft to post again.');
+    }
+  } else {
+    const recordPath = join(APPROVALS, `${relative(join(REPO, 'docs/marketing/drafts'), draftReal).replace(/\.md$/, '')}.json`);
+    let record;
+    try {
+      record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    } catch {
+      fail('No approval from the app for this draft.');
+    }
+    if (record.decision !== 'approve' || record.hash !== hash) fail('The draft changed since it was approved, or it was not approved.');
+    // One approval, one post: consume the record atomically before the browser opens.
+    try {
+      renameSync(recordPath, `${recordPath}.used-${Date.now()}`);
+    } catch {
+      fail('The approval was already used by another run.');
+    }
   }
 }
 // A LinkedIn post link the publisher may open and comment on: https://www.linkedin.com/feed/update/urn:li:<kind>:<id>.

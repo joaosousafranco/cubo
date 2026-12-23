@@ -122,12 +122,11 @@ speaking:
 
 ## Current priorities
 
-1. Maintainer reviews the three launch posts in the app (LinkedIn 13 Jan, Instagram Reel 14 Jan, r/ClaudeAI 20 Jan).
-2. Publishing is built and dry-run on all three channels; approved posts go out on their day.
-3. LinkedIn launch post and Instagram Reel with the launch videos (with music), for approval in the app.
-4. Answer every first outside issue or discussion within a day.
-4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
-5. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
+1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
+2. Ecosystem listings: the ACP clients directory PR is open (#3189, watch for review); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
+3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
+4. The "How I built Cubo" article, then a LinkedIn follow-up post with one of the feature clips each week.
+5. Answer every first outside issue or discussion within a day.
 
 ## Calendar
 
@@ -140,7 +139,7 @@ speaking:
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
 | 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
-| 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
+| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Opened, in review |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
 | 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
@@ -183,8 +182,10 @@ weight shifts to the written article, newsletters and more directory listings.
   posted by the maintainer from their own browser after approval, like LinkedIn and Instagram.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
-- **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
-  maintainer rewrites, and only the maintainer answers comments.
+- **Standing authorization (2026-12-23, later):** "Dont ask me to approve anything, post and reply to comments on your
+  own." The director publishes posts and replies to comments without asking, and logs every one in LOG.md. Venues
+  whose rules require a human (awesome-claude-code's form) or the maintainer's own mail (newsletters) stay with the
+  maintainer. Communities that ban AI-written posts are avoided rather than tricked.
 - **One quiet launch, done well.** README, video and v0.2.0 ready first; then LinkedIn and Reddit in the same week.
 
 ## Changelog
@@ -227,3 +228,7 @@ weight shifts to the written article, newsletters and more directory listings.
   (likely the account's age or karma, or the self-promotion filter). Lesson: check a subreddit's karma and age rules
   and build some history there before posting; do not repost. Next: a modmail to ask for review, only with the
   maintainer's approval of its text.
+- 2026-12-23 · The maintainer removed the approval step: the director now publishes and replies on their behalf without
+  asking (drafts carry `approved-by: standing`; publish.mjs accepts it). Priorities reset for the post-launch days:
+  replies first, the ACP directory PR moved up to today, then v0.2.0 and the article. Replied to two more LinkedIn
+  comments with a new helper, scripts/linkedin-comments.mjs.
