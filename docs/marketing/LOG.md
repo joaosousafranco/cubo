@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · decision · The maintainer approved the three launch posts after the previews (macOS confirm in the app): LinkedIn 13 Jan, Instagram Reel 14 Jan, r/ClaudeAI 20 Jan; schedule kept
+- 2026-12-23 · delivered · LinkedIn launch v2 (an office is not only for code; link in a first comment); music on all six videos; post previews before every approval
 - 2026-12-23 · delivered · Automatic publishing ready: dry runs passed on LinkedIn, Instagram and r/ClaudeAI (nothing posted)
 - 2026-12-23 · delivered · Instagram launch Reel caption drafted for approval
 - 2026-12-23 · delivered · GitHub link-card image uploaded (docs/marketing/social-preview.png)
