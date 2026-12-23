@@ -6,10 +6,11 @@ description: Record a post the maintainer approved in the Marketing strategy app
 # Publish an approved post
 
 Nothing goes out without the maintainer's approval of the exact draft. The approval is bound to the content hash
-(sha256 of JSON `[channel, proposed, headline, link, media, media git blob id, body]`, first 12 hex characters; the same
+(sha256 of JSON `[channel, proposed, headline, link, media, media git blob id, flair, body]`, first 12 hex characters; the same
 in `state.mjs`, `decide.mjs` and `publish.mjs`), so it covers the video's bytes too. The app's Approve button
 (`decide.mjs`) writes the approval record to `~/Library/Application Support/cubo-marketing/approvals/<id>.json`;
-`publish.mjs` requires that record for the current hash. Never write or edit those records yourself.
+`publish.mjs` requires that record for the current hash and consumes it (renames it to `.used-<time>`) before
+the browser opens: one approval, one post. If a run fails after that, check the channel and ask for approval again. Never write or edit those records yourself.
 
 ## When the app sends "APPROVED draft <id> … hash <h>"
 
