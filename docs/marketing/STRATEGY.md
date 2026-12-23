@@ -141,8 +141,8 @@ speaking:
 | 2026-12-23 | Link-card image uploaded in Settings (no API for it) | GitHub | Maintainer | Waiting for the maintainer |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
-| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer posts (after approval) | Drafted |
-| 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Maintainer posts (after approval) | Planned |
+| 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Maintainer posts (after approval) | Drafted |
+| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Maintainer posts (after approval) | Planned |
 | 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Maintainer posts from their own account (after approval) | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
@@ -203,3 +203,7 @@ weight shifts to the written article, newsletters and more directory listings.
   the floor browser is too slow.
 - 2026-12-23 · Reddit confirmed as the maintainer's own account (offered on the deck); deck v3 drawn with every decision so
   far, including posting from the maintainer's own browser.
+- 2026-12-23 · New launch videos in a motion-graphics style (floating real-UI cards, headlines, logo end card) after the
+  maintainer asked for catchier videos than screen recordings: launch-30s.mp4 (16:9) and launch-reel.mp4 (9:16). The
+  maintainer asked for posting to be automatic after approval; the connection method (APIs or a browser) waits for
+  their choice.

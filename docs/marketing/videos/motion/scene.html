@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cubo launch video scene</title>
+<!--
+  One scene, two layouts: scene.html?f=wide (1920x1080) or scene.html?f=reel (1080x1920).
+  Everything on screen is a pure function of time: window.setTime(seconds). render.mjs sets the time and screenshots each frame.
+  Cards are real UI element screenshots in assets/cards/ (see ../README.md for how they are captured).
+-->
+<style>
+  :root { --ink:#161A2B; --paper:#F6F7FB; --accent:#A5A6FF; --indigo:#6366F1; --muted:#9AA1BD; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#0c0e19; overflow:hidden; }
+  #stage { position:relative; width:var(--W); height:var(--H); overflow:hidden; background:var(--ink);
+    font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif; color:var(--paper); }
+  #bg, #floor, #glow, #grain, #vignette { position:absolute; inset:0; pointer-events:none; }
+  #floor { top:var(--horizon); background:linear-gradient(to bottom, rgba(165,166,255,.14), rgba(165,166,255,.03) 35%, rgba(0,0,0,.25) 100%); }
+  #line { position:absolute; left:0; right:0; top:var(--horizon); height:2px; margin-top:-1px;
+    background:linear-gradient(90deg, transparent, rgba(165,166,255,.0) 8%, #A5A6FF 50%, rgba(165,166,255,.0) 92%, transparent);
+    box-shadow:0 0 18px 2px rgba(165,166,255,.55), 0 0 90px 14px rgba(99,102,241,.35); }
+  #vignette { background:radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,14,.55) 100%); }
+  #grain { opacity:.05; mix-blend-mode:overlay; }
+  #world { position:absolute; inset:0; transform-style:preserve-3d; }
+  .card { position:absolute; left:0; top:0; will-change:transform;
+    -webkit-box-reflect:below 4px linear-gradient(to bottom, transparent 0, transparent 58%, rgba(255,255,255,.16) 100%);
+    box-shadow:0 50px 90px -24px rgba(0,0,0,.65), 0 14px 34px rgba(0,0,0,.35), 0 0 60px rgba(99,102,241,.10); border-radius:var(--r); }
+  .card .in { position:relative; overflow:hidden; border-radius:var(--r); background:var(--paper); }
+  .card img { display:block; width:100%; height:auto; }
+  .card img.layer2 { position:absolute; left:0; top:0; }
+  .card .edge { position:absolute; inset:0; border-radius:var(--r); pointer-events:none;
+    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55), inset 0 0 0 4px rgba(165,166,255,.12);
+    background:linear-gradient(120deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,0) 28%, rgba(255,255,255,0) 72%, rgba(165,166,255,.18) 100%); }
+  .ring { position:absolute; border-radius:12px; pointer-events:none; opacity:0; border:3px solid var(--accent); box-shadow:0 0 0 0 rgba(165,166,255,.7); }
+  .cover { position:absolute; left:0; bottom:0; width:19%; height:15%; background:var(--paper); }
+  /* text */
+  #brand { position:absolute; display:flex; align-items:center; gap:14px; left:var(--mx); top:var(--my); }
+  #brand img { height:var(--bh); display:block; border-radius:22%; }
+  #brand svg { height:calc(var(--bh) * .52); display:block; }
+  #tag { position:absolute; right:var(--mx); top:var(--my); font-size:var(--ts); letter-spacing:.22em; color:var(--muted); font-weight:600; height:var(--bh); display:flex; align-items:center; }
+  #foot { position:absolute; left:var(--mx); bottom:var(--my); font-size:var(--fs); letter-spacing:.2em; color:rgba(154,161,189,.7); font-weight:600; }
+  .blk { position:absolute; left:var(--hx); top:var(--hy); width:var(--hw); opacity:0; }
+  .kick { font-size:var(--ks); letter-spacing:.24em; color:var(--accent); font-weight:700; margin-bottom:var(--kg); }
+  .ln { font-size:var(--hs); line-height:1.03; font-weight:700; letter-spacing:-.028em; will-change:transform,opacity,filter; }
+  .ln.a { color:var(--accent); text-shadow:0 0 50px rgba(99,102,241,.55); }
+  .sub { font-size:var(--ss); line-height:1.35; color:var(--muted); margin-top:var(--sg); max-width:var(--sw); font-weight:500; }
+  /* end card */
+  #end { position:absolute; inset:0; opacity:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  #end .tile { width:var(--es); height:var(--es); border-radius:22.5%; box-shadow:0 40px 90px -20px rgba(0,0,0,.7), 0 0 120px rgba(99,102,241,.45), inset 0 0 0 1.5px rgba(255,255,255,.35); display:block; }
+  #end .wm { height:var(--ews); margin-top:calc(var(--es) * .22); display:block; }
+  #end .one { font-size:var(--os); font-weight:650; letter-spacing:-.02em; margin-top:var(--og); }
+  #end .row { font-size:var(--rs); letter-spacing:.2em; color:var(--muted); font-weight:600; margin-top:calc(var(--og) * .8); }
+  #end .cta { margin-top:calc(var(--og) * .8); font-size:var(--cs); font-weight:650; color:#fff; padding:.62em 1.5em; border-radius:999px;
+    background:linear-gradient(180deg, #7678F5, #4F46E5); box-shadow:0 18px 50px -10px rgba(99,102,241,.8), inset 0 1px 0 rgba(255,255,255,.35); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div><div id="floor"></div><div id="glow"></div><div id="line"></div>
+  <div id="world"></div>
+  <div id="vignette"></div>
+  <div id="brand"><img src="assets/brand/cubo-icon.svg" alt=""><span id="wm"></span></div>
+  <div id="tag">AN OFFICE FOR YOUR CODING AGENTS</div>
+  <div id="foot">REAL UI · DEMO AGENTS ON A SAMPLE PROJECT</div>
+  <div id="blocks"></div>
+  <div id="end">
+    <img class="tile" src="assets/brand/cubo-icon.svg" alt="">
+    <span id="ewm"></span>
+    <div class="one">An office for your coding agents.</div>
+    <div class="row">OPEN SOURCE · FREE · ON YOUR MACHINE</div>
+    <div class="cta">github.com/joaosousafranco/cubo</div>
+  </div>
+  <svg id="grain" width="100%" height="100%"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.4 -.2"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+</div>
+<script>
+const Q = new URLSearchParams(location.search);
+const REEL = Q.get('f') === 'reel';
+const W = REEL ? 1080 : 1920, H = REEL ? 1920 : 1080;
+const FMT = REEL
+  ? { rc:[540,1225], sx:1.08, sy:1.35, sc:1.16, horizon:1800, hx:70, hy:300, hw:940, hs:104, ks:22, kg:22, ss:32, sg:20, sw:900, mx:56, my:60, bh:54, ts:0, fs:15, es:250, ews:70, os:50, og:44, rs:20, cs:34, r:20, persp:2000, hanchor:'top' }
+  : { rc:[1385,515], sx:1.06, sy:1.05, sc:1.12, horizon:930, hx:120, hy:540, hw:820, hs:104, ks:19, kg:26, ss:30, sg:26, sw:640, mx:64, my:56, bh:60, ts:17, fs:14, es:230, ews:78, os:60, og:50, rs:21, cs:34, r:22, persp:2300, hanchor:'center' };
+const root = document.documentElement.style;
+const vars = { W:W+'px', H:H+'px', horizon:FMT.horizon+'px', hx:FMT.hx+'px', hy:FMT.hy+'px', hw:FMT.hw+'px', hs:FMT.hs+'px', ks:FMT.ks+'px', kg:FMT.kg+'px', ss:FMT.ss+'px', sg:FMT.sg+'px', sw:FMT.sw+'px', mx:FMT.mx+'px', my:FMT.my+'px', bh:FMT.bh+'px', ts:FMT.ts+'px', fs:FMT.fs+'px', es:FMT.es+'px', ews:FMT.ews+'px', os:FMT.os+'px', og:FMT.og+'px', rs:FMT.rs+'px', cs:FMT.cs+'px', r:FMT.r+'px' };
+for (const k in vars) root.setProperty('--'+k, vars[k]);
+if (REEL) document.getElementById('tag').style.display = 'none';
+
+// the drawn wordmark (docs/brand/cubo-wordmark.svg), recoloured to the paper colour
+const WM = c => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 0 164 60" style="height:100%;display:block"><g fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M27.9 28.1A14 14 0 1 0 27.9 47.9"/><path d="M44 24V38a14 14 0 0 0 28 0M72 24V52"/><path d="M86 6V52"/><circle cx="100" cy="38" r="14"/><circle cx="140" cy="38" r="14"/></g></svg>`;
+document.getElementById('wm').innerHTML = WM('#F6F7FB'); document.getElementById('wm').style.height = (FMT.bh*.5)+'px';
+document.getElementById('ewm').innerHTML = WM('#F6F7FB'); document.getElementById('ewm').style.cssText = `display:block;height:${FMT.ews}px;margin-top:${FMT.es*.22}px`;
+
+// ---- easing ----
+const clamp = (x,a=0,b=1) => Math.min(b, Math.max(a, x));
+const EZ = { io:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2, out:x=>1-Math.pow(1-x,4), in:x=>x*x*x };
+
+// ---- cards: [t, x, y, z, ry, rx, rz, scale, opacity, ease?]  x,y = centre in the 16:9 design space (card region centre 1340,500)
+const hx = (i,x,y,z=0) => [x,y,z];
+const CARDS = [
+  { id:'newtask', w:480, img:'newtask', ph:0, k:[[.2,2150,540,-300,-38,4,0,.96,0,'out'],[1.6,1380,500,0,-17,3,-.5,1,1],[4.6,1330,495,60,-13,2,0,1,1,'io'],[6.2,1050,470,-420,-8,2,0,.9,0,'in']] },
+  { id:'floor', w:800, img:'floor-delegating', img2:'floor-attention', swap:[10.4,11.2], cover:true, ph:1.3, k:[[5.2,2200,470,-200,-30,6,0,1,0,'out'],[6.7,1290,470,0,-16,6,0,1,1],[10.2,1270,460,20,-14,5,0,1,1,'io'],[11.6,1130,350,-300,-10,4,0,.88,.5],[14.6,1100,315,-340,-8,4,0,.85,.45],[16.0,880,300,-700,-6,3,0,.7,0,'in']] },
+  { id:'wall', w:430, img:'wall', ph:2.1, k:[[6.4,1000,1000,100,-16,6,0,1,0,'out'],[7.9,1060,760,170,-14,5,0,1,1],[10.0,1050,752,180,-13,4,0,1,1,'io'],[11.0,880,880,0,-10,4,0,.9,0,'in']] },
+  { id:'attention', w:760, img:'attention', ph:.7, k:[[11.0,2300,560,-100,-30,4,0,1,0,'out'],[12.4,1400,520,60,-15,3,0,1,1],[14.8,1380,515,80,-13,3,0,1,1,'io'],[16.1,1300,500,-500,-8,2,0,.9,0,'in']],
+    ring:{ at:[13.6,14.6], box:[.0,.0,0,0] } },
+  { id:'approval', w:400, img:'approval', ph:2.7, k:[[11.8,1000,1010,120,-18,5,0,1,0,'out'],[13.1,1190,700,210,-15,4,0,1,1],[14.8,1180,696,220,-13,4,0,1,1,'io'],[15.9,1000,800,-300,-8,3,0,.9,0,'in']],
+    ring:{ at:[13.9,15.0], box:[.12,.67,.26,.15] } },
+  { id:'packet', w:700, img:'packet', ph:1.9, k:[[15.4,2300,480,-150,-34,3,0,1,0,'out'],[16.9,1280,470,0,-15,3,0,1,1],[19.9,1250,465,40,-12,3,0,1,1,'io'],[21.1,1100,450,-600,-8,2,0,.9,0,'in']] },
+  { id:'diffmerge', w:640, img:'diffmerge', ph:.3, k:[[16.4,2300,650,-50,-36,4,0,1,0,'out'],[18.0,1420,575,150,-19,4,0,1,1],[19.9,1390,570,170,-16,3,0,1,1,'io'],[21.0,1400,640,-500,-8,3,0,.9,0,'in']],
+    ring:{ at:[18.9,19.9], box:[.255,.87,.19,.06] } },
+  ...[['h-claude',1040,320],['h-gemini',1330,320],['h-codex',1620,320],['h-opencode',1185,690],['h-goose',1475,690]].map(([img,x,y],i) => ({
+    id:img, w:270, img, ph:i*1.1, k:[[20.5+i*.22,x+520,y+60,-300,-32,4,0,1,0,'out'],[22.0+i*.22,x,y,i>2?60:0,-14,3,0,1,1],[24.6,x-10,y,i>2?80:20,-12,3,0,1,1,'io'],[25.2,x-200,y,-600,-8,3,0,.9,0,'in']] }))
+];
+
+// ---- headline blocks: [in, out, kicker, [[line, accent?]...], sub]
+const BLOCKS = [
+  [.5, 5.0,  '01 · THE TASK',     [['Give a team',0],['a task.',1]],               'Pick a person, a type, or let the office choose.'],
+  [5.5,10.0, '02 · THE TEAM',     [['They split',0],['the work.',1]],              'A product owner hands the build and the review to colleagues.'],
+  [10.5,15.0,'03 · YOUR ATTENTION',[['Only what',0],['needs you',0],['reaches you.',1]], 'Approvals and questions in one place.'],
+  [15.5,20.0,'04 · THE REVIEW',   [['Review,',0],['then merge.',1]],               'Summary, checks and the diff. Then merge, pull request or keep the branch.'],
+  [20.5,24.9,'05 · THE HARNESSES',[['Any ACP',0],['harness.',1]],                  'Claude Code, Gemini CLI, Codex, OpenCode, Goose or your own, mixed on one floor.'],
+];
+const END = [25.5, 26.6];
+
+// reel time remap: reel seconds -> design (30 s) seconds. Beats are compressed, the end card keeps its length.
+const BEATS = [0.2, 5.2, 10.2, 15.2, 20.2];
+function remap(t) {
+  if (!REEL) return t;
+  const RB = 3.15, rs = i => .15 + i*RB;
+  const i = Math.min(4, Math.floor((t - .15) / RB));
+  if (t < .15) return t;
+  if (t >= rs(5)) return 25.2 + (t - rs(5));   // the end card plays at 1x, from design time 25.2
+  const l = t - rs(i), s = BEATS[i];
+  const pts = [[0,0],[1.15,1.6],[2.0,3.7],[RB,5.0]];                                      // [local reel, local design]
+  for (let j = 1; j < pts.length; j++) if (l <= pts[j][0]) return s + pts[j-1][1] + (l - pts[j-1][0]) / (pts[j][0] - pts[j-1][0]) * (pts[j][1] - pts[j-1][1]);
+  return s + 5.0;
+}
+window.REEL_DURATION = 19.3;
+
+// ---- build DOM ----
+const world = document.getElementById('world');
+world.style.perspective = FMT.persp + 'px';
+for (const c of CARDS) {
+  const el = document.createElement('div'); el.className = 'card'; el.id = 'c-' + c.id;
+  el.style.width = (c.w * FMT.sc) + 'px';
+  el.innerHTML = `<div class="in"><img src="assets/cards/${c.img}.png" alt="">${c.img2 ? `<img class="layer2" src="assets/cards/${c.img2}.png" alt="" style="opacity:0">` : ''}${c.cover ? '<div class="cover"></div>' : ''}<i class="edge"></i></div>`;
+  if (c.ring) { const r = document.createElement('i'); r.className = 'ring'; el.appendChild(r); c.ringEl = r; }
+  world.appendChild(el); c.el = el; c.l2 = el.querySelector('.layer2'); c.inner = el.querySelector('.in');
+}
+const blocksEl = document.getElementById('blocks');
+for (const b of BLOCKS) {
+  const d = document.createElement('div'); d.className = 'blk';
+  d.innerHTML = `<div class="kick">${b[2]}</div>` + b[3].map(([t,a]) => `<div class="ln${a?' a':''}">${t}</div>`).join('') + `<div class="sub">${b[4]}</div>`;
+  blocksEl.appendChild(d); b.el = d; b.lns = [...d.querySelectorAll('.kick,.ln,.sub')];
+}
+if (FMT.hanchor === 'center') for (const b of BLOCKS) b.el.style.transform = 'translateY(-50%)';
+
+function sample(k, t) {
+  if (t <= k[0][0]) return k[0].slice(1, 9).map((v,i) => i===7 ? 0 : v);
+  for (let i = 1; i < k.length; i++) {
+    if (t <= k[i][0]) {
+      const a = k[i-1], b = k[i], p = EZ[b[9] || 'io'](clamp((t - a[0]) / (b[0] - a[0])));
+      return a.slice(1, 9).map((v, j) => v + (b[j+1] - v) * p);
+    }
+  }
+  return k[k.length-1].slice(1, 9).map((v,i) => i===7 ? 0 : v);
+}
+
+window.setTime = (tr) => {
+  const t = remap(tr);
+  // camera: slow pan of the vanishing point
+  world.style.perspectiveOrigin = `${FMT.rc[0] + Math.sin(t*.35)*70}px ${FMT.rc[1] - 40 + Math.cos(t*.27)*30}px`;
+  document.getElementById('glow').style.background =
+    `radial-gradient(ellipse 62% 55% at ${REEL ? 55 : 70 + Math.sin(t*.25)*6}% ${REEL ? 62 : 38}%, rgba(99,102,241,.30), transparent 70%),` +
+    `radial-gradient(ellipse 60% 40% at ${20 + Math.cos(t*.22)*8}% 100%, rgba(165,166,255,.14), transparent 70%),` +
+    `radial-gradient(ellipse 80% 14% at 50% ${FMT.horizon}px, rgba(165,166,255,.20), transparent 70%)`;
+  document.getElementById('bg').style.background = `linear-gradient(180deg, #1a1f36 0%, #161A2B 55%, #121526 100%)`;
+  const endT = clamp((t - END[0]) / (END[1] - END[0]));
+  const brandOut = 1 - clamp((t - 24.9) / .5);
+  document.getElementById('brand').style.opacity = clamp(t / .8) * brandOut;
+  document.getElementById('tag').style.opacity = clamp((t - .3) / .8) * brandOut;
+  document.getElementById('foot').style.opacity = clamp((t - .6) / .8) * brandOut;
+  for (const c of CARDS) {
+    let [x,y,z,ry,rx,rz,s,o] = sample(c.k, t);
+    const dr = Math.sin(t*.55 + c.ph) , dr2 = Math.cos(t*.43 + c.ph);
+    const X = FMT.rc[0] + (x - 1340) * FMT.sx + (REEL && c.id === 'wall' ? 40 : 0), Y = FMT.rc[1] + (y - 500) * FMT.sy;
+    c.el.style.opacity = o;
+    c.el.style.visibility = o < .003 ? 'hidden' : 'visible';
+    c.el.style.transform = `translate3d(${X}px, ${Y + dr*9}px, ${z * (REEL ? .8 : 1) + dr2*14}px) translate(-50%,-50%) rotateX(${rx + dr2*1.3}deg) rotateY(${ry + dr*2.4}deg) rotateZ(${rz}deg) scale(${s})`;
+    if (c.l2) { const p = clamp((t - c.swap[0]) / (c.swap[1] - c.swap[0])); c.l2.style.opacity = p; }
+    if (c.ringEl) {
+      const [a, b] = c.ring.at, p = clamp((t - a) / (b - a)); const [bx, by, bw, bh] = c.ring.box;
+      const on = p > 0 && p < 1 && bw > 0;
+      const pulse = (p * 2.2) % 1;
+      Object.assign(c.ringEl.style, { left:(bx*100)+'%', top:(by*100)+'%', width:(bw*100)+'%', height:(bh*100)+'%',
+        opacity: on ? Math.sin(Math.min(1,p*1.2) * Math.PI) * (1 - pulse * .6) : 0,
+        transform: `scale(${1 + pulse * .22})`, boxShadow:`0 0 ${10 + pulse*24}px rgba(165,166,255,${.8 - pulse*.5})` });
+    }
+    // the cards leave when the end card arrives
+    if (t > 24.9) { c.el.style.opacity = o * (1 - clamp((t - 24.9) / .4)); }
+  }
+  for (const b of BLOCKS) {
+    const [tin, tout] = b; let any = 0;
+    b.lns.forEach((el, i) => {
+      const p = EZ.out(clamp((t - tin - i*.11) / .75)), q = EZ.in(clamp((t - tout - i*.04) / .4));
+      const op = p * (1 - q); any = Math.max(any, op);
+      el.style.opacity = op; el.style.transform = `translateY(${(1-p)*38 - q*26}px)`; el.style.filter = `blur(${(1-p)*8 + q*6}px)`;
+    });
+    b.el.style.opacity = any > 0.001 ? 1 : 0;
+  }
+  const e = document.getElementById('end'), ep = EZ.out(endT);
+  e.style.opacity = ep; e.style.transform = `translateY(${(1-ep)*30}px) scale(${.96 + ep*.04})`;
+  e.children[0].style.transform = `scale(${.9 + ep*.1})`;
+};
+window.READY = Promise.all([...document.images].map(i => i.decode ? i.decode().catch(()=>{}) : 1)).then(() => { window.setTime(0); return true; });
+</script>
+</body>
+</html>
