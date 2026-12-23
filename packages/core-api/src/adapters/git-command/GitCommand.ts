@@ -73,7 +73,13 @@ export class GitCommand {
           );
         },
       );
-      if (input !== undefined) child.stdin!.end(input);
+      if (input !== undefined) {
+        // Git may exit before it reads all its input (a failure found at once): writing then breaks the pipe. What git
+        // printed and its exit code, given to the callback above, already tell the outcome, so the broken pipe adds
+        // nothing and must not go unhandled.
+        child.stdin!.on('error', () => undefined);
+        child.stdin!.end(input);
+      }
     });
   }
 
