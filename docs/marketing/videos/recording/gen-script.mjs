@@ -21,6 +21,8 @@ export function applyDiscount(total: number, code: string, today: string): numbe
 `;
 const test = `import { describe, expect, it } from 'vitest';
 import { applyDiscount } from './applyDiscount';
+const D = process.env.DEMO_DIR;
+if (!D) throw new Error('Set DEMO_DIR to the private folder reset.sh printed (see ../README.md).');
 
 describe('applyDiscount', () => {
   it('takes 10% off with HARBOR10', () => {
@@ -64,4 +66,4 @@ const steps = [
     say: 'Looks correct. Expiry and the zero floor are covered by the tests. One suggestion: move the code list out of the module once there are more than a handful.' },
   { match: '*', say: 'Discount codes are ready for you to review.\n\n- A code takes a percentage off the order total; an unknown or expired code changes nothing, and the total never goes below zero.\n- Grace built it with two tests, and they pass.\n- Edsger reviewed it: correct, with one small suggestion for later.' },
 ];
-writeFileSync('/tmp/demo-scripts/demo-script.json', JSON.stringify(steps, null, 1));
+writeFileSync(`${D}/scripts/demo-script.json`, JSON.stringify(steps, null, 1));
