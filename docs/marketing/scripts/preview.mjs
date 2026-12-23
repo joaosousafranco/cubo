@@ -4,6 +4,8 @@
 //
 // Usage: node docs/marketing/scripts/preview.mjs <out-dir> <draft.md>[=<composer-screenshot>] ...
 // The page goes to <out-dir>/index.html (keep it outside the repository: screenshots show the signed-in feed).
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +29,11 @@ const cards = args.map((arg, i) => {
   if (!m) throw new Error(`No front matter in ${draft}`);
   const meta = Object.fromEntries(m[1].split('\n').map((l) => /^(\w+):\s*(.*)$/.exec(l)).filter(Boolean).map((x) => [x[1], x[2]]));
   const body = m[2].trim();
+  let blob = '';
+  if (meta.media) {
+    try { blob = execFileSync('git', ['-C', REPO, 'rev-parse', `origin/main:${meta.media}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { blob = 'missing'; }
+  }
+  const hash = createHash('sha256').update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', blob, meta.flair ?? '', body])).digest('hex').slice(0, 12);
   const channel = meta.channel ?? '';
   const kind = /linkedin/i.test(channel) ? 'linkedin' : /instagram/i.test(channel) ? 'instagram' : /reddit/i.test(channel) ? 'reddit' : 'other';
   let poster = '';
@@ -49,7 +56,7 @@ const cards = args.map((arg, i) => {
   const above = fold ? `<div class="fold">The first ~${fold} characters show before “…more”:<br><i>${esc(body.slice(0, fold))}…</i></div>` : '';
   const order = kind === 'reddit' ? `${title}${flair}${media}<div class="text">${linkify(body)}</div>` : `<div class="text">${linkify(body)}</div>${media}`;
   return `<section>
-    <header><h2>${esc(meta.title ?? basename(draft))}</h2><p>${esc(channel)} · ${esc(meta.proposed ?? '')} · ${esc(meta.status ?? '')}</p></header>
+    <header><h2>${esc(meta.title ?? basename(draft))}</h2><p>${esc(channel)} · ${esc(meta.proposed ?? '')} · ${esc(meta.status ?? '')} · fingerprint <b>${hash}</b></p></header>
     <div class="row">
       <div class="col"><h4>How it will look</h4><div class="post ${kind}">${head}${order}</div>${above}</div>
       ${shotFile ? `<div class="col"><h4>Real composer (dry run, nothing posted)</h4><img class="shot" src="${shotFile}" alt=""></div>` : ''}

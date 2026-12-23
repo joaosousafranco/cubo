@@ -55,31 +55,37 @@ const hash = createHash('sha256')
   .slice(0, 12);
 if (hash !== seenHash) fail(`Draft ${id} changed since it was shown. Refresh and review it again.`);
 
-// An approval needs a human click on a native macOS dialog, so a process that runs this command cannot approve on
-// its own. Cancel is the default; no answer within five minutes counts as Cancel. The text goes in as an argument,
+// An approval needs a human click on a native macOS dialog. This makes approving on the maintainer's behalf much
+// harder, not impossible: a process of the same user with accessibility rights could still click it. Cancel is the default; no answer within five minutes counts as Cancel. The text goes in as an argument,
 // never into the script.
 if (decision === 'approve') {
-  const preview = (meta.headline ? `${meta.headline}\n\n` : '') + match[2].trim().slice(0, 280);
+  if (mediaBlob === 'missing') fail(`Not approved: the video ${meta.media} is not on origin/main.`);
+  const body = match[2].trim();
+  const LIMIT = 1500;
+  const preview = (meta.headline ? `${meta.headline}\n\n` : '') + body.slice(0, LIMIT);
   const summary = [
     `Approve this post for publishing?`,
     '',
     `${meta.channel ?? ''} · ${meta.proposed ?? ''}`,
-    meta.media ? `Video: ${meta.media.split('/').pop()}` : '',
+    meta.media ? `Video: ${meta.media} (${mediaBlob.slice(0, 12)})` : '',
+    meta.link ? `Link: ${meta.link}` : '',
     meta.flair ? `Flair: ${meta.flair}` : '',
     '',
-    `${preview}${match[2].trim().length > 280 ? '…' : ''}`,
+    `${preview}${body.length > LIMIT ? `…\n\n(${body.length - LIMIT} more characters: the full text is on the preview page)` : ''}`,
+    '',
+    `Draft ${id} · fingerprint ${hash} (the preview page shows the same)`,
   ].filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
   let answer = '';
   try {
     answer = execFileSync(
-      'osascript',
+      '/usr/bin/osascript',
       [
         '-e', 'on run argv',
         '-e', 'display dialog (item 1 of argv) with title "Cubo marketing: approve post" buttons {"Cancel", "Approve"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300',
         '-e', 'end run',
         summary,
       ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/usr/bin:/bin' } },
     );
   } catch {
     fail('Not approved: the confirmation was cancelled.');
