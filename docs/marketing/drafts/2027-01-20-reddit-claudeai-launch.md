@@ -5,7 +5,9 @@ proposed: 2027-01-20 09:00 US Eastern
 status: pending-approval
 headline: I built a free desktop app where Claude Code agents work as a team (product owner, engineer, reviewer, QA)
 link: https://github.com/joaosousafranco/cubo
-notes: Upload docs/marketing/videos/launch-30s.mp4 with the post; the music credit at the end is required by its CC BY 4.0 licence. Subreddit rules and flair are UNVERIFIED - read the sidebar and wiki before posting; a "Built with Claude" flair existed in 2025 (used for an official contest), check it is still current. Rewrite in your own words (AI-written posts get called out), disclose authorship as below, attach the demo GIF, and answer comments personally.
+media: docs/marketing/videos/launch-30s.mp4
+flair: Built with Claude
+notes: Upload docs/marketing/videos/launch-30s.mp4 with the post; the music credit at the end is required by its CC BY 4.0 licence. Checked 2026-12-23 in the subreddit itself: a flair is required and "Built with Claude" exists; rule 7 asks that a showcase helps educate and inspire, rule 9 asks for the relevant flair. Rewrite in your own words (AI-written posts get called out), disclose authorship as below, attach the demo GIF, and answer comments personally.
 ---
 Disclosure: I am the author. Cubo is free and open source (Apache-2.0), and there is nothing to buy.
 

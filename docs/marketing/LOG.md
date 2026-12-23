@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · delivered · Automatic publishing ready: dry runs passed on LinkedIn, Instagram and r/ClaudeAI (nothing posted)
+- 2026-12-23 · delivered · Instagram launch Reel caption drafted for approval
 - 2026-12-23 · delivered · GitHub link-card image uploaded (docs/marketing/social-preview.png)
 - 2026-12-23 · decision · All publishing through the marketing Chrome window (LinkedIn, Instagram, Reddit); APIs set aside
 - 2026-12-23 · delivered · Music added to the launch videos (Beauty Flow, Kevin MacLeod, CC BY 4.0; credit line in every post); the maintainer approved the videos for use
