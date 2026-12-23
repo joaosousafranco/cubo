@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · published · Modmail to r/ClaudeAI asking to review the removed launch post (approved by the maintainer); delivery unconfirmed, watch the inbox for an answer
 - 2026-12-23 · published · Reply to a commenter's comment on the LinkedIn launch post (review desk and failing checks), approved by the maintainer
 - 2026-12-23 · decision · The maintainer asked the director to watch the LinkedIn launch post's comments for two days (until 2026-12-25) and reply, especially to real conversations
 - 2026-12-23 · published · Instagram Reel reposted uncropped (9:16); the first upload, cropped to a square by Instagram, was deleted at the maintainer's request
