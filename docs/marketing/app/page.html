@@ -231,7 +231,7 @@
               const actions = sent.has(key)
                 ? [h('span', { class: 'pill done' }, t.sent)]
                 : confirming && confirming.id === key
-                  ? [h('button', { class: confirming.kind === 'approve' ? 'primary' : 'danger', disabled: deciding, onclick: () => { run(confirming.kind === 'approve' ? 'approve-post' : 'reject-post', key); sent.add(key); confirming = null; render(); } }, confirming.kind === 'approve' ? t.confirmApprove : t.confirmReject),
+                  ? [h('button', { class: confirming.kind === 'approve' ? 'primary' : 'danger', disabled: deciding, onclick: () => { run(confirming.kind === 'approve' ? 'approve-post' : 'reject-post', `${key}-${a.hash}`); sent.add(key); confirming = null; render(); } }, confirming.kind === 'approve' ? t.confirmApprove : t.confirmReject),
                      h('button', { onclick: () => { confirming = null; render(); } }, t.cancel)]
                   : [h('button', { class: 'primary', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'approve' }; render(); } }, t.approve),
                      h('button', { class: 'danger', disabled: deciding, onclick: () => { confirming = { id: key, kind: 'reject' }; render(); } }, t.reject)];

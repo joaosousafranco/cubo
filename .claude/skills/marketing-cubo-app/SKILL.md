@@ -24,8 +24,9 @@ tool `apps_install` pointing at that folder.
     `## Manual` (Date, Key, Value, Note); `## Referrers (latest 14 days)` bullets; "Targets are for YYYY-MM-DD".
   - `LOG.md`: `- <date> · <kind> · <text>` bullets under `## Activity` and `## Published`.
   - Drafts: frontmatter per the `marketing-social-post` skill; `status: pending-approval` shows under Pending approvals.
-- Approve / Reject on the page send the draft id as `CUBO_INPUT`; `decide.mjs` checks the draft is pending on
-  origin/main and prints a request with the body's hash for the app's lead (the Growth & Marketing Director type).
+- Approve / Reject on the page send `<draft id>-<hash shown>` as `CUBO_INPUT`; `decide.mjs` refuses a draft that is not
+  pending on origin/main or whose hash (channel, proposed, headline, link and body) changed since it was shown, and
+  prints a request with that hash for the app's lead (the Growth & Marketing Director type).
   The lead publishes only if the hash still matches.
 
 ## Change procedure

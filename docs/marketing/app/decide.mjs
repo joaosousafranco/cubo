@@ -1,13 +1,14 @@
 // The maintainer's decision on a pending draft, from the app's Approve / Reject buttons.
 //   git show origin/main:docs/marketing/app/decide.mjs | node --input-type=module - approve|reject
-// The draft id comes from the CUBO_INPUT env var (set by the office from the page). The draft must exist on origin/main
+// CUBO_INPUT (set by the office from the page) is `<draft id>-<hash shown on the page>`; a draft changed since it
+// was shown is refused, so a decision always applies to the exact text, channel and time the maintainer saw. The draft must exist on origin/main
 // with `status: pending-approval`; otherwise nothing is printed and no task starts. What it prints is the request for
 // the app's lead, with the content hash so the lead publishes only the exact text the maintainer saw.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 const decision = process.argv.slice(1).find((arg) => arg === 'approve' || arg === 'reject');
-const id = (process.env.CUBO_INPUT ?? '').trim();
+const input = /^([a-z0-9][a-z0-9-]{0,120})-([0-9a-f]{12})$/.exec((process.env.CUBO_INPUT ?? '').trim());
 
 function fail(message) {
   process.stderr.write(`${message}\n`);
@@ -15,7 +16,8 @@ function fail(message) {
 }
 
 if (!decision) fail('Say approve or reject.');
-if (!/^[a-z0-9][a-z0-9-]{0,120}$/.test(id)) fail('No valid draft id was given.');
+if (!input) fail('No valid draft id and hash were given.');
+const [, id, seenHash] = input;
 
 let text;
 try {
@@ -36,7 +38,11 @@ const meta = Object.fromEntries(
     .map((line) => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim().replace(/^(["'])(.*)\1$/, '$2')]),
 );
 if (meta.status !== 'pending-approval') fail(`Draft ${id} is ${meta.status ?? 'without a status'}, not pending approval.`);
-const hash = createHash('sha256').update(match[2].trim()).digest('hex').slice(0, 12);
+const hash = createHash('sha256')
+  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', match[2].trim()]))
+  .digest('hex')
+  .slice(0, 12);
+if (hash !== seenHash) fail(`Draft ${id} changed since it was shown. Refresh and review it again.`);
 
 const where = `docs/marketing/drafts/${id}.md`;
 if (decision === 'approve') {
@@ -44,7 +50,7 @@ if (decision === 'approve') {
     [
       `The maintainer APPROVED the draft "${meta.title ?? id}" in the Marketing strategy app.`,
       '',
-      `- Draft: ${where} on origin/main, content hash ${hash} (sha256 of the body, first 12 hex characters).`,
+      `- Draft: ${where} on origin/main, content hash ${hash} (first 12 hex characters of sha256 over JSON [channel, proposed, headline, link, body], as in decide.mjs).`,
       `- Channel: ${meta.channel ?? 'not set'}. Proposed time: ${meta.proposed ?? 'not set'}.`,
       '',
       'Publish exactly that text, unchanged, on that channel at that time, through an integration the maintainer has',
