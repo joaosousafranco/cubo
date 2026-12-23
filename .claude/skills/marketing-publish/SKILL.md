@@ -48,3 +48,16 @@ frontmatter. Videos with the Beauty Flow music must keep the three-line CC BY cr
 - The window's profile (`~/Library/Application Support/cubo-marketing/`) holds the maintainer's sign-ins: never print,
   copy or commit anything from it. Only one process can use it at a time.
 - Publish only on the channel, from the account, and on the day the approved draft says.
+
+## Previews first (maintainer's rule, 2026-12-23)
+
+Before the maintainer approves a post, and again before it goes out, show them the preview:
+
+1. Run `node docs/marketing/scripts/publish.mjs <draft> --dry-run` for each post: it fills the real composer and saves a
+   screenshot (nothing is posted).
+2. Build the page: `node docs/marketing/scripts/preview.mjs /tmp/mkt-preview/site <draft>=<screenshot> ...` (outside
+   the repository: screenshots show the signed-in feed; never commit them).
+3. Serve it on loopback (`python3 -m http.server 8791 --bind 127.0.0.1` in that folder) and open it in your test
+   browser so it shows in the maintainer's side pane. Ask them to validate.
+4. Publish only after they validated the preview and approved in the app. Anything changed afterwards needs a new
+   preview and approval.
