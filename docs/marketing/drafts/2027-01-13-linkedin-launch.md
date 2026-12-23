@@ -2,7 +2,8 @@
 title: Cubo launch post
 channel: LinkedIn
 proposed: 2026-12-23 13:00 Europe/Lisbon
-status: approved
+status: published
+published: 2026-12-23 https://www.linkedin.com/feed/update/urn:li:activity:7541490803248918528/
 approved: 0cbd60d9cf91
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/launch-30s.mp4
