@@ -1,0 +1,37 @@
+// Full-viewport shots (1440x900 at 2x, light theme) of the "Launch" floor for series-01. Run after reset-series.sh, from $DEMO_DIR/scripts.
+import { launch, token, base } from './lib.mjs';
+const D = process.env.DEMO_DIR; const S = `${D}/shots`;
+const b = await launch();
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
+const p = await ctx.newPage();
+const hide = (which) => p.evaluate((which) => { for (const t of which) { for (const el of [...document.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim().startsWith(t))) { let n = el; while (n.parentElement && n.parentElement.getBoundingClientRect().width <= (t === 'Visitors' ? 205 : 335) && n.parentElement.getBoundingClientRect().left < 300) n = n.parentElement; const r = n.getBoundingClientRect(); if (r.left < 300 && r.height < 400) n.style.visibility = 'hidden'; } } }, which);
+const unhide = () => p.evaluate(() => document.querySelectorAll('*').forEach((e) => { if (e.style.visibility === 'hidden') e.style.visibility = ''; }));
+const shot = (n) => p.screenshot({ path: `${S}/L-${n}.png` });
+await p.goto(`${base}/?token=${token}`);
+await p.getByRole('button', { name: 'New task' }).waitFor();
+await p.waitForTimeout(1500);
+await hide(['Visitors', 'The wall']); await shot('idle'); await unhide();
+await p.getByRole('button', { name: 'New task' }).click();
+await p.getByPlaceholder(/Describe the task/).fill('Plan the launch posts and answer comments');
+await p.getByText('A specific person', { exact: true }).click();
+await p.waitForTimeout(800);
+await shot('newtask-a');
+await shot('newtask');
+await p.getByRole('button', { name: /^Give (task|to)/ }).click();
+await p.waitForTimeout(500);
+const seen = new Set();
+for (let i = 0; i < 80; i++) { await p.waitForTimeout(500); const txt = await p.evaluate(() => document.body.innerText);
+  const mark = async (k, cond, hides = ['Visitors']) => { if (!seen.has(k) && cond) { seen.add(k); await hide(hides); await shot(k); await unhide(); } };
+  await mark('wall-a', /hands .Write the launch/.test(txt));
+  await mark('wall-b', /hands .Answer the comments/.test(txt) && /Write posts\/launch-post|Write replies/.test(txt));
+  await mark('wall-clean', /hands .Answer the comments/.test(txt) && /Write posts\/launch-post|Write replies/.test(txt), ['Visitors', 'The wall']);
+  if (/Open in Review/.test(txt)) break; }
+await p.waitForTimeout(1200);
+await hide(['Visitors', 'The wall']); await shot('ready'); await unhide();
+await p.getByText('Open in Review').first().click();
+await p.waitForTimeout(2500);
+await shot('review-top');
+await p.getByText('posts/launch-post.md', { exact: true }).first().click();
+await p.waitForTimeout(1200);
+await shot('review-post');
+await b.close();

@@ -1,0 +1,20 @@
+// Part 2 of series-03: Review of the two copies, then Accept. Run after capture-folder.mjs, same office.
+import { launch, token, base } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+const D = process.env.DEMO_DIR; const S = `${D}/shots`;
+const b = await launch();
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
+const p = await ctx.newPage();
+const shot = (n) => p.screenshot({ path: `${S}/F-${n}.png` });
+await p.goto(`${base}/review?token=${token}`);
+await p.waitForTimeout(2000);
+await p.mouse.move(700, 880);
+await shot('rev-list');
+await p.getByText('Proposal: new pricing').first().click();
+await p.waitForTimeout(1500);
+await shot('rev-proposal');
+await p.getByText("proposal.md").last().first().click();
+await p.waitForTimeout(1500);
+await shot('rev-proposal-diff');
+console.log(await p.evaluate(() => document.body.innerText.slice(0, 2500)));
+await b.close();

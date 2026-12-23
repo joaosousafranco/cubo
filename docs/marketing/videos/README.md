@@ -111,6 +111,54 @@ DEMO_DIR=$DEMO_DIR zsh "$CUBO_REPO"/docs/marketing/videos/motion/capture/crop-ca
 `crop-cards.sh` holds the crop rectangles in CSS pixels; adjust them if the layout moves. The capture hides the "Visitors"
 box and the wall where a card should not show them.
 
+## Series clips ("One thing Cubo does")
+
+Short clips for the weekly series in [STRATEGY.md](../STRATEGY.md) (LinkedIn 16:9, Instagram Reel 9:16), in the launch-video style
+(dark stage, real UI cards, one accent word, the Hub mark end card, the same music with the same credit as above). Files are in
+[`series/`](series/). H.264, yuv420p, `+faststart`, AAC 192 kbps, about -16 LUFS. In the 9:16 cuts the headline sits at the top and the
+cards between y 830 and 1590, clear of Instagram's top and bottom bars.
+
+| Post | Files | Length | Size | Shows |
+| --- | --- | --- | --- | --- |
+| 1 · use case, 2026-12-29 | [`series-01-marketing-team-16x9.mp4`](series/series-01-marketing-team-16x9.mp4) · [`…-9x16.mp4`](series/series-01-marketing-team-9x16.mp4) · poster [`series-01-marketing-team-poster.png`](series/series-01-marketing-team-poster.png) | 18.6 s | 6.5 MB · 7.2 MB | A floor staffed with a Growth & Marketing Director, a Content Writer and a Community Manager; the task "Plan the launch posts and answer comments"; the director hands the post and the replies to colleagues; the draft post arrives in Review. |
+| 2 · feature, 2026-12-31 | [`series-02-review-desk-9x16.mp4`](series/series-02-review-desk-9x16.mp4) · poster [`series-02-review-desk-poster.png`](series/series-02-review-desk-poster.png) | 16.3 s | 5.1 MB | The Reel cut of [`the-review-desk.mp4`](the-review-desk.mp4) (16:9 already above): summary and checks, the diff with line comments, merge / pull request / keep. Same Harbor Shop cards as the launch videos. |
+| 3 · use case, 2027-01-05 | [`series-03-folder-floor-16x9.mp4`](series/series-03-folder-floor-16x9.mp4) · [`…-9x16.mp4`](series/series-03-folder-floor-9x16.mp4) · poster [`series-03-folder-floor-poster.png`](series/series-03-folder-floor-poster.png) | 18.4 s | 6.1 MB · 6.7 MB | A floor that is a plain folder (no git) of documents; two tasks, each on its own copy ("Own copy"); both come back for review; the diff, then Accept writes the changes to the folder (FEATURES.md J11). |
+
+Captions (the music credit above goes at the end of each, as for the launch videos):
+
+- **series-01:** Cubo is not only for code. A Growth & Marketing Director, a Content Writer and a Community Manager on one floor: give them a task, they split the work, and a draft arrives for your review. Any work you can describe, you can staff. What would you staff first?
+- **series-02:** Finished work arrives as a packet: a summary, the checks the floor ran and the diff with line comments. Then merge, ask for a pull request or keep the branch. What do you check first when you review?
+- **series-03:** Not only code: a floor can be a plain folder of documents. Two tasks, each on its own copy, and the changes come back when you accept them. What folder would you hand to a team?
+
+What is real and what is scripted: the floors, people, delegation, own copies, Review and Accept are the real office; the agent content (titles,
+steps, the post text, the replies, the contract edits) is the demo ACP agent described under
+[What the recordings are, honestly](#what-the-recordings-are-honestly). The three marketing roles are agent types made for the demo office
+(they are not built in). The folder floor is the made-up "Harbor Café fit-out" (proposal, contract, notes).
+
+Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s.
+
+### Re-making the series clips
+
+The clips are data: [`series/clips.js`](series/clips.js) (headlines, card positions and timings per format), drawn by
+[`series/scene.html`](series/scene.html) and rendered by [`series/render.mjs`](series/render.mjs). Needs Node 26, `ffmpeg` and the
+repository's `node_modules`.
+
+```bash
+cd docs/marketing/videos/series
+node render.mjs series-01 wide series-01-marketing-team-16x9.mp4 --music 30     # ~8 min each; --music is the start second in the track
+node render.mjs series-01 reel series-01-marketing-team-9x16.mp4 --music 30
+node render.mjs series-02 reel series-02-review-desk-9x16.mp4 --music 44.444
+node render.mjs series-03 wide series-03-folder-floor-16x9.mp4 --music 83.333
+node render.mjs series-03 reel series-03-folder-floor-9x16.mp4 --music 83.333
+node render.mjs series-01 wide series-01-marketing-team-poster.png --still 13.2   # a poster; --sheet 0:18:1.5 gives a contact sheet
+```
+
+The silent masters (`*-silent.mp4`) are rebuilt by the render and not committed. The cards in `series/assets/cards/` come from a real
+office on the demo agent; to re-capture them follow "Re-recording after a UI change" below (copy `recording/` to `$DEMO_DIR/scripts`),
+then `CUBO_REPO=… DEMO_DIR=… zsh series/capture/run-capture.sh` (a new temporary `CUBO_HOME`, port 4617, never `~/.cubo`): it sets up
+the "Launch" and "Fit-out" floors (`reset-series.sh`, `setup-series.mjs`, `series-script.mjs`), drives them
+(`capture-launch.mjs`, `capture-folder*.mjs`) and crops the cards (`crop-series-cards.sh`).
+
 ## Screen recordings
 
 Silent screen recordings with short on-screen captions, for the README and as longer cuts. All are 1280×720 (16:9), light theme, H.264 `.mp4`.
