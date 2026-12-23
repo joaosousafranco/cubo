@@ -1,0 +1,66 @@
+// Builds demo-acp-agent.mts from the repo's fake ACP agent: same agent, plus a scripted "demo" layer
+// (named steps, realistic file content, pauses) read from demo-script.json. Nothing else changes.
+import { readFileSync, writeFileSync } from 'node:fs';
+const src = readFileSync(process.argv[2], 'utf8');
+let out = src;
+const must = (needle, repl) => { if (!out.includes(needle)) throw new Error('missing ' + needle); out = out.replace(needle, repl); };
+
+must("import * as acp from '@agentclientprotocol/sdk';", `import * as acp from '@agentclientprotocol/sdk';
+import { readFileSync as demoRead } from 'node:fs';
+
+type DemoStep = { match: string; title?: string; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
+  then?: { call?: { tool: string; args: Record<string, unknown> }[]; write?: { path: string; content: string }[]; commit?: boolean; permission?: { title: string; kind?: string; yes: string; no: string } } };
+const demoSteps = (): DemoStep[] => JSON.parse(demoRead(process.env.DEMO_SCRIPT ?? 'demo-script.json', 'utf8'));
+const demoUsed = new Set<string>();
+const demoSleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+`);
+
+// task names
+must("if (text.startsWith('Name this task')) return 'Background named task';", `if (text.startsWith('Name this task')) {
+    const asked = text.split('The task:\\n')[1] ?? '';
+    const step = demoSteps().find((s) => s.title && asked.includes(s.match));
+    return step?.title ?? asked.split('\\n')[0]!.slice(0, 40);
+  }`);
+
+must("const command = commandOf(text);", `const demo = demoSteps().find((s) => s.match !== '*' && text.includes(s.match) && !demoUsed.has(sessionId + s.match)) ?? (commandOf(text) ? undefined : demoSteps().find((s) => s.match === '*'));
+    if (demo) {
+      if (demo.match !== '*') demoUsed.add(sessionId + demo.match);
+      if (demo.plan) await say({ sessionUpdate: 'plan', entries: demo.plan.map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending', priority: 'medium' })) });
+      let n = 0;
+      for (const tool of demo.tools ?? []) {
+        n += 1;
+        const toolCallId = 'demo-' + turn + '-' + n;
+        await say({ sessionUpdate: 'tool_call', toolCallId, title: tool.title, kind: tool.kind as acp.ToolKind, status: 'in_progress' });
+        await demoSleep(tool.ms ?? 1500);
+        await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+        if (demo.plan?.[n]) await say({ sessionUpdate: 'plan', entries: demo.plan.map((content, i) => ({ content, status: i < n ? 'completed' : i === n ? 'in_progress' : 'pending', priority: 'medium' })) });
+      }
+      await demoSleep(demo.ms ?? 0);
+      const then = demo.then;
+      let reply = demo.say ?? '';
+      for (const one of then?.call ?? []) reply = (reply ? reply + '\\n\\n' : '') + (await callOfficeTool(sessionId, one.tool, one.args));
+      if (then?.write) {
+        const folder = sessionFolders.get(sessionId) ?? process.cwd();
+        for (const file of then.write) {
+          mkdirSync(dirname(join(folder, file.path)), { recursive: true });
+          writeFileSync(join(folder, file.path), file.content);
+        }
+        if (then.commit) {
+          const git = (...args: string[]) => execFileSync('git', args, { cwd: folder, stdio: 'ignore' });
+          git('add', '--', ...then.write.map((file) => file.path));
+          git('-c', 'user.name=Grace Hopper', '-c', 'user.email=agent@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', demo.title ?? 'Update');
+        }
+      }
+      if (then?.permission) {
+        await say({ sessionUpdate: 'tool_call', toolCallId: 'demo-perm', title: then.permission.title, kind: (then.permission.kind ?? 'execute') as acp.ToolKind, status: 'pending' });
+        const answer = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: 'demo-perm', title: then.permission.title, kind: (then.permission.kind ?? 'execute') as acp.ToolKind }, options: [ { optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' } ] });
+        const ok = answer.outcome.outcome === 'selected' && answer.outcome.optionId === 'allow';
+        await say({ sessionUpdate: 'tool_call_update', toolCallId: 'demo-perm', status: ok ? 'completed' : 'failed' });
+        reply = (reply ? reply + '\\n\\n' : '') + (ok ? then.permission.yes : then.permission.no);
+      }
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply || 'Done.' } });
+      await say({ sessionUpdate: 'usage_update', used: 12000 * turn, size: CONTEXT_WINDOW });
+      return { stopReason: 'end_turn' };
+    }
+    const command = commandOf(text);`);
+writeFileSync('demo-acp-agent.mts', out);
