@@ -2,10 +2,10 @@
 title: CFP talk - Managing AI coding agents like a team (AI Engineer Europe)
 channel: CFP AI Engineer Europe 2027
 proposed: 2026-12-30
-status: pending-approval
+status: rejected
 headline: Managing AI coding agents like a team: what an office of agents taught me
 link: https://www.ai.engineer/europe/2027/cfp
-notes: Event 17-19 Feb 2027, ExCeL London. CFP closes 31 Dec 2026 23:59 US Pacific (verified on ai.engineer/europe on 2026-12-23; the form itself, on Sessionboard, refused automated reading, so check its fields and length limits when you submit). Suggested track Leadership (both days), else Product Engineering. Multiple submissions are welcome. Submit through the organisers' form yourself; replace <maintainer bio> before sending.
+notes: REJECTED 2026-12-23: the maintainer does not want to give talks. Event 17-19 Feb 2027, ExCeL London. CFP closes 31 Dec 2026 23:59 US Pacific (verified on ai.engineer/europe on 2026-12-23; the form itself, on Sessionboard, refused automated reading, so check its fields and length limits when you submit). Suggested track Leadership (both days), else Product Engineering. Multiple submissions are welcome. Submit through the organisers' form yourself; replace <maintainer bio> before sending.
 ---
 ## Title
 

@@ -5,6 +5,10 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · decision · Maintainer: no talks, no Show HN; README rework approved; videos with posts; author as name + LinkedIn
+- 2026-12-23 · strategy · Strategy reworked after the review deck; Scorecard added (is it working, and why)
+- 2026-12-23 · delivered · README rework on the task branch, waiting for the demo GIF
+- 2026-12-23 · decision · CFP and Show HN drafts rejected; X and Bluesky threads on hold
 - 2026-12-23 · delivered · CFP talk for AI Engineer Europe 2027, closes 2026-12-31 (drafts/2026-12-30-cfp-ai-engineer-europe.md)
 - 2026-12-23 · delivered · CFP talk for JNation 2027, closes 2027-01-08 (drafts/2027-01-07-cfp-jnation.md)
 - 2026-12-23 · delivered · CFP talk for dxday AI Edition 2027, closes 2027-01-10 (drafts/2027-01-09-cfp-dxday.md)

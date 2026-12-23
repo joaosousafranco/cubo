@@ -2,10 +2,10 @@
 title: CFP talk - Managing AI coding agents like a team (JNation)
 channel: CFP JNation 2027
 proposed: 2027-01-07
-status: pending-approval
+status: rejected
 headline: Your next team members are AI agents: how to manage them like a team
 link: https://sessionize.com/jnation-2027/
-notes: JNation, 25-26 May 2027, Convento São Francisco, Coimbra. CFP closes 8 Jan 2027 23:59 GMT (verified on Sessionize 2026-12-23). Conference-day tech sessions are 25 or 50 min; submit as 50 min, topic Artificial Intelligence (secondary: Methodologies or Architectures). The maintainer is based in Portugal, which suits a Portuguese community conference. Broad audience (Java/JVM and web), so the talk avoids any one language or stack. Replace <maintainer bio> before sending.
+notes: REJECTED 2026-12-23: the maintainer does not want to give talks. JNation, 25-26 May 2027, Convento São Francisco, Coimbra. CFP closes 8 Jan 2027 23:59 GMT (verified on Sessionize 2026-12-23). Conference-day tech sessions are 25 or 50 min; submit as 50 min, topic Artificial Intelligence (secondary: Methodologies or Architectures). The maintainer is based in Portugal, which suits a Portuguese community conference. Broad audience (Java/JVM and web), so the talk avoids any one language or stack. Replace <maintainer bio> before sending.
 ---
 ## Title
 

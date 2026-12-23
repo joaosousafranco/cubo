@@ -2,9 +2,9 @@
 title: README landing page proposal (top of README)
 channel: GitHub README
 proposed: 2026-12-30
-status: draft
+status: approved
 link: https://github.com/joaosousafranco/cubo
-notes: Replaces README.md from the top down to (not including) "## Download"; everything from Download on stays. Needs docs/screenshots/demo.gif recorded first (30 s; until then use docs/screenshots/future-light.jpg). Facts copied from the README. The two extra proposals below the marker are for you to decide; they go on branch marketing/readme-landing, never main directly.
+notes: APPROVED 2026-12-23 by the maintainer ("do the readme rework"); applied to README.md, merging once the demo GIF exists. Replaces README.md from the top down to (not including) "## Download"; everything from Download on stays. Needs docs/screenshots/demo.gif recorded first (30 s; until then use docs/screenshots/future-light.jpg). Facts copied from the README. The two extra proposals below the marker are for you to decide; they go on branch marketing/readme-landing, never main directly.
 ---
 <p align="center">
   <img src="docs/brand/cubo-mark.svg" alt="" width="72" height="72"><br>
