@@ -1,0 +1,25 @@
+// Part 3 of series-03: the decision, Accept for both copies, then the floor's own files. Run after capture-folder2.mjs, same office.
+import { launch, token, base } from './lib.mjs';
+const D = process.env.DEMO_DIR; const S = `${D}/shots`;
+const b = await launch();
+const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
+const p = await ctx.newPage();
+const shot = (n) => p.screenshot({ path: `${S}/F-${n}.png` });
+await p.goto(`${base}/review?token=${token}`);
+await p.waitForTimeout(2000);
+await p.getByText('Proposal: new pricing').first().click();
+await p.waitForTimeout(1500);
+await p.mouse.move(1000, 400); await p.mouse.wheel(0, 900); await p.waitForTimeout(700);
+await shot('rev-decision');
+await p.getByRole('button', { name: 'Accept', exact: true }).click();
+await p.waitForTimeout(2500);
+await p.mouse.move(1000, 400); await shot('accepted-1');
+await p.getByText('Contract: fix the dates').first().click();
+await p.waitForTimeout(1500);
+await p.mouse.move(1000, 400); await p.mouse.wheel(0, 900); await p.waitForTimeout(700);
+await shot('rev-contract');
+await p.getByRole('button', { name: 'Accept', exact: true }).click();
+await p.waitForTimeout(2500);
+await shot('accepted-2');
+console.log(await p.evaluate(() => document.body.innerText.slice(0, 700)));
+await b.close();
