@@ -2,7 +2,8 @@
 title: Ask r/ClaudeAI moderators to review the removed launch post
 channel: Reddit modmail r/ClaudeAI
 proposed: 2026-12-23 15:00 Europe/Lisbon
-status: pending-approval
+status: published
+published: 2026-12-23 sent to r/ClaudeAI modmail (approved by the maintainer in chat; the form cleared without an error, but Reddit shows no sent copy, so delivery is unconfirmed)
 headline: Removed post: free open-source app built with Claude Code
 link: https://www.reddit.com/r/ClaudeAI/comments/1yrt2t1/i_built_a_free_desktop_app_where_claude_code/
 notes: The launch post was removed by the moderators minutes after posting (no reason shown). A short, polite modmail is the accepted way to ask; reposting would count as spam. Sent by hand through the marketing Chrome window after approval (publish.mjs does not send modmail).
