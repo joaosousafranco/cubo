@@ -123,7 +123,7 @@ speaking:
 ## Current priorities
 
 1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
-2. Ecosystem listings: the ACP clients directory PR is open (#3189, watch for review); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
+2. Ecosystem listings: Cubo is in the ACP clients directory (merged 2026-12-23); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
 3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 4. The "One thing Cubo does" series: two short posts a week (features and use cases), from 2026-12-29; then the "How I built Cubo" article.
 5. Answer every first outside issue or discussion within a day.
@@ -174,7 +174,7 @@ LinkedIn (reach), in the bio on Instagram.
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
 | 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
-| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Opened, in review |
+| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Done, merged |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
 | 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
@@ -277,3 +277,4 @@ weight shifts to the written article, newsletters and more directory listings.
   in the first 1.5 s and no dead time.
 - 2026-12-23 · Clips 5, 6 and 8 delivered (#54). Topic 6 reworded: a reviewer and a tester are what a lead asks for,
   not a guarantee on every change; clip 6 is being re-rendered to match.
+- 2026-12-23 · Cubo listed in the official ACP clients directory (#3189 merged the same day). Watch agentclientprotocol.com in the referrers.
