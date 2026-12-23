@@ -1,0 +1,12 @@
+import { readFileSync } from 'node:fs';
+const log = readFileSync('/tmp/cubo-demo.log', 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+export const token = /token=([\w-]+)/.exec(log)[1];
+export const base = 'http://127.0.0.1:4617';
+const h = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+export const snapshot = async () => (await fetch(`${base}/api/snapshot`, { headers: h })).json();
+export const cmd = async (name, body = {}) => { const r = await (await fetch(`${base}/api/commands/${name}`, { method: 'POST', headers: h, body: JSON.stringify(body) })).json(); if (!r.ok) console.error(name, JSON.stringify(r.failure ?? r)); return r.value; };
+import { chromium } from 'playwright';
+import { readdirSync } from 'node:fs';
+const root = process.env.HOME + '/Library/Caches/ms-playwright/chromium_headless_shell-1260/';
+const dir = readdirSync(root).find((d) => d.startsWith('chrome-headless-shell'));
+export const launch = () => chromium.launch({ executablePath: root + dir + '/chrome-headless-shell' });

@@ -35,9 +35,9 @@ Behind, Ahead.
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
 | People find Cubo | Not started | 27 unique visitors in 14 days, almost all the maintainer; no listing, post or link points to the repo yet | README landing and demo video, then the ACP directory and awesome-claude-code listings |
-| Visitors try it | Not started | The README had no picture or quick start; unsigned binaries add a first-start step | Merge the README rework with the demo GIF; watch downloads against visitors |
+| Visitors try it | Not started | The README now has the demo GIF and a quick start, but nobody is sent to it yet; unsigned binaries still add a first-start step | Watch downloads against visitors once the launch posts go out |
 | A community forms | Not started | 0 outside issues, PRs or contributors; no good first issues or Discussions | Repository basics and 5 good first issues, after the maintainer's OK |
-| The maintainer's reputation grows | Not started | No author line yet; no LinkedIn posts about Cubo | Author line (in the README rework), then the LinkedIn launch post with the video |
+| The maintainer's reputation grows | Not started | The README now ends with the author line; no LinkedIn or Instagram posts yet | Maintainer signs in; LinkedIn launch post with the video on 2027-01-13 |
 
 ## Positioning
 
@@ -93,8 +93,8 @@ does not speak in public (see *Decisions*).
 
 | Rank | Channel | Status | Why | Effort |
 | --- | --- | --- | --- | --- |
-| 1 | GitHub README as landing page | In progress | Every other channel lands here; reworked with a promise, a demo GIF and a quick start, waiting for the GIF | Medium |
-| 2 | Short demo videos (silent, captioned) | In progress | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
+| 1 | GitHub README as landing page | Live | Every other channel lands here; now a promise, a demo GIF, what makes it different and a quick start | Medium |
+| 2 | Short demo videos (silent, captioned) | Ready | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
 | 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
 | 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
@@ -122,8 +122,8 @@ speaking:
 
 ## Current priorities
 
-1. Merge the README rework (promise, demo GIF, quick start, author line, honest npm line) as soon as the demo GIF is recorded.
-2. Record the demo videos: a 30 s tour and 2 or 3 clips for posts (Documentation Producer, in progress).
+1. Maintainer signs in to LinkedIn and Instagram in the floor browser.
+2. LinkedIn launch post and Instagram Reel with the demo videos, for approval in the app.
 3. Get the maintainer's OK for repository basics: topics, description, link-card image, Discussions on, 5 good first issues.
 4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
 5. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
@@ -134,8 +134,8 @@ speaking:
 | --- | --- | --- | --- | --- |
 | 2026-12-23 | Strategy, metrics baseline, marketing app on the floor | Repo | Director | Done |
 | 2026-12-23 | Strategy deck reviewed with the maintainer; talks and Show HN dropped | Repo | Director | Done |
-| 2026-12-30 | Demo videos recorded (30 s tour, 2 to 3 clips) | Video | Documentation Producer | In progress |
-| 2026-12-30 | README rework merged with the demo GIF | GitHub | Director | In progress |
+| 2026-12-23 | Demo videos recorded: 36 s tour and 3 clips (docs/marketing/videos) | Video | Documentation Producer | Done |
+| 2026-12-23 | README rework merged with the demo GIF | GitHub | Director | Done |
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2027-01-05 | Repository basics applied (after approval) | GitHub | Director | Waiting for approval |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
@@ -192,3 +192,4 @@ weight shifts to the written article, newsletters and more directory listings.
   every post; author shown as name plus LinkedIn; added the Scorecard (is it working, and why) that the app shows first.
 - 2026-12-23 · Deck v2 with the agreed plan; Instagram added (Reels from the same clips), X and Bluesky dropped;
   publishing through the floor browser after approval.
+- 2026-12-23 · Demo videos recorded (36 s tour + 3 clips) and the README rework merged with the GIF and author line.
