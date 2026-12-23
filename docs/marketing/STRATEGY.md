@@ -123,7 +123,7 @@ speaking:
 ## Current priorities
 
 1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
-2. Ecosystem listings now: the ACP clients directory PR (opened by the director); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
+2. Ecosystem listings: the ACP clients directory PR is open (#3189, watch for review); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
 3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 4. The "How I built Cubo" article, then a LinkedIn follow-up post with one of the feature clips each week.
 5. Answer every first outside issue or discussion within a day.
@@ -139,7 +139,7 @@ speaking:
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
 | 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
-| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06) | Ecosystem | Director | In progress |
+| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Opened, in review |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
 | 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
