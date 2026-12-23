@@ -31,7 +31,12 @@ export const fileContentSchema = z.discriminatedUnion('kind', [
 
 export const CHANGE_KINDS = ['modified', 'added', 'deleted', 'untracked', 'renamed'] as const;
 
-export const fileChangeSchema = z.object({ path: z.string(), change: z.enum(CHANGE_KINDS) });
+export const fileChangeSchema = z.object({
+  path: z.string(),
+  change: z.enum(CHANGE_KINDS),
+  /** The old path of a rename or a copy. */
+  from: z.string().optional(),
+});
 
 export const fileDiffSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), before: z.string(), after: z.string() }),

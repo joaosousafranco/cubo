@@ -146,11 +146,11 @@ describe('Files', () => {
         { path: 'src/app.ts', change: 'modified' },
         { path: 'new.ts', change: 'added' },
         { path: 'gone.ts', change: 'deleted' },
-        { path: 'renamed.ts', change: 'renamed' },
+        { path: 'renamed.ts', change: 'renamed', from: 'old.ts' },
         { path: 'notes.md', change: 'untracked' },
         { path: 'both.ts', change: 'modified' },
         { path: 'conflict.ts', change: 'modified' },
-        { path: 'copy.ts', change: 'added' },
+        { path: 'copy.ts', change: 'added', from: 'source.ts' },
         { path: 'odd.ts', change: 'modified' },
       ]);
     });

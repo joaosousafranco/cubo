@@ -48,4 +48,16 @@ export class FilesController {
   ): Promise<CommandResult> {
     return commandResult(await this.files.remove(floorId, workspaceId, path));
   }
+
+  @Command('files.commit')
+  async commit(
+    @CommandInput('files.commit') {
+      floorId,
+      workspaceId,
+      paths,
+      message,
+    }: ParsedCommand<'files.commit'>,
+  ): Promise<CommandResult> {
+    return commandResult(await this.files.commit(floorId, workspaceId, paths, message));
+  }
 }

@@ -27,12 +27,12 @@ import type { TaskCopy } from '../../models/TaskCopy';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
-import type { WorkspaceFailure } from '../../models/WorkspaceFailure';
+import { WorkspaceFailure } from '../../models/WorkspaceFailure';
 import { WorkspaceNotFoundFailure } from '../../models/WorkspaceNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FileOpener } from '../../ports/FileOpener';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { GitChanges } from '../../ports/GitChanges';
+import { type CommitPath, GitChanges } from '../../ports/GitChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FolderInspector } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -222,6 +222,43 @@ export class FilesService {
     }
     if (!this.usesGit(located)) return Ok([]);
     return this.git.status(located.workspace.path);
+  }
+
+  /**
+   * The chosen changes of a git workspace committed with a message, and the commit's short hash. Only paths among the
+   * workspace's current changes are committed, and a rename carries its old path; every other change stays as it was.
+   */
+  async commit(
+    floorId: string,
+    workspaceId: string,
+    paths: readonly string[],
+    message: string,
+  ): Promise<Result<string, FilesFailure | WorkspaceFailure>> {
+    const [located, failure] = await this.locate(floorId, workspaceId);
+    if (failure) return Fail(failure);
+    if (located.copy)
+      return Fail(
+        new WorkspaceFailure('A copy is not a git repository, so nothing can be committed in it.'),
+      );
+    if (!this.usesGit(located))
+      return Fail(
+        new WorkspaceFailure(
+          'This folder is not a git repository, so nothing can be committed in it.',
+        ),
+      );
+    const root = located.workspace.path;
+    const [changes, statusFailure] = await this.git.status(root);
+    if (statusFailure) return Fail(statusFailure);
+    const chosen: CommitPath[] = [];
+    for (const raw of paths) {
+      const [path, pathFailure] = this.fileRules.relativePath(raw);
+      if (pathFailure) return Fail(pathFailure);
+      const change = changes.find((candidate) => candidate.path === path);
+      if (!change || this.touchesGit(path)) return Fail(new InvalidPathFailure(raw));
+      if (!chosen.some((known) => known.path === path))
+        chosen.push({ path, ...(change.from ? { from: change.from } : {}) });
+    }
+    return this.git.commit(root, chosen, message);
   }
 
   /** A file as its last commit (or a copy's base) has it and as it is now. */
