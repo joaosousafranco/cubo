@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · decision · r/ClaudeAI launch goes out from the maintainer's own Reddit account; deck v3 drawn
 - 2026-12-23 · decision · Starter issues declined; posts go out from a system browser, not the floor browser
 - 2026-12-23 · delivered · Repository topics, description and Discussions live; link-card image ready (docs/marketing/social-preview.png)
 - 2026-12-23 · delivered · README rework live: promise, demo GIF, quick start, author line (README.md)
