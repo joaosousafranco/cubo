@@ -64,6 +64,14 @@
       .pill.done, .pill.published, .pill.approved { color: var(--ok); }
       .pill.wait { color: var(--warn); }
       .pill.drafted, .pill.review { color: var(--info); }
+      .score { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+      .score .card { display: flex; flex-direction: column; gap: 6px; border-left: 4px solid var(--border); }
+      .score .s-on { border-left-color: var(--ok); } .score .s-behind { border-left-color: var(--bad); }
+      .score .s-ahead { border-left-color: var(--primary); } .score .s-not { border-left-color: var(--muted); }
+      .score .goal { font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+      .score .goal .pill { margin-left: auto; }
+      .score .next { font-size: 12px; color: var(--brand); }
+      .delta { font-size: 11px; color: var(--muted); } .delta.up { color: var(--ok); }
       .approval { display: flex; flex-direction: column; gap: 8px; }
       .approval .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .approval .title { font-weight: 600; font-size: 14px; }
@@ -103,7 +111,7 @@
           sent: 'Sent to the director.', more: 'Show full text', less: 'Show less', channel: 'Channel', proposed: 'Proposed', part: 'Post',
           activity: 'Recent activity', channels: 'Channels', audiences: 'Audiences', referrers: 'Top referrers',
           date: 'Date', what: 'What', owner: 'Owner', status: 'Status', drafts: 'Drafts by status',
-          approveHint: 'Approving hands this exact text (checked by its hash) to the director to publish on the channel and time shown.',
+          score: 'Is it working?', next: 'Next', later: 'later', showLater: 'Show the later ones', hideLater: 'Hide the later ones', since: 'since', approveHint: 'Approving hands this exact text (checked by its hash) to the director to publish on the channel and time shown.',
         },
         pt: {
           title: 'Estratégia de marketing', refresh: 'Atualizar', refreshing: 'A atualizar…', from: 'De', at: 'atualizado',
@@ -116,13 +124,15 @@
           sent: 'Enviado ao diretor.', more: 'Ver texto completo', less: 'Ver menos', channel: 'Canal', proposed: 'Proposto', part: 'Publicação',
           activity: 'Atividade recente', channels: 'Canais', audiences: 'Públicos', referrers: 'Principais origens',
           date: 'Data', what: 'O quê', owner: 'Responsável', status: 'Estado', drafts: 'Rascunhos por estado',
-          approveHint: 'Aprovar entrega este texto exato (verificado pelo hash) ao diretor para o publicar no canal e hora indicados.',
+          score: 'Está a resultar?', next: 'A seguir', later: 'para mais tarde', showLater: 'Ver as de mais tarde', hideLater: 'Esconder as de mais tarde', since: 'desde', approveHint: 'Aprovar entrega este texto exato (verificado pelo hash) ao diretor para o publicar no canal e hora indicados.',
         },
       };
       let last = { state: null, running: [], language: 'en', theme: 'light' };
       let confirming = null;
       const sent = new Set();
       const expanded = new Set();
+      let showLater = false;
+      const statusLabel = { pt: { 'Not started': 'Por começar', 'On track': 'No caminho certo', Behind: 'Atrasado', Ahead: 'Adiantado' } };
 
       function h(tag, props, ...children) {
         const el = document.createElement(tag);
@@ -210,6 +220,7 @@
             h('div', { class: 'name' }, m.name, m.live && h('span', { class: 'live', title: t.live }), h('span', { class: `tag ${m.goal}`, style: 'margin-left:auto' }, t[m.goal] || m.goal)),
             h('div', { class: 'value' }, fmt(m.current, language), ' ', h('small', null, `/ ${fmt(m.target, language)} ${t.target}`)),
             h('div', { class: 'bar' }, h('i', { style: `width:${pct.toFixed(1)}%` })),
+            m.previous && m.current !== null && h('div', { class: `delta ${m.current > m.previous.value ? 'up' : ''}` }, `${m.current - m.previous.value >= 0 ? '+' : ''}${fmt(m.current - m.previous.value, language)} ${t.since} ${m.previous.date}`),
             spark(m.history),
             h('div', { class: 'src' }, `${m.source} · ${t.baseline} ${fmt(m.baseline, language)}`));
         }));
@@ -223,9 +234,13 @@
             h('td', null, md(c.what), h('div', { class: 'why' }, `${c.channel} · ${c.owner}`)),
             h('td', null, h('span', { class: `pill ${statusClass(c.status)}` }, c.status))))));
 
+        const horizon = new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10);
+        const soon = state.approvals.filter((a) => !a.proposed || a.proposed.slice(0, 10) <= horizon);
+        const laterOnes = state.approvals.filter((a) => !soon.includes(a));
+        const visible = showLater ? state.approvals : soon;
         const approvals = state.approvals.length === 0
           ? h('div', { class: 'card empty' }, t.noApprovals)
-          : h('div', { class: 'grid' }, state.approvals.map((a) => {
+          : h('div', { class: 'grid' }, visible.map((a) => {
               const key = a.id;
               const deciding = running.includes('approve-post') || running.includes('reject-post');
               const actions = sent.has(key)
@@ -257,8 +272,16 @@
 
         const counts = Object.entries(state.draftCounts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
 
+        const scoreClass = (s) => (/on track/i.test(s) ? 's-on' : /behind/i.test(s) ? 's-behind' : /ahead/i.test(s) ? 's-ahead' : 's-not');
+        const lang = language === 'pt' ? 'pt' : 'en';
+        const score = h('div', { class: 'score' }, (state.scorecard || []).map((g) => h('div', { class: `card ${scoreClass(g.status)}` },
+          h('div', { class: 'goal' }, g.goal, h('span', { class: `pill ${/on track|ahead/i.test(g.status) ? 'done' : /behind/i.test(g.status) ? 'wait' : ''}` }, (statusLabel[lang] || {})[g.status] || g.status)),
+          h('div', { class: 'why' }, md(g.why)),
+          g.next && h('div', { class: 'next' }, `${t.next}: ${md(g.next)}`))));
         app.replaceChildren(header,
-          h('h2', null, t.approvals, h('span', { class: 'count' }, state.approvals.length)), approvals,
+          (state.scorecard || []).length ? h('h2', null, t.score) : null, (state.scorecard || []).length ? score : null,
+          h('h2', null, t.approvals, h('span', { class: 'count' }, soon.length), laterOnes.length ? h('span', { style: 'text-transform:none;letter-spacing:0' }, `+${laterOnes.length} ${t.later}`) : null), approvals,
+          laterOnes.length ? h('button', { class: 'link', onclick: () => { showLater = !showLater; render(); } }, showLater ? t.hideLater : t.showLater) : null,
           h('h2', null, t.glance), hero,
           h('h2', null, t.metrics, state.targetDate && h('span', { style: 'text-transform:none;letter-spacing:0' }, `${t.target} ${t.by} ${state.targetDate}`)), metrics,
           state.referrers.length ? h('p', { class: 'why' }, `${t.referrers}: ${state.referrers.join(' · ')}`) : null,

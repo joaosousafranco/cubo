@@ -1,10 +1,10 @@
 ---
-title: Why I built Cubo (soft launch)
+title: Cubo launch post
 channel: LinkedIn
-proposed: 2027-01-07 09:00 Europe/Lisbon
+proposed: 2027-01-13 09:00 Europe/Lisbon
 status: pending-approval
 link: https://github.com/joaosousafranco/cubo
-notes: Soft launch to your warm network a week before Show HN; attach a screenshot of the office (docs/screenshots/future-light.jpg) or the demo GIF. Put the link in the post, not the first comment, unless you prefer that habit. About 1,200 characters.
+notes: The launch post (no Show HN now). Attach the 30 s demo video (docs/marketing/videos/demo-30s.mp4) once recorded. Rewrite in your own words if anything does not sound like you. About 1,200 characters.
 ---
 For the past months I have worked with a team of coding agents every day. The surprising part was not what they could do. It was what I became: the bottleneck.
 
