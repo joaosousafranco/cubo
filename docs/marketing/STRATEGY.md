@@ -139,7 +139,12 @@ LinkedIn (reach), in the bio on Instagram.
   Two a week builds a habit without tiring the audience; the launch post gets its first days alone.
 - **Order:** alternate a use case and a feature.
 - **Assets:** the Documentation Producer makes each clip in the launch-video style (music with credit, 16:9 for
-  LinkedIn, 9:16 for the Reel), two weeks ahead of the post.
+  LinkedIn, 9:16 for the Reel), two weeks ahead of the post. The director may also make a video for any post when it
+  will clearly work better than a still.
+- **Video rule (maintainer, 2026-12-23): short and high-impact.** 8-12 s (never over 15 s); the hook (headline plus the
+  most striking UI moment) on screen in the first 1.5 s, no logo or slow intro first; one idea, at most two headline
+  beats, a cut every 3-4 s with motion all the time; readable with the sound off; music with its credit; a 1.5 s end
+  card. A clip that misses this is recut before it is posted.
 - **Measure:** impressions, reactions, comments and repo visits from linkedin.com/instagram.com per post. After six
   posts keep the three best-performing themes and drop the weakest.
 
@@ -266,3 +271,5 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Added the "One thing Cubo does" series at the maintainer's suggestion: two short posts a week on
   LinkedIn and Instagram, alternating features and use cases, 12 topics to 2027-02-04, clips by the Documentation
   Producer. It replaces the vague weekly follow-up. Starts 2026-12-29 so the launch post runs alone over Christmas.
+- 2026-12-23 · Video rule from the maintainer: videos are welcome wherever they work, but must be short (8-12 s, at most
+  15 s) and high-impact, with the hook in the first 1.5 s. Added to the series section.
