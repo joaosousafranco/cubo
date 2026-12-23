@@ -185,7 +185,7 @@ or from the bell. When the work ends, a task that changed files arrives in **Rev
 on a git floor you merge it, open a pull request or keep the branch; on a folder without git you accept it, request
 changes or drop it.
 
-You now have a running office. The [README](../README.md#using-the-office) describes everything else the office does.
+You now have a running office. [USING-THE-OFFICE.md](USING-THE-OFFICE.md) describes everything else the office does.
 
 ## When something goes wrong
 
