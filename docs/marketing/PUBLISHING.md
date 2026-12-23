@@ -11,8 +11,9 @@ floor browser.
    under *Waiting for your OK*.
 2. The maintainer approves or rejects it in the app. The approval is tied to that exact text: any change after it
    needs a new approval.
-3. On the proposed day, the director publishes exactly the approved text and video through the marketing Chrome
-   window.
+3. The director records the approval (`status: approved`, `approved: <hash>` in the draft). On the proposed day,
+   `scripts/publish.mjs` publishes exactly the approved text and video through the marketing Chrome window; it refuses
+   a draft whose hash no longer matches the approval. Procedure: the `marketing-publish` skill.
 4. The post's link, time and channel go into `LOG.md` (*Published*) and the app; its numbers go into the scorecard.
 
 ## Where secrets live

@@ -254,6 +254,7 @@
                 h('div', { class: 'top' }, h('span', { class: 'title' }, a.title), h('span', { class: 'pill' }, a.channel), h('span', { class: 'when' }, `${t.proposed}: ${a.proposed || '—'}`)),
                 a.headline && h('div', { class: 'headline' }, a.headline),
                 a.link && h('div', { class: 'notes' }, a.link),
+                a.media && h('div', { class: 'notes' }, '🎬 ' + a.media.split('/').pop()),
                 h('div', { class: expanded.has(key) ? '' : 'collapsed' }, a.parts.map((p, i) => h('div', { class: 'post' }, a.parts.length > 1 && h('span', { class: 'n' }, `${t.part} ${i + 1}/${a.parts.length}`), p))),
                 h('div', null, h('button', { class: 'link', onclick: () => { expanded.has(key) ? expanded.delete(key) : expanded.add(key); render(); } }, expanded.has(key) ? t.less : t.more)),
                 expanded.has(key) && a.notes && h('div', { class: 'notes' }, md(a.notes)),
