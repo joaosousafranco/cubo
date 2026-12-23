@@ -155,7 +155,7 @@ LinkedIn (reach), in the bio on Instagram.
 | 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | New |
 | 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | the-attention-center.mp4 |
 | 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | New |
-| 6 | 2027-01-14 | Use case | Every change gets a reviewer and a tester, staffed automatically | New |
+| 6 | 2027-01-14 | Use case | A lead asks for a review and tests: the office hires a reviewer and a tester on the spot | New |
 | 7 | 2027-01-19 | Feature | Give a team a task: the lead splits and delegates | give-a-team-a-task.mp4 |
 | 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | New |
 | 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | New |
@@ -275,3 +275,5 @@ weight shifts to the written article, newsletters and more directory listings.
   15 s) and high-impact, with the hook in the first 1.5 s. Added to the series section.
 - 2026-12-23 · Video length corrected by the maintainer: up to 30 s is fine (use-case stories need it); keep the hook
   in the first 1.5 s and no dead time.
+- 2026-12-23 · Clips 5, 6 and 8 delivered (#54). Topic 6 reworded: a reviewer and a tester are what a lead asks for,
+  not a guarantee on every change; clip 6 is being re-rendered to match.
