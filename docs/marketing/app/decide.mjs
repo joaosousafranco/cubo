@@ -40,7 +40,10 @@ const meta = Object.fromEntries(
     .filter((line) => line.includes(':'))
     .map((line) => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim().replace(/^(["'])(.*)\1$/, '$2')]),
 );
-if (meta.status !== 'pending-approval') fail(`Draft ${id} is ${meta.status ?? 'without a status'}, not pending approval.`);
+// An approved draft can be confirmed again for the same content (its approval record was used by a run that did not
+// post); anything else must be pending approval.
+const reconfirm = meta.status === 'approved' && meta.approved === seenHash;
+if (meta.status !== 'pending-approval' && !reconfirm) fail(`Draft ${id} is ${meta.status ?? 'without a status'}, not pending approval.`);
 let mediaBlob = '';
 if (meta.media) {
   try {

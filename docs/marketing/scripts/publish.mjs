@@ -206,13 +206,22 @@ async function instagram(page) {
   const ok = visible(page.getByRole('button', { name: 'OK', exact: true }));
   if (await ok.count()) await ok.first().click();
   await pause(page, 1500);
-  // The crop step defaults to a square, which cuts a vertical video: keep the original shape and check it.
-  await visible(page.locator('svg[aria-label="Select Crop"]')).first().click({ force: true });
-  await pause(page, 1000);
-  await visible(page.getByText('Original', { exact: true })).first().click();
-  await pause(page, 1500);
-  const box = media.endsWith('.mp4') ? await visible(page.locator('video')).first().boundingBox() : null;
-  if (box && box.height < box.width * 1.5) fail(`Instagram kept a non-vertical crop (${Math.round(box.width)}x${Math.round(box.height)}); nothing was posted.`);
+  // The crop step can default to a square or 4:5, which cuts a vertical video: pick 9:16 (else Original) and check
+  // the video inside the composer dialog before going on.
+  const composerVideo = () => visible(page.getByRole('dialog').locator('video')).first();
+  let vertical = !media.endsWith('.mp4');
+  for (let attempt = 0; attempt < 3 && !vertical; attempt++) {
+    await visible(page.locator('svg[aria-label="Select Crop"]')).first().click({ force: true });
+    await pause(page, 1200);
+    const nineSixteen = visible(page.getByText('9:16', { exact: true }));
+    const original = visible(page.getByText('Original', { exact: true }));
+    const option = (await nineSixteen.count()) ? nineSixteen : original;
+    if (await option.count()) await option.first().click();
+    await pause(page, 2000);
+    const box = await composerVideo().boundingBox().catch(() => null);
+    vertical = Boolean(box && box.height >= box.width * 1.6);
+  }
+  if (!vertical) fail('Instagram kept a non-vertical crop; nothing was posted.');
   for (let i = 0; i < 2; i++) {
     await visible(page.getByRole('button', { name: 'Next', exact: true })).last().click();
     await pause(page, 2500);
