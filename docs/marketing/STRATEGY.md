@@ -122,9 +122,10 @@ speaking:
 
 ## Current priorities
 
-1. Upload the link-card image (docs/marketing/social-preview.png) in the repository's Settings, Social preview.
-2. LinkedIn launch post and Instagram Reel with the demo videos, for approval in the app; the maintainer posts them from a system browser.
-3. Answer every first outside issue or discussion within a day.
+1. One-time publishing setup with the maintainer (PUBLISHING.md): LinkedIn app, Instagram Creator account and token, Reddit sign-in.
+2. Upload the link-card image (docs/marketing/social-preview.png) in the repository's Settings, Social preview.
+3. LinkedIn launch post and Instagram Reel with the launch videos (with music), for approval in the app.
+4. Answer every first outside issue or discussion within a day.
 4. Quiet launch in the week of 2027-01-12: LinkedIn post with the video, r/ClaudeAI, the ACP directory and awesome-claude-code listings.
 5. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 
@@ -141,9 +142,9 @@ speaking:
 | 2026-12-23 | Link-card image uploaded in Settings (no API for it) | GitHub | Maintainer | Waiting for the maintainer |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
-| 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Maintainer posts (after approval) | Drafted |
-| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Maintainer posts (after approval) | Planned |
-| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Maintainer posts from their own account (after approval) | Drafted |
+| 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
+| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Planned |
+| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Director publishes from the maintainer's account (after approval) | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
@@ -172,10 +173,9 @@ weight shifts to the written article, newsletters and more directory listings.
 - **Maintainer's decisions (2026-12-23):** the director owns the marketing choices; no talks, podcasts or other public
   speaking; no Show HN; the README is reworked; videos go with the posts; the author shows as name plus LinkedIn; the
   app adapts with the strategy and must show whether it works and why.
-- **Publishing (2026-12-23, revised):** the floor browser is too slow for the maintainer, so LinkedIn and Instagram are
-  used from a system browser. The director prepares the exact text and video; once approved in the app, the maintainer
-  posts it (or the director drives a regular Chrome window if the maintainer signs in there), then the link is recorded.
-  No passwords are seen or stored.
+- **Publishing (2026-12-23, final):** automatic once the maintainer approves a post in the app. LinkedIn and
+  Instagram through their official APIs, Reddit through the marketing Chrome window (the real Chrome with its own
+  profile, not the floor browser). Secrets stay in the macOS Keychain. Setup and flow: [PUBLISHING.md](PUBLISHING.md).
 - **Repository basics (2026-12-23):** topics, description, link-card image and Discussions approved and applied; the five
   starter issues were declined, so the community goal relies on answering newcomers fast instead.
 - **Reddit (2026-12-23):** the maintainer has a Reddit account and offered it; r/ClaudeAI goes out from that account,
@@ -207,3 +207,6 @@ weight shifts to the written article, newsletters and more directory listings.
   maintainer asked for catchier videos than screen recordings: launch-30s.mp4 (16:9) and launch-reel.mp4 (9:16). The
   maintainer asked for posting to be automatic after approval; the connection method (APIs or a browser) waits for
   their choice.
+- 2026-12-23 · Publishing is automatic after approval: official APIs for LinkedIn and Instagram, the marketing
+  Chrome window for Reddit (maintainer's choice); secrets in the macOS Keychain; setup in PUBLISHING.md. Music
+  approved for the launch videos; the honesty footer stays.
