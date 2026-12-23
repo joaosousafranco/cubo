@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-23 · strategy · Deck v2 (agreed plan); Instagram added, X/Bluesky dropped; publishing via the floor browser
 - 2026-12-23 · decision · Maintainer: no talks, no Show HN; README rework approved; videos with posts; author as name + LinkedIn
 - 2026-12-23 · strategy · Strategy reworked after the review deck; Scorecard added (is it working, and why)
 - 2026-12-23 · delivered · README rework on the task branch, waiting for the demo GIF

@@ -96,10 +96,11 @@ does not speak in public (see *Decisions*).
 | 1 | GitHub README as landing page | In progress | Every other channel lands here; reworked with a promise, a demo GIF and a quick start, waiting for the GIF | Medium |
 | 2 | Short demo videos (silent, captioned) | In progress | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
 | 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
+| 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions, good first issues | Waiting for approval | GitHub search, a good card on every share, an easy first contribution | Low |
 | 6 | Reddit r/ClaudeAI | Drafted | Primary users; the bundled harness's community; disclose authorship | Low |
-| 7 | X and Bluesky | Waiting for the maintainer | Video clips travel well there; only if the maintainer has or wants accounts | Low |
+| — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
 | 9 | Newsletters (Console.dev first) | Drafted | Free reach once the article exists | Low |
 | — | Show HN | Dropped | Maintainer's decision: no Hacker News launch | — |
@@ -139,8 +140,9 @@ speaking:
 | 2027-01-05 | Repository basics applied (after approval) | GitHub | Director | Waiting for approval |
 | 2027-01-06 | PR adding Cubo to the ACP clients directory | Ecosystem | Maintainer | Drafted |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
-| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer | Drafted |
-| 2027-01-13 | Launch thread with a clip (if the accounts exist) | X, Bluesky | Maintainer | Waiting for the maintainer |
+| 2026-12-23 | Maintainer signs in to LinkedIn and Instagram in the floor browser | Floor browser | Maintainer | Waiting for the maintainer |
+| 2027-01-13 | Launch post with the 30 s video | LinkedIn | Director (after approval) | Drafted |
+| 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Director (after approval) | Planned |
 | 2027-01-20 | Launch post following the subreddit's rules | r/ClaudeAI | Maintainer | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
@@ -170,6 +172,9 @@ weight shifts to the written article, newsletters and more directory listings.
 - **Maintainer's decisions (2026-12-23):** the director owns the marketing choices; no talks, podcasts or other public
   speaking; no Show HN; the README is reworked; videos go with the posts; the author shows as name plus LinkedIn; the
   app adapts with the strategy and must show whether it works and why.
+- **Publishing (2026-12-23):** the maintainer signs in to LinkedIn and Instagram in the floor's browser; after approving
+  a post in the app, the director publishes exactly that text and video there, then records the link. No passwords are
+  seen or stored.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
 - **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
@@ -185,3 +190,5 @@ weight shifts to the written article, newsletters and more directory listings.
   and the venues closed to AI-focused projects.
 - 2026-12-23 · Reviewed with the maintainer: dropped talks, podcasts and Show HN; README rework approved; videos lead
   every post; author shown as name plus LinkedIn; added the Scorecard (is it working, and why) that the app shows first.
+- 2026-12-23 · Deck v2 with the agreed plan; Instagram added (Reels from the same clips), X and Bluesky dropped;
+  publishing through the floor browser after approval.
