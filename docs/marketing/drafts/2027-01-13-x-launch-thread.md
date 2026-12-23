@@ -2,9 +2,9 @@
 title: Launch thread with the demo clip
 channel: X
 proposed: 2027-01-13 10:00 US Eastern
-status: pending-approval
+status: draft
 link: https://github.com/joaosousafranco/cubo
-notes: Attach the 30 s demo GIF or video to the first post (you record it: hire a team, give a task, watch delegation, review the packet). Post after the Show HN is up; do not link to HN or ask for votes. Every post is under 280 characters.
+notes: ON HOLD 2026-12-23: only if the maintainer has or wants an account here. Attach the 30 s demo GIF or video to the first post (you record it: hire a team, give a task, watch delegation, review the packet). Post after the Show HN is up; do not link to HN or ask for votes. Every post is under 280 characters.
 ---
 I built Cubo: a free desktop app where coding agents work as a team on your own machine. Roles, a worktree per task, a review desk, and one place that tells you what needs you.
 

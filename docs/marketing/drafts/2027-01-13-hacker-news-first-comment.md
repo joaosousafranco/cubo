@@ -2,9 +2,9 @@
 title: Show HN first comment (how it works)
 channel: Hacker News
 proposed: 2027-01-13 08:35 US Eastern
-status: draft
+status: rejected
 link: https://github.com/joaosousafranco/cubo
-notes: Post as the first comment under your own Show HN, minutes after submitting. HN bans AI-written comments - rewrite it in your own words, then answer replies personally. "What's next" is an assumption from STRATEGY.md priorities; confirm it matches your plans.
+notes: REJECTED 2026-12-23: no Show HN, by the maintainer's decision. Post as the first comment under your own Show HN, minutes after submitting. HN bans AI-written comments - rewrite it in your own words, then answer replies personally. "What's next" is an assumption from STRATEGY.md priorities; confirm it matches your plans.
 ---
 Some notes on how it works, for those who like the internals.
 
