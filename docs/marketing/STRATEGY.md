@@ -210,3 +210,5 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Publishing is automatic after approval: official APIs for LinkedIn and Instagram, the marketing
   Chrome window for Reddit (maintainer's choice); secrets in the macOS Keychain; setup in PUBLISHING.md. Music
   approved for the launch videos; the honesty footer stays.
+- 2026-12-23 · The maintainer approved the launch videos. Music: "Beauty Flow" by Kevin MacLeod under CC BY 4.0, so every
+  post with a video ends with the three-line credit (docs/marketing/videos/README.md, Music).
