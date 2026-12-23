@@ -141,10 +141,10 @@ LinkedIn (reach), in the bio on Instagram.
 - **Assets:** the Documentation Producer makes each clip in the launch-video style (music with credit, 16:9 for
   LinkedIn, 9:16 for the Reel), two weeks ahead of the post. The director may also make a video for any post when it
   will clearly work better than a still.
-- **Video rule (maintainer, 2026-12-23): short and high-impact.** 8-12 s (never over 15 s); the hook (headline plus the
-  most striking UI moment) on screen in the first 1.5 s, no logo or slow intro first; one idea, at most two headline
-  beats, a cut every 3-4 s with motion all the time; readable with the sound off; music with its credit; a 1.5 s end
-  card. A clip that misses this is recut before it is posted.
+- **Video rule (maintainer, 2026-12-23): high-impact, as long as the story needs and no longer.** Up to 30 s: a
+  feature clip usually 10-20 s, a use-case story up to 30 s. The hook (headline plus the most striking UI moment) on
+  screen in the first 1.5 s, no logo or slow intro first; a cut every 3-5 s with motion all the time; readable with
+  the sound off; music with its credit; a short end card. A clip that drags or misses the hook is recut before posting.
 - **Measure:** impressions, reactions, comments and repo visits from linkedin.com/instagram.com per post. After six
   posts keep the three best-performing themes and drop the weakest.
 
@@ -273,3 +273,5 @@ weight shifts to the written article, newsletters and more directory listings.
   Producer. It replaces the vague weekly follow-up. Starts 2026-12-29 so the launch post runs alone over Christmas.
 - 2026-12-23 · Video rule from the maintainer: videos are welcome wherever they work, but must be short (8-12 s, at most
   15 s) and high-impact, with the hook in the first 1.5 s. Added to the series section.
+- 2026-12-23 · Video length corrected by the maintainer: up to 30 s is fine (use-case stories need it); keep the hook
+  in the first 1.5 s and no dead time.
