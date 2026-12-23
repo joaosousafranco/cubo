@@ -143,7 +143,7 @@ speaking:
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s video | LinkedIn | Maintainer posts (after approval) | Drafted |
 | 2027-01-14 | Launch Reel with the 30 s clip | Instagram | Maintainer posts (after approval) | Planned |
-| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Maintainer posts from his account (after approval) | Drafted |
+| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Maintainer posts from their own account (after approval) | Drafted |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
@@ -179,7 +179,7 @@ weight shifts to the written article, newsletters and more directory listings.
 - **Repository basics (2026-12-23):** topics, description, link-card image and Discussions approved and applied; the five
   starter issues were declined, so the community goal relies on answering newcomers fast instead.
 - **Reddit (2026-12-23):** the maintainer has a Reddit account and offered it; r/ClaudeAI goes out from that account,
-  posted by the maintainer from his own browser after approval, like LinkedIn and Instagram.
+  posted by the maintainer from their own browser after approval, like LinkedIn and Instagram.
 - **Launch after the holidays.** HN and Reddit traffic is low from 24 December to 2 January; the README fix needs that
   time anyway.
 - **The maintainer writes in their own words.** Many communities ban AI-written posts and comments; every draft is a starting point the
