@@ -6,13 +6,22 @@ let out = src;
 const must = (needle, repl) => { if (!out.includes(needle)) throw new Error('missing ' + needle); out = out.replace(needle, repl); };
 
 must("import * as acp from '@agentclientprotocol/sdk';", `import * as acp from '@agentclientprotocol/sdk';
-import { readFileSync as demoRead } from 'node:fs';
+import { readFileSync as demoRead, writeFileSync as demoWrite } from 'node:fs';
 
-type DemoStep = { match: string; title?: string; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
+type DemoStep = { match: string; title?: string; usage?: number; variants?: Partial<DemoStep>[]; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
   then?: { call?: { tool: string; args: Record<string, unknown> }[]; write?: { path: string; content: string }[]; commit?: boolean; permission?: { title: string; kind?: string; yes: string; no: string } } };
 const demoSteps = (): DemoStep[] => JSON.parse(demoRead(process.env.DEMO_SCRIPT ?? 'demo-script.json', 'utf8'));
 const demoUsed = new Set<string>();
 const demoSleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// A step with variants (for a race: the same task, a different answer each attempt). Each session claims the next free variant of a step by creating a marker file.
+const demoVariant = (step: DemoStep, why = ''): DemoStep => {
+  if (!step.variants?.length || why.includes(' The user gave the office this task:')) return step; // not the office's own one-shot questions (the playbook pick)
+  for (let i = 0; i < step.variants.length; i++) {
+    try { demoWrite(demoMarker(step, i), why, { flag: 'wx' }); return { ...step, ...step.variants[i] }; } catch { /* taken */ }
+  }
+  return { ...step, ...step.variants[step.variants.length - 1] };
+};
+const demoMarker = (step: DemoStep, i: number) => (process.env.DEMO_SCRIPT ?? 'demo-script.json') + '.variant-' + Buffer.from(step.match).toString('hex').slice(0, 24) + '-' + i;
 `);
 
 // task names
@@ -22,7 +31,8 @@ must("if (text.startsWith('Name this task')) return 'Background named task';", `
     return step?.title ?? asked.split('\\n')[0]!.slice(0, 40);
   }`);
 
-must("const command = commandOf(text);", `const demo = demoSteps().find((s) => s.match !== '*' && text.includes(s.match) && !demoUsed.has(sessionId + s.match)) ?? (commandOf(text) ? undefined : demoSteps().find((s) => s.match === '*'));
+must("const command = commandOf(text);", `const picked = demoSteps().find((s) => s.match !== '*' && text.includes(s.match) && !demoUsed.has(sessionId + s.match)) ?? (commandOf(text) ? undefined : demoSteps().find((s) => s.match === '*'));
+    const demo = picked ? demoVariant(picked, sessionId + ' ' + text.slice(0, 300)) : undefined;
     if (demo) {
       if (demo.match !== '*') demoUsed.add(sessionId + demo.match);
       if (demo.plan) await say({ sessionUpdate: 'plan', entries: demo.plan.map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending', priority: 'medium' })) });
@@ -62,7 +72,7 @@ must("const command = commandOf(text);", `const demo = demoSteps().find((s) => s
       }
       await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply || 'Done.' } });
       await say({ sessionUpdate: 'usage_update', used: 12000 * turn, size: CONTEXT_WINDOW });
-      return { stopReason: 'end_turn' };
+      return { stopReason: 'end_turn', ...(demo.usage ? { usage: { inputTokens: Math.round(demo.usage * .7), outputTokens: Math.round(demo.usage * .3), cachedReadTokens: 0, cachedWriteTokens: 0 } } : {}) };
     }
     const command = commandOf(text);`);
 writeFileSync('demo-acp-agent.mts', out);
