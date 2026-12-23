@@ -118,6 +118,8 @@ export async function clipAttention() {
 }
 
 import { debugShot } from './rec.mjs';
+const D = process.env.DEMO_DIR;
+if (!D) throw new Error('Set DEMO_DIR to the private folder reset.sh printed (see ../README.md).');
 const which = process.argv[2];
 const scenes = { demo, clipTeam, clipReview, clipAttention };
-if (which) { try { console.log(await scenes[which]()); } catch (e) { await debugShot('/tmp/fail.png'); console.error(String(e).slice(0, 400)); process.exit(1); } }
+if (which) { try { console.log(await scenes[which]()); } catch (e) { await debugShot(`${D}/fail.png`); console.error(String(e).slice(0, 400)); process.exit(1); } }

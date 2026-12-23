@@ -1,6 +1,8 @@
 // Recording helpers: a browser context that records video, a caption bar and a visible cursor drawn in the page.
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { token, base, launch } from './lib.mjs';
+const D = process.env.DEMO_DIR;
+if (!D) throw new Error('Set DEMO_DIR to the private folder reset.sh printed (see ../README.md).');
 
 export const W = 1280;
 export const H = 720;
@@ -47,7 +49,7 @@ export class Take {
     this.theme = theme;
     this.record = record;
     lastTake = this;
-    this.dir = `/tmp/demo-takes/${name}`;
+    this.dir = `${D}/takes/${name}`;
   }
 
   async open(path = '/') {
@@ -105,13 +107,13 @@ export class Take {
     await this.page.keyboard.type(text, { delay });
   }
 
-  /** Closes the browser, and moves the recorded video to `/tmp/demo-takes/<name>.webm`. */
+  /** Closes the browser, and moves the recorded video to `${D}/takes/<name>.webm`. */
   async finish() {
     const video = this.page.video();
     await this.ctx.close();
     await this.browser.close();
-    const out = `/tmp/demo-takes/${this.name}.webm`;
-    writeFileSync(`/tmp/demo-takes/${this.name}.json`, JSON.stringify({ ff: this.ff, end: this.now() }));
+    const out = `${D}/takes/${this.name}.webm`;
+    writeFileSync(`${D}/takes/${this.name}.json`, JSON.stringify({ ff: this.ff, end: this.now() }));
     if (video) renameSync(await video.path(), out);
     return out;
   }
