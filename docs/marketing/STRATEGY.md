@@ -218,3 +218,6 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Automatic publishing built (scripts/publish.mjs) and dry-run on LinkedIn, Instagram and r/ClaudeAI with
   the real drafts, nothing posted; the attached video is now part of what an approval covers. Instagram Reel caption
   drafted for approval.
+- 2026-12-23 · Launch posts approved by the maintainer after visual previews; schedule kept (LinkedIn 13 Jan, Instagram
+  14 Jan, r/ClaudeAI 20 Jan). New rules: a preview before every approval and before posting; LinkedIn links go in a first
+  comment (reach); every video carries the credited music; approvals need a native macOS confirm.
