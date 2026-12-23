@@ -11,7 +11,7 @@
 // LOG.md's Published section; commit those changes through the usual PR.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +77,7 @@ if (meta.media) {
   if (git('hash-object', '--', media).trim() !== mediaBlob) fail('The local media differs from origin/main: sync it first.');
 }
 const hash = createHash('sha256')
-  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', mediaBlob, body]))
+  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', mediaBlob, meta.flair ?? '', body]))
   .digest('hex')
   .slice(0, 12);
 
@@ -94,6 +94,14 @@ if (!dryRun) {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(meta.proposed ?? '')?.[0];
   if (!day) fail('The draft has no proposed date.');
   if (day > new Date().toISOString().slice(0, 10)) fail(`Not due yet: proposed for ${day}.`);
+  if (/<!-- next -->/.test(body)) fail('Multi-part drafts (threads, first comments) are not supported yet.');
+  // One approval, one post: consume the record atomically before the browser opens. If anything fails after this,
+  // the maintainer checks the channel and approves again in the app.
+  try {
+    renameSync(recordPath, `${recordPath}.used-${Date.now()}`);
+  } catch {
+    fail('The approval was already used by another run. Ask the maintainer to approve again.');
+  }
 }
 if (/<!-- next -->/.test(body)) fail('Multi-part drafts (threads, first comments) are not supported yet.');
 

@@ -205,10 +205,11 @@ const drafts = list(`${ROOT}/drafts`)
       headline: meta.headline ?? '',
       link: meta.link ?? '',
       media: meta.media ?? '',
+      flair: meta.flair ?? '',
       notes: meta.notes ?? '',
       // Same computation as decide.mjs: what will go out, including where and when.
       hash: createHash('sha256')
-        .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', blob(meta.media), body]))
+        .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', blob(meta.media), meta.flair ?? '', body]))
         .digest('hex')
         .slice(0, 12),
       parts: body.split(/\n\s*<!-- next -->\s*\n/).map((part) => part.trim()),

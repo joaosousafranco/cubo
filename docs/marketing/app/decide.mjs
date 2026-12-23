@@ -50,7 +50,7 @@ if (meta.media) {
   }
 }
 const hash = createHash('sha256')
-  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', mediaBlob, match[2].trim()]))
+  .update(JSON.stringify([meta.channel ?? '', meta.proposed ?? '', meta.headline ?? '', meta.link ?? '', meta.media ?? '', mediaBlob, meta.flair ?? '', match[2].trim()]))
   .digest('hex')
   .slice(0, 12);
 if (hash !== seenHash) fail(`Draft ${id} changed since it was shown. Refresh and review it again.`);
