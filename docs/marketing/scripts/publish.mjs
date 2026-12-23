@@ -205,6 +205,14 @@ async function instagram(page) {
   await pause(page, 8000);
   const ok = visible(page.getByRole('button', { name: 'OK', exact: true }));
   if (await ok.count()) await ok.first().click();
+  await pause(page, 1500);
+  // The crop step defaults to a square, which cuts a vertical video: keep the original shape and check it.
+  await visible(page.locator('svg[aria-label="Select Crop"]')).first().click({ force: true });
+  await pause(page, 1000);
+  await visible(page.getByText('Original', { exact: true })).first().click();
+  await pause(page, 1500);
+  const box = media.endsWith('.mp4') ? await visible(page.locator('video')).first().boundingBox() : null;
+  if (box && box.height < box.width * 1.5) fail(`Instagram kept a non-vertical crop (${Math.round(box.width)}x${Math.round(box.height)}); nothing was posted.`);
   for (let i = 0; i < 2; i++) {
     await visible(page.getByRole('button', { name: 'Next', exact: true })).last().click();
     await pause(page, 2500);
