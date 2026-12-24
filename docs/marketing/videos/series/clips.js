@@ -47,6 +47,22 @@ const CLIPS = {
       { img: C + 'fit-diff.png', t: [10.4, 15.0], wide: { w: 700, x: 1300, y: 370, z: 0, ry: -15, rx: 3 }, reel: { w: 900, x: 540, y: 1040, z: 0, ry: -8, rx: 2 } },
       { img: C + 'fit-accept.png', t: [10.9, 15.0], wide: { w: 640, x: 1450, y: 720, z: 140, ry: -13, rx: 3 }, reel: { w: 820, x: 570, y: 1440, z: 100, ry: -8, rx: 2 }, ring: { at: [12.4, 14.6], box: [.755, .66, .13, .26] } },
     ] },
+  // 4. Feature: the attention center, one bell for all your agents
+  'series-04': { duration: 18.6, end: [15.2, 16.3], tag: TAG('04'), foot: FOOT + ' ON A SAMPLE FLOOR', one: 'One bell for all your agents.', oneReel: 'One bell for\nall your agents.',
+    beats: [
+      { t: [.4, 3.7], kick: 'THE ATTENTION CENTER', lines: [['One bell for', 0], ['all your', 0], ['agents.', 1]], sub: 'They work on their own. The bell lights up when something needs you.' },
+      { t: [3.9, 7.4], kick: 'DECIDE', lines: [['Only what', 0], ['waits on', 0], ['you.', 1]], sub: 'An approval, a question, or finished work to review.' },
+      { t: [7.6, 11.1], kick: 'FOR LATER', lines: [['Updates and', 0], ['Health can', 0], ['wait.', 1]], sub: 'What happened, and what is wrong, to read when you have time.' },
+      { t: [11.3, 14.9], kick: 'ONE CLICK', lines: [['Click Allow,', 0], ['the agent', 0], ['carries on.', 1]], sub: 'Nothing blocks anyone. The rest is for reading later.' },
+    ],
+    cards: [
+      { img: C + 'attention-floor.png', t: [.4, 4.0], wide: { w: 1000, x: 1390, y: 470, z: 0, ry: -15, rx: 3 }, reel: { w: 980, x: 540, y: 1180, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'attention-decide.png', t: [3.9, 7.7], wide: { w: 640, x: 1380, y: 520, z: 0, ry: -15, rx: 3 }, reel: { w: 760, x: 540, y: 1230, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'attention-updates.png', t: [7.5, 9.5], wide: { w: 560, x: 1380, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 700, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'attention-health.png', t: [9.4, 11.4], wide: { w: 600, x: 1380, y: 400, z: 0, ry: -15, rx: 3 }, reel: { w: 760, x: 540, y: 1050, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'attention-decide.png', t: [11.2, 13.2], wide: { w: 640, x: 1380, y: 520, z: 0, ry: -15, rx: 3 }, reel: { w: 760, x: 540, y: 1230, z: 0, ry: -9, rx: 2 }, ring: { at: [11.7, 13.0], box: [.065, .46, .15, .095] } },
+      { img: C + 'attention-allowed.png', t: [12.5, 15.0], wide: { w: 640, x: 1380, y: 520, z: 0, ry: -15, rx: 3 }, reel: { w: 760, x: 540, y: 1230, z: 0, ry: -9, rx: 2 } },
+    ] },
   // 5. Feature: race 2 or 3 attempts at one task
   'series-05': { duration: 18.0, end: [14.5, 15.6], tag: TAG('05'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Race attempts at one task. Keep the best.',
     beats: [
