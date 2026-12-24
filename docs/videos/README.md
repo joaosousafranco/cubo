@@ -3,8 +3,8 @@
 The six walkthroughs on the console's **Docs** page (`/docs`), each recorded in English and in Portuguese (pt-PT):
 `overview`, `giveTask`, `team`, `review`, `library` and `harnesses`. They are silent, with captions burned into the picture
 (no voice-over: a narrator needs a paid text-to-speech service, and Cubo's packages stay free), 1280×720, 1–2 minutes
-(the overview up to 3). They ship inside the app, in [`packages/console/public/videos/`](../../packages/console/public/videos/),
-so they play offline; the catalogue that lists them is `packages/console/src/ui/pages/docs/DocsCatalogue.ts`
+(the overview up to 3). They are stored in [`docs/videos/media/`](media/) and the app
+loads them from GitHub (`main`), not from the installer; the catalogue that lists them is `packages/console/src/ui/pages/docs/DocsCatalogue.ts`
 (see [IN-APP-DOCS.md](../IN-APP-DOCS.md)).
 
 | File | What it is |

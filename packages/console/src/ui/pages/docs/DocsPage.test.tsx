@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react';
 
 import { renderWithOffice } from '../../../../test/renderWithOffice';
 import i18n from '../../i18n/i18n';
+import { DOCS_MEDIA_URL } from './DocsCatalogue';
 import { DocsPage } from './DocsPage';
 
 function renderDocs(route = '/docs') {
@@ -147,7 +148,7 @@ describe('DocsPage', () => {
       // Assert
       const player = screen.getByLabelText('Review and merge');
       expect(player.tagName).toBe('VIDEO');
-      expect(player).toHaveAttribute('src', '/videos/cubo-review-en.mp4');
+      expect(player).toHaveAttribute('src', `${DOCS_MEDIA_URL}/cubo-review-en.mp4`);
       expect(player).not.toHaveAttribute('autoplay');
     });
 
@@ -171,7 +172,7 @@ describe('DocsPage', () => {
       // Assert
       const players = [...document.querySelectorAll('video')];
       expect(players.map((player) => player.getAttribute('src'))).toEqual([
-        '/videos/cubo-review-en.mp4',
+        `${DOCS_MEDIA_URL}/cubo-review-en.mp4`,
       ]);
       expect(players[0]?.autoplay).toBe(true);
       expect(screen.getByRole('button', { name: 'Watch: Give a task' })).toBeInTheDocument();
@@ -200,7 +201,7 @@ describe('DocsPage', () => {
       // Assert
       expect(screen.getByRole('link', { name: 'Open video' })).toHaveAttribute(
         'href',
-        '/videos/cubo-giveTask-en.mp4',
+        `${DOCS_MEDIA_URL}/cubo-giveTask-en.mp4`,
       );
     });
 
@@ -244,7 +245,7 @@ describe('DocsPage', () => {
       expect(screen.getByRole('heading', { name: 'Documentação', level: 1 })).toBeInTheDocument();
       expect(screen.getByLabelText('Dar uma tarefa')).toHaveAttribute(
         'src',
-        '/videos/cubo-giveTask-pt.mp4',
+        `${DOCS_MEDIA_URL}/cubo-giveTask-pt.mp4`,
       );
     });
   });

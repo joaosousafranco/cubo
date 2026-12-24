@@ -1,5 +1,5 @@
 // node docs/videos/build.mjs <video> <language>
-// The take of record.mjs -> packages/console/public/videos/cubo-<video>-<language>.mp4 (+ .jpg still image), and its
+// The take of record.mjs -> docs/videos/media/cubo-<video>-<language>.mp4 (+ .jpg still image), and its
 // length in durations.json. Stretches the recorder marked as waits play faster. H.264 yuv420p +faststart, no audio.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ const D = process.env.DEMO_DIR;
 if (!D) throw new Error('Set DEMO_DIR to the private folder start-office.sh printed (see README.md).');
 const [id, language] = process.argv.slice(2);
 const take = `${D}/takes/docs-${id}-${language}`;
-const OUT = new URL('../../packages/console/public/videos/', import.meta.url).pathname;
+const OUT = new URL('./media/', import.meta.url).pathname;
 const plan = JSON.parse(readFileSync(new URL(`plans/${id}.${language}.json`, import.meta.url), 'utf8'));
 const { ff, end } = JSON.parse(readFileSync(`${take}.json`, 'utf8'));
 

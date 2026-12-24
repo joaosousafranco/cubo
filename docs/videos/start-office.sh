@@ -5,14 +5,14 @@
 #   empty      a floor with departments and nobody hired
 #   review     the discount-code task finished, its packet waiting at the review desk
 #   attention  one approval waiting and one packet to review
-# DEMO_DIR (a private folder) is made on the first run and kept in $TMPDIR/cubo-docs-videos.dir; later runs reuse it.
+# DEMO_DIR (a private folder) is taken from the environment, else made with mktemp -d (mode 0700).
 set -e
 LANGUAGE=${1:?usage: start-office.sh <en|pt> [empty|review|attention]}
 MODE=${2:-}
 HERE=${0:A:h}
 export CUBO_REPO=${HERE:h:h}
-POINTER=${TMPDIR:-/tmp}/cubo-docs-videos.dir
-if [ -f "$POINTER" ] && [ -d "$(cat $POINTER)" ]; then DEMO_DIR=$(cat $POINTER); else DEMO_DIR=$(mktemp -d /tmp/cubo-demo.XXXXXX); echo $DEMO_DIR > $POINTER; fi
+# DEMO_DIR comes from the caller (make.sh makes one private folder per run); alone, a new private one is made.
+DEMO_DIR=${DEMO_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/cubo-demo.XXXXXX")}
 export DEMO_DIR
 source ~/.nvm/nvm.sh; (cd "$CUBO_REPO" && nvm use >/dev/null 2>&1) || true
 mkdir -p "$DEMO_DIR/scripts" "$DEMO_DIR/bin" "$DEMO_DIR/takes"
