@@ -3,7 +3,7 @@ title: "One thing Cubo does #4: the attention center"
 channel: LinkedIn
 proposed: 2027-01-07 09:00 Europe/Lisbon
 status: approved
-approved: 1f56e3762beb
+approved: 11af48bd953d
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/series/series-04-attention-center-16x9.mp4
