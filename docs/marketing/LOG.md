@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-24 · fixed · Instagram numbers stopped reading: the bare Reel address now redirects to the Reels feed. The collector opens the Reel on the profile instead. Launch post 434 impressions, 138 video views, 20 engagements; Reel 40 views; no new comments anywhere
 - 2026-12-24 · delivered · All series clips recut to the 60 s rule (36-60 s, 5-9 s beats, zoom and highlight); clip 1 now ends on the real LinkedIn post, its analytics and the growth dashboard; clip 7 rebuilt. Standing approvals of the posts 1-4 drafts re-fingerprinted for the new files
 - 2026-12-24 · decision · Maintainer: series clips too fast to follow; new limit 60 s with every step visible, real results shown (LinkedIn post, analytics, growth dashboard). Recut of all series clips commissioned from a Documentation Producer, clip 1 first
 - 2026-12-24 · measured · Second outside GitHub star (24 Dec). Launch post at 411 impressions, 127 video views, 19 engagements; Reel 39 views. No new comments on LinkedIn, Instagram or the Reddit showcase thread
