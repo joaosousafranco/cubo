@@ -213,6 +213,9 @@ describe('OfficeWorkshopLibrary', () => {
         // Arrange
         const { office, library } = setup();
         await office.agentTypes.save(anAgentType({ id: 'floor-director', hidden: true }));
+        await office.agentTypes.save(
+          anAgentType({ id: 'drafted', proposal: { taskId: 'task-9', taskTitle: 'Build' } }),
+        );
 
         // Act
         const context = await library.context('playbook');
