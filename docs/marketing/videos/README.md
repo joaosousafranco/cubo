@@ -113,23 +113,40 @@ box and the wall where a card should not show them.
 
 ## Series clips ("One thing Cubo does")
 
-Short clips for the weekly series in [STRATEGY.md](../STRATEGY.md) (LinkedIn 16:9, Instagram Reel 9:16), in the launch-video style
+Clips for the weekly series in [STRATEGY.md](../STRATEGY.md) (LinkedIn 16:9, Instagram Reel 9:16), in the launch-video style
 (dark stage, real UI cards, one accent word, the Hub mark end card, the same music with the same credit as above). Files are in
 [`series/`](series/). H.264, yuv420p, `+faststart`, AAC 192 kbps, about -16 LUFS. In the 9:16 cuts the headline sits at the top and the
-cards between y 830 and 1590, clear of Instagram's top and bottom bars.
+cards between y 850 and 1610, clear of Instagram's top and bottom bars; the footer sits just under the cards.
 
-| Post | Files | Length | Size | Shows |
+**Pace (since 2026-12-24).** The maintainer found the first cuts (16-21 s) too fast to follow, so every clip follows this rule:
+
+- 30-60 s, the length the story needs: a single feature about 35-45 s, a use-case story up to 60 s.
+- The headline is on screen within the first second, and one idea per beat.
+- Each beat holds its caption long enough to read it at about 2.5 words a second plus 1.5 s, after it has come in
+  (`render.mjs --check` lists the beats and warns about a short one). In practice 7-9 s a beat.
+- Cards arrive and leave slowly (1.7 s, 1.1 s). Each beat pushes in on the part that matters (the field, the button, the bubble,
+  the line): the card is cropped toward it and scaled up, a ring goes round it, and the rest of the card and the other cards dim.
+- Captions are big and stay up for the whole beat (headline 108 px and sub 46 px in the 9:16, 96 px and 40 px in the 16:9), so the
+  clip reads with the sound off at phone size. The music runs the whole length and fades out; the end card holds about 3 s.
+- The footer says what is on screen: "Real UI · demo agents on a sample ...", or what a real-result shot is.
+
+| Post | Files | Length | Size | Beats |
 | --- | --- | --- | --- | --- |
-| 1 · use case, 2026-12-29 | [`series-01-marketing-team-16x9.mp4`](series/series-01-marketing-team-16x9.mp4) · [`…-9x16.mp4`](series/series-01-marketing-team-9x16.mp4) · poster [`series-01-marketing-team-poster.png`](series/series-01-marketing-team-poster.png) | 18.6 s | 6.5 MB · 7.2 MB | A floor staffed with a Growth & Marketing Director, a Content Writer and a Community Manager; the task "Plan the launch posts and answer comments"; the director hands the post and the replies to colleagues; the draft post arrives in Review. |
-| 2 · feature, 2026-12-31 | [`series-02-review-desk-9x16.mp4`](series/series-02-review-desk-9x16.mp4) · poster [`series-02-review-desk-poster.png`](series/series-02-review-desk-poster.png) | 16.3 s | 5.1 MB | The Reel cut of [`the-review-desk.mp4`](the-review-desk.mp4) (16:9 already above): summary and checks, the diff with line comments, merge / pull request / keep. Same Harbor Shop cards as the launch videos. |
-| 3 · use case, 2027-01-05 | [`series-03-folder-floor-16x9.mp4`](series/series-03-folder-floor-16x9.mp4) · [`…-9x16.mp4`](series/series-03-folder-floor-9x16.mp4) · poster [`series-03-folder-floor-poster.png`](series/series-03-folder-floor-poster.png) | 18.4 s | 6.1 MB · 6.7 MB | A floor that is a plain folder (no git) of documents; two tasks, each on its own copy ("Own copy"); both come back for review; the diff, then Accept writes the changes to the folder (FEATURES.md J11). |
-| 4 · feature, 2027-01-07 | [`series-04-attention-center-16x9.mp4`](series/series-04-attention-center-16x9.mp4) · [`…-9x16.mp4`](series/series-04-attention-center-9x16.mp4) · poster [`series-04-attention-center-poster.png`](series/series-04-attention-center-poster.png) | 18.6 s | 5.8 MB · 6.2 MB | The bell (Attention center, FEATURES R2): Decide holds an approval (`npm install --save-dev vitest`) and a finished task to review; Updates and Health are for later; a ring on **Allow** (G1), then "Nothing blocks anyone". The 9:16 is built in the series pipeline, not cropped from [`the-attention-center.mp4`](the-attention-center.mp4). No question appears: the demo agent has none to ask. |
-| 5 · feature, 2027-01-12 | [`series-05-race-16x9.mp4`](series/series-05-race-16x9.mp4) · [`…-9x16.mp4`](series/series-05-race-9x16.mp4) · poster [`series-05-race-poster.png`](series/series-05-race-poster.png) | 18.0 s | 6.5 MB · 6.6 MB | New task with Race 3 chosen; three people on the same task, each in its own worktree; the review packet sets the attempts side by side (who, checks, tokens, summary); "Keep this one" drops the others (ROADMAP 3.2, FEATURES R16). One attempt has no tests, so one check fails. |
-| 6 · use case, 2027-01-14 | [`series-06-reviewer-and-tester-16x9.mp4`](series/series-06-reviewer-and-tester-16x9.mp4) · [`…-9x16.mp4`](series/series-06-reviewer-and-tester-9x16.mp4) · poster [`series-06-reviewer-and-tester-poster.png`](series/series-06-reviewer-and-tester-poster.png) | 21.0 s | 6.8 MB · 7.0 MB | A floor with a product owner and one engineer; the lead hands the build over, then asks for a review and for tests: a Code Reviewer and an Automation QA are hired on the spot ("just hired", a Quality department, the wall says who got what); the Flow view shows the reports going back to the lead; the review packet has one summary (FEATURES F1, D4, L3). |
-| 8 · feature, 2027-01-21 | [`series-08-rewind-16x9.mp4`](series/series-08-rewind-16x9.mp4) · [`…-9x16.mp4`](series/series-08-rewind-9x16.mp4) · poster [`series-08-rewind-poster.png`](series/series-08-rewind-poster.png) | 19.4 s | 6.2 MB · 6.3 MB | The Turns tab of a task with three turns; Replay stepping through a turn's operations; "Rewind to here" listing the two files it puts back; afterwards the conversation ends at turn 1 with a "Rewound" note (ROADMAP 3.2, FEATURES R16). |
-| 9 · use case, 2027-01-26 | [`series-09-work-that-repeats-16x9.mp4`](series/series-09-work-that-repeats-16x9.mp4) · [`…-9x16.mp4`](series/series-09-work-that-repeats-9x16.mp4) · poster [`series-09-work-that-repeats-poster.png`](series/series-09-work-that-repeats-poster.png) | 20.8 s | 5.9 MB · 6.2 MB | A Community Manager is told to check the launch post's comments every two hours; after one round it decides to repeat ("Repeats every 2 hours · decided to repeat it", FEATURES N1, N3); the office shows the clock on the wall, "next round in 1 h 59" on its card (B7) and the Repeats bar with its check; a "Scheduled round 1" in the conversation after Run now. |
-| 10 · feature, 2027-01-28 | [`series-10-mix-harnesses-16x9.mp4`](series/series-10-mix-harnesses-16x9.mp4) · [`…-9x16.mp4`](series/series-10-mix-harnesses-9x16.mp4) · poster [`series-10-mix-harnesses-poster.png`](series/series-10-mix-harnesses-poster.png) | 18.6 s | 5.6 MB · 5.7 MB | Three agent types on three harnesses (Claude Code, Gemini CLI, Codex); the Harnesses page with the built-ins; the "Models per tier" fields (Pro, Standard, Lite) of each (FEATURES H3); the floor's people. Nothing is started on those harnesses. |
-| 12 · feature, 2027-02-04 | [`series-12-test-browser-16x9.mp4`](series/series-12-test-browser-16x9.mp4) · [`…-9x16.mp4`](series/series-12-test-browser-9x16.mp4) · poster [`series-12-test-browser-poster.png`](series/series-12-test-browser-poster.png) | 18.6 s | 5.4 MB · 5.3 MB | A QA tests a shop page: its test browser opens in the side pane as a tab tagged with its name (K11), live, and in the task's Browser tab with the live dot and "Watch only" (K8, K9). |
+| 1 · use case, 2026-12-29 | [`series-01-marketing-team-16x9.mp4`](series/series-01-marketing-team-16x9.mp4) · [`…-9x16.mp4`](series/series-01-marketing-team-9x16.mp4) · poster [`series-01-marketing-team-poster.png`](series/series-01-marketing-team-poster.png) | 59.6 s | 19.0 MB · 19.6 MB | A marketing team (director, writer, community manager) on a sample floor; the task "Plan the launch posts and answer comments"; the director hands the post to the writer and the replies to the community manager (bubbles, then the wall); the draft arrives for review ("Nothing is published until you approve it"). Then the real result: Cubo's own launch post on LinkedIn (the paragraph saying its marketing director wrote it; 11 reactions, 8 comments, 416 impressions), its analytics (416 impressions, 187 members reached, 131 video views, 19 engagements) and the growth dashboard app on the marketing floor (Is it working?, The numbers). |
+| 2 · feature, 2026-12-31 | [`the-review-desk.mp4`](the-review-desk.mp4) (16:9) · [`series-02-review-desk-9x16.mp4`](series/series-02-review-desk-9x16.mp4) · poster [`series-02-review-desk-poster.png`](series/series-02-review-desk-poster.png) | 43.3 s | 9.1 MB · 11.6 MB | Finished work as a packet (who, summary); the check the office ran with its command; the diff; a line comment button; Merge / Ask for a pull request / Keep as branch / Drop. Harbor Shop cards of the launch videos. The 16:9 is now this series cut (1920×1080), no longer the 13 s screen recording. |
+| 3 · use case, 2027-01-05 | [`series-03-folder-floor-16x9.mp4`](series/series-03-folder-floor-16x9.mp4) · [`…-9x16.mp4`](series/series-03-folder-floor-9x16.mp4) · poster [`series-03-folder-floor-poster.png`](series/series-03-folder-floor-poster.png) | 50.5 s | 12.1 MB · 13.1 MB | A floor that is a plain folder of documents; the task to the Content Writer; two tasks on their own copies; both back for review ("Open in Review"); the diff marked "Own copy"; Accept writes it to the folder (FEATURES.md J11). |
+| 4 · feature, 2027-01-07 | [`series-04-attention-center-16x9.mp4`](series/series-04-attention-center-16x9.mp4) · [`…-9x16.mp4`](series/series-04-attention-center-9x16.mp4) · poster [`series-04-attention-center-poster.png`](series/series-04-attention-center-poster.png) | 43.5 s | 10.9 MB · 11.4 MB | The bell with its count, the "Needs you" bubble on the floor; Decide (the `npm install --save-dev vitest` approval, a finished task); Updates, then Health; a ring on **Allow**; "Nothing blocks anyone" and the task landing in review (FEATURES R2, G1). No question appears: the demo agent has none to ask. |
+| 5 · feature, 2027-01-12 | [`series-05-race-16x9.mp4`](series/series-05-race-16x9.mp4) · [`…-9x16.mp4`](series/series-05-race-9x16.mp4) · poster [`series-05-race-poster.png`](series/series-05-race-poster.png) | 36.4 s | 9.9 MB · 10.0 MB | New task with Race 3 ("about 3 times the tokens"); three people on one task, own worktrees; the attempts side by side, then the one with no tests and a failed check; "Keep this one", the others dropped (FEATURES R16). |
+| 6 · use case, 2027-01-14 | [`series-06-reviewer-and-tester-16x9.mp4`](series/series-06-reviewer-and-tester-16x9.mp4) · [`…-9x16.mp4`](series/series-06-reviewer-and-tester-9x16.mp4) · poster [`series-06-reviewer-and-tester-poster.png`](series/series-06-reviewer-and-tester-poster.png) | 53.7 s | 12.2 MB · 12.5 MB | A product owner and one engineer; the lead's Flow row at "Ask for a review" / "Ask for tests"; a Code Reviewer and an Automation QA "just hired"; the wall saying who got what; each report ending "Report to Ada Lovelace"; one summary with the reviewer's and the QA's findings (FEATURES F1, D4, L3). |
+| 7 · feature, 2027-01-19 | [`give-a-team-a-task.mp4`](give-a-team-a-task.mp4) (16:9 only) | 44.1 s | 11.0 MB | Five people on the Harbor Shop floor; New task "Let customers apply a discount code at checkout" to Ada Lovelace; "Ada Lovelace is free and takes this task"; her bubble, then Grace writing the code and Edsger reading the diff; the wall's hand-overs. Now a series cut from the launch videos' cards, no longer the 20 s screen recording (its text was too small and its shots too short for the rule). |
+| 8 · feature, 2027-01-21 | [`series-08-rewind-16x9.mp4`](series/series-08-rewind-16x9.mp4) · [`…-9x16.mp4`](series/series-08-rewind-9x16.mp4) · poster [`series-08-rewind-poster.png`](series/series-08-rewind-poster.png) | 38.2 s | 9.2 MB · 9.4 MB | The Turns tab with three turns; Replay's "Operation 2 of 2" and its step buttons; "Rewind to here" with the two files it puts back, then **Rewind**; the "Rewound" note in the conversation (FEATURES R16). |
+| 9 · use case, 2027-01-26 | [`series-09-work-that-repeats-16x9.mp4`](series/series-09-work-that-repeats-16x9.mp4) · [`…-9x16.mp4`](series/series-09-work-that-repeats-9x16.mp4) · poster [`series-09-work-that-repeats-poster.png`](series/series-09-work-that-repeats-poster.png) | 56.7 s | 13.5 MB · 14.8 MB | The task to the Community Manager; the plan's "Schedule the next rounds" and "Repeats every 2 hours · decided to repeat it"; the wall clock and "next round in 1 h 59" on the floor; the board's clock and card countdown; the check line (`wc -l < comments/launch-post.md`); "Scheduled round 1" and "Round done" (FEATURES N1, N3). |
+| 10 · feature, 2027-01-28 | [`series-10-mix-harnesses-16x9.mp4`](series/series-10-mix-harnesses-16x9.mp4) · [`…-9x16.mp4`](series/series-10-mix-harnesses-9x16.mp4) · poster [`series-10-mix-harnesses-poster.png`](series/series-10-mix-harnesses-poster.png) | 36.6 s | 9.0 MB · 9.3 MB | Three agent types on Claude Code, Gemini CLI and Codex; the Harnesses page ("Not probed yet") and "New harness"; the "Models per tier" fields; the floor's people. Footer "Real UI · harnesses configured, not run": nothing is started on those harnesses, and the tier values are examples (FEATURES H3). |
+| 12 · feature, 2027-02-04 | [`series-12-test-browser-16x9.mp4`](series/series-12-test-browser-16x9.mp4) · [`…-9x16.mp4`](series/series-12-test-browser-9x16.mp4) · poster [`series-12-test-browser-poster.png`](series/series-12-test-browser-poster.png) | 44.9 s | 9.7 MB · 9.3 MB | The side pane with the agent's test browser; its tab tagged "Alan Turing"; the discount code typed in the cart; the task's Browser tab ("Watch only", "Code HARBOR10 applied"); one headless browser per task (FEATURES K8, K9, K11). |
+
+The real-result shots in clip 1 ([`series/assets/proof/`](series/assets/proof/)) are the maintainer's launch post and its analytics,
+cropped so no other person's face or name shows, and two crops of the growth dashboard app. The dashboard was read a few hours before
+the LinkedIn shots, so its launch-post numbers are lower (378 impressions) than the analytics (416); the clip does not set them side by side.
 
 Captions (the music credit above goes at the end of each, as for the launch videos):
 
@@ -149,30 +166,28 @@ steps, the post text, the replies, the contract edits) is the demo ACP agent des
 [What the recordings are, honestly](#what-the-recordings-are-honestly). The three marketing roles are agent types made for the demo office
 (they are not built in). The folder floor is the made-up "Harbor Café fit-out" (proposal, contract, notes).
 
-Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s, series-04 111.111 s, series-05 50 s, series-06 68 s, series-08 106 s, series-09 8 s, series-10 20 s, series-12 96 s.
+Music starts in the track (`motion/add-music.sh`, set as each clip's `music` in `clips.js`): series-01 30 s, series-02 44.444 s, series-03 8.889 s, series-04 60 s, series-05 50 s, series-06 20 s, series-07 40 s, series-08 66 s, series-09 8 s, series-10 20 s, series-12 66 s. The excerpt is 130 s long, so a start plus the clip's length must stay under 130 s (`render.mjs` refuses otherwise).
 
 ### Re-making the series clips
 
-The clips are data: [`series/clips.js`](series/clips.js) (headlines, card positions and timings per format), drawn by
-[`series/scene.html`](series/scene.html) and rendered by [`series/render.mjs`](series/render.mjs). Needs Node 26, `ffmpeg` and the
-repository's `node_modules`.
+The clips are data: [`series/clips.js`](series/clips.js) (per clip its beats in order; per beat the caption, its cards with their pose
+per format, and the boxes to push in on), drawn by [`series/scene.html`](series/scene.html) and rendered by
+[`series/render.mjs`](series/render.mjs). Needs Node 26, `ffmpeg` and the repository's `node_modules`.
 
 ```bash
 cd docs/marketing/videos/series
-node render.mjs series-01 wide series-01-marketing-team-16x9.mp4 --music 30     # ~8 min each; --music is the start second in the track
-node render.mjs series-01 reel series-01-marketing-team-9x16.mp4 --music 30
-node render.mjs series-02 reel series-02-review-desk-9x16.mp4 --music 44.444
-node render.mjs series-03 wide series-03-folder-floor-16x9.mp4 --music 83.333
-node render.mjs series-03 reel series-03-folder-floor-9x16.mp4 --music 83.333
-node render.mjs series-04 wide series-04-attention-center-16x9.mp4 --music 111.111   # and reel -> …-9x16.mp4
-node render.mjs series-05 wide series-05-race-16x9.mp4 --music 50                 # and reel -> series-05-race-9x16.mp4
-node render.mjs series-06 wide series-06-reviewer-and-tester-16x9.mp4 --music 68   # and reel
-node render.mjs series-08 wide series-08-rewind-16x9.mp4 --music 106               # and reel
-node render.mjs series-09 wide series-09-work-that-repeats-16x9.mp4 --music 8      # and reel -> …-9x16.mp4
-node render.mjs series-10 wide series-10-mix-harnesses-16x9.mp4 --music 20         # and reel
-node render.mjs series-12 wide series-12-test-browser-16x9.mp4 --music 96          # and reel
-node render.mjs series-01 wide series-01-marketing-team-poster.png --still 13.2   # a poster; --sheet 0:18:1.5 gives a contact sheet
+node render.mjs series-01 wide --check                                   # the beats, the length, and any beat too short to read
+node render.mjs series-01 reel /tmp/beats.png --beats                    # contact sheet, one frame per beat: check it at phone size
+node render.mjs series-01 wide series-01-marketing-team-16x9.mp4         # ~3-4 min each, with the clip's music (--music <s> for another start)
+node render.mjs series-01 reel series-01-marketing-team-9x16.mp4
+node render.mjs series-02 wide ../the-review-desk.mp4                    # clip 2's 16:9 lives beside the launch videos
+node render.mjs series-02 reel series-02-review-desk-9x16.mp4
+node render.mjs series-03 wide series-03-folder-floor-16x9.mp4           # and reel -> …-9x16.mp4; the same for 04, 05, 06, 08, 09, 10, 12
+node render.mjs series-07 wide ../give-a-team-a-task.mp4                 # clip 7: 16:9 only
+node render.mjs series-01 wide series-01-marketing-team-poster.png --still 3.6   # a poster (the hook); the series-02 poster is the reel at 3.6
 ```
+
+Renders run well in parallel (one Chromium and one ffmpeg each). Frames go to ffmpeg as JPEG and are converted to TV range `yuv420p`.
 
 The silent masters (`*-silent.mp4`) are rebuilt by the render and not committed. The cards in `series/assets/cards/` come from a real
 office on the demo agent; to re-capture them follow "Re-recording after a UI change" below (copy `recording/` to `$DEMO_DIR/scripts`),
@@ -184,7 +199,7 @@ Clips 5, 6 and 8 use the Harbor Shop floor of the launch videos, one fresh offic
 
 Clips 9, 10 and 12 (`series/capture/`): copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs` (it now can also drive the task's own test browser: a step's `browser` list), then `zsh reset-series3.sh repeat|harness|browser` (new temporary `CUBO_HOME`, port 4617; `browser` also serves `shop-page.html` on port 4733 and refuses to start if something else holds it) followed by `node capture-repeat.mjs`, `capture-harness.mjs` or `capture-browser.mjs pane` and `… tab`, and `zsh crop-series3-cards.sh`. `series3-script.mjs` writes the demo agent's script.
 
-Clip 4 (`series/capture/`): copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs`, then `zsh reset-series4.sh` (a product owner and three engineers on the Harbor Shop floor, new temporary `CUBO_HOME`, port 4617), `node capture-attention.mjs` (two tasks: one asks to install vitest, one finishes) and `zsh crop-series4-cards.sh`. The music excerpt in the repository is 130 s long, so a start must be below about 111 s for a clip of this length.
+Clip 4 (`series/capture/`): copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs`, then `zsh reset-series4.sh` (a product owner and three engineers on the Harbor Shop floor, new temporary `CUBO_HOME`, port 4617), `node capture-attention.mjs` (two tasks: one asks to install vitest, one finishes) and `zsh crop-series4-cards.sh`. The music excerpt in the repository is 130 s long, so a start plus the clip's length must stay under 130 s.
 
 What is real and what is scripted in 9, 10 and 12: the repeat (the agent's `schedule_repeat` call, its check, the countdown, Run now and the "Scheduled round" marker), the Harnesses page and its tier fields, and the side-pane and Browser-tab streams of a real headless Chrome are the real office. The agent's words and steps are the demo ACP agent; in clip 12 it drives the task's test browser over CDP (the endpoint the office gives the session) instead of through `@playwright/mcp`. The comments being replied to are a three-line file. In clip 10 the Claude Code, Gemini CLI and Codex harnesses are only configured and never started (no sign-in), and the tier values (`opus`/`sonnet`/`haiku`, `gemini-pro`/`gemini-flash`/`flash-lite`, `gpt-5`/`gpt-5-mini`/`gpt-5-nano`) are examples typed into the real fields, not a recommendation; the demo page is a made-up Harbor Shop page. The people are named by the office (Grace Murray, Dale Carnegie; Alan Turing, Ada Lovelace).
 
@@ -195,8 +210,8 @@ Silent screen recordings with short on-screen captions, for the README and as lo
 | File | Length | Size | Shows |
 | --- | --- | --- | --- |
 | [`demo-30s.mp4`](demo-30s.mp4) (and [`../../screenshots/demo.gif`](../../screenshots/demo.gif), 1280 px, 10 fps, loops) | 36 s | 1.3 MB (GIF 5.1 MB) | The whole story: a team on one floor, a task given, the product owner delegating to an engineer and a reviewer, an approval in the attention center, finished work at the review desk, the harness list, "Local · Free · Apache-2.0". |
-| [`give-a-team-a-task.mp4`](give-a-team-a-task.mp4) | 20 s | 0.8 MB | New task → the product owner hands the build to an engineer and the review to a reviewer; the wall says who handed what to whom. |
-| [`the-review-desk.mp4`](the-review-desk.mp4) | 13 s | 0.5 MB | Finished work as a packet: summary, the floor's check, the diff with line comments, and the merge / pull request / keep-the-branch choice. |
+| [`give-a-team-a-task.mp4`](give-a-team-a-task.mp4) | 44.1 s | 11.0 MB | Since 2026-12-24 a series cut (1920×1080, music), see [Series clips](#series-clips-one-thing-cubo-does), post 7. `node scenes.mjs clipTeam` below still records the old 20 s screen recording. |
+| [`the-review-desk.mp4`](the-review-desk.mp4) | 43.3 s | 9.1 MB | Since 2026-12-24 a series cut (1920×1080, music), see [Series clips](#series-clips-one-thing-cubo-does), post 2. `node scenes.mjs clipReview` below still records the old 13 s screen recording. |
 | [`the-attention-center.mp4`](the-attention-center.mp4) | 18 s | 0.6 MB | The bell: Decide (an approval and a piece of work to review), Updates and Health for later, one click on Allow. |
 
 ## Captions for the posts (one line each)

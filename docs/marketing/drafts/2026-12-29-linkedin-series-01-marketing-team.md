@@ -3,7 +3,7 @@ title: "One thing Cubo does #1: a marketing team runs this launch"
 channel: LinkedIn
 proposed: 2026-12-29 09:00 Europe/Lisbon
 status: approved
-approved: 56c6c8920387
+approved: c853aa17c13a
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/series/series-01-marketing-team-16x9.mp4

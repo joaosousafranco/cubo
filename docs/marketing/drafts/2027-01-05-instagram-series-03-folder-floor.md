@@ -3,7 +3,7 @@ title: "One thing Cubo does #3 (Reel): a team on a plain folder"
 channel: Instagram (Reel)
 proposed: 2027-01-05 09:05 Europe/Lisbon
 status: approved
-approved: 95885718e80e
+approved: 8a06bb7daaf2
 approved-by: standing
 media: docs/marketing/videos/series/series-03-folder-floor-9x16.mp4
 notes: Series post 3, Reel cut. Caption from videos/README.md with the music credit.

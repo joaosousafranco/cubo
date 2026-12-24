@@ -3,7 +3,7 @@ title: "One thing Cubo does #1 (Reel): a marketing team"
 channel: Instagram (Reel)
 proposed: 2026-12-29 09:05 Europe/Lisbon
 status: approved
-approved: fb2644b49039
+approved: e1e23da21679
 approved-by: standing
 media: docs/marketing/videos/series/series-01-marketing-team-9x16.mp4
 notes: Series post 1, Reel cut. Caption from videos/README.md with the music credit.
