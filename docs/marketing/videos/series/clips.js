@@ -213,7 +213,7 @@ const CLIPS = {
       { d: 8.0, kick: 'ONLY WHEN IT CHANGED', lines: [['Wake it only', 0], ['when something', 0], ['changed.', 1]], sub: 'A check runs first, without the model.',
         cards: [{ img: C + 'repeat-round.png', w: [900, 1000], span: 2,
           focus: [{ at: [1.4, 7.8], box: [.04, .14, .35, .06], pad: .03 }, { at: [9.8, 13.0], box: [.05, .52, .9, .15], pad: .02 }, { at: [13.3, 16.6], box: [.0, .935, .52, .065], pad: .02 }] }] },
-      { d: 8.6, kick: 'EVERY ROUND', lines: [['Each round', 0], ['shows up.', 1]], sub: 'Run now starts one at once; each is marked in the conversation.' },
+      { d: 8.6, kick: 'EVERY ROUND', lines: [['Each round', 0], ['shows up.', 1]], sub: 'Run now starts one between turns; each is marked in the conversation.' },
     ] },
   // 10. Feature: mix harnesses on one floor (configured, never run)
   'series-10': { tag: TAG('10'), foot: 'REAL UI · HARNESSES CONFIGURED, NOT RUN', music: 20, one: 'Different harnesses, one floor.', oneReel: 'Different harnesses,\none floor.',
