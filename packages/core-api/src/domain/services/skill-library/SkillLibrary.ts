@@ -115,6 +115,12 @@ export class SkillLibrary {
     return this.skills.get(skillId);
   }
 
+  /** A skill's own text: the snapshot leaves it out, the console asks for it when a skill is opened. */
+  text(skillId: string): Result<string, SkillNotFoundFailure> {
+    const skill = this.skills.get(skillId);
+    return skill ? Ok(skill.text) : Fail(new SkillNotFoundFailure(skillId));
+  }
+
   /** One of the files a skill's folder keeps, by its path in the folder. */
   file(skillId: string, path: string): Result<string, SkillNotFoundFailure> {
     const file = this.skills.get(skillId)?.files?.find((one) => one.path === path);
