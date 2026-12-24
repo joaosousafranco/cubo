@@ -4,6 +4,7 @@ import { OfficeSelectors } from '../../domain/models/OfficeSelectors';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
 
 import { HarnessesPage } from '../pages/catalog/HarnessesPage';
+import { DocsPage } from '../pages/docs/DocsPage';
 import { EmptyOffice } from '../pages/EmptyOffice';
 import { FilesPage } from '../pages/files/FilesPage';
 import { FloorPage } from '../pages/floor/FloorPage';
@@ -54,6 +55,7 @@ export function AppRoutes() {
         <Route path="agent-types" element={<Navigate to="/library?tab=agentTypes" replace />} />
         <Route path="harnesses" element={<HarnessesPage />} />
         <Route path="usage" element={<UsagePage />} />
+        <Route path="docs" element={<DocsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

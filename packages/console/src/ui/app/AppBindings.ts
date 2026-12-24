@@ -58,6 +58,7 @@ import { TrackRecord } from '../../domain/models/TrackRecord';
 import { Turns } from '../../domain/models/Turns';
 import { WorkSigns } from '../../domain/models/WorkSigns';
 import { BuildWatch } from '../../domain/services/build-watch/BuildWatch';
+import { DocsService } from '../../domain/services/docs-service/DocsService';
 import { DocumentsService } from '../../domain/services/documents-service/DocumentsService';
 import { OfficeStore } from '../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../domain/services/preferences-service/PreferencesService';
@@ -267,4 +268,5 @@ export const AppBindings: BindingType<unknown>[] = [
       (context) => new DocumentsService(context.get(Pptx), context.get(FileDownload)),
     ),
   },
+  { type: DocsService, dynamicValue: once(() => new DocsService()) },
 ];

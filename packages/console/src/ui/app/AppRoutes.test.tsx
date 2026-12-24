@@ -245,4 +245,12 @@ describe('AppRoutes', () => {
     // Assert
     expect(await screen.findByRole('heading', { name: 'orders-api' })).toBeInTheDocument();
   });
+
+  it('opens the docs', async () => {
+    // Act
+    renderWithOffice(<AppRoutes />, { route: '/docs' });
+
+    // Assert
+    expect(await screen.findByRole('heading', { name: 'Docs', level: 1 })).toBeInTheDocument();
+  });
 });

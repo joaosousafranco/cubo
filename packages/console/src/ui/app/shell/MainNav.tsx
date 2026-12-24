@@ -2,6 +2,7 @@ import { useInjection } from '@jsfsi-core/ts-react';
 import {
   BookOpen,
   ChartColumn,
+  CircleHelp,
   ClipboardCheck,
   Ellipsis,
   FolderOpen,
@@ -35,10 +36,11 @@ function Divider({ compact }: { compact: boolean }) {
   );
 }
 
-/** How the office is set up: the harnesses its people run on and the tokens they use. */
+/** How the office is set up: the harnesses its people run on and the tokens they use; and the docs that explain it. */
 const SETUP = [
   { to: '/harnesses', icon: PlugZap, label: 'nav.harnesses' },
   { to: '/usage', icon: ChartColumn, label: 'nav.usage' },
+  { to: '/docs', icon: CircleHelp, label: 'nav.docs' },
 ] as const;
 
 /** The bar keeps the setup pages under More, which shows as current while one of them is open. */
