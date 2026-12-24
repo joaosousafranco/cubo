@@ -3,7 +3,7 @@ title: "One thing Cubo does #3: a team on a plain folder"
 channel: LinkedIn
 proposed: 2027-01-05 09:00 Europe/Lisbon
 status: approved
-approved: aedd9d247dea
+approved: d9ae44375a57
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/series/series-03-folder-floor-16x9.mp4

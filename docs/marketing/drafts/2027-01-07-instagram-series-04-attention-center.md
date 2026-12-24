@@ -3,7 +3,7 @@ title: "One thing Cubo does #4 (Reel): the attention center"
 channel: Instagram (Reel)
 proposed: 2027-01-07 09:05 Europe/Lisbon
 status: approved
-approved: 84a620ccf86a
+approved: 79573a8a526f
 approved-by: standing
 media: docs/marketing/videos/series/series-04-attention-center-9x16.mp4
 notes: Series post 4, native Reel cut (not cropped). Facts from FEATURES.md R2 and G1.

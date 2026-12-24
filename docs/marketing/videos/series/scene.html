@@ -6,10 +6,12 @@
 <!--
   One scene, two layouts: scene.html?clip=series-01&f=wide (1920x1080) or &f=reel (1080x1920).
   Everything on screen is a pure function of time: window.setTime(seconds). render.mjs sets the time and screenshots each frame.
-  Cards are real UI element screenshots (assets/cards/ here, ../motion/assets/cards/ for the launch videos), see ../README.md. The clips are data: clips.js.
+  Cards are real UI element screenshots (assets/cards/, ../motion/assets/cards/, and the real-result shots in assets/proof/), see ../README.md.
+  The clips are data (clips.js): beats in order, each with its caption, its cards and the parts to focus on. A focus pushes in on a
+  box of a card: the card is cropped toward the box and scaled up, the rest of the card is dimmed, the box gets a ring, and other cards dim.
 -->
 <style>
-  :root { --ink:#161A2B; --paper:#F6F7FB; --accent:#A5A6FF; --indigo:#6366F1; --muted:#9AA1BD; }
+  :root { --ink:#161A2B; --paper:#F6F7FB; --accent:#A5A6FF; --indigo:#6366F1; --muted:#B4BAD3; }
   * { box-sizing:border-box; margin:0; padding:0; }
   html, body { background:#0c0e19; overflow:hidden; }
   #stage { position:relative; width:var(--W); height:var(--H); overflow:hidden; background:var(--ink);
@@ -22,34 +24,29 @@
   #vignette { background:radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,14,.55) 100%); }
   #grain { opacity:.05; mix-blend-mode:overlay; }
   #world { position:absolute; inset:0; transform-style:preserve-3d; }
-  .card { position:absolute; left:0; top:0; will-change:transform;
-    -webkit-box-reflect:below 4px linear-gradient(to bottom, transparent 0, transparent 58%, rgba(255,255,255,.16) 100%);
-    box-shadow:0 50px 90px -24px rgba(0,0,0,.65), 0 14px 34px rgba(0,0,0,.35), 0 0 60px rgba(99,102,241,.10); border-radius:var(--r); }
+  .card { position:absolute; left:0; top:0; will-change:transform; filter:drop-shadow(0 34px 40px rgba(0,0,0,.55)) drop-shadow(0 0 40px rgba(99,102,241,.12)); }
+  .card.refl { -webkit-box-reflect:below 4px linear-gradient(to bottom, transparent 0, transparent 58%, rgba(255,255,255,.16) 100%); }
   .card .in { position:relative; overflow:hidden; border-radius:var(--r); background:var(--paper); }
   .card img { display:block; width:100%; height:auto; }
-  .card img.layer2 { position:absolute; left:0; top:0; }
   .card .edge { position:absolute; inset:0; border-radius:var(--r); pointer-events:none;
     box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55), inset 0 0 0 4px rgba(165,166,255,.12);
     background:linear-gradient(120deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,0) 28%, rgba(255,255,255,0) 72%, rgba(165,166,255,.18) 100%); }
-  .ring { position:absolute; border-radius:12px; pointer-events:none; opacity:0; border:3px solid var(--accent); box-shadow:0 0 0 0 rgba(165,166,255,.7); }
-  .cover { position:absolute; left:0; bottom:0; width:19%; height:15%; background:var(--paper); }
+  .card .dim { position:absolute; border-radius:10px; pointer-events:none; opacity:0; }
+  .card .ring { position:absolute; border-radius:12px; pointer-events:none; opacity:0; border:4px solid #7C7EF7; }
   /* text */
   #brand { position:absolute; display:flex; align-items:center; gap:14px; left:var(--mx); top:var(--my); }
   #brand img { height:var(--bh); display:block; border-radius:22%; }
-  #brand svg { height:calc(var(--bh) * .52); display:block; }
   #tag { position:absolute; right:var(--mx); top:var(--my); font-size:var(--ts); letter-spacing:.22em; color:var(--muted); font-weight:600; height:var(--bh); display:flex; align-items:center; }
-  #foot { position:absolute; left:var(--mx); bottom:var(--my); font-size:var(--fs); letter-spacing:.2em; color:rgba(154,161,189,.7); font-weight:600; }
+  .foot { position:absolute; left:var(--mx); top:var(--fy); font-size:var(--fs); letter-spacing:.16em; color:rgba(190,196,222,.92); font-weight:650; opacity:0; white-space:nowrap; }
   .blk { position:absolute; left:var(--hx); top:var(--hy); width:var(--hw); opacity:0; }
-  .kick { font-size:var(--ks); letter-spacing:.24em; color:var(--accent); font-weight:700; margin-bottom:var(--kg); }
-  .ln { font-size:var(--hs); line-height:1.03; font-weight:700; letter-spacing:-.028em; will-change:transform,opacity,filter; }
+  .kick { font-size:var(--ks); letter-spacing:.2em; color:var(--accent); font-weight:750; margin-bottom:var(--kg); }
+  .ln { font-size:var(--hs); line-height:1.04; font-weight:750; letter-spacing:-.028em; will-change:transform,opacity,filter; }
   .ln.a { color:var(--accent); text-shadow:0 0 50px rgba(99,102,241,.55); }
-  .sub { font-size:var(--ss); line-height:1.35; color:var(--muted); margin-top:var(--sg); max-width:var(--sw); font-weight:500; }
+  .sub { font-size:var(--ss); line-height:1.3; color:#E3E6F3; margin-top:var(--sg); max-width:var(--sw); font-weight:560; }
   /* end card */
-  #end .one { max-width:88%; line-height:1.15; white-space:pre-line; }
   #end { position:absolute; inset:0; opacity:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
   #end .tile { width:var(--es); height:var(--es); border-radius:22.5%; box-shadow:0 40px 90px -20px rgba(0,0,0,.7), 0 0 120px rgba(99,102,241,.45), inset 0 0 0 1.5px rgba(255,255,255,.35); display:block; }
-  #end .wm { height:var(--ews); margin-top:calc(var(--es) * .22); display:block; }
-  #end .one { font-size:var(--os); font-weight:650; letter-spacing:-.02em; margin-top:var(--og); }
+  #end .one { font-size:var(--os); font-weight:650; letter-spacing:-.02em; margin-top:var(--og); max-width:88%; line-height:1.15; white-space:pre-line; }
   #end .row { font-size:var(--rs); letter-spacing:.2em; color:var(--muted); font-weight:600; margin-top:calc(var(--og) * .8); }
   #end .cta { margin-top:calc(var(--og) * .8); font-size:var(--cs); font-weight:650; color:#fff; padding:.62em 1.5em; border-radius:999px;
     background:linear-gradient(180deg, #7678F5, #4F46E5); box-shadow:0 18px 50px -10px rgba(99,102,241,.8), inset 0 1px 0 rgba(255,255,255,.35); }
@@ -63,7 +60,7 @@
   <div id="vignette"></div>
   <div id="brand"><img src="../motion/assets/brand/cubo-icon.svg" alt=""><span id="wm"></span></div>
   <div id="tag"></div>
-  <div id="foot"></div>
+  <div id="feet"></div>
   <div id="blocks"></div>
   <div id="end">
     <img class="tile" src="../motion/assets/brand/cubo-icon.svg" alt="">
@@ -77,101 +74,131 @@
 <script>
 const Q = new URLSearchParams(location.search);
 const REEL = Q.get('f') === 'reel';
-const CLIP = CLIPS[Q.get('clip')];
+const CLIP = timeline(CLIPS[Q.get('clip')]);
 const W = REEL ? 1080 : 1920, H = REEL ? 1920 : 1080;
+// Sizes are chosen to read on a phone: the 9:16 is shown about 390 px wide (x0.36), the 16:9 in a feed about 390-600 px wide.
+// focus: the area a pushed-in card may fill (centre cx, cy; at most fw x fh).
 const FMT = REEL
-  ? { horizon:1800, hx:70, hy:300, hw:940, hs:100, ks:22, kg:22, ss:32, sg:20, sw:900, mx:56, my:60, bh:54, ts:0, fs:15, es:250, ews:70, os:50, og:44, rs:20, cs:34, r:20, persp:2000, hanchor:'top', cx:540, cy:1225 }
-  : { horizon:930, hx:120, hy:540, hw:820, hs:100, ks:19, kg:26, ss:30, sg:26, sw:640, mx:64, my:56, bh:60, ts:17, fs:14, es:230, ews:78, os:60, og:50, rs:21, cs:34, r:22, persp:2300, hanchor:'center', cx:1385, cy:515 };
+  ? { horizon:1790, hx:70, hy:235, hw:950, hs:108, ks:30, kg:20, ss:46, sg:24, sw:950, mx:56, my:60, bh:54, ts:0, fs:23, fy:1652, es:250, ews:70, os:58, og:44, rs:24, cs:36, r:20, persp:2200, hanchor:'top', cx:540, cy:1230, fw:1000, fh:740 }
+  : { horizon:930, hx:100, hy:530, hw:800, hs:96, ks:24, kg:22, ss:40, sg:26, sw:780, mx:64, my:56, bh:60, ts:19, fs:20, fy:1010, es:230, ews:78, os:62, og:50, rs:23, cs:36, r:22, persp:2400, hanchor:'center', cx:1395, cy:515, fw:860, fh:800 };
 const root = document.documentElement.style;
-const vars = { W:W+'px', H:H+'px', horizon:FMT.horizon+'px', hx:FMT.hx+'px', hy:FMT.hy+'px', hw:FMT.hw+'px', hs:FMT.hs+'px', ks:FMT.ks+'px', kg:FMT.kg+'px', ss:FMT.ss+'px', sg:FMT.sg+'px', sw:FMT.sw+'px', mx:FMT.mx+'px', my:FMT.my+'px', bh:FMT.bh+'px', ts:FMT.ts+'px', fs:FMT.fs+'px', es:FMT.es+'px', ews:FMT.ews+'px', os:FMT.os+'px', og:FMT.og+'px', rs:FMT.rs+'px', cs:FMT.cs+'px', r:FMT.r+'px' };
-for (const k in vars) root.setProperty('--'+k, vars[k]);
+for (const [k, v] of Object.entries({ W, H, horizon:FMT.horizon, hx:FMT.hx, hy:FMT.hy, hw:FMT.hw, hs:FMT.hs, ks:FMT.ks, kg:FMT.kg, ss:FMT.ss, sg:FMT.sg, sw:FMT.sw, mx:FMT.mx, my:FMT.my, bh:FMT.bh, ts:FMT.ts, fs:FMT.fs, fy:FMT.fy, es:FMT.es, ews:FMT.ews, os:FMT.os, og:FMT.og, rs:FMT.rs, cs:FMT.cs, r:FMT.r })) root.setProperty('--'+k, v+'px');
 if (REEL) document.getElementById('tag').style.display = 'none';
 document.getElementById('tag').textContent = CLIP.tag;
-document.getElementById('foot').textContent = CLIP.foot;
 document.querySelector('#end .one').textContent = (REEL && CLIP.oneReel) || CLIP.one;
 window.REEL_DURATION = CLIP.duration;
+window.BEATS = CLIP.beats.map((b) => ({ t: b.t, kick: b.kick, text: b.lines.map(l => l[0]).join(' '), sub: b.sub, foot: b.foot, cards: b.cards.map(c => c.img), focus: CLIP.beats.flatMap(x => x.cards).flatMap(c => (c.focus || []).map(f => f.t)).filter(f => f[0] >= b.t[0] && f[0] < b.t[1]).sort((x, y) => x[0] - y[0]) }));
 
 const WM = c => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 0 164 60" style="height:100%;display:block"><g fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M27.9 28.1A14 14 0 1 0 27.9 47.9"/><path d="M44 24V38a14 14 0 0 0 28 0M72 24V52"/><path d="M86 6V52"/><circle cx="100" cy="38" r="14"/><circle cx="140" cy="38" r="14"/></g></svg>`;
 document.getElementById('wm').innerHTML = WM('#F6F7FB'); document.getElementById('wm').style.height = (FMT.bh*.5)+'px';
 document.getElementById('ewm').innerHTML = WM('#F6F7FB'); document.getElementById('ewm').style.cssText = `display:block;height:${FMT.ews}px;margin-top:${FMT.es*.22}px`;
 
 const clamp = (x,a=0,b=1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
 const EZ = { io:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2, out:x=>1-Math.pow(1-x,4), in:x=>x*x*x };
-const END = CLIP.end;                 // [start, full] of the end card
-const GONE = END[0] - .35;            // headlines and cards are gone by then
+const END = CLIP.end;
+const GONE = END[0] - .4;
+const IN = 1.7, OUT = 1.1;            // a card takes 1.7 s to arrive, 1.1 s to leave: slow enough to follow
+const FIN = 1.0, FOUT = .8;           // a focus pushes in over 1 s and eases back over 0.8 s
 
-// A card: image, [in, out] seconds, and per format its width and pose {w,x,y,z,ry,rx}. It flies in from the right, holds, and leaves to the left.
-const CARDS = CLIP.cards.map((c, i) => {
-  const [tin, tout] = c.t, P = c[REEL ? 'reel' : 'wide'], off = REEL ? 380 : 620;
-  const k = [[tin, P.x+off, P.y+(REEL?60:50), P.z-300, P.ry-30, P.rx+3, 0, .96, 0, 'out'], [tin+1.3, P.x, P.y, P.z, P.ry, P.rx, 0, 1, 1], [tout-.9, P.x-14, P.y, P.z+20, P.ry+2, P.rx, 0, 1, 1, 'io'], [tout, P.x-(REEL?240:340), P.y, P.z-420, P.ry+14, P.rx, 0, .92, 0, 'in']];
-  return { ...c, w:P.w, k, ph:i*1.3 + .3 };
+// The cards: every card of every beat, with absolute times (timeline() in clips.js), and its pose per format.
+const CARDS = CLIP.beats.flatMap(b => b.cards).map((c, i) => {
+  const P = c[REEL ? 'reel' : 'wide'], off = REEL ? 360 : 560, [tin, tout] = c.t;
+  const k = [[tin, P.x+off, P.y+(REEL?50:40), P.z-280, P.ry-26, P.rx+3, 0, .96, 0, 'out'], [tin+IN, P.x, P.y, P.z, P.ry, P.rx, 0, 1, 1], [tout-OUT, P.x-10, P.y, P.z+14, P.ry+1.5, P.rx, 0, 1, 1, 'io'], [tout, P.x-(REEL?220:320), P.y, P.z-380, P.ry+12, P.rx, 0, .93, 0, 'in']];
+  return { ...c, P, k, ph: i*1.3 + .3 };
 });
-const BLOCKS = CLIP.beats;
-
 const world = document.getElementById('world');
 world.style.perspective = FMT.persp + 'px';
 for (const c of CARDS) {
-  const el = document.createElement('div'); el.className = 'card'; el.id = 'c-' + c.img.replace(/\W/g, '');
-  el.style.width = c.w + 'px';
-  el.innerHTML = `<div class="in"><img src="${c.img}" alt=""><i class="edge"></i></div>`;
-  if (c.ring) { const r = document.createElement('i'); r.className = 'ring'; el.appendChild(r); c.ringEl = r; }
-  world.appendChild(el); c.el = el;
+  const el = document.createElement('div'); el.className = 'card refl';
+  el.style.width = c.P.w + 'px';
+  el.innerHTML = `<div class="in"><img src="${c.img}" alt=""><i class="edge"></i><i class="dim"></i><i class="ring"></i></div>`;
+  world.appendChild(el); c.el = el; c.inEl = el.firstChild; c.img0 = el.querySelector('img'); c.dimEl = el.querySelector('.dim'); c.ringEl = el.querySelector('.ring');
 }
 const blocksEl = document.getElementById('blocks');
-for (const b of BLOCKS) {
+for (const b of CLIP.beats) {
   const d = document.createElement('div'); d.className = 'blk';
   d.innerHTML = `<div class="kick">${b.kick}</div>` + b.lines.map(([t,a]) => `<div class="ln${a?' a':''}">${t}</div>`).join('') + `<div class="sub">${b.sub}</div>`;
   blocksEl.appendChild(d); b.el = d; b.lns = [...d.querySelectorAll('.kick,.ln,.sub')];
+  if (FMT.hanchor === 'center') d.style.transform = 'translateY(-50%)';
 }
-if (FMT.hanchor === 'center') for (const b of BLOCKS) b.el.style.transform = 'translateY(-50%)';
+// One footer per distinct text, shown while its beats are on.
+const feet = {};
+for (const b of CLIP.beats) { const f = b.foot; if (!feet[f]) { const e = document.createElement('div'); e.className = 'foot'; e.textContent = f; document.getElementById('feet').appendChild(e); feet[f] = e; } }
 
 function sample(k, t) {
   if (t <= k[0][0]) return k[0].slice(1, 9).map((v,i) => i===7 ? 0 : v);
-  for (let i = 1; i < k.length; i++) {
-    if (t <= k[i][0]) {
-      const a = k[i-1], b = k[i], p = EZ[b[9] || 'io'](clamp((t - a[0]) / (b[0] - a[0])));
-      return a.slice(1, 9).map((v, j) => v + (b[j+1] - v) * p);
-    }
-  }
+  for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const a = k[i-1], b = k[i], p = EZ[b[9] || 'io'](clamp((t - a[0]) / (b[0] - a[0]))); return a.slice(1, 9).map((v, j) => v + (b[j+1] - v) * p); }
   return k[k.length-1].slice(1, 9).map((v,i) => i===7 ? 0 : v);
+}
+// How far a card is pushed in at t (0..1), and on which box.
+function focusOf(c, t) {
+  for (const f of c.focus || []) {
+    const [a, b] = f.t;
+    if (t > a && t < b) return { f, p: EZ.io(clamp((t - a) / FIN)) * EZ.io(clamp((b - t) / FOUT)) };
+  }
+  return { f: null, p: 0 };
 }
 
 window.setTime = (t) => {
-  world.style.perspectiveOrigin = `${FMT.cx + Math.sin(t*.35)*70}px ${FMT.cy - 40 + Math.cos(t*.27)*30}px`;
+  world.style.perspectiveOrigin = `${FMT.cx + Math.sin(t*.25)*40}px ${FMT.cy - 40 + Math.cos(t*.2)*20}px`;
   document.getElementById('glow').style.background =
-    `radial-gradient(ellipse 62% 55% at ${REEL ? 55 : 70 + Math.sin(t*.25)*6}% ${REEL ? 62 : 38}%, rgba(99,102,241,.30), transparent 70%),` +
-    `radial-gradient(ellipse 60% 40% at ${20 + Math.cos(t*.22)*8}% 100%, rgba(165,166,255,.14), transparent 70%),` +
+    `radial-gradient(ellipse 62% 55% at ${REEL ? 55 : 70 + Math.sin(t*.2)*5}% ${REEL ? 62 : 38}%, rgba(99,102,241,.30), transparent 70%),` +
+    `radial-gradient(ellipse 60% 40% at ${20 + Math.cos(t*.18)*8}% 100%, rgba(165,166,255,.14), transparent 70%),` +
     `radial-gradient(ellipse 80% 14% at 50% ${FMT.horizon}px, rgba(165,166,255,.20), transparent 70%)`;
   document.getElementById('bg').style.background = `linear-gradient(180deg, #1a1f36 0%, #161A2B 55%, #121526 100%)`;
-  const endT = clamp((t - END[0]) / (END[1] - END[0]));
   const brandOut = 1 - clamp((t - GONE) / .5);
-  document.getElementById('brand').style.opacity = clamp(t / .8) * brandOut;
-  document.getElementById('tag').style.opacity = clamp((t - .3) / .8) * brandOut;
-  document.getElementById('foot').style.opacity = clamp((t - .6) / .8) * brandOut;
-  for (const c of CARDS) {
-    let [x,y,z,ry,rx,rz,s,o] = sample(c.k, t);
-    const dr = Math.sin(t*.55 + c.ph), dr2 = Math.cos(t*.43 + c.ph);
-    c.el.style.opacity = o * (1 - clamp((t - GONE) / .35));
-    c.el.style.visibility = o < .003 ? 'hidden' : 'visible';
-    c.el.style.transform = `translate3d(${x}px, ${y + dr*9}px, ${z + dr2*14}px) translate(-50%,-50%) rotateX(${rx + dr2*1.3}deg) rotateY(${ry + dr*2.4}deg) rotateZ(${rz}deg) scale(${s})`;
-    if (c.ringEl) {
-      const [a, b] = c.ring.at, p = clamp((t - a) / (b - a)); const [bx, by, bw, bh] = c.ring.box;
-      const on = p > 0 && p < 1, pulse = (p * 2.2) % 1;
-      Object.assign(c.ringEl.style, { left:(bx*100)+'%', top:(by*100)+'%', width:(bw*100)+'%', height:(bh*100)+'%',
-        opacity: on ? Math.sin(Math.min(1,p*1.2) * Math.PI) * (1 - pulse * .6) : 0,
-        transform: `scale(${1 + pulse * .22})`, boxShadow:`0 0 ${10 + pulse*24}px rgba(165,166,255,${.8 - pulse*.5})` });
-    }
+  document.getElementById('brand').style.opacity = clamp(t / .5) * brandOut;
+  document.getElementById('tag').style.opacity = clamp(t / .5) * brandOut;
+  // footers: each beat's footer is on from its start to the next beat's start
+  const live = CLIP.beats.findLastIndex(b => t >= b.t[0] - .3);
+  for (const [f, e] of Object.entries(feet)) {
+    let o = 0;
+    CLIP.beats.forEach((b, i) => { if (b.foot !== f) return; const s = i === 0 ? 0 : b.t[0] - .3, nb = CLIP.beats[i+1], e2 = nb ? nb.t[0] - .3 : GONE; o = Math.max(o, clamp((t - s) / .4) * (1 - clamp((t - e2) / .4))); });
+    e.style.opacity = o * brandOut;
   }
-  for (const b of BLOCKS) {
+  const foci = CARDS.map(c => focusOf(c, t));
+  const anyFocus = Math.max(0, ...foci.map(x => x.p));
+  CARDS.forEach((c, i) => {
+    let [x,y,z,ry,rx,rz,s,o] = sample(c.k, t);
+    const { f, p } = foci[i];
+    const w = c.P.w, h = c.img0.naturalHeight / c.img0.naturalWidth * w;
+    const dr = Math.sin(t*.4 + c.ph) * (1 - p), dr2 = Math.cos(t*.32 + c.ph) * (1 - p);
+    let crop = [0, 0, 0, 0], zs = 1, ox = 0, oy = 0;
+    if (f) {
+      const [bx, by, bw, bh] = f.box, pad = f.pad ?? .035;
+      const wx0 = clamp(bx - pad), wx1 = clamp(bx + bw + pad);
+      let wy0 = clamp(by - pad * w / h), wy1 = clamp(by + bh + pad * w / h);
+      // keep some of the card around a thin box, so the dim and the ring show where it sits
+      const minH = Math.min(1, (wx1 - wx0) * w / (REEL ? 1.45 : 1.8) / h);
+      if (wy1 - wy0 < minH) { const cy = (wy0 + wy1) / 2; wy0 = cy - minH / 2; wy1 = cy + minH / 2; if (wy0 < 0) { wy1 -= wy0; wy0 = 0; } if (wy1 > 1) { wy0 -= wy1 - 1; wy1 = 1; } }
+      const Z = f.zoom === false ? 1 : clamp(Math.min(FMT.fw / ((wx1 - wx0) * w), FMT.fh / ((wy1 - wy0) * h)), 1, f.max ?? 2.4);
+      zs = lerp(1, Z, p);
+      crop = [wy0 * 100 * p, (1 - wx1) * 100 * p, (1 - wy1) * 100 * p, wx0 * 100 * p];
+      ox = -((wx0 + wx1) / 2 - .5) * w * zs * p; oy = -((wy0 + wy1) / 2 - .5) * h * zs * p;
+      Object.assign(c.dimEl.style, { left:bx*100+'%', top:by*100+'%', width:bw*100+'%', height:bh*100+'%', opacity:1, boxShadow:`0 0 0 4000px rgba(14,16,34,${.5*p})` });
+      Object.assign(c.ringEl.style, { left:`calc(${bx*100}% - 6px)`, top:`calc(${by*100}% - 6px)`, width:`calc(${bw*100}% + 12px)`, height:`calc(${bh*100}% + 12px)`,
+        opacity: p, boxShadow:`0 0 ${16 + Math.sin(t*3)*6}px rgba(124,126,247,.75)` });
+    } else { c.dimEl.style.opacity = 0; c.ringEl.style.opacity = 0; }
+    c.inEl.style.clipPath = p > 0 ? `inset(${crop.map(v => v.toFixed(3) + '%').join(' ')} round ${FMT.r / zs}px)` : 'none';
+    c.el.classList.toggle('refl', p < .01);
+    const others = p > 0 ? 1 : 1 - .55 * anyFocus;
+    c.el.style.opacity = o * others * (1 - clamp((t - GONE) / .35));
+    c.el.style.visibility = o < .003 ? 'hidden' : 'visible';
+    c.el.style.zIndex = p > 0 ? 5 : 1;
+    ox += (FMT.cx - x) * p; oy += (FMT.cy - y) * p;
+    c.el.style.transform = `translate3d(${x + ox}px, ${y + oy + dr*6}px, ${z + dr2*10 + p*60}px) translate(-50%,-50%) rotateX(${(rx + dr2*.9) * (1 - .8*p)}deg) rotateY(${(ry + dr*1.6) * (1 - .8*p)}deg) rotateZ(${rz}deg) scale(${s * zs})`;
+  });
+  for (const b of CLIP.beats) {
     const [tin, tout] = b.t; let any = 0;
     b.lns.forEach((el, i) => {
-      const p = EZ.out(clamp((t - tin - i*.11) / .75)), q = EZ.in(clamp((t - tout - i*.04) / .4));
+      const p = EZ.out(clamp((t - tin - i*.1) / .7)), q = EZ.in(clamp((t - tout - i*.03) / .4));
       const op = p * (1 - q); any = Math.max(any, op);
-      el.style.opacity = op; el.style.transform = `translateY(${(1-p)*38 - q*26}px)`; el.style.filter = `blur(${(1-p)*8 + q*6}px)`;
+      el.style.opacity = op; el.style.transform = `translateY(${(1-p)*34 - q*24}px)`; el.style.filter = `blur(${(1-p)*7 + q*6}px)`;
     });
     b.el.style.opacity = any > 0.001 ? 1 : 0;
   }
-  const e = document.getElementById('end'), ep = EZ.out(endT);
+  const e = document.getElementById('end'), ep = EZ.out(clamp((t - END[0]) / (END[1] - END[0])));
   e.style.opacity = ep; e.style.transform = `translateY(${(1-ep)*30}px) scale(${.96 + ep*.04})`;
   e.children[0].style.transform = `scale(${.9 + ep*.1})`;
 };
