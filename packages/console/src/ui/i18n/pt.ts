@@ -1967,6 +1967,7 @@ export const pt: Dictionary = {
     fromRegistry: 'De {{name}}',
     readOnly: 'Só de leitura: vem de um registo. Desligue o registo neste piso para o esconder.',
     loadingText: 'A carregar {{id}}…',
+    textFailed: 'Não foi possível carregar {{id}}.',
   },
   rules: {
     about:

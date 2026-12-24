@@ -211,24 +211,38 @@ function SkillCard({
   const [confirming, setConfirming] = useState(false);
   const { openDialog } = useDialogs();
   const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  // Counts the times Edit was pressed: each one reads the text again, whereas leaving edit mode does not.
+  const [edits, setEdits] = useState(0);
   const text = skill.text ?? loaded;
-  const needsText = text === undefined && (editing || view !== 'files');
+  const wantsText = skill.text === undefined && (editing || view !== 'files');
+  // Read again each time the card opens (or leaves the files view) and each time an edit begins, so Edit and Save
+  // never work on a text another client or a registry sync has since replaced.
   useEffect(() => {
-    if (!needsText) return;
+    if (!wantsText) return;
     let current = true;
+    setLoaded(undefined);
+    setFailed(false);
     void run('skills.text', { skillId: skill.id }).then(([value]) => {
+      if (!current) return;
       const parsed = fileText.safeParse(value);
-      if (current && parsed.success) setLoaded(parsed.data.text);
+      if (parsed.success) {
+        setLoaded(parsed.data.text);
+        return;
+      }
+      // The refusal toast says why; leave edit mode so the card is not stuck without a way out.
+      setFailed(true);
+      setEditing(false);
     });
     return () => {
       current = false;
     };
-  }, [needsText, run, skill.id]);
+  }, [wantsText, edits, run, skill.id]);
   const floorName = useSnapshot().floors.find((floor) => floor.id === floorId)?.name;
   // An office-wide skill leaves this floor alone: other floors keep it, and it can come back.
   const onlyHere = floorName !== undefined && skill.floors === undefined;
 
-  if (editing && text === undefined) {
+  if (editing && text === undefined && !failed) {
     return (
       <p role="status" className="text-xs text-muted-foreground">
         {t('library.loadingText', { id: skill.id })}
@@ -276,9 +290,14 @@ function SkillCard({
       </div>
       <p className="text-sm text-muted-foreground">{skill.description}</p>
       <div className="max-h-64 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
-        {view !== 'files' && text === undefined && (
+        {view !== 'files' && text === undefined && !failed && (
           <p role="status" className="text-xs text-muted-foreground">
             {t('library.loadingText', { id: skill.id })}
+          </p>
+        )}
+        {view !== 'files' && text === undefined && failed && (
+          <p role="alert" className="text-xs text-destructive">
+            {t('library.textFailed', { id: skill.id })}
           </p>
         )}
         {view === 'preview' && text !== undefined && <Markdown text={skillBody(text)} />}
@@ -328,7 +347,13 @@ function SkillCard({
           >
             <WandSparkles aria-hidden />
           </IconButton>
-          <IconButton label={t('library.edit')} onClick={() => setEditing(true)}>
+          <IconButton
+            label={t('library.edit')}
+            onClick={() => {
+              setEdits((count) => count + 1);
+              setEditing(true);
+            }}
+          >
             <Pencil aria-hidden />
           </IconButton>
           {floorId && <CopySkill skillId={skill.id} floorId={floorId} />}
