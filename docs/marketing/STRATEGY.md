@@ -99,7 +99,7 @@ does not speak in public (see *Decisions*).
 | 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions | Live | GitHub search, a good card on every share, a place for questions | Low |
-| 6 | Reddit r/ClaudeAI, from the maintainer's own account | Drafted | Primary users; the bundled harness's community; a real account with history is trusted where new ones are not; disclose authorship and answer comments (replies drafted for approval) | Low |
+| 6 | Reddit r/ClaudeAI weekly "Show us what you've created" thread, from the maintainer's own account | Live | Stand-alone posts are removed by the subreddit's filter (moderators confirmed 2026-12-23); the weekly showcase thread is the allowed venue. Comment early in each new thread only when there is something new to show (a release, a new clip), never the same text twice | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
 | 9 | Newsletters (Console.dev first) | Drafted | Free reach once the article exists | Low |
@@ -178,7 +178,7 @@ LinkedIn (reach), in the bio on Instagram.
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
 | 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
 | 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
-| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Director publishes from the maintainer's account (after approval) | Drafted |
+| 2026-12-24 | Comment in the weekly showcase thread (stand-alone post was removed) | r/ClaudeAI | Director | Done |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
@@ -278,3 +278,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Clips 5, 6 and 8 delivered (#54). Topic 6 reworded: a reviewer and a tester are what a lead asks for,
   not a guarantee on every change; clip 6 is being re-rendered to match.
 - 2026-12-23 · Cubo listed in the official ACP clients directory (#3189 merged the same day). Watch agentclientprotocol.com in the referrers.
+- 2026-12-24 · r/ClaudeAI moderators kept the removal and pointed to the weekly showcase thread; commented there and moved channel 6 to that thread (only with something new each time).
