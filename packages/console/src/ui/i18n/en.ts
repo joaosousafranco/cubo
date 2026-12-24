@@ -1099,6 +1099,23 @@ export const en = {
       unchecked: 'Not checked yet',
     },
   },
+  proposals: {
+    keep: 'Keep',
+    drop: 'Drop',
+    keepNamed: 'Keep {{name}}',
+    dropNamed: 'Drop {{name}}',
+    showText: 'Show the full text',
+    hideText: 'Hide the full text',
+    permissions: 'What {{name}} may do',
+    harness: 'Harness: {{harness}}',
+    mayWrite: 'May write files',
+    cannotWrite: 'Cannot write files',
+    mayRun: 'May run commands',
+    cannotRun: 'Cannot run commands',
+    usesSkills: 'Uses the skills: {{skills}}',
+    files: 'Files of {{name}}',
+    bytes: '{{size}} B',
+  },
   scripts: {
     hint: 'Scripts this floor keeps, so tasks run them instead of redoing their work. Every new task here starts with the list; people propose new ones when their work ends.',
     proposals: 'Proposed',
@@ -1930,6 +1947,8 @@ export const en = {
     saveSource: 'Save',
     fromRegistry: 'From {{name}}',
     readOnly: 'Read-only: a registry brings it. Turn the registry off on this floor to hide it.',
+    loadingText: 'Loading {{id}}…',
+    textFailed: 'Could not load {{id}}.',
   },
   rules: {
     about:
@@ -2521,6 +2540,8 @@ export const en = {
     summary: '{{name}}’s summary',
     notebook: 'What {{name}} proposes for the floor notebook',
     scripts: 'Scripts {{name}} proposes to keep',
+    agentTypes: 'Agent types {{name}} wrote',
+    skills: 'Skills {{name}} wrote',
     race: {
       title: 'A race of {{of}} attempts',
       hint: 'Each attempt did the same work in its own worktree or copy. Keep the one you like: the others are dropped, with their branches or copies.',
@@ -2814,6 +2835,7 @@ export const en = {
     AgentTypeInUseFailure:
       'People on staff still have this agent type ({{staffCount}}). Change them first.',
     InvalidAgentTypeFailure: '{{reason}}',
+    InvalidSkillFailure: '{{message}}',
     HarnessNotFoundFailure: 'That harness is gone.',
     HarnessInUseFailure:
       'Agent types still use this harness ({{agentTypeCount}}). Change them first.',

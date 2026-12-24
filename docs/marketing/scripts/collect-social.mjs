@@ -51,7 +51,28 @@ function publishedPosts() {
     .map((line) => line.slice(2).split(' · '))
     .filter((parts) => parts.length >= 3 && !/deleted|removed/i.test(parts.join(' ')))
     .map(([date, channel, url, draft]) => ({ date: date.trim(), channel: channel.trim(), url: url.trim(), draft: (draft ?? '').trim() }))
-    .filter((p) => /linkedin\.com\/feed\/update\/urn:li:activity:\d+/.test(p.url) || /instagram\.com\/.+\/reel\/[\w-]+/.test(p.url));
+    .map((p) => ({ ...p, target: target(p.url) }))
+    .filter((p) => p.target);
+}
+
+// Only exact LinkedIn post and Instagram Reel addresses are read, and only rebuilt URLs are opened.
+function target(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  if (url.hostname === 'www.linkedin.com') {
+    const m = /^\/feed\/update\/(urn:li:activity:\d+)\/?$/.exec(url.pathname);
+    return m ? { network: 'linkedin', urn: m[1] } : null;
+  }
+  if (url.hostname === 'www.instagram.com') {
+    const m = /^\/(?:[A-Za-z0-9._]+\/)?reel\/([\w-]+)\/?$/.exec(url.pathname);
+    return m ? { network: 'instagram', code: m[1] } : null;
+  }
+  return null;
 }
 
 function titleOf(post) {
@@ -63,8 +84,7 @@ function titleOf(post) {
   }
 }
 
-async function linkedin(page, url) {
-  const urn = /urn:li:activity:\d+/.exec(url)[0];
+async function linkedin(page, urn) {
   await page.goto(`https://www.linkedin.com/analytics/post-summary/${urn}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => /Impressions/.test(document.body.innerText), null, { timeout: 20000 });
   const lines = (await page.evaluate(() => (document.querySelector('main') ?? document.body).innerText))
@@ -97,8 +117,8 @@ async function instagramViews(page) {
   return views;
 }
 
-async function instagram(page, url) {
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+async function instagram(page, code) {
+  await page.goto(`https://www.instagram.com/${INSTAGRAM_PROFILE}/reel/${code}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => /like|comment/i.test(document.body.innerText), null, { timeout: 20000 });
   return page.evaluate(() => {
     const text = document.body.innerText;
@@ -119,11 +139,11 @@ try {
   for (const post of posts) {
     const base = { date: post.date, channel: post.channel, url: post.url, title: titleOf(post) };
     try {
-      if (post.url.includes('linkedin.com')) out.push({ ...base, network: 'linkedin', stats: await linkedin(page, post.url) });
+      if (post.target.network === 'linkedin') out.push({ ...base, network: 'linkedin', stats: await linkedin(page, post.target.urn) });
       else {
         reelViews ??= await instagramViews(page);
-        const code = /\/reel\/([\w-]+)/.exec(post.url)[1];
-        out.push({ ...base, network: 'instagram', stats: { views: reelViews[code] ?? null, ...(await instagram(page, post.url)) } });
+        const { code } = post.target;
+        out.push({ ...base, network: 'instagram', stats: { views: reelViews[code] ?? null, ...(await instagram(page, code)) } });
       }
     } catch (error) {
       errors.push(`${post.url}: ${error.message.split('\n')[0]}`);
