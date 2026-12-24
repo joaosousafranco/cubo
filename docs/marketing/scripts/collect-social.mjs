@@ -120,7 +120,8 @@ async function instagramViews(page) {
 }
 
 async function instagram(page, code) {
-  await page.goto(`https://www.instagram.com/reel/${code}/`, { waitUntil: 'domcontentloaded' });
+  // The bare /reel/<code>/ address now redirects to the Reels feed, which has no like or comment counts.
+  await page.goto(`https://www.instagram.com/${INSTAGRAM_PROFILE}/reel/${code}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => /like|comment/i.test(document.body.innerText), null, { timeout: 20000 });
   return page.evaluate(() => {
     const text = document.body.innerText;
