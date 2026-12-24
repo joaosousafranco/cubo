@@ -258,8 +258,7 @@ export type SkillView = {
 /** An agent type a task proposed, waiting for you to keep or drop it; the library and hire lists never show it. */
 export type AgentTypeProposalView = AgentTypeView & { readonly proposal: LibraryProposal };
 
-/** A skill a task proposed, waiting for you to keep or drop it; the library never shows it. */
-/** A proposed skill keeps its text: proposals are few and the review packet shows them up front. */
+/** A skill a task proposed, waiting for you to keep or drop it; the library never shows it. It keeps its text, because the review packet shows it up front. */
 export type SkillProposalView = SkillView & {
   readonly text: string;
   readonly proposal: LibraryProposal;
