@@ -42,7 +42,10 @@ Only `pending-approval` drafts show under Pending approvals.
 5. **Fit the length**: X 280 characters a post, Bluesky 300, LinkedIn up to about 1,300 characters before "see more"
    matters, HN text 4 to 8 short paragraphs.
 6. **Privacy**: no email address, phone or private detail of the maintainer; links only to the repo, the docs and
-   the maintainer's public profiles when the strategy says so.
+   the maintainer's public profiles when the strategy says so. The repository is public: in drafts, notes and
+   `LOG.md` never write the name or handle of a person who commented or replied ("a commenter"), nor the
+   maintainer's account handles other than the LinkedIn profile in the README (Instagram links as
+   `https://www.instagram.com/reel/<code>/`).
 
 ## After writing
 
