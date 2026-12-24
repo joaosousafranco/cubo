@@ -182,11 +182,18 @@ export class TaskLifecycle {
     }));
   }
 
-  sessionOpened(task: Task, sessionId: string, controls: SessionControls, now: string): Transition {
+  sessionOpened(
+    task: Task,
+    sessionId: string,
+    controls: SessionControls,
+    now: string,
+    instructionsDigest: string,
+  ): Transition {
     return this.transition(task, 'open session', ['starting'], (t) => ({
       ...t,
       sessionId,
       controls,
+      instructionsDigest,
       updatedAt: now,
     }));
   }

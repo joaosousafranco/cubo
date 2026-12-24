@@ -30,6 +30,7 @@ import { WorkshopContexts } from '../../domain/services/session-contexts/Worksho
 import { SettingsService } from '../../domain/services/settings-service/SettingsService';
 import { TaskJournal } from '../../domain/services/task-journal/TaskJournal';
 import { TaskPrompts } from '../../domain/services/task-prompts/TaskPrompts';
+import { TaskRunner } from '../../domain/services/task-runner/TaskRunner';
 import { TaskTerminalAccess } from '../../domain/services/task-terminal-access/TaskTerminalAccess';
 import { TasksService } from '../../domain/services/tasks-service/TasksService';
 import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
@@ -93,6 +94,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TaskCopies,
   TaskJournal,
   TaskPrompts,
+  TaskRunner,
   TaskTerminalAccess,
   TasksService,
   TestBrowsers,

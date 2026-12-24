@@ -38,6 +38,10 @@ type Opened = {
   readonly resumed: boolean;
 };
 
+/** Starts the instructions a resumed session on a harness without system prompts is given again, in its next prompt. */
+export const REPLACED_INSTRUCTIONS_HEADER =
+  'Your instructions changed. The instructions below replace the ones you were given earlier in this session; follow these from now on.';
+
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** How many pages of sessions the office reads from a harness. */
@@ -111,7 +115,7 @@ export class ACPAgentRuntime implements AgentRuntime {
         targets: this.translation.controlTargets(opened.response.configOptions),
         resumed: opened.resumed,
         acceptsImages: Boolean(connection.capabilities.promptCapabilities?.image),
-        ...(systemPrompt || opened.resumed ? {} : { preamble: request.instructions }),
+        ...this.preambleFor(request, Boolean(systemPrompt), opened.resumed),
       },
       () => this.releaseIfIdle(connection),
       this.errors,
@@ -263,6 +267,19 @@ export class ACPAgentRuntime implements AgentRuntime {
     return failure
       ? Fail(failure)
       : Ok({ sessionId: response.sessionId, response, resumed: false });
+  }
+
+  /** What a harness without system prompts is told before its next prompt: the instructions of a new session, or the changed ones of a resumed one. */
+  private preambleFor(
+    request: SessionRequest,
+    takesSystemPrompt: boolean,
+    resumed: boolean,
+  ): { readonly preamble?: string } {
+    if (takesSystemPrompt) return {};
+    if (!resumed) return { preamble: request.instructions };
+    return request.instructionsChanged
+      ? { preamble: `${REPLACED_INSTRUCTIONS_HEADER}\n\n${request.instructions}` }
+      : {};
   }
 
   private connectionFailure(harness: Harness, failure: ACPRequestFailure): ConnectionFailure {

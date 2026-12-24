@@ -208,6 +208,23 @@ describe('TaskLifecycle', () => {
   });
 
   describe('lifecycle', () => {
+    it('keeps the digest of the instructions the session was opened with', () => {
+      // Arrange
+      const [starting] = models.taskLifecycle.markStarting(newTask(), LATER);
+
+      // Act
+      const [opened] = models.taskLifecycle.sessionOpened(
+        starting!,
+        'session-1',
+        { modes: [], models: [] },
+        LATER,
+        'digest-1',
+      );
+
+      // Assert
+      expect(opened!.instructionsDigest).toBe('digest-1');
+    });
+
     it('runs from queued to idle through a permission request', () => {
       const [starting] = models.taskLifecycle.markStarting(newTask(), LATER);
       const [opened] = models.taskLifecycle.sessionOpened(
@@ -215,6 +232,7 @@ describe('TaskLifecycle', () => {
         'session-1',
         { modes: [], models: [] },
         LATER,
+        'digest',
       );
       const [working] = models.taskLifecycle.turnStarted(opened!, LATER);
       const [waiting] = models.taskLifecycle.permissionRequested(working!, REQUEST, LATER);
@@ -367,7 +385,8 @@ describe('TaskLifecycle', () => {
       ['start', (t) => models.taskLifecycle.markStarting(t, LATER), 'closed'],
       [
         'open session',
-        (t) => models.taskLifecycle.sessionOpened(t, 's', { modes: [], models: [] }, LATER),
+        (t) =>
+          models.taskLifecycle.sessionOpened(t, 's', { modes: [], models: [] }, LATER, 'digest'),
         'idle',
       ],
       ['start a turn', (t) => models.taskLifecycle.turnStarted(t, LATER), 'working'],
