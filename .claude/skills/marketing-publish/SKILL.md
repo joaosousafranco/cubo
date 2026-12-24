@@ -14,6 +14,10 @@ merge, and run `publish.mjs`. No approval record and no dialog are needed for th
 through `scripts/linkedin-comments.mjs read|reply`. Log every post and reply in LOG.md. The sections below about the
 app's Approve button and previews apply only if the maintainer asks to review something again.
 
+Retired 2026-12-24: the dashboard no longer has an Approve button (`decide.mjs` was removed); publishing runs on the
+standing authorization path above. The paragraph below describes the old per-post path, kept in `publish.mjs` in case
+the maintainer asks for per-post approval again (it would need an approval command back in the app).
+
 Nothing goes out without the maintainer's approval of the exact draft. The approval is bound to the content hash
 (sha256 of JSON `[channel, proposed, headline, link, media, media git blob id, flair, body]`, first 12 hex characters; the same
 in `state.mjs`, `decide.mjs` and `publish.mjs`), so it covers the video's bytes too. The app's Approve button

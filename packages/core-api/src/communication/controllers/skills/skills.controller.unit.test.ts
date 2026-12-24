@@ -30,6 +30,7 @@ describe('SkillsController', () => {
       update: answering(),
       remove: answering(),
       file: vi.fn().mockReturnValue(Ok('# Notes')),
+      text: vi.fn().mockReturnValue(Ok('# Skill')),
     });
     floorLibrary = mock<FloorLibraryService>({ removeSkill: answering(), copySkill: answering() });
     folderSkills = mock<FolderSkills>({ list: vi.fn().mockResolvedValue(Ok([])) });
@@ -73,6 +74,7 @@ describe('SkillsController', () => {
         ['---', 'floor-1'],
         { id: 'skill-1' },
       ],
+      ['skills.text', { skillId: 'tdd' }, () => skills.text, ['tdd'], { text: '# Skill' }],
       [
         'skills.file',
         { skillId: 'tdd', path: 'notes.md' },
@@ -110,6 +112,24 @@ describe('SkillsController', () => {
         expect(result).toEqual({
           ok: false,
           failure: { name: 'InvalidSkillFailure', message: 'No name.' },
+        });
+      });
+    });
+  });
+
+  describe('#skills.text', () => {
+    describe('error handling', () => {
+      it('answers why the text could not be read', async () => {
+        // Arrange
+        vi.mocked(skills.text).mockReturnValue(Fail(new SkillNotFoundFailure('nope')));
+
+        // Act
+        const result = await runCommand(app, 'skills.text', { skillId: 'nope' });
+
+        // Assert
+        expect(result).toEqual({
+          ok: false,
+          failure: { name: 'SkillNotFoundFailure', skillId: 'nope' },
         });
       });
     });

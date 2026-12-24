@@ -10,11 +10,14 @@ import i18n from '../../i18n/i18n';
 import { LibraryPage } from '../library/LibraryPage';
 import { SKILLS_PER_PAGE, skillBody } from './SkillsTab';
 
+const REVIEW_TEXT =
+  '---\nname: review\ndescription: Reviews a change before it lands\n---\n\n# Review\n\nRead the diff.';
+const PLAN_TEXT = '---\nname: plan\ndescription: Plans the work\n---\nList the steps.';
+
 const REVIEW: SkillView = {
   id: 'review',
   description: 'Reviews a change before it lands',
   userInvocable: true,
-  text: '---\nname: review\ndescription: Reviews a change before it lands\n---\n\n# Review\n\nRead the diff.',
   builtIn: true,
 };
 
@@ -22,7 +25,6 @@ const PLAN: SkillView = {
   id: 'plan',
   description: 'Plans the work',
   userInvocable: false,
-  text: '---\nname: plan\ndescription: Plans the work\n---\nList the steps.',
   builtIn: false,
 };
 
@@ -30,6 +32,7 @@ const PLAN: SkillView = {
 const SKILLS_ROUTE = { route: '/library?tab=skills', path: '/library' } as const;
 
 function renderPage(skills: SkillView[] = [REVIEW, PLAN], client = new FakeOfficeClient()) {
+  client.commandResults['skills.text'] ??= Ok({ text: PLAN_TEXT });
   return renderWithOffice(<LibraryPage />, {
     client,
     snapshot: aSnapshot({
@@ -58,13 +61,18 @@ function renderPage(skills: SkillView[] = [REVIEW, PLAN], client = new FakeOffic
 
 const sent = (client: FakeOfficeClient) =>
   client.commands
-    .filter((command) => command.name !== 'skills.folder')
+    .filter((command) => command.name !== 'skills.folder' && command.name !== 'skills.text')
+    .map((command) => [command.name, command.input]);
+
+const textsAsked = (client: FakeOfficeClient) =>
+  client.commands
+    .filter((command) => command.name === 'skills.text')
     .map((command) => [command.name, command.input]);
 
 describe('skillBody', () => {
   it('leaves out the frontmatter, and keeps a text without it whole', () => {
     // Act
-    const bodies = [skillBody(PLAN.text), skillBody('Just text.')];
+    const bodies = [skillBody(PLAN_TEXT), skillBody('Just text.')];
 
     // Assert
     expect(bodies).toEqual(['List the steps.', 'Just text.']);
@@ -99,8 +107,12 @@ describe('SkillsTab', () => {
   });
 
   it('lists the skills with what they are for and which agent types use them', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Ok({ text: REVIEW_TEXT });
+
     // Act
-    renderPage();
+    renderPage([REVIEW, PLAN], client);
 
     await settle();
 
@@ -137,7 +149,109 @@ describe('SkillsTab', () => {
     await user.click(within(card).getByRole('radio', { name: 'Preview' }));
 
     // Assert
-    expect({ source, pre: card.querySelector('pre') }).toEqual({ source: PLAN.text, pre: null });
+    expect({ source, pre: card.querySelector('pre') }).toEqual({ source: PLAN_TEXT, pre: null });
+  });
+
+  it('asks for a skill’s text only when it is opened, and says so while it loads', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('skills.text');
+    const { user } = renderPage([PLAN], client);
+    const card = screen.getByRole('listitem');
+
+    // Act
+    const loading = within(card).getByRole('status').textContent;
+    await act(async () => client.releaseCommands());
+    const loaded = card.querySelector('div.overflow-auto')?.textContent;
+
+    // Assert
+    expect({ loading, loaded, asked: textsAsked(client) }).toEqual({
+      loading: 'Loading plan…',
+      loaded: 'List the steps.',
+      asked: [['skills.text', { skillId: 'plan' }]],
+    });
+    expect(user).toBeDefined();
+  });
+
+  it('leaves edit mode and says so when the text cannot be read, instead of trapping the card', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Fail(
+      new OfficeFailure({ name: 'SkillNotFoundFailure', message: 'Gone' }),
+    );
+    const { user } = renderPage([PLAN], client);
+    const card = screen.getByRole('listitem');
+
+    // Act
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+
+    // Assert
+    expect({
+      alert: within(card).getByRole('alert').textContent,
+      status: within(card).queryByRole('status'),
+      form: screen.queryByRole('form', { name: 'Edit plan' }),
+      toolbar: within(card).queryByRole('button', { name: 'Edit' }) !== null,
+      asked: textsAsked(client).length,
+    }).toEqual({
+      alert: 'Could not load plan.',
+      status: null,
+      form: null,
+      toolbar: true,
+      asked: 2,
+    });
+  });
+
+  it('reads the text again when an edit begins, so Save never starts from an old text', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Ok({ text: 'Old steps.' });
+    const { user } = renderPage([PLAN], client);
+    const card = screen.getByRole('listitem');
+    client.commandResults['skills.text'] = Ok({ text: 'New steps.' });
+
+    // Act
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit plan' });
+
+    // Assert
+    expect({
+      field: within(form).getByRole('textbox').textContent,
+      asked: textsAsked(client).length,
+    }).toEqual({ field: 'New steps.', asked: 2 });
+  });
+
+  it('reads the text again when the card is opened after the files view', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Ok({ text: 'Old steps.' });
+    const files = [{ path: 'run.sh', size: 9 }];
+    const { user } = renderPage([{ ...PLAN, files }], client);
+    const card = screen.getByRole('listitem');
+    await user.click(within(card).getByRole('radio', { name: '1 file' }));
+    client.commandResults['skills.text'] = Ok({ text: 'New steps.' });
+
+    // Act
+    await user.click(within(card).getByRole('radio', { name: 'Preview' }));
+
+    // Assert
+    expect({
+      shown: card.querySelector('div.overflow-auto')?.textContent,
+      asked: textsAsked(client).length,
+    }).toEqual({ shown: 'New steps.', asked: 2 });
+  });
+
+  it('stops waiting for a text once its card is gone', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.heldCommands.add('skills.text');
+    const { unmount } = renderPage([PLAN], client);
+
+    // Act
+    unmount();
+    await act(async () => client.releaseCommands());
+
+    // Assert
+    expect(textsAsked(client)).toEqual([['skills.text', { skillId: 'plan' }]]);
   });
 
   it('lists the files of a skill’s folder and reads one when picked', async () => {
@@ -165,8 +279,8 @@ describe('SkillsTab', () => {
     expect({
       sizes,
       shown: card.querySelector('pre')?.parentElement?.getAttribute('aria-label'),
-      asked: client.commands.length,
-    }).toEqual({ sizes: ['9 characters', '1 character'], shown: 'notes.md', asked: 3 });
+      asked: client.commands.filter((command) => command.name === 'skills.file').length,
+    }).toEqual({ sizes: ['9 characters', '1 character'], shown: 'notes.md', asked: 2 });
   });
 
   it('copies a skill to another floor, and offers no copy with one floor', async () => {
@@ -331,8 +445,38 @@ describe('SkillsTab', () => {
 
     // Assert
     expect(sent(client)).toEqual([
-      ['skills.update', { skillId: 'plan', text: `${PLAN.text} Then do them.` }],
+      ['skills.update', { skillId: 'plan', text: `${PLAN_TEXT} Then do them.` }],
     ]);
+  });
+
+  it('shows the edited text after a save, and keeps the old one when the save fails', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderPage([PLAN], client);
+    const edit = async (typed: string) => {
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      const form = screen.getByRole('form', { name: 'Edit plan' });
+      await user.type(within(form).getByRole('textbox', { name: 'SKILL.md' }), typed);
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+    };
+
+    // Act
+    client.commandResults['skills.update'] = Fail(
+      new OfficeFailure({ name: 'InvalidSkillFailure', message: 'Nope' }),
+    );
+    await edit(' Lost.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const afterFailure = screen.getByRole('listitem').textContent?.includes('Lost.');
+    client.commandResults['skills.update'] = Ok(null);
+    await edit(' Kept.');
+    const afterSave = screen.getByRole('listitem').textContent?.includes('Kept.');
+
+    // Assert
+    expect({ afterFailure, afterSave, reads: textsAsked(client).length }).toEqual({
+      afterFailure: false,
+      afterSave: true,
+      reads: 3,
+    });
   });
 
   it('removes a skill only once the user confirms', async () => {
@@ -416,7 +560,7 @@ describe('SkillsTab', () => {
     // Arrange
     const client = new FakeOfficeClient();
     client.commandResults['skills.folder'] = Ok({
-      skills: [{ ...PLAN, id: 'deploy', path: '.claude/skills/deploy/SKILL.md' }],
+      skills: [{ ...PLAN, text: PLAN_TEXT, id: 'deploy', path: '.claude/skills/deploy/SKILL.md' }],
     });
 
     // Act
@@ -426,7 +570,7 @@ describe('SkillsTab', () => {
     // Assert
     const card = within(section).getByRole('listitem');
     expect({
-      asked: client.commands[0],
+      asked: client.commands.find((command) => command.name === 'skills.folder'),
       id: card.getAttribute('aria-label'),
       path: within(card).getByText('.claude/skills/deploy/SKILL.md').textContent,
       edit: within(card).queryByRole('button', { name: 'Edit' }),

@@ -127,7 +127,6 @@ describe('OfficeQueries', () => {
           id: 'review',
           description: 'Reviews code',
           userInvocable: false,
-          text: skill.text,
           builtIn: false,
           floors: ['floor-1'],
           files: [{ path: 'checklist.md', size: 7 }],
@@ -166,7 +165,7 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.skills).toEqual([
-      { id: 'plain', description: 'Plain', userInvocable: true, text: skill.text, builtIn: true },
+      { id: 'plain', description: 'Plain', userInvocable: true, builtIn: true },
     ]);
   });
 
