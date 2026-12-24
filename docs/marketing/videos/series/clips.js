@@ -148,7 +148,7 @@ const CLIPS = {
           focus: [{ at: [1.5, 8.2], box: [.1, .2, .82, .62] }] }] },
       { d: 7.8, kick: 'THE LEAD ASKS', lines: [['Review and', 0], ['tests, please.', 1]], sub: 'The lead asks for both. Nobody is set up yet.',
         cards: [{ img: C + 'team-flow.png', w: [900, 1000],
-          focus: [{ at: [1.4, 7.6], box: [.0, .08, .62, .17], pad: .02 }] }] },
+          focus: [{ at: [1.4, 7.6], box: [.02, .2, .6, .17], pad: .02 }] }] },
       { d: 7.8, kick: 'STAFFED FOR YOU', lines: [['Hired on', 0], ['the spot.', 1]], sub: 'A code reviewer and a QA join the floor.',
         cards: [{ img: C + 'team-hired.png', w: [860, 980],
           focus: [{ at: [1.4, 7.6], box: [.45, .42, .45, .42] }] }] },
