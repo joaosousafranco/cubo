@@ -54,6 +54,8 @@ and every dependency, follow [docs/UPDATING-DEPENDENCIES.md](docs/UPDATING-DEPEN
 - Dependencies: the latest version, pinned exactly.
 - UI: shadcn-style components on Tailwind 4 and Radix; every text in English and Portuguese (pt-PT); light, dark and
   system themes.
+- **A change users can see updates its question in the in-app Docs** (`/docs`) in the same change, and re-records a docs
+  video it makes wrong: see [docs/IN-APP-DOCS.md](docs/IN-APP-DOCS.md).
 - Runs on Windows, macOS and Linux.
 
 ## Testing

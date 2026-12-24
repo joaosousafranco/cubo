@@ -1,0 +1,357 @@
+import type { docsEn } from './DocsEn';
+
+/**
+ * O texto da página de documentação em português de Portugal. Um botão ou título do ecrã escreve-se `{chave}`, a
+ * chave do texto que o ecrã mostra, para a documentação acompanhar qualquer mudança de nome.
+ */
+export const docsPt: typeof docsEn = {
+  title: 'Documentação',
+  subtitle: 'Como funciona o Cubo, uma pergunta de cada vez, com vídeos curtos.',
+  about:
+    'Cada pergunta tem os passos a seguir e algumas dicas. Os nomes neste estilo são os botões e os títulos que vê no ecrã.',
+  firstSteps: {
+    title: 'Primeiros passos',
+    s1: 'Inicie o Cubo e abra a ligação que ele escreve (a app da barra de menus abre-a por si).',
+    s2: 'Abra {nav.harnesses} e confirme que há um harness de agentes pronto; inicie sessão se o pedir.',
+    s3: 'Escolha {elevator.addFloor} e selecione a pasta de um projeto: essa pasta é o seu primeiro piso.',
+    s4: 'No piso, use {floor.hire} para trazer pessoas, ou deixe o escritório contratar por si.',
+    s5: 'Escolha {floor.newTask}, descreva o trabalho e escolha {dialogs.newTask.submit}.',
+    s6: 'Quando o trabalho acaba, fica à espera em {nav.review}: leia-o e depois integre, peça um pull request ou guarde o ramo.',
+  },
+  searchLabel: 'O que precisa de fazer?',
+  searchPlaceholder: 'Pesquise nas perguntas, por exemplo “integrar” ou “harness”',
+  noResults: 'Nada corresponde a “{{query}}”.',
+  showAll: 'Mostrar todas as secções',
+  sectionsTitle: 'Secções',
+  tipsTitle: 'Bom saber',
+  copyLink: 'Copiar ligação',
+  linkCopied: 'Ligação copiada',
+  copyLinkTo: 'Copiar a ligação para {{title}}',
+  videos: {
+    title: 'Vídeos',
+    subtitle: 'Demonstrações curtas gravadas na app real, com legendas e sem som.',
+    watch: 'Ver: {{title}}',
+    open: 'Abrir vídeo',
+    close: 'Fechar vídeo',
+    minutes: '{{minutes}} min',
+    items: {
+      overview: {
+        title: 'O Cubo em um minuto e meio',
+        description:
+          'Um piso, uma tarefa dada, pessoas a repartir o trabalho, o que precisa de si, e a revisão e a junção.',
+      },
+      giveTask: {
+        title: 'Dar uma tarefa',
+        description:
+          'Descreva o trabalho, escolha quem o faz, anexe ficheiros e acompanhe-o na sala da tarefa.',
+      },
+      team: {
+        title: 'Montar a sua equipa',
+        description:
+          'Contrate uma pessoa de um tipo de agente, veja colegas a passar trabalho e abra a gaveta de uma pessoa.',
+      },
+      review: {
+        title: 'Rever e integrar',
+        description:
+          'Aprove o que um agente pede, leia o pacote e as alterações, e depois integre ou abra um pull request.',
+      },
+      library: {
+        title: 'A biblioteca: procedimentos, regras e apps',
+        description: 'Guarde um procedimento e uma regra, e veja uma app na parede do piso.',
+      },
+      harnesses: {
+        title: 'Harnesses e modelos',
+        description: 'Adicione um harness, escolha um modelo e acompanhe o seu consumo.',
+      },
+    },
+  },
+  sections: {
+    basics: {
+      title: 'O essencial',
+      topics: {
+        whatIsCubo: {
+          q: 'O que é o Cubo?',
+          a: 'O Cubo é um escritório local onde agentes de programação trabalham para si. Cada piso é a pasta de um projeto; as pessoas nele são agentes que correm num harness que já tem.',
+          t1: 'Corre no seu computador. O seu código e as suas sessões ficam lá.',
+          t2: 'Um harness é o programa que corre um agente (qualquer agente ACP serve). Um tipo de agente é a função: as instruções e as competências.',
+        },
+        firstFloor: {
+          q: 'Como começo com o meu projeto?',
+          a: 'Um piso é a pasta de um projeto. Adicione uma e o escritório lê-a e propõe uma equipa inicial.',
+          s1: 'Escolha {elevator.addFloor} (num escritório vazio: {empty.action}).',
+          s2: 'Selecione a pasta do projeto.',
+          s3: 'Responda às duas ou três perguntas do escritório, ou escolha {interview.skip}.',
+          s4: 'Reveja a equipa e a primeira tarefa propostas, mude o que quiser e confirme.',
+          t1: 'Uma pasta que seja um repositório git dá a cada tarefa a sua worktree, para as tarefas não se atropelarem.',
+        },
+        hirePeople: {
+          q: 'Como contrato pessoas?',
+          a: 'Uma pessoa é um agente de um tipo de agente, sentado numa secretária de um departamento.',
+          s1: 'Abra o piso e escolha {floor.hire} num departamento (ou primeiro {floor.addDepartment}).',
+          s2: 'Escolha o tipo de agente e, se quiser, um nome.',
+          s3: 'Escolha {dialogs.hire.confirm}.',
+          t1: 'Pode saltar este passo: uma tarefa dada a um tipo de agente contrata alguém quando ninguém desse tipo está livre.',
+          t2: 'Despedir alguém fecha as tarefas abertas dessa pessoa.',
+        },
+      },
+    },
+    floor: {
+      title: 'O piso',
+      topics: {
+        officeBoard: {
+          q: 'Como vejo o que cada pessoa está a fazer?',
+          a: 'O piso mostra cada pessoa com um estado e um balão a dizer o que está a fazer ou de que precisa.',
+          s1: 'Abra {nav.floor}.',
+          s2: 'Alterne entre {floor.office} (o desenho) e {floor.board} (cartões) no topo do piso.',
+          s3: 'No escritório, use a roda ou o gesto de pinça para ampliar e arraste para se mover.',
+          t1: 'O estado é um de precisa de si, a trabalhar, em fila, falhou, concluído ou livre.',
+          t2: 'As pessoas que o escritório contratou para uma tarefa saem quando a última tarefa fecha; as que contratou à mão ficam.',
+        },
+        wall: {
+          q: 'O que é a parede ao lado do escritório?',
+          a: 'Um painel que lê o piso por palavras: o relógio, um quadro do trabalho e as apps do piso.',
+          s1: 'Abra {nav.floor} e olhe para o painel ao lado do desenho.',
+          s2: 'Escolha {living.cue.whiteboard} para ver as tarefas do piso consoante o ponto em que estão.',
+          s3: 'Escolha um cartão para abrir a pessoa que está a trabalhar nele.',
+          t1: 'Uma app pode pendurar-se na parede como um ecrã: fixe-a a partir do painel (no máximo três).',
+        },
+        followPerson: {
+          q: 'Como acompanho o trabalho de uma pessoa?',
+          a: 'Escolha uma pessoa no piso para abrir a sua gaveta: tarefas, a conversa em direto, o plano e o consumo de tokens.',
+          s1: 'Escolha uma pessoa no escritório ou no quadro.',
+          s2: 'Leia a conversa, ou escreva uma mensagem no fundo da gaveta.',
+          s3: 'Use {drawer.stop} ou {drawer.restart} se a tarefa precisar.',
+          t1: 'Uma mensagem enviada enquanto o agente está ocupado fica em fila até o turno acabar.',
+        },
+        dock: {
+          q: 'Para que serve o painel lateral (dock)?',
+          a: 'O dock tem o terminal do piso, o seu navegador, as pessoas que acompanha, as suas apps e uma conversa só de leitura.',
+          s1: 'Abra o dock a partir do piso, ou prima Ctrl+` para o terminal.',
+          s2: 'Escolha {dock.terminal.title}, {dock.browser.title}, {dock.people.title}, {dock.apps.title} ou {dock.chat.title}.',
+          t1: 'As páginas que um agente abre no navegador do piso aparecem como separadores com o nome do agente.',
+          t2: 'A conversa não pode alterar nada: use-a para pensar no piso antes de dar uma tarefa.',
+        },
+      },
+    },
+    work: {
+      title: 'Dar trabalho',
+      topics: {
+        newTask: {
+          q: 'Como dou uma tarefa?',
+          a: 'Descreva o trabalho como o descreveria a um colega. Por omissão, o escritório escolhe quem o faz.',
+          s1: 'Escolha {floor.newTask}.',
+          s2: 'Escreva na caixa o que deve ser feito.',
+          s3: 'Em {dialogs.newTask.sendTo}, mantenha {dialogs.newTask.toAuto}, ou escolha {dialogs.newTask.toType} ou {dialogs.newTask.toPerson}.',
+          s4: 'Escolha {dialogs.newTask.submit}. A tarefa aparece como a começar até a sua pessoa ser encontrada.',
+          t1: 'Antes de começar, o diálogo diz-lhe quem fica com a tarefa: alguém livre, uma nova contratação ou a fila.',
+          t2: 'Uma tarefa para construir ou corrigir algo vai para um líder que fixa os requisitos e reparte o trabalho.',
+        },
+        attachments: {
+          q: 'Como anexo imagens ou ficheiros?',
+          a: 'Pode anexar ficheiros a uma nova tarefa, a uma mensagem ou a um redirecionamento.',
+          s1: 'Escolha {attachments.attach}, ou cole ou largue ficheiros na caixa.',
+          s2: 'Refira-se a um pela sua etiqueta, como “imagem 1”, que é inserida onde está o cursor.',
+          t1: 'Até 20 ficheiros, 25 MB cada e 50 MB no total.',
+          t2: 'Os outros ficheiros vão para a pasta da tarefa, em .cubo/attachments, que o git ignora.',
+        },
+        interruptSteer: {
+          q: 'Como paro ou redireciono um agente que está a trabalhar?',
+          a: 'Interromper cancela o que está a fazer agora; redirecionar interrompe e envia logo a sua mensagem.',
+          s1: 'Abra a gaveta da pessoa ou a sala da tarefa.',
+          s2: 'Escolha {drawer.interrupt} para cortar o turno, ou escreva uma mensagem e escolha {drawer.steer}.',
+          s3: 'Escolha {drawer.stop} para parar a tarefa toda.',
+          t1: 'Depois de interromper, a tarefa fica com a pessoa, pronta para a sua mensagem seguinte.',
+        },
+        needsReply: {
+          q: 'Um agente fez-me uma pergunta. Onde respondo?',
+          a: 'Quando uma resposta lhe pede que decida, a tarefa mostra cada pergunta com respostas rápidas.',
+          s1: 'Abra a tarefa, ou {attention.title} na barra de topo.',
+          s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
+          s3: 'Envie as respostas: seguem numa só mensagem.',
+          t1: 'As permissões que um agente pede também esperam aí; o seletor de autonomia decide quais chegam até si.',
+        },
+        palette: {
+          q: 'Há uma forma mais rápida de encontrar as coisas?',
+          a: 'A paleta de comandos pesquisa tarefas, pessoas, pisos, regras, ficheiros e comandos.',
+          s1: 'Prima Ctrl+K (⌘K num Mac), ou escolha {palette.search}.',
+          s2: 'Escreva para pesquisar, ou escreva uma frase e comece-a como tarefa.',
+          t1: 'Pergunte-lhe “O que aconteceu nas últimas 4 horas?” para um resumo de atualização.',
+        },
+        repeating: {
+          q: 'Como faço uma tarefa repetir-se?',
+          a: 'Um agente pode decidir que a sua tarefa se repete, e pode criar automatizações que correm num horário ou quando os ficheiros mudam.',
+          s1: 'Abra {nav.tasks} e veja as automatizações.',
+          s2: 'Escolha {automations.add} e descreva o que corre e quando.',
+          s3: 'Escolha {automations.create}: corre uma vez e depois no seu gatilho.',
+          t1: 'Pode limitar uma automatização ao horário de expediente.',
+          t2: 'A secretária de uma tarefa repetida conta o tempo até à ronda seguinte.',
+        },
+      },
+    },
+    team: {
+      title: 'A sua equipa',
+      topics: {
+        agentTypes: {
+          q: 'O que são tipos de agente e onde os altero?',
+          a: 'Um tipo de agente é uma função que pode contratar: as suas instruções, as suas competências e o modelo com que as pessoas desse tipo começam.',
+          s1: 'Abra {nav.library} e escolha o separador {library.tabAgentTypes}.',
+          s2: 'Abra um tipo para o ler, editar ou ver o seu historial.',
+          s3: 'Escolha {agentTypes.create} para escrever o seu, com a ajuda de um agente.',
+          t1: 'Dez vêm de origem, do Diretor de unidade ao Produtor de documentação.',
+          t2: 'Um tipo que alterou continua seu quando o Cubo atualiza.',
+        },
+        delegation: {
+          q: 'Como partilham as pessoas o trabalho?',
+          a: 'Um agente passa parte da sua tarefa a um colega de outro tipo como subtarefa, e depois recebe o relatório dele.',
+          s1: 'Dê uma tarefa como de costume; o líder decide o que repartir.',
+          s2: 'Veja as passagens na parede e na sala da tarefa.',
+          s3: 'Abra o fluxo da tarefa para ver o trabalho desenhado como uma linha.',
+          t1: 'As tarefas pequenas e claras são feitas por uma só pessoa; passar trabalho custa tempo.',
+          t2: 'Parar, reiniciar e fechar atuam sobre a tarefa toda, subtarefas incluídas.',
+        },
+        directorNotebook: {
+          q: 'O que são o diretor do piso e o caderno?',
+          a: 'O diretor distribui o trabalho do piso e responde primeiro às perguntas das pessoas. O caderno é o que toda a pessoa nova deve saber.',
+          s1: 'Escolha {floor.hireDirector} para sentar um.',
+          s2: 'Use {lead.message} para lhe escrever.',
+          t1: 'O caderno é proposto pelas pessoas quando o seu trabalho acaba; aceita o que quiser.',
+        },
+        models: {
+          q: 'Como escolho um modelo?',
+          a: 'O modelo de uma pessoa é um nível ou um modelo concreto, escolhido ao contratar ou no seu perfil.',
+          s1: 'Abra {nav.harnesses} e escolha {harnesses.probe} para listar o que o harness oferece.',
+          s2: 'Associe cada nível a um modelo, ou escolha um para uma pessoa quando contrata.',
+          t1: 'Uma tarefa que começaria com um modelo que o harness já não oferece falha e lista os disponíveis.',
+        },
+      },
+    },
+    review: {
+      title: 'Rever e integrar',
+      topics: {
+        attention: {
+          q: 'Onde aparece o que precisa de mim?',
+          a: 'O sino na barra de topo conta o que o espera em todos os pisos.',
+          s1: 'Escolha {attention.title} na barra de topo.',
+          s2: 'Em {attention.decide}, responda a aprovações e perguntas: {attention.allow} ou {attention.deny}.',
+          s3: 'Leia {attention.updates} e {attention.health} quando tiver tempo.',
+          t1: 'O sino fica vermelho para um erro e âmbar para um aviso.',
+          t2: 'Escolha {attention.allowAll} para responder ao mesmo pedido de várias pessoas de uma vez.',
+        },
+        reviewDesk: {
+          q: 'Como reviso o trabalho concluído?',
+          a: 'O trabalho concluído chega como um pacote: um resumo, as verificações do piso e as alterações.',
+          s1: 'Abra {nav.review}.',
+          s2: 'Leia o resumo e as verificações, depois as alterações; se precisar, comente uma linha.',
+          s3: 'Escolha {review.requestChanges} para o devolver com os seus comentários.',
+          t1: 'Abra a sala da tarefa para ver a conversa toda.',
+        },
+        merge: {
+          q: 'Como integro, ou peço um pull request?',
+          a: 'Num piso git, escolhe o que acontece ao ramo.',
+          s1: 'Abra o pacote em {nav.review}.',
+          s2: 'Escolha {review.merge}, {review.pullRequest} ou {review.keep}.',
+          s3: 'Num pull request, o escritório acompanha-o até ser integrado.',
+          t1: 'O trabalho conta como entregue quando o pull request é integrado e a execução seguinte passa.',
+          t2: 'Numa pasta que não é git escolhe {review.accept} ou {review.drop}.',
+        },
+        rewind: {
+          q: 'Posso desfazer o que um agente fez?',
+          a: 'Cada turno guarda os ficheiros como os deixou, por isso pode recuar.',
+          s1: 'Abra a sala da tarefa e os seus turnos.',
+          s2: 'Escolha {turns.rewindHere} no turno que quer.',
+          t1: 'Recuar repõe os ficheiros e a conversa; os turnos seguintes são substituídos.',
+        },
+      },
+    },
+    library: {
+      title: 'A biblioteca',
+      topics: {
+        playbooks: {
+          q: 'O que é um procedimento?',
+          a: 'Um procedimento é uma lista de passos para um tipo de agente ou para si, com portões que correm as verificações do piso.',
+          s1: 'Abra {nav.library} e escolha {library.tabPlaybooks}.',
+          s2: 'Escolha {playbooks.add} para escrever um, ou abra um de origem.',
+          s3: 'Ao dar uma tarefa, escolha um procedimento ou deixe o escritório escolher.',
+          t1: 'Um portão que falha devolve o trabalho.',
+        },
+        rules: {
+          q: 'Como faço os agentes fazerem sempre algo?',
+          a: 'As regras são instruções que todos os agentes de um piso seguem, enviadas antes de cada pedido.',
+          s1: 'Abra {nav.library} e escolha {library.tabRules}.',
+          s2: 'Escolha {rules.addInstruction} e escreva a regra.',
+          s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
+          t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar.',
+        },
+        connections: {
+          q: 'Como ligo um serviço externo?',
+          a: 'As ligações são servidores MCP e APIs. O escritório guarda a sessão e faz cada chamada, por isso os agentes nunca a veem.',
+          s1: 'Abra {nav.library} e escolha {library.tabConnections}.',
+          s2: 'Escolha {connections.add} e preencha o endereço.',
+          t1: 'Os tokens e as chaves ficam guardados no escritório, não escritos nos pedidos.',
+        },
+        apps: {
+          q: 'O que são apps?',
+          a: 'Uma app é uma pequena página com comandos que correm as ferramentas do seu projeto, feita por um agente.',
+          s1: 'Abra {nav.library} e escolha {library.tabApps}.',
+          s2: 'Escolha {apps.add} e descreva a app que quer.',
+          s3: 'Fixe-a para a pôr na parede do piso.',
+          t1: 'A página de uma app corre isolada, sem rede.',
+        },
+      },
+    },
+    setup: {
+      title: 'Configuração',
+      topics: {
+        harness: {
+          q: 'Como adiciono ou verifico um harness?',
+          a: 'Um harness é o programa que corre os agentes. O escritório funciona com qualquer um que fale o Agent Client Protocol.',
+          s1: 'Abra {nav.harnesses}.',
+          s2: 'Escolha {harnesses.create} e indique o nome e o comando, ou abra um que já exista.',
+          s3: 'Escolha {harnesses.probe} para o verificar e listar os seus modelos.',
+          s4: 'Inicie sessão se o pedir.',
+          t1: 'Pode misturar harnesses num só piso.',
+        },
+        usage: {
+          q: 'Como vejo o que os meus agentes gastam?',
+          a: 'O consumo mostra os tokens por tarefa, pessoa, tipo de agente e origem, com a parte que veio da cache de pedidos.',
+          s1: 'Abra {nav.usage}.',
+          s2: 'Escolha um período, de uma semana a um ano.',
+          t1: 'Os lugares na barra de topo mostram quantos agentes trabalham em relação ao limite.',
+        },
+        themeLanguage: {
+          q: 'Como mudo o idioma ou o tema?',
+          a: 'O Cubo fala inglês e português e tem os temas claro, escuro e do sistema.',
+          s1: 'Abra {profile.open} na barra de topo, ou o menu num ecrã pequeno.',
+          s2: 'Escolha o idioma e o tema ({nav.themeLight}, {nav.themeDark} ou {nav.themeSystem}).',
+          t1: 'A escolha fica guardada no escritório, por isso um novo navegador abre da mesma forma.',
+        },
+      },
+    },
+    problems: {
+      title: 'Problemas comuns',
+      topics: {
+        waiting: {
+          q: 'Porque é que a minha tarefa não começa?',
+          a: 'Uma tarefa espera quando o escritório atingiu o limite de agentes a trabalhar ao mesmo tempo.',
+          s1: 'Veja os lugares na barra de topo: quem trabalha e quem espera.',
+          s2: 'Aumente o limite nas definições do escritório, ou espere por um lugar.',
+          t1: 'Uma tarefa mostra na sua gaveta o motivo de estar em fila.',
+        },
+        signIn: {
+          q: 'Um harness pede-me para iniciar sessão.',
+          a: 'O harness precisa de uma conta neste computador. O escritório nunca a lê.',
+          s1: 'Abra {nav.harnesses} e escolha o início de sessão que o harness oferece.',
+          s2: 'Termine na janela ou no terminal que abrir.',
+          t1: 'Abra {profile.open} para ver com que conta cada harness está iniciado.',
+        },
+        restart: {
+          q: 'O Cubo parou enquanto os agentes trabalhavam.',
+          a: 'As tarefas sobrevivem aos reinícios. Quando voltar a abrir o escritório, ele lista as interrompidas.',
+          s1: 'Abra o escritório: um diálogo lista as tarefas interrompidas.',
+          s2: 'Reinicie-as todas, ou uma a uma.',
+          t1: 'Os agentes que o suportam retomam a sessão anterior.',
+        },
+      },
+    },
+  },
+};

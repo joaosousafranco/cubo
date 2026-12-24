@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "Os agentes trabalham sozinhos até algo precisar de si",
+    "O sino conta o que o espera, em todos os pisos",
+    "Decidir tem uma aprovação e trabalho concluído para rever",
+    "Responda a uma aprovação com um clique",
+    "Novidades e Saúde servem para ler mais tarde",
+    "Abra o trabalho concluído em Revisão",
+    "Um resumo e as verificações que o piso correu",
+    "As alterações, com comentários em qualquer linha",
+    "Ainda não está certo? Peça alterações e os seus comentários voltam ao agente",
+    "Senão, integre-o, peça um pull request ou guarde o ramo"
+  ],
+  "task": "Permitir que os clientes apliquem um código de desconto no checkout",
+  "title": "Códigos de desconto no checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Escreve sempre um teste que falhe antes de corrigir um erro",
+  "harnessName": "O meu agente",
+  "harnessCommand": "o-meu-agente --acp",
+  "poster": 45
+}
