@@ -271,7 +271,7 @@ describe('HarnessFolderSync', () => {
     }).toEqual({ skill: '---\nname: review\ndescription: Reviews\n---\nRead.\n', file: 'ls' });
   });
 
-  it('leaves out a skill the floor removed and an agent type not on the floor', async () => {
+  it('leaves out a skill the floor removed, an agent type not on the floor and one a task proposed', async () => {
     // Arrange
     const floor = aFloor({ hiddenSkills: ['gone'], hiddenTypes: ['hidden'] });
     const { sync, files } = setup({
@@ -282,6 +282,11 @@ describe('HarnessFolderSync', () => {
         anAgentType({ id: 'hidden', harnessId: 'claude-code' }),
         anAgentType({ id: 'temp', harnessId: 'claude-code', temporary: true }),
         anAgentType({ id: 'floor-director', harnessId: 'claude-code', hidden: true }),
+        anAgentType({
+          id: 'proposed',
+          harnessId: 'claude-code',
+          proposal: { taskId: 'task-1', taskTitle: 'Grow' },
+        }),
       ],
     });
 
@@ -296,6 +301,7 @@ describe('HarnessFolderSync', () => {
       hidden: files.written.has('.claude/agents/hidden.md'),
       temp: files.written.has('.claude/agents/temp.md'),
       director: files.written.has('.claude/agents/floor-director.md'),
+      proposed: files.written.has('.claude/agents/proposed.md'),
     }).toEqual({
       review: true,
       gone: false,
@@ -303,6 +309,7 @@ describe('HarnessFolderSync', () => {
       hidden: false,
       temp: false,
       director: false,
+      proposed: false,
     });
   });
 

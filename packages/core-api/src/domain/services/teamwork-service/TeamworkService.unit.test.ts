@@ -317,6 +317,40 @@ describe('TeamworkService', () => {
       });
     });
 
+    describe('an agent type a task proposed', () => {
+      const WRITER = anAgentType({
+        id: 'content-writer',
+        title: 'Content writer',
+        builtIn: false,
+        proposal: { taskId: 'task-1', taskTitle: 'Grow' },
+      });
+
+      it('goes to the task that proposed it, and to no other task', async () => {
+        // Arrange
+        const office = await team({
+          agentTypes: [...TEAM, WRITER],
+          tasks: [
+            aTask({ id: 'task-1', staffId: 'staff-1', status: 'working' }),
+            aTask({ id: 'task-6', staffId: 'staff-2', status: 'working' }),
+          ],
+        });
+        const brief = { agentType: 'Content writer', brief: 'Write the post' };
+
+        // Act
+        const [own, ownFailure] = await teamwork(office).delegate('task-1', brief);
+        const [, other] = await teamwork(office).delegate('task-6', brief);
+
+        // Assert
+        expect(ownFailure).toBeUndefined();
+        expect(own).toMatch(/^Delegated: the office hired .* \(Content writer\)/);
+        expect(other).toEqual(
+          new DelegationRefusedFailure(
+            'There is no agent type called "Content writer". The office has: automation-qa (Tester), reviewer (Reviewer), software-engineer (Software Engineer).',
+          ),
+        );
+      });
+    });
+
     it('hires someone when nobody of the type works on the floor', async () => {
       // Arrange
       const office = await team();
@@ -1316,5 +1350,6 @@ function withTasks(
     models.specChangeText,
     office.peopleLeaving,
     office.reservations,
+    models.libraryProposals,
   );
 }

@@ -210,7 +210,7 @@ describe('GitChangesReader', () => {
         ignore: await readFile(join(folder, '.cubo', '.gitignore'), 'utf8'),
       }).toEqual({
         artifacts: [{ path: '.cubo/apps/board/APP.md', change: 'new' }],
-        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        ignore: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
       });
     });
 

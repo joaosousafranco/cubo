@@ -14,6 +14,7 @@ import { FilesController } from '../../communication/controllers/files/files.con
 import { FloorsController } from '../../communication/controllers/floors/floors.controller';
 import { FoldersController } from '../../communication/controllers/folders/folders.controller';
 import { HarnessesController } from '../../communication/controllers/harnesses/harnesses.controller';
+import { LibraryProposalsController } from '../../communication/controllers/library-proposals/library-proposals.controller';
 import { NotebookController } from '../../communication/controllers/notebook/notebook.controller';
 import { NoticesController } from '../../communication/controllers/notices/notices.controller';
 import { PlaybooksController } from '../../communication/controllers/playbooks/playbooks.controller';
@@ -79,6 +80,7 @@ export const communicationControllers: Type[] = [
   NoticesController,
   PlaybooksController,
   PreferencesController,
+  LibraryProposalsController,
   ReviewsController,
   RulesController,
   ScriptsController,

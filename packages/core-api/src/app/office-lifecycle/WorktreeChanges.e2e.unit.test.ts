@@ -458,7 +458,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
         app: files.includes('.cubo/apps/demo/APP.md'),
         scratch: files.filter((path) => path === '.cubo/.gitignore' || /attachments/.test(path)),
       }).toEqual({
-        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        ignore: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
         listed: { paths: ['.cubo/apps/demo/APP.md'], count: 1 },
         ok: true,
         app: true,
@@ -495,7 +495,7 @@ describe('What a task’s worktree changed, and committing it (end to end with a
       }).toEqual({
         hidden: '',
         paths: ['.cubo/apps/demo/APP.md'],
-        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        ignore: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
         ok: true,
         failure: undefined,
         outcome: 'delivered',

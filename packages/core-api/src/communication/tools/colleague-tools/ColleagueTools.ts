@@ -56,7 +56,11 @@ export class ColleagueTools extends ToolFamily {
           'hire), a colleague\'s name, or "new" (hire someone of that type). Call it before you tell the user anything was ' +
           'delegated: only an answer that starts with "Delegated" gave work out.',
         input: z.object({
-          agentType: z.string().describe('The agent type that does this work: its id or title.'),
+          agentType: z
+            .string()
+            .describe(
+              'The agent type that does this work: its id or title, also one you proposed in this task with agent_types_propose.',
+            ),
           brief: z
             .string()
             .describe(

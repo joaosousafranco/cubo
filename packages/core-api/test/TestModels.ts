@@ -43,6 +43,7 @@ import { Interview } from '../src/domain/models/Interview';
 import { KeptScripts } from '../src/domain/models/KeptScripts';
 import { LeadAnswerText } from '../src/domain/models/LeadAnswerText';
 import { LeadWatch } from '../src/domain/models/LeadWatch';
+import { LibraryProposals } from '../src/domain/models/LibraryProposals';
 import { LineMerge } from '../src/domain/models/LineMerge';
 import { MaterializedIds } from '../src/domain/models/MaterializedIds';
 import { ModelChoice } from '../src/domain/models/ModelChoice';
@@ -147,6 +148,7 @@ export class TestModels {
   readonly specText = new SpecText();
   readonly specChangeText = new SpecChangeText(this.intendedChanges, this.oracleText);
   readonly keptScripts = new KeptScripts(new KeptScriptNames());
+  readonly libraryProposals = new LibraryProposals(this.officeTools);
   readonly permissionPolicy = new PermissionPolicy(this.autonomy);
   readonly playbookRules = new PlaybookRules(this.skillFiles);
   readonly registryPage = new RegistryPage();

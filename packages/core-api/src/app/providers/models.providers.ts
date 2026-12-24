@@ -45,6 +45,7 @@ import { Interview } from '../../domain/models/Interview';
 import { KeptScripts } from '../../domain/models/KeptScripts';
 import { LeadAnswerText } from '../../domain/models/LeadAnswerText';
 import { LeadWatch } from '../../domain/models/LeadWatch';
+import { LibraryProposals } from '../../domain/models/LibraryProposals';
 import { LineMerge } from '../../domain/models/LineMerge';
 import { MaterializedIds } from '../../domain/models/MaterializedIds';
 import { ModelChoice } from '../../domain/models/ModelChoice';
@@ -148,6 +149,7 @@ export const modelsProviders: Provider[] = [
   SpecText,
   SpecChangeText,
   KeptScripts,
+  LibraryProposals,
   OracleText,
   PermissionPolicy,
   PlaybookRules,

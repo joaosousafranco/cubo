@@ -33,6 +33,7 @@ import type { FolderAccessQuestion } from '../kernel/FolderAccess';
 import type { FloorInterview } from '../kernel/Interview';
 import type { ScriptScope, ScriptSource } from '../kernel/KeptScripts';
 import type { LeadEntry, LeadSeat } from '../kernel/Lead';
+import type { LibraryProposal } from '../kernel/LibraryProposals';
 import type { Look } from '../kernel/Look';
 import type { TierMap } from '../kernel/Models';
 import type { EntrySource, NotebookKind } from '../kernel/Notebook';
@@ -253,6 +254,12 @@ export type SkillView = {
   /** The other files of its folder, by path, with their length; `skills.file` reads one. */
   readonly files?: readonly { readonly path: string; readonly size: number }[];
 };
+
+/** An agent type a task proposed, waiting for you to keep or drop it; the library and hire lists never show it. */
+export type AgentTypeProposalView = AgentTypeView & { readonly proposal: LibraryProposal };
+
+/** A skill a task proposed, waiting for you to keep or drop it; the library never shows it. */
+export type SkillProposalView = SkillView & { readonly proposal: LibraryProposal };
 
 export type HarnessLaunchView =
   | { readonly kind: 'bundled'; readonly entry: string }
@@ -595,6 +602,10 @@ export type OfficeSnapshot = {
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
   readonly skills: readonly SkillView[];
+  /** The agent types tasks proposed, oldest first; none of them is in `agentTypes`. */
+  readonly agentTypeProposals: readonly AgentTypeProposalView[];
+  /** The skills tasks proposed, oldest first; none of them is in `skills`. */
+  readonly skillProposals: readonly SkillProposalView[];
   /** The workshops writing something for the library; left out when there are none. */
   readonly workshops?: readonly WorkshopView[];
   /** By title. */

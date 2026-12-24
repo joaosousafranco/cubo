@@ -209,7 +209,7 @@ describe('FileAttachmentStore', () => {
     expect({
       old: await readFile(join(old, '.cubo', '.gitignore'), 'utf8'),
       own: await readFile(join(own, '.cubo', '.gitignore'), 'utf8'),
-    }).toEqual({ old: 'attachments/\nscripts/\n.gitignore\n', own: 'attachments/\n' });
+    }).toEqual({ old: 'attachments/\nscripts/\nproposals/\n.gitignore\n', own: 'attachments/\n' });
   });
 
   it('says so when it cannot put files in the folder', async () => {

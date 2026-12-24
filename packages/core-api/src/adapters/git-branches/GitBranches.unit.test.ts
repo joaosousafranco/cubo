@@ -693,6 +693,22 @@ describe('GitBranches', () => {
       });
     });
 
+    it('never takes a skill an agent staged for proposal into the user’s branch', async () => {
+      // Arrange
+      await mkdir(join(folder, '.cubo', 'proposals', 'skills', 'post'), { recursive: true });
+      await writeFile(join(folder, '.cubo', 'proposals', 'skills', 'post', 'SKILL.md'), 'staged\n');
+
+      // Act
+      const [listed] = await branches.uncommitted(folder);
+      await branches.commitAll(folder, 'Uncommitted work from Fix it');
+
+      // Assert
+      expect({
+        listed,
+        left: await git(folder, 'status', '--porcelain', '--untracked-files=all'),
+      }).toEqual({ listed: [], left: '?? .cubo/proposals/skills/post/SKILL.md' });
+    });
+
     it('lists and commits the files the repository tracks in .cubo/scripts and .cubo/attachments, not the scratch beside them', async () => {
       // Arrange: a script and a picture the repository keeps there, then one changed and one deleted, beside new scratch.
       for (const where of ['scripts', 'attachments']) {
@@ -733,7 +749,10 @@ describe('GitBranches', () => {
       for (const where of ['scripts', 'attachments']) {
         await mkdir(join(folder, '.cubo', where), { recursive: true });
       }
-      await writeFile(join(folder, '.cubo', '.gitignore'), 'attachments/\nscripts/\n.gitignore\n');
+      await writeFile(
+        join(folder, '.cubo', '.gitignore'),
+        'attachments/\nscripts/\nproposals/\n.gitignore\n',
+      );
       await writeFile(join(folder, '.cubo', 'scripts', 'count.sh'), 'scratch\n');
       await writeFile(join(folder, '.cubo', 'attachments', 'notes.txt'), 'scratch\n');
       await writeFile(join(folder, 'notes.md'), 'notes\n');
