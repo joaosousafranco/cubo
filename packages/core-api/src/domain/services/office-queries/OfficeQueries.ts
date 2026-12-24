@@ -1,12 +1,19 @@
-import type { OfficeSnapshot, WorkshopView } from '@cubo/contract/contract/OfficeSnapshot';
+import type {
+  AgentTypeView,
+  OfficeSnapshot,
+  SkillView,
+  WorkshopView,
+} from '@cubo/contract/contract/OfficeSnapshot';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
+import type { AgentType } from '../../models/AgentType';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AppRules } from '../../models/AppRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { DesignRules } from '../../models/DesignRules';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookRules } from '../../models/PlaybookRules';
+import type { Skill } from '../../models/Skill';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleBuild } from '../../ports/ConsoleBuild';
@@ -120,10 +127,11 @@ export class OfficeQueries {
     return Ok({
       floors: floors.map((floor) => ({ ...floor, ...tokens(today.floors, floor.id) })),
       staff: staff.map((member) => ({ ...member, ...tokens(today.staff, member.id) })),
-      agentTypes: agentTypes.map((type) =>
-        type.harnessId
-          ? { ...type, harnessId: type.harnessId }
-          : { ...type, harnessId: settings.officeHarnessId, anyHarness: true },
+      agentTypes: agentTypes
+        .filter((type) => !type.proposal)
+        .map((type) => this.typeView(type, settings.officeHarnessId)),
+      agentTypeProposals: agentTypes.flatMap(({ proposal, ...type }) =>
+        proposal ? [{ ...this.typeView(type, settings.officeHarnessId), proposal }] : [],
       ),
       harnesses,
       tasks,
@@ -137,20 +145,12 @@ export class OfficeQueries {
       leadLog: this.lead.list(),
       ...this.buildOf(this.consoleBuild.id()),
       connectors,
-      skills: this.skills
-        .list()
-        .map(({ id, description, userInvocable, text, builtIn, floors, files, registry }) => ({
-          id,
-          description,
-          userInvocable,
-          text,
-          builtIn,
-          ...(floors ? { floors } : {}),
-          ...(files?.length
-            ? { files: files.map((file) => ({ path: file.path, size: file.text.length })) }
-            : {}),
-          ...(registry ? { registry } : {}),
-        })),
+      skills: this.skills.list().map((skill) => this.skillView(skill)),
+      skillProposals: this.skills.proposals().map((skill) => ({
+        ...this.skillView(skill),
+        text: skill.text,
+        proposal: skill.proposal,
+      })),
       ...this.workshopViews(),
       playbooks: this.playbooks
         .list()
@@ -183,5 +183,25 @@ export class OfficeQueries {
 
   private buildOf(buildId: string | undefined): Pick<OfficeSnapshot, 'buildId'> {
     return buildId ? { buildId } : {};
+  }
+  private typeView(type: AgentType, officeHarnessId: string): AgentTypeView {
+    return type.harnessId
+      ? { ...type, harnessId: type.harnessId }
+      : { ...type, harnessId: officeHarnessId, anyHarness: true };
+  }
+
+  private skillView(skill: Skill): SkillView {
+    const { id, description, userInvocable, builtIn, floors, files, registry } = skill;
+    return {
+      id,
+      description,
+      userInvocable,
+      builtIn,
+      ...(floors ? { floors } : {}),
+      ...(files?.length
+        ? { files: files.map((file) => ({ path: file.path, size: file.text.length })) }
+        : {}),
+      ...(registry ? { registry } : {}),
+    };
   }
 }

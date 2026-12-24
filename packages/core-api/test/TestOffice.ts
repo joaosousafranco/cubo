@@ -657,6 +657,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.specChangeText,
     peopleLeaving,
     reservations,
+    models.libraryProposals,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(

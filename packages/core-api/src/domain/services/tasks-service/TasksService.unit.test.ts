@@ -673,6 +673,21 @@ describe('TasksService', () => {
       expect(failure).toEqual(new TriageFailure('the office has no agent types'));
     });
 
+    it('does not choose among agent types tasks only proposed', async () => {
+      // Arrange
+      const office = await loaded({
+        agentTypes: [
+          anAgentType({ id: 'writer', proposal: { taskId: 'task-9', taskTitle: 'Grow' } }),
+        ],
+      });
+
+      // Act
+      const [, failure] = await office.tasksService.create(AUTO);
+
+      // Assert
+      expect(failure).toEqual(new TriageFailure('the office has no agent types'));
+    });
+
     it('reports a storage failure when reading the agent types', async () => {
       // Arrange
       const office = await loaded();

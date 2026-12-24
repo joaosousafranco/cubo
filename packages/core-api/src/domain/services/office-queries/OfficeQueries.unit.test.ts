@@ -120,12 +120,13 @@ describe('OfficeQueries', () => {
       designs: [],
       connectors: [],
       playbooks: [],
+      agentTypeProposals: [],
+      skillProposals: [],
       skills: [
         {
           id: 'review',
           description: 'Reviews code',
           userInvocable: false,
-          text: skill.text,
           builtIn: false,
           floors: ['floor-1'],
           files: [{ path: 'checklist.md', size: 7 }],
@@ -164,7 +165,49 @@ describe('OfficeQueries', () => {
 
     // Assert
     expect(snapshot?.skills).toEqual([
-      { id: 'plain', description: 'Plain', userInvocable: true, text: skill.text, builtIn: true },
+      { id: 'plain', description: 'Plain', userInvocable: true, builtIn: true },
+    ]);
+  });
+
+  it('shows what tasks proposed apart from the library, so no list carries it', async () => {
+    // Arrange
+    const proposal = { taskId: 'task-1', taskTitle: 'Grow', name: 'Rita' };
+    const skill: Skill = {
+      id: 'post',
+      description: 'Posts',
+      userInvocable: false,
+      text: '---\nname: post\ndescription: Posts\n---\nDo it.',
+      builtIn: false,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+      files: [{ path: 'a.sh', text: 'echo' }],
+      proposal,
+    };
+    const writer = anAgentType({ id: 'writer', builtIn: false, harnessId: 'harness-1', proposal });
+    const anyWriter = anAnyHarnessAgentType({ id: 'any-writer', builtIn: false, proposal });
+    const office = testOffice({ agentTypes: [anAgentType(), writer, anyWriter], skills: [skill] });
+    await office.skills.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.agentTypes.map((type) => type.id)).toEqual(['software-engineer']);
+    expect(snapshot?.skills).toEqual([]);
+    expect(snapshot?.agentTypeProposals).toEqual([
+      { ...writer, harnessId: 'harness-1' },
+      { ...anyWriter, harnessId: 'claude-code', anyHarness: true },
+    ]);
+    expect(snapshot?.skillProposals).toEqual([
+      {
+        id: 'post',
+        description: 'Posts',
+        userInvocable: false,
+        text: skill.text,
+        builtIn: false,
+        files: [{ path: 'a.sh', size: 4 }],
+        proposal,
+      },
     ]);
   });
 
