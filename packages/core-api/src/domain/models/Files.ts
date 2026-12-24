@@ -46,7 +46,12 @@ export type EntryKind = 'file' | 'link' | 'other';
 
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'renamed';
 
-export type FileChange = { readonly path: string; readonly change: ChangeKind };
+export type FileChange = {
+  readonly path: string;
+  readonly change: ChangeKind;
+  /** The old path of a rename or a copy. */
+  readonly from?: string;
+};
 
 export type FileDiff =
   | { readonly kind: 'text'; readonly before: string; readonly after: string }
@@ -139,9 +144,14 @@ export class Files {
         continue;
       }
       const letter = code[0] === ' ' ? code[1]! : code[0]!;
+      const change = STATUS_CHANGE[letter] ?? 'modified';
       // A rename or a copy is followed by its old name.
-      if (letter === 'R' || letter === 'C') index += 1;
-      changes.push({ path, change: STATUS_CHANGE[letter] ?? 'modified' });
+      if (letter === 'R' || letter === 'C') {
+        index += 1;
+        changes.push({ path, change, from: fields[index]! });
+        continue;
+      }
+      changes.push({ path, change });
     }
     return changes;
   }

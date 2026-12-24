@@ -3,6 +3,9 @@ import type { Result } from '@jsfsi-core/ts-crossplatform';
 import type { FileChange, FileContent, TaskArtifact } from '../models/Files';
 import type { WorkspaceFailure } from '../models/WorkspaceFailure';
 
+/** A path to commit, and the old path when it is a rename or a copy. */
+export type CommitPath = Pick<FileChange, 'path' | 'from'>;
+
 /** What git knows of a workspace's changes. */
 export abstract class GitChanges {
   /** Files that differ from the last commit, and files git does not track yet. */
@@ -27,4 +30,13 @@ export abstract class GitChanges {
     baseBranch: string | undefined,
     head?: string,
   ): Promise<Result<readonly TaskArtifact[], WorkspaceFailure>>;
+  /**
+   * Commits only the given changes, their paths taken literally (a rename commits its old path too), and leaves every
+   * other change as it was. Hooks run. Gives the new commit's short hash.
+   */
+  abstract commit(
+    root: string,
+    changes: readonly CommitPath[],
+    message: string,
+  ): Promise<Result<string, WorkspaceFailure>>;
 }

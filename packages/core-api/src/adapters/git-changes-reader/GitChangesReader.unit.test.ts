@@ -271,4 +271,194 @@ describe('GitChangesReader', () => {
       expect(failure).toBeInstanceOf(WorkspaceFailure);
     });
   });
+  describe('commit', () => {
+    const subject = (root: string) => git(root, 'log', '-1', '--format=%s');
+    const inHead = async (root: string) =>
+      (await git(root, 'ls-tree', '-r', '--name-only', 'HEAD')).split('\n').filter(Boolean);
+    const status = (root: string) => git(root, 'status', '--porcelain=v1');
+
+    it('commits a modified file, a new file and a deleted file, and gives the short hash', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), '# Orders API\n');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      await unlink(join(folder, 'old.ts'));
+
+      // Act
+      const [hash, failure] = await reader.commit(
+        folder,
+        [{ path: 'README.md' }, { path: 'notes.md' }, { path: 'old.ts' }],
+        'Update the docs',
+      );
+
+      // Assert
+      expect({
+        failure,
+        hash,
+        head: (await git(folder, 'rev-parse', '--short', 'HEAD')).trim(),
+        subject: (await subject(folder)).trim(),
+        files: await inHead(folder),
+        left: await status(folder),
+      }).toEqual({
+        failure: undefined,
+        hash: expect.stringMatching(/^[0-9a-f]{7,}$/),
+        head: hash,
+        subject: 'Update the docs',
+        files: ['README.md', 'big.log', 'logo.png', 'notes.md'],
+        left: '',
+      });
+    });
+
+    it('commits a staged rename with its old path gone', async () => {
+      // Arrange
+      await git(folder, 'mv', 'old.ts', 'new.ts');
+
+      // Act
+      const [, failure] = await reader.commit(
+        folder,
+        [{ path: 'new.ts', from: 'old.ts' }],
+        'Rename it',
+      );
+
+      // Assert
+      expect({ failure, files: await inHead(folder), left: await status(folder) }).toEqual({
+        failure: undefined,
+        files: ['README.md', 'big.log', 'logo.png', 'new.ts'],
+        left: '',
+      });
+    });
+
+    it('takes a path with a wildcard literally', async () => {
+      // Arrange
+      await writeFile(join(folder, 'a*.md'), 'star\n');
+      await writeFile(join(folder, 'ab.md'), 'other\n');
+
+      // Act
+      const [, failure] = await reader.commit(folder, [{ path: 'a*.md' }], 'Star');
+
+      // Assert
+      expect({ failure, files: await inHead(folder), left: await status(folder) }).toEqual({
+        failure: undefined,
+        files: ['README.md', 'a*.md', 'big.log', 'logo.png', 'old.ts'],
+        left: '?? ab.md\n',
+      });
+    });
+
+    it('leaves the changes not chosen uncommitted, and what the user staged and did not choose staged', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), '# Orders API\n');
+      await writeFile(join(folder, 'old.ts'), 'older\n');
+      await writeFile(join(folder, 'staged.md'), 'staged\n');
+      await git(folder, 'add', 'staged.md');
+      await writeFile(join(folder, 'free.md'), 'free\n');
+
+      // Act
+      const [, failure] = await reader.commit(folder, [{ path: 'README.md' }], 'Docs only');
+
+      // Assert
+      expect({ failure, files: await inHead(folder), left: await status(folder) }).toEqual({
+        failure: undefined,
+        files: ['README.md', 'big.log', 'logo.png', 'old.ts'],
+        left: ' M old.ts\nA  staged.md\n?? free.md\n',
+      });
+    });
+
+    it('fails when a pre-commit hook refuses, leaving the work as it was', async () => {
+      // Arrange
+      const hook = join(folder, '.git', 'hooks', 'pre-commit');
+      await writeFile(hook, '#!/bin/sh\necho "no commits today" >&2\nexit 1\n', { mode: 0o755 });
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+
+      // Act
+      const [, failure] = await reader.commit(folder, [{ path: 'notes.md' }], 'Notes');
+
+      // Assert
+      expect({
+        failure: failure instanceof WorkspaceFailure,
+        message: failure?.message,
+        subject: (await subject(folder)).trim(),
+      }).toEqual({
+        failure: true,
+        message: expect.stringContaining('no commits today'),
+        subject: 'First',
+      });
+    });
+
+    it('fails when git does not know who commits', async () => {
+      // Arrange
+      await git(folder, 'config', '--unset', 'user.email');
+      await git(folder, 'config', '--unset', 'user.name');
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      const alone = join(parent, 'home');
+      await mkdir(alone);
+      const fake = join(parent, 'git-without-identity');
+      await writeFile(
+        fake,
+        `#!/bin/sh\nunset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL EMAIL\nHOME='${alone}' XDG_CONFIG_HOME='${alone}' GIT_CONFIG_NOSYSTEM=1 exec git -c user.useConfigOnly=true "$@"\n`,
+        { mode: 0o755 },
+      );
+      const quiet = new GitChangesReader(
+        new ProgramGit(fake),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      );
+
+      // Act
+      const [, failure] = await quiet.commit(folder, [{ path: 'notes.md' }], 'Notes');
+
+      // Assert
+      expect(failure).toBeInstanceOf(WorkspaceFailure);
+    });
+
+    it('fails outside a repository', async () => {
+      // Act
+      const [, failure] = await reader.commit(parent, [{ path: 'a.md' }], 'A');
+
+      // Assert
+      expect(failure).toBeInstanceOf(WorkspaceFailure);
+    });
+
+    it('fails when the hash of the new commit cannot be read', async () => {
+      // Arrange
+      const fake = join(parent, 'fake-git');
+      await writeFile(
+        fake,
+        '#!/bin/sh\nif [ "$1" = "rev-parse" ]; then exit 1; fi\ncat >/dev/null\n',
+        {
+          mode: 0o755,
+        },
+      );
+
+      // Act
+      const [, failure] = await new GitChangesReader(
+        new ProgramGit(fake),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).commit(folder, [{ path: 'a.md' }], 'A');
+
+      // Assert
+      expect(failure).toBeInstanceOf(WorkspaceFailure);
+    });
+
+    it('fails when the commit does not follow staging', async () => {
+      // Arrange
+      const fake = join(parent, 'fake-git');
+      await writeFile(
+        fake,
+        '#!/bin/sh\nif [ "$1" = "--literal-pathspecs" ] && [ "$2" = "commit" ]; then exit 1; fi\ncat >/dev/null\n',
+        {
+          mode: 0o755,
+        },
+      );
+
+      // Act
+      const [, failure] = await new GitChangesReader(
+        new ProgramGit(fake),
+        models.files,
+        new OfficeIgnoreFile(new GitCommand()),
+      ).commit(folder, [{ path: 'a.md' }], 'A');
+
+      // Assert
+      expect(failure).toBeInstanceOf(WorkspaceFailure);
+    });
+  });
 });
