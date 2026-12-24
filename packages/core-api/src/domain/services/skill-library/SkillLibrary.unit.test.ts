@@ -6,6 +6,7 @@ import { FixedClock, RecordingEvents, TEST_NOW } from '../../../../test/TestSyst
 import type { AgentType } from '../../models/AgentType';
 import { BUILT_IN_SKILLS, type BuiltInSkill } from '../../models/BuiltInSkills';
 import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
+import { MARKETING_SKILLS } from '../../models/MarketingSkills';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -90,6 +91,23 @@ describe('SkillLibrary', () => {
 
     // Assert
     expect(failure).toBeInstanceOf(StorageFailure);
+  });
+
+  it("answers a skill's own text, and why an unknown skill has none", async () => {
+    // Arrange
+    const { skillLibrary } = await library();
+    const text = skillText('readable');
+    skillLibrary.add(text);
+
+    // Act
+    const found = skillLibrary.text('readable');
+    const [, failure] = skillLibrary.text('gone');
+
+    // Assert
+    expect({ found, failure }).toEqual({
+      found: [text, undefined],
+      failure: new SkillNotFoundFailure('gone'),
+    });
   });
 
   it('adds a skill with the files of its folder, and keeps them when it is edited', async () => {
@@ -437,6 +455,51 @@ describe('SkillLibrary', () => {
       }).toEqual({
         failure: undefined,
         security: [true, true, true, true, true, true, true, true],
+      });
+    });
+
+    it('seeds the marketing skills into an office that predates them, giving them to the types that use them, and not one the user removed', async () => {
+      // Arrange
+      const { skillLibrary, agentTypes } = await library(
+        [],
+        [
+          anAgentType({ id: 'product-marketer', skills: ['mine'] }),
+          anAgentType({ id: 'product-owner', skills: ['mine'] }),
+        ],
+      );
+      const seeds = new InMemoryRepository<Identified>([{ id: 'review-conversion' }]);
+
+      // Act
+      const [, failure] = await skillLibrary.seed(MARKETING_SKILLS, seeds);
+
+      // Assert
+      expect({
+        failure,
+        seeded: skillLibrary.list().map((skill) => skill.id),
+        marketer: (await agentTypes.get('product-marketer'))[0]?.skills,
+        owner: (await agentTypes.get('product-owner'))[0]?.skills,
+      }).toEqual({
+        failure: undefined,
+        seeded: [
+          'audit-search-visibility',
+          'plan-a-launch',
+          'position-the-product',
+          'profile-competitors',
+          'research-customers',
+          'write-a-marketing-plan',
+          'write-marketing-copy',
+        ],
+        marketer: [
+          'mine',
+          'position-the-product',
+          'research-customers',
+          'profile-competitors',
+          'write-marketing-copy',
+          'audit-search-visibility',
+          'plan-a-launch',
+          'write-a-marketing-plan',
+        ],
+        owner: ['mine', 'position-the-product', 'plan-a-launch'],
       });
     });
 

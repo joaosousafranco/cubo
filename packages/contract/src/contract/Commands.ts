@@ -275,6 +275,7 @@ export const COMMANDS = {
   'skills.update': z.object({ skillId: id, text: z.string().max(100000) }),
   'skills.remove': z.object({ skillId: id, floorId: id.optional() }),
   'skills.copy': z.object({ skillId: id, floorId: id }),
+  'skills.text': z.object({ skillId: id }),
   'skills.file': z.object({ skillId: id, path: z.string().max(500) }),
   'playbooks.add': z.object({ text: z.string().max(50000) }),
   'playbooks.update': z.object({ playbookId: id, text: z.string().max(50000) }),

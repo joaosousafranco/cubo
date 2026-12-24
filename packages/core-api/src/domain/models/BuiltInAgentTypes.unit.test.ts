@@ -3,6 +3,7 @@ import {
   BUILT_IN_DEPARTMENTS,
   FLOOR_DIRECTOR_TYPE_ID,
 } from './BuiltInAgentTypes';
+import { MARKETING_SKILLS } from './MarketingSkills';
 
 describe('BuiltInAgentTypes', () => {
   describe('happy path', () => {
@@ -204,6 +205,72 @@ describe('BuiltInAgentTypes', () => {
 
       // Assert
       expect(routed).toEqual([true, true, true, true, true]);
+    });
+
+    it('ships the Product Marketer in the Marketing department, in plan mode, with the marketing skills', () => {
+      // Act
+      const type = BUILT_IN_AGENT_TYPES.find((candidate) => candidate.id === 'product-marketer');
+
+      // Assert
+      expect({
+        title: type?.title,
+        mode: type?.defaultRunMode,
+        department: BUILT_IN_DEPARTMENTS['product-marketer'],
+        hidden: type?.hidden,
+        hire: type?.description.includes('Hire one when'),
+        skills: [...(type?.skills ?? [])].sort(),
+        lines: [
+          '## Before you report',
+          'until the user approves',
+          'dark pattern',
+          'security-architect',
+        ].map((mark) => type?.instructions.includes(mark)),
+      }).toEqual({
+        title: 'Product Marketer',
+        mode: 'plan',
+        department: 'Marketing',
+        hidden: undefined,
+        hire: true,
+        skills: [
+          'audit-search-visibility',
+          'delegate-work',
+          'draw-mockups-and-decks',
+          'plan-a-launch',
+          'position-the-product',
+          'profile-competitors',
+          'research-customers',
+          'review-conversion',
+          'verify-before-claiming-done',
+          'write-a-marketing-plan',
+          'write-marketing-copy',
+        ],
+        lines: [true, true, true, true],
+      });
+    });
+
+    it('gives the existing types only the marketing skills the plan names', () => {
+      // Act
+      const given = [
+        'product-owner',
+        'business-analyst',
+        'customer-success',
+        'software-engineer',
+        'unit-director',
+      ].map((id) => [
+        id,
+        (BUILT_IN_AGENT_TYPES.find((type) => type.id === id)?.skills ?? []).filter((skill) =>
+          MARKETING_SKILLS.some((one) => one.id === skill),
+        ),
+      ]);
+
+      // Assert
+      expect(given).toEqual([
+        ['product-owner', ['position-the-product', 'plan-a-launch']],
+        ['business-analyst', ['research-customers', 'profile-competitors']],
+        ['customer-success', ['write-marketing-copy']],
+        ['software-engineer', ['audit-search-visibility']],
+        ['unit-director', ['write-a-marketing-plan']],
+      ]);
     });
 
     it('hides no other built-in', () => {

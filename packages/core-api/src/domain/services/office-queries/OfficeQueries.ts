@@ -148,7 +148,11 @@ export class OfficeQueries {
       skills: this.skills.list().map((skill) => this.skillView(skill)),
       skillProposals: this.skills
         .proposals()
-        .map((skill) => ({ ...this.skillView(skill), proposal: skill.proposal })),
+        .map((skill) => ({
+          ...this.skillView(skill),
+          text: skill.text,
+          proposal: skill.proposal,
+        })),
       ...this.workshopViews(),
       playbooks: this.playbooks
         .list()
@@ -189,12 +193,11 @@ export class OfficeQueries {
   }
 
   private skillView(skill: Skill): SkillView {
-    const { id, description, userInvocable, text, builtIn, floors, files, registry } = skill;
+    const { id, description, userInvocable, builtIn, floors, files, registry } = skill;
     return {
       id,
       description,
       userInvocable,
-      text,
       builtIn,
       ...(floors ? { floors } : {}),
       ...(files?.length
