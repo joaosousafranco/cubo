@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "Uma equipa são pessoas de diferentes tipos de agente: cada uma com as suas instruções",
+    "Cada departamento tem secretárias livres, prontas para alguém novo",
+    "Para acrescentar alguém, escolha Contratar num departamento",
+    "Escolha o tipo de agente",
+    "Escolha Contratar: a nova pessoa senta-se numa secretária",
+    "Pode também saltar este passo: uma tarefa dada a um tipo de agente contrata alguém quando ninguém está livre",
+    "Dê uma tarefa ao product owner",
+    "O product owner reparte o trabalho por colegas de outros tipos",
+    "Escolha uma pessoa para abrir a sua gaveta",
+    "As tarefas, a conversa em direto e o plano: escreva-lhe quando quiser"
+  ],
+  "task": "Permitir que os clientes apliquem um código de desconto no checkout",
+  "title": "Códigos de desconto no checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Escreve sempre um teste que falhe antes de corrigir um erro",
+  "harnessName": "O meu agente",
+  "harnessCommand": "o-meu-agente --acp",
+  "poster": 40
+}

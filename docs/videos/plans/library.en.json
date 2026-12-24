@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "The Library holds how your office works",
+    "Playbooks are steps for agent types or for you, with gates that run your checks",
+    "Seven come built in: write your own with Add playbook",
+    "Rules are instructions every agent follows",
+    "Add an instruction and save it",
+    "Connections link outside services: the office keeps the sign-in",
+    "Apps are small pages with commands, made by an agent",
+    "An app can hang on the floor’s wall as a screen",
+    "That is the library: how your office works, written once"
+  ],
+  "task": "Let customers apply a discount code at checkout",
+  "title": "Discount codes at checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Always write a failing test before fixing a bug",
+  "harnessName": "My agent",
+  "harnessCommand": "my-agent --acp",
+  "poster": 35,
+  "ruleTitle": "Test first"
+}

@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "Every floor is one project folder, with a team working on it",
+    "To give work, choose New task",
+    "Describe the work as you would to a colleague",
+    "Send it to whoever you like: the office decides, an agent type or a person",
+    "Choose the person, then give the task",
+    "The office finds the person and the task starts",
+    "Tasks lists everything on the floor",
+    "Open a task to see who works on it, its plan and how it ends",
+    "The Conversation tab is where you read and write: interrupt or steer while it works",
+    "When something needs you, the bell and the floor tell you"
+  ],
+  "task": "Let customers apply a discount code at checkout",
+  "title": "Discount codes at checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Always write a failing test before fixing a bug",
+  "harnessName": "My agent",
+  "harnessCommand": "my-agent --acp",
+  "poster": 30
+}

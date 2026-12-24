@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "A team is people of different agent types: each has its own instructions",
+    "Each department has free desks, ready for someone new",
+    "To add someone, choose Hire in a department",
+    "Choose their agent type",
+    "Choose Hire: the new person sits at a desk",
+    "You can also skip this: a task given to an agent type hires someone when nobody is free",
+    "Give a task to the product owner",
+    "The product owner shares the work out to colleagues of other types",
+    "Choose a person to open their drawer",
+    "Their tasks, the live conversation and their plan: write to them any time"
+  ],
+  "task": "Let customers apply a discount code at checkout",
+  "title": "Discount codes at checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Always write a failing test before fixing a bug",
+  "harnessName": "My agent",
+  "harnessCommand": "my-agent --acp",
+  "poster": 40
+}
