@@ -23,7 +23,7 @@ import { ACPToolServers, type ToolShim } from '../acp-tool-servers/ACPToolServer
 import { ACPTranslation } from '../acp-translation/ACPTranslation';
 import type { McpShimLocator } from '../mcp-shim-locator/McpShimLocator';
 import { NodeRuntime } from '../node-runtime/NodeRuntime';
-import { ACPAgentRuntime } from './ACPAgentRuntime';
+import { ACPAgentRuntime, REPLACED_INSTRUCTIONS_HEADER } from './ACPAgentRuntime';
 import { LaunchResolver } from './LaunchResolver';
 
 const FIXTURE = join(__dirname, '../../../test/fixtures/fake-acp-agent.mts');
@@ -713,6 +713,57 @@ describe('ACPAgentRuntime', () => {
       expect(session).toEqual(expect.objectContaining({ id: 'fake-session-9', resumed: true }));
       expect(session.controls.models).toEqual([]);
       expect(messages(recorder)).toEqual(['turn 1 | mode ask | system - | prompt again']);
+    });
+
+    it('puts changed instructions before the next prompt, once, when a resumed session takes no system prompt', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_LOAD: '1', FAKE_ACP_SYSTEM_PROMPT: '0' }),
+        { resumeSessionId: 'fake-session-9', instructionsChanged: true },
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+      await session.prompt([{ type: 'text', text: 'two' }]);
+
+      // Assert
+      expect(messages(recorder)).toEqual([
+        `turn 1 | mode ask | system - | prompt ${REPLACED_INSTRUCTIONS_HEADER}\n\nYou are Rita.\n\n---\n\none`,
+        'turn 2 | mode ask | system - | prompt two',
+      ]);
+    });
+
+    it('adds no preamble to a resumed session whose instructions did not change', async () => {
+      // Arrange
+      const { session, recorder } = await opened(
+        newRuntime(),
+        fakeHarness({ FAKE_ACP_LOAD: '1', FAKE_ACP_SYSTEM_PROMPT: '0' }),
+        { resumeSessionId: 'fake-session-9', instructionsChanged: false },
+      );
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert
+      expect(messages(recorder)).toEqual(['turn 1 | mode ask | system - | prompt one']);
+    });
+
+    it('gives a resumed session the changed instructions as its system prompt, with no preamble', async () => {
+      // Arrange
+      const { session, recorder } = await opened(newRuntime(), fakeHarness(), {
+        resumeSessionId: 'fake-session-9',
+        instructionsChanged: true,
+        instructions: 'You are Rita, now with new rules.',
+      });
+
+      // Act
+      await session.prompt([{ type: 'text', text: 'one' }]);
+
+      // Assert
+      expect(messages(recorder)).toEqual([
+        'turn 1 | mode ask | system You are Rita, now with new rules. | prompt one',
+      ]);
     });
 
     it.each([

@@ -164,6 +164,36 @@ describe('OfficeBootstrap', () => {
       });
     });
 
+    it('seeds the Product Marketer into an existing office that predates it, and not when the user removed it', async () => {
+      // Arrange
+      const before = BUILT_IN_AGENT_TYPES.filter((type) => type.id !== 'product-marketer');
+      const office = testOffice({
+        agentTypes: before,
+        typeSeeds: before.map((type) => ({ id: type.id })),
+      });
+      const removed = testOffice({
+        agentTypes: before,
+        typeSeeds: [...before.map((type) => ({ id: type.id })), { id: 'product-marketer' }],
+      });
+
+      // Act
+      const [, failure] = await office.bootstrap.seed();
+      await removed.bootstrap.seed();
+
+      // Assert
+      expect({
+        failure,
+        type: office.agentTypes.find('product-marketer'),
+        seeded: office.typeSeeds.all().some((seed) => seed.id === 'product-marketer'),
+        removed: removed.agentTypes.find('product-marketer'),
+      }).toEqual({
+        failure: undefined,
+        type: current('product-marketer'),
+        seeded: true,
+        removed: undefined,
+      });
+    });
+
     it('seeds a built-in added in a later version once, and not one the user removed', async () => {
       // Arrange
       const office = testOffice({
@@ -489,6 +519,7 @@ describe('OfficeBootstrap', () => {
         'floor-director',
         'frontend-security-engineer',
         'functional-qa',
+        'product-marketer',
         'security-architect',
         'software-engineer',
         'supply-chain-security-engineer',

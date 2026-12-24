@@ -33,3 +33,8 @@ export abstract class FolderRemover {
 }
 
 /** How the office deletes a floor's folder: with what, and the folders it guards (the user's home and its own data). */
+
+/** A short, stable fingerprint of a text, to tell whether it changed without keeping it. */
+export abstract class TextDigest {
+  abstract digest(text: string): string;
+}

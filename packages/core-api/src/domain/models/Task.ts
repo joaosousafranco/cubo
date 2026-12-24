@@ -86,6 +86,8 @@ export type Task = {
   readonly finishOnItsOwn?: boolean;
   readonly status: TaskStatus;
   readonly sessionId?: string;
+  /** The digest of the instructions its session last received, to tell on a resume whether they changed. */
+  readonly instructionsDigest?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly closedAt?: string;

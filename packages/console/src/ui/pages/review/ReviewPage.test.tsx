@@ -1,6 +1,8 @@
 import type {
+  AgentTypeProposalView,
   KeptScriptView,
   NotebookEntryView,
+  SkillProposalView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { ScenarioMark, SpecChangeView, SpecRequirement } from '@cubo/contract/kernel/Spec';
@@ -11,8 +13,10 @@ import {
   aCapability,
   aFloor,
   aKeptScript,
+  anAgentTypeProposal,
   anEntry,
   aPerson,
+  aSkillProposal,
   aSnapshot,
   aSpecChange,
   aTask,
@@ -47,12 +51,16 @@ function renderReview(
     git?: boolean;
     notebook?: NotebookEntryView[];
     scripts?: KeptScriptView[];
+    agentTypeProposals?: AgentTypeProposalView[];
+    skillProposals?: SkillProposalView[];
     specChanges?: SpecChangeView[];
   } = {},
 ) {
   const snapshot = aSnapshot({
     notebook: options.notebook ?? [],
     scripts: options.scripts ?? [],
+    agentTypeProposals: options.agentTypeProposals ?? [],
+    skillProposals: options.skillProposals ?? [],
     spec: [aCapability()],
     specChanges: options.specChanges ?? [],
     floors: [aFloor(options.git === false ? {} : { git: { baseBranch: 'main' } })],
@@ -721,6 +729,71 @@ describe('ReviewPacket scripts', () => {
       scripts: ['vat-check'],
       sent: [['scripts.keep', { scriptId: 'mine' }]],
     });
+  });
+});
+
+describe('ReviewPacket library proposals', () => {
+  const elsewhere = { taskId: 'task-9', taskTitle: 'y' };
+
+  it('shows the agent types and skills the task wrote, and none of another task', async () => {
+    // Arrange
+    const options = {
+      agentTypeProposals: [
+        anAgentTypeProposal(),
+        anAgentTypeProposal({ id: 'other-type', title: 'Other Type', proposal: elsewhere }),
+      ],
+      skillProposals: [
+        aSkillProposal(),
+        aSkillProposal({ id: 'other-skill', proposal: elsewhere }),
+      ],
+    };
+
+    // Act
+    renderReview([aPacket()], options);
+    await settle();
+
+    // Assert
+    const names = (heading: string) =>
+      within(screen.getByRole('region', { name: heading }))
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('aria-label'))
+        .filter((label) => label !== null);
+    expect({
+      agentTypes: names('Agent types Ada wrote'),
+      skills: names('Skills Ada wrote'),
+    }).toEqual({ agentTypes: ['Doc Writer'], skills: ['vat-rules'] });
+  });
+
+  it('shows neither section when only another task wrote proposals', async () => {
+    // Arrange
+    const options = {
+      agentTypeProposals: [anAgentTypeProposal({ proposal: elsewhere })],
+      skillProposals: [aSkillProposal({ proposal: elsewhere })],
+    };
+
+    // Act
+    renderReview([aPacket()], options);
+    await settle();
+
+    // Assert
+    expect({
+      agentTypes: screen.queryByRole('region', { name: 'Agent types Ada wrote' }),
+      skills: screen.queryByRole('region', { name: 'Skills Ada wrote' }),
+    }).toEqual({ agentTypes: null, skills: null });
+  });
+
+  it('keeps a skill with the work', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderReview([aPacket()], { client, skillProposals: [aSkillProposal()] });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Keep vat-rules' }));
+
+    // Assert
+    expect(client.commands.map((command) => [command.name, command.input])).toEqual([
+      ['libraryProposals.keep', { kind: 'skill', id: 'vat-rules' }],
+    ]);
   });
 });
 

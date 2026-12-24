@@ -14,7 +14,7 @@ import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
-import { Clock, FolderInspector, IdGenerator } from '../../domain/ports/System';
+import { Clock, FolderInspector, IdGenerator, TextDigest } from '../../domain/ports/System';
 import { TaskCopies } from '../../domain/ports/TaskCopies';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { ToolAccess } from '../../domain/ports/ToolAccess';
@@ -122,6 +122,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TasksRepository,
   TeamworkService,
   TemporaryStaff,
+  TextDigest,
   ToolAccess,
   UsageStore,
   VisitorsService,

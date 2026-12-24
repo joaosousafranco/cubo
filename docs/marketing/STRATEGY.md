@@ -29,15 +29,17 @@ short videos, then compound with evergreen written content.
 
 ## Scorecard
 
-Is the strategy working, and why? Updated on every run; the app shows it first. Status is one of Not started, On track,
-Behind, Ahead.
+Is the strategy working, and why? Updated on every run; the dashboard shows it first. Status is one of Not started,
+On track, Behind, Ahead.
+
+**This week:** Keep the launch conversation alive (reply to every comment), get the "One thing Cubo does" series ready (posts 1–4 written, every clip made) and turn LinkedIn reach into GitHub visits. First series post goes out Tue 29 Dec 09:00.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | Not started | 27 unique visitors in 14 days, almost all the maintainer; no listing, post or link points to the repo yet | README landing and demo video, then the ACP directory and awesome-claude-code listings |
-| Visitors try it | Not started | The README now has the demo GIF and a quick start, but nobody is sent to it yet; unsigned binaries still add a first-start step | Watch downloads against visitors once the launch posts go out |
-| A community forms | Not started | 0 outside issues, PRs or contributors; Discussions turned on 2026-12-23, no starter issues (the maintainer declined them) | Thank and answer the first outside issue or discussion within a day |
-| The maintainer's reputation grows | Not started | The README now ends with the author line; no LinkedIn or Instagram posts yet | LinkedIn launch post with the video on 2027-01-13, posted from the maintainer's own browser |
+| People find Cubo | On track | Launch post: 378 LinkedIn impressions and 114 video views in a day; Reel 36 views; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
+| A community forms | Not started | First outside star (24 Dec); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
+| The maintainer's reputation grows | On track | 18 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
 
 ## Positioning
 
@@ -95,11 +97,11 @@ does not speak in public (see *Decisions*).
 | --- | --- | --- | --- | --- |
 | 1 | GitHub README as landing page | Live | Every other channel lands here; now a promise, a demo GIF, what makes it different and a quick start | Medium |
 | 2 | Short demo videos (silent, captioned) | Ready | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
-| 3 | LinkedIn (maintainer's profile) | Drafted | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
-| 3b | Instagram (maintainer's account) | Planned | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
-| 4 | ACP clients directory, awesome-claude-code | Drafted | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
+| 3 | LinkedIn (maintainer's profile) | Live | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
+| 3b | Instagram (maintainer's account) | Live | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
+| 4 | ACP clients directory (listed), awesome-claude-code (maintainer files from 28 Dec) | Live | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions | Live | GitHub search, a good card on every share, a place for questions | Low |
-| 6 | Reddit r/ClaudeAI, from the maintainer's own account | Drafted | Primary users; the bundled harness's community; a real account with history is trusted where new ones are not; disclose authorship and answer comments (replies drafted for approval) | Low |
+| 6 | Reddit r/ClaudeAI weekly "Show us what you've created" thread, from the maintainer's own account | Live | Stand-alone posts are removed by the subreddit's filter (moderators confirmed 2026-12-23); the weekly showcase thread is the allowed venue. Comment early in each new thread only when there is something new to show (a release, a new clip), never the same text twice | Low |
 | — | X and Bluesky | Dropped | The maintainer's channels are LinkedIn and Instagram | — |
 | 8 | "How I built it" article on dev.to and the blog | Planned | Evergreen, written, the best reputation asset; newsletters pick it up | High |
 | 9 | Newsletters (Console.dev first) | Drafted | Free reach once the article exists | Low |
@@ -123,7 +125,7 @@ speaking:
 ## Current priorities
 
 1. Keep the launch conversation going: answer every comment on the LinkedIn post and the Reel within hours (the director replies on the maintainer's behalf, standing authorization).
-2. Ecosystem listings: the ACP clients directory PR is open (#3189, watch for review); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
+2. Ecosystem listings: Cubo is in the ACP clients directory (merged 2026-12-23); awesome-claude-code from 2026-12-28 (its rules require a human to file the form, so the maintainer files it).
 3. Cut a named milestone release (v0.2.0) with handwritten notes, so visitors see a story, not 60 automatic releases.
 4. The "One thing Cubo does" series: two short posts a week (features and use cases), from 2026-12-29; then the "How I built Cubo" article.
 5. Answer every first outside issue or discussion within a day.
@@ -150,18 +152,18 @@ LinkedIn (reach), in the bio on Instagram.
 
 | # | Date | Kind | Topic | Clip |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-12-29 | Use case | A marketing team in Cubo is running this launch: strategy, posts, replies, metrics | New: the marketing floor |
-| 2 | 2026-12-31 | Feature | The review desk: finished work arrives with its diff and checks | the-review-desk.mp4 |
-| 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | New |
-| 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | the-attention-center.mp4 |
-| 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | New |
-| 6 | 2027-01-14 | Use case | Every change gets a reviewer and a tester, staffed automatically | New |
+| 1 | 2026-12-29 | Use case | A marketing team in Cubo is running this launch: strategy, posts, replies, metrics | series-01-marketing-team (16x9, 9x16) |
+| 2 | 2026-12-31 | Feature | The review desk: finished work arrives with its diff and checks | the-review-desk.mp4; Reel series-02-review-desk-9x16 |
+| 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | series-03-folder-floor (16x9, 9x16) |
+| 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | series-04-attention-center (16x9, 9x16) |
+| 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | series-05-race (16x9, 9x16) |
+| 6 | 2027-01-14 | Use case | A lead asks for a review and tests: the office hires a reviewer and a tester on the spot | series-06-reviewer-and-tester (16x9, 9x16) |
 | 7 | 2027-01-19 | Feature | Give a team a task: the lead splits and delegates | give-a-team-a-task.mp4 |
-| 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | New |
-| 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | New |
-| 10 | 2027-01-28 | Feature | Mix harnesses on one floor: Claude Code, Gemini CLI, Codex | New |
+| 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | series-08-rewind (16x9, 9x16) |
+| 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | series-09-work-that-repeats (16x9, 9x16) |
+| 10 | 2027-01-28 | Feature | Mix harnesses on one floor: Claude Code, Gemini CLI, Codex | series-10-mix-harnesses (16x9, 9x16); tiers are configured examples, harnesses not run |
 | 11 | 2027-02-02 | Use case | The launch videos were made by an agent in Cubo | demo-30s.mp4 |
-| 12 | 2027-02-04 | Feature | Watch an agent test your app in its own browser, live | New |
+| 12 | 2027-02-04 | Feature | Watch an agent test your app in its own browser, live | series-12-test-browser (16x9, 9x16) |
 
 ## Calendar
 
@@ -174,11 +176,11 @@ LinkedIn (reach), in the bio on Instagram.
 | 2026-12-29 | awesome-claude-code submission (eligible from 2026-12-28; the maintainer files the form) | Awesome list | Maintainer | Drafted |
 | 2026-12-23 | Repository basics: topics, description, Discussions on | GitHub | Director | Done |
 | 2026-12-23 | Link-card image uploaded in Settings (through the marketing Chrome window) | GitHub | Director | Done |
-| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Opened, in review |
+| 2026-12-23 | PR adding Cubo to the ACP clients directory (moved up from 2027-01-06), #3189 | Ecosystem | Director | Done, merged |
 | 2027-01-12 | v0.2.0 release with handwritten notes | GitHub | Director | Planned |
-| 2027-01-13 | Launch post with the 30 s launch video (launch-30s.mp4) | LinkedIn | Director publishes (after approval) | Drafted |
-| 2027-01-14 | Launch Reel (launch-reel.mp4, vertical, 19 s) | Instagram | Director publishes (after approval) | Drafted |
-| 2027-01-20 | Launch post with the 30 s video, following the subreddit's rules | r/ClaudeAI | Director publishes from the maintainer's account (after approval) | Drafted |
+| 2026-12-23 | Launch post with the 30 s launch video, moved up from 2027-01-13 | LinkedIn | Director | Done |
+| 2026-12-23 | Launch Reel, moved up from 2027-01-14 | Instagram | Director | Done |
+| 2026-12-24 | Comment in the weekly showcase thread (stand-alone post was removed) | r/ClaudeAI | Director | Done |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
 | 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
@@ -275,3 +277,10 @@ weight shifts to the written article, newsletters and more directory listings.
   15 s) and high-impact, with the hook in the first 1.5 s. Added to the series section.
 - 2026-12-23 · Video length corrected by the maintainer: up to 30 s is fine (use-case stories need it); keep the hook
   in the first 1.5 s and no dead time.
+- 2026-12-23 · Clips 5, 6 and 8 delivered (#54). Topic 6 reworded: a reviewer and a tester are what a lead asks for,
+  not a guarantee on every change; clip 6 is being re-rendered to match.
+- 2026-12-23 · Cubo listed in the official ACP clients directory (#3189 merged the same day). Watch agentclientprotocol.com in the referrers.
+- 2026-12-24 · r/ClaudeAI moderators kept the removal and pointed to the weekly showcase thread; commented there and moved channel 6 to that thread (only with something new each time).
+- 2026-12-24 · Series posts 3 and 4 drafted. Post 4 goes out on LinkedIn only until a 9:16 attention-center cut exists (never crop the 16:9 clip). Clips 9, 10 and 12 commissioned, due 2027-01-12.
+- 2026-12-24 · All series clips but 7 and 11 (existing videos) now exist: 4 (with a native Reel), 9, 10 and 12 delivered (#60, #61). Post 4 uses the series-04 clip on LinkedIn and Instagram.
+- 2026-12-24 · The maintainer found the app confusing and not tracking LinkedIn and Instagram. Rebuilt it from scratch as a dashboard (is it working, numbers with trends, coming up, published with live numbers, what the director is doing); LinkedIn and Instagram numbers are now collected automatically every round (scripts/collect-social.mjs). Scorecard refreshed; calendar rows for the launch (already done 23 Dec) corrected.

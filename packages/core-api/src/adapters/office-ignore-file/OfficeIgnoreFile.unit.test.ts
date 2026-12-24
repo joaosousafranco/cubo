@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { GitCommand } from '../git-command/GitCommand';
 import { OfficeIgnoreFile } from './OfficeIgnoreFile';
 
-const SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+const SCRATCH = 'attachments/\nscripts/\nproposals/\n.gitignore\n';
 
 async function git(folder: string, ...args: string[]) {
   const [output, failure] = await new GitCommand().run(folder, args);

@@ -45,6 +45,7 @@ function office() {
       anAgentType({ id: 'writer', title: 'Writer' }),
       anAgentType({ id: 'tmp', temporary: true }),
       anAgentType({ id: 'floor-director', hidden: true }),
+      anAgentType({ id: 'drafted', proposal: { taskId: 'task-9', taskTitle: 'Build a team' } }),
     ],
     staff: [
       aStaffMember(),
@@ -157,17 +158,20 @@ describe('AppsService', () => {
       'APP.md',
       APP_MD.replace('lead: writer', 'lead: floor-director'),
     );
+    appFolders.write('/apps/drafted', 'APP.md', APP_MD.replace('lead: writer', 'lead: drafted'));
     const temporary = (await apps.inspect('/apps/tmp'))[1];
     const hidden = (await apps.inspect('/apps/hidden'))[1];
+    const proposed = (await apps.inspect('/apps/drafted'))[1];
     vi.spyOn(floors, 'get').mockResolvedValueOnce(Fail(broken));
     const floor = (await apps.install('floor-1', FOLDER, ALL))[1];
     vi.spyOn(agentTypes, 'list').mockResolvedValueOnce(Fail(broken));
     const types = (await apps.inspect(FOLDER))[1];
 
     // Assert
-    expect([temporary, hidden, floor, types]).toEqual([
+    expect([temporary, hidden, proposed, floor, types]).toEqual([
       new InvalidAppFailure('Its lead "tmp" is not an agent type of the office.'),
       new InvalidAppFailure('Its lead "floor-director" is not an agent type of the office.'),
+      new InvalidAppFailure('Its lead "drafted" is not an agent type of the office.'),
       broken,
       broken,
     ]);
@@ -1424,6 +1428,33 @@ describe('AppsService', () => {
             });
           },
         );
+
+        it('refuses a type its leads list that is only a proposal: it is not yet in the library', async () => {
+          // Arrange
+          const { apps, appCommands, appId, journal, agentTypes } = await board();
+          appCommands.prints('Lead: software-engineer\nGo');
+          vi.spyOn(agentTypes, 'list').mockResolvedValueOnce(
+            Ok([
+              anAgentType({
+                id: 'software-engineer',
+                proposal: { taskId: 'task-9', taskTitle: 'Build' },
+              }),
+            ]),
+          );
+
+          // Act
+          const [run] = await apps.run(appId, 'start', 'you');
+          await flush();
+
+          // Assert
+          expect({
+            note: run?.note,
+            tasks: journal.all().filter((task) => task.startedByApp === appId).length,
+          }).toEqual({
+            note: { kind: 'unknownAgentType', agentType: 'software-engineer' },
+            tasks: 0,
+          });
+        });
 
         it('refuses a type its leads list that the office no longer has', async () => {
           // Arrange

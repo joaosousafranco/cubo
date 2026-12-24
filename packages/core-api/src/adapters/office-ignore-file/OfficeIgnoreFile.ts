@@ -8,7 +8,7 @@ import { Injectable } from '@nestjs/common';
 import { GitCommand } from '../git-command/GitCommand';
 
 /** What `.cubo/.gitignore` keeps out: the office's scratch, and the ignore file itself. Apps stay project work. */
-const OFFICE_SCRATCH = 'attachments/\nscripts/\n.gitignore\n';
+const OFFICE_SCRATCH = 'attachments/\nscripts/\nproposals/\n.gitignore\n';
 
 /** Where the ignore file is, from the checkout. */
 const IGNORE_FILE = '.cubo/.gitignore';

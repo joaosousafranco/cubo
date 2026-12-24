@@ -277,7 +277,9 @@ export class OfficeWorkshopLibrary {
     if (failure) return Fail(failure);
     return this.connectorRules.parseConnectionDraft(
       text,
-      types.filter((type) => !type.temporary && !type.hidden).map((type) => type.id),
+      types
+        .filter((type) => !type.temporary && !type.hidden && !type.proposal)
+        .map((type) => type.id),
     );
   }
 
@@ -294,7 +296,7 @@ export class OfficeWorkshopLibrary {
     return [
       `${heading} (id — title):`,
       ...types
-        .filter((type) => !type.temporary && !type.hidden)
+        .filter((type) => !type.temporary && !type.hidden && !type.proposal)
         .map((type) => `- ${type.id} — ${type.title}`),
     ].join('\n');
   }

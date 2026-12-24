@@ -1,3 +1,4 @@
+import type { LibraryProposal } from '@cubo/contract/kernel/LibraryProposals';
 import type { OfficeToolName } from '@cubo/contract/kernel/OfficeTools';
 import type { RunMode } from '@cubo/contract/kernel/RunMode';
 
@@ -34,6 +35,8 @@ export type AgentType = {
   readonly registry?: string;
   /** A registry's type: the floors its registry is on; left out, every floor. */
   readonly floors?: readonly string[];
+  /** A task wrote it: only that task and its sub-tasks use it, and it is in no list, until you keep it. */
+  readonly proposal?: LibraryProposal;
 };
 
 export type AgentTypeInput = {

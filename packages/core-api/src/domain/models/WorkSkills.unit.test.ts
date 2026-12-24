@@ -32,4 +32,21 @@ describe('WORK_SKILLS', () => {
       risk: true,
     });
   });
+
+  it('teaches the leads to write new agent types and skills with the office tools, scripts for fixed steps, and no secrets', () => {
+    // Arrange
+    const skill = WORK_SKILLS.find((one) => one.id === 'build-your-team');
+
+    // Assert
+    expect(skill?.types).toEqual(['unit-director', 'product-owner', 'tech-lead']);
+    for (const phrase of [
+      'agent_types_propose',
+      'skills_propose',
+      '.cubo/proposals/skills/<id>/SKILL.md',
+      'a script in the same folder',
+      'Never put a secret',
+    ]) {
+      expect(skill?.text).toContain(phrase);
+    }
+  });
 });

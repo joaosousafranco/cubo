@@ -86,6 +86,7 @@ import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
 import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
 import { TaskRepeats } from '../src/domain/services/task-repeats/TaskRepeats';
 import { TaskRewind } from '../src/domain/services/task-rewind/TaskRewind';
+import type { TaskRunner } from '../src/domain/services/task-runner/TaskRunner';
 import { TaskStaffing } from '../src/domain/services/task-staffing/TaskStaffing';
 import { TaskTerminalAccess } from '../src/domain/services/task-terminal-access/TaskTerminalAccess';
 import { TaskTerminals } from '../src/domain/services/task-terminals/TaskTerminals';
@@ -136,6 +137,7 @@ import {
   FakeWorktrees,
   FixedClock,
   MemoryNameTurns,
+  ReadableDigest,
   RecordingEvents,
   SequentialIds,
 } from './TestSystem';
@@ -257,6 +259,8 @@ export function testOffice(options: TestOfficeOptions = {}) {
     clock,
     models.skillFiles,
     models.fingerprint,
+    // The runner needs the contexts, which need the library: the library reaches it once it is built below.
+    mock<TaskRunner>({ refreshInstructions: () => runner.refreshInstructions() }),
   );
   const sourceReader = new FakeSkillSourceReader();
   const sourceRecords = new InMemoryRepository<SkillSource>();
@@ -386,6 +390,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     new TurnWatch(clock),
     scripts,
     spec,
+    new ReadableDigest(),
   );
   const rewind = new TaskRewind(
     journal,
@@ -652,6 +657,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.specChangeText,
     peopleLeaving,
     reservations,
+    models.libraryProposals,
   );
   const folderRemover = new FakeFolderRemover();
   const agentTypesService = new AgentTypesService(
@@ -664,6 +670,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.agentTypeRules,
     models.agentManifest,
     models.typeIdentityReading,
+    runner,
   );
   const skillSources = new SkillSources(
     sourceRecords,
@@ -687,6 +694,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     events,
     ids,
     models.floorLibrary,
+    runner,
   );
   const floorData = new FakeFloorDataFolders();
   const floorsService = new FloorsService(

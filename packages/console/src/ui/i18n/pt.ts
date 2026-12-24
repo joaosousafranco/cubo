@@ -1123,6 +1123,23 @@ export const pt: Dictionary = {
       unchecked: 'Por verificar',
     },
   },
+  proposals: {
+    keep: 'Guardar',
+    drop: 'Descartar',
+    keepNamed: 'Guardar {{name}}',
+    dropNamed: 'Descartar {{name}}',
+    showText: 'Mostrar o texto completo',
+    hideText: 'Ocultar o texto completo',
+    permissions: 'O que {{name}} pode fazer',
+    harness: 'Harness: {{harness}}',
+    mayWrite: 'Pode escrever ficheiros',
+    cannotWrite: 'Não pode escrever ficheiros',
+    mayRun: 'Pode executar comandos',
+    cannotRun: 'Não pode executar comandos',
+    usesSkills: 'Usa as skills: {{skills}}',
+    files: 'Ficheiros de {{name}}',
+    bytes: '{{size}} B',
+  },
   scripts: {
     hint: 'Scripts que este piso guarda, para que as tarefas os corram em vez de refazer o seu trabalho. Cada nova tarefa aqui começa com a lista; as pessoas propõem novos quando terminam o trabalho.',
     proposals: 'Propostos',
@@ -1974,6 +1991,8 @@ export const pt: Dictionary = {
     saveSource: 'Guardar',
     fromRegistry: 'De {{name}}',
     readOnly: 'Só de leitura: vem de um registo. Desligue o registo neste piso para o esconder.',
+    loadingText: 'A carregar {{id}}…',
+    textFailed: 'Não foi possível carregar {{id}}.',
   },
   rules: {
     about:
@@ -2584,6 +2603,8 @@ export const pt: Dictionary = {
     summary: 'Resumo de {{name}}',
     notebook: 'O que {{name}} propõe para o caderno do piso',
     scripts: 'Scripts que {{name}} propõe guardar',
+    agentTypes: 'Tipos de agente que {{name}} escreveu',
+    skills: 'Skills que {{name}} escreveu',
     race: {
       title: 'Uma corrida de {{of}} tentativas',
       hint: 'Cada tentativa fez o mesmo trabalho na sua própria worktree ou cópia. Fique com a que preferir: as outras são descartadas, com os seus ramos ou cópias.',
@@ -2880,6 +2901,7 @@ export const pt: Dictionary = {
     AgentTypeInUseFailure:
       'Ainda há pessoas com este tipo de agente ({{staffCount}}). Mude-as primeiro.',
     InvalidAgentTypeFailure: '{{reason}}',
+    InvalidSkillFailure: '{{message}}',
     HarnessNotFoundFailure: 'Esse harness já não existe.',
     HarnessInUseFailure:
       'Ainda há tipos de agente que usam este harness ({{agentTypeCount}}). Mude-os primeiro.',

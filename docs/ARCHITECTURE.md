@@ -120,6 +120,7 @@ A real ACP agent fixture (`packages/core-api/test/fixtures/fake-acp-agent.mts`) 
 
 - `POST /api/commands/:name` is served by one controller per command group (`communication/controllers/<group>/`). `@CommandInput(name)` validates the body against the shared zod schema, and every answer is `{ ok, value } | { ok: false, failure }` with status 200 (`InvalidCommandFailure` from `CommandExceptionFilter`, `UnknownCommandFailure` from a fallback controller). Failures are serialised with their name and fields so the browser can translate them.
 - `OfficeQueries` builds the snapshot.
+- Agent types and skills an agent writes (`LibraryProposalsService`) are stored beside kept ones with a `proposal` mark naming the task; they are visible only to that task and its sub-tasks (`LibraryProposals.visibleTo`), capped to the author's permissions, and listed in the snapshot as `agentTypeProposals` / `skillProposals` until the user keeps or drops them. Skill folders are staged in `.cubo/proposals/skills/`.
 - `OfficeEventHub` batches domain events every 50 ms into WebSocket messages. A structural change sends a full snapshot; task changes send only the changed tasks; new transcript entries go only to the tasks being watched.
 
 **Office tools, browsers and chats.**

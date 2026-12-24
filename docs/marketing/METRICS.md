@@ -2,7 +2,8 @@
 
 The numbers that say whether [the strategy](STRATEGY.md) works. Automatic rows come from
 `node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --exclude joaofranco-aw --append`, which reads
-GitHub through the `gh` CLI's own sign-in. Traffic numbers are GitHub's rolling 14-day window. "Outside" excludes the
+GitHub through the `gh` CLI's own sign-in, and `node docs/marketing/scripts/collect-social.mjs --append`, which reads
+LinkedIn post analytics and Instagram Reels through the marketing Chrome window. Traffic numbers are GitHub's rolling 14-day window. "Outside" excludes the
 owner, collaborators, bots and the accounts passed with `--exclude`.
 
 Assumption (unverified): `joaofranco-aw` is the maintainer's second account, so it is excluded from outside
@@ -19,9 +20,10 @@ contributors, issues and PRs. Remove it from `--exclude` if that is wrong.
 | Outside issues | outsideIssues | growth | GitHub issues API | 0 | 25 | Users who care enough to report or ask |
 | Outside PRs | outsidePrs | growth | GitHub issues API | 0 | 8 | Contributors in the making |
 | Maintainer GitHub followers | authorFollowers | reputation | GitHub users API | 15 | 60 | Reputation carried beyond this repo |
-| LinkedIn posts published | linkedinPosts | reputation | Manual | 0 | 6 | The self-promotion loop is running |
-| LinkedIn reactions on Cubo posts | linkedinReactions | reputation | Manual (the maintainer or the post page) | 0 | 300 | Whether the posts reach the maintainer's network |
-| Instagram Reel views | instagramViews | reputation | Manual (read from the Reels once signed in) | 0 | 5000 | Whether the clips reach people beyond the maintainer's network |
+| LinkedIn impressions, all Cubo posts | linkedinImpressions | reputation | LinkedIn post analytics (collect-social.mjs) | 0 | 15000 | Whether the posts reach the maintainer's network and beyond |
+| LinkedIn engagements, all Cubo posts | linkedinEngagements | reputation | LinkedIn post analytics (reactions + comments + reposts + saves) | 0 | 500 | Whether people care enough to react, comment or share |
+| LinkedIn followers gained from Cubo posts | linkedinFollowersGained | reputation | LinkedIn post analytics | 0 | 50 | Reputation that lasts beyond one post |
+| Instagram Reel views | instagramViews | reputation | Instagram Reels grid (collect-social.mjs) | 0 | 5000 | Whether the clips reach people beyond the maintainer's network |
 | Inbound opportunities | inbound | reputation | Manual (maintainer tells the director) | 0 | 3 | The point of the reputation goal: work, roles, collaborations |
 | Mentions by others | mentions | growth | Manual (search) | 0 | 10 | Word of mouth: posts, newsletters, videos we did not write |
 
@@ -32,6 +34,15 @@ Targets are for 2027-03-31.
 | Date | Stars | Forks | Views 14d | Uniques 14d | Downloads | Outside contributors | Outside issues | Outside PRs | Author followers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-23 | 0 | 1 | 201 | 27 | 262 | 0 | 0 | 0 | 15 |
+| 2026-12-24 | 1 | 1 | 231 | 27 | 352 | 0 | 0 | 0 | 15 |
+
+## Social snapshots
+
+Totals over every published post, from `node docs/marketing/scripts/collect-social.mjs --append` (LinkedIn post analytics, Instagram Reels). Engagements are reactions + comments + reposts + saves.
+
+| Date | LinkedIn impressions | LinkedIn video views | LinkedIn engagements | LinkedIn followers gained | Instagram views | Instagram likes | Instagram comments |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-24 | 378 | 114 | 18 | 1 | 36 | 1 | 0 |
 
 ## Manual
 
@@ -44,9 +55,12 @@ Values that have no API we can use yet. Each row is the running total on that da
 | 2026-12-23 | instagramViews | 0 | Baseline |
 | 2026-12-23 | inbound | 0 | Baseline |
 | 2026-12-23 | mentions | 0 | Baseline: no outside mentions found |
+| 2026-12-24 | linkedinPosts | 1 | Launch post, 347 impressions, 3 outside comments |
+| 2026-12-24 | instagramViews | 35 | Launch Reel DhS2gbjI0zs, views shown on the profile grid |
+| 2026-12-24 | mentions | 1 | Listed in the ACP clients directory (agentclientprotocol.com) |
 
 ## Referrers (latest 14 days)
 
-As of 2026-12-23:
+As of 2026-12-24:
 
 - github.com: 4 unique

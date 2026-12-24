@@ -573,13 +573,12 @@ describe('OfficeSelectors', () => {
           anAgentType({ id: 'synced', registry: 'src-1', floors: ['floor-2'] }),
         ],
         skills: [
-          { id: 'plan', description: '', userInvocable: false, text: '', builtIn: true },
-          { id: 'review', description: '', userInvocable: false, text: '', builtIn: true },
+          { id: 'plan', description: '', userInvocable: false, builtIn: true },
+          { id: 'review', description: '', userInvocable: false, builtIn: true },
           {
             id: 'own',
             description: '',
             userInvocable: false,
-            text: '',
             builtIn: false,
             floors: ['floor-1'],
           },

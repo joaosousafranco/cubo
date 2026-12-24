@@ -108,7 +108,9 @@ export class AppsService {
     if (typesFailure) return Fail(typesFailure);
     const [manifest, invalid] = this.appRules.parseApp(
       text,
-      types.filter((type) => !type.temporary && !type.hidden).map((type) => type.id),
+      types
+        .filter((type) => !type.temporary && !type.hidden && !type.proposal)
+        .map((type) => type.id),
     );
     if (invalid) return Fail(invalid);
     if (!manifest.page) return Ok(manifest);
@@ -494,7 +496,7 @@ export class AppsService {
     if (agentTypeId !== undefined) {
       const [types, unread] = await this.agentTypes.list();
       if (unread) return { kind: 'agentTypesUnread' };
-      if (!types.some((type) => !type.temporary && type.id === agentTypeId))
+      if (!types.some((type) => !type.temporary && !type.proposal && type.id === agentTypeId))
         return { kind: 'unknownAgentType', agentType: agentTypeId };
     }
     const [started, failure] = await this.startLead(app, request, floorId, agentTypeId ?? app.lead);
