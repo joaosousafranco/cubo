@@ -39,7 +39,7 @@ describe('AppBar', () => {
         '/floors/floor-1/files',
         '/library',
       ],
-      more: ['Harnesses', 'Usage'],
+      more: ['Harnesses', 'Usage', 'Docs'],
       url: '/harnesses',
       current: true,
     });

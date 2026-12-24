@@ -1,3 +1,4 @@
+import { docsPt } from './docs/DocsPt';
 import type { Dictionary } from './en';
 
 export const pt: Dictionary = {
@@ -25,6 +26,7 @@ export const pt: Dictionary = {
     noToken:
       'Abra o Cubo pela ligação que ele mostrou ao arrancar; essa ligação tem a chave deste escritório.',
   },
+  docs: docsPt,
   nav: {
     more: 'Mais',
     newTask: 'Nova tarefa',
@@ -33,6 +35,7 @@ export const pt: Dictionary = {
     files: 'Ficheiros',
     review: 'Revisão',
     library: 'Biblioteca',
+    docs: 'Documentação',
     harnesses: 'Harnesses',
     usage: 'Consumo',
     settings: 'Definições',
