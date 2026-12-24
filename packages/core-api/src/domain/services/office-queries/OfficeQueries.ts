@@ -139,11 +139,10 @@ export class OfficeQueries {
       connectors,
       skills: this.skills
         .list()
-        .map(({ id, description, userInvocable, text, builtIn, floors, files, registry }) => ({
+        .map(({ id, description, userInvocable, builtIn, floors, files, registry }) => ({
           id,
           description,
           userInvocable,
-          text,
           builtIn,
           ...(floors ? { floors } : {}),
           ...(files?.length

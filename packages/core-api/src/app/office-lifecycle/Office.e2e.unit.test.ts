@@ -48,6 +48,30 @@ describe('Office (end to end with a real ACP agent process)', () => {
     });
   });
 
+  it('leaves skill texts out of the snapshot and gives one on demand, or why it is unknown', async () => {
+    // Arrange
+    await office.start();
+    const snapshot = await office.snapshot();
+    const [first] = snapshot.skills;
+
+    // Act
+    const known = await office.run('skills.text', { skillId: first?.id });
+    const unknown = await office.run('skills.text', { skillId: 'no-such-skill' });
+
+    // Assert
+    expect({
+      hasSkills: snapshot.skills.length > 0,
+      withText: snapshot.skills.filter((skill) => 'text' in skill).length,
+      known: known.ok && z.object({ text: z.string().min(1) }).safeParse(known.value).success,
+      unknown,
+    }).toEqual({
+      hasSkills: true,
+      withText: 0,
+      known: true,
+      unknown: { ok: false, failure: { name: 'SkillNotFoundFailure', skillId: 'no-such-skill' } },
+    });
+  });
+
   it('keeps nothing at the top of the data folder but floors and global', async () => {
     // Arrange
     await office.start();

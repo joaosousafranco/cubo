@@ -92,6 +92,23 @@ describe('SkillLibrary', () => {
     expect(failure).toBeInstanceOf(StorageFailure);
   });
 
+  it("answers a skill's own text, and why an unknown skill has none", async () => {
+    // Arrange
+    const { skillLibrary } = await library();
+    const text = skillText('readable');
+    skillLibrary.add(text);
+
+    // Act
+    const found = skillLibrary.text('readable');
+    const [, failure] = skillLibrary.text('gone');
+
+    // Assert
+    expect({ found, failure }).toEqual({
+      found: [text, undefined],
+      failure: new SkillNotFoundFailure('gone'),
+    });
+  });
+
   it('adds a skill with the files of its folder, and keeps them when it is edited', async () => {
     // Arrange
     const { skillLibrary } = await library();
