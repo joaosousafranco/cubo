@@ -1,3 +1,4 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType } from '../../../../test/builders';
 import { SECURITY_REVIEW_AS_SHIPPED } from '../../../../test/fixtures/securityReviewAt1978386';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -11,6 +12,7 @@ import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Identified } from '../../ports/Repository';
+import type { TaskRunner } from '../task-runner/TaskRunner';
 import { SkillLibrary } from './SkillLibrary';
 
 const models = new TestModels();
@@ -34,6 +36,7 @@ async function library(skills: Skill[] = [], types: AgentType[] = []) {
   const agentTypes = new InMemoryRepository<AgentType>(types);
   const events = new RecordingEvents();
   const clock = new FixedClock();
+  const refreshes: string[] = [];
   const skillLibrary = new SkillLibrary(
     repository,
     agentTypes,
@@ -41,12 +44,73 @@ async function library(skills: Skill[] = [], types: AgentType[] = []) {
     clock,
     models.skillFiles,
     models.fingerprint,
+    mock<TaskRunner>({ refreshInstructions: async () => void refreshes.push('refreshed') }),
   );
   const [, failure] = await skillLibrary.load();
-  return { skillLibrary, repository, agentTypes, events, clock, failure };
+  return { skillLibrary, repository, agentTypes, events, clock, failure, refreshes };
 }
 
 describe('SkillLibrary', () => {
+  describe('running sessions', () => {
+    const reg = (skillLibrary: SkillLibrary) =>
+      skillLibrary.mirror('reg-1', [{ text: skillText('lint'), files: [] }]);
+
+    it.each([
+      [
+        'adding a skill',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.add(skillText('new')),
+      ],
+      [
+        'changing a skill',
+        async (skillLibrary: SkillLibrary) =>
+          void skillLibrary.update('mine', skillText('mine', 'Better.')),
+      ],
+      [
+        'setting the floors of a skill',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.setFloors('mine', ['floor-1']),
+      ],
+      [
+        'removing a skill',
+        async (skillLibrary: SkillLibrary) => void (await skillLibrary.remove('mine')),
+      ],
+      ['mirroring a registry', async (skillLibrary: SkillLibrary) => void reg(skillLibrary)],
+      [
+        'moving a registry’s skills',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.refloor('reg-1', ['floor-1']),
+      ],
+      [
+        'dropping a registry’s skill',
+        async (skillLibrary: SkillLibrary) => void (await skillLibrary.forgetSkill('lint')),
+      ],
+    ])('refreshes the instructions of live sessions after %s', async (_, change) => {
+      // Arrange
+      const { skillLibrary, refreshes } = await library([
+        aSkill('mine'),
+        aSkill('lint', { registry: 'reg-1' }),
+      ]);
+
+      // Act
+      await change(skillLibrary);
+
+      // Assert
+      expect(refreshes.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('refreshes nothing when a change is refused', async () => {
+      // Arrange
+      const { skillLibrary, refreshes } = await library([aSkill('mine')]);
+
+      // Act
+      skillLibrary.add('no frontmatter');
+      skillLibrary.update('nope', skillText('nope'));
+      skillLibrary.setFloors('nope', ['floor-1']);
+      await skillLibrary.remove('nope');
+
+      // Assert
+      expect(refreshes).toEqual([]);
+    });
+  });
+
   it('loads the skills, lists them by id and gives an agent type the ones it uses', async () => {
     // Arrange
     const { skillLibrary, failure } = await library([
@@ -83,6 +147,7 @@ describe('SkillLibrary', () => {
       new FixedClock(),
       models.skillFiles,
       models.fingerprint,
+      mock<TaskRunner>(),
     );
 
     // Act

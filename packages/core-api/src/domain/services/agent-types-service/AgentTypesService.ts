@@ -1,5 +1,5 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -26,6 +26,7 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 import { IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypeNamer } from '../agent-type-namer/AgentTypeNamer';
+import { TaskRunner } from '../task-runner/TaskRunner';
 
 type SaveFailure = InvalidAgentTypeFailure | HarnessNotFoundFailure | StorageFailure;
 type ChangeFailure =
@@ -50,6 +51,8 @@ export class AgentTypesService {
     private readonly agentTypeRules: AgentTypeRules,
     private readonly agentManifest: AgentManifest,
     private readonly typeIdentityReading: TypeIdentityReading,
+    /** Hears of each change, so the people at work read their type as it is now. */
+    @Inject(forwardRef(() => TaskRunner)) private readonly runner: TaskRunner,
   ) {}
 
   list(): Promise<Result<readonly AgentType[], StorageFailure>> {
@@ -140,7 +143,7 @@ export class AgentTypesService {
     if (staffCount > 0) return Fail(new AgentTypeInUseFailure(agentTypeId, staffCount));
     const [, failure] = await this.agentTypes.remove(agentTypeId);
     if (failure) return Fail(failure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -202,7 +205,7 @@ export class AgentTypesService {
       [...own.values()].filter((type) => !kept.some((one) => one.id === type.id)),
     );
     if (dropFailure) return Fail(dropFailure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok({ kept: kept.map((type) => type.title), taken, unreadable });
   }
 
@@ -217,7 +220,7 @@ export class AgentTypesService {
       const [, failure] = await this.agentTypes.save({ ...type, ...(floors ? { floors } : {}) });
       if (failure) return Fail(failure);
     }
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -239,7 +242,7 @@ export class AgentTypesService {
     }
     const [, failure] = await this.dropped(theirs);
     if (failure) return Fail(failure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -283,7 +286,13 @@ export class AgentTypesService {
     }
     const [, failure] = await this.agentTypes.save(agentType);
     if (failure) return Fail(failure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(agentType);
+  }
+
+  /** The windows are told, and the people at work whose instructions now read differently pick them up on their next turn. */
+  private async changed(): Promise<void> {
+    this.events.publish({ type: 'office.changed' });
+    await this.runner.refreshInstructions();
   }
 }

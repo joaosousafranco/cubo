@@ -15,6 +15,7 @@ import type {
   FolderInspector,
   FolderRemover,
   IdGenerator,
+  TextDigest,
 } from '../src/domain/ports/System';
 import type { Worktrees } from '../src/domain/ports/Worktrees';
 
@@ -29,6 +30,13 @@ export class FixedClock implements Clock {
 
   set(now: string): void {
     this.current = now;
+  }
+}
+
+/** A digest anyone can read in a test: the text under a prefix. */
+export class ReadableDigest implements TextDigest {
+  digest(text: string): string {
+    return `digest:${text}`;
   }
 }
 
