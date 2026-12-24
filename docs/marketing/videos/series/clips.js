@@ -90,4 +90,47 @@ const CLIPS = {
       { img: C + 'rewind-confirm.png', t: [7.7, 12.1], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 }, ring: { at: [9.6, 11.8], box: [.845, .572, .125, .078] } },
       { img: C + 'rewind-after.png', t: [11.9, 15.6], wide: { w: 880, x: 1400, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1230, z: 0, ry: -9, rx: 2 } },
     ] },
+  // 9. Use case: work that repeats
+  'series-09': { duration: 20.8, end: [17.6, 18.7], tag: TAG('09'), foot: FOOT + ' ON A SAMPLE FLOOR', one: 'Tell an agent once. It repeats the job.', oneReel: 'Tell an agent once.\nIt repeats the job.',
+    beats: [
+      { t: [.4, 4.2], kick: 'WORK THAT REPEATS', lines: [['Give a job', 0], ['that comes', 0], ['back.', 1]], sub: '“Check the comments on the launch post every two hours and reply.”' },
+      { t: [4.4, 8.4], kick: 'THE AGENT DECIDES', lines: [['It sets the', 0], ['schedule', 0], ['itself.', 1]], sub: 'After a first round, the agent chooses to repeat, every two hours here. Nobody sets a timer.' },
+      { t: [8.6, 12.8], kick: 'THE BOARD SHOWS IT', lines: [['The board', 0], ['shows it', 0], ['repeats.', 1]], sub: 'A clock on the wall, “next round in 1 h 59” on the card, a Repeats bar on the task.' },
+      { t: [13.0, 17.2], kick: 'ONLY WHEN IT CHANGED', lines: [['Skip the run', 0], ['when nothing', 0], ['changed.', 1]], sub: 'An optional check runs first, without the model, and wakes the agent only when its output changes.' },
+    ],
+    cards: [
+      { img: C + 'repeat-newtask.png', t: [.4, 4.5], wide: { w: 520, x: 1380, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 640, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'repeat-bar.png', t: [4.4, 8.8], wide: { w: 920, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 }, ring: { at: [5.6, 8.2], box: [.04, .63, .2, .075] } },
+      { img: C + 'repeat-floor.png', t: [8.6, 13.2], wide: { w: 820, x: 1340, y: 440, z: 0, ry: -15, rx: 4 }, reel: { w: 940, x: 540, y: 1130, z: 0, ry: -9, rx: 3 } },
+      { img: C + 'repeat-board.png', t: [9.2, 13.2], wide: { w: 560, x: 1560, y: 770, z: 140, ry: -13, rx: 3 }, reel: { w: 600, x: 700, y: 1470, z: 110, ry: -9, rx: 3 } },
+      { img: C + 'repeat-round.png', t: [13.0, 17.3], wide: { w: 920, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1200, z: 0, ry: -9, rx: 2 }, ring: { at: [14.0, 16.8], box: [.04, .15, .36, .06] } },
+    ] },
+  // 10. Feature: mix harnesses on one floor
+  'series-10': { duration: 18.6, end: [15.2, 16.3], tag: TAG('10'), foot: FOOT + ' ON A SAMPLE FLOOR', one: 'Different harnesses, one floor.', oneReel: 'Different harnesses,\none floor.',
+    beats: [
+      { t: [.4, 4.0], kick: 'ONE FLOOR', lines: [['Mix', 0], ['harnesses', 0], ['on one floor.', 1]], sub: 'Each agent type picks its harness: here Claude Code, Gemini CLI and Codex.' },
+      { t: [4.2, 8.0], kick: 'ANY ACP HARNESS', lines: [['Built in,', 0], ['or your own.', 1]], sub: 'Claude Code, Gemini CLI, Codex, OpenCode and Goose, plus custom commands.' },
+      { t: [8.2, 12.2], kick: 'A TIER PER HARNESS', lines: [['Map Pro,', 0], ['Standard', 0], ['and Lite.', 1]], sub: 'ACP has no tiers, so you choose the model each tier runs on each harness.' },
+      { t: [12.4, 14.9], kick: 'BY TIER, OR BY NAME', lines: [['Pick a tier,', 0], ['or a model.', 1]], sub: 'A tier turns into a model each time a task starts.' },
+    ],
+    cards: [
+      { img: C + 'harness-types.png', t: [.4, 4.2], wide: { w: 600, x: 1380, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 760, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'harness-page.png', t: [4.1, 8.3], wide: { w: 960, x: 1390, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1190, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'harness-tiers.png', t: [8.1, 12.5], wide: { w: 640, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 720, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'harness-people.png', t: [11.3, 15.0], wide: { w: 860, x: 1390, y: 520, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+    ] },
+  // 12. Feature: watch an agent test in its own browser
+  'series-12': { duration: 18.6, end: [15.2, 16.3], tag: TAG('12'), foot: FOOT + ' ON A SAMPLE PROJECT', one: 'Watch your agent test your app.', oneReel: 'Watch your agent\ntest your app.',
+    beats: [
+      { t: [.4, 4.2], kick: 'THE SIDE PANE', lines: [['Watch the', 0], ['agent test,', 0], ['live.', 1]], sub: 'It clicks through your app in a browser of its own. You watch it in the side pane.' },
+      { t: [4.4, 8.4], kick: 'TAGGED WITH ITS NAME', lines: [['Every tab', 0], ['says who', 0], ['opened it.', 1]], sub: 'The agent’s name sits on the tab, so you know whose browser you are watching.' },
+      { t: [8.6, 12.6], kick: 'ON THE TASK TOO', lines: [['Or watch it', 0], ['in the task’s', 0], ['Browser tab.', 1]], sub: 'A live dot while it works, the page’s address, and “Watch only”: the agent drives.' },
+      { t: [12.8, 14.9], kick: 'ONE BROWSER PER TASK', lines: [['Each task', 0], ['gets its own.', 1]], sub: 'A headless test browser with its own profile.' },
+    ],
+    cards: [
+      { img: C + 'browser-pane-a.png', t: [.4, 4.5], wide: { w: 1000, x: 1380, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 980, x: 540, y: 1200, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'browser-pane-b.png', t: [4.4, 8.7], wide: { w: 1000, x: 1380, y: 500, z: 0, ry: -15, rx: 3 }, reel: { w: 980, x: 540, y: 1200, z: 0, ry: -9, rx: 2 }, ring: { at: [5.4, 8.2], box: [.672, .07, .165, .058] } },
+      { img: C + 'browser-tab-applied.png', t: [8.6, 12.9], wide: { w: 900, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 } },
+      { img: C + 'browser-tab-done.png', t: [12.7, 15.0], wide: { w: 900, x: 1380, y: 480, z: 0, ry: -15, rx: 3 }, reel: { w: 960, x: 540, y: 1180, z: 0, ry: -9, rx: 2 } },
+    ] },
 };
