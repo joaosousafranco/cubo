@@ -96,9 +96,9 @@ does not speak in public (see *Decisions*).
 | Rank | Channel | Status | Why | Effort |
 | --- | --- | --- | --- | --- |
 | 1 | GitHub README as landing page | Live | Every other channel lands here; now a promise, a demo GIF, what makes it different and a quick start | Medium |
-| 2 | Short demo videos (silent, captioned) | Ready | They do the talking: one 30 s tour for the README and 10 to 20 s clips for each post | Medium |
+| 2 | Short demo videos (silent, captioned) | Ready | They do the talking: one 30 s tour for the README and 30 to 60 s clips for each post, paced so each step can be followed | Medium |
 | 3 | LinkedIn (maintainer's profile) | Live | The maintainer's chosen public face; warm network and reputation audience; posts carry the videos | Low |
-| 3b | Instagram (maintainer's account) | Live | Reels of the same 15 to 30 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
+| 3b | Instagram (maintainer's account) | Live | Reels of the same 30 to 60 s clips with captions; reach and reputation beyond the developer network (few developers discover tools there, so it ranks below LinkedIn) | Low (reuses the clips) |
 | 4 | ACP clients directory (listed), awesome-claude-code (maintainer files from 28 Dec) | Live | Evergreen referrals from people already looking; a one-row PR and an issue form | Low |
 | 5 | Repository basics: topics, description, link-card image, Discussions | Live | GitHub search, a good card on every share, a place for questions | Low |
 | 6 | Reddit r/ClaudeAI weekly "Show us what you've created" thread, from the maintainer's own account | Live | Stand-alone posts are removed by the subreddit's filter (moderators confirmed 2026-12-23); the weekly showcase thread is the allowed venue. Comment early in each new thread only when there is something new to show (a release, a new clip), never the same text twice | Low |
@@ -143,10 +143,13 @@ LinkedIn (reach), in the bio on Instagram.
 - **Assets:** the Documentation Producer makes each clip in the launch-video style (music with credit, 16:9 for
   LinkedIn, 9:16 for the Reel), two weeks ahead of the post. The director may also make a video for any post when it
   will clearly work better than a still.
-- **Video rule (maintainer, 2026-12-23): high-impact, as long as the story needs and no longer.** Up to 30 s: a
-  feature clip usually 10-20 s, a use-case story up to 30 s. The hook (headline plus the most striking UI moment) on
-  screen in the first 1.5 s, no logo or slow intro first; a cut every 3-5 s with motion all the time; readable with
-  the sound off; music with its credit; a short end card. A clip that drags or misses the hook is recut before posting.
+- **Video rule (maintainer, updated 2026-12-24): the viewer must see and understand what happens.** Up to 60 s: a
+  feature clip usually 30-45 s, a use-case story up to 60 s. The hook (headline or problem) on screen in the first 2 s;
+  each beat holds 5-9 s, long enough to read its caption calmly and watch the action finish; slow UI motion with a
+  zoom or highlight on the part that matters, one idea per beat; readable with the sound off; music with its credit; an
+  end card of about 3 s. Show the real result where it fits: cropped screenshots of the actual LinkedIn post and its
+  analytics, or the Cubo growth dashboard (no other person's face or name, no DMs). The 16-21 s clips were too fast to
+  follow and are being recut to this rule before their posts.
 - **Measure:** impressions, reactions, comments and repo visits from linkedin.com/instagram.com per post. After six
   posts keep the three best-performing themes and drop the weakest.
 
@@ -285,3 +288,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-24 · All series clips but 7 and 11 (existing videos) now exist: 4 (with a native Reel), 9, 10 and 12 delivered (#60, #61). Post 4 uses the series-04 clip on LinkedIn and Instagram.
 - 2026-12-24 · The maintainer found the app confusing and not tracking LinkedIn and Instagram. Rebuilt it from scratch as a dashboard (is it working, numbers with trends, coming up, published with live numbers, what the director is doing); LinkedIn and Instagram numbers are now collected automatically every round (scripts/collect-social.mjs). Scorecard refreshed; calendar rows for the launch (already done 23 Dec) corrected.
 - 2026-12-24 · Scorecard: "A community forms" moves from Not started to Started after the second outside star.
+- 2026-12-24 · Video rule changed by the maintainer: the series clips were too fast to see what Cubo does. Now up to 60 s, 5-9 s beats with zoom and highlight, and real results (LinkedIn post and analytics, the growth dashboard) where they fit. All series clips are being recut, same file names; clip 1 first, for 29 Dec.
