@@ -36,10 +36,10 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 378 LinkedIn impressions and 114 video views in a day; Reel 36 views; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 411 LinkedIn impressions and 127 video views; Reel 39 views; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
-| A community forms | Not started | First outside star (24 Dec); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
-| The maintainer's reputation grows | On track | 18 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
+| A community forms | Started | Two outside stars (23 and 24 Dec); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
+| The maintainer's reputation grows | On track | 19 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
 
 ## Positioning
 
@@ -284,3 +284,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-24 · Series posts 3 and 4 drafted. Post 4 goes out on LinkedIn only until a 9:16 attention-center cut exists (never crop the 16:9 clip). Clips 9, 10 and 12 commissioned, due 2027-01-12.
 - 2026-12-24 · All series clips but 7 and 11 (existing videos) now exist: 4 (with a native Reel), 9, 10 and 12 delivered (#60, #61). Post 4 uses the series-04 clip on LinkedIn and Instagram.
 - 2026-12-24 · The maintainer found the app confusing and not tracking LinkedIn and Instagram. Rebuilt it from scratch as a dashboard (is it working, numbers with trends, coming up, published with live numbers, what the director is doing); LinkedIn and Instagram numbers are now collected automatically every round (scripts/collect-social.mjs). Scorecard refreshed; calendar rows for the launch (already done 23 Dec) corrected.
+- 2026-12-24 · Scorecard: "A community forms" moves from Not started to Started after the second outside star.
