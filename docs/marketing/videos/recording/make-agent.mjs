@@ -8,7 +8,8 @@ const must = (needle, repl) => { if (!out.includes(needle)) throw new Error('mis
 must("import * as acp from '@agentclientprotocol/sdk';", `import * as acp from '@agentclientprotocol/sdk';
 import { readFileSync as demoRead, writeFileSync as demoWrite } from 'node:fs';
 
-type DemoStep = { match: string; title?: string; usage?: number; variants?: Partial<DemoStep>[]; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
+type DemoAct = { title: string; goto?: string; click?: string; fill?: [string, string]; ms?: number };
+type DemoStep = { match: string; browser?: DemoAct[]; title?: string; usage?: number; variants?: Partial<DemoStep>[]; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
   then?: { call?: { tool: string; args: Record<string, unknown> }[]; write?: { path: string; content: string }[]; commit?: boolean; permission?: { title: string; kind?: string; yes: string; no: string } } };
 const demoSteps = (): DemoStep[] => JSON.parse(demoRead(process.env.DEMO_SCRIPT ?? 'demo-script.json', 'utf8'));
 const demoUsed = new Set<string>();
@@ -22,6 +23,28 @@ const demoVariant = (step: DemoStep, why = ''): DemoStep => {
   return { ...step, ...step.variants[step.variants.length - 1] };
 };
 const demoMarker = (step: DemoStep, i: number) => (process.env.DEMO_SCRIPT ?? 'demo-script.json') + '.variant-' + Buffer.from(step.match).toString('hex').slice(0, 24) + '-' + i;
+// Drives the task's own test browser (the 'browser' tool server the office gave the session) over CDP, as the agent's browser tool would: a page opens in that Chrome, the office shows it live.
+const demoBrowse = async (sessionId: string, acts: DemoAct[], say: (u: acp.SessionUpdate) => Promise<void>, turn: number) => {
+  const entry = (toolServers.get(sessionId) ?? []).find((each) => each.name === 'browser');
+  const args = entry && 'args' in entry ? entry.args : [];
+  const endpoint = args[args.indexOf('--cdp-endpoint') + 1];
+  if (!endpoint) throw new Error('no test browser for this session');
+  const { chromium } = await import('playwright');
+  const browser = await chromium.connectOverCDP(endpoint);
+  const context = browser.contexts()[0] ?? (await browser.newContext());
+  const page = context.pages()[0] ?? (await context.newPage());
+  let n = 0;
+  for (const act of acts) {
+    n += 1;
+    const toolCallId = 'demo-browser-' + turn + '-' + n;
+    await say({ sessionUpdate: 'tool_call', toolCallId, title: act.title, kind: 'fetch', status: 'in_progress' });
+    if (act.goto) await page.goto(act.goto);
+    if (act.click) await page.click(act.click);
+    if (act.fill) await page.fill(act.fill[0], act.fill[1]);
+    await demoSleep(act.ms ?? 1800);
+    await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+  }
+};
 `);
 
 // task names
@@ -45,6 +68,7 @@ must("const command = commandOf(text);", `const picked = demoSteps().find((s) =>
         await say({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
         if (demo.plan?.[n]) await say({ sessionUpdate: 'plan', entries: demo.plan.map((content, i) => ({ content, status: i < n ? 'completed' : i === n ? 'in_progress' : 'pending', priority: 'medium' })) });
       }
+      if (demo.browser?.length) await demoBrowse(sessionId, demo.browser, say, turn);
       await demoSleep(demo.ms ?? 0);
       const then = demo.then;
       let reply = demo.say ?? '';

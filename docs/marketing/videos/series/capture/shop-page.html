@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Harbor Shop</title>
+<style>
+  body { margin:0; font-family:-apple-system,"Helvetica Neue",Arial,sans-serif; background:#f4f7fb; color:#14213d; }
+  header { background:#14213d; color:#fff; padding:22px 40px; font-size:26px; font-weight:700; letter-spacing:.02em; }
+  header span { color:#7fb3ff; }
+  main { display:grid; grid-template-columns:1.2fr 1fr; gap:32px; padding:32px 40px; }
+  .card { background:#fff; border-radius:14px; padding:22px; box-shadow:0 6px 24px rgba(20,33,61,.08); }
+  h2 { margin:0 0 14px; font-size:18px; }
+  .item { display:flex; align-items:center; justify-content:space-between; padding:14px 0; border-bottom:1px solid #e6ecf5; font-size:17px; }
+  .item b { display:block; } .item small { color:#6b7a99; }
+  button { background:#2563eb; color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:15px; font-weight:600; cursor:pointer; }
+  input { padding:10px 12px; font-size:15px; border:1px solid #c9d4e6; border-radius:8px; width:150px; }
+  .row { display:flex; justify-content:space-between; padding:8px 0; font-size:16px; }
+  .total { font-size:22px; font-weight:700; border-top:2px solid #14213d; margin-top:8px; padding-top:12px; }
+  #banner { background:#e8f1ff; color:#1d4ed8; padding:10px 14px; border-radius:8px; font-size:14px; margin-bottom:14px; }
+  #msg { color:#15803d; font-size:14px; min-height:20px; margin-top:8px; }
+</style></head>
+<body>
+<header>Harbor <span>Shop</span></header>
+<main>
+  <section class="card"><h2>Catalogue</h2>
+    <div class="item"><div><b>Harbor mug</b><small>Stoneware, 33 cl</small></div><div>€19.00 &nbsp; <button id="add-mug">Add to cart</button></div></div>
+    <div class="item"><div><b>Dock cap</b><small>Waxed cotton</small></div><div>€30.00 &nbsp; <button id="add-cap">Add to cart</button></div></div>
+    <div class="item"><div><b>Tide tote</b><small>Canvas, 12 L</small></div><div>€24.00 &nbsp; <button id="add-tote">Add to cart</button></div></div>
+  </section>
+  <section class="card"><h2>Your cart</h2>
+    <div id="banner">Spend €60.00 more for free shipping</div>
+    <div id="lines"><div class="row"><span>The cart is empty</span></div></div>
+    <div class="row" style="margin-top:12px"><input id="code" placeholder="Discount code"> <button id="apply">Apply</button></div>
+    <div id="msg"></div>
+    <div class="row"><span>Subtotal</span><span id="sub">€0.00</span></div>
+    <div class="row"><span>Discount</span><span id="disc">€0.00</span></div>
+    <div class="row total"><span>Total</span><span id="total">€0.00</span></div>
+  </section>
+</main>
+<script>
+  const items = []; let pct = 0; const money = (n) => '€' + n.toFixed(2);
+  const add = (id, name, price) => document.getElementById(id).onclick = () => { items.push({ name, price }); draw(); };
+  add('add-mug', 'Harbor mug', 19); add('add-cap', 'Dock cap', 30); add('add-tote', 'Tide tote', 24);
+  document.getElementById('apply').onclick = () => { const ok = document.getElementById('code').value.trim().toUpperCase() === 'HARBOR10'; pct = ok ? 10 : 0; document.getElementById('msg').textContent = ok ? 'Code HARBOR10 applied: 10% off' : 'Unknown code'; draw(); };
+  function draw() {
+    const sub = items.reduce((a, i) => a + i.price, 0), disc = Math.round(sub * pct) / 100;
+    document.getElementById('lines').innerHTML = items.map((i) => '<div class="row"><span>' + i.name + '</span><span>' + money(i.price) + '</span></div>').join('') || '<div class="row"><span>The cart is empty</span></div>';
+    document.getElementById('sub').textContent = money(sub); document.getElementById('disc').textContent = '−' + money(disc); document.getElementById('total').textContent = money(sub - disc);
+    document.getElementById('banner').textContent = sub - disc >= 60 ? 'Free shipping' : 'Spend ' + money(60 - (sub - disc)) + ' more for free shipping';
+  }
+</script></body></html>

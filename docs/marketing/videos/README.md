@@ -126,6 +126,9 @@ cards between y 830 and 1590, clear of Instagram's top and bottom bars.
 | 5 · feature, 2027-01-12 | [`series-05-race-16x9.mp4`](series/series-05-race-16x9.mp4) · [`…-9x16.mp4`](series/series-05-race-9x16.mp4) · poster [`series-05-race-poster.png`](series/series-05-race-poster.png) | 18.0 s | 6.5 MB · 6.6 MB | New task with Race 3 chosen; three people on the same task, each in its own worktree; the review packet sets the attempts side by side (who, checks, tokens, summary); "Keep this one" drops the others (ROADMAP 3.2, FEATURES R16). One attempt has no tests, so one check fails. |
 | 6 · use case, 2027-01-14 | [`series-06-reviewer-and-tester-16x9.mp4`](series/series-06-reviewer-and-tester-16x9.mp4) · [`…-9x16.mp4`](series/series-06-reviewer-and-tester-9x16.mp4) · poster [`series-06-reviewer-and-tester-poster.png`](series/series-06-reviewer-and-tester-poster.png) | 21.0 s | 6.8 MB · 7.0 MB | A floor with a product owner and one engineer; the lead hands the build over, then asks for a review and for tests: a Code Reviewer and an Automation QA are hired on the spot ("just hired", a Quality department, the wall says who got what); the Flow view shows the reports going back to the lead; the review packet has one summary (FEATURES F1, D4, L3). |
 | 8 · feature, 2027-01-21 | [`series-08-rewind-16x9.mp4`](series/series-08-rewind-16x9.mp4) · [`…-9x16.mp4`](series/series-08-rewind-9x16.mp4) · poster [`series-08-rewind-poster.png`](series/series-08-rewind-poster.png) | 19.4 s | 6.2 MB · 6.3 MB | The Turns tab of a task with three turns; Replay stepping through a turn's operations; "Rewind to here" listing the two files it puts back; afterwards the conversation ends at turn 1 with a "Rewound" note (ROADMAP 3.2, FEATURES R16). |
+| 9 · use case, 2027-01-26 | [`series-09-work-that-repeats-16x9.mp4`](series/series-09-work-that-repeats-16x9.mp4) · [`…-9x16.mp4`](series/series-09-work-that-repeats-9x16.mp4) · poster [`series-09-work-that-repeats-poster.png`](series/series-09-work-that-repeats-poster.png) | 20.8 s | 5.9 MB · 6.2 MB | A Community Manager is told to check the launch post's comments every two hours; after one round it decides to repeat ("Repeats every 2 hours · decided to repeat it", FEATURES N1, N3); the office shows the clock on the wall, "next round in 1 h 59" on its card (B7) and the Repeats bar with its check; a "Scheduled round 1" in the conversation after Run now. |
+| 10 · feature, 2027-01-28 | [`series-10-mix-harnesses-16x9.mp4`](series/series-10-mix-harnesses-16x9.mp4) · [`…-9x16.mp4`](series/series-10-mix-harnesses-9x16.mp4) · poster [`series-10-mix-harnesses-poster.png`](series/series-10-mix-harnesses-poster.png) | 18.6 s | 5.6 MB · 5.7 MB | Three agent types on three harnesses (Claude Code, Gemini CLI, Codex); the Harnesses page with the built-ins; the "Models per tier" fields (Pro, Standard, Lite) of each (FEATURES H3); the floor's people. Nothing is started on those harnesses. |
+| 12 · feature, 2027-02-04 | [`series-12-test-browser-16x9.mp4`](series/series-12-test-browser-16x9.mp4) · [`…-9x16.mp4`](series/series-12-test-browser-9x16.mp4) · poster [`series-12-test-browser-poster.png`](series/series-12-test-browser-poster.png) | 18.6 s | 5.4 MB · 5.3 MB | A QA tests a shop page: its test browser opens in the side pane as a tab tagged with its name (K11), live, and in the task's Browser tab with the live dot and "Watch only" (K8, K9). |
 
 Captions (the music credit above goes at the end of each, as for the launch videos):
 
@@ -135,13 +138,16 @@ Captions (the music credit above goes at the end of each, as for the launch vide
 - **series-05:** Race 2 or 3 attempts at one task. Each attempt works in its own worktree, the review packet sets them side by side (who did it, the checks, the tokens, the summary), and "Keep this one" drops the rest with their branches. Would you rather review one answer or pick from three?
 - **series-06:** Give a lead the task and it asks for a review and tests: the office hires a Code Reviewer and an Automation QA on the spot, they work alongside the engineer, and their reports reach the lead before you. Who would you add to every change?
 - **series-08:** Every turn of a task is kept. Replay it step by step, or rewind to any turn: Cubo lists the files it will put back, then restores them and the conversation. Where would you rewind to first?
+- **series-09:** Some work comes back: check the comments on a post every two hours and reply. Tell an agent once and it decides to repeat the job itself; the board shows a clock, "next round in 1 h 59" and a Repeats bar. An optional check runs first, without the model, and wakes the agent only when what it prints changed. What would you want checked every hour?
+- **series-10:** Mix harnesses on one floor: each agent type picks its harness (Claude Code, Gemini CLI, Codex here; OpenCode, Goose or your own command also work). ACP has no tiers, so you map Pro, Standard and Lite to the model each harness runs, and a tier turns into a model each time a task starts. Which harness would you give your reviewer?
+- **series-12:** Watch an agent test in its own browser: each task gets a headless test browser of its own, and its tab opens in the side pane tagged with the agent's name, live, while the agent clicks through your app. The task's Browser tab shows the same page, watch only. Would you rather read a test report or watch the run?
 
 What is real and what is scripted: the floors, people, delegation, own copies, Review and Accept are the real office; the agent content (titles,
 steps, the post text, the replies, the contract edits) is the demo ACP agent described under
 [What the recordings are, honestly](#what-the-recordings-are-honestly). The three marketing roles are agent types made for the demo office
 (they are not built in). The folder floor is the made-up "Harbor Café fit-out" (proposal, contract, notes).
 
-Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s, series-05 50 s, series-06 68 s, series-08 106 s.
+Music starts in the track (`motion/add-music.sh`): series-01 30 s, series-02 44.444 s, series-03 83.333 s, series-05 50 s, series-06 68 s, series-08 106 s, series-09 8 s, series-10 20 s, series-12 96 s.
 
 ### Re-making the series clips
 
@@ -159,6 +165,9 @@ node render.mjs series-03 reel series-03-folder-floor-9x16.mp4 --music 83.333
 node render.mjs series-05 wide series-05-race-16x9.mp4 --music 50                 # and reel -> series-05-race-9x16.mp4
 node render.mjs series-06 wide series-06-reviewer-and-tester-16x9.mp4 --music 68   # and reel
 node render.mjs series-08 wide series-08-rewind-16x9.mp4 --music 106               # and reel
+node render.mjs series-09 wide series-09-work-that-repeats-16x9.mp4 --music 8      # and reel -> …-9x16.mp4
+node render.mjs series-10 wide series-10-mix-harnesses-16x9.mp4 --music 20         # and reel
+node render.mjs series-12 wide series-12-test-browser-16x9.mp4 --music 96          # and reel
 node render.mjs series-01 wide series-01-marketing-team-poster.png --still 13.2   # a poster; --sheet 0:18:1.5 gives a contact sheet
 ```
 
@@ -169,6 +178,10 @@ the "Launch" and "Fit-out" floors (`reset-series.sh`, `setup-series.mjs`, `serie
 (`capture-launch.mjs`, `capture-folder*.mjs`) and crops the cards (`crop-series-cards.sh`).
 
 Clips 5, 6 and 8 use the Harbor Shop floor of the launch videos, one fresh office per clip: copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs` (it now also gives a race's attempts different answers and token counts), then `zsh reset-series2.sh race|team|rewind` followed by `node capture-race.mjs`, `capture-team.mjs` or `capture-rewind.mjs`, and `zsh crop-series2-cards.sh` for the cards. Same temporary `CUBO_HOME`, port 4617, never `~/.cubo`.
+
+Clips 9, 10 and 12 (`series/capture/`): copy `recording/` and `series/capture/` to `$DEMO_DIR/scripts`, build the demo agent with `recording/make-agent.mjs` (it now can also drive the task's own test browser: a step's `browser` list), then `zsh reset-series3.sh repeat|harness|browser` (new temporary `CUBO_HOME`, port 4617; `browser` also serves `shop-page.html` on port 4733 and refuses to start if something else holds it) followed by `node capture-repeat.mjs`, `capture-harness.mjs` or `capture-browser.mjs pane` and `… tab`, and `zsh crop-series3-cards.sh`. `series3-script.mjs` writes the demo agent's script.
+
+What is real and what is scripted in 9, 10 and 12: the repeat (the agent's `schedule_repeat` call, its check, the countdown, Run now and the "Scheduled round" marker), the Harnesses page and its tier fields, and the side-pane and Browser-tab streams of a real headless Chrome are the real office. The agent's words and steps are the demo ACP agent; in clip 12 it drives the task's test browser over CDP (the endpoint the office gives the session) instead of through `@playwright/mcp`. The comments being replied to are a three-line file. In clip 10 the Claude Code, Gemini CLI and Codex harnesses are only configured and never started (no sign-in), and the tier values (`opus`/`sonnet`/`haiku`, `gemini-pro`/`gemini-flash`/`flash-lite`, `gpt-5`/`gpt-5-mini`/`gpt-5-nano`) are examples typed into the real fields, not a recommendation; the demo page is a made-up Harbor Shop page. The people are named by the office (Grace Murray, Dale Carnegie; Alan Turing, Ada Lovelace).
 
 ## Screen recordings
 
