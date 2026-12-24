@@ -32,6 +32,7 @@ Targets are for 2027-03-31.
 | Date | Stars | Forks | Views 14d | Uniques 14d | Downloads | Outside contributors | Outside issues | Outside PRs | Author followers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-23 | 0 | 1 | 201 | 27 | 262 | 0 | 0 | 0 | 15 |
+| 2026-12-24 | 1 | 1 | 231 | 27 | 352 | 0 | 0 | 0 | 15 |
 
 ## Manual
 
@@ -44,9 +45,12 @@ Values that have no API we can use yet. Each row is the running total on that da
 | 2026-12-23 | instagramViews | 0 | Baseline |
 | 2026-12-23 | inbound | 0 | Baseline |
 | 2026-12-23 | mentions | 0 | Baseline: no outside mentions found |
+| 2026-12-24 | linkedinPosts | 1 | Launch post, 347 impressions, 3 outside comments |
+| 2026-12-24 | instagramViews | 35 | Launch Reel DhS2gbjI0zs, views shown on the profile grid |
+| 2026-12-24 | mentions | 1 | Listed in the ACP clients directory (agentclientprotocol.com) |
 
 ## Referrers (latest 14 days)
 
-As of 2026-12-23:
+As of 2026-12-24:
 
 - github.com: 4 unique

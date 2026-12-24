@@ -5,6 +5,8 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-24 · delivered · Series posts 3 (folder floor, LinkedIn + Reel, 5 Jan) and 4 (attention center, LinkedIn, 7 Jan) drafted; clips for topics 9, 10 and 12 commissioned from the Documentation Producer (due 12 Jan)
+- 2026-12-24 · metrics · Daily snapshot: 1 star (first outside star), 231 views / 27 uniques in 14 days, 352 downloads; Reel 35 views; ACP directory counted as the first mention
 - 2026-12-24 · published · Comment in the r/ClaudeAI weekly "Show us what you've created with Claude!" thread, the venue the moderators pointed to after keeping the removal
 - 2026-12-23 · published · Cubo is listed in the official ACP clients directory (Teams and automation): PR #3189 merged by the ACP maintainers
 - 2026-12-23 · delivered · Series clips 1-3 by the Documentation Producer (marketing team, review desk Reel, folder floor), merged in #52; posts 1 and 2 drafted for LinkedIn and Instagram (29 and 31 December)

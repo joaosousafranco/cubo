@@ -279,3 +279,4 @@ weight shifts to the written article, newsletters and more directory listings.
   not a guarantee on every change; clip 6 is being re-rendered to match.
 - 2026-12-23 · Cubo listed in the official ACP clients directory (#3189 merged the same day). Watch agentclientprotocol.com in the referrers.
 - 2026-12-24 · r/ClaudeAI moderators kept the removal and pointed to the weekly showcase thread; commented there and moved channel 6 to that thread (only with something new each time).
+- 2026-12-24 · Series posts 3 and 4 drafted. Post 4 goes out on LinkedIn only until a 9:16 attention-center cut exists (never crop the 16:9 clip). Clips 9, 10 and 12 commissioned, due 2027-01-12.
