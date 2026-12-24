@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "Cubo is an office for your coding agents. Each floor is one project folder",
+    "A team of agents with roles works on it: product owner, tech lead, engineer, reviewer",
+    "Give the team a task",
+    "The product owner reads it and shares the work out to colleagues",
+    "Only what needs you reaches you: allow it in one click",
+    "Finished work waits for you at the review desk",
+    "A summary, the checks the floor ran, and the changes",
+    "Merge it, ask for a pull request, or keep the branch",
+    "It works with any ACP harness: Claude Code, Gemini CLI, Codex and your own",
+    "Local, free and open source: everything stays on your computer"
+  ],
+  "task": "Let customers apply a discount code at checkout",
+  "title": "Discount codes at checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Always write a failing test before fixing a bug",
+  "harnessName": "My agent",
+  "harnessCommand": "my-agent --acp",
+  "poster": 26
+}

@@ -44,7 +44,8 @@ let lastTake;
 export const setLast = () => lastTake;
 export async function debugShot(path) { await lastTake?.page.screenshot({ path }); }
 export class Take {
-  constructor(name, { theme = 'light', record = true } = {}) {
+  constructor(name, { theme = 'light', record = true, ready = 'New task' } = {}) {
+    this.ready = ready;
     this.name = name;
     this.theme = theme;
     this.record = record;
@@ -66,7 +67,7 @@ export class Take {
     await this.page.addInitScript(OVERLAY);
     await this.page.goto(`${base}/?token=${token}`);
     if (path !== '/') await this.page.goto(`${base}${path}`);
-    await this.page.getByRole('button', { name: 'New task' }).waitFor({ timeout: 20000 });
+    await this.page.getByRole('button', { name: this.ready }).waitFor({ timeout: 20000 });
     await this.page.waitForTimeout(600);
     await this.page.mouse.move(W - 260, H - 200);
     return this.page;

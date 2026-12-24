@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "O Cubo é um escritório para os seus agentes de programação. Cada piso é a pasta de um projeto",
+    "Uma equipa de agentes com funções trabalha nele: product owner, tech lead, engenheiro, revisor",
+    "Dê uma tarefa à equipa",
+    "O product owner lê-a e reparte o trabalho pelos colegas",
+    "Só chega até si o que precisa de si: permita com um clique",
+    "O trabalho concluído espera por si na mesa de revisão",
+    "Um resumo, as verificações que o piso correu e as alterações",
+    "Integre-o, peça um pull request ou guarde o ramo",
+    "Funciona com qualquer harness ACP: Claude Code, Gemini CLI, Codex e o seu",
+    "Local, gratuito e de código aberto: tudo fica no seu computador"
+  ],
+  "task": "Permitir que os clientes apliquem um código de desconto no checkout",
+  "title": "Códigos de desconto no checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Escreve sempre um teste que falhe antes de corrigir um erro",
+  "harnessName": "O meu agente",
+  "harnessCommand": "o-meu-agente --acp",
+  "poster": 26
+}

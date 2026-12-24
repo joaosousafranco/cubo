@@ -1,0 +1,23 @@
+{
+  "scenes": [
+    "Agents work on their own until something needs you",
+    "The bell counts what waits for you, across every floor",
+    "Decide holds an approval and finished work to review",
+    "Answer an approval in one click",
+    "Updates and Health are for reading later",
+    "Open the finished work in Review",
+    "A summary, and the checks the floor ran",
+    "The diff, with comments on any line",
+    "Not right yet? Request changes and your comments go back",
+    "Otherwise merge it, ask for a pull request, or keep the branch"
+  ],
+  "task": "Let customers apply a discount code at checkout",
+  "title": "Discount codes at checkout",
+  "hireType": "Functional QA",
+  "engineer": "Grace Hopper",
+  "file": "src/checkout/applyDiscount.ts",
+  "rule": "Always write a failing test before fixing a bug",
+  "harnessName": "My agent",
+  "harnessCommand": "my-agent --acp",
+  "poster": 45
+}
