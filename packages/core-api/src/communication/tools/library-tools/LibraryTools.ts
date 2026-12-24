@@ -38,17 +38,11 @@ export class LibraryTools extends ToolFamily {
       this.define({
         name: 'skills_propose',
         description:
-          'Proposes a new skill for the library: how to do one kind of work, as steps a colleague follows. Write it first in ' +
-          `${SKILL_STAGING}/<id>/SKILL.md in your folder (frontmatter name = the id, and description), with any scripts, ` +
-          'references or templates beside it: a step that must run the same way every time belongs in a script there. You ' +
-          'and your sub-tasks read it at once with skills_read, and agent types you propose may name it. The user keeps it ' +
-          `for the floor or drops it with your work; at most ${MAX_SKILL_PROPOSALS} per task. Never put secrets in it.`,
+          `Proposes a skill: write ${SKILL_STAGING}/<id>/SKILL.md in your folder (name = id, ` +
+          'description) and any scripts. You, your sub-tasks and your proposed types use it now. ' +
+          `The user keeps or drops it; max ${MAX_SKILL_PROPOSALS} per task. No secrets.`,
         input: z.object({
-          id: z
-            .string()
-            .describe(
-              `The skill's id, in kebab-case: the name of its folder in ${SKILL_STAGING}/.`,
-            ),
+          id: z.string().describe(`Kebab-case id: its folder name in ${SKILL_STAGING}/.`),
         }),
         run: async ({ taskId }, { id }) => {
           const [, failure] = await this.proposals.proposeSkill(
@@ -66,15 +60,12 @@ export class LibraryTools extends ToolFamily {
       this.define({
         name: 'agent_types_propose',
         description:
-          'Proposes a new agent type for work that fits nobody on the floor: write its AGENT.md (frontmatter: title, ' +
-          'description, run-mode, skills, may-write, may-run, tools; then its instructions). You may delegate to it at once ' +
-          'with colleagues_delegate, in this task and its sub-tasks. It never gets more permissions or office tools than ' +
-          "you have, runs on your harness, and comes back in the user's review: they keep it for the floor or drop it. " +
-          `At most ${MAX_TYPE_PROPOSALS} per task. Never put secrets in it.`,
+          'Proposes an agent type for work nobody fits: its AGENT.md (frontmatter: title, description, run-mode, ' +
+          'skills, may-write, may-run, tools) and instructions. Delegate to it at once; ' +
+          'it gets no more permissions or tools than you. The user keeps or drops it; ' +
+          `max ${MAX_TYPE_PROPOSALS} per task. No secrets.`,
         input: z.object({
-          agentMd: z
-            .string()
-            .describe('The whole AGENT.md, starting with its --- frontmatter and a title.'),
+          agentMd: z.string().describe('The whole AGENT.md, frontmatter first.'),
         }),
         run: async ({ taskId }, { agentMd }) => {
           const [proposed, failure] = await this.proposals.proposeType(
