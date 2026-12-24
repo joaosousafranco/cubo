@@ -1966,6 +1966,7 @@ export const pt: Dictionary = {
     saveSource: 'Guardar',
     fromRegistry: 'De {{name}}',
     readOnly: 'Só de leitura: vem de um registo. Desligue o registo neste piso para o esconder.',
+    loadingText: 'A carregar {{id}}…',
   },
   rules: {
     about:

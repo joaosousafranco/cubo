@@ -156,7 +156,8 @@ export type AgentTypeView = {
 };
 
 /** A skill a floor's folder keeps (`.claude/skills/<id>/SKILL.md` and the like): read-only in the office. */
-export type FolderSkillView = Pick<SkillView, 'id' | 'description' | 'userInvocable' | 'text'> & {
+export type FolderSkillView = Pick<SkillView, 'id' | 'description' | 'userInvocable'> & {
+  readonly text: string;
   readonly path: string;
 };
 
@@ -244,13 +245,12 @@ export type SkillView = {
   readonly id: string;
   readonly description: string;
   readonly userInvocable: boolean;
-  readonly text: string;
   readonly builtIn: boolean;
   /** The floors whose library has it; left out, every floor has it. */
   readonly floors?: readonly string[];
   /** The registry (a skill source's id) it comes from: read-only, changed only by a sync. */
   readonly registry?: string;
-  /** The other files of its folder, by path, with their length; `skills.file` reads one. */
+  /** The other files of its folder, by path, with their length; `skills.file` reads one; `skills.text` reads its own text. */
   readonly files?: readonly { readonly path: string; readonly size: number }[];
 };
 

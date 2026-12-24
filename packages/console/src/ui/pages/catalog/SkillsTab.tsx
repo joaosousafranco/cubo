@@ -5,7 +5,7 @@ import type {
 } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection, useService } from '@jsfsi-core/ts-react';
 import { BookOpen, Copy, Pencil, Plus, Sparkles, Trash2, Undo2, WandSparkles } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { z } from 'zod';
@@ -105,9 +105,11 @@ function SkillForm({
 
 type ShownSkill = Pick<
   SkillView,
-  'id' | 'description' | 'userInvocable' | 'text' | 'files' | 'registry' | 'floors'
+  'id' | 'description' | 'userInvocable' | 'files' | 'registry' | 'floors'
 > & {
   readonly builtIn?: boolean;
+  /** Given by a folder's skill; a library's skill is read with `skills.text` when it is opened. */
+  readonly text?: string;
 };
 
 type SkillCardView = 'preview' | 'source' | 'files';
@@ -115,7 +117,7 @@ type SkillCardView = 'preview' | 'source' | 'files';
 const isCardView = (value: string): value is SkillCardView =>
   value === 'preview' || value === 'source' || value === 'files';
 
-/** What `skills.file` answers. */
+/** What `skills.file` and `skills.text` answer. */
 const fileText = z.object({ text: z.string() });
 
 /** The other files of a skill's folder; one is read when picked. */
@@ -208,16 +210,41 @@ function SkillCard({
   const [view, setView] = useState<SkillCardView>('preview');
   const [confirming, setConfirming] = useState(false);
   const { openDialog } = useDialogs();
+  const [loaded, setLoaded] = useState<string>();
+  const text = skill.text ?? loaded;
+  const needsText = text === undefined && (editing || view !== 'files');
+  useEffect(() => {
+    if (!needsText) return;
+    let current = true;
+    void run('skills.text', { skillId: skill.id }).then(([value]) => {
+      const parsed = fileText.safeParse(value);
+      if (current && parsed.success) setLoaded(parsed.data.text);
+    });
+    return () => {
+      current = false;
+    };
+  }, [needsText, run, skill.id]);
   const floorName = useSnapshot().floors.find((floor) => floor.id === floorId)?.name;
   // An office-wide skill leaves this floor alone: other floors keep it, and it can come back.
   const onlyHere = floorName !== undefined && skill.floors === undefined;
 
-  if (editing) {
+  if (editing && text === undefined) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('library.loadingText', { id: skill.id })}
+      </p>
+    );
+  }
+  if (editing && text !== undefined) {
     return (
       <SkillForm
-        initial={skill.text}
+        initial={text}
         label={t('library.editSkill', { id: skill.id })}
-        onSave={async (text) => !(await run('skills.update', { skillId: skill.id, text }))[1]}
+        onSave={async (next) => {
+          const saved = !(await run('skills.update', { skillId: skill.id, text: next }))[1];
+          if (saved) setLoaded(next);
+          return saved;
+        }}
         onCancel={() => setEditing(false)}
       />
     );
@@ -249,9 +276,14 @@ function SkillCard({
       </div>
       <p className="text-sm text-muted-foreground">{skill.description}</p>
       <div className="max-h-64 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
-        {view === 'preview' && <Markdown text={skillBody(skill.text)} />}
-        {view === 'source' && (
-          <pre className="whitespace-pre-wrap font-mono text-xs">{skill.text}</pre>
+        {view !== 'files' && text === undefined && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t('library.loadingText', { id: skill.id })}
+          </p>
+        )}
+        {view === 'preview' && text !== undefined && <Markdown text={skillBody(text)} />}
+        {view === 'source' && text !== undefined && (
+          <pre className="whitespace-pre-wrap font-mono text-xs">{text}</pre>
         )}
         {view === 'files' && skill.files && <SkillFiles skillId={skill.id} files={skill.files} />}
       </div>
