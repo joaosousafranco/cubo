@@ -34,7 +34,7 @@ Targets are for 2027-03-31.
 | Date | Stars | Forks | Views 14d | Uniques 14d | Downloads | Outside contributors | Outside issues | Outside PRs | Author followers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-23 | 0 | 1 | 201 | 27 | 262 | 0 | 0 | 0 | 15 |
-| 2026-12-24 | 1 | 1 | 231 | 27 | 352 | 0 | 0 | 0 | 15 |
+| 2026-12-24 | 2 | 1 | 231 | 27 | 378 | 0 | 0 | 0 | 15 |
 
 ## Social snapshots
 
@@ -42,7 +42,7 @@ Totals over every published post, from `node docs/marketing/scripts/collect-soci
 
 | Date | LinkedIn impressions | LinkedIn video views | LinkedIn engagements | LinkedIn followers gained | Instagram views | Instagram likes | Instagram comments |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-24 | 378 | 114 | 18 | 1 | 36 | 1 | 0 |
+| 2026-12-24 | 411 | 127 | 19 | 1 | 39 | 1 | 0 |
 
 ## Manual
 
