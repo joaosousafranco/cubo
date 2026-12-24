@@ -1,3 +1,4 @@
+import type { LibraryProposal } from '@cubo/contract/kernel/LibraryProposals';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -11,7 +12,7 @@ import type { BuiltInSkill } from '../../models/BuiltInSkills';
 import { Fingerprint } from '../../models/Fingerprint';
 import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
-import type { Skill, SkillFile } from '../../models/Skill';
+import type { ProposedSkill, Skill, SkillFile } from '../../models/Skill';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from '../../models/SkillFiles';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -106,9 +107,18 @@ export class SkillLibrary {
     return Ok(undefined);
   }
 
-  /** The skills, by id. */
+  /** The skills, by id; a skill a task proposed is not one of them until you keep it. */
   list(): readonly Skill[] {
-    return [...this.skills.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.skills.values()]
+      .filter((skill) => !skill.proposal)
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /** The skills tasks proposed and you have not kept, oldest first. */
+  proposals(): readonly ProposedSkill[] {
+    return [...this.skills.values()]
+      .filter((skill): skill is ProposedSkill => skill.proposal !== undefined)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   get(skillId: string): Skill | undefined {
@@ -128,21 +138,33 @@ export class SkillLibrary {
 
   /**
    * A new skill from its SKILL.md and the other files of its folder; its `name` is its id, which must be free. Added on a
-   * floor, only that floor has it.
+   * floor, only that floor has it. Given who proposed it, it is a proposal: in no list until you keep it.
    */
   add(
     text: string,
     floorId?: string,
     files: readonly SkillFile[] = [],
+    proposal?: LibraryProposal,
   ): Result<Skill, InvalidSkillFailure> {
-    const [skill, invalid] = this.skillFiles.skillFrom(text, this.clock.now(), {
+    const [made, invalid] = this.skillFiles.skillFrom(text, this.clock.now(), {
       ...(floorId ? { floors: [floorId] } : {}),
       files: this.skillFiles.skillFilesFrom(files),
     });
     if (invalid) return Fail(invalid);
-    if (this.skills.has(skill.id)) {
-      return Fail(new InvalidSkillFailure(`The library already has a skill called ${skill.id}.`));
+    if (this.skills.has(made.id)) {
+      return Fail(new InvalidSkillFailure(`The library already has a skill called ${made.id}.`));
     }
+    const skill = proposal ? { ...made, proposal } : made;
+    this.keep(skill);
+    return Ok(skill);
+  }
+
+  /** A proposed skill joins the library. */
+  keepProposal(skillId: string): Result<Skill, SkillNotFoundFailure> {
+    const existing = this.skills.get(skillId);
+    if (!existing) return Fail(new SkillNotFoundFailure(skillId));
+    const { proposal: _proposal, ...rest } = existing;
+    const skill = { ...rest, updatedAt: this.clock.now() };
     this.keep(skill);
     return Ok(skill);
   }

@@ -245,6 +245,7 @@ How much agents may do, and with what.
 | [Autonomy dial](docs/USING-THE-OFFICE.md#autonomy-dial) | Careful, balanced or autopilot per floor, plus plan-first. |
 | [Rules](docs/USING-THE-OFFICE.md#rules) | Floor rules every agent follows, sent ahead of each prompt. |
 | [Kept scripts](docs/USING-THE-OFFICE.md#kept-scripts) | Deterministic work kept as scripts agents run instead of reading raw data. |
+| [Skills and agent types agents write](docs/USING-THE-OFFICE.md#skills-and-agent-types-agents-write) | Leads write new agent types and skills for work nobody does; they work in that task until you keep or drop them. |
 | [Connections](docs/USING-THE-OFFICE.md#connections) | MCP servers, REST and GraphQL APIs; the office keeps the sign-in, agents never see it. |
 | [Office tools](docs/USING-THE-OFFICE.md#office-tools) | The MCP server each agent gets from the office: colleagues, delegation and more. |
 | [Office tools per agent type](docs/USING-THE-OFFICE.md#office-tools-per-agent-type) | Switch the terminal, floor browser and test browser on or off per type. |

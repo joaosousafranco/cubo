@@ -28,6 +28,8 @@ const SNAPSHOT: OfficeSnapshot = {
   connectors: [],
   playbooks: [],
   skills: [],
+  agentTypeProposals: [],
+  skillProposals: [],
   skillSources: [],
   notebook: [],
   spec: [],

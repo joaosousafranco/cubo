@@ -37,16 +37,18 @@ function setup(
   floors: Floor[] = [aFloor()],
 ) {
   const library = mock<SkillLibrary>({
+    proposals: () => [],
     forType: (type: AgentType) => (type.skills?.includes('test-first') ? [SKILL] : []),
   });
   const tasks = new Map([['task-1', aTask()]]);
   const [list, read] = new SkillTools(
     new TaskSkills(
       library,
-      mock<TaskJournal>({ get: (id: string) => tasks.get(id) }),
+      mock<TaskJournal>({ get: (id: string) => tasks.get(id), all: () => [...tasks.values()] }),
       new InMemoryRepository(types),
       new InMemoryRepository(floors),
       models.floorLibrary,
+      models.libraryProposals,
     ),
   ).tools();
   return { list: list!, read: read! };
@@ -133,11 +135,12 @@ describe('skill files', () => {
   const sources = (skills: readonly Skill[]) => {
     const tasks = new Map([['task-1', aTask()]]);
     return new TaskSkills(
-      mock<SkillLibrary>({ forType: () => [...skills] }),
-      mock<TaskJournal>({ get: (id: string) => tasks.get(id) }),
+      mock<SkillLibrary>({ forType: () => [...skills], proposals: () => [] }),
+      mock<TaskJournal>({ get: (id: string) => tasks.get(id), all: () => [...tasks.values()] }),
       new InMemoryRepository([anAgentType()]),
       new InMemoryRepository([aFloor()]),
       models.floorLibrary,
+      models.libraryProposals,
     );
   };
 
@@ -160,5 +163,73 @@ describe('skill files', () => {
       [true, expect.stringContaining('The skill release has no file nope.sh.\n\n---\nThis skill')],
       [true, 'The skill test-first has no file nope.sh. It has no files.'],
     ]);
+  });
+});
+
+describe('proposed skills', () => {
+  const proposed = (id: string, taskId: string): Skill => ({
+    ...SKILL,
+    id,
+    description: `What ${id} does.`,
+    proposal: { taskId, taskTitle: 'Grow' },
+  });
+
+  function setupProposals(skills: Skill[], types: AgentType[]) {
+    const tasks = new Map([
+      ['task-1', aTask()],
+      ['task-2', aTask({ id: 'task-2', parentTaskId: 'task-1' })],
+      ['task-3', aTask({ id: 'task-3' })],
+    ]);
+    const [list, read] = new SkillTools(
+      new TaskSkills(
+        mock<SkillLibrary>({
+          forType: (type: AgentType) => skills.filter((skill) => type.skills?.includes(skill.id)),
+          proposals: () => skills.filter((skill) => skill.proposal),
+        }),
+        mock<TaskJournal>({
+          get: (id: string) => tasks.get(id),
+          all: () => [...tasks.values()],
+        }),
+        new InMemoryRepository(types),
+        new InMemoryRepository([aFloor()]),
+        models.floorLibrary,
+        models.libraryProposals,
+      ),
+    ).tools();
+    return { list: list!, read: read! };
+  }
+
+  it('gives a task and its sub-tasks the skills it proposed, and not another task’s', async () => {
+    // Arrange
+    const { list, read } = setupProposals([proposed('post', 'task-1')], [anAgentType()]);
+
+    // Act
+    const own = await list.call({ taskId: 'task-1' }, {});
+    const sub = await list.call({ taskId: 'task-2' }, {});
+    const other = await list.call({ taskId: 'task-3' }, {});
+    const text = await read.call({ taskId: 'task-2' }, { id: 'post' });
+
+    // Assert
+    expect([own.text, sub.text, other.text]).toEqual([
+      'Your skills:\n- post: What post does.',
+      'Your skills:\n- post: What post does.',
+      'Your agent type has no skills.',
+    ]);
+    expect(text.text).toContain('Red, green, refactor.');
+  });
+
+  it('lists a proposed skill its type names once, and hides one another task proposed even then', async () => {
+    // Arrange
+    const types = [anAgentType({ skills: ['post', 'theirs'] })];
+    const { list } = setupProposals(
+      [proposed('post', 'task-1'), proposed('theirs', 'task-3')],
+      types,
+    );
+
+    // Act
+    const reply = await list.call({ taskId: 'task-1' }, {});
+
+    // Assert
+    expect(reply.text).toBe('Your skills:\n- post: What post does.');
   });
 });

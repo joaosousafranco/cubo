@@ -165,6 +165,10 @@ Rules per floor that agents follow in everything they do, sent ahead of each pro
 
 People write deterministic work as a script and run it instead of reading the raw data themselves. A script worth running again they propose to keep (it shows in the review packet); kept, it lives in `~/.cubo/floors/<floor>/scripts`, or in `~/.cubo/global/scripts` when you share it with every floor, and every new task on the floor starts with the list of what it may run. The Rules page's *Scripts* tab shows the code and lets you keep, edit, share, or remove each one.
 
+### Skills and agent types agents write
+
+When work fits nobody on the floor, a lead (the unit director, product owner or tech lead, with the built-in *build-your-team* skill) can write a new agent type (`agent_types_propose`) and the skills it uses (`skills_propose`, from `.cubo/proposals/skills/<id>/` in its folder, with any scripts beside the `SKILL.md`), then delegate to it at once. What an agent writes is instructions other agents follow, so it works only in the task that wrote it and that task's sub-tasks, never has more permissions or office tools than its author, and stays out of the library, the hire lists and the floor's folder until you decide. The review packet shows what the task wrote, each with *Keep* (a type brings the skills it uses) and *Drop* (a type's idle people leave; refused while one is working).
+
 ### Connections
 
 Library › Connections: MCP servers, REST APIs (from OpenAPI) and GraphQL APIs. The office keeps the sign-in and makes every call itself, so agents never see it.

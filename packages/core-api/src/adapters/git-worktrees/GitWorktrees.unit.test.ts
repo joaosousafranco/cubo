@@ -250,7 +250,7 @@ describe('git workspaces', () => {
         status: (await git(made!.path, 'status', '--porcelain', '--untracked-files=all')).trim(),
         kept: await readFile(join(own!.path, '.cubo', '.gitignore'), 'utf8'),
       }).toEqual({
-        ignore: 'attachments/\nscripts/\n.gitignore\n',
+        ignore: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
         status: '?? .cubo/apps/board/APP.md',
         kept: 'attachments/\n',
       });

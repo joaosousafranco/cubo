@@ -36,11 +36,13 @@ function skillPrompts(skills: readonly Skill[], text?: string) {
     new TaskSkills(
       mock<SkillLibrary>({
         forType: () => skills.map((skill) => (text ? { ...skill, text } : skill)),
+        proposals: () => [],
       }),
-      mock<TaskJournal>({ get: (id: string) => tasks.get(id) }),
+      mock<TaskJournal>({ get: (id: string) => tasks.get(id), all: () => [...tasks.values()] }),
       new InMemoryRepository([anAgentType()]),
       new InMemoryRepository([aFloor()]),
       models.floorLibrary,
+      models.libraryProposals,
     ),
     models.skillFiles,
   );

@@ -101,6 +101,7 @@ export class HarnessFolderSync {
         (one) =>
           !one.temporary &&
           !one.hidden &&
+          !one.proposal &&
           this.agentTypeRules.harnessIdOf(one, office) === harness.id &&
           this.floorLibrary.typeOnFloor(one, floor),
       ),
@@ -224,7 +225,13 @@ export class HarnessFolderSync {
   /** What the office would write now for every skill and agent type into a home; nothing when the types cannot be read. */
   private async rendered(home: string): Promise<ReadonlyMap<string, string>> {
     const [types] = await this.agentTypes.list();
-    return types ? this.libraryFiles(home, this.skills.list(), types) : new Map();
+    return types
+      ? this.libraryFiles(
+          home,
+          this.skills.list(),
+          types.filter((one) => !one.proposal),
+        )
+      : new Map();
   }
 
   private async removeOwn(

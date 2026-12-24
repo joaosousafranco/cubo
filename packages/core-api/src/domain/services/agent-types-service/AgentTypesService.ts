@@ -1,3 +1,4 @@
+import type { LibraryProposal } from '@cubo/contract/kernel/LibraryProposals';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -58,16 +59,20 @@ export class AgentTypesService {
 
   /**
    * A new type, in one floor's library when a floor is named, else in every floor's. Given only its instructions, the
-   * office's model names it.
+   * office's model names it. Given who proposed it, it is a proposal: in no list until you keep it.
    */
-  async create(input: AgentTypeInput, floorId?: string): Promise<Result<AgentType, SaveFailure>> {
+  async create(
+    input: AgentTypeInput,
+    floorId?: string,
+    proposal?: LibraryProposal,
+  ): Promise<Result<AgentType, SaveFailure>> {
     const [agentType, failure] = this.agentTypeRules.createAgentType(
       this.ids.newId('type'),
       await this.namer.name(input),
       floorId,
     );
     if (failure) return Fail(failure);
-    return this.store(agentType);
+    return this.store(proposal ? { ...agentType, proposal } : agentType);
   }
 
   /** A type's new settings; a registry's is read-only. */
