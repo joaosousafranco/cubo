@@ -150,18 +150,18 @@ LinkedIn (reach), in the bio on Instagram.
 
 | # | Date | Kind | Topic | Clip |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-12-29 | Use case | A marketing team in Cubo is running this launch: strategy, posts, replies, metrics | New: the marketing floor |
-| 2 | 2026-12-31 | Feature | The review desk: finished work arrives with its diff and checks | the-review-desk.mp4 |
-| 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | New |
-| 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | the-attention-center.mp4 |
-| 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | New |
-| 6 | 2027-01-14 | Use case | A lead asks for a review and tests: the office hires a reviewer and a tester on the spot | New |
+| 1 | 2026-12-29 | Use case | A marketing team in Cubo is running this launch: strategy, posts, replies, metrics | series-01-marketing-team (16x9, 9x16) |
+| 2 | 2026-12-31 | Feature | The review desk: finished work arrives with its diff and checks | the-review-desk.mp4; Reel series-02-review-desk-9x16 |
+| 3 | 2027-01-05 | Use case | Not only code: a plain folder of documents, each task on its own copy | series-03-folder-floor (16x9, 9x16) |
+| 4 | 2027-01-07 | Feature | The attention center: only the questions that need you | series-04-attention-center (16x9, 9x16) |
+| 5 | 2027-01-12 | Feature | Race 2 or 3 attempts at one task and keep the best | series-05-race (16x9, 9x16) |
+| 6 | 2027-01-14 | Use case | A lead asks for a review and tests: the office hires a reviewer and a tester on the spot | series-06-reviewer-and-tester (16x9, 9x16) |
 | 7 | 2027-01-19 | Feature | Give a team a task: the lead splits and delegates | give-a-team-a-task.mp4 |
-| 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | New |
-| 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | New |
-| 10 | 2027-01-28 | Feature | Mix harnesses on one floor: Claude Code, Gemini CLI, Codex | New |
+| 8 | 2027-01-21 | Feature | Rewind a task to any turn and replay what it did | series-08-rewind (16x9, 9x16) |
+| 9 | 2027-01-26 | Use case | Work that repeats: an agent that checks something every few hours | series-09-work-that-repeats (16x9, 9x16) |
+| 10 | 2027-01-28 | Feature | Mix harnesses on one floor: Claude Code, Gemini CLI, Codex | series-10-mix-harnesses (16x9, 9x16); tiers are configured examples, harnesses not run |
 | 11 | 2027-02-02 | Use case | The launch videos were made by an agent in Cubo | demo-30s.mp4 |
-| 12 | 2027-02-04 | Feature | Watch an agent test your app in its own browser, live | New |
+| 12 | 2027-02-04 | Feature | Watch an agent test your app in its own browser, live | series-12-test-browser (16x9, 9x16) |
 
 ## Calendar
 
@@ -280,3 +280,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-23 · Cubo listed in the official ACP clients directory (#3189 merged the same day). Watch agentclientprotocol.com in the referrers.
 - 2026-12-24 · r/ClaudeAI moderators kept the removal and pointed to the weekly showcase thread; commented there and moved channel 6 to that thread (only with something new each time).
 - 2026-12-24 · Series posts 3 and 4 drafted. Post 4 goes out on LinkedIn only until a 9:16 attention-center cut exists (never crop the 16:9 clip). Clips 9, 10 and 12 commissioned, due 2027-01-12.
+- 2026-12-24 · All series clips but 7 and 11 (existing videos) now exist: 4 (with a native Reel), 9, 10 and 12 delivered (#60, #61). Post 4 uses the series-04 clip on LinkedIn and Instagram.

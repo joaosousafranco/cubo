@@ -3,11 +3,11 @@ title: "One thing Cubo does #4: the attention center"
 channel: LinkedIn
 proposed: 2027-01-07 09:00 Europe/Lisbon
 status: approved
-approved: 9471d770c8a0
+approved: 1f56e3762beb
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
-media: docs/marketing/videos/the-attention-center.mp4
-notes: Series post 4 (feature). Facts from FEATURES.md R2 (the bell sorts Decide, Updates, Health) and G1 (approvals). Instagram Reel for #4 waits for a 9:16 cut (the 16:9 clip is not cropped, see the cropped-Reel lesson). Link and music credit in the first comment.
+media: docs/marketing/videos/series/series-04-attention-center-16x9.mp4
+notes: Series post 4 (feature). Facts from FEATURES.md R2 (the bell sorts Decide, Updates, Health) and G1 (approvals). Reel uses the native 9:16 series-04 cut. Link and music credit in the first comment.
 ---
 Five agents running. Which one needs you right now?
 
