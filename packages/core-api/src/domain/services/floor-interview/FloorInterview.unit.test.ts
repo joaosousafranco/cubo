@@ -38,6 +38,11 @@ const NEW_FLOOR = aFloor({
 const TESTER = anAgentType({ id: 'tester', title: 'Tester', description: 'Tests things' });
 const TEMPORARY = anAgentType({ id: 'tmp', title: 'Only once', temporary: true });
 const HIDDEN = anAgentType({ id: 'floor-director', title: 'Floor director', hidden: true });
+const PROPOSED = anAgentType({
+  id: 'drafted',
+  title: 'Drafted',
+  proposal: { taskId: 'task-9', taskTitle: 'Build a team' },
+});
 
 const FILES: Readonly<Record<string, FileContent>> = {
   'README.md': { kind: 'text', text: '# Shop\nSells things.', size: 20 },
@@ -80,7 +85,7 @@ function interview(options: Options = {}) {
       aFloor({ departments: [{ id: 'dep-1', name: 'Engineering', color: 'violet' }] }),
       NEW_FLOOR,
     ],
-    agentTypes: [anAgentType(), TESTER, TEMPORARY, HIDDEN],
+    agentTypes: [anAgentType(), TESTER, TEMPORARY, HIDDEN, PROPOSED],
     staff: [],
   });
   const questions: OracleQuestion[] = [];
@@ -291,7 +296,7 @@ describe('FloorInterview', () => {
       // Arrange
       const { service, questions } = interview({
         reply: Ok(
-          'hire: tester | Quality | Tests it\nhire: only-once | X | Y\nhire: floor-director | X | Y\nautonomy: careful | Live\ntask: Start | Write tests | First',
+          'hire: tester | Quality | Tests it\nhire: only-once | X | Y\nhire: floor-director | X | Y\nhire: drafted | X | Y\nautonomy: careful | Live\ntask: Start | Write tests | First',
         ),
       });
       const signal = new AbortController().signal;
@@ -311,6 +316,7 @@ describe('FloorInterview', () => {
         answers: questions[0]?.instruction.includes('- Who? → Clients'),
         temporary: questions[0]?.instruction.includes('only-once'),
         hidden: questions[0]?.instruction.includes('floor-director'),
+        proposed: questions[0]?.instruction.includes('drafted'),
         signal: questions[0]?.signal === signal,
       }).toEqual({
         team: {
@@ -322,6 +328,7 @@ describe('FloorInterview', () => {
         answers: true,
         temporary: false,
         hidden: false,
+        proposed: false,
         signal: true,
       });
     });
