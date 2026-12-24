@@ -92,5 +92,64 @@ describe('System prompts (end to end with a real ACP agent process)', () => {
         adaNotRui: false,
       });
     });
+
+    it('resumes a running task’s session with the new system prompt after its agent type was edited', async () => {
+      // Arrange
+      await office.start();
+      const harness = valueIn(await office.run('harnesses.create', fakeHarness('Fake')), created);
+      await office.run('settings.update', { officeHarnessId: harness.id });
+      const floor = valueIn(await office.run('floors.open', { path: office.project }), created);
+      const { departments } = valueIn(
+        await office.run('departments.add', { floorId: floor.id, name: 'Engineering' }),
+        floorWithDepartment,
+      );
+      const ada = valueIn(
+        await office.run('staff.hire', {
+          floorId: floor.id,
+          departmentId: departments[0].id,
+          agentTypeId: 'software-engineer',
+          name: 'Ada',
+        }),
+        created,
+      ).id;
+      const taskId = valueIn(
+        await office.run('tasks.create', {
+          floorId: floor.id,
+          prompt: 'hello there',
+          target: { kind: 'person', staffId: ada },
+          finishOnItsOwn: false,
+        }),
+        started,
+      ).task.id;
+      const before = await systemPromptOf(taskId);
+      const replies = async () =>
+        (await office.transcript(taskId)).flatMap((entry) =>
+          entry.kind === 'agent' && 'text' in entry ? [entry.text] : [],
+        );
+      await vi.waitFor(async () => expect(await replies()).toHaveLength(1), {
+        timeout: 4_500,
+        interval: 10,
+      });
+
+      // Act
+      await office.run('agentTypes.update', {
+        agentTypeId: 'software-engineer',
+        title: 'Software Engineer',
+        instructions: 'Always answer in haiku.',
+        defaultRunMode: 'manual',
+      });
+      await office.run('tasks.send', { taskId, text: 'and now?', attachments: [] });
+      await vi.waitFor(async () => expect(await replies()).toHaveLength(2), {
+        timeout: 4_500,
+        interval: 10,
+      });
+
+      // Assert
+      const [, second] = await replies();
+      expect({
+        beforeHadIt: before.includes('Always answer in haiku.'),
+        afterHasIt: second?.includes('Always answer in haiku.'),
+      }).toEqual({ beforeHadIt: false, afterHasIt: true });
+    });
   });
 });

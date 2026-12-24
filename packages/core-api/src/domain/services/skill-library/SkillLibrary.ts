@@ -1,6 +1,6 @@
 import type { LibraryProposal } from '@cubo/contract/kernel/LibraryProposals';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import type { SkillSeedsRepository } from '../../../repositories/skill-seeds-repository/SkillSeedsRepository';
@@ -21,6 +21,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
+import { TaskRunner } from '../task-runner/TaskRunner';
 
 /** What a registry's sync did to the library: the skills it keeps, those whose name was taken, and those it could not read. */
 export type RegistrySkills = {
@@ -41,6 +42,8 @@ export class SkillLibrary {
     private readonly clock: Clock,
     private readonly skillFiles: SkillFiles,
     private readonly fingerprint: Fingerprint,
+    /** Hears of each change, so the people at work read their skills as they are now. */
+    @Inject(forwardRef(() => TaskRunner)) private readonly runner: TaskRunner,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -225,7 +228,7 @@ export class SkillLibrary {
     const [, removeFailure] = await this.repository.remove(skillId);
     if (!removeFailure) this.skills.delete(skillId);
     // The types lost the skill either way, so the windows are told even when its record stays.
-    this.events.publish({ type: 'office.changed' });
+    this.changed();
     return removeFailure ? Fail(removeFailure) : Ok(undefined);
   }
 
@@ -296,7 +299,7 @@ export class SkillLibrary {
   forgetSkill(skillId: string): Promise<Result<void, StorageFailure>> {
     this.skills.delete(skillId);
     const removing = this.repository.remove(skillId);
-    this.events.publish({ type: 'office.changed' });
+    this.changed();
     return removing;
   }
 
@@ -319,6 +322,15 @@ export class SkillLibrary {
   private keep(skill: Skill): void {
     this.skills.set(skill.id, skill);
     void this.repository.save(skill);
+    this.changed();
+  }
+
+  /**
+   * The windows are told, and the people at work whose instructions now read differently pick them up on their next turn
+   * (the library is read as it is in memory, so they see this change already).
+   */
+  private changed(): void {
     this.events.publish({ type: 'office.changed' });
+    void this.runner.refreshInstructions();
   }
 }

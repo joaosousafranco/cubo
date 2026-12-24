@@ -21,6 +21,7 @@ import type { AgentTypesService } from '../agent-types-service/AgentTypesService
 import { SkillLibrary } from '../skill-library/SkillLibrary';
 import type { StaffService } from '../staff-service/StaffService';
 import type { TaskJournal } from '../task-journal/TaskJournal';
+import type { TaskRunner } from '../task-runner/TaskRunner';
 import type { TaskTerminalAccess } from '../task-terminal-access/TaskTerminalAccess';
 import { LibraryProposalsService } from './LibraryProposalsService';
 
@@ -121,6 +122,7 @@ async function office(
     new FixedClock(),
     models.skillFiles,
     models.fingerprint,
+    mock<TaskRunner>({ refreshInstructions: async () => undefined }),
   );
   await skills.load();
   const created: unknown[] = [];

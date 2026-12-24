@@ -22,6 +22,7 @@ import type { AgentTypeNamer } from '../agent-type-namer/AgentTypeNamer';
 import { AgentTypesService } from '../agent-types-service/AgentTypesService';
 import { SkillLibrary } from '../skill-library/SkillLibrary';
 import { SkillSources } from '../skill-sources/SkillSources';
+import type { TaskRunner } from '../task-runner/TaskRunner';
 import { FloorLibraryService } from './FloorLibraryService';
 
 const models = new TestModels();
@@ -56,6 +57,10 @@ async function setup({
   const agentTypes = new InMemoryRepository<AgentType>(types);
   const staffRepository = new InMemoryRepository<StaffMember>(staff);
   const events = new RecordingEvents();
+  const refreshes: string[] = [];
+  const runner = mock<TaskRunner>({
+    refreshInstructions: async () => void refreshes.push('refreshed'),
+  });
   const skillRecords = new InMemoryRepository<Skill>(skills);
   const library = new SkillLibrary(
     skillRecords,
@@ -64,6 +69,7 @@ async function setup({
     new FixedClock(),
     models.skillFiles,
     models.fingerprint,
+    runner,
   );
   await library.load();
   const ids = new SequentialIds();
@@ -86,6 +92,7 @@ async function setup({
       models.agentTypeRules,
       models.agentManifest,
       models.typeIdentityReading,
+      runner,
     ),
     models.skillSourceRefs,
     models.registryPage,
@@ -101,6 +108,7 @@ async function setup({
     events,
     ids,
     models.floorLibrary,
+    runner,
   );
   return {
     service,
@@ -112,12 +120,60 @@ async function setup({
     skillSources,
     sourceRecords,
     events,
+    refreshes,
   };
 }
 
 const storageFailure = new StorageFailure('disk full');
 
 describe('FloorLibraryService', () => {
+  describe('running sessions', () => {
+    it.each([
+      [
+        'taking a skill off a floor',
+        (service: FloorLibraryService) => service.removeSkill('review', 'floor-1'),
+      ],
+      [
+        'giving a skill to a floor',
+        (service: FloorLibraryService) => service.copySkill('plan', 'floor-1'),
+      ],
+      [
+        'copying a type to a floor',
+        (service: FloorLibraryService) => service.copyType('builder', 'floor-2'),
+      ],
+      [
+        'taking a type off a floor',
+        (service: FloorLibraryService) => service.removeType('builder', 'floor-2'),
+      ],
+      ['a floor closing', (service: FloorLibraryService) => service.leaveFloor('floor-2')],
+    ])('refreshes the instructions of live sessions after %s', async (_, change) => {
+      // Arrange
+      const { service, refreshes } = await setup({
+        skills: [aSkill('review'), aSkill('plan')],
+        types: [anAgentType({ id: 'builder' })],
+        floors: [aFloor({ hiddenSkills: ['plan'] }), aFloor({ id: 'floor-2' })],
+      });
+
+      // Act
+      await change(service);
+
+      // Assert
+      expect(refreshes.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('refreshes nothing when a change is refused', async () => {
+      // Arrange
+      const { service, refreshes } = await setup();
+
+      // Act
+      await service.removeSkill('nope', 'floor-1');
+      await service.removeType('nope', 'floor-1');
+
+      // Assert
+      expect(refreshes).toEqual([]);
+    });
+  });
+
   describe('removing a type', () => {
     it('removes an office-wide type from the one floor, and deletes a floor’s own', async () => {
       // Arrange
