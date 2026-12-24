@@ -6,6 +6,7 @@ import { ColleagueTools } from '../../communication/tools/colleague-tools/Collea
 import { ConnectorTools } from '../../communication/tools/connector-tools/ConnectorTools';
 import { DesignTools } from '../../communication/tools/design-tools/DesignTools';
 import { LeadTools } from '../../communication/tools/lead-tools/LeadTools';
+import { LibraryTools } from '../../communication/tools/library-tools/LibraryTools';
 import { NotebookTools } from '../../communication/tools/notebook-tools/NotebookTools';
 import { ReviewTools } from '../../communication/tools/review-tools/ReviewTools';
 import { RuleTools } from '../../communication/tools/rule-tools/RuleTools';
@@ -40,6 +41,7 @@ export const toolsProviders: Provider[] = [
   NotebookTools,
   SpecTools,
   ScriptTools,
+  LibraryTools,
   ScheduleTools,
   SkillTools,
   TerminalTools,

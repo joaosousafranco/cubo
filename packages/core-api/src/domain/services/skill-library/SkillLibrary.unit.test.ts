@@ -291,6 +291,65 @@ describe('SkillLibrary', () => {
     });
   });
 
+  describe('proposed skills', () => {
+    const PROPOSAL = { taskId: 'task-1', taskTitle: 'Grow the project', name: 'Ada' };
+
+    it('keeps a proposal out of the list but reads it by id, and lists proposals apart', async () => {
+      // Arrange
+      const { skillLibrary } = await library([
+        aSkill('kept'),
+        aSkill('zeta', { proposal: PROPOSAL, createdAt: '2026-12-20T10:00:00.000Z' }),
+        aSkill('alpha', { proposal: PROPOSAL, createdAt: '2026-12-19T10:00:00.000Z' }),
+      ]);
+
+      // Act
+      const listed = skillLibrary.list().map((skill) => skill.id);
+      const proposed = skillLibrary.proposals().map((skill) => skill.id);
+
+      // Assert
+      expect({ listed, proposed, read: skillLibrary.get('alpha')?.proposal }).toEqual({
+        listed: ['kept'],
+        proposed: ['alpha', 'zeta'],
+        read: PROPOSAL,
+      });
+    });
+
+    it('adds a proposal with its files, refusing a name the library has', async () => {
+      // Arrange
+      const { skillLibrary, repository } = await library([aSkill('taken')]);
+      const files = [{ path: 'scripts/record.mjs', text: 'run' }];
+
+      // Act
+      const [added] = skillLibrary.add(skillText('record'), 'floor-1', files, PROPOSAL);
+      const [, taken] = skillLibrary.add(skillText('taken'), 'floor-1', [], PROPOSAL);
+
+      // Assert
+      expect(added).toMatchObject({ id: 'record', floors: ['floor-1'], proposal: PROPOSAL, files });
+      expect(repository.find('record')?.proposal).toEqual(PROPOSAL);
+      expect(taken).toEqual(
+        new InvalidSkillFailure('The library already has a skill called taken.'),
+      );
+    });
+
+    it('keeps a proposal: it joins the list', async () => {
+      // Arrange
+      const { skillLibrary, repository, events } = await library([
+        aSkill('record', { proposal: PROPOSAL }),
+      ]);
+
+      // Act
+      const [kept] = skillLibrary.keepProposal('record');
+      const [, missing] = skillLibrary.keepProposal('gone');
+
+      // Assert
+      expect(kept?.proposal).toBeUndefined();
+      expect(skillLibrary.list().map((skill) => skill.id)).toEqual(['record']);
+      expect(repository.find('record')).not.toHaveProperty('proposal');
+      expect(events.events).toContainEqual({ type: 'office.changed' });
+      expect(missing).toEqual(new SkillNotFoundFailure('gone'));
+    });
+  });
+
   describe('built-in skills', () => {
     const BUILT_INS: readonly BuiltInSkill[] = [
       { id: 'delegate', types: ['software-engineer', 'tester'], text: skillText('delegate') },

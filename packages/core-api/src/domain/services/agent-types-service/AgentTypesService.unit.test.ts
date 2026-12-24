@@ -36,6 +36,19 @@ describe('AgentTypesService', () => {
       expect(office.events.ofType('office.changed')).toHaveLength(1);
     });
 
+    it('creates a proposal, stored with who proposed it', async () => {
+      // Arrange
+      const office = testOffice();
+      const proposal = { taskId: 'task-1', taskTitle: 'Grow', name: 'Rita' };
+
+      // Act
+      const [agentType] = await office.agentTypesService.create(INPUT, 'floor-1', proposal);
+
+      // Assert
+      expect(agentType).toMatchObject({ id: 'type-1', floorId: 'floor-1', proposal });
+      expect(office.agentTypes.find('type-1')?.proposal).toEqual(proposal);
+    });
+
     it('updates an agent type', async () => {
       const office = testOffice();
 

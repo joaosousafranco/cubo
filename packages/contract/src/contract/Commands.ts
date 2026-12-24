@@ -18,6 +18,7 @@ import {
   MAX_SCRIPT_USAGE,
   SCRIPT_SCOPES,
 } from '../kernel/KeptScripts';
+import { PROPOSAL_KINDS } from '../kernel/LibraryProposals';
 import { MODEL_TIERS } from '../kernel/Models';
 import { ENTRY_TEXT_MAX, NOTEBOOK_KINDS } from '../kernel/Notebook';
 import { OFFICE_TOOLS } from '../kernel/OfficeTools';
@@ -310,6 +311,8 @@ export const COMMANDS = {
     scenarios: specScenarios.optional(),
   }),
   'spec.removeRequirement': z.object({ capabilityId: id, requirementId: id }),
+  'libraryProposals.keep': z.object({ kind: z.enum(PROPOSAL_KINDS), id }),
+  'libraryProposals.drop': z.object({ kind: z.enum(PROPOSAL_KINDS), id }),
   'scripts.keep': z.object({ scriptId: id }),
   'scripts.update': z.object({
     scriptId: id,

@@ -21,6 +21,7 @@ function library(playbooks: Playbook[] = []) {
     anAgentType(),
     anAgentType({ id: 'once', temporary: true }),
     anAgentType({ id: 'floor-director', hidden: true }),
+    anAgentType({ id: 'proposed', proposal: { taskId: 'task-1', taskTitle: 'Grow' } }),
   ]);
   const events = new RecordingEvents();
   return {
@@ -106,7 +107,7 @@ describe('PlaybookLibrary', () => {
     });
   });
 
-  it('refuses a taken name, a renamed playbook, one for a type made for a single task, and what is not there', async () => {
+  it('refuses a taken name, a renamed playbook, one for a type made for a single task or only proposed, and what is not there', async () => {
     // Arrange
     const { library: playbooks } = library();
     await playbooks.add(text('one'));
@@ -118,6 +119,7 @@ describe('PlaybookLibrary', () => {
       (await playbooks.update('one', 'nonsense'))[1],
       (await playbooks.add(text('three', 'Three', 'once')))[1]?.constructor,
       (await playbooks.add(text('four', 'Four', 'floor-director')))[1]?.constructor,
+      (await playbooks.add(text('five', 'Five', 'proposed')))[1]?.constructor,
       (await playbooks.update('nope', text('nope')))[1],
       (await playbooks.remove('nope'))[1],
     ];
@@ -129,6 +131,7 @@ describe('PlaybookLibrary', () => {
       new InvalidPlaybookFailure(
         'A playbook starts with frontmatter between two "---" lines, with its name, title and description.',
       ),
+      InvalidPlaybookFailure,
       InvalidPlaybookFailure,
       InvalidPlaybookFailure,
       new PlaybookNotFoundFailure('nope'),
