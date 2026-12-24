@@ -26,6 +26,11 @@ Every token, key and secret is kept in the **macOS Keychain**, under the account
 repository, the Cubo app, a log or a chat. `scripts/keychain.mjs` reads and writes them without putting them on a
 command line. To see or remove them: *Keychain Access* app, search `cubo-marketing`.
 
+Account names that would tie the maintainer's identities together are kept there too, not in the repository:
+`instagram-profile` (the Instagram handle the collector reads Reels from) and `github-exclude` (the maintainer's other
+GitHub logins, comma-separated). Add one with `node -e "import('./docs/marketing/scripts/keychain.mjs').then((k) =>
+k.writeSecret('instagram-profile', process.argv[1]))" <value>`.
+
 ## One-time setup
 
 Sign in once, in the marketing Chrome window, to LinkedIn, Instagram, Reddit and GitHub. The director opens it with

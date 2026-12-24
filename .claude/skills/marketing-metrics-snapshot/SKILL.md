@@ -8,10 +8,11 @@ description: Take Cubo's growth metrics snapshot - run the collector, check the 
 1. From the repository root (Node from `.nvmrc`), run:
 
    ```bash
-   node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --exclude other-account --append
+   node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --append
    ```
 
-   It uses the `gh` CLI's own sign-in (never pass or print a token), prints the JSON snapshot and writes today's row
+   It uses the `gh` CLI's own sign-in (never pass or print a token) and reads the maintainer's other GitHub accounts
+   from the Keychain item `github-exclude` (never name them in the repository), prints the JSON snapshot and writes today's row
    into *Snapshots* and the latest *Referrers* in `docs/marketing/METRICS.md`. Running it twice a day replaces the row.
 2. Read the JSON, not the raw API. Compare with the previous row: what moved, and which channel or post explains it
    (referrers, the *Published* list in `LOG.md`). Traffic is a 14-day rolling window: a launch shows as a spike that

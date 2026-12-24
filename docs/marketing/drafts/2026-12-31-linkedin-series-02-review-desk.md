@@ -7,7 +7,7 @@ approved: 0caaa48b3caf
 approved-by: standing
 link: https://github.com/joaosousafranco/cubo
 media: docs/marketing/videos/the-review-desk.mp4
-notes: Series post 2 (feature). Facts from FEATURES.md and the launch reply to a commenter (failed playbook gates send work back). Link and music credit in the first comment.
+notes: Series post 2 (feature). Facts from FEATURES.md and the launch reply about the review desk (failed playbook gates send work back). Link and music credit in the first comment.
 ---
 When four agents finish at the same time, how do you review it all?
 
