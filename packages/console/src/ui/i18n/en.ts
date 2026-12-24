@@ -1487,6 +1487,14 @@ export const en = {
     pick: 'Pick a file to see it here.',
     viewer: 'File viewer',
     changes: 'Changes',
+    commit: {
+      message: 'Commit message',
+      placeholder: 'Describe what these changes do…',
+      button: 'Commit ({{count}})',
+      committing: 'Committing…',
+      done: 'Committed as {{hash}}. Nothing was pushed.',
+      selectAll: 'All changes',
+    },
     holdsChanges: 'Holds changed files',
     change: {
       modified: 'Modified',

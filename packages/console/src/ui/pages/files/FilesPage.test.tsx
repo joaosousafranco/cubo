@@ -1019,6 +1019,209 @@ describe('FilesPage', () => {
     });
   });
 
+  describe('committing', () => {
+    const gitFloor = () => aSnapshot({ floors: [aFloor({ git: {} })] });
+    const changedClient = () => {
+      const client = aClient();
+      client.changes = {
+        floor: [
+          { path: 'README.md', change: 'modified' },
+          { path: 'b.ts', change: 'renamed', from: 'a.ts' },
+        ],
+      };
+      return client;
+    };
+    const renderGit = (client = changedClient()) =>
+      renderWithOffice(<FilesPage />, {
+        client,
+        snapshot: gitFloor(),
+        route: '/floors/floor-1/files',
+        path: '/floors/:floorId/files',
+      });
+    const panel = () => screen.findByRole('region', { name: 'Changes' });
+    const commitCalls = (client: FakeOfficeClient) =>
+      client.commands.filter((command) => command.name === 'files.commit');
+
+    it('ticks every change at first, and keeps the button off without a message or a tick', async () => {
+      // Arrange
+      const { user } = renderGit();
+      const changes = await panel();
+      const button = () => within(changes).getByRole('button', { name: 'Commit (2)' });
+      const ticks = () =>
+        within(changes)
+          .getAllByRole('checkbox')
+          .map((box) => (box instanceof HTMLInputElement ? box.checked : undefined));
+
+      // Act
+      const start = { ticks: ticks(), off: button().hasAttribute('disabled') };
+      await user.type(within(changes).getByRole('textbox', { name: 'Commit message' }), 'Docs');
+      const typed = button().hasAttribute('disabled');
+      await user.click(within(changes).getByRole('checkbox', { name: 'All changes' }));
+      const none = {
+        ticks: ticks(),
+        off: within(changes).getByRole('button', { name: 'Commit (0)' }).hasAttribute('disabled'),
+      };
+      await user.click(within(changes).getByRole('checkbox', { name: 'All changes' }));
+      await user.click(within(changes).getByRole('checkbox', { name: 'b.ts' }));
+      await user.click(within(changes).getByRole('checkbox', { name: 'b.ts' }));
+      await user.click(within(changes).getByRole('checkbox', { name: 'README.md' }));
+
+      // Assert
+      expect({ start, typed, none, one: ticks() }).toEqual({
+        start: { ticks: [true, true, true], off: true },
+        typed: false,
+        none: { ticks: [false, false, false], off: true },
+        one: [false, false, true],
+      });
+    });
+
+    it('commits the ticked paths with the message, shows the hash and reads the changes again', async () => {
+      // Arrange
+      const client = changedClient();
+      client.commandResults['files.commit'] = Ok('abc1234');
+      const { user } = renderGit(client);
+      const changes = await panel();
+      await user.click(within(changes).getByRole('checkbox', { name: 'b.ts' }));
+      await user.type(within(changes).getByRole('textbox', { name: 'Commit message' }), 'Docs');
+      client.changes = { floor: [{ path: 'b.ts', change: 'renamed', from: 'a.ts' }] };
+
+      // Act
+      await user.click(within(changes).getByRole('button', { name: 'Commit (1)' }));
+
+      // Assert
+      expect(
+        await within(changes).findByText('Committed as abc1234. Nothing was pushed.'),
+      ).toBeInTheDocument();
+      const box = within(changes).getByRole('textbox', { name: 'Commit message' });
+      expect({
+        sent: commitCalls(client).map((command) => command.input),
+        message: box instanceof HTMLTextAreaElement ? box.value : undefined,
+        rows: await within(changes).findByRole('button', { name: /b\.ts/ }),
+      }).toEqual({
+        sent: [{ floorId: 'floor-1', workspaceId: 'floor', paths: ['README.md'], message: 'Docs' }],
+        message: '',
+        rows: expect.anything(),
+      });
+      await waitFor(() =>
+        expect(within(changes).queryByRole('button', { name: /README/ })).toBeNull(),
+      );
+    });
+
+    it('keeps the message when the office refuses the commit', async () => {
+      // Arrange
+      const client = changedClient();
+      client.commandResults['files.commit'] = Fail(
+        new OfficeFailure({ name: 'WorkspaceFailure', message: 'hook said no' }),
+      );
+      const { user } = renderGit(client);
+      const changes = await panel();
+      await user.type(within(changes).getByRole('textbox', { name: 'Commit message' }), 'Docs');
+
+      // Act
+      await user.click(within(changes).getByRole('button', { name: 'Commit (2)' }));
+
+      // Assert
+      await waitFor(() => expect(commitCalls(client)).toHaveLength(1));
+      const box = await within(changes).findByRole('textbox', { name: 'Commit message' });
+      await waitFor(() => expect(box).not.toBeDisabled());
+      expect({
+        message: box instanceof HTMLTextAreaElement ? box.value : undefined,
+        done: within(changes).queryByRole('status'),
+      }).toEqual({ message: 'Docs', done: null });
+    });
+
+    it('says it is committing while the office works', async () => {
+      // Arrange
+      const client = changedClient();
+      client.heldCommands.add('files.commit');
+      const { user } = renderGit(client);
+      const changes = await panel();
+      await user.type(within(changes).getByRole('textbox', { name: 'Commit message' }), 'Docs');
+
+      // Act
+      await user.click(within(changes).getByRole('button', { name: 'Commit (2)' }));
+
+      // Assert
+      expect(await within(changes).findByRole('button', { name: 'Committing…' })).toBeDisabled();
+      await act(async () => client.releaseCommands());
+    });
+
+    it('offers no commit in a copy’s workspace or on a floor without git', async () => {
+      // Arrange
+      const copy = changedClient();
+      copy.workspaceList = [
+        ...copy.workspaceList,
+        { id: 'task-3', kind: 'copy', name: 'Notes', path: '/office/copies/task-3/files' },
+      ];
+      copy.changes['task-3'] = [{ path: 'a.md', change: 'added' }];
+      copy.listings['task-3:'] = { entries: [], truncated: false };
+
+      // Act
+      const plain = renderPage(changedClient());
+      const plainChanges = await panel();
+      const noGit = within(plainChanges).queryByRole('textbox');
+      plain.unmount();
+      renderWithOffice(<FilesPage />, {
+        client: copy,
+        snapshot: gitFloor(),
+        route: '/floors/floor-1/files?workspace=task-3',
+        path: '/floors/:floorId/files',
+      });
+      const copied = await panel();
+      await within(copied).findByRole('button', { name: /a\.md/ });
+
+      // Assert
+      expect({
+        noGit,
+        copy: within(copied).queryByRole('textbox'),
+        ticks: within(copied).queryAllByRole('checkbox'),
+      }).toEqual({
+        noGit: null,
+        copy: null,
+        ticks: [],
+      });
+    });
+
+    it('commits in a task’s worktree, even on a floor without git', async () => {
+      // Arrange
+      const client = changedClient();
+      client.workspaceList = [
+        ...client.workspaceList,
+        { id: 'task-1', kind: 'worktree', name: 'Fix', path: '/w/ada', branch: 'office/ada' },
+      ];
+      client.listings['task-1:'] = { entries: [], truncated: false };
+      client.changes['task-1'] = [{ path: 'a.md', change: 'added' }];
+      renderWithOffice(<FilesPage />, {
+        client,
+        route: '/floors/floor-1/files?workspace=task-1',
+        path: '/floors/:floorId/files',
+      });
+
+      // Act
+      const changes = await panel();
+
+      // Assert
+      expect(
+        await within(changes).findByRole('textbox', { name: 'Commit message' }),
+      ).toBeInTheDocument();
+    });
+
+    it('speaks Portuguese', async () => {
+      // Arrange
+      renderGit();
+      const changes = await panel();
+      act(() => {
+        void i18n.changeLanguage('pt-PT');
+      });
+
+      // Assert
+      expect(
+        await within(changes).findByRole('textbox', { name: 'Mensagem do commit' }),
+      ).toBeInTheDocument();
+      expect(within(changes).getByRole('button', { name: 'Fazer commit (2)' })).toBeInTheDocument();
+    });
+  });
+
   describe('workspaces', () => {
     it('picks a task’s worktree, and goes back to the floor’s folder', async () => {
       // Arrange

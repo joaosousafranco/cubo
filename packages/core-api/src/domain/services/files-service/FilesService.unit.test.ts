@@ -249,6 +249,130 @@ describe('FilesService', () => {
     });
   });
 
+  describe('commit', () => {
+    const head = async () => (await git(folder, 'log', '-1', '--format=%s')).trim();
+
+    it('commits the chosen changes and gives the hash, a rename with its old path', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), '# Orders API\n');
+      await writeFile(join(folder, 'old.ts'), 'older\n');
+      await git(folder, 'mv', 'old.ts', 'new.ts');
+      const built = await office({ git: {} });
+
+      // Act
+      const [hash, failure] = await built.filesService.commit(
+        'floor-1',
+        'floor',
+        ['new.ts', 'README.md', './README.md'],
+        'Rename and document',
+      );
+
+      // Assert
+      expect({
+        failure,
+        hash,
+        subject: await head(),
+        left: await git(folder, 'status', '--porcelain=v1'),
+        tree: (await git(folder, 'ls-tree', '-r', '--name-only', 'HEAD'))
+          .split('\n')
+          .filter(Boolean),
+      }).toEqual({
+        failure: undefined,
+        hash: expect.stringMatching(/^[0-9a-f]{7,}$/),
+        subject: 'Rename and document',
+        left: '',
+        tree: ['README.md', 'new.ts'],
+      });
+    });
+
+    it('commits in the worktree of a task', async () => {
+      // Arrange
+      await writeFile(join(folder, 'notes.md'), 'notes\n');
+      const built = await office({}, [aTask({ status: 'idle', worktree: worktree() })]);
+
+      // Act
+      const [, failure] = await built.filesService.commit(
+        'floor-1',
+        'task-1',
+        ['notes.md'],
+        'Notes',
+      );
+
+      // Assert
+      expect({ failure, subject: await head() }).toEqual({ failure: undefined, subject: 'Notes' });
+    });
+
+    it('refuses a copy’s workspace and a floor without git', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), 'changed\n');
+      const copy = { taskId: 'task-1', source: folder, path: join(parent, 'copy') };
+      const plain = await office({}, [aTask({ status: 'idle', copy })]);
+
+      // Act
+      const [, refused] = await plain.filesService.commit('floor-1', 'task-1', ['README.md'], 'No');
+      const [, noGit] = await plain.filesService.commit('floor-1', 'floor', ['README.md'], 'No');
+
+      // Assert
+      expect({ copy: refused, noGit, subject: await head() }).toEqual({
+        copy: new WorkspaceFailure(
+          'A copy is not a git repository, so nothing can be committed in it.',
+        ),
+        noGit: new WorkspaceFailure(
+          'This folder is not a git repository, so nothing can be committed in it.',
+        ),
+        subject: 'First',
+      });
+    });
+
+    it('refuses a path that is not among the changes, git’s own folder, and an empty path', async () => {
+      // Arrange
+      await writeFile(join(folder, 'README.md'), 'changed\n');
+      const built = await office({ git: {} });
+
+      // Act
+      const results = await Promise.all(
+        ['old.ts', '.git/config', '', '../x'].map(async (path) => {
+          const [, failure] = await built.filesService.commit(
+            'floor-1',
+            'floor',
+            ['README.md', path],
+            'No',
+          );
+          return failure;
+        }),
+      );
+
+      // Assert
+      expect({ results, subject: await head() }).toEqual({
+        results: [
+          new InvalidPathFailure('old.ts'),
+          new InvalidPathFailure('.git/config'),
+          new InvalidPathFailure(''),
+          new InvalidPathFailure('../x'),
+        ],
+        subject: 'First',
+      });
+    });
+
+    it('fails for an unknown floor or workspace, and when git cannot be read', async () => {
+      // Arrange
+      const built = await office({ git: {} });
+      const notRepository = await office({ git: {}, path: parent });
+
+      // Act
+      const [, floor] = await built.filesService.commit('nope', 'floor', ['a'], 'A');
+      const [, workspace] = await built.filesService.commit('floor-1', 'task-9', ['a'], 'A');
+      const [, git] = await notRepository.filesService.commit('floor-1', 'floor', ['a'], 'A');
+
+      // Assert
+      expect({ floor, workspace, git: git instanceof WorkspaceFailure }).toEqual({
+        floor: new FloorNotFoundFailure('nope'),
+        workspace: new WorkspaceNotFoundFailure('task-9'),
+        git: true,
+      });
+    });
+  });
+
   describe('diff', () => {
     it('compares a file with its last commit, a deleted file included', async () => {
       // Arrange
@@ -483,6 +607,7 @@ describe('FilesService', () => {
         original: async () => Ok(undefined),
         atBase: async () => Ok(undefined),
         sinceBase: async () => Ok(many),
+        commit: async () => Ok('abc1234'),
       };
       const service = new FilesService(
         built.floors,
@@ -521,6 +646,7 @@ describe('FilesService', () => {
           original: async () => Ok(undefined),
           atBase: async () => Ok(undefined),
           sinceBase: async () => Fail(new WorkspaceFailure('x')),
+          commit: async () => Ok('abc1234'),
         },
         { open: () => undefined },
         built.copies,
