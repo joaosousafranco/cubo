@@ -58,9 +58,7 @@ export class ColleagueTools extends ToolFamily {
         input: z.object({
           agentType: z
             .string()
-            .describe(
-              'The agent type that does this work: its id or title, also one you proposed in this task with agent_types_propose.',
-            ),
+            .describe('The agent type that does this work: its id or title, or one you proposed.'),
           brief: z
             .string()
             .describe(
