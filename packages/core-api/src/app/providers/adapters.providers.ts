@@ -48,6 +48,7 @@ import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePs
 import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
+import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
@@ -86,7 +87,13 @@ import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
 import { SpeechModel } from '../../domain/ports/Speech';
-import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
+import {
+  Clock,
+  FolderInspector,
+  FolderRemover,
+  IdGenerator,
+  TextDigest,
+} from '../../domain/ports/System';
 import { TaskCopies } from '../../domain/ports/TaskCopies';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { TestBrowsers } from '../../domain/ports/TestBrowsers';
@@ -197,6 +204,7 @@ export const adaptersProviders: Provider[] = [
   { provide: CheckCommands, useClass: ShellCheckCommands },
   { provide: Checkpoints, useClass: FolderCheckpoints },
   { provide: Clock, useClass: SystemClock },
+  { provide: TextDigest, useClass: NodeTextDigest },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },

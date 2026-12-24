@@ -1,5 +1,5 @@
 import { Fail, type Failure, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -27,6 +27,7 @@ import { IdGenerator } from '../../ports/System';
 import { SkillLibrary } from '../skill-library/SkillLibrary';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillSources } from '../skill-sources/SkillSources';
+import { TaskRunner } from '../task-runner/TaskRunner';
 
 /** An item on a list of floors, rather than on every floor. */
 type OnFloors<T> = T & { readonly floors: readonly string[] };
@@ -46,6 +47,8 @@ export class FloorLibraryService {
     private readonly events: OfficeEvents,
     private readonly ids: IdGenerator,
     private readonly floorLibrary: FloorLibrary,
+    /** Hears of each change, so the people at work read their floor's library as it is now. */
+    @Inject(forwardRef(() => TaskRunner)) private readonly runner: TaskRunner,
   ) {}
 
   /**
@@ -85,7 +88,7 @@ export class FloorLibraryService {
             hiddenTypes: this.floorLibrary.withId(floor.hiddenTypes, agentTypeId),
           });
     if (removeFailure) return Fail(removeFailure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -121,7 +124,7 @@ export class FloorLibraryService {
       hiddenSkills: this.floorLibrary.withId(floor.hiddenSkills, skillId),
     });
     if (saveFailure) return Fail(saveFailure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -151,7 +154,7 @@ export class FloorLibraryService {
     const hiddenSkills = floor.hiddenSkills!.filter((id) => id !== skillId);
     const [, saveFailure] = await this.floors.save({ ...floor, hiddenSkills });
     if (saveFailure) return Fail(saveFailure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(undefined);
   }
 
@@ -194,7 +197,7 @@ export class FloorLibraryService {
     const copy: AgentType = { ...rest, id: this.ids.newId('copy'), builtIn: false, floorId };
     const [, failure] = await this.agentTypes.save(copy);
     if (failure) return Fail(failure);
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return Ok(copy);
   }
 
@@ -207,7 +210,7 @@ export class FloorLibraryService {
   async leaveFloor(floorId: string): Promise<Result<void, StorageFailure>> {
     const left = await this.leave(floorId);
     // The windows are told even when a step failed: the ones before it already removed what they did.
-    this.events.publish({ type: 'office.changed' });
+    await this.changed();
     return left;
   }
 
@@ -321,5 +324,11 @@ export class FloorLibraryService {
       if (saveFailure) return Fail(saveFailure);
     }
     return Ok(undefined);
+  }
+
+  /** The windows are told, and the people at work whose instructions now read differently pick them up on their next turn. */
+  private async changed(): Promise<void> {
+    this.events.publish({ type: 'office.changed' });
+    await this.runner.refreshInstructions();
   }
 }
