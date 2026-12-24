@@ -146,13 +146,11 @@ export class OfficeQueries {
       ...this.buildOf(this.consoleBuild.id()),
       connectors,
       skills: this.skills.list().map((skill) => this.skillView(skill)),
-      skillProposals: this.skills
-        .proposals()
-        .map((skill) => ({
-          ...this.skillView(skill),
-          text: skill.text,
-          proposal: skill.proposal,
-        })),
+      skillProposals: this.skills.proposals().map((skill) => ({
+        ...this.skillView(skill),
+        text: skill.text,
+        proposal: skill.proposal,
+      })),
       ...this.workshopViews(),
       playbooks: this.playbooks
         .list()
