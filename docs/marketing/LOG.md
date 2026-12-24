@@ -16,10 +16,10 @@ What was published, what the team delivered and what changed in the strategy, ne
 - 2026-12-23 · published · Cubo is listed in the official ACP clients directory (Teams and automation): PR #3189 merged by the ACP maintainers
 - 2026-12-23 · delivered · Series clips 1-3 by the Documentation Producer (marketing team, review desk Reel, folder floor), merged in #52; posts 1 and 2 drafted for LinkedIn and Instagram (29 and 31 December)
 - 2026-12-23 · published · PR adding Cubo to the ACP clients directory, Teams and automation table (https://github.com/agentclientprotocol/agent-client-protocol/pull/3189)
-- 2026-12-23 · published · Replies on the LinkedIn launch post to a commenter (thanks) and a commenter (worktree sprawl: Cubo removes a task's worktree on close)
+- 2026-12-23 · published · Replies on the LinkedIn launch post to two commenters (a thank-you, and worktree sprawl: Cubo removes a task's worktree on close)
 - 2026-12-23 · decision · The maintainer gave a standing authorization: publish and reply to comments without asking for approval
 - 2026-12-23 · published · Modmail to r/ClaudeAI asking to review the removed launch post (approved by the maintainer); delivery unconfirmed, watch the inbox for an answer
-- 2026-12-23 · published · Reply to a commenter's comment on the LinkedIn launch post (review desk and failing checks), approved by the maintainer
+- 2026-12-23 · published · Reply to a comment on the LinkedIn launch post (review desk and failing checks), approved by the maintainer
 - 2026-12-23 · decision · The maintainer asked the director to watch the LinkedIn launch post's comments for two days (until 2026-12-25) and reply, especially to real conversations
 - 2026-12-23 · published · Instagram Reel reposted uncropped (9:16); the first upload, cropped to a square by Instagram, was deleted at the maintainer's request
 - 2026-12-23 · published · Launch day at the maintainer's request: LinkedIn (with the link in a first comment), Instagram Reel and r/ClaudeAI (removed by the moderators)
