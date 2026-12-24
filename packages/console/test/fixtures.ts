@@ -1,5 +1,6 @@
 import type { Notice, NoticeBody } from '@cubo/contract/contract/Notices';
 import type {
+  AgentTypeProposalView,
   AgentTypeView,
   AppView,
   DesignView,
@@ -9,6 +10,7 @@ import type {
   NotebookEntryView,
   OfficeSnapshot,
   RuleView,
+  SkillProposalView,
   StaffMemberView,
   TaskView,
 } from '@cubo/contract/contract/OfficeSnapshot';
@@ -62,6 +64,28 @@ export function anAgentType(overrides: Partial<AgentTypeView> = {}): AgentTypeVi
     harnessId: 'claude-code',
     defaultRunMode: 'manual',
     builtIn: true,
+    ...overrides,
+  };
+}
+
+export function anAgentTypeProposal(
+  overrides: Partial<AgentTypeProposalView> = {},
+): AgentTypeProposalView {
+  return {
+    ...anAgentType({ id: 'doc-writer', title: 'Doc Writer', builtIn: false }),
+    proposal: { taskId: 'task-1', taskTitle: 'Fix the VAT rounding', name: 'Ada' },
+    ...overrides,
+  };
+}
+
+export function aSkillProposal(overrides: Partial<SkillProposalView> = {}): SkillProposalView {
+  return {
+    id: 'vat-rules',
+    description: 'How VAT is rounded.',
+    userInvocable: false,
+    text: '---\nname: vat-rules\n---\nRound half up.',
+    builtIn: false,
+    proposal: { taskId: 'task-1', taskTitle: 'Fix the VAT rounding', name: 'Ada' },
     ...overrides,
   };
 }
@@ -145,6 +169,8 @@ export function aSnapshot(overrides: Partial<OfficeSnapshot> = {}): OfficeSnapsh
     spec: [],
     specChanges: [],
     scripts: [],
+    agentTypeProposals: [],
+    skillProposals: [],
     ...overrides,
   };
 }

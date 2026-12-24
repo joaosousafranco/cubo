@@ -10,6 +10,7 @@ import type { ColleagueTools } from '../colleague-tools/ColleagueTools';
 import type { ConnectorTools } from '../connector-tools/ConnectorTools';
 import type { DesignTools } from '../design-tools/DesignTools';
 import type { LeadTools } from '../lead-tools/LeadTools';
+import type { LibraryTools } from '../library-tools/LibraryTools';
 import type { NotebookTools } from '../notebook-tools/NotebookTools';
 import type { OfficeTool } from '../office-tool/OfficeTool';
 import type { ReviewTools } from '../review-tools/ReviewTools';
@@ -66,6 +67,7 @@ function toolbox(types: AgentType[]) {
     family<DesignTools>(),
     family<ReviewTools>('delivery_report'),
     family<ScriptTools>('scripts_propose'),
+    family<LibraryTools>('skills_propose', 'agent_types_propose'),
     family<SpecTools>('spec_read'),
     models.officeTools,
   );
@@ -87,6 +89,8 @@ describe('TaskToolbox', () => {
         'web_click',
         'delivery_report',
         'scripts_propose',
+        'skills_propose',
+        'agent_types_propose',
         'spec_read',
       ]);
     });
@@ -100,8 +104,24 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'web_click', 'delivery_report', 'scripts_propose', 'spec_read'],
-        ['delegate', 'browser_run_tests', 'delivery_report', 'scripts_propose', 'spec_read'],
+        [
+          'delegate',
+          'web_click',
+          'delivery_report',
+          'scripts_propose',
+          'skills_propose',
+          'agent_types_propose',
+          'spec_read',
+        ],
+        [
+          'delegate',
+          'browser_run_tests',
+          'delivery_report',
+          'scripts_propose',
+          'skills_propose',
+          'agent_types_propose',
+          'spec_read',
+        ],
       ]);
     });
 
@@ -117,8 +137,21 @@ describe('TaskToolbox', () => {
         'terminal_run',
         'web_click',
         'delivery_report',
+        'skills_propose',
+        'agent_types_propose',
         'spec_read',
       ]);
+    });
+
+    it('keeps the skills tool from a type that may not write, which has no folder to write one in', async () => {
+      // Act
+      const tools = await names(
+        toolbox([anAgentType({ id: 'own', builtIn: false, mayWrite: false })]),
+      );
+
+      // Assert
+      expect(tools).not.toContain('skills_propose');
+      expect(tools).toContain('agent_types_propose');
     });
   });
 
@@ -132,8 +165,22 @@ describe('TaskToolbox', () => {
 
       // Assert
       expect(tools).toEqual([
-        ['delegate', 'delivery_report', 'scripts_propose', 'spec_read'],
-        ['delegate', 'delivery_report', 'scripts_propose', 'spec_read'],
+        [
+          'delegate',
+          'delivery_report',
+          'scripts_propose',
+          'skills_propose',
+          'agent_types_propose',
+          'spec_read',
+        ],
+        [
+          'delegate',
+          'delivery_report',
+          'scripts_propose',
+          'skills_propose',
+          'agent_types_propose',
+          'spec_read',
+        ],
       ]);
     });
   });

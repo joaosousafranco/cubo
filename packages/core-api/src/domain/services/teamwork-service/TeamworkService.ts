@@ -15,6 +15,8 @@ import type { Floor } from '../../models/Floor';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { IntendedChanges } from '../../models/IntendedChanges';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { LibraryProposals } from '../../models/LibraryProposals';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SpecChangeText } from '../../models/SpecChangeText';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Staffing } from '../../models/Staffing';
@@ -110,6 +112,7 @@ export class TeamworkService {
     private readonly specChangeText: SpecChangeText,
     @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
     private readonly reservations: StaffReservations,
+    private readonly libraryProposals: LibraryProposals,
   ) {}
 
   /** Who works on the calling task's floor, oldest hire first. */
@@ -177,7 +180,7 @@ export class TeamworkService {
     if (unknown) return Fail(unknown);
     const [plan, planFailure] = await this.floorplan(from.floorId);
     if (planFailure) return Fail(planFailure);
-    const [target, typeFailure] = this.findType(plan.types, input.agentType);
+    const [target, typeFailure] = this.findType(plan, input.agentType, from);
     if (typeFailure) return Fail(typeFailure);
     const [chosen, choiceFailure] = this.choose(plan, target, input.to);
     if (choiceFailure) return Fail(choiceFailure);
@@ -283,7 +286,7 @@ export class TeamworkService {
     const [plan, planFailure] = await this.floorplan(from.floorId);
     if (planFailure) return Fail(planFailure);
     const named = input.agentType?.trim();
-    const [type, typeFailure] = named ? this.findType(plan.types, named) : [undefined, undefined];
+    const [type, typeFailure] = named ? this.findType(plan, named, from) : [undefined, undefined];
     if (typeFailure) return Fail(typeFailure);
     const [started, failure] = await this.tasks.create({
       floorId: from.floorId,
@@ -540,11 +543,15 @@ export class TeamworkService {
 
   /** An agent type by its id or its title, as an agent names it. */
   private findType(
-    types: readonly AgentType[],
+    plan: Pick<Floorplan, 'types' | 'tasks'>,
     name: string,
+    from: Task,
   ): Result<AgentType, DelegationRefusedFailure> {
     const wanted = name.trim().toLowerCase();
-    const choices = types.filter((type) => !type.hidden);
+    // A type another task proposed is not the office's to hand work to until the user keeps it.
+    const choices = plan.types.filter(
+      (type) => !type.hidden && this.libraryProposals.visibleTo(type.proposal, from, plan.tasks),
+    );
     const found = choices.find(
       (type) => type.id.toLowerCase() === wanted || type.title.toLowerCase() === wanted,
     );

@@ -35,6 +35,8 @@ import { NotebookEntryCard } from '../rules/NotebookTab';
 import { allPicked, CopyConflicts, type Picks } from './CopyConflicts';
 import { PacketChanges } from './PacketChanges';
 import { allSpecPicked, PacketSpec, type SpecPicks } from './PacketSpec';
+import { ProposedAgentTypeCard } from './ProposedAgentTypeCard';
+import { ProposedSkillCard } from './ProposedSkillCard';
 import { RaceCompare } from './RaceCompare';
 
 /**
@@ -134,6 +136,12 @@ export function ReviewPacket({ task }: { task: TaskView }) {
   );
   const scripts = snapshot.scripts.filter(
     (script) => !script.kept && script.source.kind === 'task' && script.source.taskId === task.id,
+  );
+  const agentTypeProposals = snapshot.agentTypeProposals.filter(
+    ({ proposal }) => proposal.taskId === task.id,
+  );
+  const skillProposals = snapshot.skillProposals.filter(
+    ({ proposal }) => proposal.taskId === task.id,
   );
 
   const act = async (action: () => Promise<unknown>) => {
@@ -266,6 +274,32 @@ export function ReviewPacket({ task }: { task: TaskView }) {
           <ul className="flex flex-col gap-2">
             {scripts.map((script) => (
               <KeptScriptCard key={script.id} script={script} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {agentTypeProposals.length > 0 && (
+        <section aria-labelledby="packet-agent-types" className="flex flex-col gap-2">
+          <h3 id="packet-agent-types" className="text-sm font-semibold">
+            {t('review.agentTypes', { name })}
+          </h3>
+          <ul className="flex flex-col gap-2">
+            {agentTypeProposals.map((agentType) => (
+              <ProposedAgentTypeCard key={agentType.id} agentType={agentType} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {skillProposals.length > 0 && (
+        <section aria-labelledby="packet-skills" className="flex flex-col gap-2">
+          <h3 id="packet-skills" className="text-sm font-semibold">
+            {t('review.skills', { name })}
+          </h3>
+          <ul className="flex flex-col gap-2">
+            {skillProposals.map((skill) => (
+              <ProposedSkillCard key={skill.id} skill={skill} />
             ))}
           </ul>
         </section>
