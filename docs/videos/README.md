@@ -31,8 +31,8 @@ zsh docs/videos/make.sh all both      # every video, both languages (about 40 mi
 zsh docs/videos/make.sh review pt     # one video, one language
 ```
 
-For each video, `make.sh` starts a fresh office (`start-office.sh <language> [empty|review|attention]`, which keeps its private
-`DEMO_DIR` in `$TMPDIR/cubo-docs-videos.dir`), films it (`record.mjs <video> <language>`) and builds the MP4, the still image
+For each video, `make.sh` starts a fresh office (`start-office.sh <language> [empty|review|attention]`, which uses the private
+`DEMO_DIR` that `make.sh` made with `mktemp -d`), films it (`record.mjs <video> <language>`) and builds the MP4, the still image
 and `durations.json` (`build.mjs <video> <language>`). Then:
 
 1. Copy the lengths from `durations.json` into `DOCS_OVERVIEW_VIDEO` and `DOCS_VIDEO_GROUPS` in `DocsCatalogue.ts`.
