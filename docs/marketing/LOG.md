@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-24 · published · Comment in the r/ClaudeAI weekly "Show us what you've created with Claude!" thread, the venue the moderators pointed to after keeping the removal
 - 2026-12-23 · published · Cubo is listed in the official ACP clients directory (Teams and automation): PR #3189 merged by the ACP maintainers
 - 2026-12-23 · delivered · Series clips 1-3 by the Documentation Producer (marketing team, review desk Reel, folder floor), merged in #52; posts 1 and 2 drafted for LinkedIn and Instagram (29 and 31 December)
 - 2026-12-23 · published · PR adding Cubo to the ACP clients directory, Teams and automation table (https://github.com/agentclientprotocol/agent-client-protocol/pull/3189)
@@ -57,6 +58,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Published
 
+- 2026-12-24 · Reddit r/ClaudeAI (weekly showcase thread comment) · https://www.reddit.com/r/ClaudeAI/comments/1ys5bg5/show_us_what_youve_created_with_claude/19ukyn2plab8g/ · text in the Activity entry; moderators' answer to the modmail: "We are going with the bot's determination for your post. Feel free to comment in the relevant megathread."
 - 2026-12-23 · GitHub PR agentclientprotocol · https://github.com/agentclientprotocol/agent-client-protocol/pull/3189 · drafts/2027-01-06-acp-clients-directory-pr.md · merged 2026-12-23
 - 2026-12-23 · Instagram (Reel) · https://www.instagram.com/mrshogun/reel/DhS2gbjI0zs/ · drafts/2026-12-23-instagram-launch-reel-repost.md
 - 2026-12-23 · Reddit r/ClaudeAI · https://www.reddit.com/r/ClaudeAI/comments/1yrt2t1/i_built_a_free_desktop_app_where_claude_code/ · drafts/2027-01-20-reddit-claudeai-launch.md · removed by the subreddit moderators
