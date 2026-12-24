@@ -110,7 +110,7 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
 
       // Assert
       expect(await readFile(join(worktreeOf(taskId), '.cubo', '.gitignore'), 'utf8')).toBe(
-        'attachments/\nscripts/\n.gitignore\n',
+        'attachments/\nscripts/\nproposals/\n.gitignore\n',
       );
     });
 
@@ -233,8 +233,8 @@ describe('Shipping a task’s branch (end to end with a real ACP agent process)'
         ),
         status: await git(worktreeOf(taskId), 'status', '--porcelain', '--untracked-files=all'),
       }).toEqual({
-        before: 'attachments/\nscripts/\n.gitignore\n',
-        after: 'attachments/\nscripts/\n.gitignore\n',
+        before: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
+        after: 'attachments/\nscripts/\nproposals/\n.gitignore\n',
         attachmentsIgnore: '*\n',
         status: '',
       });

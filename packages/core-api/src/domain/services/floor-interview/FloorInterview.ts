@@ -142,7 +142,7 @@ export class FloorInterview {
     if (failure) return Fail(failure);
     const [all, typesFailure] = await this.agentTypes.list();
     if (typesFailure) return Fail(typesFailure);
-    const types = all.filter((type) => !type.temporary && !type.hidden);
+    const types = all.filter((type) => !type.temporary && !type.hidden && !type.proposal);
     const playbooks = this.playbooks
       .list()
       .filter((playbook) => this.playbookRules.fitsFloor(playbook, floor));

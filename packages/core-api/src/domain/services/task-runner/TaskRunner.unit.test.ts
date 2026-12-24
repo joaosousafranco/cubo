@@ -14,6 +14,7 @@ import { TestModels } from '../../../../test/TestModels';
 import {
   FakeWorktrees,
   FixedClock,
+  ReadableDigest,
   RecordingEvents,
   SequentialIds,
   TEST_NOW,
@@ -29,6 +30,7 @@ import { HarnessUnavailableFailure } from '../../models/HarnessUnavailableFailur
 import { InvalidTaskTransitionFailure } from '../../models/InvalidTaskTransitionFailure';
 import { DEFAULT_SETTINGS, type OfficeSettings } from '../../models/OfficeSettings';
 import type { Rule, RulePlace } from '../../models/Rule';
+import type { Skill } from '../../models/Skill';
 import type { StaffMember } from '../../models/StaffMember';
 import type { Task } from '../../models/Task';
 import { STALLED_TURN } from '../../models/Teamwork';
@@ -124,7 +126,11 @@ function setup(
     settings?: Partial<OfficeSettings>;
     harness?: Harness;
     floor?: Floor;
+    floors?: Floor[];
     agentType?: AgentType;
+    agentTypes?: AgentType[];
+    /** The library's skills a type uses, read each time a session opens or its instructions are refreshed. */
+    skillsFor?: (agentType: AgentType) => readonly Skill[];
     testBrowsers?: FakeTestBrowsers;
     rules?: RuleSource;
     usage?: TokenRecorder;
@@ -140,9 +146,11 @@ function setup(
     opening?: { notebook: string; scripts: string; spec: string };
   } = {},
 ) {
-  const floors = new InMemoryRepository<Floor>([options.floor ?? aFloor()]);
+  const floors = new InMemoryRepository<Floor>(options.floors ?? [options.floor ?? aFloor()]);
   const staff = new InMemoryRepository<StaffMember>(options.staff ?? [aStaffMember()]);
-  const agentTypes = new InMemoryRepository<AgentType>([options.agentType ?? anAgentType()]);
+  const agentTypes = new InMemoryRepository<AgentType>(
+    options.agentTypes ?? [options.agentType ?? anAgentType()],
+  );
   const harnesses = new InMemoryRepository<Harness>([options.harness ?? aHarness()]);
   const tasks = new InMemoryRepository<Task>(options.tasks ?? [aTask()]);
   const events = new RecordingEvents();
@@ -183,7 +191,7 @@ function setup(
       staff,
       agentTypes,
       harnesses,
-      mock<SkillLibrary>({ forType: () => [] }),
+      mock<SkillLibrary>({ forType: options.skillsFor ?? (() => []) }),
       models.floorRules,
       models.floorLibrary,
     ),
@@ -231,9 +239,11 @@ function setup(
     new TurnWatch(clock),
     mock<KeptScriptsService>({ open: async () => options.opening?.scripts ?? '' }),
     mock<SpecService>({ open: () => options.opening?.spec ?? '' }),
+    new ReadableDigest(),
   );
   return {
     clock,
+    agentTypes,
     journal,
     runtime,
     runner,
@@ -2081,6 +2091,278 @@ describe('TaskRunner', () => {
 
         // Assert
         expect([runner.hasSession('task-1'), runtime.lastSession.closed]).toEqual([false, true]);
+      });
+    });
+
+    describe('refreshInstructions', () => {
+      const typeA = anAgentType({ id: 'type-a', title: 'Type A', instructions: 'Rules of A.' });
+      const typeB = anAgentType({ id: 'type-b', title: 'Type B', instructions: 'Rules of B.' });
+      const rita = aStaffMember({ id: 'staff-1', name: 'Rita', agentTypeId: 'type-a' });
+      const sam = aStaffMember({ id: 'staff-2', name: 'Sam', agentTypeId: 'type-b' });
+
+      /** Two people of different types, each with a task whose turn already ended. */
+      async function twoIdle(options: Parameters<typeof setup>[0] = {}) {
+        const context = setup({
+          agentTypes: [typeA, typeB],
+          staff: [rita, sam],
+          tasks: [
+            aTask({ id: 'task-1', staffId: 'staff-1', agentTypeId: 'type-a' }),
+            aTask({ id: 'task-2', staffId: 'staff-2', agentTypeId: 'type-b' }),
+          ],
+          ...options,
+        });
+        await context.journal.load();
+        void context.runner.start('task-1', { kind: 'first' });
+        await flush();
+        void context.runner.start('task-2', { kind: 'first' });
+        await flush();
+        const [first, second] = context.runtime.sessions;
+        first!.finishTurn();
+        second!.finishTurn();
+        await flush();
+        return { ...context, first: first!, second: second! };
+      }
+
+      it('recycles only the people of a type whose instructions changed', async () => {
+        // Arrange
+        const { agentTypes, runner, first, second } = await twoIdle();
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+
+        // Act
+        await runner.refreshInstructions();
+
+        // Assert
+        expect({ first: first.closed, second: second.closed }).toEqual({
+          first: true,
+          second: false,
+        });
+      });
+
+      it('recycles nobody when a save left the instructions as they were', async () => {
+        // Arrange
+        const { agentTypes, runner, first, second } = await twoIdle();
+        await agentTypes.save({ ...typeA });
+        await agentTypes.save({ ...typeB, builtIn: false });
+
+        // Act
+        await runner.refreshInstructions();
+
+        // Assert
+        expect({ first: first.closed, second: second.closed }).toEqual({
+          first: false,
+          second: false,
+        });
+      });
+
+      describe('skills', () => {
+        const skill: Skill = {
+          id: 'tdd',
+          description: 'Write tests first',
+          userInvocable: false,
+          text: 'The body',
+          builtIn: false,
+          createdAt: TEST_NOW,
+          updatedAt: TEST_NOW,
+          floors: ['floor-1'],
+        };
+
+        /** Rita (type A) on floor 1 and on floor 2, Sam (type B) on floor 1: only type A uses the skill. */
+        async function withSkill(current: { skill: Skill }) {
+          const context = setup({
+            floors: [aFloor({ id: 'floor-1' }), aFloor({ id: 'floor-2' })],
+            agentTypes: [typeA, typeB],
+            staff: [
+              rita,
+              aStaffMember({ id: 'staff-3', floorId: 'floor-2', agentTypeId: 'type-a' }),
+              sam,
+            ],
+            tasks: [
+              aTask({ id: 'task-1', staffId: 'staff-1', agentTypeId: 'type-a' }),
+              aTask({ id: 'task-2', floorId: 'floor-2', staffId: 'staff-3' }),
+              aTask({ id: 'task-3', staffId: 'staff-2', agentTypeId: 'type-b' }),
+            ],
+            skillsFor: (agentType) => (agentType.id === 'type-a' ? [current.skill] : []),
+          });
+          await context.journal.load();
+          for (const id of ['task-1', 'task-2', 'task-3']) {
+            void context.runner.start(id, { kind: 'first' });
+            await flush();
+          }
+          for (const session of context.runtime.sessions) session.finishTurn();
+          await flush();
+          return context;
+        }
+
+        it('recycles the people of the types and floors that have a skill whose description changed', async () => {
+          // Arrange
+          const current = { skill };
+          const { runner, runtime } = await withSkill(current);
+          current.skill = { ...skill, description: 'Write the failing test first' };
+
+          // Act
+          await runner.refreshInstructions();
+
+          // Assert
+          expect(runtime.sessions.map((session) => session.closed)).toEqual([true, false, false]);
+        });
+
+        it('recycles nobody when only the body of a skill changed', async () => {
+          // Arrange
+          const current = { skill };
+          const { runner, runtime } = await withSkill(current);
+          current.skill = { ...skill, text: 'A new body', updatedAt: '2026-12-25T00:00:00.000Z' };
+
+          // Act
+          await runner.refreshInstructions();
+
+          // Assert
+          expect(runtime.sessions.map((session) => session.closed)).toEqual([false, false, false]);
+        });
+      });
+
+      it('does not interrupt a turn under way, and recycles its session when the turn ends', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime } = await started({
+          agentTypes: [typeA],
+          staff: [rita],
+          tasks: [aTask({ staffId: 'staff-1', agentTypeId: 'type-a' })],
+        });
+        const [working] = runtime.sessions;
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+
+        // Act
+        await runner.refreshInstructions();
+        const during = { cancelled: working!.cancelled, closed: working!.closed };
+        working!.finishTurn();
+        await flush();
+
+        // Assert
+        expect({ during, closed: working!.closed, live: runner.hasSession('task-1') }).toEqual({
+          during: { cancelled: 0, closed: false },
+          closed: true,
+          live: false,
+        });
+      });
+
+      it('resumes the same session with the new instructions on the next message', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, first } = await twoIdle();
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+        await runner.refreshInstructions();
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'go on' });
+        await flush();
+
+        // Assert
+        const resumed = runtime.requests.at(-1)!;
+        expect({
+          closed: first.closed,
+          resumeSessionId: resumed.resumeSessionId,
+          told: resumed.instructions.includes('New rules of A.'),
+          changed: resumed.instructionsChanged,
+        }).toEqual({
+          closed: true,
+          resumeSessionId: 'session-1',
+          told: true,
+          changed: true,
+        });
+      });
+
+      it('says a resumed session’s instructions changed only when they differ from the last it received', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, journal } = await twoIdle();
+        const received = runtime.requests[0]!.instructions;
+
+        // Act
+        await agentTypes.save({ ...typeA });
+        await runner.recycle('staff-1');
+        void runner.start('task-1', { kind: 'message', text: 'again' });
+        await flush();
+        const unchanged = runtime.requests.at(-1)!.instructionsChanged;
+        runtime.lastSession.finishTurn();
+        await flush();
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+        await runner.refreshInstructions();
+        void runner.start('task-1', { kind: 'message', text: 'and again' });
+        await flush();
+
+        // Assert
+        expect({
+          first: runtime.requests[0]!.instructionsChanged,
+          unchanged,
+          changed: runtime.requests.at(-1)!.instructionsChanged,
+          stored: journal.get('task-1')!.instructionsDigest,
+          storedBefore: `digest:${received}`,
+        }).toEqual({
+          first: undefined,
+          unchanged: false,
+          changed: true,
+          stored: `digest:${runtime.requests.at(-1)!.instructions}`,
+          storedBefore: `digest:${received}`,
+        });
+      });
+
+      it('records no session-restarted notice when the resume works, and one when it does not', async () => {
+        // Arrange
+        const { agentTypes, runner, runtime, journal } = await twoIdle();
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+        await runner.refreshInstructions();
+        runtime.supportsResume = false;
+
+        // Act
+        void runner.start('task-1', { kind: 'message', text: 'go on' });
+        await flush();
+
+        // Assert
+        expect(await transcriptOf(journal)).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: 'notice', text: 'office:session-not-resumed' }),
+          ]),
+        );
+      });
+
+      it('leaves a session open whose instructions it cannot compose now', async () => {
+        // Arrange
+        const { agentTypes, runner, first } = await twoIdle();
+        await agentTypes.remove('type-a');
+
+        // Act
+        await runner.refreshInstructions();
+
+        // Assert
+        expect({ closed: first.closed, live: runner.hasSession('task-1') }).toEqual({
+          closed: false,
+          live: true,
+        });
+      });
+
+      it('leaves alone a session that closed while its instructions were read', async () => {
+        // Arrange
+        const { agentTypes, runner, first } = await twoIdle();
+        const close = vi.spyOn(first, 'close');
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+
+        // Act
+        const refreshing = runner.refreshInstructions();
+        await runner.recycle('staff-1');
+        await refreshing;
+
+        // Assert
+        expect(close).toHaveBeenCalledTimes(1);
+      });
+
+      it('closes a session once when instructions are refreshed twice at the same time', async () => {
+        // Arrange
+        const { agentTypes, runner, first } = await twoIdle();
+        const close = vi.spyOn(first, 'close');
+        await agentTypes.save({ ...typeA, instructions: 'New rules of A.' });
+
+        // Act
+        await Promise.all([runner.refreshInstructions(), runner.refreshInstructions()]);
+
+        // Assert
+        expect(close).toHaveBeenCalledTimes(1);
       });
     });
 

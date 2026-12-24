@@ -49,7 +49,7 @@ import { AttachmentStore } from '../../ports/AttachmentStore';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Checkpoints } from '../../ports/Checkpoints';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { Clock } from '../../ports/System';
+import { Clock, TextDigest } from '../../ports/System';
 import type { CopyOptions } from '../../ports/TaskCopies';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskCopies } from '../../ports/TaskCopies';
@@ -112,6 +112,13 @@ export class TaskRunner {
   private readonly stopRequests = new Set<string>();
   /** Tasks whose session closes when the turn running now ends, because their person changed. */
   private readonly recycling = new Set<string>();
+  /** What each live session was opened with: its instructions (for the types and skills), and their digest (as sent). */
+  private readonly opened = new Map<
+    string,
+    { readonly composed: string; readonly digest: string }
+  >();
+  /** Refreshes of the sessions' instructions run one after another, so a session is not closed twice. */
+  private refreshing: Promise<void> = Promise.resolve();
   private readonly staffing = new Set<string>();
   private readonly unstaffed = new Set<string>();
   /** Tasks with a turn under way, ending included: their queued messages are theirs to send, not the dispatcher's. */
@@ -174,6 +181,8 @@ export class TaskRunner {
     private readonly scripts: KeptScriptsService,
     /** The floor's spec, whose index a task's first prompt carries. */
     private readonly spec: SpecService,
+    /** Tells whether the instructions a resumed session was last given are the ones it would get now. */
+    private readonly digests: TextDigest,
   ) {}
 
   hasSession(taskId: string): boolean {
@@ -494,11 +503,44 @@ export class TaskRunner {
   async recycle(staffId: string): Promise<void> {
     for (const task of this.journal.all()) {
       const session = this.sessions.get(task.id);
-      if (task.staffId !== staffId || !session) continue;
-      if (task.status === 'idle' || task.status === 'stopped')
-        await this.closeSession(task.id, session);
-      else this.recycling.add(task.id);
+      if (task.staffId === staffId && session) await this.recycleTask(task.id, session);
     }
+  }
+
+  /**
+   * An agent type or a skill changed: each live session whose instructions would now read differently is recycled, the
+   * way a person's change does it. Comparing what they would read, not what was edited, leaves alone a save that changed
+   * nothing, a skill's body (read when asked for), and a skill the session's floor or type does not have.
+   */
+  refreshInstructions(): Promise<void> {
+    this.refreshing = this.refreshing.then(() => this.refreshAll());
+    return this.refreshing;
+  }
+
+  private async refreshAll(): Promise<void> {
+    for (const task of this.journal.all()) {
+      const session = this.sessions.get(task.id);
+      if (!session) continue;
+      const [context, failure] = await this.contexts.resolve(task);
+      // A task whose context cannot be read now keeps the session it has, and one that closed meanwhile has none to recycle.
+      if (failure || this.sessions.get(task.id) !== session) continue;
+      if (this.composeFor(context) !== this.opened.get(task.id)!.composed)
+        await this.recycleTask(task.id, session);
+    }
+  }
+
+  private async recycleTask(taskId: string, session: AgentSession): Promise<void> {
+    const status = this.journal.get(taskId)!.status;
+    if (status === 'idle' || status === 'stopped') await this.closeSession(taskId, session);
+    else this.recycling.add(taskId);
+  }
+
+  /** The instructions of the person's type and skills on their floor, without what is fixed for the task (its browser). */
+  private composeFor(context: TaskContext): string {
+    return this.instructions.composeInstructions({
+      ...context,
+      teamwork: this.settings.current().teamwork,
+    });
   }
 
   private async recycleIfAsked(taskId: string, session: AgentSession): Promise<void> {
@@ -612,6 +654,7 @@ export class TaskRunner {
         session.id,
         session.controls,
         this.clock.now(),
+        this.opened.get(taskId)!.digest,
       )[0]!,
     );
     return { session, live: Boolean(live) };
@@ -637,14 +680,13 @@ export class TaskRunner {
     const modelId = this.modelChoice.modelFor(context.member.modelId, harness.tierMap);
     const tools = this.tools.grant(task.id);
     const browser = await this.testBrowserFor(task, context);
-    const instructions = this.instructions.composeInstructions({
-      ...context,
-      teamwork: this.settings.current().teamwork,
-    });
+    const composed = this.composeFor(context);
+    const instructions = browser ? `${composed}\n\n${browser.guide}` : composed;
+    const digest = this.digests.digest(instructions);
     const [session, failure] = await this.runtime.openSession({
       harness,
       cwd,
-      instructions: browser ? `${instructions}\n\n${browser.guide}` : instructions,
+      instructions,
       listener: {
         onActivity: (activity) => {
           this.turnWatch.heard(task.id, activity);
@@ -653,7 +695,12 @@ export class TaskRunner {
         },
         onPermission: (request) => this.permissions.ask(task.id, request),
       },
-      ...(task.sessionId ? { resumeSessionId: task.sessionId } : {}),
+      ...(task.sessionId
+        ? {
+            resumeSessionId: task.sessionId,
+            instructionsChanged: task.instructionsDigest !== digest,
+          }
+        : {}),
       ...(tools ? { tools } : {}),
       ...(browser ? { servers: [browser.server] } : {}),
       // A type whose people may not run commands gets no terminals.
@@ -691,6 +738,7 @@ export class TaskRunner {
       }
       await session.setEffort(effort);
     }
+    this.opened.set(task.id, { composed, digest });
     return Ok(session);
   }
 
@@ -1180,6 +1228,7 @@ export class TaskRunner {
     this.sessions.delete(taskId);
     this.workspaces.delete(taskId);
     this.recycling.delete(taskId);
+    this.opened.delete(taskId);
     await session?.close();
   }
 }

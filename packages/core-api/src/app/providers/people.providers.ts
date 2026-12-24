@@ -10,6 +10,7 @@ import { FloorsService } from '../../domain/services/floors-service/FloorsServic
 import { HarnessesService } from '../../domain/services/harnesses-service/HarnessesService';
 import { HireNamer } from '../../domain/services/hire-namer/HireNamer';
 import { KeptScriptsService } from '../../domain/services/kept-scripts-service/KeptScriptsService';
+import { LibraryProposalsService } from '../../domain/services/library-proposals-service/LibraryProposalsService';
 import { NotebookService } from '../../domain/services/notebook-service/NotebookService';
 import { PeopleLeaving } from '../../domain/services/people-leaving/PeopleLeaving';
 import { PlaybookLibrary } from '../../domain/services/playbook-library/PlaybookLibrary';
@@ -37,6 +38,7 @@ export const peopleProviders: Provider[] = [
   HarnessesService,
   HireNamer,
   KeptScriptsService,
+  LibraryProposalsService,
   NotebookService,
   SpecChangeService,
   SpecService,

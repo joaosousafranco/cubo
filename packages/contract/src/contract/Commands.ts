@@ -18,6 +18,7 @@ import {
   MAX_SCRIPT_USAGE,
   SCRIPT_SCOPES,
 } from '../kernel/KeptScripts';
+import { PROPOSAL_KINDS } from '../kernel/LibraryProposals';
 import { MODEL_TIERS } from '../kernel/Models';
 import { ENTRY_TEXT_MAX, NOTEBOOK_KINDS } from '../kernel/Notebook';
 import { OFFICE_TOOLS } from '../kernel/OfficeTools';
@@ -274,6 +275,7 @@ export const COMMANDS = {
   'skills.update': z.object({ skillId: id, text: z.string().max(100000) }),
   'skills.remove': z.object({ skillId: id, floorId: id.optional() }),
   'skills.copy': z.object({ skillId: id, floorId: id }),
+  'skills.text': z.object({ skillId: id }),
   'skills.file': z.object({ skillId: id, path: z.string().max(500) }),
   'playbooks.add': z.object({ text: z.string().max(50000) }),
   'playbooks.update': z.object({ playbookId: id, text: z.string().max(50000) }),
@@ -309,6 +311,8 @@ export const COMMANDS = {
     scenarios: specScenarios.optional(),
   }),
   'spec.removeRequirement': z.object({ capabilityId: id, requirementId: id }),
+  'libraryProposals.keep': z.object({ kind: z.enum(PROPOSAL_KINDS), id }),
+  'libraryProposals.drop': z.object({ kind: z.enum(PROPOSAL_KINDS), id }),
   'scripts.keep': z.object({ scriptId: id }),
   'scripts.update': z.object({
     scriptId: id,

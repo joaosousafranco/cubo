@@ -7,6 +7,7 @@ import { HiddenAgentTypeFailure } from '../../models/HiddenAgentTypeFailure';
 import { InvalidAgentTypeFailure } from '../../models/InvalidAgentTypeFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { AgentTypesService } from './AgentTypesService';
 
 const STORAGE = new StorageFailure('disk full');
 const INPUT = {
@@ -36,6 +37,19 @@ describe('AgentTypesService', () => {
       expect(office.events.ofType('office.changed')).toHaveLength(1);
     });
 
+    it('creates a proposal, stored with who proposed it', async () => {
+      // Arrange
+      const office = testOffice();
+      const proposal = { taskId: 'task-1', taskTitle: 'Grow', name: 'Rita' };
+
+      // Act
+      const [agentType] = await office.agentTypesService.create(INPUT, 'floor-1', proposal);
+
+      // Assert
+      expect(agentType).toMatchObject({ id: 'type-1', floorId: 'floor-1', proposal });
+      expect(office.agentTypes.find('type-1')?.proposal).toEqual(proposal);
+    });
+
     it('updates an agent type', async () => {
       const office = testOffice();
 
@@ -60,6 +74,57 @@ describe('AgentTypesService', () => {
 
       expect(failure).toBeUndefined();
       expect(office.agentTypes.all()).toEqual([]);
+    });
+  });
+
+  describe('running sessions', () => {
+    const manifest = (title: string) =>
+      `---\ntitle: ${title}\ndescription: ${title} work\nharness: harness-1\nrun-mode: plan\n---\n\nWork.`;
+
+    it.each([
+      ['creating a type', (service: AgentTypesService) => service.create(INPUT)],
+      [
+        'updating a type',
+        (service: AgentTypesService) => service.update('software-engineer', INPUT),
+      ],
+      ['removing a type', (service: AgentTypesService) => service.remove('software-engineer')],
+      [
+        'giving a type a model',
+        (service: AgentTypesService) => service.setModel('software-engineer', 'opus'),
+      ],
+      [
+        'mirroring a registry',
+        (service: AgentTypesService) => service.mirror('reg-1', [manifest('Reviewer')]),
+      ],
+      [
+        'moving a registry’s types',
+        (service: AgentTypesService) => service.refloor('reg-1', ['floor-2']),
+      ],
+      ['forgetting a registry', (service: AgentTypesService) => service.forget('reg-1')],
+    ])('refreshes the instructions of live sessions after %s', async (_, change) => {
+      // Arrange
+      const office = testOffice({ staff: [] });
+      const refresh = vi.spyOn(office.runner, 'refreshInstructions');
+
+      // Act
+      await change(office.agentTypesService);
+
+      // Assert
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes nothing when the change fails', async () => {
+      // Arrange
+      const office = testOffice();
+      const refresh = vi.spyOn(office.runner, 'refreshInstructions');
+
+      // Act
+      await office.agentTypesService.update('unknown', INPUT);
+      await office.agentTypesService.remove('software-engineer');
+      await office.agentTypesService.create({ ...INPUT, harnessId: 'nobody' });
+
+      // Assert
+      expect(refresh).not.toHaveBeenCalled();
     });
   });
 

@@ -55,6 +55,14 @@ export class SkillsController {
     return commandResult(await this.floorLibrary.copySkill(skillId, floorId));
   }
 
+  @Command('skills.text')
+  async text(
+    @CommandInput('skills.text') { skillId }: ParsedCommand<'skills.text'>,
+  ): Promise<CommandResult> {
+    const [text, failure] = this.skills.text(skillId);
+    return commandResult(failure ? Fail(failure) : Ok({ text }));
+  }
+
   @Command('skills.file')
   async file(
     @CommandInput('skills.file') { skillId, path }: ParsedCommand<'skills.file'>,

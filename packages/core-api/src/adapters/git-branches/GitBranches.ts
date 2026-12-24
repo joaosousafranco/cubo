@@ -34,7 +34,7 @@ const SQUASH_AUTHOR = OFFICE_IDENTITY.flatMap(([key, value]) => ['-c', `${key}=$
  * user's branch, even where no ignore file hides it; a file the repository tracks there is project work like the rest.
  * No pathspec names these folders: git refuses to add a path its ignore rules hide when the command names it.
  */
-const OFFICE_SCRATCH = ['.cubo/attachments/', '.cubo/scripts/'];
+const OFFICE_SCRATCH = ['.cubo/attachments/', '.cubo/scripts/', '.cubo/proposals/'];
 
 /** Task branches through git: merged without touching uncommitted work, followed after a fetch, or deleted. */
 @Injectable()

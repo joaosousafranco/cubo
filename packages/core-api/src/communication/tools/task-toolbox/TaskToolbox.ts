@@ -17,6 +17,8 @@ import { DesignTools } from '../design-tools/DesignTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { LeadTools } from '../lead-tools/LeadTools';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { LibraryTools } from '../library-tools/LibraryTools';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { NotebookTools } from '../notebook-tools/NotebookTools';
 import type { OfficeTool } from '../office-tool/OfficeTool';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -64,6 +66,7 @@ export class TaskToolbox {
     designs: DesignTools,
     review: ReviewTools,
     scripts: ScriptTools,
+    library: LibraryTools,
     spec: SpecTools,
     private readonly officeTools: OfficeTools,
   ) {
@@ -82,6 +85,7 @@ export class TaskToolbox {
       designs,
       review,
       scripts,
+      library,
       spec,
     ];
   }
@@ -94,6 +98,8 @@ export class TaskToolbox {
       .flatMap((family) => family.tools())
       .filter((tool) => {
         if (tool.name.startsWith('scripts_') && type?.mayRun === false) return false;
+        // A proposed skill is written in the task's folder, so a type that may not write cannot propose one.
+        if (tool.name === 'skills_propose' && type?.mayWrite === false) return false;
         const family = this.officeToolOf(tool.name);
         return !family || uses.includes(family);
       });

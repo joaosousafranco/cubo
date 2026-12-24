@@ -1,3 +1,4 @@
+import { mock } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType } from '../../../../test/builders';
 import { SECURITY_REVIEW_AS_SHIPPED } from '../../../../test/fixtures/securityReviewAt1978386';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
@@ -6,11 +7,13 @@ import { FixedClock, RecordingEvents, TEST_NOW } from '../../../../test/TestSyst
 import type { AgentType } from '../../models/AgentType';
 import { BUILT_IN_SKILLS, type BuiltInSkill } from '../../models/BuiltInSkills';
 import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
+import { MARKETING_SKILLS } from '../../models/MarketingSkills';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
 import type { Skill } from '../../models/Skill';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
 import { StorageFailure } from '../../models/StorageFailure';
 import type { Identified } from '../../ports/Repository';
+import type { TaskRunner } from '../task-runner/TaskRunner';
 import { SkillLibrary } from './SkillLibrary';
 
 const models = new TestModels();
@@ -34,6 +37,7 @@ async function library(skills: Skill[] = [], types: AgentType[] = []) {
   const agentTypes = new InMemoryRepository<AgentType>(types);
   const events = new RecordingEvents();
   const clock = new FixedClock();
+  const refreshes: string[] = [];
   const skillLibrary = new SkillLibrary(
     repository,
     agentTypes,
@@ -41,12 +45,73 @@ async function library(skills: Skill[] = [], types: AgentType[] = []) {
     clock,
     models.skillFiles,
     models.fingerprint,
+    mock<TaskRunner>({ refreshInstructions: async () => void refreshes.push('refreshed') }),
   );
   const [, failure] = await skillLibrary.load();
-  return { skillLibrary, repository, agentTypes, events, clock, failure };
+  return { skillLibrary, repository, agentTypes, events, clock, failure, refreshes };
 }
 
 describe('SkillLibrary', () => {
+  describe('running sessions', () => {
+    const reg = (skillLibrary: SkillLibrary) =>
+      skillLibrary.mirror('reg-1', [{ text: skillText('lint'), files: [] }]);
+
+    it.each([
+      [
+        'adding a skill',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.add(skillText('new')),
+      ],
+      [
+        'changing a skill',
+        async (skillLibrary: SkillLibrary) =>
+          void skillLibrary.update('mine', skillText('mine', 'Better.')),
+      ],
+      [
+        'setting the floors of a skill',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.setFloors('mine', ['floor-1']),
+      ],
+      [
+        'removing a skill',
+        async (skillLibrary: SkillLibrary) => void (await skillLibrary.remove('mine')),
+      ],
+      ['mirroring a registry', async (skillLibrary: SkillLibrary) => void reg(skillLibrary)],
+      [
+        'moving a registry’s skills',
+        async (skillLibrary: SkillLibrary) => void skillLibrary.refloor('reg-1', ['floor-1']),
+      ],
+      [
+        'dropping a registry’s skill',
+        async (skillLibrary: SkillLibrary) => void (await skillLibrary.forgetSkill('lint')),
+      ],
+    ])('refreshes the instructions of live sessions after %s', async (_, change) => {
+      // Arrange
+      const { skillLibrary, refreshes } = await library([
+        aSkill('mine'),
+        aSkill('lint', { registry: 'reg-1' }),
+      ]);
+
+      // Act
+      await change(skillLibrary);
+
+      // Assert
+      expect(refreshes.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('refreshes nothing when a change is refused', async () => {
+      // Arrange
+      const { skillLibrary, refreshes } = await library([aSkill('mine')]);
+
+      // Act
+      skillLibrary.add('no frontmatter');
+      skillLibrary.update('nope', skillText('nope'));
+      skillLibrary.setFloors('nope', ['floor-1']);
+      await skillLibrary.remove('nope');
+
+      // Assert
+      expect(refreshes).toEqual([]);
+    });
+  });
+
   it('loads the skills, lists them by id and gives an agent type the ones it uses', async () => {
     // Arrange
     const { skillLibrary, failure } = await library([
@@ -83,6 +148,7 @@ describe('SkillLibrary', () => {
       new FixedClock(),
       models.skillFiles,
       models.fingerprint,
+      mock<TaskRunner>(),
     );
 
     // Act
@@ -90,6 +156,23 @@ describe('SkillLibrary', () => {
 
     // Assert
     expect(failure).toBeInstanceOf(StorageFailure);
+  });
+
+  it("answers a skill's own text, and why an unknown skill has none", async () => {
+    // Arrange
+    const { skillLibrary } = await library();
+    const text = skillText('readable');
+    skillLibrary.add(text);
+
+    // Act
+    const found = skillLibrary.text('readable');
+    const [, failure] = skillLibrary.text('gone');
+
+    // Assert
+    expect({ found, failure }).toEqual({
+      found: [text, undefined],
+      failure: new SkillNotFoundFailure('gone'),
+    });
   });
 
   it('adds a skill with the files of its folder, and keeps them when it is edited', async () => {
@@ -273,6 +356,65 @@ describe('SkillLibrary', () => {
     });
   });
 
+  describe('proposed skills', () => {
+    const PROPOSAL = { taskId: 'task-1', taskTitle: 'Grow the project', name: 'Ada' };
+
+    it('keeps a proposal out of the list but reads it by id, and lists proposals apart', async () => {
+      // Arrange
+      const { skillLibrary } = await library([
+        aSkill('kept'),
+        aSkill('zeta', { proposal: PROPOSAL, createdAt: '2026-12-20T10:00:00.000Z' }),
+        aSkill('alpha', { proposal: PROPOSAL, createdAt: '2026-12-19T10:00:00.000Z' }),
+      ]);
+
+      // Act
+      const listed = skillLibrary.list().map((skill) => skill.id);
+      const proposed = skillLibrary.proposals().map((skill) => skill.id);
+
+      // Assert
+      expect({ listed, proposed, read: skillLibrary.get('alpha')?.proposal }).toEqual({
+        listed: ['kept'],
+        proposed: ['alpha', 'zeta'],
+        read: PROPOSAL,
+      });
+    });
+
+    it('adds a proposal with its files, refusing a name the library has', async () => {
+      // Arrange
+      const { skillLibrary, repository } = await library([aSkill('taken')]);
+      const files = [{ path: 'scripts/record.mjs', text: 'run' }];
+
+      // Act
+      const [added] = skillLibrary.add(skillText('record'), 'floor-1', files, PROPOSAL);
+      const [, taken] = skillLibrary.add(skillText('taken'), 'floor-1', [], PROPOSAL);
+
+      // Assert
+      expect(added).toMatchObject({ id: 'record', floors: ['floor-1'], proposal: PROPOSAL, files });
+      expect(repository.find('record')?.proposal).toEqual(PROPOSAL);
+      expect(taken).toEqual(
+        new InvalidSkillFailure('The library already has a skill called taken.'),
+      );
+    });
+
+    it('keeps a proposal: it joins the list', async () => {
+      // Arrange
+      const { skillLibrary, repository, events } = await library([
+        aSkill('record', { proposal: PROPOSAL }),
+      ]);
+
+      // Act
+      const [kept] = skillLibrary.keepProposal('record');
+      const [, missing] = skillLibrary.keepProposal('gone');
+
+      // Assert
+      expect(kept?.proposal).toBeUndefined();
+      expect(skillLibrary.list().map((skill) => skill.id)).toEqual(['record']);
+      expect(repository.find('record')).not.toHaveProperty('proposal');
+      expect(events.events).toContainEqual({ type: 'office.changed' });
+      expect(missing).toEqual(new SkillNotFoundFailure('gone'));
+    });
+  });
+
   describe('built-in skills', () => {
     const BUILT_INS: readonly BuiltInSkill[] = [
       { id: 'delegate', types: ['software-engineer', 'tester'], text: skillText('delegate') },
@@ -378,6 +520,51 @@ describe('SkillLibrary', () => {
       }).toEqual({
         failure: undefined,
         security: [true, true, true, true, true, true, true, true],
+      });
+    });
+
+    it('seeds the marketing skills into an office that predates them, giving them to the types that use them, and not one the user removed', async () => {
+      // Arrange
+      const { skillLibrary, agentTypes } = await library(
+        [],
+        [
+          anAgentType({ id: 'product-marketer', skills: ['mine'] }),
+          anAgentType({ id: 'product-owner', skills: ['mine'] }),
+        ],
+      );
+      const seeds = new InMemoryRepository<Identified>([{ id: 'review-conversion' }]);
+
+      // Act
+      const [, failure] = await skillLibrary.seed(MARKETING_SKILLS, seeds);
+
+      // Assert
+      expect({
+        failure,
+        seeded: skillLibrary.list().map((skill) => skill.id),
+        marketer: (await agentTypes.get('product-marketer'))[0]?.skills,
+        owner: (await agentTypes.get('product-owner'))[0]?.skills,
+      }).toEqual({
+        failure: undefined,
+        seeded: [
+          'audit-search-visibility',
+          'plan-a-launch',
+          'position-the-product',
+          'profile-competitors',
+          'research-customers',
+          'write-a-marketing-plan',
+          'write-marketing-copy',
+        ],
+        marketer: [
+          'mine',
+          'position-the-product',
+          'research-customers',
+          'profile-competitors',
+          'write-marketing-copy',
+          'audit-search-visibility',
+          'plan-a-launch',
+          'write-a-marketing-plan',
+        ],
+        owner: ['mine', 'position-the-product', 'plan-a-launch'],
       });
     });
 

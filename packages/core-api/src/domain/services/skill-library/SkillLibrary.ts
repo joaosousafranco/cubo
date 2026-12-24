@@ -1,5 +1,6 @@
+import type { LibraryProposal } from '@cubo/contract/kernel/LibraryProposals';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import type { SkillSeedsRepository } from '../../../repositories/skill-seeds-repository/SkillSeedsRepository';
@@ -11,7 +12,7 @@ import type { BuiltInSkill } from '../../models/BuiltInSkills';
 import { Fingerprint } from '../../models/Fingerprint';
 import { InvalidSkillFailure } from '../../models/InvalidSkillFailure';
 import { RegistryEntryFailure } from '../../models/RegistryEntryFailure';
-import type { Skill, SkillFile } from '../../models/Skill';
+import type { ProposedSkill, Skill, SkillFile } from '../../models/Skill';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { SkillFiles } from '../../models/SkillFiles';
 import { SkillNotFoundFailure } from '../../models/SkillNotFoundFailure';
@@ -20,6 +21,7 @@ import type { StorageFailure } from '../../models/StorageFailure';
 import { OfficeEvents } from '../../ports/OfficeEvents';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
+import { TaskRunner } from '../task-runner/TaskRunner';
 
 /** What a registry's sync did to the library: the skills it keeps, those whose name was taken, and those it could not read. */
 export type RegistrySkills = {
@@ -40,6 +42,8 @@ export class SkillLibrary {
     private readonly clock: Clock,
     private readonly skillFiles: SkillFiles,
     private readonly fingerprint: Fingerprint,
+    /** Hears of each change, so the people at work read their skills as they are now. */
+    @Inject(forwardRef(() => TaskRunner)) private readonly runner: TaskRunner,
   ) {}
 
   async load(): Promise<Result<void, StorageFailure>> {
@@ -106,13 +110,28 @@ export class SkillLibrary {
     return Ok(undefined);
   }
 
-  /** The skills, by id. */
+  /** The skills, by id; a skill a task proposed is not one of them until you keep it. */
   list(): readonly Skill[] {
-    return [...this.skills.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.skills.values()]
+      .filter((skill) => !skill.proposal)
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /** The skills tasks proposed and you have not kept, oldest first. */
+  proposals(): readonly ProposedSkill[] {
+    return [...this.skills.values()]
+      .filter((skill): skill is ProposedSkill => skill.proposal !== undefined)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   get(skillId: string): Skill | undefined {
     return this.skills.get(skillId);
+  }
+
+  /** A skill's own text: the snapshot leaves it out, the console asks for it when a skill is opened. */
+  text(skillId: string): Result<string, SkillNotFoundFailure> {
+    const skill = this.skills.get(skillId);
+    return skill ? Ok(skill.text) : Fail(new SkillNotFoundFailure(skillId));
   }
 
   /** One of the files a skill's folder keeps, by its path in the folder. */
@@ -128,21 +147,33 @@ export class SkillLibrary {
 
   /**
    * A new skill from its SKILL.md and the other files of its folder; its `name` is its id, which must be free. Added on a
-   * floor, only that floor has it.
+   * floor, only that floor has it. Given who proposed it, it is a proposal: in no list until you keep it.
    */
   add(
     text: string,
     floorId?: string,
     files: readonly SkillFile[] = [],
+    proposal?: LibraryProposal,
   ): Result<Skill, InvalidSkillFailure> {
-    const [skill, invalid] = this.skillFiles.skillFrom(text, this.clock.now(), {
+    const [made, invalid] = this.skillFiles.skillFrom(text, this.clock.now(), {
       ...(floorId ? { floors: [floorId] } : {}),
       files: this.skillFiles.skillFilesFrom(files),
     });
     if (invalid) return Fail(invalid);
-    if (this.skills.has(skill.id)) {
-      return Fail(new InvalidSkillFailure(`The library already has a skill called ${skill.id}.`));
+    if (this.skills.has(made.id)) {
+      return Fail(new InvalidSkillFailure(`The library already has a skill called ${made.id}.`));
     }
+    const skill = proposal ? { ...made, proposal } : made;
+    this.keep(skill);
+    return Ok(skill);
+  }
+
+  /** A proposed skill joins the library. */
+  keepProposal(skillId: string): Result<Skill, SkillNotFoundFailure> {
+    const existing = this.skills.get(skillId);
+    if (!existing) return Fail(new SkillNotFoundFailure(skillId));
+    const { proposal: _proposal, ...rest } = existing;
+    const skill = { ...rest, updatedAt: this.clock.now() };
     this.keep(skill);
     return Ok(skill);
   }
@@ -197,7 +228,7 @@ export class SkillLibrary {
     const [, removeFailure] = await this.repository.remove(skillId);
     if (!removeFailure) this.skills.delete(skillId);
     // The types lost the skill either way, so the windows are told even when its record stays.
-    this.events.publish({ type: 'office.changed' });
+    this.changed();
     return removeFailure ? Fail(removeFailure) : Ok(undefined);
   }
 
@@ -268,7 +299,7 @@ export class SkillLibrary {
   forgetSkill(skillId: string): Promise<Result<void, StorageFailure>> {
     this.skills.delete(skillId);
     const removing = this.repository.remove(skillId);
-    this.events.publish({ type: 'office.changed' });
+    this.changed();
     return removing;
   }
 
@@ -291,6 +322,15 @@ export class SkillLibrary {
   private keep(skill: Skill): void {
     this.skills.set(skill.id, skill);
     void this.repository.save(skill);
+    this.changed();
+  }
+
+  /**
+   * The windows are told, and the people at work whose instructions now read differently pick them up on their next turn
+   * (the library is read as it is in memory, so they see this change already).
+   */
+  private changed(): void {
     this.events.publish({ type: 'office.changed' });
+    void this.runner.refreshInstructions();
   }
 }

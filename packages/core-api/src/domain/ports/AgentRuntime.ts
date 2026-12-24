@@ -51,6 +51,11 @@ export type SessionRequest = {
   readonly instructions: string;
   readonly listener: AgentSessionListener;
   readonly resumeSessionId?: string;
+  /**
+   * The instructions differ from those the resumed session last received. A harness that takes no system prompt is told
+   * them in the next prompt, once.
+   */
+  readonly instructionsChanged?: boolean;
   /** The office's own tools, for this session's agent. */
   readonly tools?: ToolEndpoint;
   /** More MCP servers the agent starts itself, such as its test browser. */
