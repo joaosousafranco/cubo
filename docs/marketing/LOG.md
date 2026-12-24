@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-24 · delivered · Series clips 9, 10, 12 (#60) and clip 4 with a native Reel (#61) by the Documentation Producer; post 4 now goes out on LinkedIn and Instagram
 - 2026-12-24 · delivered · Series posts 3 (folder floor, LinkedIn + Reel, 5 Jan) and 4 (attention center, LinkedIn, 7 Jan) drafted; clips for topics 9, 10 and 12 commissioned from the Documentation Producer (due 12 Jan)
 - 2026-12-24 · metrics · Daily snapshot: 1 star (first outside star), 231 views / 27 uniques in 14 days, 352 downloads; Reel 35 views; ACP directory counted as the first mention
 - 2026-12-24 · published · Comment in the r/ClaudeAI weekly "Show us what you've created with Claude!" thread, the venue the moderators pointed to after keeping the removal
