@@ -114,9 +114,13 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
 /** The id of the section of videos in links (`#videos`, `#videos-<id>`). */
 export const VIDEOS_ANCHOR = 'videos';
 
+/** Where the videos live: the repository's `main` branch on GitHub, so they do not grow the installer. */
+export const DOCS_MEDIA_URL =
+  'https://raw.githubusercontent.com/joaosousafranco/cubo/main/docs/videos/media';
+
 const recording = (id: string, language: 'en' | 'pt', minutes: number) => ({
-  src: `/videos/cubo-${id}-${language}.mp4`,
-  poster: `/videos/cubo-${id}-${language}.jpg`,
+  src: `${DOCS_MEDIA_URL}/cubo-${id}-${language}.mp4`,
+  poster: `${DOCS_MEDIA_URL}/cubo-${id}-${language}.jpg`,
   minutes,
 });
 

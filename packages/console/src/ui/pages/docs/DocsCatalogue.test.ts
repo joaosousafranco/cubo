@@ -3,10 +3,16 @@ import { join } from 'node:path';
 
 import { en } from '../../i18n/en';
 import { pt } from '../../i18n/pt';
-import { DOCS_SECTIONS, DOCS_VIDEO_GROUPS, DOCS_VIDEOS, FIRST_STEPS } from './DocsCatalogue';
+import {
+  DOCS_MEDIA_URL,
+  DOCS_SECTIONS,
+  DOCS_VIDEO_GROUPS,
+  DOCS_VIDEOS,
+  FIRST_STEPS,
+} from './DocsCatalogue';
 import { DocsCopy } from './DocsCopy';
 
-const PUBLIC = join(import.meta.dirname, '../../../../public');
+const MEDIA = join(import.meta.dirname, '../../../../../../docs/videos/media');
 const LOCALES = [
   { name: 'English', copy: new DocsCopy(en), language: 'en' },
   { name: 'Portuguese', copy: new DocsCopy(pt), language: 'pt' },
@@ -99,7 +105,9 @@ describe.each(LOCALES)('DocsCatalogue in $name', ({ copy, language }) => {
 
       // Act
       const problems = files.flatMap(({ file, video }) => [
-        ...(existsSync(join(PUBLIC, file)) ? [] : [`${file} is missing`]),
+        ...(existsSync(join(MEDIA, file.replace(`${DOCS_MEDIA_URL}/`, '')))
+          ? []
+          : [`${file} is missing`]),
         ...(file.includes(`cubo-${video}-${language}.`) ? [] : [`${file} is misnamed`]),
       ]);
 

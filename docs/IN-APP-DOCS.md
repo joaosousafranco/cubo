@@ -23,7 +23,7 @@ explains how Cubo works, in English and Portuguese (pt-PT), with short videos.
 | The words | `packages/console/src/ui/i18n/docs/DocsEn.ts` and `DocsPt.ts` (under `docs.*` in the dictionaries) |
 | The page | `DocsPage.tsx`, `DocsSection.tsx`, `DocsTopic.tsx`, `DocsVideos.tsx`, `DocsVideoTile.tsx` in the same folder |
 | Search and the choice of a video's language | `DocsService` (`domain/services/docs-service`) |
-| The videos | `packages/console/public/videos/`, recorded with [`docs/videos/`](videos/README.md) |
+| The videos | `docs/videos/media/`, recorded with [`docs/videos/`](videos/README.md) |
 
 ## Writing a question
 
@@ -56,5 +56,6 @@ description under `docs.videos.items.<id>`.
 ## Choices worth knowing
 
 - No voice-over: it needs a paid text-to-speech service, and Cubo's packages stay free. Captions are burned into the picture.
-- Videos ship in the app (about 20 MB in the repository and in each desktop installer) so they play offline. They could move to
-  release files loaded over the network if the size becomes a problem.
+- Videos are not in the installer: they live in the repository (`docs/videos/media/`, about 9 MB) and the page loads them from
+  `raw.githubusercontent.com` on `main` (`DOCS_MEDIA_URL`). So they need a network, and a new or re-recorded video shows in the app
+  only once it is merged to `main`.

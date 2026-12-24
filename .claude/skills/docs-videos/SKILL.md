@@ -9,7 +9,7 @@ The recipe is kept in [`docs/videos/README.md`](../../../docs/videos/README.md);
 1. `nvm use`, `npm run build` from the root (the office serves the built console).
 2. Re-record what changed: `zsh docs/videos/make.sh <overview|giveTask|team|review|library|harnesses|all> [en|pt|both]`. It
    starts a throwaway office on port 4617 with `CUBO_HOME` in a temporary folder and the fake ACP agent, films the real
-   console and writes `packages/console/public/videos/cubo-<video>-<lang>.mp4` and `.jpg` and `durations.json`.
+   console and writes `docs/videos/media/cubo-<video>-<lang>.mp4` and `.jpg` and `durations.json`.
    **Never** point it at `~/.cubo` or use real credentials.
 3. A scene that fails left `fail.png` in the folder `make.sh` printed (`DEMO_DIR`): fix the scene in `docs/videos/record.mjs` or
    the caption plan in `docs/videos/plans/`. Buttons are named by the console's own dictionary keys (`t.label('floor.newTask')`).
