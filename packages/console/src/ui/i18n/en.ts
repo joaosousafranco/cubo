@@ -1931,6 +1931,7 @@ export const en = {
     fromRegistry: 'From {{name}}',
     readOnly: 'Read-only: a registry brings it. Turn the registry off on this floor to hide it.',
     loadingText: 'Loading {{id}}…',
+    textFailed: 'Could not load {{id}}.',
   },
   rules: {
     about:

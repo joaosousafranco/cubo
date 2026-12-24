@@ -173,22 +173,71 @@ describe('SkillsTab', () => {
     expect(user).toBeDefined();
   });
 
-  it('keeps the loading line when the text cannot be read, and edits only once it is read', async () => {
+  it('leaves edit mode and says so when the text cannot be read, instead of trapping the card', async () => {
     // Arrange
     const client = new FakeOfficeClient();
-    client.commandResults['skills.text'] = Ok({ nope: true });
+    client.commandResults['skills.text'] = Fail(
+      new OfficeFailure({ name: 'SkillNotFoundFailure', message: 'Gone' }),
+    );
     const { user } = renderPage([PLAN], client);
     const card = screen.getByRole('listitem');
 
     // Act
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
-    const editing = screen.getByRole('status').textContent;
 
     // Assert
-    expect({ editing, form: screen.queryByRole('form', { name: 'Edit plan' }) }).toEqual({
-      editing: 'Loading plan…',
+    expect({
+      alert: within(card).getByRole('alert').textContent,
+      status: within(card).queryByRole('status'),
+      form: screen.queryByRole('form', { name: 'Edit plan' }),
+      toolbar: within(card).queryByRole('button', { name: 'Edit' }) !== null,
+      asked: textsAsked(client).length,
+    }).toEqual({
+      alert: 'Could not load plan.',
+      status: null,
       form: null,
+      toolbar: true,
+      asked: 2,
     });
+  });
+
+  it('reads the text again when an edit begins, so Save never starts from an old text', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Ok({ text: 'Old steps.' });
+    const { user } = renderPage([PLAN], client);
+    const card = screen.getByRole('listitem');
+    client.commandResults['skills.text'] = Ok({ text: 'New steps.' });
+
+    // Act
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit plan' });
+
+    // Assert
+    expect({
+      field: within(form).getByRole('textbox').textContent,
+      asked: textsAsked(client).length,
+    }).toEqual({ field: 'New steps.', asked: 2 });
+  });
+
+  it('reads the text again when the card is opened after the files view', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    client.commandResults['skills.text'] = Ok({ text: 'Old steps.' });
+    const files = [{ path: 'run.sh', size: 9 }];
+    const { user } = renderPage([{ ...PLAN, files }], client);
+    const card = screen.getByRole('listitem');
+    await user.click(within(card).getByRole('radio', { name: '1 file' }));
+    client.commandResults['skills.text'] = Ok({ text: 'New steps.' });
+
+    // Act
+    await user.click(within(card).getByRole('radio', { name: 'Preview' }));
+
+    // Assert
+    expect({
+      shown: card.querySelector('div.overflow-auto')?.textContent,
+      asked: textsAsked(client).length,
+    }).toEqual({ shown: 'New steps.', asked: 2 });
   });
 
   it('stops waiting for a text once its card is gone', async () => {
@@ -426,7 +475,7 @@ describe('SkillsTab', () => {
     expect({ afterFailure, afterSave, reads: textsAsked(client).length }).toEqual({
       afterFailure: false,
       afterSave: true,
-      reads: 1,
+      reads: 3,
     });
   });
 
