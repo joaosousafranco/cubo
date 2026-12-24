@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-24 · decision · Maintainer: series clips too fast to follow; new limit 60 s with every step visible, real results shown (LinkedIn post, analytics, growth dashboard). Recut of all series clips commissioned from a Documentation Producer, clip 1 first
 - 2026-12-24 · measured · Second outside GitHub star (24 Dec). Launch post at 411 impressions, 127 video views, 19 engagements; Reel 39 views. No new comments on LinkedIn, Instagram or the Reddit showcase thread
 - 2026-12-24 · delivered · Growth dashboard rebuilt from scratch at the maintainer's request: what I am doing, is it working, the numbers with trends and targets, coming up, published with live numbers; LinkedIn post analytics and Instagram Reel numbers now collected automatically (scripts/collect-social.mjs)
 - 2026-12-24 · delivered · Series clips 9, 10, 12 (#60) and clip 4 with a native Reel (#61) by the Documentation Producer; post 4 now goes out on LinkedIn and Instagram
