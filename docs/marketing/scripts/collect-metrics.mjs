@@ -3,7 +3,8 @@
 //
 //   node docs/marketing/scripts/collect-metrics.mjs [owner/repo]            prints a JSON snapshot
 //   node docs/marketing/scripts/collect-metrics.mjs [owner/repo] --append   also writes today's row into METRICS.md
-//   --exclude login1,login2   more accounts to count as the maintainer's own (not outside contributors)
+//   --exclude login1,login2   more accounts to count as the maintainer's own (not outside contributors); the Keychain
+//                             item github-exclude adds more, so they are never named in the repository
 //
 // "Outside" means an account that is not the repository owner and not a collaborator, so the maintainer's own
 // accounts never count as community activity.
@@ -11,11 +12,15 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readSecret } from './keychain.mjs';
 
 const args = process.argv.slice(2);
 const append = args.includes('--append');
 const excludeAt = args.indexOf('--exclude');
-const excluded = excludeAt >= 0 ? (args[excludeAt + 1] ?? '').split(',').filter(Boolean) : [];
+const excluded = [
+  ...(excludeAt >= 0 ? (args[excludeAt + 1] ?? '') : '').split(','),
+  ...(readSecret('github-exclude') ?? '').split(','),
+].map((login) => login.trim()).filter(Boolean);
 const repo = args.find((arg, i) => !arg.startsWith('--') && i !== excludeAt + 1) ?? 'joaosousafranco/cubo';
 const owner = repo.split('/')[0];
 

@@ -256,7 +256,8 @@ async function instagram(page) {
         await pause(page, 6000);
         const newest = await page.locator('a[href*="/reel/"], a[href*="/p/"]').first().getAttribute('href').catch(() => null);
         if (newest && /^\/([A-Za-z0-9._]+\/)?(reel|p)\/[A-Za-z0-9_-]+\/$/.test(newest)) {
-          const url = `https://www.instagram.com${newest}`;
+          // Recorded without the handle, so the public log never names the account.
+          const url = `https://www.instagram.com${newest.replace(/^\/[A-Za-z0-9._]+\/(?=(?:reel|p)\/)/, '/')}`;
           await page.goto(url, { waitUntil: 'domcontentloaded' });
           await pause(page, 5000);
           if ((await page.getByText(body.split('\n')[0].slice(0, 60), { exact: false }).count()) > 0) return url;

@@ -1,13 +1,13 @@
 # Cubo growth metrics
 
 The numbers that say whether [the strategy](STRATEGY.md) works. Automatic rows come from
-`node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --exclude joaofranco-aw --append`, which reads
+`node docs/marketing/scripts/collect-metrics.mjs joaosousafranco/cubo --append`, which reads
 GitHub through the `gh` CLI's own sign-in, and `node docs/marketing/scripts/collect-social.mjs --append`, which reads
 LinkedIn post analytics and Instagram Reels through the marketing Chrome window. Traffic numbers are GitHub's rolling 14-day window. "Outside" excludes the
-owner, collaborators, bots and the accounts passed with `--exclude`.
+owner, collaborators, bots and the maintainer's other accounts.
 
-Assumption (unverified): `joaofranco-aw` is the maintainer's second account, so it is excluded from outside
-contributors, issues and PRs. Remove it from `--exclude` if that is wrong.
+The maintainer's other accounts, excluded from outside numbers, are read from the Keychain item `github-exclude`
+(comma-separated logins; see PUBLISHING.md), never written here.
 
 ## Targets
 

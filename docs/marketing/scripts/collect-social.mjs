@@ -10,12 +10,14 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { requireSecret } from './keychain.mjs';
 import { launchSocialBrowser } from './social-browser.mjs';
 
 const ROOT = 'docs/marketing';
 const CACHE_DIR = join(homedir(), 'Library', 'Application Support', 'cubo-marketing');
 export const CACHE = join(CACHE_DIR, 'social.json');
-const INSTAGRAM_PROFILE = 'mrshogun';
+// The handle stays in the Keychain so the repository never ties the Instagram account to the maintainer's name.
+const INSTAGRAM_PROFILE = requireSecret('instagram-profile', 'See docs/marketing/PUBLISHING.md, Where secrets live.');
 const append = process.argv.includes('--append');
 
 // On the analytics page the reach numbers come before their label and the engagement numbers after it.
@@ -118,7 +120,7 @@ async function instagramViews(page) {
 }
 
 async function instagram(page, code) {
-  await page.goto(`https://www.instagram.com/${INSTAGRAM_PROFILE}/reel/${code}/`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`https://www.instagram.com/reel/${code}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => /like|comment/i.test(document.body.innerText), null, { timeout: 20000 });
   return page.evaluate(() => {
     const text = document.body.innerText;
