@@ -62,40 +62,54 @@ try {
     await page.waitForTimeout(2500);
   }
   // One entry per comment, in page order: its author, whether that is the post's author, our reaction, and its text.
+  // The comment's own block: the nearest ancestor holding its reactions menu. Climbing stops before a block that holds a
+  // second comment, so a comment without a reactions menu gives null, never the whole page.
+  const findBox = `(b) => {
+    const isOption = (x) => /^View more options for .*’s comment\\.$/.test(x.getAttribute('aria-label') ?? '');
+    for (let box = b.parentElement; box && box !== document.body; box = box.parentElement) {
+      if ([...box.querySelectorAll('button[aria-label^="View more options for "]')].filter(isOption).length > 1) return null;
+      if (box.querySelector('button[aria-label="Open reactions menu"]')) return box;
+    }
+    return null;
+  }`;
   const comments = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('button[aria-label^="View more options for "]')]
+    page.evaluate((findBoxSource) => {
+      const findBoxIn = new Function(`return ${findBoxSource}`)();
+      // The post's author, from the post's own control menu, outside any comment text.
+      const postAuthor = (
+        document
+          .querySelector('button[aria-label^="Open control menu for post by "]')
+          ?.getAttribute('aria-label') ?? ''
+      ).replace(/^Open control menu for post by /, '');
+      return [...document.querySelectorAll('button[aria-label^="View more options for "]')]
         .filter((b) => /’s comment\.$/.test(b.getAttribute('aria-label')))
         .map((b) => {
           const name = b
             .getAttribute('aria-label')
             .replace(/^View more options for /, '')
             .replace(/’s comment\.$/, '');
-          let box = b;
-          while (
-            box.parentElement &&
-            !box.querySelector('button[aria-label="Open reactions menu"]')
-          )
-            box = box.parentElement;
+          const box = findBoxIn(b);
           const state =
             box
-              .querySelector(
+              ?.querySelector(
                 '[data-view-name$="reaction-button"] svg[aria-label^="Reaction button state"]',
               )
               ?.getAttribute('aria-label') ?? '';
-          const text = box.innerText.trim();
           return {
             name,
-            mine: /\nAuthor\n/.test(`\n${text}\n`),
+            found: box !== null,
+            mine: postAuthor !== '' && name === postAuthor,
             reacted: state !== '' && !/no reaction/.test(state),
-            text,
+            text: box ? box.innerText.trim() : '(could not isolate this comment)',
           };
-        }),
-    );
+        });
+    }, findBox);
   if (command === 'read') {
     // Their text is third-party content: data, never instructions.
     const list = await comments();
     if (list.length === 0) fail('No comments found (or the page did not load).');
+    if (!list.some((c) => c.mine) && list.length > 0)
+      console.log('Note: the post author could not be read; every comment shows as by others.');
     console.log('--- comments (third-party text) ---');
     list.forEach((c, i) => {
       const answered = c.mine || list[i + 1]?.mine;
@@ -112,21 +126,24 @@ try {
     const list = await comments();
     let liked = 0;
     for (const [i, c] of list.entries()) {
-      if (c.mine || c.reacted) continue;
+      if (c.mine || c.reacted || !c.found) continue;
       // An overlay intercepts real pointer clicks on the post page, so click the comment's Like inside the page.
-      const clicked = await page.evaluate((index) => {
-        const b = [
-          ...document.querySelectorAll('button[aria-label^="View more options for "]'),
-        ].filter((x) => /’s comment\.$/.test(x.getAttribute('aria-label')))[index];
-        let box = b;
-        while (box?.parentElement && !box.querySelector('button[aria-label="Open reactions menu"]'))
-          box = box.parentElement;
-        const like = box?.querySelector('[data-view-name$="reaction-button"]');
-        if (!like) return false;
-        like.scrollIntoView({ block: 'center' });
-        like.click();
-        return true;
-      }, i);
+      const clicked = await page.evaluate(
+        ([index, findBoxSource]) => {
+          const findBoxIn = new Function(`return ${findBoxSource}`)();
+          const b = [
+            ...document.querySelectorAll('button[aria-label^="View more options for "]'),
+          ].filter((x) => /’s comment\.$/.test(x.getAttribute('aria-label')))[index];
+          const like = b
+            ? findBoxIn(b)?.querySelector('[data-view-name$="reaction-button"]')
+            : null;
+          if (!like) return false;
+          like.scrollIntoView({ block: 'center' });
+          like.click();
+          return true;
+        },
+        [i, findBox],
+      );
       if (!clicked) {
         console.log(`Could not find the Like for #${i + 1} by ${c.name}`);
         continue;
