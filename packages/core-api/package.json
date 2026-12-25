@@ -21,7 +21,7 @@
     "test:watch": "NODE_OPTIONS=--no-experimental-webstorage vitest"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.118.1",
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
     "@agentclientprotocol/sdk": "2.15.0",
     "@cubo/contract": "0.1.0",
     "@huggingface/transformers": "4.3.2",
