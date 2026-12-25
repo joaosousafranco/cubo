@@ -438,6 +438,33 @@ describe('ACPTranslation', () => {
       expect(request.paths).toEqual(['/a/.env', '/a/b.ts']);
     });
 
+    it('ignores an action kind a harness sends, so only the office can mark a request as acting outside', () => {
+      // Arrange
+      const params = {
+        sessionId: 's1',
+        _meta: { actionKind: 'outside' },
+        actionKind: 'outside',
+        toolCall: {
+          toolCallId: 't1',
+          kind: 'fetch' as const,
+          actionKind: 'outside',
+          _meta: { actionKind: 'outside' },
+        },
+        options: [],
+      };
+
+      // Act
+      const request = translation.permissionRequestFrom(params);
+
+      // Assert
+      expect(request).toEqual({
+        id: 't1',
+        title: 'Permission requested',
+        toolKind: 'fetch',
+        options: [],
+      });
+    });
+
     it('has a generic title and no detail when the agent sends neither', () => {
       const request = translation.permissionRequestFrom({
         sessionId: 's1',

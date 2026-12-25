@@ -43,6 +43,11 @@ export type PermissionRequest = {
   readonly id: string;
   readonly title: string;
   readonly toolKind?: ToolKind;
+  /**
+   * The dial's row, when the office itself knows it: a connector write acts outside the office as the user. Set only by
+   * office tools, never from what a harness sends, so the translation of an ACP request never carries it.
+   */
+  readonly actionKind?: 'outside';
   readonly detail?: string;
   /** The files it would touch, as the agent gave them. */
   readonly paths?: readonly string[];

@@ -366,6 +366,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra {nav.library} e escolha {library.tabConnections}.',
           s2: 'Escolha {connections.add} e preencha o endereço.',
           t1: 'Os tokens e as chaves ficam guardados no escritório, não escritos nos pedidos.',
+          t2: 'Uma escrita através de uma ligação é uma ação fora do escritório, em seu nome: a linha “Escrever fora do escritório em seu nome” do seletor de autonomia decide se pergunta e, quando avança, fica listada em “Em seu nome”.',
         },
         apps: {
           q: 'O que são apps?',

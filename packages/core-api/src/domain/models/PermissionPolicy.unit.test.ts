@@ -54,6 +54,37 @@ describe('PermissionPolicy', () => {
       expect(kind).toBe(expected);
     });
 
+    it('puts a request the office marks as acting outside on the outside row, whatever its tool kind', () => {
+      // Arrange
+      const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe('outside');
+    });
+
+    it('lets the outside row decide a marked request: ask, tell and go under the presets', () => {
+      // Arrange
+      const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+
+      // Act
+      const decisions = (['careful', 'balanced', 'autopilot'] as const).map((preset) =>
+        models.permissionPolicy.dialDecision(
+          { levels: PRESET_LEVELS[preset], planFirst: false },
+          asked,
+        ),
+      );
+
+      // Assert
+      expect(decisions.map((d) => [d.kind, d.level])).toEqual([
+        ['outside', 'ask'],
+        ['outside', 'tell'],
+        ['outside', 'tell'],
+      ]);
+    });
+
     it('treats leaving plan mode as approving the plan only when the task shows its plan first', () => {
       // Arrange
       const leaving = request('switch_mode');

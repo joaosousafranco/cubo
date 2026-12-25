@@ -247,6 +247,7 @@ export class ConnectorsService {
       id: `connector-${this.ids.newId('conn')}`,
       title: `${connector.name}: ${operation}`,
       toolKind: 'fetch',
+      actionKind: 'outside',
       detail: JSON.stringify(input).slice(0, 2000),
       options: ASK_OPTIONS,
     });

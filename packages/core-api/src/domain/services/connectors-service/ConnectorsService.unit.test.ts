@@ -53,6 +53,7 @@ function service(options: Options = {}) {
   const looked: (string | undefined)[] = [];
   const calls: { connector: string; call: ConnectorCall; secret: string | undefined }[] = [];
   const asked: string[] = [];
+  const requests: Omit<PermissionRequest, 'requestedAt'>[] = [];
   const connectorsService = new ConnectorsService(
     connectors,
     secrets,
@@ -69,6 +70,7 @@ function service(options: Options = {}) {
     mock<PermissionDesk>({
       ask: async (taskId: string, request: Omit<PermissionRequest, 'requestedAt'>) => {
         asked.push(`${taskId} ${request.title} ${request.detail}`);
+        requests.push(request);
         return options.decision ?? { outcome: 'selected', optionId: 'allow' };
       },
     }),
@@ -81,7 +83,7 @@ function service(options: Options = {}) {
     new FixedClock(),
     models.connectorRules,
   );
-  return { connectorsService, connectors, secrets, events, looked, calls, asked };
+  return { connectorsService, connectors, secrets, events, looked, calls, asked, requests };
 }
 
 describe('ConnectorsService', () => {
@@ -549,6 +551,18 @@ describe('ConnectorsService', () => {
         ],
         calls: [],
       });
+    });
+
+    it('marks the permission request of a write as acting outside the office', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, requests } = service({ connectors: [asking] });
+
+      // Act
+      await connectorsService.call('task-1', 'Tracker', 'create_issue', { title: 'Bug' });
+
+      // Assert
+      expect(requests.map((r) => r.actionKind)).toEqual(['outside']);
     });
 
     it('asks before a write when writes ask, and calls it only once allowed', async () => {

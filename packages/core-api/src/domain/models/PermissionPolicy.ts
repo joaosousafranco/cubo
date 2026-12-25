@@ -53,9 +53,10 @@ export class PermissionPolicy {
 
   /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */
   actionKindOf(
-    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
     planFirst: boolean,
   ): ActionKind | 'plan' {
+    if (request.actionKind === 'outside') return 'outside';
     const kind = request.toolKind;
     if (kind === 'switch_mode') return planFirst ? 'plan' : 'read';
     if (kind !== undefined && SAFE_KINDS.includes(kind)) return 'read';

@@ -289,6 +289,28 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('tells an outside action the dial lets go ahead, so it is listed in "Acting as you"', async () => {
+      // Arrange
+      const { goneAhead, permissions } = await dialed();
+      const connectorWrite = {
+        ...run('Tracker: create_issue'),
+        toolKind: 'fetch' as const,
+        actionKind: 'outside' as const,
+      };
+
+      // Act
+      const told = await permissions.ask('task-1', connectorWrite);
+
+      // Assert
+      expect({
+        told,
+        gone: goneAhead.mock.calls.map(([action]) => [action.kind, action.level, action.title]),
+      }).toEqual({
+        told: { outcome: 'selected', optionId: 'ok' },
+        gone: [['outside', 'tell', 'Tracker: create_issue']],
+      });
+    });
+
     it('says nothing when you refuse', async () => {
       // Arrange
       const { goneAhead, permissions } = await dialed();
