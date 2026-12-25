@@ -25,6 +25,17 @@ describe('DocsPage', () => {
       ).toHaveLength(9);
     });
 
+    it('scrolls inside the shell, which clips its content', () => {
+      // Act
+      renderDocs();
+
+      // Assert
+      const page = screen.getByRole('heading', { name: 'Docs', level: 1 }).closest('.flex-col');
+      expect(
+        ['min-h-0', 'flex-1', 'overflow-y-auto'].map((name) => page?.classList.contains(name)),
+      ).toEqual([true, true, true]);
+    });
+
     it('names buttons as the screen does, set apart as chips', () => {
       // Act
       renderDocs();
