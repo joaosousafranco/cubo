@@ -1722,7 +1722,7 @@ export const en = {
     writesOff: 'Read only',
     writesAsk: 'Ask before each change',
     writesHint:
-      'Operations that change something are refused while it is read only. Asking follows the floor’s autonomy dial for the network.',
+      'Operations that change something are refused while it is read only. Asking follows the stricter of the autonomy dial’s “Install packages, use the network” and “Write outside the office as you” rows, so it asks whenever either asks.',
     who: 'Who may use it',
     whoHint: 'Leave every type unticked to let everyone use it.',
     signedIn: 'Signed in',

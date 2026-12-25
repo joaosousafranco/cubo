@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 import type { HarnessProbe } from '../../domain/models/Harness';
 import type { PermissionDecision } from '../../domain/models/PermissionPolicy';
-import type { PermissionRequest } from '../../domain/models/Task';
+import type { AgentPermissionRequest } from '../../domain/models/Task';
 import type { AgentTerminalOutput, AgentTerminalRun } from '../../domain/ports/AgentRuntime';
 
 const MAX_DETAIL = 2000;
@@ -71,7 +71,7 @@ const choiceField = z.union([
 
 /** An agent's question the office shows as a card with a button per choice, and how a pick goes back as its answer. */
 export type ElicitedQuestion = {
-  readonly request: Omit<PermissionRequest, 'requestedAt'>;
+  readonly request: AgentPermissionRequest;
   readonly answer: (decision: PermissionDecision) => acp.CreateElicitationResponse;
 };
 
@@ -203,9 +203,7 @@ export class ACPTranslation {
     };
   }
 
-  permissionRequestFrom(
-    params: acp.RequestPermissionRequest,
-  ): Omit<PermissionRequest, 'requestedAt'> {
+  permissionRequestFrom(params: acp.RequestPermissionRequest): AgentPermissionRequest {
     const { toolCall } = params;
     const detail = this.detailOf(toolCall);
     const paths = (toolCall.locations ?? []).map((location) => location.path);

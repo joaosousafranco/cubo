@@ -1756,7 +1756,7 @@ export const pt: Dictionary = {
     writesOff: 'Só leitura',
     writesAsk: 'Perguntar antes de cada alteração',
     writesHint:
-      'As operações que alteram algo são recusadas enquanto for só leitura. Perguntar segue o nível de autonomia do piso para a rede.',
+      'As operações que alteram algo são recusadas enquanto for só leitura. Perguntar segue a mais estrita das linhas “Instalar pacotes, usar a rede” e “Escrever fora do escritório em seu nome” do seletor de autonomia, por isso pergunta sempre que uma delas pergunta.',
     who: 'Quem pode usar',
     whoHint: 'Deixa todos os tipos por marcar para que todos a possam usar.',
     signedIn: 'Com credencial',

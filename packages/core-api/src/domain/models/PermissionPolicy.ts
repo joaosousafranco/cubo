@@ -2,6 +2,7 @@ import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type ActionKind,
+  AUTONOMY_LEVELS,
   Autonomy,
   type AutonomyLevel,
   type AutonomyLevels,
@@ -53,9 +54,10 @@ export class PermissionPolicy {
 
   /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */
   actionKindOf(
-    request: Pick<PermissionRequest, 'toolKind' | 'title' | 'detail'>,
+    request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
     planFirst: boolean,
   ): ActionKind | 'plan' {
+    if (request.actionKind === 'outside') return 'outside';
     const kind = request.toolKind;
     if (kind === 'switch_mode') return planFirst ? 'plan' : 'read';
     if (kind !== undefined && SAFE_KINDS.includes(kind)) return 'read';
@@ -81,7 +83,7 @@ export class PermissionPolicy {
    */
   dialDecision(autonomy: TaskAutonomy, request: PermissionRequest): DialDecision {
     const kind = this.actionKindOf(request, autonomy.planFirst);
-    const level = kind === 'plan' ? 'ask' : autonomy.levels[kind];
+    const level = kind === 'plan' ? 'ask' : this.levelOf(autonomy.levels, kind, request);
     const option = level === 'ask' ? undefined : this.allowOnce(request.options);
     return option
       ? { kind, level, decision: { outcome: 'selected', optionId: option.id } }
@@ -118,6 +120,21 @@ export class PermissionPolicy {
       : (request.options.find((o) => o.kind === 'reject_once') ??
         request.options.find((o) => o.kind === 'reject_always'));
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
+  }
+
+  /**
+   * The row's level. A connector write, which the office puts on the outside row, is decided by the stricter of the
+   * network and outside rows, so the outside row can tighten it but never loosens it below what the network row says.
+   */
+  private levelOf(
+    levels: AutonomyLevels,
+    kind: ActionKind,
+    request: Pick<PermissionRequest, 'actionKind'>,
+  ): AutonomyLevel {
+    if (request.actionKind !== 'outside') return levels[kind];
+    return AUTONOMY_LEVELS.indexOf(levels.outside) <= AUTONOMY_LEVELS.indexOf(levels.network)
+      ? levels.outside
+      : levels.network;
   }
 
   private allowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {

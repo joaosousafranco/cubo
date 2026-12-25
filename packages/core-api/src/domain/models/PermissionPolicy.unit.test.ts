@@ -54,6 +54,74 @@ describe('PermissionPolicy', () => {
       expect(kind).toBe(expected);
     });
 
+    it('puts a request the office marks as acting outside on the outside row, whatever its tool kind', () => {
+      // Arrange
+      const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+
+      // Act
+      const kind = models.permissionPolicy.actionKindOf(asked, false);
+
+      // Assert
+      expect(kind).toBe('outside');
+    });
+
+    it('decides a marked request by the stricter of the network and outside rows under the presets', () => {
+      // Arrange
+      const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+
+      // Act
+      const decisions = (['careful', 'balanced', 'autopilot'] as const).map((preset) =>
+        models.permissionPolicy.dialDecision(
+          { levels: PRESET_LEVELS[preset], planFirst: false },
+          asked,
+        ),
+      );
+
+      // Assert
+      expect(decisions.map((d) => [d.kind, d.level])).toEqual([
+        ['outside', 'ask'],
+        ['outside', 'ask'],
+        ['outside', 'tell'],
+      ]);
+    });
+
+    it.each<[AutonomyLevel, AutonomyLevel, AutonomyLevel]>([
+      ['ask', 'go', 'ask'],
+      ['go', 'ask', 'ask'],
+      ['tell', 'go', 'tell'],
+      ['go', 'tell', 'tell'],
+      ['go', 'go', 'go'],
+    ])(
+      'on a custom dial with outside %s and network %s, a marked request is %s',
+      (outside, network, expected) => {
+        // Arrange
+        const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+        const levels = { ...PRESET_LEVELS.autopilot, outside, network };
+
+        // Act
+        const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+
+        // Assert
+        expect(decision.level).toBe(expected);
+      },
+    );
+
+    it('does not apply the stricter rule to a request the office has not marked', () => {
+      // Arrange
+      const asked = request('other');
+      const levels = {
+        ...PRESET_LEVELS.autopilot,
+        outside: 'ask' as const,
+        network: 'go' as const,
+      };
+
+      // Act
+      const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+
+      // Assert
+      expect(decision.kind).toBe('run');
+    });
+
     it('treats leaving plan mode as approving the plan only when the task shows its plan first', () => {
       // Arrange
       const leaving = request('switch_mode');
