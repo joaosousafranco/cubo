@@ -256,7 +256,16 @@ export function NotebookTab({ floor }: { floor: FloorView }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start gap-3">
-        <p className="flex-1 text-sm text-muted-foreground">{t('notebook.hint')}</p>
+        <div
+          role="note"
+          className="flex min-w-0 flex-1 items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+        >
+          <BookOpenText aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+          <p>
+            <strong className="font-medium">{t('notebook.bannerTitle')}</strong>{' '}
+            <span className="text-muted-foreground">{t('notebook.banner')}</span>
+          </p>
+        </div>
         <div className="flex gap-2">
           <Button
             variant="outline"
