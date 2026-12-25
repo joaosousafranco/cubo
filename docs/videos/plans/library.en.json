@@ -10,6 +10,17 @@
     "An app can hang on the floor’s wall as a screen",
     "That is the library: how your office works, written once"
   ],
+  "voice": [
+    "The Library holds how your office works.",
+    "Playbooks are steps for agent types, or for you, with gates that run your checks.",
+    "Seven come built in, and you can write your own with Add playbook.",
+    "Rules are instructions that every agent follows.",
+    "Add an instruction, and save it.",
+    "Connections link outside services, and the office keeps the sign-in.",
+    "Apps are small pages with commands, made by an agent.",
+    "An app can hang on the floor's wall as a screen.",
+    "That is the Library: how your office works, written once."
+  ],
   "task": "Let customers apply a discount code at checkout",
   "title": "Discount codes at checkout",
   "hireType": "Functional QA",

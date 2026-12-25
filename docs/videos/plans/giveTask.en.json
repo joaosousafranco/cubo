@@ -11,6 +11,18 @@
     "The Conversation tab is where you read and write: interrupt or steer while it works",
     "When something needs you, the bell and the floor tell you"
   ],
+  "voice": [
+    "Every floor is one project folder, with a team working on it.",
+    "To give work, choose New task.",
+    "Describe the work as you would to a colleague.",
+    "Then send it to whoever you like: let the office decide, choose an agent type, or pick a person.",
+    "Here we choose the person, and then give the task.",
+    "The office finds the person, and the task starts.",
+    "Tasks lists everything on the floor.",
+    "Open a task to see who works on it, its plan, and how it ends.",
+    "The Conversation tab is where you read and write. You can interrupt or steer while the agent works.",
+    "When something needs you, the bell and the floor tell you."
+  ],
   "task": "Let customers apply a discount code at checkout",
   "title": "Discount codes at checkout",
   "hireType": "Functional QA",

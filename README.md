@@ -2,7 +2,7 @@
 
 <h1 align="center">Cubo</h1>
 
-<p align="center"><strong>An office for your coding agents: a team from any ACP harness, working on your own machine, where you see everything they do.</strong></p>
+<p align="center"><strong>An office for your AI agents: a team from any agent harness, working on any kind of work in your folders, on your own machine, where you see everything they do.</strong></p>
 
 <p align="center">
   <a href="#download">Download</a> · <a href="docs/ONBOARDING.md">Onboarding</a> · <a href="docs/FEATURES.md">Features</a>
@@ -12,13 +12,26 @@
   <img src="docs/screenshots/demo.gif" alt="A 36-second tour: giving a team a task, the product owner handing work to an engineer and a reviewer, an approval in the attention center, and the finished work arriving at the review desk" width="900">
 </p>
 
+Cubo is a local office where AI agents work as a team. A floor is any folder, so the work can be code, but it can as well be a growth and marketing strategy, customer support, documentation, or research and planning.
+
+## What you can use it for
+
+- **Building and fixing software.** A software engineer, a code reviewer and QA share a feature or a bug fix, each task on its own git branch.
+- **Growth and marketing.** A product marketer researches customers and competitors, drafts the positioning, copy and plan for your approval, and an app on the floor's wall can be a live dashboard of the numbers.
+- **Customer success and support.** Triage feedback, answer users from the product itself, write release notes.
+- **Documentation and videos.** A documentation producer writes guides, the docs shipped with a product, or feature videos.
+- **Research and planning.** A business analyst gathers the facts with their sources; decks and mock-ups show the result.
+- **Your own roles.** Write an agent type for work nobody on the floor fits.
+
+The in-app **Docs** page has a question and steps for each.
+
 ## What makes it different
 
-- **A team, not a row of terminals.** Agents have roles (product owner, tech lead, software engineer, code reviewer, QA) and give parts of a task to each other. Each task works in its own git worktree.
+- **A team, not a row of terminals.** Agents have roles (product owner, software engineer, code reviewer, QA, product marketer, customer success, business analyst and more) and give parts of a task to each other. On a git folder each task works in its own worktree.
 - **Finished work comes to you for review.** It arrives at a review desk as a packet: a summary, the floor's checks and the diff with line comments. On git you merge, open a pull request or keep the branch.
 - **Only what needs you reaches you.** One attention center sorts approvals, questions and work to review, across all floors. Run modes decide how much an agent does without asking.
 - **Any vendor, on one floor.** Cubo talks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). **Claude Code** comes bundled; **Gemini CLI**, **Codex**, **OpenCode** and **Goose** are built in, and you can register your own harness command from the UI.
-- **On your machine, free.** A desktop app for macOS, Windows and Linux with a server on `127.0.0.1` only. Your code, keys and transcripts stay on your computer. Open source under Apache-2.0.
+- **On your machine, free.** A desktop app for macOS, Windows and Linux with a server on `127.0.0.1` only. Your files, keys and transcripts stay on your computer. Open source under Apache-2.0.
 
 ## Quick start
 
@@ -30,7 +43,7 @@
 
    The packages are not signed with a paid certificate, so the first start needs a one-time approval; [Download](#download) shows how on each system.
 2. **Open Cubo.** It lives in the tray (the menu bar on macOS) and opens the office in your browser.
-3. **Add a project folder as a floor, hire a team and give it a task.** The onboarding interview reads the folder and proposes a starter team. While they work you see their transcripts, plans, tool calls and diffs; when an agent needs your OK, the attention center asks you.
+3. **Add a folder as a floor, hire a team and give it a task.** The onboarding interview reads the folder and proposes a starter team. While they work you see their transcripts, plans, tool calls and diffs; when an agent needs your OK, the attention center asks you.
 
 New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you to a first finished task. [docs/FEATURES.md](docs/FEATURES.md) lists every feature.
 

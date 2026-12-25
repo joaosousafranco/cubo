@@ -11,6 +11,18 @@
     "Not right yet? Request changes and your comments go back",
     "Otherwise merge it, ask for a pull request, or keep the branch"
   ],
+  "voice": [
+    "Agents work on their own until something needs you.",
+    "The bell counts what waits for you, across every floor.",
+    "Decide holds an approval, and finished work to review.",
+    "Answer an approval in one click.",
+    "Updates and Health are for reading later.",
+    "Open the finished work in Review.",
+    "You see a summary, and the checks the floor ran.",
+    "Below it is the diff, and you can comment on any line.",
+    "Not right yet? Request changes, and your comments go back to the agent.",
+    "Otherwise, merge it, ask for a pull request, or keep the branch."
+  ],
   "task": "Let customers apply a discount code at checkout",
   "title": "Discount codes at checkout",
   "hireType": "Functional QA",

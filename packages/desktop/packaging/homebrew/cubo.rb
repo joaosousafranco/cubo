@@ -19,7 +19,7 @@ cask "cubo" do
   end
 
   name "Cubo"
-  desc "Office of AI coding agents"
+  desc "Office of AI agents for any kind of work"
   homepage "https://github.com/joaosousafranco/cubo"
 
   depends_on macos: :monterey

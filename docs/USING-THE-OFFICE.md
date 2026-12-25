@@ -1,6 +1,8 @@
 # Using the office
 
-Everything the office does, grouped the way the [README](../README.md#using-the-office) groups it. For the state of
+Cubo is a local office where AI agents work as a team on any kind of work in a folder: building software, growth and
+marketing, customer support, documentation, research and planning, or roles you write yourself. The in-app **Docs**
+page has a use case for each (*What you can do with Cubo*). Below is everything the office does, grouped the way the [README](../README.md#using-the-office) groups it. For the state of
 each feature, see [FEATURES.md](FEATURES.md). The same, as questions with steps and short videos, is the console's **Docs** page
 (*Docs*, at the foot of the floors sidebar): see [IN-APP-DOCS.md](IN-APP-DOCS.md).
 
@@ -72,7 +74,7 @@ An agent gives part of its task to a colleague of another agent type as a sub-ta
 
 ### Built-in agent types
 
-The office comes with ten: Unit Director, Business analyst, Product Owner, Tech lead, Software Engineer, Code Reviewer, Automation QA, Functional QA, Customer Success and Documentation Producer. Each has its instructions, its usual department, when to hire one (which the office reads when it picks a type, proposes a starter team or hires) and its skills; the playbooks, delegation, review and onboarding use them. The Documentation Producer makes documentation for anything you name — software, a process, a decision: it asks you which kind you want (a set of short feature videos, a docs section shipped in the app with the videos embedded, a live onboarding tutorial with a worked example, or something that fits another subject) and decides what to make from your answer, producing it with the tools it already has. An office from an earlier version moves its earlier built-ins at start: Developer becomes Software Engineer, Tester Automation QA, Code reviewer Code Reviewer, Architect Tech lead and Technical writer Customer Success, with their people, departments, tasks, rules, connections and playbooks. A built-in you changed stays yours, as a type of your own.
+The office comes with fifteen: Unit Director, Business analyst, Product Owner, Tech lead, Software Engineer, Code Reviewer, Automation QA, Functional QA, four security types (Security Architect, Backend & API Security Engineer, Frontend & Client Security Engineer and Supply Chain & Platform Security Engineer), Product Marketer, Customer Success and Documentation Producer. Each has its instructions, its usual department, when to hire one (which the office reads when it picks a type, proposes a starter team or hires) and its skills; the playbooks, delegation, review and onboarding use them. The Documentation Producer makes documentation for anything you name — software, a process, a decision: it asks you which kind you want (a set of short feature videos, a docs section shipped in the app with the videos embedded, a live onboarding tutorial with a worked example, or something that fits another subject) and decides what to make from your answer, producing it with the tools it already has. An office from an earlier version moves its earlier built-ins at start: Developer becomes Software Engineer, Tester Automation QA, Code reviewer Code Reviewer, Architect Tech lead and Technical writer Customer Success, with their people, departments, tasks, rules, connections and playbooks. A built-in you changed stays yours, as a type of your own.
 
 ### Agent types as manifests
 

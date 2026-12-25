@@ -6,7 +6,8 @@ description: Re-record the in-app docs videos (the Docs page's walkthroughs, Eng
 The recipe is kept in [`docs/videos/README.md`](../../../docs/videos/README.md); the page and its catalogue are described in
 [`docs/IN-APP-DOCS.md`](../../../docs/IN-APP-DOCS.md). Read both first.
 
-1. `nvm use`, `npm run build` from the root (the office serves the built console).
+1. `nvm use`, `npm run build` from the root (the office serves the built console). Piper and
+   its two voices must be installed (README, *Voice-over*: `CUBO_PIPER` names `piper`; `lib/get-voices.sh` fetches the voices).
 2. Re-record what changed: `zsh docs/videos/make.sh <overview|giveTask|team|review|library|harnesses|all> [en|pt|both]`. It
    starts a throwaway office on port 4617 with `CUBO_HOME` in a temporary folder and the fake ACP agent, films the real
    console and writes `docs/videos/media/cubo-<video>-<lang>.mp4` and `.jpg` and `durations.json`.
@@ -17,4 +18,8 @@ The recipe is kept in [`docs/videos/README.md`](../../../docs/videos/README.md);
    `DocsCatalogue.ts` (`minutes`).
 5. `npm run test:coverage` in `packages/console` (the catalogue test checks every file is on disk, in both languages).
 
-The videos are silent with burned-in captions, 1280×720, 1–2 minutes, free tools only; Portuguese is pt-PT.
+The videos have burned-in captions, a Piper voice-over (English `en_GB-cori-high`, public domain; pt-PT `pt_PT-tugão-medium`,
+CC0 dataset) and quiet CC0 music (`docs/videos/music/`, made by `lib/make-music.mjs`), 1280×720, each under 1.5 minutes, free tools only;
+Portuguese is pt-PT. Piper is a recording-time tool: never a dependency, never in the installer. When you change a caption,
+change its `voice` line in the plan with it (same words, a slightly longer natural sentence, pt-PT written natively, never
+another product's name).

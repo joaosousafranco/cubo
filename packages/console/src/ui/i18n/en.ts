@@ -95,8 +95,8 @@ export const en = {
     moveHint: 'Drag a floor, or Alt+↑ and Alt+↓, to move it',
   },
   empty: {
-    title: 'An office for your coding agents',
-    body: 'Each floor is a project folder. Hire agents into departments, hand them tasks and watch them work. Any agent that speaks the Agent Client Protocol can join: Claude Code, Gemini CLI, Codex and more.',
+    title: 'An office for your AI agents',
+    body: 'Each floor is a folder, for code, marketing, support, documents or research. Hire agents into departments, hand them tasks and watch them work. Any agent that speaks the Agent Client Protocol can join: Claude Code, Gemini CLI, Codex and more.',
     action: 'Open a folder as your first floor',
   },
   visitors: {

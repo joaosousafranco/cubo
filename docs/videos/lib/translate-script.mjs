@@ -46,6 +46,40 @@ const PT = {
     'Parece correto. A validade e o mínimo de zero estão cobertos pelos testes. Uma sugestão: tirar a lista de códigos do módulo quando houver mais do que meia dúzia.',
   'Discount codes are ready for you to review.\n\n- A code takes a percentage off the order total; an unknown or expired code changes nothing, and the total never goes below zero.\n- Grace built it with two tests, and they pass.\n- Edsger reviewed it: correct, with one small suggestion for later.':
     'Os códigos de desconto estão prontos para rever.\n\n- Um código tira uma percentagem ao total da encomenda; um código desconhecido ou expirado não altera nada e o total nunca fica abaixo de zero.\n- A Grace construiu-o com dois testes, e passam.\n- O Edsger reviu-o: está correto, com uma pequena sugestão para depois.',
+  // The docs overview video: a shop's marketing folder.
+  'Write a launch plan for our spring sale': 'Escrever um plano de lançamento para a nossa campanha de primavera',
+  'Draft a reply to each new customer message': 'Redigir uma resposta a cada nova mensagem de clientes',
+  'Spring sale launch plan': 'Plano de lançamento da campanha de primavera',
+  'Launch email': 'Correio de lançamento',
+  'Weekly posts': 'Publicações da semana',
+  'Customer replies': 'Respostas a clientes',
+  'Read the README': 'Ler o README',
+  'Write the launch plan': 'Escrever o plano de lançamento',
+  'Hand out the launch email': 'Repartir o correio de lançamento',
+  'Read the launch plan': 'Ler o plano de lançamento',
+  'Write the email': 'Escrever o correio',
+  'Write the launch email\nOne short email that announces the spring sale: 15% off sea gear for two weeks with the code SPRING15. Put it in plan/launch-email.txt.':
+    'Escrever o correio de lançamento\nUm correio curto que anuncia a campanha de primavera: 15% de desconto em artigos para o mar durante duas semanas com o código SPRING15. Guarda-o em plan/launch-email.txt.',
+  'One short email that announces the spring sale: 15% off sea gear for two weeks with the code SPRING15. Put it in plan/launch-email.txt.':
+    'Um correio curto que anuncia a campanha de primavera: 15% de desconto em artigos para o mar durante duas semanas com o código SPRING15. Guarda-o em plan/launch-email.txt.',
+  'The launch plan is written: two weeks, a teaser post, a launch email and a reminder.\n\nI gave the launch email to a documentation producer.':
+    'O plano de lançamento está escrito: duas semanas, uma publicação de antevisão, um correio de lançamento e um lembrete.\n\nEntreguei o correio de lançamento a um produtor de documentação.',
+  'The launch email is written, with the offer and the code.': 'O correio de lançamento está escrito, com a oferta e o código.',
+  'The spring sale launch plan is ready for your review.\n\n- Two weeks: a teaser post, the launch email on Monday and a reminder on Thursday.\n- The launch email is written, with the offer and the code SPRING15.\n- Nothing is sent: it waits for you.':
+    'O plano de lançamento da campanha de primavera está pronto para rever.\n\n- Duas semanas: uma publicação de antevisão, o correio de lançamento na segunda-feira e um lembrete na quinta-feira.\n- O correio de lançamento está escrito, com a oferta e o código SPRING15.\n- Nada é enviado: fica à espera de si.',
+  "Every morning, look at the week's campaign calendar and draft the posts that are due": 'Todas as manhãs, ver o calendário de campanhas da semana e redigir as publicações a sair',
+  'Nothing is due today: the next post is the teaser, on Friday.': 'Hoje não há nada a sair: a próxima publicação é a antevisão, na sexta-feira.',
+  'Read messages': 'Ler as mensagens',
+  'Write replies/draft-reply.txt': 'Escrever replies/draft-reply.txt',
+  'I drafted a reply to the new message: yes, the spring sale code works on sale items too. It waits for you to send.':
+    'Redigi uma resposta à nova mensagem: sim, o código da campanha de primavera também vale para artigos em saldo. Fica à espera de que a envie.',
+  'found: A small online shop for sea gear. This folder holds its marketing: posts, emails and one campaign each season. The spring sale starts in April. It is not a code project.\nquestion: How often does the shop post?\nquestion: Who answers customers today?':
+    'found: Uma pequena loja online de artigos para o mar. Esta pasta guarda o seu marketing: publicações, correio eletrónico e uma campanha por estação. A campanha de primavera começa em abril. Não é um projeto de código.\nquestion: Com que frequência a loja publica?\nquestion: Quem responde hoje aos clientes?',
+  "hire: Product Marketer | Marketing | Plans the campaigns and writes the copy\nhire: Customer Success | Customers | Answers the shop's customers\nautonomy: balanced | Drafts on its own, nothing goes out without you\nloop: 1440 | Every morning, look at the week's campaign calendar and draft the posts that are due | Posts are needed every week":
+    'hire: Product Marketer | Marketing | Planeia as campanhas e escreve os textos\nhire: Customer Success | Clientes | Responde aos clientes da loja\nautonomy: balanced | Redige sozinho, nada sai sem a sua autorização\nloop: 1440 | Todas as manhãs, ver o calendário de campanhas da semana e redigir as publicações a sair | Há publicações todas as semanas',
+  'type: Product Marketer\nname: Spring sale launch plan\nsplit: no': 'type: Product Marketer\nname: Plano de lançamento da campanha de primavera\nsplit: no',
+  'type: Product Marketer\nname: Weekly posts\nsplit: no': 'type: Product Marketer\nname: Publicações da semana\nsplit: no',
+  'type: Customer Success\nname: Customer replies\nsplit: no': 'type: Customer Success\nname: Respostas a clientes\nsplit: no',
 };
 
 const file = process.argv[2];

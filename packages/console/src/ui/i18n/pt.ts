@@ -97,8 +97,8 @@ export const pt: Dictionary = {
     moveHint: 'Arraste um piso, ou use Alt+↑ e Alt+↓, para o mudar de lugar',
   },
   empty: {
-    title: 'Um escritório para os seus agentes de código',
-    body: 'Cada piso é uma pasta de projeto. Contrate agentes para departamentos, dê-lhes tarefas e veja-os trabalhar. Qualquer agente que fale o Agent Client Protocol pode entrar: Claude Code, Gemini CLI, Codex e outros.',
+    title: 'Um escritório para os seus agentes de IA',
+    body: 'Cada piso é uma pasta, para código, marketing, suporte, documentos ou investigação. Contrate agentes para departamentos, dê-lhes tarefas e veja-os trabalhar. Qualquer agente que fale o Agent Client Protocol pode entrar: Claude Code, Gemini CLI, Codex e outros.',
     action: 'Abrir uma pasta como primeiro piso',
   },
   visitors: {

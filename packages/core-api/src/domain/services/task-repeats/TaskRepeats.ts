@@ -208,7 +208,11 @@ export class TaskRepeats {
     >
   > {
     const [floor] = await this.floors.get(task.floorId);
-    const cwd = this.taskLifecycle.ownFolder(task) ?? floor?.path;
+    // Files are the floor's own folder ("Paths in the floor's folder"); the checks run where the task works.
+    const cwd =
+      task.repeat?.trigger?.kind === 'files'
+        ? floor?.path
+        : (this.taskLifecycle.ownFolder(task) ?? floor?.path);
     const result = cwd ? await this.look(task, cwd) : undefined;
     // The task may have changed while the check ran: a turn may have started, the user may have paused it.
     const latest = this.journal.get(task.id);

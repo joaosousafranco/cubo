@@ -8,7 +8,7 @@ explains how Cubo works, in English and Portuguese (pt-PT), with short videos.
 - **First steps**: six numbered steps, from install to the first merge.
 - **A search** that ignores accents and capitals; every word must match. While searching, the first steps, the section links and
   the videos hide, and the first match opens. An empty result offers *Show all sections*.
-- **Section links**, **Videos**, then **eight sections** of questions that open one at a time: `basics`, `floor`, `work`, `team`,
+- **Section links**, **Videos**, then **nine sections** of questions that open one at a time: `basics`, `useCases`, `floor`, `work`, `team`,
   `review`, `library`, `setup`, `problems`. A question has a short answer, numbered steps and *Good to know* tips.
 - **Links that can be shared**: `/docs#<section>-<topic>` opens and scrolls to a question, `/docs#videos-<video>` opens a video's
   player (without playing it). Each question and open video has a *Copy link* button.
@@ -55,7 +55,11 @@ description under `docs.videos.items.<id>`.
 
 ## Choices worth knowing
 
-- No voice-over: it needs a paid text-to-speech service, and Cubo's packages stay free. Captions are burned into the picture.
-- Videos are not in the installer: they live in the repository (`docs/videos/media/`, about 9 MB) and the page loads them from
+- Voice-over and music: a narrator says what each burned-in caption says (Piper, a free local text-to-speech used only when
+  recording, never in a package or the installer: English `en_GB-cori-high` is a model by Bryce Beattie trained on LibriVox public-domain recordings, pt-PT
+  `pt_PT-tugão-medium` is fine-tuned on a CC0 dataset from the `en_US-hifi_tts_92` base model, both from rhasspy/piper-voices (MIT);
+  the Hi-Fi TTS dataset behind it needs the attribution given in the README) over a quiet CC0 instrumental made by `docs/videos/lib/make-music.mjs`. Licences and setup:
+  [videos/README.md](videos/README.md).
+- Videos are not in the installer: they live in the repository (`docs/videos/media/`, about 16 MB) and the page loads them from
   `raw.githubusercontent.com` on `main` (`DOCS_MEDIA_URL`). So they need a network, and a new or re-recorded video shows in the app
   only once it is merged to `main`.

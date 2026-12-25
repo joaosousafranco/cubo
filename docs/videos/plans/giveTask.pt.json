@@ -11,12 +11,24 @@
     "No separador Conversa lê e escreve: interrompa ou redirecione enquanto trabalha",
     "Quando algo precisa de si, o sino e o piso avisam-no"
   ],
+  "voice": [
+    "Cada piso é a pasta de um projeto, com uma equipa a trabalhar nela.",
+    "Para dar trabalho, escolha Nova tarefa.",
+    "Descreva o trabalho como o descreveria a um colega.",
+    "Depois envie-o a quem quiser: deixe o escritório decidir, escolha um tipo de agente ou uma pessoa.",
+    "Aqui escolhemos a pessoa e damos a tarefa.",
+    "O escritório encontra a pessoa e a tarefa começa.",
+    "Tarefas lista tudo o que há no piso.",
+    "Abra uma tarefa para ver quem trabalha nela, o plano e como termina.",
+    "No separador Conversa, pode ler e escrever, e interromper ou redirecionar o agente enquanto ele trabalha.",
+    "Quando algo precisa de si, o sino e o piso avisam-no."
+  ],
   "task": "Permitir que os clientes apliquem um código de desconto no checkout",
   "title": "Códigos de desconto no checkout",
   "hireType": "Functional QA",
   "engineer": "Grace Hopper",
   "file": "src/checkout/applyDiscount.ts",
-  "rule": "Escreve sempre um teste que falhe antes de corrigir um erro",
+  "rule": "Escreva sempre um teste que falhe antes de corrigir um erro",
   "harnessName": "O meu agente",
   "harnessCommand": "o-meu-agente --acp",
   "poster": 30

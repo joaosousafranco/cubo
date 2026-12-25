@@ -69,7 +69,7 @@ linux:
   # The package is @cubo/desktop, and Linux would name the program after it: a name with @ and / is not a valid file name.
   executableName: cubo
   maintainer: Cubo contributors <https://github.com/joaosousafranco/cubo>
-  synopsis: An office of AI coding agents
+  synopsis: An office of AI agents for any kind of work
 appImage:
   artifactName: Cubo-linux-x86_64.${ext}
 # The system package stays named cubo, as before the workspaces, so an installed one upgrades in place.
