@@ -1041,13 +1041,15 @@ export const pt: Dictionary = {
     usage: 'Ver para onde foram os tokens',
   },
   notebook: {
-    hint: 'O que este piso aprendeu. Cada nova tarefa aqui começa com as entradas guardadas; as pessoas propõem novas quando terminam o trabalho.',
+    bannerTitle: 'Isto é tudo o que o piso guardou para os seus agentes recordarem.',
+    banner:
+      'Cada nova tarefa começa com estas entradas. Leia-as, altere-as ou remova-as; uma alteração aplica-se a partir da próxima tarefa.',
     add: 'Adicionar uma entrada',
     edit: 'Editar a entrada',
     editShort: 'Editar',
     export: 'Exportar para o ficheiro de instruções',
     proposals: 'Propostas',
-    none: 'Ainda nada guardado. Adicione o que uma pessoa nova neste piso deve saber, ou guarde o que as pessoas propõem.',
+    none: 'Ainda nada guardado. O caderno é o que uma pessoa nova neste piso deve saber. As entradas chegam quando as adiciona, quando a entrevista encontra uma, ou quando uma pessoa propõe uma no fim de uma tarefa.',
     kind: 'Tipo',
     text: 'O que o piso aprendeu',
     textPlaceholder: 'O dinheiro guarda-se em cêntimos, nunca em vírgula flutuante.',

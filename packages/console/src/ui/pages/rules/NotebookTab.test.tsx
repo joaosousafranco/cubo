@@ -108,15 +108,35 @@ describe('NotebookTab', () => {
     // Assert
     expect({
       location: locationSpy.current,
+      banner: screen.getByRole('note').textContent,
       empty: screen.getByText(/Nothing kept yet/).textContent,
       export: screen
         .getByRole('button', { name: 'Export to the instructions file' })
         .hasAttribute('disabled'),
     }).toEqual({
       location: '/library?tab=rules&rules=notebook',
+      banner:
+        'This is everything the floor has kept for its agents to remember. Every new task starts with these entries. Read, change or remove them; a change applies from the next task.',
       empty:
-        'Nothing kept yet. Add what a new person on this floor should know, or keep what people propose.',
+        'Nothing kept yet. The notebook is what a new person on this floor should know. Entries arrive when you add one, when the interview finds one, or when a person proposes one at the end of a task.',
       export: true,
+    });
+  });
+
+  it('shows the banner as a note, and not the empty state, when there are entries', () => {
+    // Arrange
+    // Act
+    renderNotebook();
+
+    // Assert
+    expect({
+      notes: screen.getAllByRole('note').map((note) => note.textContent),
+      empty: screen.queryByText(/Nothing kept yet/),
+    }).toEqual({
+      notes: [
+        'This is everything the floor has kept for its agents to remember. Every new task starts with these entries. Read, change or remove them; a change applies from the next task.',
+      ],
+      empty: null,
     });
   });
 

@@ -1023,13 +1023,15 @@ export const en = {
     usage: 'See where the tokens went',
   },
   notebook: {
-    hint: 'What this floor has learned. Every new task here starts with the kept entries; people propose new ones when their work ends.',
+    bannerTitle: 'This is everything the floor has kept for its agents to remember.',
+    banner:
+      'Every new task starts with these entries. Read, change or remove them; a change applies from the next task.',
     add: 'Add an entry',
     edit: 'Edit the entry',
     editShort: 'Edit',
     export: 'Export to the instructions file',
     proposals: 'Proposed',
-    none: 'Nothing kept yet. Add what a new person on this floor should know, or keep what people propose.',
+    none: 'Nothing kept yet. The notebook is what a new person on this floor should know. Entries arrive when you add one, when the interview finds one, or when a person proposes one at the end of a task.',
     kind: 'Kind',
     text: 'What the floor learned',
     textPlaceholder: 'Money is kept in cents, never in floats.',
