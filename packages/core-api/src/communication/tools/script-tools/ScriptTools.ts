@@ -1,4 +1,9 @@
-import { MAX_SCRIPT_PROPOSALS, SCRIPT_STAGING } from '@cubo/contract/kernel/KeptScripts';
+import {
+  MAX_SCRIPT_PROPOSALS,
+  MAX_SCRIPT_SAVES,
+  MAX_SCRIPT_USES,
+  SCRIPT_STAGING,
+} from '@cubo/contract/kernel/KeptScripts';
 import { Fail, isFailure, Ok } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
@@ -31,7 +36,8 @@ export class ScriptTools extends ToolFamily {
         description:
           'Proposes keeping a script you wrote, so later tasks on this floor run it instead of redoing its work. Write it ' +
           `first in ${SCRIPT_STAGING}/ in your folder (ignored by git). Use it for a script worth running again; one that ` +
-          'belongs to the project goes in the repository instead. It waits for the user; at most ' +
+          'belongs to the project goes in the repository instead. Propose one on your own when your work was deterministic and ' +
+          'would repeat. It waits for the user; at most ' +
           `${MAX_SCRIPT_PROPOSALS} per task.`,
         input: z.object({
           path: z
@@ -45,6 +51,18 @@ export class ScriptTools extends ToolFamily {
             .string()
             .describe(
               'How to run it, with {path} where its full path goes, such as: node {path} data.db',
+            ),
+          saves: z
+            .string()
+            .optional()
+            .describe(
+              `What it saves, in one sentence of at most ${MAX_SCRIPT_SAVES} characters, such as: Runs in about a second; this task used ~40k tokens doing it by hand. Optional.`,
+            ),
+          uses: z
+            .array(z.string())
+            .optional()
+            .describe(
+              `The tools it uses, by command name, such as ["node", "jq"]; at most ${MAX_SCRIPT_USES}. Optional.`,
             ),
         }),
         run: async ({ taskId }, input) => {

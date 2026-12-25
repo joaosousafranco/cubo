@@ -160,6 +160,8 @@ export class KeptScriptsService {
       file: this.keptScripts.fileOf(read.name, read.extension),
       description: read.description,
       usage: read.usage,
+      ...(read.saves ? { saves: read.saves } : {}),
+      ...(read.uses ? { uses: read.uses } : {}),
       source,
       kept: false,
       ...(replaced ? { replaces: replaced.id } : {}),
@@ -377,11 +379,14 @@ export class KeptScriptsService {
     const place = this.place(old);
     const [, unwritten] = await this.files.write(place, script.file, script.text ?? '');
     if (unwritten) return Fail(unwritten);
+    const { saves: _saves, uses: _uses, ...oldDetails } = old;
     const kept: KeptScript = {
-      ...old,
+      ...oldDetails,
       file: script.file,
       description: script.description,
       usage: script.usage,
+      ...(script.saves ? { saves: script.saves } : {}),
+      ...(script.uses ? { uses: script.uses } : {}),
       updatedAt: this.clock.now(),
     };
     const [, failure] = await this.repository.save(kept);

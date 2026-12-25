@@ -5,6 +5,7 @@ import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
 import { HarnessNotFoundFailure } from '../../models/HarnessNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PlaybookRules } from '../../models/PlaybookRules';
+import { RUN_PREFIX } from '../../models/Repeat';
 import { StaffNotFoundFailure } from '../../models/StaffNotFoundFailure';
 import type { Task } from '../../models/Task';
 import { CARRY_ON_LEAD } from '../../models/Teamwork';
@@ -48,6 +49,16 @@ export class TaskPrompts {
         return brief.endsWith(intent.text) ? brief : `${brief}\n\n${intent.text}`;
       }
     }
+  }
+
+  /**
+   * The line a later run of a repeating task starts with, so its person knows the work comes again: the office's own count
+   * of runs, for a message that is a scheduled run. Empty for a first run, a one-off task and any other message.
+   */
+  repeatNote(task: Pick<Task, 'repeat'>, text: string): string {
+    const runs = task.repeat?.runs ?? 0;
+    if (runs < 2 || !text.startsWith(RUN_PREFIX)) return '';
+    return `[This is run ${runs} of a repeating task: work you did by hand in an earlier run comes again. If it gives the same answer every time, script it.]\n\n`;
   }
 
   /** The notice a turn that stopped short leaves in the conversation, when it stopped for a reason the user should know. */

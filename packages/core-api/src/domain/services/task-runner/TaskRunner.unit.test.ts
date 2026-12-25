@@ -1630,6 +1630,34 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.turns).toBe(2);
     });
 
+    it('starts a later scheduled run with the line that it is run n of a repeating task, and no other message', async () => {
+      const { runtime, runner, journal } = await started();
+      runtime.lastSession.finishTurn();
+      await flush();
+      journal.save({
+        ...journal.get('task-1')!,
+        repeat: {
+          instruction: 'Check the inbox',
+          everySeconds: 3600,
+          paused: false,
+          runs: 3,
+          quietRuns: 0,
+        },
+      });
+
+      void runner.send('task-1', '[Scheduled run 3] Check the inbox');
+      await flush();
+      runtime.lastSession.finishTurn();
+      await flush();
+      void runner.send('task-1', 'Look again');
+      await flush();
+
+      expect(runtime.lastSession.prompts.slice(1)).toEqual([
+        '[This is run 3 of a repeating task: work you did by hand in an earlier run comes again. If it gives the same answer every time, script it.]\n\n[Scheduled run 3] Check the inbox',
+        'Look again',
+      ]);
+    });
+
     it('sends queued messages together once the turn ends', async () => {
       const { runtime, journal } = await started();
       journal.save({ ...journal.get('task-1')!, queuedMessages: ['one', 'two'] });

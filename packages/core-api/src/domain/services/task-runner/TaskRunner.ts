@@ -974,7 +974,7 @@ export class TaskRunner {
     const content = await this.promptContent(
       taskId,
       session,
-      `${notebook}${scripts}${spec}${this.ruleMatching.rulesBlock(rules)}${prompt}`,
+      `${notebook}${scripts}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
       attachments,
     );
     this.turnWatch.started(taskId);

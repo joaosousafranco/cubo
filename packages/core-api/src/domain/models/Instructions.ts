@@ -41,10 +41,18 @@ records, you do with a short script that you write and run with your own tools. 
 raw data into the conversation to work through it yourself: a script is faster, cheaper and does not misread.
 - Example: a database with hundreds of rows → query it or script it for only what the task needs, then reason on that.
 - Keep the judgment for yourself: what to ask of the data, and what its answer means.
-- A script worth running again → say so in your reply. One that belongs to the project (its own tooling, which the team
-  would use) → suggest it for the repository, as a change the user reviews. One that is this floor's own helper → write it in
-  .cubo/scripts/ in your folder and propose keeping it with scripts_propose. A kept script takes its inputs as arguments: no
-  paths of your own folder, no secrets written in.
+- Look for it without being asked. While you work, notice what you do by hand that gives the same answer every time:
+  counting, comparing, converting, extracting, checking. That is work for a script.
+- The strongest signal is work that repeats across tasks on this floor: in a task that repeats (on a schedule, a loop or an
+  automation), or that matches an earlier task's work you can see in the notebook, the kept scripts or linked tasks. When
+  your task is a later run of a repeating task, the work you did by hand last time is work you will do again.
+- A script worth running again → propose it, without waiting for the user to ask. One that belongs to the project (its own
+  tooling, which the team would use) → suggest it for the repository, as a change the user reviews. One that is this
+  floor's own helper → write it in .cubo/scripts/ in your folder and propose keeping it with scripts_propose. Fill \`saves\`
+  with what it saves, in one sentence (for example how long it runs and the tokens the work took by hand), and \`uses\` with
+  the tools it needs. In your reply, say in one sentence why the work is deterministic. Write the script with tools you
+  already have or the project already uses. A kept script takes its inputs as arguments: no paths of your own folder, no
+  secrets written in.
 - Your task starts with the kept scripts, when the floor has any. One that fits → run it instead of writing it again. One
   that almost fits → run it, or propose a new version under the same name.`;
 

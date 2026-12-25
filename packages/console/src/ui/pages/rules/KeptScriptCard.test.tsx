@@ -53,6 +53,30 @@ describe('KeptScriptCard', () => {
       );
     });
 
+    it('shows what a proposal saves and the tools it uses, and nothing when it says none', () => {
+      // Arrange
+      const proposal = aKeptScript({
+        kept: false,
+        saves: 'Runs in a second.',
+        uses: ['node', 'jq'],
+      });
+
+      // Act
+      const { unmount } = renderCard(proposal);
+      const shown = [
+        screen.queryByText('Saves: Runs in a second.') !== null,
+        screen.queryByText('Uses: node, jq') !== null,
+      ];
+      unmount();
+      renderCard(aKeptScript());
+
+      // Assert
+      expect({
+        shown,
+        plain: [screen.queryByText(/^Saves:/), screen.queryByText(/^Uses:/)],
+      }).toEqual({ shown: [true, true], plain: [null, null] });
+    });
+
     it('shows its code once asked, and hides it again', async () => {
       // Arrange
       const client = new FakeOfficeClient();

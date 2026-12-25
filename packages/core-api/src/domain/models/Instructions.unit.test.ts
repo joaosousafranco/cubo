@@ -184,6 +184,28 @@ describe('Instructions', () => {
       }).toEqual({ propose: true, run: true });
     });
 
+    it('has people look for repeated, deterministic work on their own and propose a script with what it saves', () => {
+      // Act
+      const text = SCRIPTS_SECTION.replace(/\s+/g, ' ');
+
+      // Assert
+      expect({
+        unprompted: text.includes('Look for it without being asked.'),
+        repeats: text.includes('work that repeats across tasks on this floor'),
+        saves: text.includes('Fill `saves` with what it saves, in one sentence'),
+        uses: text.includes('`uses` with the tools it needs'),
+        why: text.includes('say in one sentence why the work is deterministic'),
+        noVendor: /claude|gemini|codex|openai|anthropic/i.test(text),
+      }).toEqual({
+        unprompted: true,
+        repeats: true,
+        saves: true,
+        uses: true,
+        why: true,
+        noVendor: false,
+      });
+    });
+
     it('tells a lead who their colleagues are, and a sub-task that it cannot give work out', () => {
       // Arrange
       const tester = {

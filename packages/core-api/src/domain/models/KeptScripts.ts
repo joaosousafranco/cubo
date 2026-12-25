@@ -5,7 +5,10 @@ import {
   MAX_SCRIPT_BYTES,
   MAX_SCRIPT_DESCRIPTION,
   MAX_SCRIPT_NAME,
+  MAX_SCRIPT_SAVES,
+  MAX_SCRIPT_TOOL_NAME,
   MAX_SCRIPT_USAGE,
+  MAX_SCRIPT_USES,
   SCRIPT_PATH_TOKEN,
   SCRIPT_STAGING,
   type ScriptScope,
@@ -26,6 +29,10 @@ export type ScriptProposalInput = {
   readonly name: string;
   readonly description: string;
   readonly usage: string;
+  /** What it saves, in one sentence; left out when the agent says nothing. */
+  readonly saves?: string;
+  /** The tools it uses, by name. */
+  readonly uses?: readonly string[];
 };
 
 /** A proposal as the office reads it: where it is staged, what it is called and how it runs. */
@@ -35,6 +42,8 @@ export type ReadProposal = {
   readonly extension: string;
   readonly description: string;
   readonly usage: string;
+  readonly saves?: string;
+  readonly uses?: readonly string[];
 };
 
 /** What the user may change of a script: its name, what it does and how it runs. */
@@ -52,6 +61,8 @@ export type ListedScript = {
   readonly path: string;
 };
 
+/** What a tool is called: a command name such as `node`, `jq` or `python3`. */
+const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const SEGMENT = /^[\w@+-][\w.@+-]*$/;
 const EXTENSION = /^[A-Za-z0-9]+$/;
 /** Characters a shell reads in a path unless it is quoted. */
@@ -92,7 +103,36 @@ export class KeptScripts {
     }
     const [details, invalid] = this.readDetails(input);
     if (invalid) return Fail(invalid);
-    return Ok({ stagedPath, extension, ...details });
+    const [extra, refused] = this.readExtras(input);
+    if (refused) return Fail(refused);
+    return Ok({ stagedPath, extension, ...details, ...extra });
+  }
+
+  /**
+   * What a proposal may add to its details: what it saves (at most {@link MAX_SCRIPT_SAVES} characters) and the tools it
+   * uses (at most {@link MAX_SCRIPT_USES}, each a command name). Blank means left out.
+   */
+  private readExtras(
+    input: Pick<ScriptProposalInput, 'saves' | 'uses'>,
+  ): Result<Pick<ReadProposal, 'saves' | 'uses'>, InvalidKeptScriptFailure> {
+    const saves = input.saves?.trim();
+    if (saves && saves.length > MAX_SCRIPT_SAVES) {
+      return this.refuse('saves', `saves: at most ${MAX_SCRIPT_SAVES} characters`);
+    }
+    const uses = [...new Set((input.uses ?? []).map((tool) => tool.trim()).filter(Boolean))];
+    if (
+      uses.length > MAX_SCRIPT_USES ||
+      !uses.every((tool) => tool.length <= MAX_SCRIPT_TOOL_NAME && TOOL_NAME.test(tool))
+    ) {
+      return this.refuse(
+        'uses',
+        `uses: at most ${MAX_SCRIPT_USES} tool names, each a command name of at most ${MAX_SCRIPT_TOOL_NAME} characters, such as node or jq`,
+      );
+    }
+    return Ok({
+      ...(saves ? { saves } : {}),
+      ...(uses.length > 0 ? { uses } : {}),
+    });
   }
 
   /** A script's name, what it does and how it runs, trimmed and within their limits. */

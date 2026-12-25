@@ -744,6 +744,10 @@ export type KeptScriptView = {
   readonly file: string;
   readonly description: string;
   readonly usage: string;
+  /** What it saves, in the words of the person who proposed it. */
+  readonly saves?: string;
+  /** The tools it uses, by name, as its proposer declared them. */
+  readonly uses?: readonly string[];
   readonly source: ScriptSource;
   readonly kept: boolean;
   /** The kept script a proposal is a new version of. */

@@ -60,6 +60,39 @@ describe('TaskPrompts', () => {
     });
   });
 
+  describe('repeatNote', () => {
+    const run = '[Scheduled run 3] Check the inbox';
+    const repeat = (runs: number) => ({
+      instruction: 'Check the inbox',
+      everySeconds: 60,
+      paused: false,
+      runs,
+      quietRuns: 0,
+    });
+
+    it('says a scheduled run after the first is run n of a repeating task', () => {
+      // Act
+      const note = prompts.repeatNote(aTask({ repeat: repeat(3) }), run);
+
+      // Assert
+      expect(note).toBe(
+        '[This is run 3 of a repeating task: work you did by hand in an earlier run comes again. If it gives the same answer every time, script it.]\n\n',
+      );
+    });
+
+    it.each([
+      ['the first run', aTask({ repeat: repeat(1) }), '[Scheduled run 1] Check the inbox'],
+      ['a one-off task', aTask(), run],
+      ['a message of the user in a repeating task', aTask({ repeat: repeat(3) }), 'Look again'],
+    ])('says nothing for %s', (_case, task, text) => {
+      // Act
+      const note = prompts.repeatNote(task, text);
+
+      // Assert
+      expect(note).toBe('');
+    });
+  });
+
   describe('noticeForStopReason', () => {
     it.each([
       ['max_tokens', 'office:stop-max-tokens'],

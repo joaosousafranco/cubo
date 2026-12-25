@@ -8,6 +8,12 @@ export type ScriptScope = (typeof SCRIPT_SCOPES)[number];
 export const MAX_SCRIPT_NAME = 64;
 export const MAX_SCRIPT_DESCRIPTION = 300;
 export const MAX_SCRIPT_USAGE = 300;
+/** What a proposal says it saves: one sentence. */
+export const MAX_SCRIPT_SAVES = 200;
+/** The most tools a proposal names as the ones its script uses. */
+export const MAX_SCRIPT_USES = 10;
+/** The longest name of a tool a script uses, such as `node` or `jq`. */
+export const MAX_SCRIPT_TOOL_NAME = 40;
 /** The largest script the office keeps, in bytes. */
 export const MAX_SCRIPT_BYTES = 100 * 1024;
 /** The most scripts one task proposes. */

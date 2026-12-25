@@ -144,6 +144,63 @@ describe('KeptScriptsService', () => {
       });
     });
 
+    it('takes what a proposal saves and the tools it uses, and leaves them out when it gives none', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [full] = await built.service.propose('task-1', {
+        ...PROPOSAL,
+        saves: 'Runs in a second.',
+        uses: ['node'],
+      });
+      const [plain] = await built.service.propose('task-1', { ...PROPOSAL, name: 'other' });
+
+      // Assert
+      expect({
+        full: { saves: full?.saves, uses: full?.uses },
+        plain: 'saves' in plain! || 'uses' in plain!,
+      }).toEqual({ full: { saves: 'Runs in a second.', uses: ['node'] }, plain: false });
+    });
+
+    it('keeps a proposal’s saves and uses, and a new version replaces the old script’s', async () => {
+      // Arrange
+      const built = await office({
+        scripts: [aScript({ saves: 'Old words.', uses: ['python3'] })],
+        files: { '/data/floors/floor-1/scripts/db-report.mjs': 'x' },
+      });
+      await built.service.propose('task-1', { ...PROPOSAL, saves: 'New words.', uses: ['node'] });
+      await built.service.propose('task-1', { ...PROPOSAL, name: 'fresh', uses: ['jq'] });
+
+      // Act
+      const [version] = await built.service.keep('script-1');
+      const [fresh] = await built.service.keep('script-2');
+
+      // Assert
+      expect({
+        version: { saves: version?.saves, uses: version?.uses },
+        fresh: { saves: fresh?.saves, uses: fresh?.uses },
+      }).toEqual({
+        version: { saves: 'New words.', uses: ['node'] },
+        fresh: { saves: undefined, uses: ['jq'] },
+      });
+    });
+
+    it('drops the old script’s saves and uses when its new version gives none', async () => {
+      // Arrange
+      const built = await office({
+        scripts: [aScript({ saves: 'Old words.', uses: ['python3'] })],
+        files: { '/data/floors/floor-1/scripts/db-report.mjs': 'x' },
+      });
+      await built.service.propose('task-1', PROPOSAL);
+
+      // Act
+      const [version] = await built.service.keep('script-1');
+
+      // Assert
+      expect('saves' in version! || 'uses' in version!).toBe(false);
+    });
+
     it('keeps a proposal: writes its file, drops what only a proposal carries and tidies the staged file', async () => {
       // Arrange
       const built = await office();

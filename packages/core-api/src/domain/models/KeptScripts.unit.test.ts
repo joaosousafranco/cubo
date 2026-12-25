@@ -46,6 +46,35 @@ describe('KeptScripts', () => {
       });
     });
 
+    it('reads what a proposal saves and the tools it uses, trimmed and without repeats', () => {
+      // Act
+      const [read] = rules.readProposal({
+        ...PROPOSAL,
+        saves: ` ${'a'.repeat(200)} `,
+        uses: [' node ', 'jq', 'node', ' '],
+      });
+
+      // Assert
+      expect({ saves: read?.saves, uses: read?.uses }).toEqual({
+        saves: 'a'.repeat(200),
+        uses: ['node', 'jq'],
+      });
+    });
+
+    it('reads a proposal without what it saves or uses, as it is proposed today', () => {
+      // Act
+      const [read] = rules.readProposal({ ...PROPOSAL, saves: '  ', uses: [] });
+
+      // Assert
+      expect(read).toEqual({
+        stagedPath: '.cubo/scripts/db-report.mjs',
+        name: 'db-report',
+        extension: 'mjs',
+        description: 'Counts orders by status.',
+        usage: 'node {path} <database file>',
+      });
+    });
+
     it('reads a script’s text', () => {
       // Act
       const [text] = rules.readText(bytes("print('é')\n"));
@@ -237,6 +266,27 @@ describe('KeptScripts', () => {
   });
 
   describe('error handling', () => {
+    it.each([
+      ['a long saves', { saves: 'a'.repeat(201) }, 'saves', 'saves: at most 200 characters'],
+      [
+        'too many tools',
+        { uses: Array.from({ length: 11 }, (_, index) => `tool${index}`) },
+        'uses',
+        undefined,
+      ],
+      ['a tool that is not a command name', { uses: ['node;whoami'] }, 'uses', undefined],
+      ['a long tool name', { uses: ['a'.repeat(41)] }, 'uses', undefined],
+    ])('refuses %s', (_case, change, why, message) => {
+      // Act
+      const [, failure] = rules.readProposal({ ...PROPOSAL, ...change });
+
+      // Assert
+      expect({
+        why: failure instanceof InvalidKeptScriptFailure ? failure.why : undefined,
+        ...(message ? { message: failure?.message } : {}),
+      }).toEqual({ why, ...(message ? { message } : {}) });
+    });
+
     it.each([
       ['a path outside the staging folder', { path: 'scripts/db-report.mjs' }],
       ['a path that climbs out', { path: '.cubo/scripts/../../.env' }],

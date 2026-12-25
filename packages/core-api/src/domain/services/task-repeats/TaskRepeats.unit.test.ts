@@ -177,7 +177,11 @@ describe('TaskRepeats', () => {
         repeat: test.journal.get('task-1')?.repeat,
       }).toEqual({
         started: 1,
-        prompts: [['[Scheduled run 3] Check the inbox']],
+        prompts: [
+          [
+            '[This is run 3 of a repeating task: work you did by hand in an earlier run comes again. If it gives the same answer every time, script it.]\n\n[Scheduled run 3] Check the inbox',
+          ],
+        ],
         repeat: { ...REPEAT, runs: 3, lastRunAt: TEST_NOW, rounds: [WORKED], roundTokensFrom: 0 },
       });
     });
