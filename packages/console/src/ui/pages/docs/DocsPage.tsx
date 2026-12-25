@@ -58,7 +58,7 @@ export function DocsPage() {
   const current = shown.has(open) ? open : searching ? firstMatch : '';
 
   return (
-    <div className="flex flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t('docs.title')} subtitle={t('docs.subtitle')} about={t('docs.about')} />
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 sm:p-6">
         <div className="flex flex-col gap-1.5">
