@@ -39,7 +39,7 @@ describe('AppBar', () => {
         '/floors/floor-1/files',
         '/library',
       ],
-      more: ['Harnesses', 'Usage', 'Docs'],
+      more: ['Harnesses', 'Usage'],
       url: '/harnesses',
       current: true,
     });
@@ -92,6 +92,21 @@ describe('AppBar', () => {
 
     // Assert
     expect(screen.queryByRole('link', { name: 'Office' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Docs under More when there are no floors, since no sidebar holds it', async () => {
+    // Arrange
+    const { user } = renderWithOffice(<AppBar />, { snapshot: aSnapshot({ floors: [] }) });
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'More' }));
+
+    // Assert
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Harnesses',
+      'Usage',
+      'Docs',
+    ]);
   });
 
   it('shows how many people work at once out of the limit', () => {

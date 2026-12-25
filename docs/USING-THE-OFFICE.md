@@ -2,7 +2,7 @@
 
 Everything the office does, grouped the way the [README](../README.md#using-the-office) groups it. For the state of
 each feature, see [FEATURES.md](FEATURES.md). The same, as questions with steps and short videos, is the console's **Docs** page
-(*More ▸ Docs*): see [IN-APP-DOCS.md](IN-APP-DOCS.md).
+(*Docs*, at the foot of the floors sidebar): see [IN-APP-DOCS.md](IN-APP-DOCS.md).
 
 ## Your floor
 

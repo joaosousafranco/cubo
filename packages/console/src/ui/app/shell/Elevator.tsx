@@ -1,9 +1,9 @@
 import type { FloorView } from '@cubo/contract/contract/OfficeSnapshot';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { EllipsisVertical, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react';
+import { CircleHelp, EllipsisVertical, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useMatch, useNavigate } from 'react-router-dom';
 import { OfficeSelectors } from '../../../domain/models/OfficeSelectors';
 import { OfficeStore } from '../../../domain/services/office-store/OfficeStore';
 import { PreferencesService } from '../../../domain/services/preferences-service/PreferencesService';
@@ -195,6 +195,31 @@ function FloorButton({
   );
 }
 
+/** The way into the docs, pinned below the floors: the whole label, or only the icon (named, with a tooltip) when folded. */
+function DocsLink({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const current = useMatch('/docs/*') !== null;
+  return (
+    <div className="mt-auto border-t border-rail-foreground/15 pt-2">
+      <Tooltip content={t('nav.docs')}>
+        <NavLink
+          to="/docs"
+          aria-label={collapsed ? t('nav.docs') : undefined}
+          // A string, not NavLink's function: the tooltip's trigger merges its own class into it.
+          className={cn(
+            'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium text-rail-foreground/80 transition-colors hover:bg-rail-foreground/10 hover:text-rail-foreground',
+            current && 'bg-rail-foreground/12 text-rail-foreground',
+            collapsed && 'justify-center px-0',
+          )}
+        >
+          <CircleHelp aria-hidden className="size-5 shrink-0" />
+          <span className={cn('truncate', collapsed && 'hidden')}>{t('nav.docs')}</span>
+        </NavLink>
+      </Tooltip>
+    </div>
+  );
+}
+
 /**
  * The floors of the office, top floor first, like the buttons of a lift. Beside the page it can collapse to their numbers,
  * and stays as the user left it; in the menu it shows whole.
@@ -291,6 +316,7 @@ export function Elevator({
           />
         ))}
       </ul>
+      <DocsLink collapsed={collapsed} />
     </aside>
   );
 }

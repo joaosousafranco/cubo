@@ -26,9 +26,7 @@ describe('Elevator', () => {
     renderWithOffice(<Elevator />, { ...route, snapshot });
 
     // Assert
-    const floors = within(screen.getByRole('complementary', { name: 'Floors' })).getAllByRole(
-      'link',
-    );
+    const floors = within(screen.getByRole('list')).getAllByRole('link');
     expect(floors.map((floor) => [floor.textContent, floor.getAttribute('aria-current')])).toEqual([
       ['2billing', null],
       ['1orders-api2 working1 needs you1 queued', 'page'],
@@ -265,9 +263,7 @@ describe('Elevator', () => {
       renderWithOffice(<Elevator collapsible />, { ...route, snapshot });
 
       // Assert
-      const floors = within(screen.getByRole('complementary', { name: 'Floors' })).getAllByRole(
-        'link',
-      );
+      const floors = within(screen.getByRole('list')).getAllByRole('link');
       expect({
         floors: floors.map((floor) => floor.getAttribute('aria-label')),
         waiting: floors.map((floor) => floor.querySelector('.bg-warning') !== null),
@@ -313,6 +309,55 @@ describe('Elevator', () => {
         toggle: screen.queryByRole('button', { name: /floors$/ }),
         menus: screen.getAllByRole('button', { name: /Floor options/ }).length,
       }).toEqual({ toggle: null, menus: 2 });
+    });
+  });
+
+  describe('Docs', () => {
+    it('is pinned below the floors, links to /docs and is current there', () => {
+      // Act
+      renderWithOffice(<Elevator />, { route: '/docs', path: '/docs', snapshot });
+
+      // Assert
+      const rail = screen.getByRole('complementary', { name: 'Floors' });
+      const docs = within(rail).getByRole('link', { name: 'Docs' });
+      expect({
+        href: docs.getAttribute('href'),
+        current: docs.getAttribute('aria-current'),
+        below: Boolean(
+          screen.getByRole('list').compareDocumentPosition(docs) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+        pinned: docs.parentElement?.classList.contains('mt-auto'),
+        highlighted: docs.classList.contains('bg-rail-foreground/12'),
+      }).toEqual({ href: '/docs', current: 'page', below: true, pinned: true, highlighted: true });
+    });
+
+    it('is not current on another page, and is written in Portuguese', async () => {
+      // Arrange
+      renderWithOffice(<Elevator />, { ...route, snapshot });
+
+      // Act
+      await act(() => i18n.changeLanguage('pt-PT'));
+
+      // Assert
+      expect(screen.getByRole('link', { name: 'Documentação' }).getAttribute('aria-current')).toBe(
+        null,
+      );
+    });
+
+    it('shows only its icon once folded, named by its label and a tooltip', async () => {
+      // Arrange
+      localStorage.setItem(RAIL_KEY, 'collapsed');
+      const { user } = renderWithOffice(<Elevator collapsible />, { ...route, snapshot });
+      const docs = screen.getByRole('link', { name: 'Docs' });
+
+      // Act
+      await user.hover(docs);
+
+      // Assert
+      expect({
+        label: docs.querySelector('span')?.classList.contains('hidden'),
+        tooltip: (await screen.findByRole('tooltip')).textContent,
+      }).toEqual({ label: true, tooltip: 'Docs' });
     });
   });
 });

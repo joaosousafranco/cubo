@@ -318,8 +318,8 @@ where each lives and how it maps to ACP.
 | R32 | **Finishing on its own, with the spec.** Work that finishes on its own (S1) applies its change, and a notice lists the requirements changed, with a link that opens that floor’s Spec tab in the Library’s rules section; a delivered pull request sends the same notice. With an out-of-date delta nobody has picked, the work stays a packet for you. | Done | `SRV` `ReviewDesk.finishOnItsOwn`; `WEB` `NoticeList`, `noticeView`. |
 | R33 | **A contradiction check.** When `spec_intend` is called on a floor that has a director, and the change touches kept capabilities, a one-off check by the director compares the change with the scenarios of the capabilities it touches. A contradiction goes to the lead as a message and into the seat log; a check made stale by a newer change gives up its turn. | Done | `SRV` `FloorDirector`, `FloorLead`. |
 
-The top bar follows the roadmap too: Floor, Tasks, Review, Files, Library and Skills, then the setup pages (under *More*
-on narrow screens) and *New task*. The Library holds the Playbooks, Connections and Apps sections together with Agent
+The top bar follows the roadmap too: Floor, Tasks, Review, Files, Library and Skills, then the setup pages Harnesses and Usage (under *More*
+on narrow screens) and *New task*. *Docs* sits at the foot of the floors sidebar. The Library holds the Playbooks, Connections and Apps sections together with Agent
 types and the floor's Rules.
 
 ## S. Finishing on their own, and designs

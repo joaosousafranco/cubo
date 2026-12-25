@@ -1,6 +1,6 @@
 # In-app docs (the Docs page)
 
-The console has a **Docs** page at `/docs`, opened from *More ▸ Docs* in the bar (and from the menu on narrow screens). It
+The console has a **Docs** page at `/docs`, opened from *Docs* at the foot of the floors sidebar (and from the same place in the menu on narrow screens; with no floors yet, from *More ▸ Docs* in the bar). It
 explains how Cubo works, in English and Portuguese (pt-PT), with short videos.
 
 ## What the page has
