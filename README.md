@@ -285,6 +285,7 @@ Cubo runs agents that can read and change files on your computer, so its server 
 - Requests whose `Host` header is not a loopback name are refused unless you chose `--host`. This defends against DNS rebinding.
 - The page strips the token from the address bar after reading it, and sends no referrer.
 - Raw files (for previews) carry the token in their path. HTML, SVG and XML are sent with a `sandbox` Content-Security-Policy, so a page from a workspace runs in an origin of its own and cannot reach the office; API requests from such a page (`Origin: null`) are refused. Every file path is checked to stay inside its workspace, links included.
+- The console page is sent with a Content-Security-Policy that lets it load pictures, fonts and media only from the office itself (and the Docs' videos from the project's repository), and connect only to the office. Images in agent text that the office does not serve show as links, never fetched.
 - The office's MCP endpoint (`/mcp`) does not take the access token: each task gets its own key when its session starts, and the key stops working when the task closes.
 
 ## More

@@ -220,6 +220,7 @@ export const docsEn = {
           s2: 'Refer to one by its label, such as “image 1”, which is added where your cursor is.',
           t1: 'Up to 20 files, 25 MB each and 50 MB together.',
           t2: 'Other files go to the task’s folder under .cubo/attachments, which git ignores.',
+          t3: 'A picture an agent’s reply takes from the web shows as a link with its address, never loaded for you; pictures from the office’s own files show in place.',
         },
         interruptSteer: {
           q: 'How do I stop or redirect an agent that is working?',

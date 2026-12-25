@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DOCS_MEDIA_URL } from '@cubo/contract/kernel/DocsMedia';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
@@ -8,8 +9,19 @@ import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { ConsoleBundle } from '../../../adapters/console-bundle/ConsoleBundle';
 import { ConsoleBuild } from '../../../domain/ports/ConsoleBuild';
 import { ConsoleController } from './console.controller';
+import { CONSOLE_POLICY } from './console.mappers';
 
 let consoleBuild = '';
+
+/** A policy's directives by name, each with its sources. */
+function directives(policy: string | undefined): Record<string, string[]> {
+  return Object.fromEntries(
+    (policy ?? '').split('; ').map((directive) => {
+      const [name = '', ...sources] = directive.split(' ');
+      return [name, sources];
+    }),
+  );
+}
 
 /** The console's build in a folder of the test's own. */
 class BuiltConsole extends ConsoleBundle {
@@ -85,6 +97,51 @@ describe('ConsoleController', () => {
           }).toEqual({ status: 200, type: 'text/html', cache: 'no-cache', named: true });
         },
       );
+    });
+
+    describe('the page policy', () => {
+      beforeEach(async () => {
+        app = await communicationTestingApp({ controllers: [ConsoleController], providers: BUILT });
+      });
+
+      it.each([['/tasks/task-1'], ['/'], ['/index.html']])(
+        'limits what the page %s may load to the office itself',
+        async (url) => {
+          // Act
+          const response = await request(app.getHttpServer()).get(url);
+
+          // Assert
+          expect(directives(response.headers['content-security-policy'])).toEqual({
+            'default-src': ["'self'"],
+            'script-src': ["'self'", "'unsafe-inline'"],
+            'style-src': ["'self'", "'unsafe-inline'"],
+            'img-src': ["'self'", 'data:', 'blob:', `${DOCS_MEDIA_URL}/`],
+            'font-src': ["'self'", 'data:'],
+            'media-src': ["'self'", `${DOCS_MEDIA_URL}/`],
+            'connect-src': ["'self'"],
+            'frame-src': ["'self'"],
+            'object-src': ["'none'"],
+            'base-uri': ["'self'"],
+            'form-action': ["'self'"],
+          });
+        },
+      );
+
+      it('sends the policy the page is given, whole', async () => {
+        // Act
+        const response = await request(app.getHttpServer()).get('/');
+
+        // Assert
+        expect(response.headers['content-security-policy']).toBe(CONSOLE_POLICY);
+      });
+
+      it('leaves the built files without a policy of their own', async () => {
+        // Act
+        const response = await request(app.getHttpServer()).get('/assets/app.js');
+
+        // Assert
+        expect(response.headers['content-security-policy']).toBeUndefined();
+      });
     });
 
     describe('error handling', () => {
