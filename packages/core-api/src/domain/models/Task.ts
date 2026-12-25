@@ -39,6 +39,9 @@ export type PermissionOption = {
   readonly recommended?: boolean;
 };
 
+/** What a harness adapter hands over: a request without the office's own marks, so an adapter cannot set them. */
+export type AgentPermissionRequest = Omit<PermissionRequest, 'requestedAt' | 'actionKind'>;
+
 export type PermissionRequest = {
   readonly id: string;
   readonly title: string;

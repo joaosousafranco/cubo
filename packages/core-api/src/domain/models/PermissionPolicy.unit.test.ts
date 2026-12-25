@@ -65,7 +65,7 @@ describe('PermissionPolicy', () => {
       expect(kind).toBe('outside');
     });
 
-    it('lets the outside row decide a marked request: ask, tell and go under the presets', () => {
+    it('decides a marked request by the stricter of the network and outside rows under the presets', () => {
       // Arrange
       const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
 
@@ -80,9 +80,46 @@ describe('PermissionPolicy', () => {
       // Assert
       expect(decisions.map((d) => [d.kind, d.level])).toEqual([
         ['outside', 'ask'],
-        ['outside', 'tell'],
+        ['outside', 'ask'],
         ['outside', 'tell'],
       ]);
+    });
+
+    it.each<[AutonomyLevel, AutonomyLevel, AutonomyLevel]>([
+      ['ask', 'go', 'ask'],
+      ['go', 'ask', 'ask'],
+      ['tell', 'go', 'tell'],
+      ['go', 'tell', 'tell'],
+      ['go', 'go', 'go'],
+    ])(
+      'on a custom dial with outside %s and network %s, a marked request is %s',
+      (outside, network, expected) => {
+        // Arrange
+        const asked: PermissionRequest = { ...request('fetch'), actionKind: 'outside' };
+        const levels = { ...PRESET_LEVELS.autopilot, outside, network };
+
+        // Act
+        const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+
+        // Assert
+        expect(decision.level).toBe(expected);
+      },
+    );
+
+    it('does not apply the stricter rule to a request the office has not marked', () => {
+      // Arrange
+      const asked = request('other');
+      const levels = {
+        ...PRESET_LEVELS.autopilot,
+        outside: 'ask' as const,
+        network: 'go' as const,
+      };
+
+      // Act
+      const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+
+      // Assert
+      expect(decision.kind).toBe('run');
     });
 
     it('treats leaving plan mode as approving the plan only when the task shows its plan first', () => {

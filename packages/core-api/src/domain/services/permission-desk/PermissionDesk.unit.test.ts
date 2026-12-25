@@ -291,7 +291,7 @@ describe('PermissionDesk', () => {
 
     it('tells an outside action the dial lets go ahead, so it is listed in "Acting as you"', async () => {
       // Arrange
-      const { goneAhead, permissions } = await dialed();
+      const { goneAhead, permissions } = await dialed(PRESET_LEVELS.autopilot);
       const connectorWrite = {
         ...run('Tracker: create_issue'),
         toolKind: 'fetch' as const,

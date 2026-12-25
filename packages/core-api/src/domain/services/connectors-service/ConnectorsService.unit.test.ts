@@ -565,6 +565,18 @@ describe('ConnectorsService', () => {
       expect(requests.map((r) => r.actionKind)).toEqual(['outside']);
     });
 
+    it('neither asks nor marks a request for a read, even when writes ask', async () => {
+      // Arrange
+      const asking = { ...SAVED, writes: 'ask' as const };
+      const { connectorsService, requests, asked } = service({ connectors: [asking] });
+
+      // Act
+      await connectorsService.call('task-1', 'Tracker', 'list_issues', {});
+
+      // Assert
+      expect({ requests, asked }).toEqual({ requests: [], asked: [] });
+    });
+
     it('asks before a write when writes ask, and calls it only once allowed', async () => {
       // Arrange
       const asking = { ...SAVED, writes: 'ask' as const };

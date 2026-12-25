@@ -364,7 +364,7 @@ export const docsEn = {
           s1: 'Open {nav.library} and choose {library.tabConnections}.',
           s2: 'Choose {connections.add} and fill in the address.',
           t1: 'Tokens and keys are kept by the office, not written into prompts.',
-          t2: 'A write through a connection is an action outside the office, as you: the autonomy dial’s “Write outside the office as you” row decides whether it asks, and when it goes ahead it is listed in “Acting as you”.',
+          t2: 'A write through a connection is an action outside the office, as you: the autonomy dial decides whether it asks, by the stricter of its “Install packages, use the network” row and its “Write outside the office as you” row (so it never goes ahead without asking where a network request would ask), and when it goes ahead it is listed in “Acting as you”.',
         },
         apps: {
           q: 'What are apps?',

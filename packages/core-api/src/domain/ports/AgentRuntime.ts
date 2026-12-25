@@ -9,7 +9,7 @@ import type { Harness, HarnessProbe } from '../models/Harness';
 import type { HarnessAuthenticationFailure } from '../models/HarnessAuthenticationFailure';
 import type { HarnessUnavailableFailure } from '../models/HarnessUnavailableFailure';
 import type { PermissionDecision } from '../models/PermissionPolicy';
-import type { PermissionRequest } from '../models/Task';
+import type { AgentPermissionRequest } from '../models/Task';
 import type { StdioToolServer, ToolEndpoint } from './ToolAccess';
 
 export type PromptContent =
@@ -27,7 +27,7 @@ export type TurnFailure = AgentTurnFailure | HarnessAuthenticationFailure;
 
 export type AgentSessionListener = {
   onActivity(activity: AgentActivity): void;
-  onPermission(request: Omit<PermissionRequest, 'requestedAt'>): Promise<PermissionDecision>;
+  onPermission(request: AgentPermissionRequest): Promise<PermissionDecision>;
 };
 
 export abstract class AgentSession {
