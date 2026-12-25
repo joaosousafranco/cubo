@@ -123,6 +123,23 @@ describe('NotebookTab', () => {
     });
   });
 
+  it('shows the banner as a note, and not the empty state, when there are entries', () => {
+    // Arrange
+    // Act
+    renderNotebook();
+
+    // Assert
+    expect({
+      notes: screen.getAllByRole('note').map((note) => note.textContent),
+      empty: screen.queryByText(/Nothing kept yet/),
+    }).toEqual({
+      notes: [
+        'This is everything the agents on this floor remember. Nothing else is hidden: every new task here starts with the kept entries and nothing more. Read them, change them or remove them; a change applies from the next task.',
+      ],
+      empty: null,
+    });
+  });
+
   it('adds an entry of a kind, naming its files, and closes the form', async () => {
     // Arrange
     const { user, client } = renderNotebook({ notebook: [] });
