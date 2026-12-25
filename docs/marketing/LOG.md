@@ -5,6 +5,9 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-25 · fixed · LinkedIn comment reader missed replies hidden behind "Load more replies" (LinkedIn now adds a count to that label), so one comment went unanswered for a day. The reader now expands every reply and flags each comment by someone else as not liked or unanswered; a new `like` command likes them
+- 2026-12-25 · replied · LinkedIn launch post: a commenter said they would staff the reviewer first because nobody owns saying marketing output is right; answered that this launch has one owner (the director agent reviews every draft before it goes out) and asked whether one person or a committee owns that call in their teams
+- 2026-12-25 · liked · LinkedIn launch post: liked all five comments by others, at the maintainer's request; every comment from now on gets a Like as well as a reply
 - 2026-12-25 · metrics · Daily snapshot: GitHub visitors in the 14-day window up from 27 to 82 unique (339 views), downloads 409, still 2 stars; launch post 493 impressions, 158 video views, 23 engagements; Reel 40 views. Reddit comment still up, score 8 at the last read, no replies
 - 2026-12-24 · replied · LinkedIn launch post: a commenter said reviewing agent work, not starting it, is the real cost; answered that the review desk shows each change's check results next to its diff, and asked what takes longest when they review agent work
 - 2026-12-24 · fixed · Instagram numbers stopped reading: the bare Reel address now redirects to the Reels feed. The collector opens the Reel on the profile instead. Launch post 434 impressions, 138 video views, 20 engagements; Reel 40 views; no new comments anywhere
