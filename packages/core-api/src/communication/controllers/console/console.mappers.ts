@@ -17,6 +17,7 @@ export const CONSOLE_POLICY = [
   `media-src 'self' ${DOCS_MEDIA_URL}/`,
   "connect-src 'self'",
   "frame-src 'self'",
+  "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

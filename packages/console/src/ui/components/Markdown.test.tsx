@@ -106,6 +106,63 @@ describe('Markdown', () => {
       }).toEqual({ pictures: 0, links: 0, text: 'hidden' });
     });
 
+    const { protocol, hostname, port } = window.location;
+    const OTHER_PORT = `${Number(port || 80) + 1}`;
+    it.each([
+      [
+        'the office host as user info',
+        `![a](${protocol}//${window.location.host}@evil.example/x.png)`,
+        `${protocol}//${window.location.host}@evil.example/x.png`,
+      ],
+      [
+        'the office host on another port',
+        `![a](${protocol}//${hostname}:${OTHER_PORT}/x.png)`,
+        `${protocol}//${hostname}:${OTHER_PORT}/x.png`,
+      ],
+      ['upper case', '![a](HTTP://EVIL.EXAMPLE/X.PNG)', 'http://evil.example/X.PNG'],
+      ['a tab inside', '![a](<https://evil.example/x\t.png>)', 'https://evil.example/x%09.png'],
+      ['a reference', '![a][r]\n\n[r]: https://evil.example/x.png', 'https://evil.example/x.png'],
+    ])('shows a link, never a picture, for an image address with %s', (_name, markdown, href) => {
+      // Act
+      const { container } = show(markdown);
+
+      // Assert
+      expect({
+        pictures: container.querySelectorAll('img').length,
+        href: screen.getByRole('link').getAttribute('href'),
+      }).toEqual({ pictures: 0, href });
+    });
+
+    it('keeps a backslash host on the office, never on the network', () => {
+      // Act
+      const { container } = show('![a](\\\\evil.example/x.png)');
+
+      // Assert
+      const sources = [...container.querySelectorAll('img')].map(
+        (picture) => new URL(picture.getAttribute('src') ?? '').origin,
+      );
+      expect(sources).toEqual([window.location.origin]);
+    });
+
+    it('shows an address with a leading space as text, never a picture', () => {
+      // Act
+      const { container } = show('![a](< https://evil.example/x.png>)');
+
+      // Assert
+      expect({
+        pictures: container.querySelectorAll('img').length,
+        text: container.textContent,
+      }).toEqual({ pictures: 0, text: 'a' });
+    });
+
+    it('does not render raw HTML as a picture', () => {
+      // Act
+      const { container } = show('<img src="https://evil.example/x.png">');
+
+      // Assert
+      expect(container.querySelectorAll('img').length).toBe(0);
+    });
+
     it('shows nothing for an image with no address', () => {
       // Act
       const { container } = show('![](<>)');
