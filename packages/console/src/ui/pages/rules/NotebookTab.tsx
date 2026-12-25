@@ -301,10 +301,10 @@ export function NotebookTab({ floor }: { floor: FloorView }) {
         </section>
       )}
       {kept.length === 0 && !adding ? (
-        <p className="flex items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <BookOpenText aria-hidden className="size-4" />
-          {t('notebook.none')}
-        </p>
+          <p className="max-w-prose text-balance">{t('notebook.none')}</p>
+        </div>
       ) : (
         NOTEBOOK_KINDS.map((kind) => {
           const ofKind = kept.filter((entry) => entry.kind === kind);

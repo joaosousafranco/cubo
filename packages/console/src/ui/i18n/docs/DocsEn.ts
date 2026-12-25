@@ -278,7 +278,7 @@ export const docsEn = {
         },
         directorNotebook: {
           q: 'What are the floor director and the notebook?',
-          a: 'The director hands out the floor’s work and answers people’s questions first. The notebook is everything the agents on the floor remember: nothing else is hidden. Every new task starts with the kept entries.',
+          a: 'The director hands out the floor’s work and answers people’s questions first. The notebook is everything the floor has kept for its agents to remember. Every new task starts with these entries.',
           s1: 'Choose {floor.hireDirector} to seat one.',
           s2: 'Use {lead.message} to write to them.',
           t1: 'People propose entries when their work ends, and you keep what you want. Open the notebook to read, change or remove any entry; a change applies from the next task.',

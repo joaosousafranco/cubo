@@ -280,7 +280,7 @@ export const docsPt: typeof docsEn = {
         },
         directorNotebook: {
           q: 'O que são o diretor do piso e o caderno?',
-          a: 'O diretor distribui o trabalho do piso e responde primeiro às perguntas das pessoas. O caderno é tudo o que os agentes do piso recordam: nada mais está escondido. Cada nova tarefa começa com as entradas guardadas.',
+          a: 'O diretor distribui o trabalho do piso e responde primeiro às perguntas das pessoas. O caderno é tudo o que o piso guardou para os seus agentes recordarem. Cada nova tarefa começa com estas entradas.',
           s1: 'Escolha {floor.hireDirector} para sentar um.',
           s2: 'Use {lead.message} para lhe escrever.',
           t1: 'As pessoas propõem entradas quando o seu trabalho acaba e guarda as que quiser. Abra o caderno para ler, alterar ou remover qualquer entrada; uma alteração aplica-se a partir da próxima tarefa.',
