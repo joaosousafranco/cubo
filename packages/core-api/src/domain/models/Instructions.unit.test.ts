@@ -178,10 +178,32 @@ describe('Instructions', () => {
       // Assert
       expect({
         propose: text.includes(
-          'write it in .cubo/scripts/ in your folder and propose keeping it with scripts_propose',
+          'write it in .cubo/scripts/ in your folder and propose it with scripts_propose',
         ),
-        run: text.includes('Your task starts with the kept scripts, when the floor has any.'),
+        run: text.includes('A kept script that fits → run it first.'),
       }).toEqual({ propose: true, run: true });
+    });
+
+    it('has people look for repeated, deterministic work on their own and propose a script with what it saves', () => {
+      // Act
+      const text = SCRIPTS_SECTION.replace(/\s+/g, ' ');
+
+      // Assert
+      expect({
+        unprompted: text.includes('Notice it without being asked'),
+        repeats: text.includes('work that repeats across tasks, such as a scheduled or later run'),
+        saves: text.includes('Fill `saves` (one sentence, up to 200 characters)'),
+        uses: text.includes('`uses` (up to 10 command names, each up to 40 characters)'),
+        why: text.includes('Say in one sentence why the work is deterministic'),
+        noVendor: /claude|gemini|codex|openai|anthropic/i.test(text),
+      }).toEqual({
+        unprompted: true,
+        repeats: true,
+        saves: true,
+        uses: true,
+        why: true,
+        noVendor: false,
+      });
     });
 
     it('tells a lead who their colleagues are, and a sub-task that it cannot give work out', () => {

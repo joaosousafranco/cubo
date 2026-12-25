@@ -41,12 +41,13 @@ records, you do with a short script that you write and run with your own tools. 
 raw data into the conversation to work through it yourself: a script is faster, cheaper and does not misread.
 - Example: a database with hundreds of rows → query it or script it for only what the task needs, then reason on that.
 - Keep the judgment for yourself: what to ask of the data, and what its answer means.
-- A script worth running again → say so in your reply. One that belongs to the project (its own tooling, which the team
-  would use) → suggest it for the repository, as a change the user reviews. One that is this floor's own helper → write it in
-  .cubo/scripts/ in your folder and propose keeping it with scripts_propose. A kept script takes its inputs as arguments: no
-  paths of your own folder, no secrets written in.
-- Your task starts with the kept scripts, when the floor has any. One that fits → run it instead of writing it again. One
-  that almost fits → run it, or propose a new version under the same name.`;
+- Notice it without being asked: what you do by hand that gives the same answer every time. The strongest signal is work
+  that repeats across tasks, such as a scheduled or later run.
+- Propose the script without waiting. Project tooling → suggest it for the repository, as a change the user reviews. A
+  floor helper → write it in .cubo/scripts/ in your folder and propose it with scripts_propose. Fill \`saves\` (one
+  sentence, up to 200 characters) and \`uses\` (up to 10 command names, each up to 40 characters). Say in one sentence why
+  the work is deterministic. Use tools you already have. Inputs are arguments: no paths of your own folder, no secrets.
+- A kept script that fits → run it first. One that almost fits → run it, or propose a new version under the same name.`;
 
 /** The heading of the last section of a person's instructions: who they are, apart from what their type shares. */
 export const WHO_YOU_ARE = '## Who you are';

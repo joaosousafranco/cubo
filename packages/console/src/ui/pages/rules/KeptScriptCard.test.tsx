@@ -53,6 +53,52 @@ describe('KeptScriptCard', () => {
       );
     });
 
+    it('shows what a proposal saves and the tools it uses, and nothing when it says none', () => {
+      // Arrange
+      const proposal = aKeptScript({
+        kept: false,
+        saves: 'Runs in a second.',
+        uses: ['node', 'jq'],
+      });
+
+      // Act
+      const { unmount } = renderCard(proposal);
+      const shown = [
+        screen.queryByText('Proposed saving: Runs in a second.') !== null,
+        screen.queryByText('Uses: node, jq') !== null,
+      ];
+      unmount();
+      renderCard(aKeptScript());
+
+      // Assert
+      expect({
+        shown,
+        plain: [screen.queryByText(/^Proposed saving:/), screen.queryByText(/^Uses:/)],
+      }).toEqual({ shown: [true, true], plain: [null, null] });
+    });
+
+    it.each([
+      [
+        'only what it saves',
+        { saves: 'Runs in a second.' },
+        ['Proposed saving: Runs in a second.'],
+        /^Uses:/,
+      ],
+      ['only the tools it uses', { uses: ['node'] }, ['Uses: node'], /^Proposed saving:/],
+    ])('shows %s when the proposal gives just that', (_case, extra, shown, hidden) => {
+      // Arrange
+      const proposal = aKeptScript({ kept: false, ...extra });
+
+      // Act
+      renderCard(proposal);
+
+      // Assert
+      expect({
+        shown: shown.map((text) => screen.queryByText(text) !== null),
+        hidden: screen.queryByText(hidden),
+      }).toEqual({ shown: [true], hidden: null });
+    });
+
     it('shows its code once asked, and hides it again', async () => {
       // Arrange
       const client = new FakeOfficeClient();

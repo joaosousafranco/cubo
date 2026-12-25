@@ -16,6 +16,10 @@ export type KeptScript = {
   readonly description: string;
   /** How to run it, with `{path}` where its full path goes. */
   readonly usage: string;
+  /** What it saves, in the words of the person who proposed it: the office does not work it out. */
+  readonly saves?: string;
+  /** The tools it uses, by name, as its proposer declared them. */
+  readonly uses?: readonly string[];
   readonly source: ScriptSource;
   readonly kept: boolean;
   /** The kept script a proposal is a new version of. */

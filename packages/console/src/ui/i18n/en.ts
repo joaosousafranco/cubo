@@ -1132,6 +1132,8 @@ export const en = {
     newVersion: 'New version of {{name}}',
     newVersionEverywhere: 'New version of {{name}}: keeping it changes it on every floor',
     run: 'Run: {{usage}}',
+    saves: 'Proposed saving: {{saves}}',
+    uses: 'Uses: {{tools}}',
     fromYou: 'Written by you',
     fromTask: 'From {{task}}',
     fromPerson: '{{name}}, from {{task}}',
@@ -2774,6 +2776,9 @@ export const en = {
     InvalidKeptScriptFailure_description: 'Say what it does in at most 300 characters.',
     InvalidKeptScriptFailure_usage:
       'Say how to run it in at most 300 characters, with {path} where its path goes.',
+    InvalidKeptScriptFailure_saves: 'Say what it saves in at most 200 characters.',
+    InvalidKeptScriptFailure_uses:
+      'Name at most 10 tools, each a command name of at most 40 characters, such as node or jq.',
     InvalidKeptScriptFailure_notText: 'The script is not text.',
     InvalidKeptScriptFailure_tooLarge: 'The script is larger than 100 KB.',
     InvalidKeptScriptFailure_notUtf8: 'The script is not UTF-8 text.',

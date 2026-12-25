@@ -8,6 +8,8 @@ export type KeptScriptWhy =
   | 'name'
   | 'description'
   | 'usage'
+  | 'saves'
+  | 'uses'
   | 'notText'
   | 'tooLarge'
   | 'notUtf8'

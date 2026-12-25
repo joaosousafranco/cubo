@@ -56,6 +56,64 @@ describe('ScriptTools', () => {
     });
   });
 
+  describe('saves and uses', () => {
+    it('passes what the script saves and the tools it uses to the proposal', async () => {
+      // Arrange
+      const seen: unknown[] = [];
+      const { propose, built } = await setup(
+        mock<KeptScriptsService>({
+          propose: async (_taskId: string, input: unknown) => {
+            seen.push(input);
+            return Ok(testOffice().scripts.list()[0]!);
+          },
+        }),
+      );
+      const input = { ...INPUT, saves: 'Runs in a second.', uses: ['node', 'jq'] };
+
+      // Act
+      await propose.call({ taskId: 'task-1' }, input);
+
+      // Assert
+      expect({ seen, tasks: built.journal.get('task-1') !== undefined }).toEqual({
+        seen: [input],
+        tasks: true,
+      });
+    });
+
+    it('refuses a saves of more than 200 characters at the schema, naming the limit', async () => {
+      // Arrange
+      const real = await setup();
+      const { propose } = await setup(real.built.scripts);
+
+      // Act
+      const reply = await propose.call({ taskId: 'task-1' }, { ...INPUT, saves: 'a'.repeat(201) });
+
+      // Assert
+      expect(reply).toEqual({
+        text: expect.stringMatching(/"path": \[\s*"saves"\s*\][\s\S]*<=200 characters/),
+        isError: true,
+      });
+    });
+  });
+
+  describe('uses limits', () => {
+    it('refuses more than ten tools at the schema, naming the limit', async () => {
+      // Arrange
+      const real = await setup();
+      const { propose } = await setup(real.built.scripts);
+      const uses = Array.from({ length: 11 }, (_, index) => `tool${index}`);
+
+      // Act
+      const reply = await propose.call({ taskId: 'task-1' }, { ...INPUT, uses });
+
+      // Assert
+      expect(reply).toEqual({
+        text: expect.stringMatching(/"path": \[\s*"uses"\s*\][\s\S]*<=10 items/),
+        isError: true,
+      });
+    });
+  });
+
   describe('error handling', () => {
     it('refuses for a task that is gone, a path out of the scripts folder, or when the office cannot save it', async () => {
       // Arrange

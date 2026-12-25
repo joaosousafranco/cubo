@@ -187,6 +187,19 @@ export function KeptScriptCard({ script, floorId }: { script: KeptScriptView; fl
       <p className="font-mono text-xs break-all text-muted-foreground">
         {t('scripts.run', { usage: script.usage, interpolation: { escapeValue: false } })}
       </p>
+      {script.saves && (
+        <p className="text-xs text-muted-foreground">
+          {t('scripts.saves', { saves: script.saves, interpolation: { escapeValue: false } })}
+        </p>
+      )}
+      {script.uses && (
+        <p className="font-mono text-xs break-all text-muted-foreground">
+          {t('scripts.uses', {
+            tools: script.uses.join(', '),
+            interpolation: { escapeValue: false },
+          })}
+        </p>
+      )}
       {replaced && (
         <Badge variant="warning" className="self-start font-normal">
           {replaced.scope === 'global'
