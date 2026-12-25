@@ -13,8 +13,8 @@ Category: Agent Orchestration
 
 Link: https://github.com/joaosousafranco/cubo
 
-Author Name: joaosousafranco
+Author Name: (the maintainer's GitHub handle, typed on the form; not stored in the repo)
 
-Author Link: https://github.com/joaosousafranco
+Author Link: (the maintainer's GitHub profile URL, typed on the form)
 
-Description: Local desktop app that runs Claude Code (bundled) and other ACP agents as an office: agent types with roles delegate tasks to each other through an MCP server, each task runs in its own git worktree, and finished work arrives at a review desk.
+Description: Local desktop app that runs Claude Code (bundled) and other ACP agents as an office, for code and for the work around it (marketing, support, docs, research): agent types with roles delegate tasks to each other through an MCP server, each task on a git project runs in its own worktree, and finished work arrives at a review desk.
