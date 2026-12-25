@@ -7,7 +7,9 @@ The recipe is kept in [`docs/videos/README.md`](../../../docs/videos/README.md);
 [`docs/IN-APP-DOCS.md`](../../../docs/IN-APP-DOCS.md). Read both first.
 
 1. `nvm use`, `npm run build` from the root (the office serves the built console). Piper and
-   its two voices must be installed (README, *Voice-over*: `CUBO_PIPER` names `piper`; `lib/get-voices.sh` fetches the voices).
+   its two voices must be installed (README, *Voice-over*: `CUBO_PIPER` names `piper`; `lib/get-voices.sh` fetches the voices). Piper's Python add-ons are pinned in
+   `docs/videos/piper-requirements.txt` and installed with `pip install --only-binary=:all: -r` that file; to bump a pin, follow
+   README, *Voice-over* (new venv, `pip freeze`, check each package on PyPI, narrate a line with both voices).
 2. Re-record what changed: `zsh docs/videos/make.sh <overview|giveTask|team|review|library|harnesses|all> [en|pt|both]`. It
    starts a throwaway office on port 4617 with `CUBO_HOME` in a temporary folder and the fake ACP agent, films the real
    console and writes `docs/videos/media/cubo-<video>-<lang>.mp4` and `.jpg` and `durations.json`.

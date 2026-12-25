@@ -43,10 +43,20 @@ Get them once:
 ```bash
 # macOS (tested) and Linux
 python3 -m venv ~/.cache/cubo-docs-voices/venv
-~/.cache/cubo-docs-voices/venv/bin/pip install --only-binary=:all: piper-tts==1.9.2   # wheels only: no install script runs
+~/.cache/cubo-docs-voices/venv/bin/pip install --only-binary=:all: -r docs/videos/piper-requirements.txt   # wheels only: no install script runs
 export CUBO_PIPER=~/.cache/cubo-docs-voices/venv/bin/piper                            # or have piper on PATH
 zsh docs/videos/lib/get-voices.sh                                                      # the two voices, about 180 MB
 ```
+
+**The pins.** [`piper-requirements.txt`](piper-requirements.txt) holds `piper-tts` and every package it pulls in, each at an
+exact version (`==`), so the same wheels install on every machine until someone changes the file. There are no hashes: the
+versions are fixed, the wheels are not. `make.sh` and `get-voices.sh` do not install Piper; this command is the only install
+step. To bump (a new Piper, or a security fix in one of its add-ons): in a **new** venv run
+`pip install --only-binary=:all: piper-tts==<new>`, then `pip freeze` and copy the result into the file (keep the header
+comment). Check each new or changed name is the real PyPI project (name, publisher, repository), then prove it: from a fresh venv
+built with the command above, speak one line with each voice, for example
+`echo 'Olá' | "$CUBO_PIPER" -m ~/.cache/cubo-docs-voices/voices/pt_PT-tugão-medium.onnx -f /tmp/test.wav`. The wheels
+are per platform and Python version: if a pin has no wheel for yours, bump on that platform and commit the result.
 
 `get-voices.sh` also runs from `make.sh`. It downloads from the commit `6f75de497640247e030d7607ac2a5fe335b6f8e9` of the voices
 repository (never `main`), over HTTPS only (redirects included), to a temporary file, and checks the **SHA-256 of every file on
