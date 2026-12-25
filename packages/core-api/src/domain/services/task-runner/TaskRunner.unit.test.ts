@@ -1662,10 +1662,12 @@ describe('TaskRunner', () => {
     });
 
     it('starts a one-off task’s message, and a repeating task’s first run, with no repeat line', async () => {
+      // Arrange
       const { runtime, runner, journal } = await started();
       runtime.lastSession.finishTurn();
       await flush();
 
+      // Act
       void runner.send('task-1', '[Scheduled run 3] Check the inbox');
       await flush();
       runtime.lastSession.finishTurn();
@@ -1683,6 +1685,7 @@ describe('TaskRunner', () => {
       void runner.send('task-1', '[Scheduled run 1] Check the inbox');
       await flush();
 
+      // Assert
       expect(runtime.lastSession.prompts.slice(1)).toEqual([
         '[Scheduled run 3] Check the inbox',
         '[Scheduled run 1] Check the inbox',
