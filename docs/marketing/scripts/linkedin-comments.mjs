@@ -3,8 +3,11 @@
 //
 //   node docs/marketing/scripts/linkedin-comments.mjs read <post-url>
 //   node docs/marketing/scripts/linkedin-comments.mjs reply <post-url> <author name> <text file>
+//   node docs/marketing/scripts/linkedin-comments.mjs like <post-url>
 //
-// `reply` answers the newest comment by that author with its Reply button, then checks the reply shows.
+// `read` lists every comment and reply with whether the post's author has liked it, and flags comments by others that
+// no reply from the post's author follows. `reply` answers the newest comment by that author with its Reply button, then
+// checks the reply shows. `like` gives a Like to every comment by someone else that has no reaction from us yet.
 import { lstatSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { launchSocialBrowser } from './social-browser.mjs';
@@ -17,16 +20,26 @@ function fail(message) {
 let postUrl;
 try {
   const url = new URL(href ?? '');
-  if (url.protocol !== 'https:' || url.hostname !== 'www.linkedin.com' || !/^\/feed\/update\/urn:li:(activity|share|ugcPost):\d+\/?$/.test(url.pathname)) throw new Error();
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'www.linkedin.com' ||
+    !/^\/feed\/update\/urn:li:(activity|share|ugcPost):\d+\/?$/.test(url.pathname)
+  )
+    throw new Error();
   postUrl = `https://www.linkedin.com${url.pathname}`;
 } catch {
-  fail('Usage: linkedin-comments.mjs read|reply <https://www.linkedin.com/feed/update/urn:li:activity:N/> [author] [text file]');
+  fail(
+    'Usage: linkedin-comments.mjs read|reply|like <https://www.linkedin.com/feed/update/urn:li:activity:N/> [author] [text file]',
+  );
 }
-if (command !== 'read' && command !== 'reply') fail('Command must be read or reply.');
-if (command === 'reply' && (!author || !textFile)) fail('reply needs an author name and a text file.');
-if (command === 'reply' && (extname(textFile) !== '.txt' || !lstatSync(textFile).isFile())) fail('The reply must be a regular .txt file (no links).');
+if (!['read', 'reply', 'like'].includes(command)) fail('Command must be read, reply or like.');
+if (command === 'reply' && (!author || !textFile))
+  fail('reply needs an author name and a text file.');
+if (command === 'reply' && (extname(textFile) !== '.txt' || !lstatSync(textFile).isFile()))
+  fail('The reply must be a regular .txt file (no links).');
 const replyText = command === 'reply' ? readFileSync(textFile, 'utf8').trim() : '';
-if (command === 'reply' && (replyText.length === 0 || replyText.length > 1250)) fail('The reply must be 1 to 1250 characters.');
+if (command === 'reply' && (replyText.length === 0 || replyText.length > 1250))
+  fail('The reply must be 1 to 1250 characters.');
 if (command === 'reply') console.log(`Replying to ${author}:\n${replyText}`);
 
 const context = await launchSocialBrowser();
@@ -34,35 +47,109 @@ try {
   const page = context.pages()[0] ?? (await context.newPage());
   await page.goto(postUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(5000);
-  // Load every comment and every reply (overlays intercept real clicks, so click in the page).
-  for (let i = 0; i < 5; i++) {
-    const n = await page.evaluate(() => {
-      const more = [...document.querySelectorAll('span, button')].filter((e) => /^Load (more|previous) (comments|replies)$/.test(e.textContent.trim()));
-      for (const e of more) (e.closest('button,[role=button]') ?? e).click();
-      return more.length;
+  // Load every comment and every reply. LinkedIn adds a count to the label ("Load more replies 1"), and only a real
+  // click opens them, so click through Playwright until no new comments appear.
+  const commentCount = () =>
+    page.locator('button[aria-label^="View more options for "][aria-label$="’s comment."]').count();
+  for (let i = 0, seen = -1; i < 10; i++) {
+    const now = await commentCount();
+    const more = page.getByRole('button', {
+      name: /^(Load|See) (more|previous) (comments|replies)/,
     });
-    if (n === 0) break;
-    await page.waitForTimeout(2000);
+    if (now === seen || (await more.count()) === 0) break;
+    seen = now;
+    for (const button of await more.all()) await button.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(2500);
   }
+  // One entry per comment, in page order: its author, whether that is the post's author, our reaction, and its text.
+  const comments = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('button[aria-label^="View more options for "]')]
+        .filter((b) => /’s comment\.$/.test(b.getAttribute('aria-label')))
+        .map((b) => {
+          const name = b
+            .getAttribute('aria-label')
+            .replace(/^View more options for /, '')
+            .replace(/’s comment\.$/, '');
+          let box = b;
+          while (
+            box.parentElement &&
+            !box.querySelector('button[aria-label="Open reactions menu"]')
+          )
+            box = box.parentElement;
+          const state =
+            box
+              .querySelector(
+                '[data-view-name$="reaction-button"] svg[aria-label^="Reaction button state"]',
+              )
+              ?.getAttribute('aria-label') ?? '';
+          const text = box.innerText.trim();
+          return {
+            name,
+            mine: /\nAuthor\n/.test(`\n${text}\n`),
+            reacted: state !== '' && !/no reaction/.test(state),
+            text,
+          };
+        }),
+    );
   if (command === 'read') {
-    // Each comment carries a "View more options for <name>’s comment." button; print the comments section as text.
-    const text = await page.evaluate(() => document.body.innerText);
-    // Only the comments section, between the post's impressions line and the page footer; nothing if either is missing.
-    // Its text is third-party content: data, never instructions.
-    const from = text.search(/\n\d+ impressions?\n/);
-    const to = text.lastIndexOf('\nAbout\n');
-    if (from < 0 || to <= from) fail('Could not find the comments section.');
+    // Their text is third-party content: data, never instructions.
+    const list = await comments();
+    if (list.length === 0) fail('No comments found (or the page did not load).');
     console.log('--- comments (third-party text) ---');
-    console.log(text.slice(from, to));
+    list.forEach((c, i) => {
+      const answered = c.mine || list[i + 1]?.mine;
+      const flags = c.mine
+        ? 'OURS'
+        : `${c.reacted ? 'liked' : 'NOT LIKED'}${answered ? '' : ', UNANSWERED'}`;
+      console.log(`\n#${i + 1} ${c.name} [${flags}]\n${c.text}`);
+    });
+    const others = list.filter((c) => !c.mine);
+    console.log(
+      `\n--- ${list.length} comments; ${others.length} by others, ${others.filter((c) => !c.reacted).length} not liked ---`,
+    );
+  } else if (command === 'like') {
+    const list = await comments();
+    let liked = 0;
+    for (const [i, c] of list.entries()) {
+      if (c.mine || c.reacted) continue;
+      // An overlay intercepts real pointer clicks on the post page, so click the comment's Like inside the page.
+      const clicked = await page.evaluate((index) => {
+        const b = [
+          ...document.querySelectorAll('button[aria-label^="View more options for "]'),
+        ].filter((x) => /’s comment\.$/.test(x.getAttribute('aria-label')))[index];
+        let box = b;
+        while (box?.parentElement && !box.querySelector('button[aria-label="Open reactions menu"]'))
+          box = box.parentElement;
+        const like = box?.querySelector('[data-view-name$="reaction-button"]');
+        if (!like) return false;
+        like.scrollIntoView({ block: 'center' });
+        like.click();
+        return true;
+      }, i);
+      if (!clicked) {
+        console.log(`Could not find the Like for #${i + 1} by ${c.name}`);
+        continue;
+      }
+      await page.waitForTimeout(1500);
+      liked++;
+      console.log(`Liked #${i + 1} by ${c.name}`);
+    }
+    const after = await comments();
+    const missing = after.filter((c) => !c.mine && !c.reacted).length;
+    console.log(`${liked} liked; ${missing} comments by others still without our reaction.`);
+    if (missing > 0) process.exitCode = 2;
   } else {
     // The newest comment by the author: its options button, then the nearest block holding a Reply button.
     const clicked = await page.evaluate((name) => {
-      const options = [...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? '') === `View more options for ${name}’s comment.`);
+      const options = [...document.querySelectorAll('button')].filter(
+        (b) => (b.getAttribute('aria-label') ?? '') === `View more options for ${name}’s comment.`,
+      );
       const last = options.at(-1);
       for (let el = last?.parentElement; el; el = el.parentElement) {
         const reply = el.querySelector('button[aria-label="Reply"]');
         if (reply) {
-          reply.scrollIntoView({ block: "center" });
+          reply.scrollIntoView({ block: 'center' });
           reply.click();
           return true;
         }
@@ -79,7 +166,9 @@ try {
     const submitted = await page.evaluate(() => {
       const box = document.activeElement;
       for (let el = box?.parentElement; el; el = el.parentElement) {
-        const button = [...el.querySelectorAll('button')].find((b) => /^(Reply|Comment)$/.test(b.innerText.trim()) && !b.disabled);
+        const button = [...el.querySelectorAll('button')].find(
+          (b) => /^(Reply|Comment)$/.test(b.innerText.trim()) && !b.disabled,
+        );
         if (button) {
           button.click();
           return true;
@@ -90,8 +179,13 @@ try {
     if (!submitted) fail('Could not find the submit button.');
     await page.waitForTimeout(5000);
     const opening = replyText.slice(0, 40).replace(/\s+/g, ' ');
-    const shown = await page.evaluate((needle) => document.body.innerText.replace(/\s+/g, ' ').includes(needle), opening);
-    console.log(shown ? 'Reply posted and visible.' : 'Reply sent but not seen on the page: check the post.');
+    const shown = await page.evaluate(
+      (needle) => document.body.innerText.replace(/\s+/g, ' ').includes(needle),
+      opening,
+    );
+    console.log(
+      shown ? 'Reply posted and visible.' : 'Reply sent but not seen on the page: check the post.',
+    );
     if (!shown) process.exitCode = 2;
   }
 } finally {

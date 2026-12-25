@@ -11,7 +11,9 @@ The maintainer said: "Dont ask me to approve anything, post and reply to comment
 publishes and replies without asking. Flow: write the draft, dry-run it and look at the screenshot yourself, then set
 `status: approved`, `approved: <hash>` (the fingerprint from `preview.mjs` or the app) and `approved-by: standing`,
 merge, and run `publish.mjs`. No approval record and no dialog are needed for those drafts. Replies to comments go
-through `scripts/linkedin-comments.mjs read|reply`. Log every post and reply in LOG.md. The sections below about the
+through `scripts/linkedin-comments.mjs read|reply|like`: `read` flags every comment by someone else as `NOT LIKED`
+or `UNANSWERED`; answer each unanswered one, then run `like` so every comment by someone else carries our Like (the
+maintainer asked for this on 2026-12-25). Check the totals line says 0 not liked. Log every post and reply in LOG.md. The sections below about the
 app's Approve button and previews apply only if the maintainer asks to review something again.
 
 Retired 2026-12-24: the dashboard no longer has an Approve button (`decide.mjs` was removed); publishing runs on the
