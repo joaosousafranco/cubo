@@ -43,27 +43,36 @@ On track, Behind, Ahead.
 
 ## Positioning
 
-> **Cubo is an office for your coding agents: a team of AI agents from any ACP harness, working on your own machine,
-> where you can see everything they do.**
+> **Cubo is an office for your AI agents: a team from any agent harness, working on any kind of work in your folders,
+> on your own machine, where you see everything they do.**
 
-- **The problem.** Running more than one coding agent quickly turns into juggling terminals, branches and approval
-  prompts, and the tools that solve it usually tie you to one vendor or one cloud. You lose track of who is doing
-  what, and you become the bottleneck for every "may I?".
-- **Who it is for.** Developers who already use coding agents daily and want several working at once, on their own
-  machine, with the vendor of their choice (or several).
+A floor is any folder, so the work can be code, but it can as well be a growth and marketing strategy, customer
+support, documentation and videos, or research and planning; and when no role fits, you write your own agent type.
+Coding is where Cubo started and stays one use case among several, not the definition (source of truth: the README's
+"What you can use it for" and the in-app Docs' "What you can do with Cubo").
+
+- **The problem.** Running more than one AI agent quickly turns into juggling terminals, folders and approval
+  prompts, and the tools that solve it are usually built for code only, or tie you to one vendor or one cloud. You
+  lose track of who is doing what, and you become the bottleneck for every "may I?".
+- **Who it is for.** People who already work with AI agents and want several working at once as a team, on their own
+  machine, with the vendor of their choice (or several): developers shipping software first, and also founders,
+  marketers, support and documentation people, and analysts whose work lives in folders of documents.
 - **Why Cubo over the alternatives** (categories, never named in this repo: see *Decisions*):
   - *Vendor-neutral.* Any harness that speaks the Agent Client Protocol joins; five are built in, your own is one
     command away. Mix vendors on one floor.
-  - *Local-first.* A desktop app and a local server on loopback. Your code, keys and transcripts stay on your
+  - *Local-first.* A desktop app and a local server on loopback. Your files, keys and transcripts stay on your
     computer. Free, Apache-2.0.
-  - *A team, not a row of terminals.* Agent types with roles (product owner, tech lead, engineer, reviewer, QA)
-    delegate to each other, each task in its own git worktree, finished work arrives at a review desk, and one
+  - *A team, not a row of terminals.* Agent types with roles (product owner, software engineer, code reviewer, QA,
+    product marketer, customer success, documentation producer, business analyst, and your own) delegate to each
+    other; on a git folder each task works in its own worktree, finished work arrives at a review desk, and one
     attention center tells you what needs you.
+  - *Any kind of work, not only code.* A floor is any folder: a strategy, a support inbox, a docs set or a research
+    question gets the same team, review desk and attention center as a code base.
   - *You can see it.* An isometric office where every desk shows who works, who waits and who needs you.
 - **Honest trade-offs we say out loud.** Early (v0.1); unsigned binaries (one-time OS approval); a large feature
   surface that can feel like a lot on day one; quality depends on each harness's ACP adapter.
 
-Message pillars, in this order: (1) a team with roles that delegates and reviews, so only what needs you reaches you, (2) any ACP harness, mixed on one floor, (3) on your machine, free. "Parallel agents in worktrees" alone is a crowded category (several projects with 6k to 29k stars), so it is never the headline.
+Message pillars, in this order: (1) a team with roles that delegates and reviews, so only what needs you reaches you, (2) for any kind of work in your folders, code being one use among several, (3) any ACP harness, mixed on one floor, (4) on your machine, free. "Parallel coding agents in worktrees" alone is a crowded category (several projects with 6k to 29k stars), so it is never the headline; when a piece is about software, show coding as one use case and name another (marketing, support, docs, research) beside it.
 
 ## Landscape (research 2026-12-23)
 
@@ -73,7 +82,9 @@ Message pillars, in this order: (1) a team with roles that delegates and reviews
   charm, not the pitch.
 - **Open space for Cubo:** roles and delegation between agents, a review desk and an attention center, and true
   vendor neutrality through ACP. Developers now describe review and their own attention as the bottleneck, and ask
-  for a "control plane" for local agents; that is Cubo's story. Vendor lock-in as a pain is not proven: keep it second.
+  for a "control plane" for local agents; that is Cubo's story. Work beyond code is the other open space: the
+  crowded tools are built around a code repository, while a Cubo floor is any folder (the launch itself is run by a
+  marketing team on a Cubo floor). Vendor lock-in as a pain is not proven: keep it third.
 - **Community rules tightened in 2026:** HN bans AI-written comments and has been strict with Show HNs from new
   accounts; r/opensource bans AI-focused projects; r/selfhosted takes such projects only on Fridays; awesome-selfhosted
   excludes desktop apps. Every public text is the maintainer's own words; our drafts are starting points.
@@ -82,7 +93,8 @@ Message pillars, in this order: (1) a team with roles that delegates and reviews
 
 | Segment | Who | What they need to hear | Where they are |
 | --- | --- | --- | --- |
-| Primary users | Developers using coding agents daily who want 2+ running in parallel | Run a team of agents without juggling terminals; see who needs you | r/ClaudeAI, r/ChatGPTCoding, X/Bluesky AI-dev circles, LinkedIn |
+| Primary users | Developers already using AI agents daily who want 2+ working as a team | Run a team of agents without juggling terminals; see who needs you; the same office takes the work around the code (docs, release notes, research) | r/ClaudeAI, r/ChatGPTCoding, LinkedIn |
+| Work beyond code | Founders, marketers, support and documentation people, analysts who use AI agents on folders of documents | A team with roles for your kind of work (strategy, support, docs and videos, research), drafts you approve before anything goes out, and your own roles when none fits | LinkedIn, Instagram, the in-app Docs' use cases |
 | Multi-vendor tinkerers | People who switch harnesses or run local models | Any ACP harness, mix vendors on one floor | ACP ecosystem directory, Discords of the open harnesses |
 | Team leads | Engineering managers exploring agent workflows | Roles, review desk, playbooks: a process you can trust | LinkedIn, newsletters |
 | Contributors | TypeScript / React / NestJS developers who like agent tooling, designers | A clean, tested hexagonal codebase; good first issues; your name in the release notes | GitHub, dev.to, the architecture write-up |
@@ -186,7 +198,7 @@ LinkedIn (reach), in the bio on Instagram.
 | 2026-12-24 | Comment in the weekly showcase thread (stand-alone post was removed) | r/ClaudeAI | Director | Done |
 | 2027-01-27 | "How I built Cubo: ACP, hexagonal architecture and agents that build the product" | Blog, dev.to | Content Writer | Planned |
 | 2027-02-03 | Newsletter submission with the article | Console.dev | Community Manager | Drafted |
-| 2027-02-24 | Evergreen guide: running several coding agents in parallel, safely | Blog, docs | Content Writer | Planned |
+| 2027-02-24 | Evergreen guide: running a team of AI agents on your own machine, safely (code and the work around it) | Blog, docs | Content Writer | Planned |
 | 2027-03-17 | 0.3 release wave and a 12-week retrospective of this strategy | All | Director | Planned |
 
 ## Metrics
@@ -291,3 +303,9 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-24 · Video rule changed by the maintainer: the series clips were too fast to see what Cubo does. Now up to 60 s, 5-9 s beats with zoom and highlight, and real results (LinkedIn post and analytics, the growth dashboard) where they fit. All series clips are being recut, same file names; clip 1 first, for 29 Dec.
 - 2026-12-25 · Scorecard numbers refreshed: GitHub unique visitors tripled in the 14-day window (27 to 82) while stars stayed at 2, so the next lever is turning visitors into stars (README first screen) rather than more reach.
 - 2026-12-25 · Comment handling: every comment by someone else gets a Like as well as a reply (maintainer's request). The LinkedIn reader had missed a reply hidden behind a collapsed thread; it now expands every thread and flags anything not liked or unanswered.
+- 2026-12-25 · Positioning widened to match the product (README tagline and the in-app Docs' "What you can do with
+  Cubo", merged in #81): Cubo is an office for AI agents for many kinds of work (software, growth and marketing,
+  customer support, documentation and videos, research and planning, your own roles), with coding as one use case
+  among several. Updated the one-liner, problem, audience (new "Work beyond code" segment), the "why Cubo" points,
+  the message pillars, the landscape note and the evergreen guide's title; unpublished drafts follow. Published posts,
+  rejected drafts and the metrics history are left as they were.
