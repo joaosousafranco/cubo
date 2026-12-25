@@ -22,7 +22,7 @@ describe('DocsPage', () => {
       expect(screen.getByRole('heading', { name: 'Giving work' })).toBeInTheDocument();
       expect(
         within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link'),
-      ).toHaveLength(9);
+      ).toHaveLength(10);
     });
 
     it('scrolls inside the shell, which clips its content', () => {
@@ -76,7 +76,7 @@ describe('DocsPage', () => {
       const { user } = renderDocs();
 
       // Act
-      await user.type(screen.getByRole('searchbox'), 'REVISAO');
+      await user.type(screen.getByRole('searchbox'), 'REVISAO concluido');
 
       // Assert
       expect(
@@ -87,6 +87,35 @@ describe('DocsPage', () => {
       expect(
         screen.queryByRole('button', { name: /^Como dou uma tarefa/ }),
       ).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['marketing', /^How do I run a growth and marketing strategy/],
+      ['customer', /^How do I handle customer support/],
+      ['support', /^How do I handle customer support/],
+    ])('finds the use case for “%s”', async (word, question) => {
+      // Arrange
+      const { user } = renderDocs();
+
+      // Act
+      await user.type(screen.getByRole('searchbox'), word);
+
+      // Assert
+      expect(screen.getByRole('button', { name: question })).toBeVisible();
+    });
+
+    it('finds the support use case as “suporte” in Portuguese', async () => {
+      // Arrange
+      await act(() => i18n.changeLanguage('pt-PT'));
+      const { user } = renderDocs();
+
+      // Act
+      await user.type(screen.getByRole('searchbox'), 'suporte');
+
+      // Assert
+      expect(
+        screen.getByRole('button', { name: /^Como trato do suporte a clientes/ }),
+      ).toBeVisible();
     });
 
     it('requires every word to match', async () => {

@@ -9,6 +9,16 @@
     "Usage shows the tokens your agents use, by task, person and type",
     "Mix harnesses on one floor and keep an eye on the cost"
   ],
+  "voice": [
+    "A harness is the program that runs an agent. Cubo works with any ACP one.",
+    "Harnesses lists the ones this office can run.",
+    "To add your own, choose New harness.",
+    "Give it a name, and the command that starts it.",
+    "Probe checks a harness and lists its models.",
+    "Each tier of model maps to a model of the harness.",
+    "Usage shows the tokens your agents use, by task, person and type.",
+    "You can mix harnesses on one floor, and keep an eye on the cost."
+  ],
   "task": "Let customers apply a discount code at checkout",
   "title": "Discount codes at checkout",
   "hireType": "Functional QA",

@@ -34,7 +34,7 @@ export function DocsVideoTile({
   return (
     <li id={anchor} className="flex scroll-mt-4 flex-col gap-2">
       {playing ? (
-        // biome-ignore lint/a11y/useMediaCaption: the recordings have no sound; their captions are burned into the picture
+        // biome-ignore lint/a11y/useMediaCaption: the captions are burned into the picture and the voice-over narrates the same steps, so there is no separate track
         <video
           key={version.src}
           className="aspect-video w-full rounded-lg border bg-black"

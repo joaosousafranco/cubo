@@ -57,7 +57,7 @@ npm start
 This starts the Fastify server, which also serves the built web app (the SPA) from the same address.
 
 **You should see** `Cubo is running at http://127.0.0.1:4517/?token=…`, and your browser opens at it. The page
-shows *An office for your coding agents* with the button **Open a folder as your first floor**.
+shows *An office for your AI agents* with the button **Open a folder as your first floor**.
 
 - The link holds the key to your office. The page remembers it, so you need it once per browser. If you open the
   address without the token, the page tells you to open Cubo from the link it printed.
@@ -119,7 +119,8 @@ task**:
 
 ## 6. Create your first floor
 
-A **floor** is a project folder.
+A **floor** is a folder where a team works: a software project, but as well a marketing plan, a support inbox's
+exports, a set of documents or a research folder.
 
 1. Choose **Open a folder as your first floor** (later floors: **Add floor** under **Floors**, the elevator beside the
    page).
@@ -132,7 +133,7 @@ A **floor** is a project folder.
 **You should see** the floor under **Floors**, and on it *This floor has no departments yet. Add one to start
 hiring.* A git folder is marked `git · <branch>`; each task there works in a worktree of its own.
 
-Try it on a small folder of your own, or a fresh `git init` folder, before you point it at a real project.
+Try it on a small folder of your own, or a fresh `git init` folder, before you point it at real work.
 
 ## 7. Add a department
 
@@ -207,7 +208,7 @@ You now have a running office. [USING-THE-OFFICE.md](USING-THE-OFFICE.md) descri
 | **Floor** | A project folder opened in the office. It holds departments and their people. On a git repository, each task works in a worktree of its own. |
 | **Department** | A group of desks on a floor, such as *Engineering* or *Product*. People are hired into a department, which can hire a default agent type. |
 | **Staff member (person)** | An agent hired into a department as one agent type. It takes tasks and shows what it is doing. People leave the floor once their last task closes. |
-| **Agent type** | A role you can hire: instructions, the harness that runs it, the skills it reads and how freely it may act. Cubo comes with ten, from Unit Director to Documentation Producer. |
+| **Agent type** | A role you can hire: instructions, the harness that runs it, the skills it reads and how freely it may act. Cubo comes with fifteen, from Unit Director to Documentation Producer. |
 | **Task** | A piece of work given to a person, with its own conversation, files and review. A person can give part of a task to a colleague as a sub-task. |
 | **Harness** | The program that runs an agent and speaks the Agent Client Protocol, such as Claude Code. The office starts it and talks to it over stdio. |
 | **ACP (Agent Client Protocol)** | The open protocol Cubo speaks to its agents, so any agent that speaks it can work in the office. |

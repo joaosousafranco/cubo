@@ -66,4 +66,47 @@ const steps = [
     say: 'Looks correct. Expiry and the zero floor are covered by the tests. One suggestion: move the code list out of the module once there are more than a handful.' },
   { match: '*', say: 'Discount codes are ready for you to review.\n\n- A code takes a percentage off the order total; an unknown or expired code changes nothing, and the total never goes below zero.\n- Grace built it with two tests, and they pass.\n- Edsger reviewed it: correct, with one small suggestion for later.' },
 ];
+
+// The docs overview video: a small shop's marketing folder (not code). Interview, agent type, delegation, a loop and an automation.
+const launchPlan = `# Spring sale: launch plan
+
+**When:** starts the first Monday of April, runs for two weeks.
+**Offer:** 15% off sea gear with the code SPRING15.
+
+| Week | What goes out |
+| --- | --- |
+| 1 | Teaser post, then the launch email on Monday |
+| 2 | Customer photos, a reminder email on Thursday |
+`;
+const launchEmail = `Subject: The spring sale starts today
+
+Sea gear is 15% off for two weeks with the code SPRING15. Choose your favourites before Sunday week.
+`;
+const shopSteps = [
+  { match: 'folder "harbor-shop-marketing". Before anyone is hired', oracle: 'found: A small online shop for sea gear. This folder holds its marketing: posts, emails and one campaign each season. The spring sale starts in April. It is not a code project.\nquestion: How often does the shop post?\nquestion: Who answers customers today?' },
+  { match: 'folder "harbor-shop-marketing". What the office found there', oracle: 'hire: Product Marketer | Marketing | Plans the campaigns and writes the copy\nhire: Customer Success | Customers | Answers the shop\'s customers\nautonomy: balanced | Drafts on its own, nothing goes out without you\nloop: 1440 | Every morning, look at the week\'s campaign calendar and draft the posts that are due | Posts are needed every week' },
+  { match: 'The task:\nWrite a launch plan for our spring sale', oracle: 'type: Product Marketer\nname: Spring sale launch plan\nsplit: no' },
+  { match: 'The task:\nEvery morning, look at the week\'s campaign calendar and draft the posts that are due', oracle: 'type: Product Marketer\nname: Weekly posts\nsplit: no' },
+  { match: 'The task:\nDraft a reply to each new customer message', oracle: 'type: Customer Success\nname: Customer replies\nsplit: no' },
+  { match: 'The launch email is written, with the offer and the code.', title: 'Spring sale launch plan',
+    say: 'The spring sale launch plan is ready for your review.\n\n- Two weeks: a teaser post, the launch email on Monday and a reminder on Thursday.\n- The launch email is written, with the offer and the code SPRING15.\n- Nothing is sent: it waits for you.' },
+  { match: 'One short email that announces the spring sale: 15% off sea gear for two weeks with the code SPRING15. Put it in plan/launch-email.txt.', title: 'Launch email',
+    plan: ['Read the launch plan', 'Write the email'],
+    tools: [{ title: 'Read plan/spring-sale-launch.md', kind: 'read', ms: 1500 }, { title: 'Write plan/launch-email.txt', kind: 'edit', ms: 2000 }],
+    say: 'The launch email is written, with the offer and the code.',
+    then: { write: [{ path: 'plan/launch-email.txt', content: launchEmail }] } },
+  { match: 'Write a launch plan for our spring sale', title: 'Spring sale launch plan',
+    plan: ['Read the README', 'Write the launch plan', 'Hand out the launch email', 'Check the reports'],
+    tools: [{ title: 'Read README.md', kind: 'read', ms: 1500 }, { title: 'Write plan/spring-sale-launch.md', kind: 'edit', ms: 2000 }],
+    say: 'The launch plan is written: two weeks, a teaser, a launch email and a reminder.\n\nI gave the launch email to a documentation producer.',
+    then: { write: [{ path: 'plan/spring-sale-launch.md', content: launchPlan }],
+      call: [{ tool: 'colleagues_delegate', args: { agentType: 'documentation-producer', brief: 'Write the launch email\nOne short email that announces the spring sale: 15% off sea gear for two weeks with the code SPRING15. Put it in plan/launch-email.txt.' } }] } },
+  { match: 'Every morning, look at the week\'s campaign calendar and draft the posts that are due', title: 'Weekly posts', repeat: true,
+    tools: [{ title: 'Read README.md', kind: 'read', ms: 1200 }],
+    say: 'Nothing is due today: the next post is the teaser, on Friday.' },
+  { match: 'Draft a reply to each new customer message', title: 'Customer replies', repeat: true,
+    tools: [{ title: 'Read messages', kind: 'read', ms: 1500 }, { title: 'Write replies/draft-reply.txt', kind: 'edit', ms: 1500 }],
+    say: 'I drafted a reply to the new message: yes, the spring sale code works on sale items too. It waits for you to send.' },
+];
+steps.splice(steps.length - 1, 0, ...shopSteps);
 writeFileSync(`${D}/scripts/demo-script.json`, JSON.stringify(steps, null, 1));

@@ -11,6 +11,18 @@
     "Choose a person to open their drawer",
     "Their tasks, the live conversation and their plan: write to them any time"
   ],
+  "voice": [
+    "A team is made of people of different agent types, and each one has its own instructions.",
+    "Each department has free desks, ready for someone new.",
+    "To add someone, choose Hire in a department.",
+    "Choose their agent type.",
+    "Then choose Hire, and the new person sits at a desk.",
+    "You can also skip this step: a task given to an agent type hires someone when nobody is free.",
+    "Let's give a task to the product owner.",
+    "The product owner shares the work out to colleagues of other types.",
+    "Choose a person to open their drawer.",
+    "There you find their tasks, the live conversation and their plan. Write to them any time."
+  ],
   "task": "Let customers apply a discount code at checkout",
   "title": "Discount codes at checkout",
   "hireType": "Functional QA",

@@ -9,12 +9,22 @@
     "Consumo mostra os tokens que os agentes gastam, por tarefa, pessoa e tipo",
     "Misture harnesses num só piso e fique de olho no custo"
   ],
+  "voice": [
+    "Um harness é o programa que corre um agente. O Cubo funciona com qualquer um ACP.",
+    "Harnesses lista os que este escritório pode correr.",
+    "Para acrescentar o seu, escolha Novo harness.",
+    "Dê-lhe um nome e o comando que o inicia.",
+    "Testar verifica um harness e lista os seus modelos.",
+    "Cada nível de modelo corresponde a um modelo do harness.",
+    "Consumo mostra os tokens que os agentes gastam, por tarefa, pessoa e tipo.",
+    "Pode misturar harnesses num só piso e ficar de olho no custo."
+  ],
   "task": "Permitir que os clientes apliquem um código de desconto no checkout",
   "title": "Códigos de desconto no checkout",
   "hireType": "Functional QA",
   "engineer": "Grace Hopper",
   "file": "src/checkout/applyDiscount.ts",
-  "rule": "Escreve sempre um teste que falhe antes de corrigir um erro",
+  "rule": "Escreva sempre um teste que falhe antes de corrigir um erro",
   "harnessName": "O meu agente",
   "harnessCommand": "o-meu-agente --acp",
   "poster": 30

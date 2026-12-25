@@ -3,6 +3,7 @@ import {
   CircleHelp,
   ClipboardCheck,
   LayoutGrid,
+  Lightbulb,
   type LucideIcon,
   Rocket,
   Settings,
@@ -37,6 +38,18 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'whatIsCubo', steps: 0, tips: 2 },
       { id: 'firstFloor', steps: 4, tips: 1 },
       { id: 'hirePeople', steps: 3, tips: 2 },
+    ],
+  },
+  {
+    id: 'useCases',
+    icon: Lightbulb,
+    topics: [
+      { id: 'software', steps: 5, tips: 2 },
+      { id: 'growth', steps: 6, tips: 2 },
+      { id: 'support', steps: 5, tips: 2 },
+      { id: 'documents', steps: 4, tips: 2 },
+      { id: 'research', steps: 5, tips: 1 },
+      { id: 'ownType', steps: 4, tips: 2 },
     ],
   },
   {
@@ -130,18 +143,18 @@ const video = (id: string, en: number, pt: number): DocsVideo => ({
 });
 
 /** The overview, which opens the videos. */
-export const DOCS_OVERVIEW_VIDEO: DocsVideo = video('overview', 1.3, 1.4);
+export const DOCS_OVERVIEW_VIDEO: DocsVideo = video('overview', 1.8, 1.8);
 
 /** The walkthroughs, each under the section it belongs to (a section's id), in the section's order. */
 export const DOCS_VIDEO_GROUPS: readonly {
   readonly section: string;
   readonly videos: readonly DocsVideo[];
 }[] = [
-  { section: 'work', videos: [video('giveTask', 1, 1)] },
-  { section: 'team', videos: [video('team', 1.2, 1.2)] },
-  { section: 'review', videos: [video('review', 1, 1)] },
-  { section: 'library', videos: [video('library', 1.1, 1.2)] },
-  { section: 'setup', videos: [video('harnesses', 1, 1)] },
+  { section: 'work', videos: [video('giveTask', 0.9, 0.9)] },
+  { section: 'team', videos: [video('team', 1.1, 1.1)] },
+  { section: 'review', videos: [video('review', 0.8, 0.8)] },
+  { section: 'library', videos: [video('library', 0.8, 0.8)] },
+  { section: 'setup', videos: [video('harnesses', 0.7, 0.7)] },
 ];
 
 /** Every video, the overview first. */

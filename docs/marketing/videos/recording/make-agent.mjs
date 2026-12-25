@@ -9,7 +9,7 @@ must("import * as acp from '@agentclientprotocol/sdk';", `import * as acp from '
 import { readFileSync as demoRead, writeFileSync as demoWrite } from 'node:fs';
 
 type DemoAct = { title: string; goto?: string; click?: string; fill?: [string, string]; ms?: number };
-type DemoStep = { match: string; browser?: DemoAct[]; title?: string; usage?: number; variants?: Partial<DemoStep>[]; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
+type DemoStep = { match: string; oracle?: string; repeat?: boolean; browser?: DemoAct[]; title?: string; usage?: number; variants?: Partial<DemoStep>[]; tools?: { title: string; kind: string; ms?: number }[]; plan?: string[]; say?: string; ms?: number;
   then?: { call?: { tool: string; args: Record<string, unknown> }[]; write?: { path: string; content: string }[]; commit?: boolean; permission?: { title: string; kind?: string; yes: string; no: string } } };
 const demoSteps = (): DemoStep[] => JSON.parse(demoRead(process.env.DEMO_SCRIPT ?? 'demo-script.json', 'utf8'));
 const demoUsed = new Set<string>();
@@ -47,6 +47,11 @@ const demoBrowse = async (sessionId: string, acts: DemoAct[], say: (u: acp.Sessi
 };
 `);
 
+// The office's own one-shot questions with a scripted answer (the folder interview, the agent type a task goes to).
+must("function answerOfficeQuestion(text: string): string | undefined {", `function answerOfficeQuestion(text: string): string | undefined {
+  const scripted = demoSteps().find((s) => s.oracle && text.includes(s.match));
+  if (scripted) return scripted.oracle;`);
+
 // task names
 must("if (text.startsWith('Name this task')) return 'Background named task';", `if (text.startsWith('Name this task')) {
     const asked = text.split('The task:\\n')[1] ?? '';
@@ -54,7 +59,7 @@ must("if (text.startsWith('Name this task')) return 'Background named task';", `
     return step?.title ?? asked.split('\\n')[0]!.slice(0, 40);
   }`);
 
-must("const command = commandOf(text);", `const picked = demoSteps().find((s) => s.match !== '*' && text.includes(s.match) && !demoUsed.has(sessionId + s.match)) ?? (commandOf(text) ? undefined : demoSteps().find((s) => s.match === '*'));
+must("const command = commandOf(text);", `const picked = demoSteps().find((s) => s.match !== '*' && text.includes(s.match) && (s.repeat || !demoUsed.has(sessionId + s.match))) ?? (commandOf(text) ? undefined : demoSteps().find((s) => s.match === '*'));
     const demo = picked ? demoVariant(picked, sessionId + ' ' + text.slice(0, 300)) : undefined;
     if (demo) {
       if (demo.match !== '*') demoUsed.add(sessionId + demo.match);

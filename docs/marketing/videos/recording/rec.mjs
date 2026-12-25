@@ -61,8 +61,10 @@ export class Take {
       colorScheme: this.theme,
       ...(this.record ? { recordVideo: { dir: this.dir, size: { width: W, height: H } } } : {}),
     });
-    this.t0 = Date.now();
     this.page = await this.ctx.newPage();
+    // The recorded video starts when the page exists, so the clock starts here: started before newPage() it ran ahead of
+    // the picture by what newPage() takes (measured at 0.1 to 0.17 s).
+    this.t0 = Date.now();
     this.ff = [];
     await this.page.addInitScript(OVERLAY);
     await this.page.goto(`${base}/?token=${token}`);
@@ -73,7 +75,7 @@ export class Take {
     return this.page;
   }
 
-  /** Seconds since the recording started (the video starts with the page, so this is approximate by ~0.3 s). */
+  /** Seconds since the recording started (the clock starts with the page, as the video does; frame timing still wanders by about 0.05 s). */
   now() { return (Date.now() - this.t0) / 1000; }
   /** Marks the start of a stretch that the edit plays faster. */
   ffStart() { this.ffAt = this.now(); }

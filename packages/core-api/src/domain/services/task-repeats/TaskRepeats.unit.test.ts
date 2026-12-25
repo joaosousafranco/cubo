@@ -519,6 +519,159 @@ describe('TaskRepeats', () => {
       });
     });
 
+    it('watches the floor’s folder for a file trigger, not the task’s own copy', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['inbox'] };
+      const copy = { taskId: 'task-1', source: '/work/orders-api', path: '/data/copies/task-1' };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, trigger: files }, { copy })]);
+      test.stamps.listings.set('/work/orders-api', 'inbox/a.txt\t1:1');
+      test.stamps.listings.set('/data/copies/task-1', 'inbox/a.txt\t1:1');
+      await test.repeats.runDue();
+      const again = () =>
+        test.journal.save({
+          ...test.journal.get('task-1')!,
+          repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+        });
+
+      // Act
+      again();
+      test.stamps.listings.set('/data/copies/task-1', 'inbox/a.txt\t2:2\ninbox/b.txt\t2:2');
+      const changedInCopy = await test.repeats.runDue();
+      again();
+      test.stamps.listings.set('/work/orders-api', 'inbox/a.txt\t1:1\ninbox/new.pdf\t3:3');
+      const changedInFloor = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        changedInCopy,
+        changedInFloor,
+        roots: [...new Set(test.stamps.looked.map((look) => look.root))],
+        prompt: test.runtime.lastSession.prompts[0],
+      }).toEqual({
+        changedInCopy: 0,
+        changedInFloor: 1,
+        roots: ['/work/orders-api'],
+        prompt: expect.stringContaining('- inbox/new.pdf'),
+      });
+    });
+
+    it('watches the floor’s checkout for a file trigger when the task works in a worktree', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['inbox'] };
+      const worktree = {
+        repository: '/work/orders-api',
+        path: '/wt/task-1',
+        branch: 'xp/task-1',
+        base: 'main',
+      };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, trigger: files }, { worktree })]);
+      test.stamps.listings.set('/work/orders-api', 'inbox/a.txt\t1:1');
+      test.stamps.listings.set('/wt/task-1', 'inbox/a.txt\t1:1');
+      await test.repeats.runDue();
+      test.journal.save({
+        ...test.journal.get('task-1')!,
+        repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+      });
+      test.stamps.listings.set('/wt/task-1', 'inbox/a.txt\t2:2');
+      test.stamps.listings.set('/work/orders-api', 'inbox/a.txt\t1:1\ninbox/new.pdf\t3:3');
+
+      // Act
+      const started = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        started,
+        roots: [...new Set(test.stamps.looked.map((look) => look.root))],
+        prompt: test.runtime.lastSession.prompts[0],
+      }).toEqual({
+        started: 1,
+        roots: ['/work/orders-api'],
+        prompt: expect.stringContaining('- inbox/new.pdf'),
+      });
+    });
+
+    it('only takes a baseline on the first look of a file trigger, then fires on a change in any of its paths', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['inbox', 'docs', 'notes.md'] };
+      const test = await office([repeating({ nextRunAt: TEST_NOW, trigger: files })]);
+      test.stamps.listing = 'inbox/a.txt\t1:1\ndocs/x.md\t1:1\nnotes.md\t1:1';
+      const due = () =>
+        test.journal.save({
+          ...test.journal.get('task-1')!,
+          status: 'idle',
+          repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+        });
+      const baseline = await test.repeats.runDue();
+      due();
+      const unchanged = await test.repeats.runDue();
+      due();
+      test.stamps.listing = 'inbox/a.txt\t1:1\ndocs/x.md\t1:1\nnotes.md\t9:9';
+
+      // Act
+      const changed = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect({
+        baseline,
+        unchanged,
+        changed,
+        paths: test.stamps.looked.map((look) => look.paths),
+        prompt: test.runtime.lastSession.prompts[0],
+      }).toEqual({
+        baseline: 0,
+        unchanged: 0,
+        changed: 1,
+        paths: [files.paths, files.paths, files.paths],
+        prompt: expect.stringContaining('These files changed since the last look:\n- notes.md'),
+      });
+    });
+
+    it('looks at no files, and runs the round as without a trigger, when the floor has no folder or is gone', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['inbox'] };
+      const test = await office([
+        repeating({ nextRunAt: TEST_NOW, trigger: files }),
+        repeating({ nextRunAt: TEST_NOW, trigger: files }, { id: 'task-2', floorId: 'gone' }),
+      ]);
+      test.floors.save({ ...(await test.floors.get('floor-1'))[0]!, path: '' });
+      test.stamps.listing = 'inbox/a.txt\t1:1';
+
+      // Act
+      const started = await test.repeats.runDue();
+
+      // Assert
+      expect({ started, looked: test.stamps.looked }).toEqual({ started: 2, looked: [] });
+    });
+
+    it('keeps running a failing-check trigger in the task’s own folder', async () => {
+      // Arrange
+      const copy = { taskId: 'task-1', source: '/work/orders-api', path: '/data/copies/task-1' };
+      const test = await office([repeating({}, { copy })]);
+      const [rule] = await test.rules.add({ kind: 'check', title: 'Tests', text: 'npm test' });
+      test.repeats.schedule('task-1', {
+        instruction: 'Fix the build',
+        everySeconds: 60,
+        trigger: { kind: 'failingCheck', ruleId: rule!.id },
+      });
+      test.journal.save({
+        ...test.journal.get('task-1')!,
+        repeat: { ...test.journal.get('task-1')!.repeat!, nextRunAt: TEST_NOW },
+      });
+      test.checks.prints('ok');
+
+      // Act
+      await test.repeats.runDue();
+
+      // Assert
+      expect({ calls: test.checks.calls, looked: test.stamps.looked }).toEqual({
+        calls: [{ command: 'npm test', cwd: '/data/copies/task-1', timeoutMs: CHECK_TIMEOUT_MS }],
+        looked: [],
+      });
+    });
+
     it('starts a failing-check round when the floor’s check fails, and stays quiet while it passes or fails the same', async () => {
       // Arrange
       const test = await office();

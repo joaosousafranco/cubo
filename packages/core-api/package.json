@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Cubo's office: a local NestJS server that runs coding agents from any ACP harness.",
+  "description": "Cubo's office: a local NestJS server that runs AI agents, for code and other work, from any ACP harness.",
   "bin": {
     "cubo": "./dist/src/main.js"
   },

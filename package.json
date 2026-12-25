@@ -1,7 +1,7 @@
 {
   "name": "cubo",
   "version": "0.1.0",
-  "description": "An office of AI coding agents that works with any harness speaking the Agent Client Protocol (ACP). Runs as a local web app on Windows, macOS and Linux.",
+  "description": "An office of AI agents for any kind of work, from software to marketing and support, that works with any harness speaking the Agent Client Protocol (ACP). Runs as a local web app on Windows, macOS and Linux.",
   "private": true,
   "license": "Apache-2.0",
   "homepage": "https://github.com/joaosousafranco/cubo",
