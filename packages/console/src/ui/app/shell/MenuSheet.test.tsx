@@ -39,9 +39,9 @@ describe('MenuSheet', () => {
       language: within(menu).getByRole('button', { name: 'English' }).getAttribute('aria-pressed'),
       theme: within(menu).getByRole('button', { name: 'System' }).getAttribute('aria-pressed'),
     }).toEqual({
-      pages: ['Office', 'Tasks', 'Review', 'Files', 'Library', 'Harnesses', 'Usage', 'Docs'],
-      tooltips: Array(8).fill(null),
-      floors: 1,
+      pages: ['Office', 'Tasks', 'Review', 'Files', 'Library', 'Harnesses', 'Usage'],
+      tooltips: Array(7).fill(null),
+      floors: 2,
       dock: ['Terminal', 'Browser', 'Chat', 'People', 'Apps', 'Designs', 'Presentations'],
       language: 'true',
       theme: 'true',

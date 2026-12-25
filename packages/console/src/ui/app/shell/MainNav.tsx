@@ -36,18 +36,22 @@ function Divider({ compact }: { compact: boolean }) {
   );
 }
 
-/** How the office is set up: the harnesses its people run on and the tokens they use; and the docs that explain it. */
+/** How the office is set up: the harnesses its people run on and the tokens they use. */
 const SETUP = [
   { to: '/harnesses', icon: PlugZap, label: 'nav.harnesses' },
   { to: '/usage', icon: ChartColumn, label: 'nav.usage' },
-  { to: '/docs', icon: CircleHelp, label: 'nav.docs' },
 ] as const;
 
+type Page = (typeof SETUP)[number] | typeof DOCS;
+
+/** The docs sit at the foot of the floors sidebar; with no floors there is no sidebar, so they join the setup pages. */
+const DOCS = { to: '/docs', icon: CircleHelp, label: 'nav.docs' } as const;
+
 /** The bar keeps the setup pages under More, which shows as current while one of them is open. */
-function MorePages() {
+function MorePages({ pages }: { pages: readonly Page[] }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const current = SETUP.some((page) => pathname.startsWith(page.to));
+  const current = pages.some((page) => pathname.startsWith(page.to));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -63,7 +67,7 @@ function MorePages() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        {SETUP.map(({ to, icon: Icon, label }) => (
+        {pages.map(({ to, icon: Icon, label }) => (
           <DropdownMenuItem key={to} asChild>
             <NavLink to={to}>
               <Icon aria-hidden />
@@ -79,13 +83,14 @@ function MorePages() {
 /**
  * The office's pages: the work (the floor, its tasks, what waits for review, the files it made), the library its people
  * learn from — its playbooks, connections, apps, agent types, skills and the floor's rules; then how the office is set
- * up, which the bar keeps under More.
+ * up, which the bar keeps under More. The docs are at the foot of the floors sidebar.
  */
 export function MainNav({ compact = false, className }: { compact?: boolean; className?: string }) {
   const reviews = useInjection(Review);
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const floor = useCurrentFloor();
+  const pages: readonly Page[] = snapshot.floors.length > 0 ? SETUP : [...SETUP, DOCS];
   return (
     <nav className={className} aria-label={t('nav.main')}>
       {floor && (
@@ -123,9 +128,9 @@ export function MainNav({ compact = false, className }: { compact?: boolean; cla
       <NavItem compact={compact} to="/library" icon={BookOpen} label={t('nav.library')} />
       <Divider compact={compact} />
       {compact ? (
-        <MorePages />
+        <MorePages pages={pages} />
       ) : (
-        SETUP.map(({ to, icon, label }) => (
+        pages.map(({ to, icon, label }) => (
           <NavItem key={to} to={to} icon={icon} label={t(label)} />
         ))
       )}
