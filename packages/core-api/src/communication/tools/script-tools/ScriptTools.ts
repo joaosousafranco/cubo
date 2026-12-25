@@ -54,12 +54,14 @@ export class ScriptTools extends ToolFamily {
             ),
           saves: z
             .string()
+            .max(MAX_SCRIPT_SAVES)
             .optional()
             .describe(
               `What it saves, in one sentence of at most ${MAX_SCRIPT_SAVES} characters, such as: Runs in about a second; this task used ~40k tokens doing it by hand. Optional.`,
             ),
           uses: z
             .array(z.string())
+            .max(MAX_SCRIPT_USES)
             .optional()
             .describe(
               `The tools it uses, by command name, such as ["node", "jq"]; at most ${MAX_SCRIPT_USES}. Optional.`,

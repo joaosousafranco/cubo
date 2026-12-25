@@ -1132,7 +1132,7 @@ export const en = {
     newVersion: 'New version of {{name}}',
     newVersionEverywhere: 'New version of {{name}}: keeping it changes it on every floor',
     run: 'Run: {{usage}}',
-    saves: 'Saves: {{saves}}',
+    saves: 'Proposed saving: {{saves}}',
     uses: 'Uses: {{tools}}',
     fromYou: 'Written by you',
     fromTask: 'From {{task}}',

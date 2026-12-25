@@ -1156,7 +1156,7 @@ export const pt: Dictionary = {
     newVersion: 'Nova versão de {{name}}',
     newVersionEverywhere: 'Nova versão de {{name}}: guardá-la muda-o em todos os pisos',
     run: 'Correr: {{usage}}',
-    saves: 'Poupa: {{saves}}',
+    saves: 'Poupança proposta: {{saves}}',
     uses: 'Usa: {{tools}}',
     fromYou: 'Escrito por si',
     fromTask: 'De {{task}}',
@@ -2833,9 +2833,9 @@ export const pt: Dictionary = {
     InvalidKeptScriptFailure_description: 'Diga o que faz em no máximo 300 caracteres.',
     InvalidKeptScriptFailure_usage:
       'Diga como se corre em no máximo 300 caracteres, com {path} onde vai o seu caminho.',
-    InvalidKeptScriptFailure_saves: 'Diga o que poupa em no máximo 200 caracteres.',
+    InvalidKeptScriptFailure_saves: 'Diga o que se poupa em no máximo 200 caracteres.',
     InvalidKeptScriptFailure_uses:
-      'Indique no máximo 10 ferramentas, cada uma com o nome do comando e no máximo 40 caracteres, como node ou jq.',
+      'Indique no máximo 10 ferramentas, cada uma o nome de um comando com no máximo 40 caracteres, como node ou jq.',
     InvalidKeptScriptFailure_notText: 'O script não é texto.',
     InvalidKeptScriptFailure_tooLarge: 'O script tem mais de 100 KB.',
     InvalidKeptScriptFailure_notUtf8: 'O script não é texto UTF-8.',

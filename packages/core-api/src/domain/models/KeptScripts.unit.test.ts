@@ -61,6 +61,21 @@ describe('KeptScripts', () => {
       });
     });
 
+    it('accepts ten tools, and counts a tool named twice once', () => {
+      // Arrange
+      const ten = Array.from({ length: 10 }, (_, index) => `tool${index}`);
+
+      // Act
+      const [exact] = rules.readProposal({ ...PROPOSAL, uses: ten });
+      const [repeated] = rules.readProposal({ ...PROPOSAL, uses: [...ten, 'tool0', ' tool1 '] });
+
+      // Assert
+      expect({ exact: exact?.uses, repeated: repeated?.uses }).toEqual({
+        exact: ten,
+        repeated: ten,
+      });
+    });
+
     it('reads a proposal without what it saves or uses, as it is proposed today', () => {
       // Act
       const [read] = rules.readProposal({ ...PROPOSAL, saves: '  ', uses: [] });

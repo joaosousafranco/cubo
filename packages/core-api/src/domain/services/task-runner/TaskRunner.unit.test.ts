@@ -1631,6 +1631,7 @@ describe('TaskRunner', () => {
     });
 
     it('starts a later scheduled run with the line that it is run n of a repeating task, and no other message', async () => {
+      // Arrange
       const { runtime, runner, journal } = await started();
       runtime.lastSession.finishTurn();
       await flush();
@@ -1645,6 +1646,7 @@ describe('TaskRunner', () => {
         },
       });
 
+      // Act
       void runner.send('task-1', '[Scheduled run 3] Check the inbox');
       await flush();
       runtime.lastSession.finishTurn();
@@ -1652,9 +1654,38 @@ describe('TaskRunner', () => {
       void runner.send('task-1', 'Look again');
       await flush();
 
+      // Assert
       expect(runtime.lastSession.prompts.slice(1)).toEqual([
         '[This is run 3 of a repeating task: work you did by hand in an earlier run comes again. If it gives the same answer every time, script it.]\n\n[Scheduled run 3] Check the inbox',
         'Look again',
+      ]);
+    });
+
+    it('starts a one-off task’s message, and a repeating task’s first run, with no repeat line', async () => {
+      const { runtime, runner, journal } = await started();
+      runtime.lastSession.finishTurn();
+      await flush();
+
+      void runner.send('task-1', '[Scheduled run 3] Check the inbox');
+      await flush();
+      runtime.lastSession.finishTurn();
+      await flush();
+      journal.save({
+        ...journal.get('task-1')!,
+        repeat: {
+          instruction: 'Check the inbox',
+          everySeconds: 3600,
+          paused: false,
+          runs: 1,
+          quietRuns: 0,
+        },
+      });
+      void runner.send('task-1', '[Scheduled run 1] Check the inbox');
+      await flush();
+
+      expect(runtime.lastSession.prompts.slice(1)).toEqual([
+        '[Scheduled run 3] Check the inbox',
+        '[Scheduled run 1] Check the inbox',
       ]);
     });
 
