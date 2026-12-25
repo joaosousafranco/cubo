@@ -36,7 +36,7 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 434 LinkedIn impressions and 138 video views; Reel 40 views; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 493 LinkedIn impressions and 158 video views; Reel 40 views; GitHub unique visitors (14 days) 82, up from 27; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
 | A community forms | Started | Two outside stars (23 and 24 Dec); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
 | The maintainer's reputation grows | On track | 20 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
@@ -289,3 +289,4 @@ weight shifts to the written article, newsletters and more directory listings.
 - 2026-12-24 · The maintainer found the app confusing and not tracking LinkedIn and Instagram. Rebuilt it from scratch as a dashboard (is it working, numbers with trends, coming up, published with live numbers, what the director is doing); LinkedIn and Instagram numbers are now collected automatically every round (scripts/collect-social.mjs). Scorecard refreshed; calendar rows for the launch (already done 23 Dec) corrected.
 - 2026-12-24 · Scorecard: "A community forms" moves from Not started to Started after the second outside star.
 - 2026-12-24 · Video rule changed by the maintainer: the series clips were too fast to see what Cubo does. Now up to 60 s, 5-9 s beats with zoom and highlight, and real results (LinkedIn post and analytics, the growth dashboard) where they fit. All series clips are being recut, same file names; clip 1 first, for 29 Dec.
+- 2026-12-25 · Scorecard numbers refreshed: GitHub unique visitors tripled in the 14-day window (27 to 82) while stars stayed at 2, so the next lever is turning visitors into stars (README first screen) rather than more reach.
