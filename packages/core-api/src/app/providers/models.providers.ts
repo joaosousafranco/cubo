@@ -95,8 +95,10 @@ import { Teamwork } from '../../domain/models/Teamwork';
 import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
 import { Terminal } from '../../domain/models/Terminal';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
+import { ToolDecisionMessages } from '../../domain/models/ToolDecisionMessages';
 import { ToolNames } from '../../domain/models/ToolNames';
 import { ToolProposalStates } from '../../domain/models/ToolProposalStates';
+import { ToolProposalViews } from '../../domain/models/ToolProposalViews';
 import { Triage } from '../../domain/models/Triage';
 import { TrustedToolFolders } from '../../domain/models/TrustedToolFolders';
 import { TurnReading } from '../../domain/models/TurnReading';
@@ -135,6 +137,8 @@ export const modelsProviders: Provider[] = [
   InstallPlans,
   LookAlikes,
   ToolProposalStates,
+  ToolDecisionMessages,
+  ToolProposalViews,
   ProposedPlans,
   SystemPrograms,
   ProgramEnvironment,

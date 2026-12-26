@@ -1,0 +1,118 @@
+import { TestModels } from '../../../test/TestModels';
+import type { ToolProposal } from './ToolProposal';
+
+const models = new TestModels();
+
+function proposal(overrides: Partial<ToolProposal> = {}): ToolProposal {
+  const [plan] = models.installPlans.build({ method: 'brew', packageId: 'jq', version: '1.7.1' });
+  const [sealed] = models.proposedPlans.seal(
+    {
+      plan: plan!,
+      source: 'homebrew/core',
+      publisher: 'jqlang',
+      publisherVerified: true,
+      scope: 'user',
+      elevation: 'none',
+      command: plan!.display,
+      known: true,
+      managerSays: { description: 'JSON processor' },
+    },
+    ['jq2'],
+  );
+  return {
+    id: 'p1',
+    floorId: 'f1',
+    tool: 'jq',
+    ids: {},
+    why: 'To read JSON.',
+    instead: 'Use node.',
+    evidence: 'Checked.',
+    taskIds: ['t1'],
+    state: 'pending',
+    plan: sealed!,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-02T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('ToolProposalViews', () => {
+  describe('happy path', () => {
+    it('shows the plan as the card draws it, with its digest and without argv, program or update time', () => {
+      // Arrange
+      const stored = proposal();
+
+      // Act
+      const view = models.toolProposalViews.view(stored);
+
+      // Assert
+      expect(view).toEqual({
+        id: 'p1',
+        floorId: 'f1',
+        tool: 'jq',
+        why: 'To read JSON.',
+        instead: 'Use node.',
+        evidence: 'Checked.',
+        taskIds: ['t1'],
+        state: 'pending',
+        plan: {
+          method: 'brew',
+          command: 'brew install --formula homebrew/core/jq',
+          packageId: 'jq',
+          version: '1.7.1',
+          pinned: false,
+          source: 'homebrew/core',
+          publisher: 'jqlang',
+          publisherVerified: true,
+          scope: 'user',
+          elevation: 'none',
+          known: true,
+          looksLike: ['jq2'],
+          managerSays: { description: 'JSON processor' },
+          digest: stored.plan?.digest,
+        },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      });
+    });
+  });
+
+  describe('edge cases', () => {
+    it('leaves out what a proposal does not have, and shows why a tool cannot be installed here', () => {
+      // Arrange
+      const stored = proposal({
+        instead: undefined,
+        evidence: undefined,
+        plan: undefined,
+        state: 'cannot-install',
+        cannotInstall: { why: 'manager-missing', message: 'No manager.', ids: { brew: 'jq' } },
+      });
+
+      // Act
+      const view = models.toolProposalViews.view(stored);
+
+      // Assert
+      expect(view).toEqual({
+        id: 'p1',
+        floorId: 'f1',
+        tool: 'jq',
+        why: 'To read JSON.',
+        taskIds: ['t1'],
+        state: 'cannot-install',
+        cannotInstall: { message: 'No manager.', ids: { brew: 'jq' } },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      });
+    });
+
+    it('leaves out the publisher when the manager gave none', () => {
+      // Arrange
+      const base = proposal();
+      const stored = proposal({ plan: base.plan && { ...base.plan, publisher: undefined } });
+
+      // Act
+      const view = models.toolProposalViews.view(stored);
+
+      // Assert
+      expect(view.plan).not.toHaveProperty('publisher');
+    });
+  });
+});

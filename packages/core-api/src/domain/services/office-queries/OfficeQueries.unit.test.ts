@@ -16,6 +16,7 @@ import type { KeptScript } from '../../models/KeptScript';
 import { DEFAULT_SETTINGS } from '../../models/OfficeSettings';
 import type { Skill } from '../../models/Skill';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { ToolProposal } from '../../models/ToolProposal';
 import type { ConsoleBuild } from '../../ports/ConsoleBuild';
 import { UsageLedger } from '../usage-ledger/UsageLedger';
 import { OfficeQueries } from './OfficeQueries';
@@ -66,6 +67,8 @@ function queriesFor(
     models.designRules,
     office.scripts,
     office.tools,
+    office.toolProposals,
+    models.toolProposalViews,
     office.spec,
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
@@ -120,6 +123,7 @@ describe('OfficeQueries', () => {
       specChanges: [],
       scripts: [],
       tools: { tools: [] },
+      toolProposals: [],
       apps: [],
       visitors: [],
       designs: [],
@@ -739,6 +743,47 @@ describe('OfficeQueries', () => {
       { name: 'jq', state: 'installed' },
     ]);
     expect(JSON.stringify(snapshot?.tools)).not.toContain('/fake/bin');
+  });
+
+  it('shows the tool proposals as the card draws them, once the office has loaded them', async () => {
+    // Arrange
+    const [plan] = models.installPlans.build({ method: 'brew', packageId: 'jq', version: '1.7.1' });
+    const [sealed] = models.proposedPlans.seal(
+      {
+        plan: plan!,
+        source: 'homebrew/core',
+        publisherVerified: false,
+        scope: 'user',
+        elevation: 'none',
+        command: plan!.display,
+        known: true,
+        managerSays: {},
+      },
+      [],
+    );
+    const stored: ToolProposal = {
+      id: 'tool-proposal-1',
+      floorId: 'floor-1',
+      tool: 'jq',
+      ids: {},
+      why: 'To read JSON.',
+      taskIds: ['task-1'],
+      state: 'pending',
+      plan: sealed!,
+      createdAt: TEST_NOW,
+      updatedAt: TEST_NOW,
+    };
+    const office = testOffice({ toolProposals: [stored] });
+    await office.toolProposals.load();
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect(snapshot?.toolProposals).toEqual([
+      models.toolProposalViews.view({ ...stored, plan: sealed }),
+    ]);
+    expect(JSON.stringify(snapshot?.toolProposals)).not.toContain('argv');
   });
 
   it('shows the kept scripts with their path and the proposals without their text', async () => {

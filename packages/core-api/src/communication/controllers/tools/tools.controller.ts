@@ -1,19 +1,59 @@
-import type { CommandResult } from '@cubo/contract/contract/Commands';
+import type { CommandResult, ParsedCommand } from '@cubo/contract/contract/Commands';
 import { Ok } from '@jsfsi-core/ts-crossplatform';
-
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolProposalsService } from '../../../domain/services/tool-proposals-service/ToolProposalsService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolsService } from '../../../domain/services/tools-service/ToolsService';
-import { Command, CommandsController } from '../commands/command.decorator';
-import { commandResult } from '../commands/commands.mappers';
+import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
+import { commandResult, settled } from '../commands/commands.mappers';
 
 @CommandsController()
 export class ToolsController {
-  constructor(private readonly tools: ToolsService) {}
+  constructor(
+    private readonly tools: ToolsService,
+    private readonly proposals: ToolProposalsService,
+  ) {}
 
   /** Looks for the tools of the catalogue again, and answers once the new list is in the office. */
   @Command('tools.check')
   async check(): Promise<CommandResult> {
     await this.tools.check();
     return commandResult(Ok(undefined));
+  }
+
+  /**
+   * Approves the install a proposal's card showed, by the digest of that plan. It only moves the proposal to `approved`:
+   * nothing is installed, and the office tells no task.
+   */
+  @Command('toolProposals.approve')
+  async approve(
+    @CommandInput('toolProposals.approve')
+    { proposalId, digest }: ParsedCommand<'toolProposals.approve'>,
+  ): Promise<CommandResult> {
+    return commandResult(settled(await this.proposals.approve(proposalId, digest)));
+  }
+
+  /** *Use what's installed*: no for this task only; its agents are told to go on without the tool. */
+  @Command('toolProposals.skip')
+  async skip(
+    @CommandInput('toolProposals.skip') { proposalId }: ParsedCommand<'toolProposals.skip'>,
+  ): Promise<CommandResult> {
+    return commandResult(settled(await this.proposals.skip(proposalId)));
+  }
+
+  /** *Decline*: no for the floor, until the user allows proposals of the tool again. */
+  @Command('toolProposals.decline')
+  async decline(
+    @CommandInput('toolProposals.decline') { proposalId }: ParsedCommand<'toolProposals.decline'>,
+  ): Promise<CommandResult> {
+    return commandResult(settled(await this.proposals.decline(proposalId)));
+  }
+
+  /** *Allow proposals again*: removes a decline from the floor. */
+  @Command('tools.allowAgain')
+  async allowAgain(
+    @CommandInput('tools.allowAgain') { floorId, tool }: ParsedCommand<'tools.allowAgain'>,
+  ): Promise<CommandResult> {
+    return commandResult(settled(await this.proposals.allowAgain(floorId, tool)));
   }
 }

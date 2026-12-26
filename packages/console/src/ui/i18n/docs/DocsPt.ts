@@ -374,6 +374,17 @@ export const docsPt: typeof docsEn = {
           t2: 'O escritório nunca corre um script: as pessoas correm-nos com as suas próprias ferramentas.',
           t3: 'A lista de ferramentas tem só nomes e versões, nunca um caminho. Cada nova tarefa começa com ela, para que os agentes usem o que está instalado e perguntem antes de instalar seja o que for. {tools.checkAgain} volta a procurar, para uma ferramenta que instalou você mesmo; precisa de uma consola emparelhada, porque corre cada ferramenta uma vez para ler a versão.',
         },
+        installTools: {
+          q: 'O que faço quando um agente pede para instalar uma ferramenta?',
+          a: 'Um agente que precisa de uma ferramenta que o computador não tem propõe-na em vez de a instalar. O escritório constrói ele próprio o comando de instalação, a partir de um gestor de pacotes, e um cartão na tarefa mostra-o: primeiro o comando, depois a versão, a origem, o editor e para quem instala, e se o Cubo conhece a ferramenta. Nada é instalado até aprovar, e o agente não pode aprovar por si.',
+          s1: 'Leia o cartão. O que o agente diz e o que o gestor de pacotes diz estão em duas caixas separadas de texto simples; um selo só conta se estiver fora delas.',
+          s2: 'Escolha {toolProposals.approve} para deixar a instalação avançar, {toolProposals.skip} para seguir sem a ferramenta nesta tarefa, ou {toolProposals.decline} para os agentes deixarem de a propor neste piso.',
+          s3: 'Quando o cartão diz que corre o comando você mesmo, escolha {toolProposals.copy}, cole-o no seu próprio terminal, não num separador de terminal do escritório, e confirme que a linha é a do cartão antes de carregar em Enter.',
+          s4: 'Abra {nav.library}, escolha {library.tabRules} e depois {rules.tabScripts} para ver as propostas à espera e as ferramentas recusadas. {toolProposals.allowAgain} deixa os agentes voltar a propor uma ferramenta recusada.',
+          t1: 'Aprovar precisa de uma consola emparelhada. O escritório ainda não instala: uma proposta aprovada fica à espera, e nada corre, até uma versão futura do Cubo.',
+          t2: 'Uma ferramenta que não está na lista do Cubo aparece marcada: verifique você mesmo o editor e a origem antes de aprovar.',
+          t3: 'O cartão mostra a versão. No macOS o comando instala a versão atual da fórmula, por isso a versão mostrada é a que o gestor de pacotes indica agora.',
+        },
         connections: {
           q: 'Como ligo um serviço externo?',
           a: 'As ligações são servidores MCP e APIs. O escritório guarda a sessão e faz cada chamada, por isso os agentes nunca a veem.',

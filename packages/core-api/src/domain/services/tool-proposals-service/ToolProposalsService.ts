@@ -1,5 +1,5 @@
 import { Fail, isFailure, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolProposalsRepository } from '../../../repositories/tool-proposals-repository/ToolProposalsRepository';
@@ -22,6 +22,8 @@ import {
   ToolCatalogue,
 } from '../../models/ToolCatalogue';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolDecisionMessages } from '../../models/ToolDecisionMessages';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolNames } from '../../models/ToolNames';
 import {
   MAX_EVIDENCE,
@@ -41,6 +43,7 @@ import { OfficeEvents } from '../../ports/OfficeEvents';
 import { Clock, IdGenerator } from '../../ports/System';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
+import { TasksService } from '../tasks-service/TasksService';
 
 /** What an agent names when it proposes a tool. Nothing here is a command: the office builds that itself. */
 export type ToolProposalInput = {
@@ -87,6 +90,8 @@ export class ToolProposalsService {
     private readonly ids: IdGenerator,
     private readonly events: OfficeEvents,
     private readonly clock: Clock,
+    private readonly decisionMessages: ToolDecisionMessages,
+    @Inject(forwardRef(() => TasksService)) private readonly tasks: TasksService,
   ) {}
 
   /**
@@ -123,6 +128,27 @@ export class ToolProposalsService {
     personName?: string,
   ): Promise<Result<Proposed, ProposalFailure>> {
     return this.serial(() => this.proposeNow(taskId, input, personName));
+  }
+
+  /**
+   * The user approves the install the card showed. The digest is the one the card carried: a plan that is not the stored
+   * one is refused, and so is a proposal that is no longer pending, so one approval is ever queued. Nothing is installed
+   * and no task is told: installing comes later, and only from an approved proposal.
+   */
+  approve(proposalId: string, digest: string): Promise<Result<ToolProposal, ProposalFailure>> {
+    return this.serial(async () => {
+      const proposal = this.proposals.get(proposalId);
+      if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
+      if (proposal.state !== 'pending') {
+        return Fail(
+          new ProposalRefusal('state', `A ${proposal.state} proposal cannot be approved again.`),
+        );
+      }
+      if (proposal.plan?.digest !== digest) {
+        return Fail(new ProposalRefusal('digest', 'The plan changed: review it again.'));
+      }
+      return this.move(proposal, 'approved');
+    });
   }
 
   /** The user keeps the tool from this task only: the agent goes on without it, and may propose it in a later task. */
@@ -173,7 +199,19 @@ export class ToolProposalsService {
   ): Promise<Result<ToolProposal, ProposalFailure>> {
     const proposal = this.proposals.get(proposalId);
     if (!proposal) return Fail(new ProposalRefusal('state', 'That proposal is gone.'));
-    return this.move(proposal, to);
+    const [moved, failure] = await this.move(proposal, to);
+    if (failure) return Fail(failure);
+    await this.tell(moved, to);
+    return Ok(moved);
+  }
+
+  /** Tells each task that asked for the tool the user said no, in the office's own words. A task that is over is not told. */
+  private async tell(proposal: ToolProposal, to: 'skipped' | 'declined'): Promise<void> {
+    const text =
+      to === 'skipped'
+        ? this.decisionMessages.skipped(proposal.tool)
+        : this.decisionMessages.declined(proposal.tool);
+    for (const taskId of proposal.taskIds) await this.tasks.send(taskId, text);
   }
 
   /** Changes a proposal's state, only by a move `ToolProposalStates` allows. */

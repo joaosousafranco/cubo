@@ -54,7 +54,7 @@ import type { SourceSync } from '../kernel/SourceSync';
 import type { SpecCapabilityView, SpecChangeView } from '../kernel/Spec';
 import type { TeamworkMode } from '../kernel/Teamwork';
 import type { PromptCache } from '../kernel/Tokens';
-import type { ToolsSnapshot } from '../kernel/ToolsForScripts';
+import type { ToolProposalView, ToolsSnapshot } from '../kernel/ToolsForScripts';
 import type { WorkshopKind, WorkshopSecretField } from '../kernel/Workshops';
 import type { FailureView } from './Commands';
 import type { Notice } from './Notices';
@@ -634,6 +634,8 @@ export type OfficeSnapshot = {
   readonly scripts: readonly KeptScriptView[];
   /** The tools the office knows and which of them this computer has; names and versions only. */
   readonly tools: ToolsSnapshot;
+  /** The tools agents asked to install, oldest first, and the ones declined on each floor. */
+  readonly toolProposals: readonly ToolProposalView[];
   /** Oldest first. */
   readonly skillSources: readonly SkillSourceView[];
   /** The apps installed on the floors, by title; never their page, which `apps.page` gives. */

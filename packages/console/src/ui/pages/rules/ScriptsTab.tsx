@@ -4,7 +4,9 @@ import { FileCode } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSnapshot } from '../../app/OfficeHooks';
+import { ToolProposalCard } from '../../components/drawer/ToolProposalCard';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
+import { DeclinedTools } from './DeclinedTools';
 import { KeptScriptCard } from './KeptScriptCard';
 import { ToolsView } from './ToolsView';
 
@@ -25,12 +27,19 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
   const proposals = snapshot.scripts.filter(
     (script) => !script.kept && script.floorId === floor.id,
   );
+  const toolsWaiting = snapshot.toolProposals.filter(
+    (proposal) => proposal.floorId === floor.id && proposal.state === 'pending',
+  );
+  const declinedTools = snapshot.toolProposals.filter(
+    (proposal) => proposal.floorId === floor.id && proposal.state === 'declined',
+  );
+  const waiting = proposals.length + toolsWaiting.length;
   const kept = snapshot.scripts.filter(
     (script) => script.kept && (script.scope === 'global' || script.floorId === floor.id),
   );
 
   const [chosen, setChosen] = useState<View | undefined>(undefined);
-  const view = chosen ?? (proposals.length > 0 ? 'proposals' : 'kept');
+  const view = chosen ?? (waiting > 0 ? 'proposals' : 'kept');
   const listed = kept.filter((script) => !script.missing).length;
 
   return (
@@ -44,31 +53,37 @@ export function ScriptsTab({ floor }: { floor: FloorView }) {
       >
         <SegmentedItem value="proposals">
           {t('tools.viewProposals')}
-          {proposals.length > 0 && (
-            <span className="rounded-full bg-warning/30 px-1.5 tabular-nums">
-              {proposals.length}
-            </span>
+          {waiting > 0 && (
+            <span className="rounded-full bg-warning/30 px-1.5 tabular-nums">{waiting}</span>
           )}
         </SegmentedItem>
         <SegmentedItem value="kept">{t('tools.viewKept')}</SegmentedItem>
         <SegmentedItem value="tools">{t('tools.viewTools')}</SegmentedItem>
       </Segmented>
       {view === 'tools' && <ToolsView />}
-      {view === 'proposals' &&
-        (proposals.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {t('scripts.noProposals')}
-          </p>
-        ) : (
-          <section aria-label={t('scripts.proposals')} className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">{t('scripts.proposals')}</h2>
-            <ul className="flex flex-col gap-2">
-              {proposals.map((script) => (
-                <KeptScriptCard key={script.id} script={script} />
-              ))}
-            </ul>
-          </section>
-        ))}
+      {view === 'proposals' && (
+        <>
+          {waiting === 0 && (
+            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+              {t('scripts.noProposals')}
+            </p>
+          )}
+          {proposals.length > 0 && (
+            <section aria-label={t('scripts.proposals')} className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium">{t('scripts.proposals')}</h2>
+              <ul className="flex flex-col gap-2">
+                {proposals.map((script) => (
+                  <KeptScriptCard key={script.id} script={script} />
+                ))}
+              </ul>
+            </section>
+          )}
+          {toolsWaiting.map((proposal) => (
+            <ToolProposalCard key={proposal.id} proposal={proposal} />
+          ))}
+          {declinedTools.length > 0 && <DeclinedTools declined={declinedTools} />}
+        </>
+      )}
       {view === 'kept' && (
         <>
           <p className="text-sm text-muted-foreground">{t('scripts.hint')}</p>
