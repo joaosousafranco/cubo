@@ -123,7 +123,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'tasks.repeatStop': 'plain',
   'tasks.repeatRunNow': 'plain',
   'automations.create': 'key-when-sensitive',
-  'automations.update': 'key-when-sensitive',
+  'automations.update': 'key',
   'tasks.interrupt': 'plain',
   'tasks.steer': 'plain',
   'tasks.restart': 'plain',
@@ -204,7 +204,6 @@ const looserWork = (input: object): boolean => {
 export const KEY_WHEN_SENSITIVE: { readonly [name: string]: (input: object) => boolean } = {
   'tasks.create': looserWork,
   'automations.create': looserWork,
-  'automations.update': looserWork,
   // A person's notes go into their instructions, and their type decides what they may do.
   'staff.update': (input) =>
     Reflect.get(input, 'notes') !== undefined || Reflect.get(input, 'agentTypeId') !== undefined,

@@ -41,7 +41,7 @@ describe('COMMAND_APPROVAL', () => {
       .map(([name]) => name);
 
     // Assert
-    const expected = ['automations.create', 'automations.update', 'staff.update', 'tasks.create'];
+    const expected = ['automations.create', 'staff.update', 'tasks.create'];
     expect({ sometimes: sometimes.sort(), rules: Object.keys(KEY_WHEN_SENSITIVE).sort() }).toEqual({
       sometimes: expected,
       rules: expected,
@@ -56,7 +56,6 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 'yolo' }],
       ['tasks.create', { finishOnItsOwn: true }],
       ['automations.create', { check: 'make test' }],
-      ['automations.update', { check: ' make test ' }],
       ['staff.update', { notes: '' }],
       ['staff.update', { agentTypeId: 'a' }],
     ])('asks for the key for %s with %o', (name, input) => {
@@ -69,7 +68,6 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 'plan', finishOnItsOwn: false }],
       ['tasks.create', { runMode: 7 }],
       ['automations.create', { check: '  ' }],
-      ['automations.update', { check: 3 }],
       ['staff.update', { name: 'Ada', look: {} }],
     ])('asks for no key for %s with %o', (name, input) => {
       // Assert

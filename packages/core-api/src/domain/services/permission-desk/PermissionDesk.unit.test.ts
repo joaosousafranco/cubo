@@ -589,7 +589,7 @@ describe('PermissionDesk', () => {
 
       it('does not ask the director about a question the task can no longer wait on', async () => {
         // Arrange
-        const task = aTask({ status: 'done', runMode: 'streamlined' });
+        const task = aTask({ status: 'closed', runMode: 'streamlined' });
         const { director, permissions } = await asked(
           async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
           task,

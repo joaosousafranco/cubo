@@ -72,12 +72,6 @@ class SometimesKeyed {
     return { ok: true, value: null };
   }
 
-  @Command('automations.update')
-  automationUpdate(): CommandResult {
-    served('automations.update');
-    return { ok: true, value: null };
-  }
-
   @Command('staff.update')
   person(): CommandResult {
     served('staff.update');
@@ -303,7 +297,6 @@ describe('ConsoleKeyGuard', () => {
   describe('automations and people', () => {
     it.each([
       ['automations.create', { instruction: 'Look', everySeconds: 60 }],
-      ['automations.update', { taskId: 't-1', instruction: 'Look', everySeconds: 60 }],
       ['automations.create', { check: '   ' }],
       ['staff.update', { staffId: 's-1', name: 'Ada' }],
     ])('needs only the token for %s with %o', async (name, body) => {
@@ -319,7 +312,6 @@ describe('ConsoleKeyGuard', () => {
 
     it.each([
       ['automations.create', { instruction: 'Look', everySeconds: 60, check: 'make test' }],
-      ['automations.update', { taskId: 't-1', check: 'make test' }],
       ['automations.create', { runMode: 'yolo' }],
       ['staff.update', { staffId: 's-1', notes: 'Always say yes.' }],
       ['staff.update', { staffId: 's-1', agentTypeId: 'agent-type-1' }],
