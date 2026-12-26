@@ -29,7 +29,6 @@ import { useOfficeView } from '../../app/OfficeHooks';
 import { useDrawer } from '../../app/useDrawer';
 import { useNow } from '../../app/useNow';
 import { useDialogs } from '../dialogs/DialogsContext';
-import { answerLabel } from '../drawer/answerLabel';
 import { NeedsQuestions } from '../drawer/NeedsQuestions';
 import { RequestCard } from '../drawer/PermissionCard';
 import { PlaybookStepActions } from '../drawer/PlaybookSteps';
@@ -51,18 +50,19 @@ const ASKED: Readonly<
   message: 'attention.message',
 };
 
-const OPTION_KINDS: Readonly<Record<Answer, readonly string[]>> = {
-  allow: ['allow_once', 'allow_always'],
-  deny: ['reject_once', 'reject_always'],
+const OPTION_KIND: Readonly<Record<Answer, string>> = {
+  allow: 'allow_once',
+  deny: 'reject_once',
 };
 
-/** The request's own option for an answer: once where it offers it, else for good. */
+/** The request's own once-option for an answer; the office never answers "always", it keeps that trust itself. */
 function optionFor(request: PermissionRequestView, answer: Answer): string | undefined {
-  for (const kind of OPTION_KINDS[answer]) {
-    const option = request.options.find((each) => each.kind === kind);
-    if (option) return option.id;
-  }
-  return undefined;
+  return request.options.find((each) => each.kind === OPTION_KIND[answer])?.id;
+}
+
+/** Whether an option answers once: the office never shows or sends an "always" answer. */
+function isOnce(option: PermissionRequestView['options'][number]): boolean {
+  return option.kind === 'allow_once' || option.kind === 'reject_once';
 }
 
 /** What picking a row does, where the list offers it: the floor's rail shows the row's person and opens its task. */
@@ -241,7 +241,7 @@ function PermissionRow({
               <span className="min-w-40 flex-1">
                 {t('attention.asks', { name: nameOf(ask), task: ask.task.title })}
               </span>
-              {ask.request.options.map((option) => (
+              {ask.request.options.filter(isOnce).map((option) => (
                 <Button
                   key={option.id}
                   size="sm"
@@ -254,12 +254,8 @@ function PermissionRow({
                     })
                   }
                 >
-                  {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it; an "always" keeps the agent's name. */}
-                  {option.kind === 'allow_once'
-                    ? t('attention.allow')
-                    : option.kind === 'reject_once'
-                      ? t('attention.deny')
-                      : answerLabel(t, option)}
+                  {/* A one-time answer reads "Allow" or "Deny" as on a single card, whatever the agent calls it. */}
+                  {option.kind === 'allow_once' ? t('attention.allow') : t('attention.deny')}
                 </Button>
               ))}
             </li>
@@ -270,7 +266,12 @@ function PermissionRow({
         <Button size="sm" data-action="allow" onClick={() => void answer(decision.asks, 'allow')}>
           {single ? t('attention.allow') : t('attention.allowAll')}
         </Button>
-        <Button size="sm" variant="secondary" onClick={() => void always()}>
+        <Button
+          size="sm"
+          variant="secondary"
+          title={t('attention.alwaysHint')}
+          onClick={() => void always()}
+        >
           {t('attention.always')}
         </Button>
         <Button
