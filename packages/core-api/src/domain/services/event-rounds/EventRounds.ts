@@ -114,30 +114,48 @@ export class EventRounds {
     return waiting;
   }
 
+  /** Never rejects: a round that throws puts its events back and says so in the history, as one that could not start does. */
   private async run(taskId: string, taken: Waiting): Promise<void> {
     try {
-      const task = this.journal.get(taskId);
-      const trigger = task?.repeat?.onEvent;
-      if (!trigger) return;
-      // Events were admitted under the trigger as it was: an edit to its source or types leaves them out of this round.
-      const events = taken.events.filter(
-        (event) => event.sourceId === trigger.sourceId && trigger.types.includes(event.type),
-      );
-      if (events.length === 0) return;
-      const [source] = await this.sources.get(trigger.sourceId);
-      const block = this.block.build({
-        sourceName: source?.name ?? '',
-        events: [...events].reverse(),
-        fields: trigger.fields ?? [],
-        dropped: taken.dropped,
-        officeSecrets: await this.officeSecrets.list(),
-        nonce: this.ids.newId('event').replaceAll('-', '').slice(0, NONCE_LENGTH),
-      });
-      const [, failure] = await this.repeats.runEvent(taskId, block);
-      if (failure) await this.restore(taskId, taken);
+      await this.start(taskId, taken);
+    } catch {
+      await this.giveBack(taskId, taken);
     } finally {
       this.starting.delete(taskId);
     }
+  }
+
+  private async giveBack(taskId: string, taken: Waiting): Promise<void> {
+    try {
+      await this.restore(taskId, taken);
+      for (const sourceId of this.sourcesOf(taken)) {
+        await this.history.note(sourceId, { outcome: 'queued', reason: 'round-failed', taskId });
+      }
+    } catch {
+      // The storage failed as well: the events wait in memory, and a stop will tell them as lost.
+    }
+  }
+
+  private async start(taskId: string, taken: Waiting): Promise<void> {
+    const task = this.journal.get(taskId);
+    const trigger = task?.repeat?.onEvent;
+    if (!trigger) return;
+    // Events were admitted under the trigger as it was: an edit to its source or types leaves them out of this round.
+    const events = taken.events.filter(
+      (event) => event.sourceId === trigger.sourceId && trigger.types.includes(event.type),
+    );
+    if (events.length === 0) return;
+    const [source] = await this.sources.get(trigger.sourceId);
+    const block = this.block.build({
+      sourceName: source?.name ?? '',
+      events: [...events].reverse(),
+      fields: trigger.fields ?? [],
+      dropped: taken.dropped,
+      officeSecrets: await this.officeSecrets.list(),
+      nonce: this.ids.newId('event').replaceAll('-', '').slice(0, NONCE_LENGTH),
+    });
+    const [, failure] = await this.repeats.runEvent(taskId, block);
+    if (failure) await this.restore(taskId, taken);
   }
 
   /** The round did not start: its events go back in front of any that came meanwhile. */

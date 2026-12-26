@@ -19,9 +19,10 @@ export class EventPayload {
     receivedAt: string,
   ): Result<IncomingEvent, EventRefusedFailure> {
     const parsed = this.parse(raw);
+    const { depth, keys } = this.measure(parsed);
+    if (depth > MAX_EVENT_DEPTH) return Fail(new EventRefusedFailure('too-deep'));
     if (!this.isFields(parsed)) return Fail(new EventRefusedFailure('shape'));
-    if (this.depthOf(parsed) > MAX_EVENT_DEPTH) return Fail(new EventRefusedFailure('too-deep'));
-    if (this.keysIn(parsed) > MAX_EVENT_KEYS) return Fail(new EventRefusedFailure('too-many-keys'));
+    if (keys > MAX_EVENT_KEYS) return Fail(new EventRefusedFailure('too-many-keys'));
     const { type, id, occurredAt, summary, data } = parsed;
     if (!this.isText(type, MAX_TYPE) || !this.isText(id, MAX_ID))
       return Fail(new EventRefusedFailure('shape'));
@@ -61,17 +62,22 @@ export class EventPayload {
     return typeof value === 'string' && value.length >= 1 && value.length <= max;
   }
 
-  /** How many levels of objects and lists the value nests: a flat object is one. */
-  private depthOf(value: unknown): number {
-    if (typeof value !== 'object' || value === null) return 0;
-    const inner = Object.values(value).map((item) => this.depthOf(item));
-    return 1 + Math.max(0, ...inner);
-  }
-
-  /** The keys of every object inside the value, lists included. */
-  private keysIn(value: unknown): number {
-    if (typeof value !== 'object' || value === null) return 0;
-    const own = Array.isArray(value) ? 0 : Object.keys(value).length;
-    return own + Object.values(value).reduce<number>((sum, item) => sum + this.keysIn(item), 0);
+  /**
+   * How deep the value nests (a flat object is one) and how many keys its objects hold, lists included. It walks with a list
+   * of its own and stops once the depth passes the limit, so a body of nothing but brackets cannot overflow the stack.
+   */
+  private measure(value: unknown): { depth: number; keys: number } {
+    let depth = 0;
+    let keys = 0;
+    const pending: { value: unknown; depth: number }[] = [{ value, depth: 1 }];
+    for (let at = pending.pop(); at; at = pending.pop()) {
+      if (typeof at.value !== 'object' || at.value === null) continue;
+      depth = Math.max(depth, at.depth);
+      if (depth > MAX_EVENT_DEPTH) break;
+      if (!Array.isArray(at.value)) keys += Object.keys(at.value).length;
+      for (const item of Object.values(at.value))
+        pending.push({ value: item, depth: at.depth + 1 });
+    }
+    return { depth, keys };
   }
 }

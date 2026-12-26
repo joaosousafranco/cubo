@@ -416,7 +416,7 @@ export const docsEn = {
           s6: 'Know what the agent gets: no data fields of the event reach it, because choosing fields is not available yet. What does reach it is fenced and labelled as outside content, never as your instruction.',
           t1: 'While an automation starts on events, every round runs in careful mode, sub-tasks too, and “always allow” rules cover only reads. Only you answer its permission requests.',
           t2: 'Events held while a round is running are lost if the office restarts; the source’s history says so. At most twelve event rounds start an hour.',
-          t3: 'Only programs on this computer can post, and browsers are refused. Node’s built-in fetch adds a refused header: use curl, PowerShell or node:http. On Windows the file permissions of your profile folder are the protection for the office’s data files, as for connection secrets.',
+          t3: 'Only programs on this computer can post, and browsers are refused. On Windows the file permissions of your profile folder are the protection for the office’s data files, as for connection secrets.',
         },
       },
     },

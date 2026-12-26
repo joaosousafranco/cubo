@@ -1773,6 +1773,10 @@ export const pt: Dictionary = {
     remove: 'Remover {{name}}',
     removeShort: 'Remover',
     confirmRemove: 'Remover {{name}} e a sua credencial?',
+    confirmRemoveEvents_one:
+      'Remover {{name}} e a sua credencial? A sua {{count}} fonte de eventos também vai, e os automatismos que começam nela deixam de começar.',
+    confirmRemoveEvents_other:
+      'Remover {{name}} e a sua credencial? As suas {{count}} fontes de eventos também vão, e os automatismos que começam nelas deixam de começar.',
     none: 'Ainda não há ligações. Adiciona um servidor MCP ou uma API e os teus agentes podem usá-la sem nunca terem o token.',
     events: {
       title: 'Fontes de eventos',
@@ -1799,7 +1803,7 @@ export const pt: Dictionary = {
       secretOnce: 'Copia-o agora. É mostrado só uma vez e não volta a poder ser lido.',
       secretUse: 'Envia-o como token Bearer. Guarda-o numa variável de ambiente, nunca num script:',
       senders:
-        'Só programas deste computador podem enviar. Os navegadores e o fetch nativo do Node juntam cabeçalhos que são recusados; usa curl, PowerShell ou node:http.',
+        'Só programas deste computador podem enviar: os pedidos vindos de um navegador são recusados.',
       copy: 'Copiar',
       copied: 'Copiado',
       done: 'Concluir',

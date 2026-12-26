@@ -68,6 +68,24 @@ describe('EventPin', () => {
     expect(states).toEqual(['careful', 'careful']);
   });
 
+  it('holds a running sub-task through its own mark after the task it came from stopped', () => {
+    // Arrange
+    const tasks = {
+      stopped: {},
+      sub: { parentTaskId: 'stopped', eventRound: true as const },
+      started: { startedFrom: 'stopped', eventRound: true as const },
+    };
+
+    // Act
+    const states = [
+      pin.stateOf(tasks.sub, lookup(tasks)),
+      pin.stateOf(tasks.started, lookup(tasks)),
+    ];
+
+    // Assert
+    expect(states).toEqual(['careful', 'careful']);
+  });
+
   it('lifts the pin when the trigger is removed', () => {
     // Arrange
     const tasks = { automation: { repeat: REPEAT }, sub: { parentTaskId: 'automation' } };

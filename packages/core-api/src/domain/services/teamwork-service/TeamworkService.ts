@@ -235,8 +235,17 @@ export class TeamworkService {
       ...(from.levels ? { levels: from.levels } : {}),
       now: this.clock.now(),
       parentTaskId: from.id,
+      ...this.roundOf(from),
     })[0]!;
     this.journal.save(task);
+  }
+
+  /**
+   * A task that came from one in an event round starts held to careful mode with its own mark, so the pin does not lift
+   * when the one it came from stops or ends its turn while it still runs. Only top-level tasks delegate or start tasks.
+   */
+  private roundOf(from: Pick<Task, 'eventRound' | 'repeat'>): { eventRound?: true } {
+    return from.eventRound || from.repeat?.onEvent ? { eventRound: true } : {};
   }
 
   /**
@@ -295,6 +304,7 @@ export class TeamworkService {
       runMode: from.runMode,
       maySplit: false,
       startedFrom: from.id,
+      ...this.roundOf(from),
     });
     if (failure) return this.refuse(this.messageOf(failure, 'The office could not start it.'));
     const typeTitle = this.titleOf(plan.types, started.task.agentTypeId);

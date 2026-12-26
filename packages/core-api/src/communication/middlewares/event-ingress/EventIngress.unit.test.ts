@@ -76,6 +76,20 @@ describe('EventIngress', () => {
       });
     });
 
+    it('takes a bare Sec-Fetch-Mode, which is all Node’s own fetch adds', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'sec-fetch-mode': 'cors' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
     it('reads a body sent in several chunks, and in text', async () => {
       // Arrange
       const test = await door();
@@ -208,8 +222,9 @@ describe('EventIngress', () => {
     it.each([
       ['an Origin of null', { origin: 'null' }],
       ['an Origin', { origin: 'https://evil.example' }],
-      ['Sec-Fetch-Mode', { 'sec-fetch-mode': 'cors' }],
-      ['Sec-Fetch-Site', { 'Sec-Fetch-Site': 'cross-site' }],
+      ['Sec-Fetch-Site alone', { 'Sec-Fetch-Site': 'cross-site' }],
+      ['Sec-Fetch-Dest alone', { 'sec-fetch-dest': 'empty' }],
+      ['Sec-Fetch-User alone', { 'sec-fetch-user': '?1' }],
     ])('answers 403 for %s, before any counter moves', async (_name, headers) => {
       // Arrange
       const test = await door();

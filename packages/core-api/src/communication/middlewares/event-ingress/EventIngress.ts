@@ -19,6 +19,12 @@ export const EVENT_BODY_TIMEOUT_MS = 10_000;
 
 const PATH = /^\/events\/([^/]+)\/?$/;
 const BEARER = /^Bearer\s+(\S+)$/i;
+const BROWSER_HEADERS: ReadonlySet<string> = new Set([
+  'origin',
+  'sec-fetch-site',
+  'sec-fetch-dest',
+  'sec-fetch-user',
+]);
 
 /** What the ingress reads of a request: the parts every Node request has, so a test can give it a plain object. */
 export type IngressRequest = {
@@ -201,12 +207,12 @@ export class EventIngress {
     response.end(JSON.stringify({ result: verdict.code }));
   }
 
-  /** A browser marks the requests it makes for a page; a program on this computer does not. */
+  /**
+   * A browser always sends an Origin and the Sec-Fetch-Site and Sec-Fetch-Dest marks on a POST; Sec-Fetch-User only comes
+   * from a navigation. Node's own fetch adds just Sec-Fetch-Mode, so that one alone is no sign of a browser.
+   */
   private fromBrowser(request: IngressRequest): boolean {
-    return (
-      request.headers.origin !== undefined ||
-      Object.keys(request.headers).some((name) => name.toLowerCase().startsWith('sec-fetch-'))
-    );
+    return Object.keys(request.headers).some((name) => BROWSER_HEADERS.has(name.toLowerCase()));
   }
 
   /** The peer of the connection itself: no header says who the sender is. */

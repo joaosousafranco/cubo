@@ -57,10 +57,11 @@ export class ConnectorsController {
   async remove(
     @CommandInput('connectors.remove') { connectorId }: ParsedCommand<'connectors.remove'>,
   ): Promise<CommandResult> {
-    const [removed, failure] = await this.connectors.remove(connectorId);
-    if (failure) return commandResult(Fail(failure));
-    // The sources on a connection go with it: none stays live with nothing behind it.
+    // The sources on a connection go first, and removing them is safe to repeat: whatever fails after, none stays live with
+    // nothing behind it, and the user can try again.
     const [, sourcesFailure] = await this.eventSources.removeForConnector(connectorId);
-    return commandResult(sourcesFailure ? Fail(sourcesFailure) : Ok(removed));
+    if (sourcesFailure) return commandResult(Fail(sourcesFailure));
+    const [removed, failure] = await this.connectors.remove(connectorId);
+    return commandResult(failure ? Fail(failure) : Ok(removed));
   }
 }

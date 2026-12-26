@@ -73,6 +73,7 @@ export class TaskLifecycle {
     now: string;
     parentTaskId?: string;
     startedFrom?: string;
+    eventRound?: true;
     startedByApp?: string;
     givenByDirector?: { staffId: string; name: string };
     desk?: boolean;
@@ -101,6 +102,7 @@ export class TaskLifecycle {
       plan: [],
       ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
       ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
+      ...(input.eventRound ? { eventRound: true as const } : {}),
       ...(input.startedByApp ? { startedByApp: input.startedByApp } : {}),
       ...(input.givenByDirector ? { givenByDirector: input.givenByDirector } : {}),
       ...(input.desk ? { desk: true } : {}),

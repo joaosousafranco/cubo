@@ -72,7 +72,7 @@ describe('Event triggers (end to end with a real ACP agent process)', () => {
     return { source, taskId };
   }
 
-  /** What a program on this computer sends, as curl does: no browser marks, which Node's own `fetch` would add. */
+  /** What a program on this computer sends, as curl does: no browser marks. */
   const send = (
     path: string,
     {

@@ -418,7 +418,7 @@ export const docsPt: typeof docsEn = {
           s6: 'Saiba o que o agente recebe: nenhum campo de dados do evento lhe chega, porque a escolha de campos ainda não está disponível. O que lhe chega vem delimitado e identificado como conteúdo externo, nunca como instrução sua.',
           t1: 'Enquanto um automatismo começa com eventos, todas as rondas correm em modo cuidadoso, as subtarefas também, e as regras “permitir sempre” cobrem só leituras. Só o utilizador responde aos pedidos de permissão.',
           t2: 'Os eventos retidos enquanto uma ronda corre perdem-se se o escritório reiniciar; o histórico da fonte di-lo. Começam no máximo doze rondas de eventos por hora.',
-          t3: 'Só programas deste computador podem enviar, e os navegadores são recusados. O fetch nativo do Node junta um cabeçalho recusado: use curl, PowerShell ou node:http. No Windows, as permissões da pasta do perfil são a proteção dos ficheiros de dados do escritório, tal como nos segredos das ligações.',
+          t3: 'Só programas deste computador podem enviar, e os navegadores são recusados. No Windows, as permissões da pasta do perfil são a proteção dos ficheiros de dados do escritório, tal como nos segredos das ligações.',
         },
       },
     },

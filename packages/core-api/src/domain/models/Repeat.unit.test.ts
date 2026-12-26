@@ -36,6 +36,29 @@ const repeating = (repeat: Partial<TaskRepeat> = {}, overrides: Partial<Task> = 
   aTask({ ...overrides, repeat: { ...REPEAT, ...repeat } });
 
 describe('Repeat', () => {
+  describe('the mark of an event round', () => {
+    it('stays on a task that schedules, retimes or stops its repeat in the round', () => {
+      // Arrange
+      const round = repeating({}, { eventRound: true, status: 'working' });
+
+      // Act
+      const [scheduled] = models.repeat.scheduleRepeat(
+        round,
+        { instruction: 'Check', everySeconds: 60 },
+        NOW,
+      );
+      const [next] = models.repeat.repeatNextIn(round, 120, NOW);
+      const [stopped] = models.repeat.stopRepeating(round, NOW);
+
+      // Assert
+      expect([scheduled?.eventRound, next?.eventRound, stopped?.eventRound]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+  });
+
   describe('scheduleRepeat', () => {
     it('repeats a task between turns from now, and one in a turn from the end of it', () => {
       // Act

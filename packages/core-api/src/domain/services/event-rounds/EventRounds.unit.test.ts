@@ -239,6 +239,81 @@ describe('EventRounds', () => {
     });
   });
 
+  it.each([
+    [
+      'sending it',
+      (test: Awaited<ReturnType<typeof office>>) => vi.spyOn(test.repeats, 'runEvent'),
+    ],
+    [
+      'reading the office’s secrets',
+      (test: Awaited<ReturnType<typeof office>>) => vi.spyOn(test.officeSecrets, 'list'),
+    ],
+  ])('puts the events back and writes it in the history when a round throws %s', async (_, spy) => {
+    // Arrange
+    const test = await office();
+    spy(test).mockRejectedValueOnce(new Error('boom'));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    // Act
+    await test.send('evt-1');
+    await flush();
+    await flush();
+    process.off('unhandledRejection', unhandled);
+
+    // Assert
+    const log = test.eventLogRecords.find(SOURCE_ID);
+    expect({
+      held: log?.held,
+      last: log?.history.at(-1),
+      unhandled: unhandled.mock.calls.length,
+    }).toEqual({
+      held: [{ taskId: 'task-1', type: 'issue.opened', id: 'evt-1' }],
+      last: expect.objectContaining({
+        outcome: 'queued',
+        reason: 'round-failed',
+        taskId: 'task-1',
+      }),
+      unhandled: 0,
+    });
+  });
+
+  it('starts the round on a later tick after one that threw', async () => {
+    // Arrange
+    const test = await office();
+    vi.spyOn(test.repeats, 'runEvent').mockRejectedValueOnce(new Error('boom'));
+    await test.send('evt-1');
+    await flush();
+
+    // Act
+    await test.eventRounds.drain();
+    await flush();
+
+    // Assert
+    expect(test.prompts().length).toBe(1);
+  });
+
+  it('does not reject when the storage fails as well while it puts the events back', async () => {
+    // Arrange
+    const test = await office();
+    vi.spyOn(test.repeats, 'runEvent').mockRejectedValueOnce(new Error('boom'));
+    const note = test.eventHistory.note.bind(test.eventHistory);
+    vi.spyOn(test.eventHistory, 'note').mockImplementation((sourceId, line) =>
+      line.reason === 'round-failed' ? Promise.reject(new Error('disk')) : note(sourceId, line),
+    );
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    // Act
+    await test.send('evt-1');
+    await flush();
+    await flush();
+    process.off('unhandledRejection', unhandled);
+
+    // Assert
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
   it('puts the events back in front of those that came meanwhile, within the cap', async () => {
     // Arrange
     const test = await office();

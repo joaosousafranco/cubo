@@ -102,6 +102,23 @@ describe('EventPayload', () => {
       expect(failure).toEqual(new EventRefusedFailure('shape'));
     });
 
+    it.each([
+      ['a list', `${'['.repeat(32 * 1024)}${']'.repeat(32 * 1024)}`],
+      [
+        'a data field',
+        `{"type":"t","id":"1","data":{"a":${'['.repeat(30 * 1024)}${']'.repeat(30 * 1024)}}}`,
+      ],
+    ])(
+      'refuses %s nested to the size limit as too deep, without overflowing the stack',
+      (_, body) => {
+        // Arrange & Act
+        const [, failure] = payload.read(Buffer.from(body), 's1', NOW);
+
+        // Assert
+        expect(failure).toEqual(new EventRefusedFailure('too-deep'));
+      },
+    );
+
     it('refuses JSON nested more than ten levels deep', () => {
       // Arrange & Act
       const [, failure] = read({ type: 't', id: '1', data: nested(10) });

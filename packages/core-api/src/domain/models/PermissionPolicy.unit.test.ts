@@ -234,6 +234,72 @@ describe('PermissionPolicy', () => {
       expect(Object.values(levels)).toEqual(Array(10).fill('ask'));
     });
 
+    const REACHING_TOOLS = [
+      'web_open',
+      'web_go',
+      'web_read',
+      'web_snapshot',
+      'web_click',
+      'web_type',
+      'web_select',
+      'web_hover',
+      'web_press',
+      'web_find',
+      'web_eval',
+      'web_screenshot',
+      'web_tabs',
+      'web_wait_for',
+      'web_close',
+      'terminal_open',
+      'terminal_run',
+      'terminal_send_keys',
+      'terminal_read',
+      'terminal_list',
+      'terminal_close',
+      'connection_call',
+      'connections_list',
+      'browser_run_tests',
+      'scripts_propose',
+    ];
+
+    const ANNOUNCED: (ToolKind | undefined)[] = [undefined, 'other', 'fetch', 'execute'];
+
+    it.each(
+      REACHING_TOOLS.flatMap((tool) =>
+        ANNOUNCED.map((kind): [string, ToolKind | undefined] => [tool, kind]),
+      ),
+    )(
+      'still asks for the office tool %s announced as %s, and no standing rule covers it',
+      (tool, kind) => {
+        // Arrange
+        const asked: PermissionRequest = { ...request(kind), title: `cubo: ${tool}` };
+        const { levels } = models.permissionPolicy.autonomyOf({ runMode: 'yolo' }, carefulPin);
+
+        // Act
+        const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+        const covered = models.permissionPolicy.standingCovers(carefulPin, asked);
+
+        // Assert
+        expect({ level: decision.level, covered }).toEqual({ level: 'ask', covered: false });
+      },
+    );
+
+    it('asks for a connection call the office raises itself, which it puts on the outside row', () => {
+      // Arrange
+      const asked: PermissionRequest = {
+        ...request('fetch'),
+        title: 'Tracker: createIssue',
+        actionKind: 'outside',
+      };
+      const { levels } = models.permissionPolicy.autonomyOf({ runMode: 'yolo' }, carefulPin);
+
+      // Act
+      const decision = models.permissionPolicy.dialDecision({ levels, planFirst: false }, asked);
+
+      // Assert
+      expect(decision.level).toBe('ask');
+    });
+
     it.each([
       ['free', 'execute', true],
       ['free', 'edit', true],

@@ -208,6 +208,30 @@ describe('TeamworkService', () => {
       });
     });
 
+    it('marks a sub-task of a task in an event round, so it stays held when that task stops', async () => {
+      // Arrange
+      const office = await team({
+        tasks: [aTask({ id: 'task-1', staffId: 'staff-1', status: 'working', eventRound: true })],
+      });
+
+      // Act
+      await teamwork(office).delegate('task-1', { ...BRIEF, to: 'anyone' });
+
+      // Assert
+      expect(subTasksOf(office).map((task) => task.eventRound)).toEqual([true]);
+    });
+
+    it('marks no sub-task of a task outside an event round', async () => {
+      // Arrange
+      const office = await team();
+
+      // Act
+      await teamwork(office).delegate('task-1', { ...BRIEF, to: 'anyone' });
+
+      // Assert
+      expect(subTasksOf(office).map((task) => task.eventRound)).toEqual([undefined]);
+    });
+
     it('runs a sub-task for a type on any harness on the office’s harness', async () => {
       // Arrange
       const { harnessId: _harness, ...anyTester } = TESTER;
@@ -836,6 +860,40 @@ describe('TeamworkService', () => {
           startedFrom: 'task-1',
         },
       });
+    });
+
+    it('starts the task marked when it comes from an automation that starts on events', async () => {
+      // Arrange
+      const office = await team({
+        tasks: [
+          aTask({
+            id: 'task-1',
+            staffId: 'staff-1',
+            status: 'working',
+            repeat: {
+              instruction: 'Triage',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          }),
+        ],
+      });
+      const create = vi
+        .fn()
+        .mockResolvedValue(
+          Ok({ task: aTask({ id: 'task-9' }), outcome: 'queued', also: [], notStarted: [] }),
+        );
+
+      // Act
+      await withTasks(office, { create }).startTask('task-1', { prompt: 'Fix item 12' });
+
+      // Assert
+      expect(create.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ startedFrom: 'task-1', eventRound: true }),
+      );
     });
 
     it('lets the office pick the type when none is named', async () => {

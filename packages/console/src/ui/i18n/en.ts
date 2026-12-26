@@ -1739,6 +1739,10 @@ export const en = {
     remove: 'Remove {{name}}',
     removeShort: 'Remove',
     confirmRemove: 'Remove {{name}} and its sign-in?',
+    confirmRemoveEvents_one:
+      'Remove {{name}} and its sign-in? Its {{count}} event source goes too, and automations that start on it stop starting.',
+    confirmRemoveEvents_other:
+      'Remove {{name}} and its sign-in? Its {{count}} event sources go too, and automations that start on them stop starting.',
     none: 'No connections yet. Add an MCP server or an API, and your agents can use it without ever holding its token.',
     events: {
       title: 'Event sources',
@@ -1765,8 +1769,7 @@ export const en = {
       secretOnce: 'Copy it now. It is shown only once and cannot be read again.',
       secretUse:
         'Send it as a Bearer token. Keep it in an environment variable, never in a script:',
-      senders:
-        'Only programs on this computer can post. Browsers and Node’s built-in fetch add headers that are refused; use curl, PowerShell or node:http.',
+      senders: 'Only programs on this computer can post: requests from a browser are refused.',
       copy: 'Copy',
       copied: 'Copied',
       done: 'Done',

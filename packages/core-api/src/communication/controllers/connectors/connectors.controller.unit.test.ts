@@ -104,7 +104,7 @@ describe('ConnectorsController', () => {
     });
 
     describe('error handling', () => {
-      it('leaves the sources alone when the connection could not be removed', async () => {
+      it('leaves no live source when the connection could not be removed after them', async () => {
         // Arrange
         vi.mocked(connectors.remove).mockResolvedValue(Fail(new StorageFailure('disk')));
 
@@ -114,11 +114,11 @@ describe('ConnectorsController', () => {
         // Assert
         expect({ result, sources: vi.mocked(eventSources.removeForConnector).mock.calls }).toEqual({
           result: { ok: false, failure: { name: 'StorageFailure', message: 'disk' } },
-          sources: [],
+          sources: [['c-1']],
         });
       });
 
-      it('says so when its sources could not be removed', async () => {
+      it('keeps the connection, and says so, when its sources could not be removed', async () => {
         // Arrange
         vi.mocked(eventSources.removeForConnector).mockResolvedValue(
           Fail(new StorageFailure('disk')),
@@ -128,7 +128,10 @@ describe('ConnectorsController', () => {
         const result = await runCommand(app, 'connectors.remove', { connectorId: 'c-1' });
 
         // Assert
-        expect(result).toEqual({ ok: false, failure: { name: 'StorageFailure', message: 'disk' } });
+        expect({ result, connection: vi.mocked(connectors.remove).mock.calls }).toEqual({
+          result: { ok: false, failure: { name: 'StorageFailure', message: 'disk' } },
+          connection: [],
+        });
       });
     });
   });
