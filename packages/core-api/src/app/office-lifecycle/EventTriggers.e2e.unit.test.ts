@@ -65,10 +65,7 @@ describe('Event triggers (end to end with a real ACP agent process)', () => {
       }),
       started,
     );
-    await vi.waitFor(() => expect(office.task(taskId)?.status).toBe('idle'), {
-      timeout: 4_500,
-      interval: 10,
-    });
+    await office.untilEvent(() => office.task(taskId)?.status === 'idle');
     return { source, taskId };
   }
 
@@ -118,14 +115,11 @@ describe('Event triggers (end to end with a real ACP agent process)', () => {
 
       // Assert
       let prompts: string[] = [];
-      await vi.waitFor(
-        async () => {
-          const transcript = await office.transcript(taskId);
-          prompts = transcript.flatMap((entry) => (entry.kind === 'user' ? [entry.text] : []));
-          expect(prompts.some((text) => text.startsWith('[Event run 1]'))).toBe(true);
-        },
-        { timeout: 4_500, interval: 10 },
-      );
+      await office.untilEvent(async () => {
+        const transcript = await office.transcript(taskId);
+        prompts = transcript.flatMap((entry) => (entry.kind === 'user' ? [entry.text] : []));
+        return prompts.some((text) => text.startsWith('[Event run 1]'));
+      });
       expect({
         status: response.status,
         answer: response.json,

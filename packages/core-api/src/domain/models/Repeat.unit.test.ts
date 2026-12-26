@@ -582,7 +582,7 @@ describe('Repeat', () => {
         { sourceId: 's1', types: ['t'.repeat(201)] },
         'Keep each event type and field under 200 characters.',
       ],
-    ])('refuses an event trigger with %s (AC-15)', (_name, onEvent, message) => {
+    ])('refuses an event trigger with %s', (_name, onEvent, message) => {
       // Arrange & Act
       const [, failure] = schedule({ onEvent });
 
@@ -605,7 +605,7 @@ describe('Repeat', () => {
       const watching = (task: Partial<Task> = {}, repeat: Partial<TaskRepeat> = {}) =>
         repeating({ onEvent: ON_EVENT, nextRunAt: at(3000), rounds: [WORKED], ...repeat }, task);
 
-      it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round where it was (AC-1)', () => {
+      it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round where it was', () => {
         // Arrange
         const task = watching({ tokens: 500 });
 

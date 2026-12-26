@@ -243,6 +243,45 @@ export class OfficeTesting {
     return events;
   }
 
+  /**
+   * Resolves once `holds` is true, checked now and again after each event the office sends, so it waits on the office's own
+   * signal and never on the clock. A condition that never comes true ends the test at its time limit.
+   */
+  untilEvent(holds: () => boolean | Promise<boolean>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let checking = false;
+      let again = false;
+      let done = false;
+      const stop = this.get(OfficeEventHub).subscribe(() => void check());
+      const check = async (): Promise<void> => {
+        if (done) return;
+        if (checking) {
+          again = true;
+          return;
+        }
+        checking = true;
+        try {
+          do {
+            again = false;
+            if (await holds()) {
+              done = true;
+              stop();
+              resolve();
+              return;
+            }
+          } while (again);
+        } catch (error) {
+          done = true;
+          stop();
+          reject(error);
+        } finally {
+          checking = false;
+        }
+      };
+      void check();
+    });
+  }
+
   /** Sends what the hub is batching now. */
   flushEvents(): Promise<void> {
     return this.get(OfficeEventHub).flush();

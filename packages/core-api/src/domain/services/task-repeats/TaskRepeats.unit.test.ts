@@ -422,7 +422,7 @@ describe('TaskRepeats', () => {
     const ON_EVENT = { sourceId: 's1', types: ['issue.opened'] };
     const BLOCK = '<<<EVENT DATA 7f3a9c>>>\nthe events\n<<<END EVENT DATA 7f3a9c>>>';
 
-    it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round at its time (AC-1)', async () => {
+    it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round at its time', async () => {
       // Arrange
       const test = await office([repeating({ onEvent: ON_EVENT, nextRunAt: at(3000) })]);
 
@@ -447,7 +447,7 @@ describe('TaskRepeats', () => {
       });
     });
 
-    it('runs the scheduled round when it falls due, as it does today (AC-2)', async () => {
+    it('runs the scheduled round when it falls due, as it does today', async () => {
       // Arrange
       const test = await office([repeating({ onEvent: ON_EVENT, nextRunAt: at(3000) })]);
       await test.repeats.runEvent('task-1', BLOCK);
@@ -466,7 +466,7 @@ describe('TaskRepeats', () => {
       ]);
     });
 
-    it('lets a file trigger gate the scheduled round, and an event start its own (AC-3)', async () => {
+    it('lets a file trigger gate the scheduled round, and an event start its own', async () => {
       // Arrange
       const files = { kind: 'files' as const, paths: ['inbox'] };
       const test = await office([

@@ -25,7 +25,7 @@ describe('EventLogs', () => {
       expect(log).toEqual({ id: 's1', seen: [], history: [], held: [] });
     });
 
-    it('refuses an id seen within 24 hours, and takes it again at the window’s end (AC-10)', () => {
+    it('refuses an id seen within 24 hours, and takes it again at the window’s end', () => {
       // Arrange
       const { log } = logs.withSeen(logs.empty('s1'), 'd1', NOW);
 

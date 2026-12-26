@@ -20,7 +20,7 @@ const logOf = async (repository: InMemoryRepository<EventLog>, id = 's1') =>
 
 describe('EventHistory', () => {
   describe('happy path', () => {
-    it('takes an id once and refuses it for 24 hours, then takes it again (AC-10)', async () => {
+    it('takes an id once and refuses it for 24 hours, then takes it again', async () => {
       // Arrange
       const { clock, history } = historyOf();
 

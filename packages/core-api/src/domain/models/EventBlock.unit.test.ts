@@ -304,7 +304,7 @@ describe('EventBlock', () => {
     });
   });
 
-  describe('the size (BR-14, AC-11)', () => {
+  describe('the size', () => {
     it('cuts the block to 8 KB, whole events first, and says how much it left out', () => {
       // Arrange
       const events = Array.from({ length: 20 }, (_, index) =>
