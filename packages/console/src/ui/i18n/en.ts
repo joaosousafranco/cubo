@@ -2105,6 +2105,8 @@ export const en = {
       },
       pipeToShell: { title: 'Never pipe a download into a shell' },
       pipeToShellWget: { title: 'Never pipe a download into a shell (wget)' },
+      installThroughProposal: { title: 'Install tools through a proposal' },
+      noSudo: { title: 'No sudo' },
       noVerify: { title: 'Never skip git hooks' },
       chmod777: { title: 'Never open file permissions to everyone' },
       npmPublish: { title: 'Never publish a package' },

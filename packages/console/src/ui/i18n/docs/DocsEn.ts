@@ -352,6 +352,7 @@ export const docsEn = {
           s2: 'Choose {rules.addInstruction} and write the rule.',
           s3: 'Switch it on for every new task, or pick rules when you give a task.',
           t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
+          t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and every sudo, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
         },
         scripts: {
           q: 'How do agents use scripts?',

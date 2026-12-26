@@ -118,6 +118,52 @@ const SSH_KEYS = [
   { slug: 'secret-ssh-dsa', name: 'id_dsa', title: 'Never edit SSH keys (dsa)' },
 ] as const;
 
+/** What the install limit catches: one command pattern each, by the slug that names its switch. */
+const INSTALL_PATTERNS: readonly (readonly [slug: string, pattern: string])[] = [
+  ['brew-install', 'brew install'],
+  ['brew-reinstall', 'brew reinstall'],
+  ['brew-tap', 'brew tap'],
+  // Options may come before the verb (`apt -y install`): the pattern allows anything between.
+  ['apt', 'apt* install'],
+  ['apt-get', 'apt-get* install'],
+  ['snap', 'snap install'],
+  ['gem', 'gem install'],
+  ['choco', 'choco install'],
+  ['scoop', 'scoop install'],
+  ['dnf', 'dnf* install'],
+  ['yum', 'yum* install'],
+  ['pacman', 'pacman -S'],
+  ['zypper', 'zypper* install'],
+  ['apk', 'apk add'],
+  ['dpkg', 'dpkg -i'],
+  ['winget', 'winget install'],
+  ['msiexec', 'msiexec /i'],
+  ['start-process-msiexec', 'Start-Process msiexec'],
+  ['installer-pkg', 'installer -pkg'],
+  ['hdiutil-attach', 'hdiutil attach'],
+  ['pkexec', 'pkexec'],
+  // Only the global installs of a language's packages: a project's own `npm install` or `pip install` is allowed.
+  ['npm-global', 'npm i* -g'],
+  ['npm-global-long', 'npm i*--global'],
+  ['npm-global-first', 'npm* -g* install'],
+  ['npm-global-first-long', 'npm*--global* install'],
+  ['pnpm-global', 'pnpm add* -g'],
+  ['pnpm-global-long', 'pnpm add*--global'],
+  ['yarn-global', 'yarn global add'],
+  ['pip-user', 'pip* install*--user'],
+  ['pip-break-system', 'pip* install*--break-system-packages'],
+  ['pipx', 'pipx install'],
+  ['sudo-pip', 'sudo pip'],
+];
+
+/** Taking the right to act as another user: its own limits, so the user can switch them off apart from the installs. */
+const ELEVATION_PATTERNS: readonly (readonly [slug: string, pattern: string])[] = [
+  ['no-sudo', 'sudo'],
+  ['no-sudo-doas', 'doas'],
+  ['no-sudo-runas', 'runas'],
+  ['no-sudo-su', 'su -'],
+];
+
 /**
  * The security rules added after the first built-in ones. An office from before them gets them switched on (the
  * publishing limit excepted: a rule can ship `off`) and is told once; see RulesService.load.
@@ -129,6 +175,12 @@ export const SECURITY_RULES: readonly Rule[] = [
     'command',
     'Never pipe a download into a shell (wget)',
     'wget*|*sh',
+  ),
+  ...INSTALL_PATTERNS.map(([slug, pattern]) =>
+    securityLimit(`install-${slug}`, 'command', 'Install tools through a proposal', pattern),
+  ),
+  ...ELEVATION_PATTERNS.map(([slug, pattern]) =>
+    securityLimit(slug, 'command', 'No sudo', pattern),
   ),
   securityLimit('no-verify', 'command', 'Never skip git hooks', 'git*--no-verify'),
   securityLimit('chmod-777', 'command', 'Never open file permissions to everyone', 'chmod*777'),

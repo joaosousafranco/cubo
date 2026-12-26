@@ -176,6 +176,50 @@ describe('RulesSection', () => {
       });
     });
 
+    it('reads each pattern of the install and sudo limits under one title, in your language', () => {
+      // Arrange
+      const limit = (id: string, text: string) =>
+        aRule({
+          id,
+          kind: 'limit',
+          limitOn: 'command',
+          title: 'Stored title',
+          text,
+          builtIn: true,
+        });
+
+      // Act
+      renderSection({
+        rules: [
+          limit('builtin:install-brew-install', 'brew install'),
+          limit('builtin:install-winget', 'winget install'),
+          limit('builtin:no-sudo', 'sudo'),
+          limit('builtin:no-sudo-doas', 'doas'),
+        ],
+      });
+
+      // Assert
+      expect({
+        titles: screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+        patterns: ['brew install', 'winget install', 'sudo', 'doas'].map(
+          (pattern) => screen.getByText(pattern).closest('p')?.textContent,
+        ),
+      }).toEqual({
+        titles: [
+          'Install tools through a proposal',
+          'Install tools through a proposal',
+          'No sudo',
+          'No sudo',
+        ],
+        patterns: [
+          'No commands matching brew install',
+          'No commands matching winget install',
+          'No commands matching sudo',
+          'No commands matching doas',
+        ],
+      });
+    });
+
     it('writes a guard rail with an agent', async () => {
       // Arrange
       const { user } = renderSection();
