@@ -5,6 +5,7 @@ import { ProgramFailure } from '../../domain/models/ProgramFailure';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import type { ProgramOutput, ProgramRunner } from '../../domain/ports/ProgramRunner';
 import type { ToolFinder } from '../../domain/ports/ToolFinder';
+import type { ToolPathTrust } from '../../domain/ports/ToolPathTrust';
 import { ProgramToolVersions } from './ProgramToolVersions';
 
 const catalogue = new ToolCatalogue();
@@ -17,6 +18,8 @@ function versions(options: {
   platform?: NodeJS.Platform;
   /** What `xcode-select -p` does: its exit code, or nothing when it cannot be run. */
   xcodeSelect?: number;
+  /** Whether the path is in a trusted install folder; trusted unless said otherwise. */
+  trusted?: boolean;
 }) {
   const runTool = options.runTool ?? vi.fn(async () => options.answer ?? Ok(printed('')));
   const runSystem = vi.fn(async () =>
@@ -29,10 +32,17 @@ function versions(options: {
     platform: options.platform ?? 'linux',
     locate: async () => options.path,
   });
+  const trusts = vi.fn(async () => options.trusted ?? true);
   return {
-    versions: new ProgramToolVersions(finder, runner, new ToolVersionTexts()),
+    versions: new ProgramToolVersions(
+      finder,
+      runner,
+      new ToolVersionTexts(),
+      mock<ToolPathTrust>({ trusts }),
+    ),
     runTool,
     runSystem,
+    trusts,
   };
 }
 
@@ -169,6 +179,43 @@ describe('ProgramToolVersions', () => {
       // Assert
       expect(version).toBeUndefined();
       expect(runTool).not.toHaveBeenCalled();
+    });
+
+    it('asks whether the found path is trusted and runs it when it is', async () => {
+      // Arrange
+      const {
+        versions: probe,
+        runTool,
+        trusts,
+      } = versions({
+        path: '/usr/local/bin/jq',
+        answer: Promise.resolve(Ok(printed('jq-1.7.1\n'))),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(trusts).toHaveBeenCalledWith('/usr/local/bin/jq');
+      expect(version).toBe('1.7.1');
+      expect(runTool).toHaveBeenCalled();
+    });
+
+    it('does not run a program that is not in a trusted folder: it is installed, version unknown', async () => {
+      // Arrange
+      const {
+        versions: probe,
+        runTool,
+        runSystem,
+      } = versions({ path: '/home/ana/bin/jq', trusted: false });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBeUndefined();
+      expect(runTool).not.toHaveBeenCalled();
+      expect(runSystem).not.toHaveBeenCalled();
     });
 
     it.each(['C:\\Program Files\\nodejs\\npm.cmd', 'C:\\tools\\x.BAT'])(

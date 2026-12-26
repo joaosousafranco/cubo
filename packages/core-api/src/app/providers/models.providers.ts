@@ -86,6 +86,7 @@ import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
 import { Terminal } from '../../domain/models/Terminal';
 import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import { Triage } from '../../domain/models/Triage';
+import { TrustedToolFolders } from '../../domain/models/TrustedToolFolders';
 import { TurnReading } from '../../domain/models/TurnReading';
 import { TypeIdentityReading } from '../../domain/models/TypeIdentityReading';
 import { TypeMover } from '../../domain/models/TypeMover';
@@ -119,6 +120,7 @@ export const modelsProviders: Provider[] = [
   ToolCatalogue,
   SystemPrograms,
   ProgramEnvironment,
+  TrustedToolFolders,
   Transcript,
   AccessRefusalCheck,
   AgentManifest,

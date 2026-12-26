@@ -7,6 +7,8 @@ import type { CatalogueTool } from '../../domain/models/ToolCatalogue';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolFinder } from '../../domain/ports/ToolFinder';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolPathTrust } from '../../domain/ports/ToolPathTrust';
 import type { ToolVersions } from '../../domain/ports/ToolVersions';
 
 /** The most of a tool's answer the office reads. */
@@ -19,7 +21,8 @@ const MAC_DEVELOPER_TOOL_STUBS = ['/usr/bin/git', '/usr/bin/python3'];
 
 /**
  * Asks a tool its version by running it once, at the path the finder found, with the arguments the catalogue fixes for it,
- * the time limit {@link VERSION_TIMEOUT_MS} and no shell. A tool that does not answer in time, answers with an error or
+ * the time limit {@link VERSION_TIMEOUT_MS} and no shell, and only when {@link ToolPathTrust} trusts the path (an install
+ * folder of the system, not the office's own). A tool that is not trusted, does not answer in time, answers with an error or
  * says something that is not a version has none: the list then shows it installed, version unknown.
  */
 @Injectable()
@@ -28,12 +31,14 @@ export class ProgramToolVersions implements ToolVersions {
     private readonly finder: ToolFinder,
     private readonly runner: ProgramRunner,
     private readonly texts: ToolVersionTexts,
+    private readonly trust: ToolPathTrust,
   ) {}
 
   async version(tool: CatalogueTool, command: string): Promise<string | undefined> {
     if (!tool.versionArgs) return undefined;
     const path = await this.finder.locate(command);
     if (!path || NEEDS_INTERPRETER.test(path)) return undefined;
+    if (!(await this.trust.trusts(path))) return undefined;
     if (!(await this.safeToRun(path))) return undefined;
     const [output, failure] = await this.runner.runTool(path, tool.versionArgs, {
       timeoutMs: VERSION_TIMEOUT_MS,

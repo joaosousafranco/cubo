@@ -50,6 +50,7 @@ import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
 import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
+import { NodeToolPathTrust } from '../../adapters/node-tool-path-trust/NodeToolPathTrust';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
 import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
@@ -106,6 +107,7 @@ import { TaskCopies } from '../../domain/ports/TaskCopies';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { TestBrowsers } from '../../domain/ports/TestBrowsers';
 import { ToolFinder } from '../../domain/ports/ToolFinder';
+import { ToolPathTrust } from '../../domain/ports/ToolPathTrust';
 import { ToolVersions } from '../../domain/ports/ToolVersions';
 import { TranscriptStore } from '../../domain/ports/TranscriptStore';
 import { UsageStore } from '../../domain/ports/UsageStore';
@@ -236,6 +238,7 @@ export const adaptersProviders: Provider[] = [
   { provide: Machine, useClass: NodeMachine },
   { provide: ProgramRunner, useClass: NodeProgramRunner },
   { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
+  { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
