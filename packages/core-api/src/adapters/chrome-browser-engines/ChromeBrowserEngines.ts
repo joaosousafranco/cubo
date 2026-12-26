@@ -211,7 +211,7 @@ class ChromePage implements BrowserPage {
  */
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
-  private readonly guarded = new Set<string>();
+  private readonly guarded = new Map<string, string>();
   private closing = false;
 
   constructor(
@@ -311,7 +311,10 @@ class ChromeEngine implements BrowserEngine {
    */
   private async guard(params: Fields): Promise<void> {
     const sessionId = this.fields.text(params, 'sessionId');
-    this.guarded.add(sessionId);
+    this.guarded.set(
+      sessionId,
+      this.fields.text(this.fields.record(params, 'targetInfo'), 'targetId'),
+    );
     const results = [
       await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId),
       await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
@@ -338,8 +341,15 @@ class ChromeEngine implements BrowserEngine {
   /** The refused ports changed: every target guarded so far is told the new ones. */
   private async reguard(): Promise<void> {
     if (this.followed) return;
-    for (const sessionId of this.guarded)
-      await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId);
+    for (const [sessionId, targetId] of this.guarded) {
+      const [, failed] = await this.cdp.send(
+        'Fetch.enable',
+        { patterns: this.patterns() },
+        sessionId,
+      );
+      // A live target the new ports could not be told to stays unguarded for them: closed where it can be.
+      if (failed) await this.cdp.send('Target.closeTarget', { targetId });
+    }
   }
 
   /** The requests to a refused port, whoever the host is called: the check itself reads the address. */
@@ -438,8 +448,15 @@ export class ChromeBrowserEngines implements BrowserEngines {
     if (launchFailure) return Fail(launchFailure);
     // The browser's own debugging port is no address for an agent's tools or its pages either: refused from here on,
     // and given back when this browser ends. The office's own client reaches it by its socket, which no guard sees.
+    // A port that cannot be read cannot be refused, so the browser does not go on without it.
     const port = Number(URL.parse(chrome.endpoint)?.port);
-    if (port) this.office.browserListening(profileDir, port);
+    if (!port) {
+      chrome.stop();
+      return Fail(
+        new BrowserFailure('The browser started without a debugging port the office can read.'),
+      );
+    }
+    this.office.browserListening(profileDir, port);
     const release = () => this.office.browserEnded(profileDir, port);
     const [socket, connectFailure] = await this.sockets.open(chrome.endpoint);
     if (connectFailure) {

@@ -31,7 +31,7 @@ const MAPPED_V4 = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/;
 export class OfficeAddresses {
   private officePorts: readonly number[] = [];
   private officeHosts: readonly string[] = [];
-  private readonly browserPorts = new Map<string, number>();
+  private readonly browserPorts = new Map<string, Set<number>>();
   private readonly watchers = new Set<() => void>();
 
   constructor(private readonly machine: MachineAddresses) {}
@@ -49,19 +49,30 @@ export class OfficeAddresses {
 
   /** Every port a tool of an agent must not reach: the office's, and the debugging port of each floor browser. */
   refusedPorts(): readonly number[] {
-    return [...new Set([...this.officePorts, ...this.browserPorts.values()])];
+    return [
+      ...new Set([
+        ...this.officePorts,
+        ...[...this.browserPorts.values()].flatMap((ports) => [...ports]),
+      ]),
+    ];
   }
 
-  /** A floor browser has launched: its debugging port is the office's to keep, and replaces the one it had before. */
+  /**
+   * A floor browser has launched: its debugging port is the office's to keep. A profile can hold several until each
+   * browser on it has ended, so a relaunch that overlaps the old browser never frees the old port early.
+   */
   browserListening(browser: string, port: number): void {
-    this.browserPorts.set(browser, port);
+    const ports = this.browserPorts.get(browser) ?? new Set<number>();
+    ports.add(port);
+    this.browserPorts.set(browser, ports);
     this.changed();
   }
 
-  /** A floor browser has ended. A port it no longer holds (a relaunch took over) is left alone. */
+  /** A floor browser has ended: only its own port is given back. */
   browserEnded(browser: string, port: number): void {
-    if (this.browserPorts.get(browser) !== port) return;
-    this.browserPorts.delete(browser);
+    const ports = this.browserPorts.get(browser);
+    if (!ports?.delete(port)) return;
+    if (ports.size === 0) this.browserPorts.delete(browser);
     this.changed();
   }
 

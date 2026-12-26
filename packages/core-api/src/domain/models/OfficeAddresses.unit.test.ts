@@ -41,19 +41,26 @@ describe('OfficeAddresses', () => {
       expect([before, after]).toEqual([false, [true, true, false, true, [4517], [4517, 9222]]]);
     });
 
-    it('keeps one port per browser across relaunches, and lets go of it when the browser ends', () => {
+    it('keeps every port of a profile until its own browser ends, even when a relaunch overlaps', () => {
       // Arrange
       const addresses = listening();
       addresses.browserListening('floor-1', 9222);
 
       // Act
       addresses.browserListening('floor-1', 9333);
+      addresses.browserEnded('floor-1', 9333);
+      const oldStillRefused = addresses.refusedPorts();
+      addresses.browserListening('floor-1', 9333);
       addresses.browserEnded('floor-1', 9222);
-      const relaunched = addresses.refusedPorts();
+      const newStillRefused = addresses.refusedPorts();
       addresses.browserEnded('floor-1', 9333);
 
       // Assert
-      expect([relaunched, addresses.refusedPorts()]).toEqual([[4517, 9333], [4517]]);
+      expect([oldStillRefused, newStillRefused, addresses.refusedPorts()]).toEqual([
+        [4517, 9222],
+        [4517, 9333],
+        [4517],
+      ]);
     });
 
     it('tells a watcher when the refused ports change, until it stops watching', () => {

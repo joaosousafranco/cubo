@@ -100,7 +100,7 @@ async function started(
     chromePath: () => '/usr/bin/google-chrome',
     launch: async (path, profileDir) =>
       Ok({
-        endpoint: `ws://chrome/${path}/${profileDir}`,
+        endpoint: `ws://127.0.0.1:9222/${path}`,
         exited,
         stop: () => void stops.push('stop'),
       }),
@@ -557,7 +557,7 @@ describe('ChromeBrowserEngines', () => {
   });
 
   describe('keeping off the office’s own address', () => {
-    const PATTERNS = [{ urlPattern: '*://*:4517/*' }];
+    const PATTERNS = [{ urlPattern: '*://*:4517/*' }, { urlPattern: '*://*:9222/*' }];
     const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
     /** What was sent on one target's session, in order. */
@@ -649,7 +649,13 @@ describe('ChromeBrowserEngines', () => {
       // Assert
       expect(sentOn(socket, 'guard-1')[0]).toEqual([
         'Fetch.enable',
-        { patterns: [{ urlPattern: '*' }, { urlPattern: '*://*:4518/*' }] },
+        {
+          patterns: [
+            { urlPattern: '*' },
+            { urlPattern: '*://*:4518/*' },
+            { urlPattern: '*://*:9222/*' },
+          ],
+        },
       ]);
     });
 
@@ -661,7 +667,11 @@ describe('ChromeBrowserEngines', () => {
         chromePath: () => 'chrome',
         launch: async (path) => {
           launched.push(path);
-          return Ok({ endpoint: 'ws://x', exited: Promise.resolve(), stop: () => undefined });
+          return Ok({
+            endpoint: 'ws://127.0.0.1:9222/x',
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          });
         },
         office: idle,
       });
@@ -785,7 +795,11 @@ describe('ChromeBrowserEngines', () => {
       const engines = enginesWith({
         chromePath: () => 'chrome',
         launch: async () =>
-          Ok({ endpoint: 'ws://x', exited: Promise.resolve(), stop: () => undefined }),
+          Ok({
+            endpoint: 'ws://127.0.0.1:9222/x',
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          }),
         connect: async () => Ok(socket),
       });
 
@@ -924,8 +938,35 @@ describe('ChromeBrowserEngines', () => {
         [
           'Fetch.enable',
           'guard-1',
-          { patterns: [{ urlPattern: '*://*:4517/*' }, { urlPattern: '*://*:9555/*' }] },
+          {
+            patterns: [
+              { urlPattern: '*://*:4517/*' },
+              { urlPattern: '*://*:9222/*' },
+              { urlPattern: '*://*:9555/*' },
+            ],
+          },
         ],
+      ]);
+    });
+
+    it('closes a live target it could not tell the new ports', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const replies: Replies = {};
+      const { socket } = await started(fakeChrome(replies), Promise.resolve(), office);
+      attach(socket, 'guard-1');
+      await flush();
+      const before = socket.sent.length;
+      replies['Fetch.enable'] = { error: 'Gone' };
+
+      // Act
+      office.browserListening('floor-2', 9555);
+      await flush();
+
+      // Assert
+      expect(socket.sent.slice(before).map((call) => [call.method, call.params])).toEqual([
+        ['Fetch.enable', expect.anything()],
+        ['Target.closeTarget', { targetId: 't-guard-1' }],
       ]);
     });
 
@@ -1090,6 +1131,39 @@ describe('ChromeBrowserEngines', () => {
       expect(failure).toEqual(new BrowserFailure('Chrome stopped as it started.'));
     });
 
+    it('fails and stops Chrome when its debugging port cannot be read, never going on unrefused', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const stops: string[] = [];
+      const opened: string[] = [];
+      const engines = enginesWith({
+        office,
+        chromePath: () => 'chrome',
+        launch: async () =>
+          Ok({
+            endpoint: 'ws://x',
+            exited: Promise.resolve(),
+            stop: () => void stops.push('stop'),
+          }),
+        connect: async (endpoint) => {
+          opened.push(endpoint);
+          return Ok(fakeChrome());
+        },
+      });
+
+      // Act
+      const [engine, failure] = await engines.launch('/p', listener());
+
+      // Assert
+      expect([engine, failure, stops, opened, office.refusedPorts()]).toEqual([
+        undefined,
+        new BrowserFailure('The browser started without a debugging port the office can read.'),
+        ['stop'],
+        [],
+        [4517],
+      ]);
+    });
+
     it('stops Chrome when its DevTools cannot be reached', async () => {
       // Arrange
       const stops: string[] = [];
@@ -1097,7 +1171,7 @@ describe('ChromeBrowserEngines', () => {
         chromePath: () => 'chrome',
         launch: async () =>
           Ok({
-            endpoint: 'ws://x',
+            endpoint: 'ws://127.0.0.1:9222/x',
             exited: Promise.resolve(),
             stop: () => void stops.push('stop'),
           }),
@@ -1120,7 +1194,11 @@ describe('ChromeBrowserEngines', () => {
       const engines = enginesWith({
         chromePath: () => 'chrome',
         launch: async () =>
-          Ok({ endpoint: 'ws://x', exited: Promise.resolve(), stop: () => undefined }),
+          Ok({
+            endpoint: 'ws://127.0.0.1:9222/x',
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          }),
         connect: async () => Ok(socket),
       });
 
