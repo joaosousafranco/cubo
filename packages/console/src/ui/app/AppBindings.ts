@@ -13,9 +13,9 @@ import { Tokens } from '@cubo/contract/kernel/Tokens';
 import type { BindingType } from '@jsfsi-core/ts-react';
 import type { ResolutionContext } from 'inversify';
 
-import { AccessToken } from '../../adapters/access-token/AccessToken';
 import { BrowserStreamSocket } from '../../adapters/browser-stream-socket/BrowserStreamSocket';
 import { CanvasFramePainter } from '../../adapters/canvas-frame-painter/CanvasFramePainter';
+import { ConsoleSession } from '../../adapters/console-session/ConsoleSession';
 import { FileDownload } from '../../adapters/file-download/FileDownload';
 import { HttpOfficeClient } from '../../adapters/http-office-client/HttpOfficeClient';
 import { LocalStore } from '../../adapters/local-store/LocalStore';
@@ -26,6 +26,7 @@ import { PptxPlaceholders } from '../../adapters/pptx/PptxPlaceholders';
 import { PptxText } from '../../adapters/pptx/PptxText';
 import { ResponseSchemas } from '../../adapters/response-schemas/ResponseSchemas';
 import { ServerEventStream } from '../../adapters/server-event-stream/ServerEventStream';
+import { SessionStore } from '../../adapters/session-store/SessionStore';
 import { WindowTab } from '../../adapters/window-tab/WindowTab';
 import { Zip } from '../../adapters/zip/Zip';
 import { Answers } from '../../domain/models/Answers';
@@ -84,15 +85,25 @@ export const AppBindings: BindingType<unknown>[] = [
   { type: LocalStore, dynamicValue: once(() => new LocalStore(window.localStorage)) },
   { type: WindowTab, dynamicValue: once(() => new WindowTab(window.document, window.location)) },
   { type: ResponseSchemas, dynamicValue: once(() => new ResponseSchemas()) },
+  { type: SessionStore, dynamicValue: once(() => new SessionStore(window.sessionStorage)) },
   {
-    type: AccessToken,
+    type: ConsoleSession,
     dynamicValue: once(
-      (context) => new AccessToken(window.location, window.history, context.get(LocalStore)),
+      (context) =>
+        new ConsoleSession(
+          window.location,
+          window.history,
+          context.get(SessionStore),
+          window.localStorage,
+          new BroadcastChannel('cubo-pairing'),
+          (url, init) => window.fetch(url, init),
+          window,
+        ),
     ),
   },
   {
     type: BrowserStreamSocket,
-    dynamicValue: once((context) => new BrowserStreamSocket(context.get(AccessToken))),
+    dynamicValue: once((context) => new BrowserStreamSocket(context.get(ConsoleSession))),
   },
   { type: CanvasFramePainter, dynamicValue: once(() => new CanvasFramePainter()) },
   {
@@ -105,7 +116,7 @@ export const AppBindings: BindingType<unknown>[] = [
       (context) =>
         new HttpOfficeClient(
           window.location.origin,
-          context.get(AccessToken),
+          context.get(ConsoleSession),
           context.get(ServerEventStream),
           context.get(ResponseSchemas),
         ),

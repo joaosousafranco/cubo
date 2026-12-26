@@ -36,6 +36,29 @@ const repeating = (repeat: Partial<TaskRepeat> = {}, overrides: Partial<Task> = 
   aTask({ ...overrides, repeat: { ...REPEAT, ...repeat } });
 
 describe('Repeat', () => {
+  describe('the mark of an event round', () => {
+    it('stays on a task that schedules, retimes or stops its repeat in the round', () => {
+      // Arrange
+      const round = repeating({}, { eventRound: true, status: 'working' });
+
+      // Act
+      const [scheduled] = models.repeat.scheduleRepeat(
+        round,
+        { instruction: 'Check', everySeconds: 60 },
+        NOW,
+      );
+      const [next] = models.repeat.repeatNextIn(round, 120, NOW);
+      const [stopped] = models.repeat.stopRepeating(round, NOW);
+
+      // Assert
+      expect([scheduled?.eventRound, next?.eventRound, stopped?.eventRound]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+  });
+
   describe('scheduleRepeat', () => {
     it('repeats a task between turns from now, and one in a turn from the end of it', () => {
       // Act
@@ -506,6 +529,234 @@ describe('Repeat', () => {
 
       // Assert
       expect(said).toBe(text);
+    });
+  });
+
+  describe('event triggers', () => {
+    const ON_EVENT = { sourceId: 's1', types: ['issue.opened'] };
+    const schedule = (input: Partial<RepeatInput>, task: Task = aTask()) =>
+      models.repeat.scheduleRepeat(
+        task,
+        { instruction: 'Look', everySeconds: 3600, ...input },
+        NOW,
+      );
+
+    it('keeps the source, the types and the fields trimmed and once each, beside the schedule', () => {
+      // Arrange & Act
+      const [kept] = schedule({
+        onEvent: {
+          sourceId: ' s1 ',
+          types: [' issue.opened ', 'issue.opened', ' ', 'pr.merged'],
+          fields: [' label ', 'label'],
+        },
+      });
+      const [bare] = schedule({ onEvent: ON_EVENT });
+
+      // Assert
+      expect([kept?.repeat.onEvent, bare?.repeat.onEvent]).toEqual([
+        { sourceId: 's1', types: ['issue.opened', 'pr.merged'], fields: ['label'] },
+        ON_EVENT,
+      ]);
+    });
+
+    it.each([
+      ['no type', { sourceId: 's1', types: [] }, 'Choose at least one event type'],
+      ['only blank types', { sourceId: 's1', types: [' '] }, 'Choose at least one event type'],
+      [
+        'no source',
+        { sourceId: ' ', types: ['t'] },
+        'Choose the event source that starts a round.',
+      ],
+      [
+        'too many types',
+        { sourceId: 's1', types: Array.from({ length: 21 }, (_, i) => `t${i}`) },
+        'Choose at most 20 event types.',
+      ],
+      [
+        'too many fields',
+        { sourceId: 's1', types: ['t'], fields: Array.from({ length: 31 }, (_, i) => `f${i}`) },
+        'Let at most 30 fields through.',
+      ],
+      [
+        'a very long type',
+        { sourceId: 's1', types: ['t'.repeat(201)] },
+        'Keep each event type and field under 200 characters.',
+      ],
+    ])('refuses an event trigger with %s', (_name, onEvent, message) => {
+      // Arrange & Act
+      const [, failure] = schedule({ onEvent });
+
+      // Assert
+      expect(failure).toEqual(new InvalidRepeatFailure(message));
+    });
+
+    it('keeps the events’ own count when the repeat is scheduled again', () => {
+      // Arrange
+      const task = repeating({ onEvent: ON_EVENT, eventRuns: 3 });
+
+      // Act
+      const [again] = schedule({ onEvent: ON_EVENT }, task);
+
+      // Assert
+      expect(again?.repeat.eventRuns).toBe(3);
+    });
+
+    describe('takeEventRun', () => {
+      const watching = (task: Partial<Task> = {}, repeat: Partial<TaskRepeat> = {}) =>
+        repeating({ onEvent: ON_EVENT, nextRunAt: at(3000), rounds: [WORKED], ...repeat }, task);
+
+      it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round where it was', () => {
+        // Arrange
+        const task = watching({ tokens: 500 });
+
+        // Act
+        const [run] = models.repeat.takeEventRun(task, '<<<block>>>', at(60));
+
+        // Assert
+        expect(run).toEqual({
+          message: '[Event run 1] Check the inbox\n\n<<<block>>>',
+          task: {
+            ...task,
+            eventRound: true,
+            updatedAt: at(60),
+            repeat: {
+              ...task.repeat,
+              eventRuns: 1,
+              lastRunAt: at(60),
+              rounds: [WORKED, { at: at(60), outcome: 'event' }],
+              roundTokensFrom: 500,
+            },
+          },
+        });
+      });
+
+      it('counts its own rounds apart from the scheduled ones', () => {
+        // Arrange
+        const task = watching({}, { eventRuns: 4, runs: 9 });
+
+        // Act
+        const [run] = models.repeat.takeEventRun(task, 'block', at(60));
+
+        // Assert
+        expect([
+          run?.message.slice(0, 13),
+          run?.task.repeat.runs,
+          run?.task.repeat.eventRuns,
+        ]).toEqual(['[Event run 5]', 9, 5]);
+      });
+
+      it.each([
+        ['has no event trigger', repeating(), 'This task does not start on events.'],
+        ['has no repeat', aTask(), 'This task does not start on events.'],
+        [
+          'is paused',
+          watching({}, { paused: true }),
+          'The repeat is paused: no round starts on events.',
+        ],
+        [
+          'is in a turn',
+          watching({ status: 'working' }),
+          'A run starts only between turns; this task is working.',
+        ],
+        [
+          'waits for the user’s reply',
+          watching({ needsReply: [{ text: 'Which?', options: [] }] }),
+          'The task waits for the user’s reply: no round starts.',
+        ],
+      ])('refuses when the task %s', (_name, task, message) => {
+        // Arrange & Act
+        const [, failure] = models.repeat.takeEventRun(task, 'block', at(60));
+
+        // Assert
+        expect(failure).toEqual(new InvalidRepeatFailure(message));
+      });
+    });
+
+    describe('eventRoundReady', () => {
+      it.each([
+        ['is idle and starts on events', repeating({ onEvent: ON_EVENT }), true],
+        ['is stopped', repeating({ onEvent: ON_EVENT }, { status: 'stopped' }), true],
+        ['has no event trigger', repeating(), false],
+        ['has no repeat', aTask(), false],
+        ['is paused', repeating({ onEvent: ON_EVENT, paused: true }), false],
+        ['is in a turn', repeating({ onEvent: ON_EVENT }, { status: 'working' }), false],
+        [
+          'waits for the user’s reply',
+          repeating({ onEvent: ON_EVENT }, { needsReply: [{ text: 'Which?', options: [] }] }),
+          false,
+        ],
+      ])('says whether a task that %s may start a round', (_name, task, ready) => {
+        // Arrange & Act
+        const result = models.repeat.eventRoundReady(task);
+
+        // Assert
+        expect(result).toBe(ready);
+      });
+    });
+
+    it('drops the trigger and keeps the schedule', () => {
+      // Arrange
+      const task = repeating({ onEvent: ON_EVENT, eventRuns: 2 });
+
+      // Act
+      const dropped = models.repeat.dropEventTrigger(task, at(5));
+      const untouched = models.repeat.dropEventTrigger(aTask(), at(5));
+
+      // Assert
+      expect([dropped.repeat, untouched.repeat]).toEqual([{ ...REPEAT, eventRuns: 2 }, undefined]);
+    });
+
+    describe('after an event round', () => {
+      it('leaves the next scheduled round when it was due, and counts the round’s tokens', () => {
+        // Arrange
+        const event = { at: NOW, outcome: 'event' as const };
+        const repeat = { ...REPEAT, rounds: [event], roundTokensFrom: 100, nextRunAt: at(3000) };
+
+        // Act
+        const kept = models.taskRepeatRounds.repeatAfterTurn(repeat, at(60), 400);
+        const chosen = models.taskRepeatRounds.repeatAfterTurn(
+          { ...repeat, nextInSeconds: 45 },
+          at(60),
+          400,
+        );
+        const none = models.taskRepeatRounds.repeatAfterTurn(
+          { ...repeat, nextRunAt: undefined },
+          at(60),
+          400,
+        );
+
+        // Assert
+        expect([kept, chosen.nextRunAt, none.nextRunAt]).toEqual([
+          { ...REPEAT, rounds: [{ ...event, tokens: 300 }], nextRunAt: at(3000) },
+          at(60 + 45),
+          at(60 + 600),
+        ]);
+      });
+
+      it('counts the interval from the turn’s end when a later turn follows an old event round', () => {
+        // Arrange
+        const event = { at: NOW, outcome: 'event' as const };
+        const repeat = { ...REPEAT, rounds: [event], nextRunAt: at(3000) };
+
+        // Act
+        const next = models.taskRepeatRounds.repeatAfterTurn(repeat, at(60), 400);
+
+        // Assert
+        expect(next.nextRunAt).toBe(at(60 + 600));
+      });
+    });
+
+    it('tells the agent that events start rounds, and that they run careful', () => {
+      // Arrange & Act
+      const text = models.repeat.describeRepeat(
+        repeating({ onEvent: ON_EVENT, nextRunAt: at(60) }),
+        NOW,
+      );
+
+      // Assert
+      expect(text).toContain(
+        'A round also starts when a matching event arrives; every round runs in careful mode.',
+      );
     });
   });
 

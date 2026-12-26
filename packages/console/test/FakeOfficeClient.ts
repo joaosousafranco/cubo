@@ -21,6 +21,7 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 
 import { OfficeFailure } from '../src/domain/models/OfficeFailure';
+import type { PairingOutcome } from '../src/domain/models/PairingOutcome';
 import type { EventHandlers, FileAddress, OfficeClient } from '../src/domain/ports/OfficeClient';
 
 export type SentCommand = { readonly name: CommandName; readonly input: unknown };
@@ -76,11 +77,29 @@ export class FakeOfficeClient implements OfficeClient {
   scriptTexts: Record<string, string> = {};
   private heldHistories: (() => void)[] | undefined;
   private handlers: EventHandlers | undefined;
-  /** Whether the page holds a key to the office. */
-  access = true;
+  /** How this page stands with the office once it asks. */
+  pairing: PairingOutcome = 'paired';
 
-  hasAccess(): boolean {
-    return this.access;
+  async pair(): Promise<PairingOutcome> {
+    return this.pairing;
+  }
+
+  /** What the office says about the key this page holds, once asked. */
+  keyHeld: boolean | undefined = true;
+  private readonly keyListeners = new Set<() => void>();
+
+  async holdsKey(): Promise<boolean | undefined> {
+    return this.keyHeld;
+  }
+
+  onKeyGiven(listener: () => void): () => void {
+    this.keyListeners.add(listener);
+    return () => this.keyListeners.delete(listener);
+  }
+
+  /** Another tab of this browser pairs again: this page is given a key. */
+  giveKey(): void {
+    for (const listener of this.keyListeners) listener();
   }
 
   async command<N extends CommandName>(

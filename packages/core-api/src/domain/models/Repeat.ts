@@ -3,6 +3,11 @@ import {
   MAX_TRIGGER_PATHS,
   type OfficeHours,
 } from '@cubo/contract/kernel/Automations';
+import {
+  type EventTrigger,
+  MAX_EVENT_FIELDS,
+  MAX_EVENT_TYPES,
+} from '@cubo/contract/kernel/EventSources';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
@@ -27,6 +32,10 @@ export const MAX_QUIET_BACKOFF = 8;
 /** A repeat whose run was cut off when the office closed runs again this long after it starts. */
 export const RESUME_DELAY_SECONDS = 10;
 export const RUN_PREFIX = '[Scheduled run ';
+/** What an event round's message starts with, before its number. */
+export const EVENT_RUN_PREFIX = '[Event run ';
+/** The longest event type and field name an automation keeps. */
+export const EVENT_NAME_MAX = 200;
 /** Rounds missed while the office slept are noted up to this many; one round then catches up for all of them. */
 export const MAX_MISSED_ROUNDS = 10;
 /** What a passing failing-check trigger keeps, to tell the next failure apart. */
@@ -49,6 +58,8 @@ export type RepeatInput = {
   readonly check?: string;
   readonly trigger?: AutomationTrigger;
   readonly hours?: OfficeHours;
+  /** Also start a round when a matching event arrives. */
+  readonly onEvent?: EventTrigger;
 };
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -92,6 +103,8 @@ export class Repeat {
         ...(next.checkLast !== undefined ? { checkLast: next.checkLast } : {}),
         ...(next.trigger !== undefined ? { trigger: next.trigger } : {}),
         ...(next.hours !== undefined ? { hours: next.hours } : {}),
+        ...(next.onEvent !== undefined ? { onEvent: next.onEvent } : {}),
+        ...(next.eventRuns !== undefined ? { eventRuns: next.eventRuns } : {}),
         ...(next.rounds !== undefined ? { rounds: next.rounds } : {}),
         ...(next.roundTokensFrom !== undefined ? { roundTokensFrom: next.roundTokensFrom } : {}),
       },
@@ -155,6 +168,33 @@ export class Repeat {
     return Ok({ days, from: hours.from, to: hours.to });
   }
 
+  /** The event trigger as it can be kept: its source, its types and fields trimmed and without repeats. */
+  private onEventOf(
+    onEvent: EventTrigger | undefined,
+  ): Result<EventTrigger | undefined, InvalidRepeatFailure> {
+    if (!onEvent) return Ok(undefined);
+    const names = (list: readonly string[]) => [
+      ...new Set(list.map((name) => name.trim()).filter(Boolean)),
+    ];
+    const sourceId = onEvent.sourceId.trim();
+    const types = names(onEvent.types);
+    const fields = names(onEvent.fields ?? []);
+    if (!sourceId)
+      return Fail(new InvalidRepeatFailure('Choose the event source that starts a round.'));
+    if (types.length === 0) return Fail(new InvalidRepeatFailure('Choose at least one event type'));
+    if (types.length > MAX_EVENT_TYPES)
+      return Fail(new InvalidRepeatFailure(`Choose at most ${MAX_EVENT_TYPES} event types.`));
+    if (fields.length > MAX_EVENT_FIELDS)
+      return Fail(new InvalidRepeatFailure(`Let at most ${MAX_EVENT_FIELDS} fields through.`));
+    if ([...types, ...fields].some((name) => name.length > EVENT_NAME_MAX))
+      return Fail(
+        new InvalidRepeatFailure(
+          `Keep each event type and field under ${EVENT_NAME_MAX} characters.`,
+        ),
+      );
+    return Ok({ sourceId, types, ...(fields.length > 0 ? { fields } : {}) });
+  }
+
   /** What an automation does, how often, its check, trigger and hours, as they can be kept; why not, when they cannot. */
   readRepeatInput(input: RepeatInput): Result<RepeatInput, InvalidRepeatFailure> {
     const instruction = input.instruction.trim();
@@ -178,12 +218,15 @@ export class Repeat {
     if (badTrigger) return Fail(badTrigger);
     const [hours, badHours] = this.hoursOf(input.hours);
     if (badHours) return Fail(badHours);
+    const [onEvent, badEvent] = this.onEventOf(input.onEvent);
+    if (badEvent) return Fail(badEvent);
     return Ok({
       instruction,
       everySeconds: input.everySeconds,
       ...(check ? { check } : {}),
       ...(trigger ? { trigger } : {}),
       ...(hours ? { hours } : {}),
+      ...(onEvent ? { onEvent } : {}),
     });
   }
 
@@ -203,7 +246,7 @@ export class Repeat {
       return Fail(new InvalidRepeatFailure('A closed task cannot repeat.'));
     const [read, invalid] = this.readRepeatInput(input);
     if (invalid) return Fail(invalid);
-    const { instruction, check, trigger, hours } = read;
+    const { instruction, check, trigger, hours, onEvent } = read;
     const fresh: TaskRepeat = {
       instruction,
       everySeconds: input.everySeconds,
@@ -219,6 +262,8 @@ export class Repeat {
           check,
           trigger,
           hours,
+          onEvent,
+          eventRuns: task.repeat?.eventRuns,
           rounds: task.repeat?.rounds,
           nextRunAt: this.taskLifecycle.isActive(task)
             ? undefined
@@ -353,6 +398,60 @@ export class Repeat {
     });
   }
 
+  /** Whether an event may start a round now: the task starts on events, is not paused, is between turns and waits for no reply. */
+  eventRoundReady(task: Task): boolean {
+    return (
+      !!task.repeat?.onEvent &&
+      !task.repeat.paused &&
+      this.between(task) &&
+      (task.needsReply ?? []).length === 0
+    );
+  }
+
+  /**
+   * An event starts a round between the schedule's: "[Event run N] instruction", then the event block. Like a scheduled run it
+   * starts only between turns, and not while the repeat is paused. It does not move the next scheduled round.
+   */
+  takeEventRun(
+    task: Task,
+    block: string,
+    now: string,
+  ): Result<{ readonly task: Repeating; readonly message: string }, InvalidRepeatFailure> {
+    if (!task.repeat?.onEvent)
+      return Fail(new InvalidRepeatFailure('This task does not start on events.'));
+    if (task.repeat.paused)
+      return Fail(new InvalidRepeatFailure('The repeat is paused: no round starts on events.'));
+    if (!this.between(task))
+      return Fail(
+        new InvalidRepeatFailure(`A run starts only between turns; this task is ${task.status}.`),
+      );
+    if ((task.needsReply ?? []).length > 0)
+      return Fail(
+        new InvalidRepeatFailure('The task waits for the user’s reply: no round starts.'),
+      );
+    const eventRuns = (task.repeat.eventRuns ?? 0) + 1;
+    return Ok({
+      task: {
+        ...this.changed(
+          task,
+          task.repeat,
+          {
+            eventRuns,
+            lastRunAt: now,
+            rounds: this.taskRepeatRounds.withRound(task.repeat.rounds, {
+              at: now,
+              outcome: 'event',
+            }),
+            roundTokensFrom: task.tokens ?? 0,
+          },
+          now,
+        ),
+        eventRound: true,
+      },
+      message: `${EVENT_RUN_PREFIX}${eventRuns}] ${task.repeat.instruction}\n\n${block}`,
+    });
+  }
+
   /**
    * The check printed what it printed last time: nothing changed, so no run starts, and the next check waits longer (twice as
    * long each time, up to {@link MAX_QUIET_BACKOFF} intervals). `undefined` when something changed, or there is nothing to
@@ -436,6 +535,11 @@ export class Repeat {
     );
   }
 
+  /** The automation stops starting on events and keeps its schedule, as when its source is removed. */
+  dropEventTrigger(task: Task, now: string): Task {
+    return task.repeat ? this.changed(task, task.repeat, { onEvent: undefined }, now) : task;
+  }
+
   /** A run could not start: the next one is one interval away. */
   repeatLater(task: Task, now: string): Task {
     if (!task.repeat || task.repeat.paused || this.taskLifecycle.isActive(task)) return task;
@@ -484,6 +588,10 @@ export class Repeat {
         'Before each run the office runs an app’s command; a run starts only when what it prints changed.',
       );
     }
+    if (repeat.onEvent)
+      lines.push(
+        'A round also starts when a matching event arrives; every round runs in careful mode.',
+      );
     if (repeat.hours) {
       const days = repeat.hours.days.map((day) => DAY_NAMES[day]).join(', ');
       lines.push(

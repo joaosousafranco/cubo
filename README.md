@@ -108,14 +108,14 @@ npm run build
 npm start
 ```
 
-Cubo prints a link like `http://127.0.0.1:4517/?token=…` and opens your browser at it. The link holds the key to your office; the page remembers it, so you only need it once per browser. Press Enter in the terminal where Cubo runs to print a new link.
+Cubo prints a link like `http://127.0.0.1:4517/#pair=…` and opens your browser at it. The link holds a one-time code that works for two minutes: the page swaps it for access to your office and keeps that for its tab only. A saved or old link shows *Pair this browser*. Press Enter in the terminal where Cubo runs, or choose *Open Cubo* in the tray app, for a new link. Inside one of the office's own terminal tabs, where agents can read what is printed, Cubo prints no link and Enter does nothing: use the tray app. When the office listens for remote access, the code is the only proof of pairing, and pairing behind an https proxy is not supported yet.
 
 Options:
 
 | Flag | Meaning |
 | --- | --- |
 | `--port <n>` | Port to listen on (default `4517`, or `CUBO_PORT`) |
-| `--host <address>` | Address to listen on (default `127.0.0.1`). Anything other than a loopback address allows other machines in, so only use it on a network you trust. |
+| `--host <address>` | Address to listen on (default `127.0.0.1`). Anything other than a loopback address allows other machines in, so only use it on a network you trust. The console is then accepted at that address and port only; set `CUBO_ORIGINS` to a comma-separated list of exact origins (for example `https://office.example`) to serve it from another name, or behind a proxy. |
 | `--no-open` | Do not open the browser |
 | `--help` | Show the help |
 
@@ -283,7 +283,10 @@ Cubo runs agents that can read and change files on your computer, so its server 
 - It listens on `127.0.0.1` only.
 - Every `/api` request and the event WebSocket need the access token. The token is stored in `<data dir>/token` with mode 0600 and is compared in constant time.
 - Requests whose `Host` header is not a loopback name are refused unless you chose `--host`. This defends against DNS rebinding.
-- The page strips the token from the address bar after reading it, and sends no referrer.
+- When it listens for remote access, the console is accepted only at the address you gave it and the origins you list in `CUBO_ORIGINS`, never at whatever `Host` a request carries.
+- The link carries no token: only a one-time launch code in its fragment, which the browser never sends to the office. The page hides it at once and swaps it at `POST /api/pair`, the one route that takes no token. The code is the proof: the route also checks that the request names the console's own origin, but any program can write that header, so it is not trusted for anything else. A code used twice revokes the console key it was swapped for.
+- Commands that decide for agents, widen what they may do, change what runs or the instructions they follow, or act as you outside the permission desk need the console key as well as the token: the token alone, which agents on your computer can read, is refused with 403. A restart ends every key. Messages sent without the key are marked in the conversation as not from your console. Decision 0008 has the list and the reasons.
+- The access token and the console key live in the tab's `sessionStorage`, never in `localStorage`, an address or a log.
 - Raw files (for previews) carry the token in their path. HTML, SVG and XML are sent with a `sandbox` Content-Security-Policy, so a page from a workspace runs in an origin of its own and cannot reach the office; API requests from such a page (`Origin: null`) are refused. Every file path is checked to stay inside its workspace, links included.
 - The console page is sent with a Content-Security-Policy that lets it load pictures, fonts and media only from the office itself (and the Docs' videos from the project's repository), and connect only to the office. Images in agent text that the office does not serve show as links, never fetched. Files an agent writes that you open as a page preview in the file viewer are sandboxed away from the office, but may still load content from the web.
 - The office's MCP endpoint (`/mcp`) does not take the access token: each task gets its own key when its session starts, and the key stops working when the task closes.

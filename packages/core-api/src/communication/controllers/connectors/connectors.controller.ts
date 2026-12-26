@@ -3,12 +3,17 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConnectorsService } from '../../../domain/services/connectors-service/ConnectorsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventSourcesService } from '../../../domain/services/event-sources-service/EventSourcesService';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult, settled } from '../commands/commands.mappers';
 
 @CommandsController()
 export class ConnectorsController {
-  constructor(private readonly connectors: ConnectorsService) {}
+  constructor(
+    private readonly connectors: ConnectorsService,
+    private readonly eventSources: EventSourcesService,
+  ) {}
 
   @Command('connectors.add')
   async add(
@@ -52,6 +57,11 @@ export class ConnectorsController {
   async remove(
     @CommandInput('connectors.remove') { connectorId }: ParsedCommand<'connectors.remove'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.connectors.remove(connectorId));
+    // The sources on a connection go first, and removing them is safe to repeat: whatever fails after, none stays live with
+    // nothing behind it, and the user can try again.
+    const [, sourcesFailure] = await this.eventSources.removeForConnector(connectorId);
+    if (sourcesFailure) return commandResult(Fail(sourcesFailure));
+    const [removed, failure] = await this.connectors.remove(connectorId);
+    return commandResult(failure ? Fail(failure) : Ok(removed));
   }
 }

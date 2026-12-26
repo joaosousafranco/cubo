@@ -129,6 +129,8 @@ describe('Attention', () => {
       aNotice({ kind: 'taskFailed', taskId: 't', title: 'x', message: 'm' }),
       aNotice({ kind: 'needsYou', taskId: 't', title: 'x', question: 'q' }),
       aNotice({ kind: 'released', name: 'Ada', agentTypeId: 'software-engineer' }),
+      aNotice({ kind: 'eventSourceRefused', sourceId: 's', sourceName: 'n', count: 10 }),
+      aNotice({ kind: 'eventTriggerRemoved', taskId: 't', title: 'x', sourceName: 'n' }),
     ];
 
     // Act
@@ -143,6 +145,8 @@ describe('Attention', () => {
       [true, true],
       [false, true],
       [false, false],
+      [true, false],
+      [true, false],
     ]);
   });
 

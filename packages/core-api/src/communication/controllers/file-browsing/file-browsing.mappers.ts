@@ -15,8 +15,15 @@ import { TaskNotFoundFailure } from '../../../domain/models/TaskNotFoundFailure'
 import { WorkspaceNotFoundFailure } from '../../../domain/models/WorkspaceNotFoundFailure';
 import { failureView } from '../commands/commands.mappers';
 
-/** Files a browser could run scripts in: sent sandboxed, so they run apart from the office and cannot reach it. */
-export const SCRIPTED = /\.(html?|xhtml|svgz?|xml|xsl)$/i;
+/**
+ * Files the viewer shows in place: pictures, plain text, PDFs, sound, video and web pages. Anything else, whatever its
+ * type, is sent as a download.
+ */
+export const INLINE_RAW =
+  /\.(png|jpe?g|gif|webp|avif|bmp|ico|txt|md|markdown|json|csv|log|pdf|mp4|m4v|webm|mov|ogv|mp3|wav|ogg|oga|m4a|aac|flac|opus|html?)$/i;
+
+/** PDFs: a browser draws none inside a sandbox, and a PDF runs nothing at the office's origin. */
+export const UNSANDBOXED_RAW = /\.pdf$/i;
 
 /** Web pages: the files the office hands a fallback for what their sandbox takes away. */
 export const WEB_PAGE = /\.html?$/i;

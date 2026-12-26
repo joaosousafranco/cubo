@@ -9,6 +9,8 @@ import { Dialogs } from '../../components/dialogs/Dialogs';
 import { Dock } from '../../components/dock/Dock';
 import { PersonDrawer } from '../../components/drawer/PersonDrawer';
 import { NoticeToasts } from '../../components/notices/NoticeToasts';
+import { PairAgainBanner } from '../../components/pairing/PairAgainBanner';
+import { PairAgainDialog } from '../../components/pairing/PairAgainDialog';
 import { Toaster } from '../../components/primitives/sonner';
 import { restoreLanguage } from '../../i18n/i18n';
 import { RememberFloor } from '../LastFloor';
@@ -71,6 +73,7 @@ export function AppShell() {
               {t('app.offline')}
             </p>
           )}
+          <PairAgainBanner />
           <UpdateBar />
           <div className="relative flex min-h-0 flex-1">
             {hasFloors && <Elevator collapsible className="hidden lg:flex" />}
@@ -84,6 +87,7 @@ export function AppShell() {
           </div>
           <PersonDrawer />
           <Dialogs />
+          <PairAgainDialog />
           <InterruptedTasks />
           <NoticeToasts />
           <Toaster toastOptions={{ closeButtonAriaLabel: t('toast.dismiss') }} />

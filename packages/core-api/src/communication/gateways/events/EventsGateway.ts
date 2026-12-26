@@ -31,6 +31,7 @@ export class EventsGateway implements OnGatewayConnection {
       url: request.url ?? '/',
       authorization: request.headers.authorization,
       origin: request.headers.origin,
+      upgrade: request.headers.upgrade,
     });
     if (verdict !== 'allowed') {
       client.close(POLICY_VIOLATION, verdict);

@@ -5,6 +5,7 @@ What was published, what the team delivered and what changed in the strategy, ne
 
 ## Activity
 
+- 2026-12-26 · metrics · Daily snapshot: 6 stars (4 new since 25 Dec 11:00), 93 unique visitors and 370 views in 14 days, 494 downloads; launch post 632 impressions, 229 video views, 31 engagements; Reel 44 views. All comments by others answered and liked. LinkedIn counts 12 comments but 11 show on the post; likely one hidden or deleted, not confirmed
 - 2026-12-25 · fixed · LinkedIn comment reader missed replies hidden behind "Load more replies" (LinkedIn now adds a count to that label), so one comment went unanswered for a day. The reader now expands every reply and flags each comment by someone else as not liked or unanswered; a new `like` command likes them
 - 2026-12-25 · replied · LinkedIn launch post: a commenter said they would staff the reviewer first because nobody owns saying marketing output is right; answered that this launch has one owner (the director agent reviews every draft before it goes out) and asked whether one person or a committee owns that call in their teams
 - 2026-12-25 · liked · LinkedIn launch post: liked all five comments by others, at the maintainer's request; every comment from now on gets a Like as well as a reply

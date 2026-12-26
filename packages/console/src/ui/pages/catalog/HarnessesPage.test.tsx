@@ -431,11 +431,7 @@ describe('HarnessesPage', () => {
     // Act
     renderWithOffice(<HarnessesPage />, {
       snapshot: aSnapshot({
-        harnesses: [
-          aHarness({
-            env: { ANTHROPIC_BASE_URL: 'http://localhost:1337', ANTHROPIC_API_KEY: 'gateway-key' },
-          }),
-        ],
+        harnesses: [aHarness({ envNames: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY'] })],
       }),
     });
 
@@ -444,11 +440,9 @@ describe('HarnessesPage', () => {
       listed: card('Claude Code')
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-      secretShown: card('Claude Code').queryByText(/gateway-key/),
       edit: card('Claude Code').getByRole('button', { name: 'Edit variables' }).tagName,
     }).toEqual({
       listed: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY'],
-      secretShown: null,
       edit: 'BUTTON',
     });
   });
@@ -491,30 +485,36 @@ describe('HarnessesPage', () => {
     });
   });
 
-  it('edits the variables a harness has, masking the secret ones, and removes one', async () => {
+  it('edits the variables a harness has, never showing a value, masking the secret ones, and removes one', async () => {
     // Arrange
-    const gateway = aHarness({
-      env: { ANTHROPIC_API_KEY: 'gateway-key', ANTHROPIC_BASE_URL: 'http://localhost:1337' },
-    });
+    const gateway = aHarness({ envNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'] });
     const { user, client } = renderWithOffice(<HarnessesPage />, {
       snapshot: aSnapshot({ harnesses: [gateway] }),
     });
     await user.click(card('Claude Code').getByRole('button', { name: 'Edit variables' }));
-    const types = [1, 2].map((number) =>
-      card('Claude Code').getByLabelText(`Value of variable ${number}`).getAttribute('type'),
+    const values = [1, 2].map((number) =>
+      card('Claude Code').getByLabelText(`Value of variable ${number}`),
     );
+    const shown = values.map((value) => [
+      value.getAttribute('type'),
+      value.getAttribute('value'),
+      value.getAttribute('placeholder'),
+    ]);
 
     // Act
     await user.click(card('Claude Code').getByRole('button', { name: 'Remove variable 2' }));
     await user.click(card('Claude Code').getByRole('button', { name: 'Save' }));
 
     // Assert
-    expect({ types, commands: client.commands }).toEqual({
-      types: ['password', 'text'],
+    expect({ shown, commands: client.commands }).toEqual({
+      shown: [
+        ['password', '', 'Leave blank to keep'],
+        ['text', '', 'Leave blank to keep'],
+      ],
       commands: [
         {
           name: 'harnesses.setEnvironment',
-          input: { harnessId: 'claude-code', env: { ANTHROPIC_API_KEY: 'gateway-key' } },
+          input: { harnessId: 'claude-code', env: { ANTHROPIC_API_KEY: '' } },
         },
       ],
     });
@@ -531,7 +531,7 @@ describe('HarnessesPage', () => {
   ])('says what keeps the variables from being saved (%#)', async (name, value, says) => {
     // Arrange
     const { user } = renderWithOffice(<HarnessesPage />, {
-      snapshot: aSnapshot({ harnesses: [aHarness({ env: { TOKEN: 'one' } })] }),
+      snapshot: aSnapshot({ harnesses: [aHarness({ envNames: ['TOKEN'] })] }),
     });
     await user.click(card('Claude Code').getByRole('button', { name: 'Edit variables' }));
     await user.click(card('Claude Code').getByRole('button', { name: 'Add variable' }));

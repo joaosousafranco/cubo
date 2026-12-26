@@ -12,6 +12,8 @@ export type IdKind =
   | 'dlt'
   | 'drawing'
   | 'entry'
+  | 'event'
+  | 'event-source'
   | 'hire'
   | 'lead'
   | 'note'

@@ -3,6 +3,7 @@ import type {
   AutomationTrigger,
   OfficeHours,
 } from '@cubo/contract/kernel/Automations';
+import type { EventTrigger } from '@cubo/contract/kernel/EventSources';
 
 /**
  * A task that repeats itself, as its person decided with the schedule tool: from the end of each turn, after `everySeconds`,
@@ -26,6 +27,13 @@ export type TaskRepeat = {
   readonly quietRuns: number;
   /** What starts a round besides the schedule; left out, the schedule alone (with its check, if it has one). */
   readonly trigger?: AutomationTrigger;
+  /**
+   * Events that start a round, between the schedule's rounds. While it is set, every round of the automation, its sub-tasks'
+   * included, runs in careful mode: the task's own mode is never changed, the permission policy reads this.
+   */
+  readonly onEvent?: EventTrigger;
+  /** How many rounds events started. */
+  readonly eventRuns?: number;
   /** When rounds may run; a round due outside them waits for them to open. */
   readonly hours?: OfficeHours;
   /** How the last rounds went, newest last. */

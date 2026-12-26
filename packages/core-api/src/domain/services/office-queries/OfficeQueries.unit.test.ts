@@ -22,6 +22,8 @@ import { OfficeQueries } from './OfficeQueries';
 
 const models = new TestModels();
 
+const withoutEnv = ({ env: _env, ...rest }: ReturnType<typeof aHarness>) => rest;
+
 function queriesFor(
   office: ReturnType<typeof testOffice>,
   usage = false,
@@ -66,6 +68,7 @@ function queriesFor(
     office.spec,
     office.specChanges,
     mock<ConsoleBuild>({ id: () => buildId }),
+    office.eventSources,
   );
 }
 
@@ -101,7 +104,7 @@ describe('OfficeQueries', () => {
       floors: [aFloor()],
       staff: [aStaffMember()],
       agentTypes: [anAgentType()],
-      harnesses: [aHarness()],
+      harnesses: [{ ...withoutEnv(aHarness()), envNames: [] }],
       tasks: [aTask({ status: 'idle' })],
       settings: DEFAULT_SETTINGS,
       notices: [],
@@ -119,6 +122,7 @@ describe('OfficeQueries', () => {
       visitors: [],
       designs: [],
       connectors: [],
+      eventSources: [],
       playbooks: [],
       agentTypeProposals: [],
       skillProposals: [],
@@ -761,6 +765,23 @@ describe('OfficeQueries', () => {
     ]);
   });
 
+  it('shows a harness’s environment by its variables’ names only, never their values', async () => {
+    // Arrange
+    const office = testOffice({
+      harnesses: [aHarness({ env: { API_KEY: 'sk-secret-value', BASE_URL: 'http://gateway' } })],
+    });
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+
+    // Assert
+    expect({
+      envNames: snapshot?.harnesses[0]?.envNames,
+      leaks: JSON.stringify(snapshot).includes('sk-secret-value'),
+      hasEnv: snapshot?.harnesses[0] !== undefined && 'env' in snapshot.harnesses[0],
+    }).toEqual({ envNames: ['API_KEY', 'BASE_URL'], leaks: false, hasEnv: false });
+  });
+
   it('shows a type on any harness on the office’s harness, and says it runs on any', async () => {
     // Arrange
     const office = testOffice({
@@ -777,6 +798,32 @@ describe('OfficeQueries', () => {
       { id: 'software-engineer', harnessId: 'harness-1', anyHarness: undefined },
       { id: 'analyst', harnessId: DEFAULT_SETTINGS.officeHarnessId, anyHarness: true },
     ]);
+  });
+
+  it('shows the event sources, and fails when they cannot be read', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.eventSourceRecords.save({
+      id: 'source-1',
+      connectorId: 'connector-1',
+      name: 'Tracker',
+      createdAt: TEST_NOW,
+    });
+    const failing = testOffice();
+    const failure = new StorageFailure(new Error('disk'));
+    failing.eventSourceRecords.failOn('list', failure);
+
+    // Act
+    const [snapshot] = await queriesFor(office).snapshot();
+    const [, error] = await queriesFor(failing).snapshot();
+
+    // Assert
+    expect({ sources: snapshot?.eventSources, error }).toEqual({
+      sources: [
+        { id: 'source-1', connectorId: 'connector-1', name: 'Tracker', createdAt: TEST_NOW },
+      ],
+      error: failure,
+    });
   });
 
   it.each(['floors', 'staff', 'agentTypes', 'harnesses'] as const)(

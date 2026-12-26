@@ -155,6 +155,20 @@ export function noticeView(
         ...about,
         ...atTask(notice.taskId),
       };
+    case 'eventTriggerRemoved':
+      return {
+        title: t('toast.eventTriggerRemoved', { title: notice.title }),
+        detail: t('toast.eventTriggerRemovedDetail', { source: notice.sourceName }),
+        tone: 'warning',
+        ...about,
+        ...atTask(notice.taskId),
+      };
+    case 'eventSourceRefused':
+      return {
+        title: t('toast.eventSourceRefused', { name: notice.sourceName }),
+        detail: t('toast.eventSourceRefusedDetail', { count: notice.count }),
+        tone: 'warning',
+      };
     case 'playbook':
       return {
         title: t(`toast.playbook.${notice.event}`, {

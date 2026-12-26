@@ -16,6 +16,9 @@ export type RepeatPhase =
   | { readonly kind: 'waitingForYou' };
 
 const RUN = /^\[Scheduled run (\d+)\] ([\s\S]*)$/;
+const EVENT_RUN = /^\[Event run (\d+)\] ([\s\S]*)$/;
+/** Where the event block starts in an event round's message: the data stays in the transcript, not in the marker. */
+const EVENT_DATA = '<<<EVENT DATA';
 
 /** Where repeating tasks and the floor's automations stand. */
 export class Repeats {
@@ -62,9 +65,20 @@ export class Repeats {
   /** A run's message, as the conversation marks it: its number and what it asked; `undefined` for any other message. */
   scheduledRun(
     text: string,
-  ): { readonly number: number; readonly instruction: string } | undefined {
+  ):
+    | { readonly number: number; readonly instruction: string; readonly event: boolean }
+    | undefined {
+    const event = EVENT_RUN.exec(text);
+    if (event) {
+      const cut = event[2]!.indexOf(EVENT_DATA);
+      return {
+        number: Number(event[1]),
+        instruction: (cut < 0 ? event[2]! : event[2]!.slice(0, cut)).trimEnd(),
+        event: true,
+      };
+    }
     const match = RUN.exec(text);
-    return match ? { number: Number(match[1]), instruction: match[2]! } : undefined;
+    return match ? { number: Number(match[1]), instruction: match[2]!, event: false } : undefined;
   }
 
   /** The floor's automations: its open tasks that repeat, a task the user gave rather than a colleague's sub-task. */

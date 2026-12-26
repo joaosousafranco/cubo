@@ -116,6 +116,20 @@ function setup() {
 }
 
 describe('Workshops', () => {
+  it('marks a workshop’s conversation as not from the console, and ignores one that is not there', async () => {
+    // Arrange
+    const { workshops, said } = setup();
+    await workshops.sweep();
+    await workshops.start('agentType', 'A reviewer for SQL', { floorId: 'floor-1' });
+
+    // Act
+    workshops.markNotFromConsole('workshop-1');
+    workshops.markNotFromConsole('nope');
+
+    // Assert
+    expect(await said('workshop-1')).toEqual(['user', 'unpaired']);
+  });
+
   it('starts a workshop in a folder of its own, reads the draft after each turn and saves it', async () => {
     // Arrange
     const { workshops, folders, library, runtime, said } = setup();

@@ -64,6 +64,12 @@ export type TranscriptEntry =
       readonly failed?: true;
     }
   | {
+      /** A message was sent to this conversation by something other than the paired console: the office marks it, never the sender. */
+      readonly kind: 'unpaired';
+      readonly id: string;
+      readonly at: string;
+    }
+  | {
       readonly kind: 'permission';
       readonly id: string;
       readonly title: string;

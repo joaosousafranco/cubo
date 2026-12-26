@@ -14,6 +14,7 @@ export class RequestGuardMiddleware implements NestMiddleware {
 
   async use(request: Request, response: Response, next: NextFunction): Promise<void> {
     const verdict = await this.guard.check({
+      method: request.method,
       host: request.headers.host,
       url: request.originalUrl,
       authorization: request.headers.authorization,
@@ -21,6 +22,10 @@ export class RequestGuardMiddleware implements NestMiddleware {
     });
     if (verdict === 'wrong-host') {
       response.status(421).json({ name: 'WrongHostFailure' });
+      return;
+    }
+    if (verdict === 'wrong-origin') {
+      response.status(403).json({ name: 'WrongOriginFailure' });
       return;
     }
     if (verdict === 'unauthorized') {

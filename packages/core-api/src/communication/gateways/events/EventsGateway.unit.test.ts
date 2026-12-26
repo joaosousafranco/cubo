@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { aTask } from '../../../../test/builders';
 import { communicationTestingServer } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { NoticeBoard } from '../../../domain/services/notice-board/NoticeBoard';
 import { OfficeQueries } from '../../../domain/services/office-queries/OfficeQueries';
@@ -29,6 +30,7 @@ describe('EventsGateway', () => {
         EventsGateway,
         OfficeEventHub,
         RequestGuard,
+        ConsoleOrigins,
         { provide: OfficeQueries, useValue: queries },
         { provide: NoticeBoard, useValue: mock<NoticeBoard>({ heard: () => [] }) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
@@ -120,6 +122,12 @@ describe('EventsGateway', () => {
       it.each([
         ['without the token', '/api/events', {}, 'unauthorized'],
         ['for another host', `/api/events?token=${TOKEN}`, { host: 'evil.test' }, 'wrong-host'],
+        [
+          'from another site',
+          `/api/events?token=${TOKEN}`,
+          { origin: 'https://example.org' },
+          'wrong-origin',
+        ],
       ])('closes a client %s before it hears anything', async (_case, path, headers, reason) => {
         // Act
         const client = connect(path, 1, headers);
@@ -143,7 +151,7 @@ describe('EventsGateway', () => {
         });
         const request = mock<IncomingMessage>({
           url: `/api/events?token=${TOKEN}`,
-          headers: { host: '127.0.0.1:4517' },
+          headers: { host: '127.0.0.1:4517', upgrade: 'websocket' },
         });
 
         // Act

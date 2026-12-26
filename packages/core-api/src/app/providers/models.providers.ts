@@ -26,6 +26,10 @@ import { ConnectorRules } from '../../domain/models/ConnectorRules';
 import { DeckExport } from '../../domain/models/DeckExport';
 import { DepartmentFit } from '../../domain/models/DepartmentFit';
 import { DesignRules } from '../../domain/models/DesignRules';
+import { EventBlock } from '../../domain/models/EventBlock';
+import { EventLogs } from '../../domain/models/EventLogs';
+import { EventPayload } from '../../domain/models/EventPayload';
+import { EventPin } from '../../domain/models/EventPin';
 import { Files } from '../../domain/models/Files';
 import { Fingerprint } from '../../domain/models/Fingerprint';
 import { FloorChatPersona } from '../../domain/models/FloorChatPersona';
@@ -52,6 +56,8 @@ import { ModelChoice } from '../../domain/models/ModelChoice';
 import { Naming } from '../../domain/models/Naming';
 import { NotebookEntries } from '../../domain/models/NotebookEntries';
 import { OracleText } from '../../domain/models/OracleText';
+import { OutsideText } from '../../domain/models/OutsideText';
+import { PayloadSecrets } from '../../domain/models/PayloadSecrets';
 import { PermissionPolicy } from '../../domain/models/PermissionPolicy';
 import { PlaybookRules } from '../../domain/models/PlaybookRules';
 import { RegistryPage } from '../../domain/models/RegistryPage';
@@ -123,6 +129,10 @@ export const modelsProviders: Provider[] = [
   DeckExport,
   DepartmentFit,
   DesignRules,
+  EventBlock,
+  EventLogs,
+  EventPayload,
+  EventPin,
   Files,
   Fingerprint,
   FloorChatPersona,
@@ -151,6 +161,8 @@ export const modelsProviders: Provider[] = [
   KeptScripts,
   LibraryProposals,
   OracleText,
+  OutsideText,
+  PayloadSecrets,
   PermissionPolicy,
   PlaybookRules,
   RegistryPage,

@@ -1,7 +1,9 @@
 import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 
+import { SOURCE_ID } from '../../../../test/EventTesting';
 import { flush, testOffice } from '../../../../test/TestOffice';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
+import { InvalidEventSourceFailure } from '../../models/InvalidEventSourceFailure';
 import { InvalidRepeatFailure } from '../../models/InvalidRepeatFailure';
 import type { TaskRepeats } from '../task-repeats/TaskRepeats';
 import { Automations } from './Automations';
@@ -9,7 +11,10 @@ import { Automations } from './Automations';
 async function office() {
   const built = testOffice();
   await built.tasksService.recover();
-  return { ...built, automations: new Automations(built.tasksService, built.repeats) };
+  return {
+    ...built,
+    automations: new Automations(built.tasksService, built.repeats, built.eventSources),
+  };
 }
 
 describe('Automations', () => {
@@ -78,6 +83,7 @@ describe('Automations', () => {
     const automations = new Automations(
       built.tasksService,
       mock<TaskRepeats>({ validate: () => Ok(undefined), schedule: () => Fail(refused) }),
+      built.eventSources,
     );
 
     // Act
@@ -89,5 +95,108 @@ describe('Automations', () => {
 
     // Assert
     expect(failure).toBe(refused);
+  });
+
+  describe('an event trigger', () => {
+    const onEvent = { sourceId: SOURCE_ID, types: ['issue.opened'] };
+
+    async function withSource() {
+      const built = await office();
+      await built.eventSourceRecords.save({
+        id: SOURCE_ID,
+        connectorId: 'connector-1',
+        name: 'Tracker',
+        createdAt: '2026-12-11T10:00:00.000Z',
+      });
+      return built;
+    }
+
+    it('names a source that exists when it is made', async () => {
+      // Arrange
+      const built = await withSource();
+
+      // Act
+      const [task, failure] = await built.automations.create({
+        floorId: 'floor-1',
+        target: { kind: 'person', staffId: 'staff-1' },
+        repeat: { instruction: 'Triage', everySeconds: 3600, onEvent },
+      });
+      await flush();
+
+      // Assert
+      expect([failure, built.journal.get(task!.id)?.repeat?.onEvent]).toEqual([undefined, onEvent]);
+    });
+
+    it('starts nothing when its source does not exist', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [, failure] = await built.automations.create({
+        floorId: 'floor-1',
+        target: { kind: 'person', staffId: 'staff-1' },
+        repeat: { instruction: 'Triage', everySeconds: 3600, onEvent },
+      });
+
+      // Assert
+      expect({ failure, tasks: built.journal.all() }).toEqual({
+        failure: new InvalidEventSourceFailure('Choose an event source that exists.'),
+        tasks: [],
+      });
+    });
+
+    it('is checked again when the automation is changed', async () => {
+      // Arrange
+      const built = await withSource();
+      const [task] = await built.automations.create({
+        floorId: 'floor-1',
+        target: { kind: 'person', staffId: 'staff-1' },
+        repeat: { instruction: 'Triage', everySeconds: 3600 },
+      });
+      await flush();
+
+      // Act
+      const [, unknown] = await built.automations.update(task!.id, {
+        instruction: 'Triage',
+        everySeconds: 3600,
+        onEvent: { sourceId: 'f'.repeat(32), types: ['a'] },
+      });
+      const [changed, failure] = await built.automations.update(task!.id, {
+        instruction: 'Triage',
+        everySeconds: 3600,
+        onEvent,
+      });
+
+      // Assert
+      expect({
+        unknown,
+        failure,
+        onEvent: changed?.repeat?.onEvent,
+      }).toEqual({
+        unknown: new InvalidEventSourceFailure('Choose an event source that exists.'),
+        failure: undefined,
+        onEvent,
+      });
+    });
+
+    it('changes an automation that has no event trigger without asking for a source', async () => {
+      // Arrange
+      const built = await office();
+      const [task] = await built.automations.create({
+        floorId: 'floor-1',
+        target: { kind: 'person', staffId: 'staff-1' },
+        repeat: { instruction: 'Look', everySeconds: 3600 },
+      });
+      await flush();
+
+      // Act
+      const [changed] = await built.automations.update(task!.id, {
+        instruction: 'Look again',
+        everySeconds: 7200,
+      });
+
+      // Assert
+      expect(changed?.repeat?.instruction).toBe('Look again');
+    });
   });
 });

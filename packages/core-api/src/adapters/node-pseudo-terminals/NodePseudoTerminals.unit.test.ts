@@ -102,7 +102,12 @@ describe('NodePseudoTerminals', () => {
     }).shellEnvironment();
 
     // Assert
-    expect(env).toEqual({ HOME: '/home/me', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+    expect(env).toEqual({
+      HOME: '/home/me',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      CUBO_OFFICE_TERMINAL: '1',
+    });
   });
 
   it('runs a real shell in the folder and hears it end', async () => {

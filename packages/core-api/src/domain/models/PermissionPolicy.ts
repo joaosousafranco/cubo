@@ -10,6 +10,9 @@ import {
 } from '@cubo/contract/kernel/Autonomy';
 import { Injectable } from '@nestjs/common';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventPin, type EventPinState } from './EventPin';
+
 import type { PermissionOption, PermissionRequest, Task } from './Task';
 
 export type PermissionDecision =
@@ -37,19 +40,60 @@ const WRITE_KINDS: readonly ToolKind[] = ['edit', 'delete', 'move'];
 
 /** What an agent type's people may do beyond reading: both, unless the type says no. */
 export type AgentAbilities = { readonly mayWrite?: boolean; readonly mayRun?: boolean };
+/** What a pin that cannot be read gives: every row asks. */
+const ALL_ASK: AutonomyLevels = {
+  read: 'ask',
+  edit: 'ask',
+  run: 'ask',
+  network: 'ask',
+  commit: 'ask',
+  pullRequest: 'ask',
+  outside: 'ask',
+  delete: 'ask',
+  schedule: 'ask',
+  shape: 'ask',
+};
 const READ_ONLY_KINDS: readonly ToolKind[] = [...SAFE_KINDS, 'fetch'];
 
 /** Decides a permission request from the autonomy dial, the agent type's abilities and the run mode. */
 @Injectable()
 export class PermissionPolicy {
-  constructor(private readonly autonomy: Autonomy) {}
+  constructor(
+    private readonly autonomy: Autonomy,
+    private readonly eventPin: EventPin,
+  ) {}
 
-  /** A task's dial: the levels it was given, else the preset its run mode names. */
-  autonomyOf(task: Pick<Task, 'runMode' | 'levels' | 'planFirst'>): TaskAutonomy {
+  /** Whether the task is held to careful mode by an event trigger, of its own or of the automation it came from. */
+  pinOf(
+    task: Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom'>,
+    taskOf: (id: string) => Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom'> | undefined,
+  ): EventPinState {
+    return this.eventPin.stateOf(task, taskOf);
+  }
+
+  /**
+   * A task's dial: the levels it was given, else the preset its run mode names. Held to careful mode by an event trigger,
+   * each row is the stricter of the task's own and careful, and plan-first stays as the task has it; held by a pin that
+   * cannot be read, every row asks. Nothing of the task is written.
+   */
+  autonomyOf(
+    task: Pick<Task, 'runMode' | 'levels' | 'planFirst'>,
+    pin: EventPinState = 'free',
+  ): TaskAutonomy {
+    const own = task.levels ?? PRESET_LEVELS[this.autonomy.presetOfRunMode(task.runMode)];
     return {
-      levels: task.levels ?? PRESET_LEVELS[this.autonomy.presetOfRunMode(task.runMode)],
+      levels: pin === 'free' ? own : this.pinned(own, pin),
       planFirst: task.planFirst ?? task.runMode === 'plan',
     };
+  }
+
+  /** Whether a standing "always allow" rule may stand in for the dial: not at all under an unreadable pin, only for reads under a careful one. */
+  standingCovers(
+    pin: EventPinState,
+    request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,
+  ): boolean {
+    if (pin === 'free') return true;
+    return pin === 'careful' && this.actionKindOf(request, false) === 'read';
   }
 
   /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */
@@ -117,6 +161,26 @@ export class PermissionPolicy {
       ? this.allowOnce(request.options)
       : request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
+  }
+
+  private pinned(own: AutonomyLevels, pin: EventPinState): AutonomyLevels {
+    const base = pin === 'careful' ? PRESET_LEVELS.careful : ALL_ASK;
+    const stricter = (kind: ActionKind): AutonomyLevel =>
+      AUTONOMY_LEVELS.indexOf(own[kind]) < AUTONOMY_LEVELS.indexOf(base[kind])
+        ? own[kind]
+        : base[kind];
+    return {
+      read: stricter('read'),
+      edit: stricter('edit'),
+      run: stricter('run'),
+      network: stricter('network'),
+      commit: stricter('commit'),
+      pullRequest: stricter('pullRequest'),
+      outside: stricter('outside'),
+      delete: stricter('delete'),
+      schedule: stricter('schedule'),
+      shape: stricter('shape'),
+    };
   }
 
   /**

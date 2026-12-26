@@ -46,7 +46,12 @@ export type Decision =
     };
 
 /** Notices of the office looking after itself, kept apart from the updates. */
-const HEALTH_KINDS: readonly Notice['kind'][] = ['health', 'taskFailed'];
+const HEALTH_KINDS: readonly Notice['kind'][] = [
+  'health',
+  'taskFailed',
+  'eventTriggerRemoved',
+  'eventSourceRefused',
+];
 
 /** Notices that need a decision: the toast shows only these. */
 const DECISION_KINDS: readonly Notice['kind'][] = ['needsYou', 'taskFailed'];

@@ -94,6 +94,24 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     event: z.enum(['recovered']),
     count: z.number(),
   }),
+  /**
+   * A source was removed, or its connection was: the automation that started on its events keeps its schedule and loses that
+   * trigger.
+   */
+  z.object({
+    kind: z.literal('eventTriggerRemoved'),
+    taskId: z.string(),
+    title: z.string(),
+    staffId: z.string().optional(),
+    sourceName: z.string(),
+  }),
+  /** Ten requests in a row to an event source had a wrong secret: something is trying it, or a sender holds an old one. */
+  z.object({
+    kind: z.literal('eventSourceRefused'),
+    sourceId: z.string(),
+    sourceName: z.string(),
+    count: z.number(),
+  }),
   /** The office added security rules to its built-in ones, on from now (the user can switch each off in Rules). */
   z.object({
     kind: z.literal('securityRules'),
