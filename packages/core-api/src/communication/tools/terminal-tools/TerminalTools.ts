@@ -17,7 +17,9 @@ const tab = z.number().int().min(1).describe('The tab number, as terminal_list s
 
 /**
  * The floor terminal, shared with the user: tabs of shells the user sees live. Listing and reading need no approval;
- * opening, typing and closing ask the user first, unless the task's run mode allows it.
+ * opening, typing and closing ask the user first, unless the task's run mode allows it. An agent reaches only the tabs
+ * its own task opened: a tab the user or another task opened is refused for running, typing, reading and closing,
+ * whatever the run mode.
  */
 @Injectable()
 export class TerminalTools extends ToolFamily {
@@ -33,7 +35,7 @@ export class TerminalTools extends ToolFamily {
     if (tabs.length === 0)
       return 'No terminal tabs are open on this floor. Open one with terminal_open.';
     const lines = tabs.map((t) => {
-      const who = t.openedBy.kind === 'you' ? 'the user' : t.openedBy.name;
+      const who = t.openedBy.kind === 'you' ? 'the user (off limits to you)' : t.openedBy.name;
       const state = t.status === 'running' ? 'running' : `ended (exit ${t.exitCode ?? '?'})`;
       return `${t.number}. ${t.title}, opened by ${who}, ${state}`;
     });
@@ -79,7 +81,7 @@ export class TerminalTools extends ToolFamily {
         description:
           'Types a command and Enter in a tab, then answers what it printed once the tab was quiet for a moment, or after ' +
           '`wait` seconds (default 20, at most 300). A server keeps running in its tab: read the tab later, stop it with ' +
-          'terminal_send_keys "{ctrl-c}". Never type into a tab the user opened unless they asked you to.',
+          'terminal_send_keys "{ctrl-c}".',
         input: z.object({
           tab,
           command: z.string().min(1).max(10000).describe('The command line to type.'),
@@ -142,8 +144,7 @@ export class TerminalTools extends ToolFamily {
       }),
       this.define({
         name: 'terminal_close',
-        description:
-          'Closes a tab: ends its shell and everything running in it. Never close a tab the user opened unless they asked.',
+        description: 'Closes a tab: ends its shell and everything running in it.',
         input: z.object({ tab }),
         run: async ({ taskId }, { tab: number }) => {
           const [open, refusal] = await this.found(taskId, number);
@@ -166,7 +167,16 @@ export class TerminalTools extends ToolFamily {
     const [seat, refusal] = await this.seated(taskId);
     if (refusal) return Fail(refusal);
     const open = this.terminals.numbered(seat.floorId, number);
-    return open ? Ok(open) : Fail(new ToolRefusal(`There is no tab ${number}. See terminal_list.`));
+    if (!open) return Fail(new ToolRefusal(`There is no tab ${number}. See terminal_list.`));
+    // A tab is reachable only by the task that opened it: a user's tab may hold a cached sudo or secrets, another
+    // task's tab is that task's, and no run mode changes that.
+    if (open.openedBy.kind === 'you')
+      return Fail(new ToolRefusal("That tab is the user's; open your own with terminal_open."));
+    return open.openedBy.taskId === taskId
+      ? Ok(open)
+      : Fail(
+          new ToolRefusal('That tab was opened by another task; open your own with terminal_open.'),
+        );
   }
 
   private async allowed(
