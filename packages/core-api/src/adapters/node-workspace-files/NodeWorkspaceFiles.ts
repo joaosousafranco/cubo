@@ -1,5 +1,6 @@
-import type { Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import {
+  type FileHandle,
   lstat,
   mkdir,
   open,
@@ -12,7 +13,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { FileExistsFailure } from '../../domain/models/FileExistsFailure';
@@ -27,6 +28,7 @@ import {
   type Listing,
   MAX_ENTRIES,
   MAX_READ_BYTES,
+  type RawFile,
 } from '../../domain/models/Files';
 import { InvalidPathFailure } from '../../domain/models/InvalidPathFailure';
 import type {
@@ -41,7 +43,7 @@ const SKIPPED = new Set(['.git', 'node_modules']);
 /** The most entries a scan for changed files looks at, so a huge folder does not hold the office up. */
 const SCAN_LIMIT = 50_000;
 
-type Located = { readonly absolute: string; readonly relative: string };
+type Located = { readonly absolute: string; readonly relative: string; readonly info: Stats };
 
 type Entry = { readonly absolute: string; readonly info: Stats };
 
@@ -92,6 +94,43 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   async resolve(root: string, path: string): Promise<Result<string, FileFailure>> {
     const [located, failure] = await this.locate(root, path, 'file');
     return failure ? Fail(failure) : Ok(located.relative);
+  }
+
+  async openRaw(root: string, path: string): Promise<Result<RawFile, FileFailure>> {
+    const [located, failure] = await this.locate(root, path, 'file');
+    if (failure) return Fail(failure);
+    // Not through a link at the end of the path (the flag does nothing on Windows, where the check below stands alone).
+    // Not waiting on a pipe swapped in since the first look: opening one would block until something writes to it.
+    const file = await this.quietly(
+      this.openFile(
+        located.absolute,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      ),
+    );
+    if (!file) return Fail(new FileNotReadableFailure(path));
+    // Every way out but the one that hands the file over closes it.
+    let handedOver = false;
+    try {
+      const opened = await file.stat();
+      if (!opened.isFile()) return Fail(new FileNotReadableFailure(path));
+      // Whatever was opened is what the path leads to now, and that is inside the workspace: a folder or link swapped since
+      // the first look changes the answer here, never what is sent.
+      // A hard link to a file outside the workspace, made inside it, is not told apart from the file itself: that risk is
+      // accepted, as whoever can make the link can already read the file.
+      const [now, nowFailure] = await this.locate(root, path, 'file');
+      if (nowFailure || now.info.ino !== opened.ino || now.info.dev !== opened.dev)
+        return Fail(nowFailure ?? new FileNotReadableFailure(path));
+      handedOver = true;
+      return Ok({
+        path: now.relative,
+        size: opened.size,
+        modifiedAt: opened.mtime,
+        read: (start, end) => file.createReadStream({ start, end, autoClose: false }),
+        close: () => file.close(),
+      });
+    } finally {
+      if (!handedOver) await file.close();
+    }
   }
 
   async create(
@@ -222,7 +261,8 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
   }
 
   /** The path on disk, once its real place (links followed) is known to be inside the workspace's real place. */
-  private async locate(
+  /** Protected so a test can change the disk between two looks. */
+  protected async locate(
     root: string,
     path: string,
     kind: 'file' | 'folder' | 'any',
@@ -232,17 +272,26 @@ export class NodeWorkspaceFiles implements WorkspaceFiles {
     const target = await this.quietly(realpath(join(top, path)));
     if (!target) return Fail(new FileNotFoundFailure(path));
     const inside = relative(top, target);
-    if (
-      inside.startsWith('..') ||
-      inside.includes(`..${sep}`) ||
-      /^([a-zA-Z]:|[\\/])/.test(inside)
-    ) {
+    // `relative` gives an absolute path (a drive) on Windows when the two are on different drives; on other systems a name
+    // such as `a:b.txt` is only a name.
+    if (inside.startsWith('..') || inside.includes(`..${sep}`) || isAbsolute(inside)) {
       return Fail(new InvalidPathFailure(path));
     }
-    const info = await stat(target);
+    const info = await this.statOf(target);
+    if (!info) return Fail(new FileNotFoundFailure(path));
     const fits = kind === 'any' || (kind === 'folder' ? info.isDirectory() : info.isFile());
     if (!fits) return Fail(new FileNotFoundFailure(path));
-    return Ok({ absolute: target, relative: inside.split(sep).join('/') });
+    return Ok({ absolute: target, relative: inside.split(sep).join('/'), info });
+  }
+
+  /** Protected so a test can make the disk refuse at the moment a file is opened. */
+  protected openFile(absolute: string, flags: number): Promise<FileHandle> {
+    return open(absolute, flags);
+  }
+
+  /** Protected so a test can make the disk refuse at the moment a file is looked at. */
+  protected statOf(absolute: string): Promise<Stats | undefined> {
+    return this.quietly(stat(absolute));
   }
 
   /**

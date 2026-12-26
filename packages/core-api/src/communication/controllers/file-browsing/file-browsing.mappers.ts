@@ -36,6 +36,15 @@ export const RAW_SANDBOX =
   'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads';
 
 /**
+ * What a web page shown from a raw file may load: nothing from other websites. It cannot send a form or set its own base
+ * address, and only the office's own pages may frame it. It is still a page: a link or a redirect in it can take the person
+ * to another site. Its inline scripts and styles run, data and blob
+ * pictures, fonts and media show, and what sits beside it in the office (its own relative scripts, styles and pictures)
+ * loads from the same address. A page that needs a CDN script, a web font or a remote picture shows without them.
+ */
+export const WEB_PAGE_POLICY = `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
+
+/**
  * Runs first in a sandboxed page. Its opaque origin has no storage and no cookies: touching `localStorage`,
  * `sessionStorage` or `document.cookie` throws, and a page that reads its saved settings or best score on load would stop
  * there. This hands it stores that keep their values while the page is open.
@@ -65,4 +74,35 @@ export function filesException(failure: Failure): HttpException {
   if (isFailure(FloorNotFoundFailure)(failure)) return new NotFoundException(view);
   if (isFailure(TaskNotFoundFailure)(failure)) return new NotFoundException(view);
   return new InternalServerErrorException(view);
+}
+
+/** The bytes a request asked for, both ends included; `unsatisfiable` when the file has none of them. */
+export type ByteRange = { readonly start: number; readonly end: number } | 'unsatisfiable';
+
+/**
+ * The one range a `Range` header asks of a file of `size` bytes. A header that is not a single `bytes` range is not
+ * understood, and the whole file is sent, as the standard allows.
+ */
+export function byteRange(header: string | undefined, size: number): ByteRange | undefined {
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!asked || (asked[1] === '' && asked[2] === '')) return undefined;
+  const [, first = '', last = ''] = asked;
+  if (first === '') {
+    const length = Number(last);
+    return length === 0 || size === 0
+      ? 'unsatisfiable'
+      : { start: Math.max(size - length, 0), end: size - 1 };
+  }
+  const start = Number(first);
+  if (last !== '' && Number(last) < start) return undefined;
+  if (start >= size) return 'unsatisfiable';
+  return { start, end: last === '' ? size - 1 : Math.min(Number(last), size - 1) };
+}
+
+/** The most of a web page held in memory to be shown as a page; a bigger one is sent as a download. */
+export const MAX_PAGE_BYTES = 10 * 1024 * 1024;
+
+/** A file's weak validator, from its size and the moment it last changed. */
+export function rawEtag(file: { readonly size: number; readonly modifiedAt: Date }): string {
+  return `W/"${file.size.toString(16)}-${file.modifiedAt.getTime().toString(16)}"`;
 }

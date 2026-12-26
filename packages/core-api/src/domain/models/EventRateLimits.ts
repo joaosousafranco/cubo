@@ -9,6 +9,9 @@ import { EventTooManyFailure } from './EventTooManyFailure';
 export const EVENT_PREAUTH_PER_MINUTE = 300;
 /** Events a source takes in a minute, counting only requests that held its secret. */
 export const EVENT_SOURCE_PER_MINUTE = 60;
+/** Authenticated events a source takes in ten minutes: the next one pauses it until the user resumes it. */
+export const EVENT_FLOOD_EVENTS = 600;
+export const EVENT_FLOOD_WINDOW_MS = 600_000;
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 3_600_000;
 
@@ -34,9 +37,17 @@ export class EventRateLimits {
     return this.take(`source:${sourceId}`, MINUTE_MS, EVENT_SOURCE_PER_MINUTE);
   }
 
-  /** Whether the automation may start another round on events now. */
-  roundAllowed(taskId: string): boolean {
-    return this.within(`rounds:${taskId}`, HOUR_MS).length < EVENT_ROUNDS_PER_HOUR;
+  /** One request that held the source's secret, taken or not: how many such requests the last ten minutes held, this one included. */
+  noteFlood(sourceId: string): number {
+    const key = `flood:${sourceId}`;
+    const recent = [...this.within(key, EVENT_FLOOD_WINDOW_MS), Date.parse(this.clock.now())];
+    this.hits.set(key, recent);
+    return recent.length;
+  }
+
+  /** Whether the automation may start another round on events now, under the cap its user set (twelve an hour when none). */
+  roundAllowed(taskId: string, perHour: number = EVENT_ROUNDS_PER_HOUR): boolean {
+    return this.within(`rounds:${taskId}`, HOUR_MS).length < perHour;
   }
 
   /** A round started, or was tried: it counts towards the hour's cap even when its send failed. */
@@ -48,6 +59,7 @@ export class EventRateLimits {
   /** What the office keeps of a source or an automation is forgotten when it goes. */
   forget(id: string): void {
     this.hits.delete(`source:${id}`);
+    this.hits.delete(`flood:${id}`);
     this.hits.delete(`rounds:${id}`);
   }
 

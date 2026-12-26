@@ -12,6 +12,7 @@ import { FakeRequest, FakeResponse, RecordingAudit } from '../../../../test/Fake
 import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
@@ -36,6 +37,7 @@ async function door(host = '127.0.0.1') {
   const audit = new RecordingAudit();
   const guard = new RequestGuard(
     mock<AccessTokenFile>({ token: async () => OFFICE_TOKEN }),
+    new RawFileToken(),
     new ConsoleOrigins(),
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host } }),
   );
@@ -441,6 +443,26 @@ describe('EventIngress', () => {
 
       // Assert
       expect([response.statusCode, response.headers.get('retry-after')]).toEqual([429, '60']);
+    });
+
+    it('answers 401 to the old secret of a source removed a millisecond ago, and no digest of it is left in the file', async () => {
+      // Arrange
+      const test = await door();
+      const before = await test.post({ body: [issue('evt-1')] });
+      await test.eventSources.remove(SOURCE_ID);
+      test.clock.set(later(1));
+
+      // Act
+      const after = await test.post({ body: [issue('evt-2')] });
+      await flush();
+
+      // Assert
+      expect({
+        before: before.response.statusCode,
+        after: after.response.statusCode,
+        digests: await test.eventSourceSecrets.list(),
+        rounds: test.runtime.lastSession.prompts.length,
+      }).toEqual({ before: 202, after: 401, digests: [[], undefined], rounds: 1 });
     });
 
     it('answers 423 for a source paused for flooding, with the right secret', async () => {

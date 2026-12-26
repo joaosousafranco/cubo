@@ -102,6 +102,7 @@ import { Visitors } from '../src/domain/models/Visitors';
 import { Wav } from '../src/domain/models/Wav';
 import { WorkshopRules } from '../src/domain/models/WorkshopRules';
 import { WorktreeNames } from '../src/domain/models/WorktreeNames';
+import { FakeHostPlatform } from './FakeHostPlatform';
 
 /** The domain's model classes, composed by hand as the office module composes them, for tests that need real ones. */
 export class TestModels {
@@ -135,7 +136,8 @@ export class TestModels {
   readonly designRules = new DesignRules();
   readonly deckExport = new DeckExport(this.designRules, this.pageDocument);
   readonly departmentFit = new DepartmentFit(this.oracleText);
-  readonly files = new Files();
+  readonly hostPlatform = new FakeHostPlatform();
+  readonly files = new Files(this.hostPlatform);
   readonly floorChatPersona = new FloorChatPersona();
   readonly floorChatText = new FloorChatText();
   readonly floorDial = new FloorDial(this.autonomy);

@@ -112,6 +112,12 @@ export const noticeBodySchema = z.discriminatedUnion('kind', [
     sourceName: z.string(),
     count: z.number(),
   }),
+  /** A source took more than 600 events in ten minutes and paused itself: nothing more is accepted until the user resumes it. */
+  z.object({
+    kind: z.literal('eventSourcePaused'),
+    sourceId: z.string(),
+    sourceName: z.string(),
+  }),
   /** The office added security rules to its built-in ones, on from now (the user can switch each off in Rules). */
   z.object({
     kind: z.literal('securityRules'),

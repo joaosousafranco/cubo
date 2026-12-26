@@ -1,6 +1,7 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Files } from '../../domain/models/Files';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
@@ -70,6 +71,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   DeckRenderer,
   DesignsRepository,
   FileOpener,
+  Files,
   FloorChatsRepository,
   FolderInspector,
   FloorsRepository,

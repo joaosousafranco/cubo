@@ -60,6 +60,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'officeBoard', steps: 3, tips: 2 },
       { id: 'wall', steps: 3, tips: 1 },
       { id: 'followPerson', steps: 3, tips: 1 },
+      { id: 'fileViewer', steps: 2, tips: 2 },
       { id: 'dock', steps: 2, tips: 4 },
     ],
   },
@@ -113,7 +114,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'harness', steps: 4, tips: 1 },
       { id: 'usage', steps: 2, tips: 1 },
       { id: 'themeLanguage', steps: 2, tips: 1 },
-      { id: 'eventSources', steps: 7, tips: 3 },
+      { id: 'eventSources', steps: 8, tips: 5 },
     ],
   },
   {
