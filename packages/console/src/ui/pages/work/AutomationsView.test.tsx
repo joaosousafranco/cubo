@@ -582,6 +582,10 @@ describe('AutomationsView', () => {
     await user.click(within(form).getByRole('button', { name: 'Add a condition' }));
     type('Condition 2: field', 'env');
     type('Condition 2: test', 'contains');
+    type('Condition 2: test', 'nonsense');
+    const unknownTest = (within(form).getByLabelText('Condition 2: test') as HTMLSelectElement)
+      .value;
+    type('Condition 2: test', 'contains');
     type('Condition 2: value', 'prod');
     await user.click(within(form).getByRole('switch', { name: 'Only in office hours' }));
     const hint = within(form).getByText(
@@ -590,8 +594,9 @@ describe('AutomationsView', () => {
     await user.click(within(form).getByRole('button', { name: 'Create automation' }));
 
     // Assert
-    expect({ noHint, blank, hint, sent: sent(client) }).toEqual({
+    expect({ noHint, blank, unknownTest, hint, sent: sent(client) }).toEqual({
       noHint: null,
+      unknownTest: 'equals',
       blank: true,
       hint: 'Events that arrive outside the hours are held, up to 20 (older ones are dropped). One round takes them when the hours open. They are lost if the office stops first.',
       sent: [

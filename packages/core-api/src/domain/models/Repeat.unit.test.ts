@@ -850,6 +850,26 @@ describe('Repeat', () => {
       );
     });
 
+    it('counts several conditions in the plural', () => {
+      // Arrange & Act
+      const text = models.repeat.describeRepeat(
+        repeating({
+          onEvent: {
+            ...ON_EVENT,
+            conditions: [
+              { field: 'label', op: 'equals', value: 'bug' },
+              { field: 'env', op: 'equals', value: 'prod' },
+            ],
+          },
+          nextRunAt: at(60),
+        }),
+        NOW,
+      );
+
+      // Assert
+      expect(text).toContain('one whose data meets all 2 conditions;');
+    });
+
     it('adds that conditions narrow the events, and that hours hold them, when it has them', () => {
       // Arrange & Act
       const text = models.repeat.describeRepeat(

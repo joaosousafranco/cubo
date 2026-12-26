@@ -613,6 +613,36 @@ describe('TaskRepeats', () => {
       ]);
     });
 
+    it('keeps the office hours the user set when the person’s schedule tool sets the repeat again or gives other hours', async () => {
+      // Arrange
+      const workdays = { days: [1, 2, 3, 4, 5], from: 540, to: 1080 };
+      const test = await office([repeating({ onEvent: ON_EVENT, hours: workdays })]);
+
+      // Act
+      test.repeats.schedule('task-1', { instruction: 'Look again', everySeconds: 900 });
+      const cleared = test.journal.get('task-1')!.repeat?.hours;
+      test.repeats.schedule('task-1', {
+        instruction: 'Look again',
+        everySeconds: 900,
+        hours: { days: [0, 1, 2, 3, 4, 5, 6], from: 0, to: 1440 },
+      });
+
+      // Assert
+      expect([cleared, test.journal.get('task-1')!.repeat?.hours]).toEqual([workdays, workdays]);
+    });
+
+    it('still takes the hours the person’s schedule tool gives an automation that starts on no event', async () => {
+      // Arrange
+      const hours = { days: [1], from: 540, to: 1080 };
+      const test = await office([repeating({ hours: { days: [2], from: 60, to: 120 } })]);
+
+      // Act
+      test.repeats.schedule('task-1', { instruction: 'Look', everySeconds: 900, hours });
+
+      // Assert
+      expect(test.journal.get('task-1')!.repeat?.hours).toEqual(hours);
+    });
+
     it('keeps a task that ran an event round careful when its trigger goes, and on its next scheduled round', async () => {
       // Arrange
       const test = await office([repeating({ onEvent: ON_EVENT }, { eventRound: true })]);
