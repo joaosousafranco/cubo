@@ -356,8 +356,8 @@ export const docsEn = {
         scripts: {
           q: 'How do agents use scripts?',
           a: 'When work gives the same answer every time (counting, comparing, converting, checking), agents are told to write a short script, run it with their own tools and read only its result. Work that comes back, such as a task that repeats, is where they look first, and they propose keeping the script without being asked. The proposal says what it saves and which tools it uses. The saving is the agent’s own estimate, not a measurement.',
-          s1: 'Open the review of the task: its proposed scripts are listed with their code, the proposed saving and the tools they use.',
-          s2: 'Choose {scripts.keep} to keep one for this floor, or {scripts.drop} to drop it.',
+          s1: 'A script a person proposes shows as a card in the task’s conversation: what it does, the proposed saving, the tools it uses and its code.',
+          s2: 'Choose {scripts.keepThisFloor} or {scripts.keepEveryFloor} on the card. The review and Rules list the same proposal, where {scripts.keep} keeps it for this floor and {scripts.drop} drops it; a decision in one place shows in all three.',
           s3: 'Open {nav.library}, choose {library.tabRules}, then {rules.tabScripts} to see every proposal and kept script, edit one or share it with every floor.',
           t1: 'Every new task on the floor starts with the list of kept scripts and how to run each, so people run one instead of redoing its work.',
           t2: 'The office never runs a script: people run them with their own tools.',
