@@ -332,6 +332,8 @@ export const COMMANDS = {
   'scripts.drop': z.object({ scriptId: id }),
   'scripts.remove': z.object({ scriptId: id }),
   'scripts.setScope': z.object({ scriptId: id, scope: z.enum(SCRIPT_SCOPES) }),
+  /** Looks for the tools of the catalogue on this computer again; it runs their version probes. */
+  'tools.check': z.object({}),
   /**
    * Starts a task whose person makes the app the user describes on the floor; a global one in the user's apps folder,
    * on every floor.

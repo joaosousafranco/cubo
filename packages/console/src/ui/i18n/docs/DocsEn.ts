@@ -354,13 +354,14 @@ export const docsEn = {
           t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
         },
         scripts: {
-          q: 'How do agents use scripts?',
+          q: 'How do agents use scripts and tools?',
           a: 'When work gives the same answer every time (counting, comparing, converting, checking), agents are told to write a short script, run it with their own tools and read only its result. Work that comes back, such as a task that repeats, is where they look first, and they propose keeping the script without being asked. The proposal says what it saves and which tools it uses. The saving is the agent’s own estimate, not a measurement.',
           s1: 'Open the review of the task: its proposed scripts are listed with their code, the proposed saving and the tools they use.',
           s2: 'Choose {scripts.keep} to keep one for this floor, or {scripts.drop} to drop it.',
-          s3: 'Open {nav.library}, choose {library.tabRules}, then {rules.tabScripts} to see every proposal and kept script, edit one or share it with every floor.',
+          s3: 'Open {nav.library}, choose {library.tabRules}, then {rules.tabScripts} to see every proposal and kept script, edit one or share it with every floor. Its third view, {tools.viewTools}, lists the tools of this computer.',
           t1: 'Every new task on the floor starts with the list of kept scripts and how to run each, so people run one instead of redoing its work.',
           t2: 'The office never runs a script: people run them with their own tools.',
+          t3: 'The tools list holds names and versions only, never a path. Every new task starts with it, so agents use what is installed and ask before installing anything. {tools.checkAgain} looks again, for a tool you installed yourself; it needs a paired console, because it runs each tool once to read its version.',
         },
         connections: {
           q: 'How do I connect an outside service?',
