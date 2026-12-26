@@ -14,8 +14,22 @@ import { FolderNotFoundFailure } from '../../models/FolderNotFoundFailure';
 import { FolderNotReadableFailure } from '../../models/FolderNotReadableFailure';
 import { InvalidFloorFailure } from '../../models/InvalidFloorFailure';
 import { StorageFailure } from '../../models/StorageFailure';
+import type { ToolProposal } from '../../models/ToolProposal';
 
 const STORAGE = new StorageFailure('disk full');
+
+/** A tool the user declined on a floor: kept with the floor until it closes. */
+const proposalOn = (floorId: string): ToolProposal => ({
+  id: 'tool-proposal-0',
+  floorId,
+  tool: 'jq',
+  ids: {},
+  why: 'To read JSON.',
+  taskIds: [],
+  state: 'declined',
+  createdAt: TEST_NOW,
+  updatedAt: TEST_NOW,
+});
 const ENGINEERING = {
   id: 'dep-1',
   name: 'Engineering',
@@ -172,6 +186,10 @@ describe('FloorsService', () => {
       // Arrange
       const office = testOffice({
         tasks: [aTask({ status: 'idle' }), aTask({ id: 'task-2', floorId: 'floor-2' })],
+        toolProposals: [
+          { ...proposalOn('floor-1'), id: 'tool-proposal-1' },
+          { ...proposalOn('floor-2'), id: 'tool-proposal-2' },
+        ],
         scripts: [
           {
             id: 'script-1',
@@ -190,6 +208,7 @@ describe('FloorsService', () => {
       });
       await office.journal.load();
       await office.scripts.load();
+      await office.toolProposals.load();
 
       // Act
       const [, failure] = await office.floorsService.close('floor-1');
@@ -202,6 +221,7 @@ describe('FloorsService', () => {
         tasks: office.journal.all().map((t) => t.id),
         tidied: office.worktrees.tidied,
         scripts: office.scriptRecords.all(),
+        toolProposals: office.toolProposalRecords.all().map((proposal) => proposal.id),
       }).toEqual({
         failure: undefined,
         floors: [],
@@ -209,6 +229,7 @@ describe('FloorsService', () => {
         tasks: ['task-2'],
         tidied: [],
         scripts: [],
+        toolProposals: ['tool-proposal-2'],
       });
     });
 
@@ -227,6 +248,7 @@ describe('FloorsService', () => {
         leaveLibrary: vi.spyOn(office.floorLibrary, 'leaveFloor'),
         removeFloor: vi.spyOn(office.floors, 'remove'),
         removeScripts: vi.spyOn(office.scripts, 'removeFloor'),
+        removeToolProposals: vi.spyOn(office.toolProposals, 'removeFloor'),
         removeSpec: vi.spyOn(office.spec, 'removeFloor'),
         removeSpecChanges: vi.spyOn(office.specChanges, 'removeFloor'),
         dropUsage: vi.spyOn(office.usage, 'dropFloor'),
@@ -263,6 +285,7 @@ describe('FloorsService', () => {
           'leaveLibrary',
           'removeFloor',
           'removeScripts',
+          'removeToolProposals',
           'removeSpec',
           'removeSpecChanges',
           'dropUsage',
