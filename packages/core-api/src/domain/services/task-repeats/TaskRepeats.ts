@@ -38,6 +38,10 @@ export type Asker = 'user' | 'agent';
 export const EVENT_AUTOMATION_HELD =
   'This automation starts on events, so only the user can stop, pause or remove it, from the console.';
 
+/** Why an agent may not close a floor that holds an automation that starts on events. */
+export const EVENT_FLOOR_HELD =
+  'This floor holds an automation that starts on events, so only the user can close it, from the console.';
+
 type Changed = Result<Task, TaskNotFoundFailure | InvalidRepeatFailure>;
 
 /**
@@ -145,6 +149,14 @@ export class TaskRepeats {
   mayEnd(taskId: string, asker: Asker): Result<void, InvalidRepeatFailure> {
     const held = asker === 'agent' && !!this.journal.get(taskId)?.repeat?.onEvent;
     return held ? Fail(new InvalidRepeatFailure(EVENT_AUTOMATION_HELD)) : Ok(undefined);
+  }
+
+  /** Whether the asker may close the floor: an agent may not while one of its tasks starts on events, as closing removes it. */
+  mayCloseFloor(floorId: string, asker: Asker): Result<void, InvalidRepeatFailure> {
+    const held =
+      asker === 'agent' &&
+      this.journal.all().some((task) => task.floorId === floorId && !!task.repeat?.onEvent);
+    return held ? Fail(new InvalidRepeatFailure(EVENT_FLOOR_HELD)) : Ok(undefined);
   }
 
   status(taskId: string): Result<string, TaskNotFoundFailure> {

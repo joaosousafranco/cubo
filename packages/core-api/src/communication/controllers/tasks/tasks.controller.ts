@@ -220,7 +220,10 @@ export class TasksController {
   @Command('tasks.drop')
   async drop(
     @CommandInput('tasks.drop') { taskId }: ParsedCommand<'tasks.drop'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    const [, held] = this.repeats.mayEnd(taskId, this.asker(fromConsole));
+    if (held) return commandResult(Fail(held));
     return commandResult(await this.swept(this.review.drop(taskId)));
   }
 

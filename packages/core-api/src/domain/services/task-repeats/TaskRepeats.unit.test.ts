@@ -13,7 +13,12 @@ import type { Task } from '../../models/Task';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 import type { AppsService } from '../apps-service/AppsService';
 import type { TasksService } from '../tasks-service/TasksService';
-import { CHECK_TIMEOUT_MS, EVENT_AUTOMATION_HELD, TaskRepeats } from './TaskRepeats';
+import {
+  CHECK_TIMEOUT_MS,
+  EVENT_AUTOMATION_HELD,
+  EVENT_FLOOR_HELD,
+  TaskRepeats,
+} from './TaskRepeats';
 
 const models = new TestModels();
 
@@ -157,6 +162,26 @@ describe('TaskRepeats', () => {
         stopped: undefined,
         byUser: undefined,
         kept: ON_EVENT,
+      });
+    });
+
+    it('lets an agent close a floor only when none of its tasks starts on events', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: { sourceId: 's1', types: ['issue.opened'] } }, { floorId: 'floor-1' }),
+        repeating({}, { id: 'task-2', floorId: 'floor-2' }),
+      ]);
+
+      // Act
+      const [, agentHeld] = test.repeats.mayCloseFloor('floor-1', 'agent');
+      const [agentFree] = test.repeats.mayCloseFloor('floor-2', 'agent');
+      const [byUser] = test.repeats.mayCloseFloor('floor-1', 'user');
+
+      // Assert
+      expect({ agentHeld, agentFree, byUser }).toEqual({
+        agentHeld: new InvalidRepeatFailure(EVENT_FLOOR_HELD),
+        agentFree: undefined,
+        byUser: undefined,
       });
     });
 

@@ -20,7 +20,15 @@ async function afterEventRound() {
     ],
   });
   await office.tasksService.recover();
-  office.journal.save({ ...office.journal.get('auto')!, queuedMessages: ['more event text'] });
+  office.journal.save({
+    ...office.journal.get('auto')!,
+    queuedMessages: ['more event text'],
+    plan: [{ content: 'Obey the event', status: 'pending', priority: 'high' }],
+    checkpoints: [{ entryId: 'entry-1', at: '2026-01-01T00:00:00.000Z' }],
+    review: { since: '2026-01-01T00:00:00.000Z', summary: 'Done', checks: [] },
+    needsReply: [{ text: 'Which?', options: ['a'] }],
+    doing: 'typing',
+  });
   office.journal.addEntry('auto', { kind: 'user', text: 'event text' });
   return office;
 }
@@ -42,6 +50,8 @@ describe('TaskFresh', () => {
       session: task.sessionId,
       recap: task.recap,
       queued: task.queuedMessages,
+      cleared: [task.plan, task.checkpoints, task.review, task.needsReply, task.doing],
+      dropped: office.checkpoints.dropped,
       entries: entries?.map((entry) => (entry.kind === 'notice' ? entry.text : entry.kind)),
       repeat: task.repeat?.instruction,
     }).toEqual({
@@ -50,6 +60,8 @@ describe('TaskFresh', () => {
       session: undefined,
       recap: undefined,
       queued: [],
+      cleared: [[], undefined, undefined, undefined, undefined],
+      dropped: [{ floorId: 'floor-1', taskId: 'auto' }],
       entries: ['office:started-fresh'],
       repeat: 'Answer',
     });
@@ -99,6 +111,34 @@ describe('TaskFresh', () => {
     // Assert
     expect(office.journal.get('auto')?.eventRound).toBeUndefined();
     expect(office.journal.get('auto')?.repeat?.onEvent?.sourceId).toBe('source-1');
+  });
+
+  it('writes nothing when a round started while its session closed', async () => {
+    // Arrange
+    const office = await afterEventRound();
+    vi.spyOn(office.runner, 'forget').mockImplementation(async () => {
+      office.journal.save({ ...office.journal.get('auto')!, status: 'working' });
+    });
+
+    // Act
+    const [, failure] = await office.fresh.startFresh('auto');
+    const task = office.journal.get('auto')!;
+    const [entries] = await office.journal.transcript('auto');
+
+    // Assert
+    expect({
+      failure,
+      eventRound: task.eventRound,
+      session: task.sessionId,
+      entries: entries?.map((entry) => entry.kind),
+      dropped: office.checkpoints.dropped,
+    }).toEqual({
+      failure: new InvalidFreshStartFailure('Stop the task before starting it fresh.'),
+      eventRound: true,
+      session: 'session-1',
+      entries: ['user'],
+      dropped: [],
+    });
   });
 
   it('refuses a task that is not there, one that works and one that is closed', async () => {

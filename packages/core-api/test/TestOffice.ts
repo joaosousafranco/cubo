@@ -412,7 +412,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.rewind,
   );
-  const fresh = new TaskFresh(journal, runner, models.taskLifecycle);
+  const fresh = new TaskFresh(journal, runner, models.taskLifecycle, checkpoints);
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns, models.hireNames);
   const reservations = new StaffReservations();

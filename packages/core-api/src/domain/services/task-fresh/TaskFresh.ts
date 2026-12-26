@@ -5,6 +5,8 @@ import { InvalidFreshStartFailure } from '../../models/InvalidFreshStartFailure'
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { Checkpoints } from '../../ports/Checkpoints';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRunner } from '../task-runner/TaskRunner';
@@ -20,6 +22,7 @@ export class TaskFresh {
     private readonly journal: TaskJournal,
     private readonly runner: TaskRunner,
     private readonly taskLifecycle: TaskLifecycle,
+    private readonly checkpoints: Checkpoints,
   ) {}
 
   async startFresh(
@@ -32,6 +35,12 @@ export class TaskFresh {
     if (this.taskLifecycle.isActive(task))
       return Fail(new InvalidFreshStartFailure('Stop the task before starting it fresh.'));
     await this.runner.forget(taskId);
+    // Read anew: a round (an event's, a scheduled run) may have started while the session closed, and wiping then would strip
+    // the mark from a conversation that is taking the round in.
+    const now = this.journal.get(taskId);
+    if (!now || this.taskLifecycle.isActive(now))
+      return Fail(new InvalidFreshStartFailure('Stop the task before starting it fresh.'));
+    await this.checkpoints.drop(this.taskLifecycle.placeOf(now));
     this.journal.rewrite(taskId, []);
     this.journal.addEntry(taskId, {
       kind: 'notice',

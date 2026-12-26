@@ -205,6 +205,7 @@ describe('TasksController', () => {
       await runCommand(agent, 'tasks.repeatStop', { taskId: 'task-1' });
       await runCommand(agent, 'tasks.repeatPause', { taskId: 'task-1', paused: true });
       const closed = await runCommand(agent, 'tasks.close', { taskId: 'task-1' });
+      const dropped = await runCommand(agent, 'tasks.drop', { taskId: 'task-1' });
       await agent.close();
 
       // Assert
@@ -214,12 +215,19 @@ describe('TasksController', () => {
         mayEnd: vi.mocked(repeats.mayEnd).mock.calls,
         closes: vi.mocked(tasks.close).mock.calls,
         closed,
+        drops: vi.mocked(review.drop).mock.calls,
+        dropped,
       }).toEqual({
         stop: [['task-1', 'agent']],
         pause: [['task-1', true, 'agent']],
-        mayEnd: [['task-1', 'agent']],
+        mayEnd: [
+          ['task-1', 'agent'],
+          ['task-1', 'agent'],
+        ],
         closes: [],
         closed: expect.objectContaining({ ok: false }),
+        drops: [],
+        dropped: expect.objectContaining({ ok: false }),
       });
     });
   });
