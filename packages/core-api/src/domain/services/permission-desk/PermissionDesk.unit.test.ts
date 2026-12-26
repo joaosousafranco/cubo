@@ -136,8 +136,8 @@ describe('PermissionDesk', () => {
       void permissions.ask('task-1', {
         ...REQUEST,
         options: [
-          // A kind a later protocol version may add: it is not shown or sent either.
-          { id: 'later', name: 'Later', kind: 'allow_later' as unknown as 'allow_once' },
+          // A kind a later protocol version may add arrives off the wire: it is not shown or sent either.
+          JSON.parse('{"id":"later","name":"Later","kind":"allow_later"}'),
           { id: 'ok', name: 'Allow', kind: 'allow_once' },
         ],
       });
@@ -167,7 +167,9 @@ describe('PermissionDesk', () => {
         decision,
         status: journal.get('task-1')!.status,
         pending: journal.get('task-1')!.pendingPermission,
-        entries: ((await journal.transcript('task-1'))[0] ?? []).filter((e) => e.kind === 'permission'),
+        entries: ((await journal.transcript('task-1'))[0] ?? []).filter(
+          (e) => e.kind === 'permission',
+        ),
       }).toEqual({
         decision: { outcome: 'cancelled' },
         status: 'working',

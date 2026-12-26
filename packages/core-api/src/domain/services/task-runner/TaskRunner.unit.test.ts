@@ -276,6 +276,13 @@ async function transcriptOf(journal: TaskJournal, taskId = 'task-1') {
   return entries!;
 }
 
+/** The texts of a task's notices, in order. */
+async function noticesOf(journal: TaskJournal): Promise<string[]> {
+  return (await transcriptOf(journal)).flatMap((entry) =>
+    entry.kind === 'notice' ? [entry.text] : [],
+  );
+}
+
 describe('TaskRunner', () => {
   describe('harness folder', () => {
     it('writes the floor’s library into its harness folder as the task starts', async () => {
@@ -1563,9 +1570,7 @@ describe('TaskRunner', () => {
       // Assert
       expect({
         modes: runtime.lastSession.modes,
-        notices: ((await transcriptOf(journal)) as { kind: string }[]).filter(
-          (entry) => entry.kind === 'notice',
-        ),
+        notices: await noticesOf(journal),
       }).toEqual({ modes: [], notices: [] });
     });
 
@@ -1597,9 +1602,7 @@ describe('TaskRunner', () => {
         expect({
           modes: runtime.lastSession.modes,
           status: journal.get('task-1')!.status,
-          notices: ((await transcriptOf(journal)) as { text?: string; kind: string }[])
-            .filter((entry) => entry.kind === 'notice')
-            .map((entry) => entry.text),
+          notices: await noticesOf(journal),
         }).toEqual({
           modes: ['default', 'default'],
           status: 'working',
@@ -1620,9 +1623,7 @@ describe('TaskRunner', () => {
         expect({
           modes: runtime.lastSession.modes,
           status: journal.get('task-1')!.status,
-          notices: ((await transcriptOf(journal)) as { text?: string; kind: string }[])
-            .filter((entry) => entry.kind === 'notice')
-            .map((entry) => entry.text),
+          notices: await noticesOf(journal),
         }).toEqual({
           modes: ['default', 'default'],
           status: 'stopped',
@@ -1644,9 +1645,7 @@ describe('TaskRunner', () => {
         expect({
           modes: runtime.lastSession.modes,
           status: journal.get('task-1')!.status,
-          notices: ((await transcriptOf(journal)) as { text?: string; kind: string }[])
-            .filter((entry) => entry.kind === 'notice')
-            .map((entry) => entry.text),
+          notices: await noticesOf(journal),
         }).toEqual({ modes: [], status: 'stopped', notices: ['office:mode-not-kept'] });
       });
     });
@@ -1672,10 +1671,8 @@ describe('TaskRunner', () => {
       // Assert
       expect({
         modes: runtime.lastSession.modes,
-        notices: ((await transcriptOf(journal)) as { kind: string }[]).filter(
-          (entry) => entry.kind === 'notice',
-        ),
-      }).toEqual({ modes: ['default'], notices: [expect.objectContaining({ kind: 'notice' })] });
+        notices: await noticesOf(journal),
+      }).toEqual({ modes: ['default'], notices: ['office:mode-set-back'] });
     });
 
     it('leaves the harness mode alone when it reports the asking mode', async () => {
