@@ -313,7 +313,10 @@ class ChromeEngine implements BrowserEngine {
     // A target that could not be guarded never goes on: it stays held, and is closed where it can be. That holds for
     // shared and service workers too, which make requests of their own; only a dedicated worker is let go on unguarded.
     const info = this.fields.record(params, 'targetInfo');
-    if (!DEDICATED_WORKERS.includes(this.fields.text(info, 'type')) && results.some(([, failed]) => failed)) {
+    if (
+      !DEDICATED_WORKERS.includes(this.fields.text(info, 'type')) &&
+      results.some(([, failed]) => failed)
+    ) {
       const targetId = this.fields.text(info, 'targetId');
       await this.cdp.send('Target.closeTarget', { targetId });
       return;
