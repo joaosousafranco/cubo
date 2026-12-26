@@ -33,6 +33,7 @@ import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
 import { Segmented, SegmentedItem } from '../primitives/segmented';
 import { NativeSelect } from '../primitives/select';
+import { EventHold } from '../repeat/EventHold';
 import { RepeatBar } from '../repeat/RepeatBar';
 import { IntendedChange } from '../spec/IntendedChange';
 import { Composer } from './Composer';
@@ -391,6 +392,7 @@ export function TaskPanel({ task, person, onOpenTask, asPage = false }: TaskPane
         <OnItNow task={task} person={person} />
         <HowItEnds task={task} person={person} />
         <RepeatBar task={task} name={person.name} />
+        <EventHold task={task} />
         <Segmented
           type="single"
           value={view}

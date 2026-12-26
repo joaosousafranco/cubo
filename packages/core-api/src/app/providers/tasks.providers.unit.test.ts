@@ -160,7 +160,7 @@ describe('tasksProviders', () => {
       const built = CLASSES.map((type) => module.get(type) instanceof type);
 
       // Assert
-      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 31, all: true });
+      expect({ count: built.length, all: built.every(Boolean) }).toEqual({ count: 32, all: true });
       await module.close();
     });
 

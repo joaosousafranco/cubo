@@ -424,7 +424,7 @@ describe('TaskLifecycle', () => {
         'the task fails',
         (t: Task) => models.taskLifecycle.taskFailed(t, { reason: 'turn', message: 'x' }, LATER),
       ],
-    ])('holds careful mode until %s, and not after', (_when, end) => {
+    ])('keeps the careful mark of an event round when %s', (_when, end) => {
       // Arrange
       const inRound = newTask({ status: 'working', eventRound: true });
       const [permitted] = models.taskLifecycle.permissionRequested(inRound, REQUEST, LATER);
@@ -434,7 +434,7 @@ describe('TaskLifecycle', () => {
       const [ended] = end(settled!);
 
       // Assert
-      expect([settled!.eventRound, ended!.eventRound]).toEqual([true, undefined]);
+      expect([settled!.eventRound, ended!.eventRound]).toEqual([true, true]);
     });
   });
 

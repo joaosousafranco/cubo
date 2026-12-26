@@ -516,6 +516,7 @@ export const COMMANDS = {
   'automations.update': z.object({ taskId: id, ...automation }),
   'tasks.interrupt': z.object({ taskId: id }),
   'tasks.steer': z.object({ taskId: id, text: z.string().max(100000), attachments }),
+  'tasks.startFresh': z.object({ taskId: id }),
   'tasks.restart': z.object({ taskId: id }),
   'tasks.prioritise': z.object({ taskId: id }),
   'tasks.close': z.object({ taskId: id }),

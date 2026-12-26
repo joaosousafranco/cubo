@@ -31,6 +31,13 @@ export const REPEAT_TICK_MS = 2000;
 /** The longest a check may take before the run starts as without one. */
 export const CHECK_TIMEOUT_MS = 30_000;
 
+/** Who asks: the user, from the paired console, or an agent, with its tools or the office's commands. */
+export type Asker = 'user' | 'agent';
+
+/** Why an agent may not end an automation that starts on events. */
+export const EVENT_AUTOMATION_HELD =
+  'This automation starts on events, so only the user can stop, pause or remove it, from the console.';
+
 type Changed = Result<Task, TaskNotFoundFailure | InvalidRepeatFailure>;
 
 /**
@@ -114,13 +121,30 @@ export class TaskRepeats {
     return this.change(taskId, (task, now) => this.repeat.repeatNextIn(task, seconds, now));
   }
 
-  /** The repeat ends, by the person's decision or the user's; the task stays as it is. */
-  stop(taskId: string): Changed {
+  /**
+   * The repeat ends, by the person's decision or the user's; the task stays as it is. An automation that starts on events
+   * is ended by the user alone.
+   */
+  stop(taskId: string, asker: Asker): Changed {
+    const [, held] = this.mayEnd(taskId, asker);
+    if (held) return Fail(held);
     return this.change(taskId, (task, now) => this.repeat.stopRepeating(task, now));
   }
 
-  pause(taskId: string, paused: boolean): Changed {
+  /** Pauses or resumes; an agent may resume an automation that starts on events, never pause it. */
+  pause(taskId: string, paused: boolean, asker: Asker): Changed {
+    const [, held] = paused ? this.mayEnd(taskId, asker) : Ok(undefined);
+    if (held) return Fail(held);
     return this.change(taskId, (task, now) => this.repeat.pauseRepeat(task, paused, now));
+  }
+
+  /**
+   * Whether the asker may end the automation, by stopping, pausing or closing its task: an agent may not when it starts on
+   * events, so what an event put in its conversation cannot switch off the careful mode that holds it.
+   */
+  mayEnd(taskId: string, asker: Asker): Result<void, InvalidRepeatFailure> {
+    const held = asker === 'agent' && !!this.journal.get(taskId)?.repeat?.onEvent;
+    return held ? Fail(new InvalidRepeatFailure(EVENT_AUTOMATION_HELD)) : Ok(undefined);
   }
 
   status(taskId: string): Result<string, TaskNotFoundFailure> {

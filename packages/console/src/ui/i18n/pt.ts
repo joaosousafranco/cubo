@@ -414,6 +414,7 @@ export const pt: Dictionary = {
         'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
+      startedFresh: 'Recomeçada do zero: a conversa foi limpa e o modo cuidadoso levantado.',
       rewound:
         'Rebobinada: os ficheiros voltaram ao estado em que esse turno os deixou. A próxima mensagem começa uma nova sessão a partir de um resumo.',
       notResumed:
@@ -2485,7 +2486,7 @@ export const pt: Dictionary = {
     eventTypes: 'Tipos de evento',
     eventTypesHint: 'Separados por vírgulas. Indica pelo menos um tipo.',
     eventCareful:
-      'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras.',
+      'Enquanto este automatismo começa com eventos, todas as rondas correm em modo cuidadoso: comandos, edições e chamadas de rede pedem primeiro, e as regras “permitir sempre” cobrem só leituras. Depois de correr uma ronda começada por um evento, fica cuidadoso até recomeçar a tarefa do zero, e os agentes não o podem parar, pausar nem remover.',
     eventMode: 'Modo de execução',
     eventModeCareful: 'Cuidadoso enquanto começa com eventos',
     appStep: 'Comando da app',
@@ -2503,6 +2504,16 @@ export const pt: Dictionary = {
     },
     noRounds: 'Ainda sem rondas.',
     tokens: 'Uma ronda com trabalho gasta cerca de {{tokens}} tokens.',
+  },
+  eventHold: {
+    bar: 'Modo cuidadoso',
+    text: 'Esta tarefa correu uma ronda começada por um evento, por isso fica em modo cuidadoso, tal como as tarefas que ela começa, até a recomeçar do zero. Terminar a ronda ou remover o gatilho não o levanta.',
+    start: 'Recomeçar do zero',
+    hint: 'Termina a conversa, com o texto do evento, e levanta o modo cuidadoso',
+    busy: 'Pare primeiro a tarefa',
+    ask: 'Recomeçar do zero? A conversa desaparece e a próxima mensagem começa uma nova sessão.',
+    confirm: 'Recomeçar e esquecer',
+    keep: 'Manter',
   },
   repeat: {
     seconds: '{{n}} segundos',

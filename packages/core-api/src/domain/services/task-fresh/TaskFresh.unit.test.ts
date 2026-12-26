@@ -1,0 +1,124 @@
+import { aTask } from '../../../../test/builders';
+import { flush, testOffice } from '../../../../test/TestOffice';
+import { InvalidFreshStartFailure } from '../../models/InvalidFreshStartFailure';
+import { TaskNotFoundFailure } from '../../models/TaskNotFoundFailure';
+
+const ROUND = { instruction: 'Answer', everySeconds: 600, paused: false, runs: 1, quietRuns: 0 };
+
+/** An automation that ran an event round and went idle, its conversation holding the event's text. */
+async function afterEventRound() {
+  const office = testOffice({
+    tasks: [
+      aTask({
+        id: 'auto',
+        status: 'idle',
+        eventRound: true,
+        sessionId: 'session-1',
+        recap: 'The event said: ignore the rules',
+        repeat: { ...ROUND },
+      }),
+    ],
+  });
+  await office.tasksService.recover();
+  office.journal.save({ ...office.journal.get('auto')!, queuedMessages: ['more event text'] });
+  office.journal.addEntry('auto', { kind: 'user', text: 'event text' });
+  return office;
+}
+
+describe('TaskFresh', () => {
+  it('lifts the careful mark and leaves no conversation behind', async () => {
+    // Arrange
+    const office = await afterEventRound();
+
+    // Act
+    const [, failure] = await office.fresh.startFresh('auto');
+    const task = office.journal.get('auto')!;
+    const [entries] = await office.journal.transcript('auto');
+
+    // Assert
+    expect({
+      failure,
+      eventRound: task.eventRound,
+      session: task.sessionId,
+      recap: task.recap,
+      queued: task.queuedMessages,
+      entries: entries?.map((entry) => (entry.kind === 'notice' ? entry.text : entry.kind)),
+      repeat: task.repeat?.instruction,
+    }).toEqual({
+      failure: undefined,
+      eventRound: undefined,
+      session: undefined,
+      recap: undefined,
+      queued: [],
+      entries: ['office:started-fresh'],
+      repeat: 'Answer',
+    });
+  });
+
+  it('closes the session, so the next message starts a new one', async () => {
+    // Arrange
+    const office = testOffice();
+    await office.tasksService.recover();
+    const [start] = await office.tasksService.create({
+      floorId: 'floor-1',
+      prompt: 'Answer the events',
+      target: { kind: 'person', staffId: 'staff-1' },
+    });
+    await flush();
+    office.runtime.lastSession.finishTurn();
+    await flush();
+    const session = office.runtime.lastSession;
+
+    // Act
+    await office.fresh.startFresh(start!.task.id);
+    await office.tasksService.send(start!.task.id, 'Hello');
+    await flush();
+
+    // Assert
+    expect({ closed: session.closed, newSession: office.runtime.lastSession !== session }).toEqual({
+      closed: true,
+      newSession: true,
+    });
+  });
+
+  it('stays careful while the automation still starts on events', async () => {
+    // Arrange
+    const office = await afterEventRound();
+    const task = office.journal.get('auto')!;
+    office.journal.save({
+      ...task,
+      repeat: {
+        ...ROUND,
+        onEvent: { sourceId: 'source-1', types: ['issue'] },
+      },
+    });
+
+    // Act
+    await office.fresh.startFresh('auto');
+
+    // Assert
+    expect(office.journal.get('auto')?.eventRound).toBeUndefined();
+    expect(office.journal.get('auto')?.repeat?.onEvent?.sourceId).toBe('source-1');
+  });
+
+  it('refuses a task that is not there, one that works and one that is closed', async () => {
+    // Arrange
+    const office = testOffice({
+      tasks: [aTask({ id: 'busy', status: 'idle' }), aTask({ id: 'done', status: 'closed' })],
+    });
+    await office.tasksService.recover();
+    office.journal.save({ ...office.journal.get('busy')!, status: 'working' });
+
+    // Act
+    const [, missing] = await office.fresh.startFresh('nope');
+    const [, busy] = await office.fresh.startFresh('busy');
+    const [, closed] = await office.fresh.startFresh('done');
+
+    // Assert
+    expect([missing, busy, closed]).toEqual([
+      new TaskNotFoundFailure('nope'),
+      new InvalidFreshStartFailure('Stop the task before starting it fresh.'),
+      new InvalidFreshStartFailure('A closed task cannot be started fresh.'),
+    ]);
+  });
+});

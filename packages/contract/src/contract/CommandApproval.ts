@@ -126,6 +126,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'automations.update': 'key',
   'tasks.interrupt': 'plain',
   'tasks.steer': 'plain',
+  'tasks.startFresh': 'key',
   'tasks.restart': 'plain',
   'tasks.prioritise': 'plain',
   'tasks.close': 'plain',

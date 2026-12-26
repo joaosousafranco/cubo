@@ -90,6 +90,7 @@ import { StaffService } from '../src/domain/services/staff-service/StaffService'
 import { TaskBrowserWatches } from '../src/domain/services/task-browser-watches/TaskBrowserWatches';
 import { TaskCardBoard } from '../src/domain/services/task-card-board/TaskCardBoard';
 import { TaskContextResolver } from '../src/domain/services/task-context-resolver/TaskContextResolver';
+import { TaskFresh } from '../src/domain/services/task-fresh/TaskFresh';
 import { TaskJournal } from '../src/domain/services/task-journal/TaskJournal';
 import { TaskNotices } from '../src/domain/services/task-notices/TaskNotices';
 import { TaskPrompts } from '../src/domain/services/task-prompts/TaskPrompts';
@@ -411,6 +412,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     models.taskLifecycle,
     models.rewind,
   );
+  const fresh = new TaskFresh(journal, runner, models.taskLifecycle);
   const nameTurns = new MemoryNameTurns();
   const names = new HireNamer(nameTurns, models.hireNames);
   const reservations = new StaffReservations();
@@ -1064,6 +1066,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     checkpoints,
     copies,
     rewind,
+    fresh,
     floorsService,
     clearedLibraries,
     harnessFolders,
