@@ -238,7 +238,7 @@ export const docsEn = {
           s1: 'Open the task, or {attention.title} in the top bar.',
           s2: 'Pick one of the quick answers, or {needs.other} to write your own.',
           s3: 'Send the answers: they go back as one message.',
-          t1: 'Permissions an agent asks for also wait there; the autonomy dial decides which reach you.',
+          t1: 'Permissions an agent asks for also wait there; the autonomy dial decides which reach you. Only a paired console can answer them.',
         },
         palette: {
           q: 'Is there a quicker way to find things?',
@@ -350,7 +350,7 @@ export const docsEn = {
           s1: 'Open {nav.library} and choose {library.tabRules}.',
           s2: 'Choose {rules.addInstruction} and write the rule.',
           s3: 'Switch it on for every new task, or pick rules when you give a task.',
-          t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking.',
+          t1: 'The autonomy dial ({autonomy.careful}, {autonomy.balanced} or {autonomy.autopilot}) decides what agents may do without asking. Only a paired console can change rules and the dial.',
         },
         scripts: {
           q: 'How do agents use scripts?',
@@ -452,6 +452,14 @@ export const docsEn = {
           t1: 'Opening the bare address from a bookmark shows Pair this browser: use one of the two ways above.',
           t2: 'Start Cubo in your own terminal, not in a terminal tab of the office: there Enter does nothing and no link is printed, because agents can read that tab. Use the tray app instead.',
           t3: 'When the office listens for remote access, the code is the only proof of pairing, and pairing behind an https proxy is not supported yet.',
+        },
+        approvals: {
+          q: 'Why does Cubo ask me to open it again before I approve?',
+          a: 'Approvals (answering an agent, rules, run modes, kept scripts, installs, merges, opening a file, deleting a floor’s folder when closing it) only go through from a console the office paired with a link. A restart ends that pairing; reading and chatting carry on without it.',
+          s1: 'When the banner says approvals need this browser paired again, open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+          s2: 'Click the approval again: it is never sent for you.',
+          t1: 'Start Cubo in your own terminal, not in a terminal tab of the office, so agents cannot read its links.',
+          t2: 'A message sent without a paired console is marked in the conversation as not from your console.',
         },
       },
     },

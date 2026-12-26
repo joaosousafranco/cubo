@@ -1,9 +1,10 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import { anAgentEntry, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { TranscriptEntryView } from './TranscriptEntryView';
 
 type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
@@ -31,6 +32,20 @@ describe('TranscriptEntryView', () => {
 
     // Assert
     expect(screen.getByText(/Fix it/)).toHaveTextContent('Fix it please');
+  });
+
+  it('marks a message that did not come from the person’s console, in English and in Portuguese', async () => {
+    // Act
+    const { unmount } = render({ kind: 'unpaired', id: 'entry-1', at: NOW });
+    const english = screen.getByText('A message here did not come from your console');
+    unmount();
+    await act(() => i18n.changeLanguage('pt-PT'));
+    render({ kind: 'unpaired', id: 'entry-1', at: NOW });
+    const portuguese = screen.getByText('Uma mensagem aqui não veio da sua consola');
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect([english !== null, portuguese !== null]).toEqual([true, true]);
   });
 
   it('marks a repeat’s scheduled run, with what it asked', () => {

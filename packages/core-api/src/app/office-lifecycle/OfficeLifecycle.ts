@@ -116,7 +116,7 @@ export class OfficeLifecycle {
       host,
     ]);
 
-    this.origins.listen({ host, port }, this.config.CUBO_DEV);
+    this.origins.listen({ host, port }, this.config.CUBO_DEV, this.config.CUBO_ORIGINS);
 
     const remote = !LOOPBACKS.includes(host);
     const shows = this.consoleLinks.showsLinks;

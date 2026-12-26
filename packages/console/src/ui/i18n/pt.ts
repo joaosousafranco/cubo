@@ -30,6 +30,14 @@ export const pt: Dictionary = {
     used: 'Esta ligação já foi usada. Para obter uma nova, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
     expired:
       'Esta ligação expirou. Para obter uma nova, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
+    again: {
+      banner: 'As aprovações precisam que este navegador seja emparelhado de novo',
+      how: 'Abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
+      title: 'Emparelhe este navegador para aprovar',
+      dialog:
+        'Isto precisa da sua aprovação, e o escritório já não reconhece este navegador como a sua consola. Nada foi alterado. Abra o Cubo outra vez e clique de novo.',
+      close: 'Percebi',
+    },
   },
   nav: {
     more: 'Mais',
@@ -383,6 +391,7 @@ export const pt: Dictionary = {
     question: '{{name}} pede-lhe que escolha',
     recommends: '{{name}} recomenda esta opção.',
     answeredBy: 'respondido por {{name}}, diretor do piso',
+    notFromConsole: 'Uma mensagem aqui não veio da sua consola',
     permissionOutcome: {
       allowed: 'Permitido',
       denied: 'Recusado',
@@ -633,7 +642,7 @@ export const pt: Dictionary = {
     args: 'Argumentos',
     argsHint: 'Um por linha.',
     env: 'Ambiente',
-    envHint: 'NOME=valor, um por linha.',
+    envHint: 'NOME=valor, um por linha. Um valor vazio mantém o que o escritório guarda.',
     settings: 'Definições',
     settingsTitle: 'Definições de {{name}}',
     settingsDescription: 'O modelo de cada nível e como o agente compacta o contexto.',
@@ -652,6 +661,7 @@ export const pt: Dictionary = {
       none: 'Nenhuma: o agente arranca com o mesmo ambiente que o Cubo.',
       hint: 'Variáveis com que o agente arranca, além das do próprio Cubo: uma chave de API, ou ANTHROPIC_BASE_URL para passar por um gateway de LLM. Ficam apenas neste computador.',
       add: 'Adicionar variáveis',
+      keep: 'Deixe em branco para manter',
       edit: 'Editar variáveis',
       addVariable: 'Adicionar variável',
       name: 'Nome da variável {{number}}',

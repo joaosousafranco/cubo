@@ -495,6 +495,21 @@ describe('FloorChats', () => {
     });
   });
 
+  describe('markNotFromConsole', () => {
+    it('writes a mark into the chat’s conversation, and ignores a chat that is not there', async () => {
+      // Arrange
+      const { chats, said } = setup();
+      await chats.start('floor-1', 'Hi');
+
+      // Act
+      chats.markNotFromConsole('chat-1');
+      chats.markNotFromConsole('nope');
+
+      // Assert
+      expect(await said('chat-1')).toEqual(['user', 'unpaired']);
+    });
+  });
+
   describe('send', () => {
     it('sends another message to the open agent', async () => {
       // Arrange

@@ -293,7 +293,8 @@ export type HarnessView = {
   readonly name: string;
   readonly description: string;
   readonly launch: HarnessLaunchView;
-  readonly env: Readonly<Record<string, string>>;
+  /** The names of the variables its agent starts with: their values never leave the office. */
+  readonly envNames: readonly string[];
   readonly modeMap: Readonly<Partial<Record<RunMode, string>>>;
   readonly builtIn: boolean;
   readonly probe?: HarnessProbeView;

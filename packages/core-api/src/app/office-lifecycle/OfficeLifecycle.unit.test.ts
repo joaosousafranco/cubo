@@ -54,6 +54,7 @@ function lifecycle({
     CUBO_HOST: '127.0.0.1',
     CUBO_DEV: false,
     CUBO_OPEN: false,
+    CUBO_ORIGINS: [],
     ...config,
   };
   const routines = mock<OfficeRoutines>({
@@ -295,7 +296,9 @@ describe('OfficeLifecycle', () => {
 
     it('tells the pairing which origins the console is served from', async () => {
       // Arrange
-      const { office, origins } = lifecycle({ config: { CUBO_DEV: true } });
+      const { office, origins } = lifecycle({
+        config: { CUBO_DEV: true, CUBO_ORIGINS: ['https://office.example'] },
+      });
       await office.start();
 
       // Act
@@ -303,7 +306,7 @@ describe('OfficeLifecycle', () => {
 
       // Assert
       expect(vi.mocked(origins.listen).mock.calls).toEqual([
-        [{ host: '127.0.0.1', port: 4517 }, true],
+        [{ host: '127.0.0.1', port: 4517 }, true, ['https://office.example']],
       ]);
     });
 

@@ -1,7 +1,8 @@
-import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import { aConsoleSession } from '../../../test/aConsoleSession';
 import { anAgentEntry } from '../../../test/fixtures';
 import { OfficeFailure } from '../../domain/models/OfficeFailure';
+import type { ConsoleSession } from '../console-session/ConsoleSession';
 import { ResponseSchemas } from '../response-schemas/ResponseSchemas';
 import { ServerEventStream } from '../server-event-stream/ServerEventStream';
 import { HttpOfficeClient } from './HttpOfficeClient';
@@ -113,6 +114,59 @@ describe('HttpOfficeClient', () => {
 
     // Assert
     expect(result).toEqual(Fail(new OfficeFailure({ name: 'FloorNotFoundFailure', floorId: 'f' })));
+  });
+
+  it('reads the refusal of a command that needs the paired console, and forgets the key it sent', async () => {
+    // Arrange
+    stubFetch(403, { ok: false, failure: { name: 'ConsoleKeyRequiredFailure' } });
+    const session = accessToken();
+
+    // Act
+    const result = await client(session).command('rules.add', {
+      kind: 'instruction',
+      title: 'T',
+      text: 'X',
+    });
+
+    // Assert
+    expect({ result, key: session.key(), token: session.token() }).toEqual({
+      result: Fail(new OfficeFailure({ name: 'ConsoleKeyRequiredFailure' })),
+      key: undefined,
+      token: 'tok',
+    });
+  });
+
+  it('keeps the key when a command is refused for another reason', async () => {
+    // Arrange
+    stubFetch(200, { ok: false, failure: { name: 'FloorNotFoundFailure', floorId: 'f' } });
+    const session = accessToken();
+
+    // Act
+    await client(session).command('floors.close', { floorId: 'f' });
+
+    // Assert
+    expect(session.key()).toBe('key');
+  });
+
+  it('asks the page’s session whether the office holds the key, and passes on only the keys it is given', async () => {
+    // Arrange
+    const given = vi.fn();
+    const session = mock<ConsoleSession>({
+      holdsKey: async () => false,
+      onKey: (listener: (held: boolean) => void) => {
+        listener(false);
+        listener(true);
+        return () => undefined;
+      },
+    });
+    const web = client(session);
+
+    // Act
+    web.onKeyGiven(given);
+    const held = await web.holdsKey();
+
+    // Assert
+    expect({ held, given: given.mock.calls.length }).toEqual({ held: false, given: 1 });
   });
 
   it('describes a request the server turned down', async () => {

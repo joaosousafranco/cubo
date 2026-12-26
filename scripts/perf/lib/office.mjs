@@ -142,12 +142,40 @@ function officeEnvironment(dataDir, extra) {
   return env;
 }
 
+/**
+ * Pairs a console the way the desktop app does: asks the office over its process channel for a console link, and swaps
+ * the launch code in it for the key the commands that need the paired console take.
+ */
+async function pairConsole(child, base, token) {
+  const link = new Promise((resolve) =>
+    child.on('message', (message) => {
+      if (message?.kind === 'console-link') resolve(message.url);
+    }),
+  );
+  child.send({ kind: 'open-console' });
+  const url = await Promise.race([
+    link,
+    sleep(15_000).then(() => {
+      throw new Error('The office gave no console link');
+    }),
+  ]);
+  const answer = await fetch(`${base}/api/pair`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
+    body: JSON.stringify({ code: new URL(url).hash.replace(/^#pair=/, '') }),
+  });
+  if (!answer.ok) throw new Error(`Pairing answered ${answer.status}`);
+  const paired = await answer.json();
+  if (paired.token !== token) throw new Error('Pairing answered another token');
+  return paired.key;
+}
+
 /** Starts `node dist/src/main.js` on `dataDir`, and waits until it answers with its token. */
 export async function bootOffice(dataDir, { env = {}, onOutput } = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, [MAIN, '--port', String(port), '--no-open'], {
     env: officeEnvironment(dataDir, env),
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   let output = '';
   const collect = (chunk) => {
@@ -176,7 +204,13 @@ export async function bootOffice(dataDir, { env = {}, onOutput } = {}) {
     }
     await sleep(200);
   }
-  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const key = await pairConsole(child, base, token);
+  const headers = {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+    'cubo-console-key': key,
+    origin: base,
+  };
   return {
     base,
     token,

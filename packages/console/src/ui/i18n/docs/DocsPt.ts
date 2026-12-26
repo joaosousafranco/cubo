@@ -240,7 +240,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra a tarefa, ou {attention.title} na barra de topo.',
           s2: 'Escolha uma das respostas rápidas, ou {needs.other} para escrever a sua.',
           s3: 'Envie as respostas: seguem numa só mensagem.',
-          t1: 'As permissões que um agente pede também esperam aí; o seletor de autonomia decide quais chegam até si.',
+          t1: 'As permissões que um agente pede também esperam aí; o seletor de autonomia decide quais chegam até si. Só uma consola emparelhada lhes pode responder.',
         },
         palette: {
           q: 'Há uma forma mais rápida de encontrar as coisas?',
@@ -352,7 +352,7 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra {nav.library} e escolha {library.tabRules}.',
           s2: 'Escolha {rules.addInstruction} e escreva a regra.',
           s3: 'Ative-a para toda a nova tarefa, ou escolha regras ao dar uma tarefa.',
-          t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar.',
+          t1: 'O seletor de autonomia ({autonomy.careful}, {autonomy.balanced} ou {autonomy.autopilot}) decide o que os agentes podem fazer sem perguntar. Só uma consola emparelhada pode alterar as regras e o seletor.',
         },
         scripts: {
           q: 'Como é que os agentes usam scripts?',
@@ -454,6 +454,14 @@ export const docsPt: typeof docsEn = {
           t1: 'Abrir o endereço simples a partir de um marcador mostra Emparelhar este navegador: use uma das duas formas acima.',
           t2: 'Inicie o Cubo no seu próprio terminal, não num separador de terminal do escritório: aí o Enter não faz nada e nenhuma ligação é escrita, porque os agentes podem ler esse separador. Use antes a app da barra de menus.',
           t3: 'Quando o escritório aceita acesso remoto, o código é a única prova do emparelhamento, e emparelhar atrás de um proxy https ainda não é suportado.',
+        },
+        approvals: {
+          q: 'Porque é que o Cubo me pede para o abrir de novo antes de aprovar?',
+          a: 'As aprovações (responder a um agente, regras, modos de execução, scripts guardados, instalações, integrações, abrir um ficheiro, apagar a pasta de um piso ao fechá-lo) só passam a partir de uma consola que o escritório emparelhou com uma ligação. Um reinício termina esse emparelhamento; ler e conversar continuam sem ele.',
+          s1: 'Quando o aviso disser que as aprovações precisam que este navegador seja emparelhado de novo, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
+          s2: 'Clique outra vez na aprovação: nunca é enviada por si.',
+          t1: 'Inicie o Cubo no seu próprio terminal, não num separador de terminal do escritório, para que os agentes não possam ler as suas ligações.',
+          t2: 'Uma mensagem enviada sem uma consola emparelhada fica marcada na conversa como não vinda da sua consola.',
         },
       },
     },

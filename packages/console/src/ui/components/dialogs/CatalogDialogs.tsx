@@ -415,10 +415,8 @@ function parseEnv(text: string): Record<string, string> {
   );
 }
 
-const envText = (env: Readonly<Record<string, string>>) =>
-  Object.entries(env)
-    .map(([key, value]) => `${key}=${value}`)
-    .join('\n');
+/** The variables' names, each with its value left empty: the office never sends a value, and an empty one keeps it. */
+const envText = (names: readonly string[]) => names.map((name) => `${name}=`).join('\n');
 
 function EnvironmentField({
   value,
@@ -512,7 +510,7 @@ function CustomHarnessDialog({ existing }: { existing: HarnessView | undefined }
   const [description, setDescription] = useState(existing?.description ?? '');
   const [command, setCommand] = useState(launch?.command ?? '');
   const [args, setArgs] = useState(launch?.args.join('\n') ?? '');
-  const [env, setEnv] = useState(envText(existing?.env ?? {}));
+  const [env, setEnv] = useState(envText(existing?.envNames ?? []));
   const [modeMap, setModeMap] = useState<Partial<Record<RunMode, string>>>(existing?.modeMap ?? {});
   const [tierMap, setTierMap] = useState<TierMap>(existing?.tierMap ?? {});
   const [compaction, setCompaction] = useState<CompactionChoice>(() =>

@@ -84,6 +84,24 @@ export class FakeOfficeClient implements OfficeClient {
     return this.pairing;
   }
 
+  /** What the office says about the key this page holds, once asked. */
+  keyHeld: boolean | undefined = true;
+  private readonly keyListeners = new Set<() => void>();
+
+  async holdsKey(): Promise<boolean | undefined> {
+    return this.keyHeld;
+  }
+
+  onKeyGiven(listener: () => void): () => void {
+    this.keyListeners.add(listener);
+    return () => this.keyListeners.delete(listener);
+  }
+
+  /** Another tab of this browser pairs again: this page is given a key. */
+  giveKey(): void {
+    for (const listener of this.keyListeners) listener();
+  }
+
   async command<N extends CommandName>(
     name: N,
     input: CommandInput<N>,

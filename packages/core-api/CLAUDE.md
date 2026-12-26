@@ -46,7 +46,7 @@ configuration/.env.test         the environment the tests load
 - Add a class to its area's `src/app/providers/<area>.providers.ts`; each list has a unit test that compiles it
   against empty stand-ins, and the e2e tests boot the whole `AppModule`.
 - Configuration: `appConfigModuleSetup()` (APP_PORT, CORS_ORIGIN, JSON_BODY_LIMIT, LOG_LEVELS) and
-  `configOfficeModuleSetup()` (CUBO_DATA_DIR, CUBO_HOST, CUBO_DEV, CUBO_OPEN), both read through `ConfigService`.
+  `configOfficeModuleSetup()` (CUBO_DATA_DIR, CUBO_HOST, CUBO_DEV, CUBO_OPEN, and the optional CUBO_ORIGINS: exact origins, comma-separated, that the console may be served from when the office listens for remote access), both read through `ConfigService`.
   `main.ts` writes them from the command line (`StartupEnvironment`); tests load `configuration/.env.test`.
 
 ## Controllers

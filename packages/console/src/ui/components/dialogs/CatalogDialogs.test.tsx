@@ -21,7 +21,7 @@ const gemini = aHarness({
   name: 'Gemini',
   description: 'Gemini CLI.',
   launch: { kind: 'command', command: 'npx', args: ['@google/gemini-cli', '--experimental-acp'] },
-  env: { GEMINI_HOME: '/tmp/gemini' },
+  envNames: ['GEMINI_HOME'],
   modeMap: { yolo: 'auto' },
   builtIn: false,
   probe: {
@@ -1022,7 +1022,7 @@ describe('HarnessDialog', () => {
             description: 'Gemini CLI.',
             command: 'npx',
             args: ['@google/gemini-cli', '--experimental-acp'],
-            env: { GEMINI_HOME: '/tmp/gemini' },
+            env: { GEMINI_HOME: '' },
             modeMap: { yolo: 'auto', plan: 'default' },
           },
         },
@@ -1036,7 +1036,7 @@ describe('HarnessDialog', () => {
       id: 'gemini-cli',
       name: 'Gemini CLI',
       launch: { kind: 'command', command: 'gemini', args: ['--acp'] },
-      env: { GEMINI_API_KEY: 'secret' },
+      envNames: ['GEMINI_API_KEY'],
       builtIn: true,
     });
     const { user, client } = renderWithOffice(

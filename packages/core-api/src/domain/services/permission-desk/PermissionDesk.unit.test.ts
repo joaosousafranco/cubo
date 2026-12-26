@@ -562,6 +562,119 @@ describe('PermissionDesk', () => {
     });
 
     describe('error handling', () => {
+      it.each(['manual', 'plan'] as const)(
+        'still gives the director the question of a default %s task',
+        async (runMode) => {
+          // Arrange
+          const { journal, director, permissions } = await asked(
+            async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
+            aTask({ status: 'working', runMode }),
+          );
+
+          // Act
+          const decision = await permissions.ask('task-1', QUESTION);
+
+          // Assert
+          expect({
+            decision,
+            asked: director.mock.calls.length,
+            status: journal.get('task-1')?.status,
+          }).toEqual({
+            decision: { outcome: 'selected', optionId: 'choice:1' },
+            asked: 1,
+            status: 'working',
+          });
+        },
+      );
+
+      it('drops the director’s answer and recommendation when the task was pinned to careful mode while it thought', async () => {
+        // Arrange
+        const answering = later();
+        const recommending = later();
+        const answered = await asked(answering.answerMidTurn);
+        const recommended = await asked(recommending.answerMidTurn);
+        void answered.permissions.ask('task-1', QUESTION);
+        void recommended.permissions.ask('task-1', QUESTION);
+        await flush();
+        const pin = (journal: typeof answered.journal) =>
+          journal.save({
+            ...journal.get('task-1')!,
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          });
+
+        // Act
+        pin(answered.journal);
+        pin(recommended.journal);
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        recommending.settle({ kind: 'user', recommendedOptionId: 'choice:1' });
+        await flush();
+
+        // Assert
+        expect({
+          statuses: [answered, recommended].map((each) => each.journal.get('task-1')?.status),
+          recommendedBy: recommended.journal
+            .get('task-1')
+            ?.pendingPermission?.options.filter((option) => option.recommended)
+            .map((option) => option.id),
+        }).toEqual({ statuses: ['waiting', 'waiting'], recommendedBy: ['choice:0'] });
+      });
+
+      it('drops the director’s answer when the task became a sub-task of an event automation while it thought', async () => {
+        // Arrange
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        void permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Act
+        journal.save(
+          aTask({
+            id: 'parent',
+            status: 'working',
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          }),
+        );
+        journal.save({ ...journal.get('task-1')!, parentTaskId: 'parent' });
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        expect(journal.get('task-1')?.status).toBe('waiting');
+      });
+
+      it('leaves the question unanswered when the task is gone while the director thinks', async () => {
+        // Arrange
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        let settled = false;
+        void permissions.ask('task-1', QUESTION).then(() => {
+          settled = true;
+        });
+        await flush();
+
+        // Act
+        journal.remove('task-1');
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        expect(settled).toBe(false);
+      });
+
       it('never asks the director about folder access, a question before the session, or a permission', async () => {
         // Arrange
         const access = {

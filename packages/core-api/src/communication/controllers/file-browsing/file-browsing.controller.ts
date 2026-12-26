@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { SafeParams, SafeQuery } from '@jsfsi-core/ts-nestjs';
 import { Controller, Get, Res } from '@nestjs/common';
 import type { Response } from 'express';
@@ -19,8 +19,9 @@ import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FloorParams, TaskParams, WorkspaceParams } from '../id-params.schema';
 import {
   filesException,
+  INLINE_RAW,
   RAW_SANDBOX,
-  SCRIPTED,
+  UNSANDBOXED_RAW,
   WEB_PAGE,
   withStorageFallback,
 } from './file-browsing.mappers';
@@ -113,8 +114,9 @@ export class FileBrowsingController {
   }
 
   /**
-   * A file as it is on disk, never guessed at (`nosniff`). One a browser could run scripts in is sandboxed apart from the
-   * office; a web page also gets stores for what the sandbox takes away. Dotfiles are files like any other here.
+   * A file as it is on disk, never guessed at (`nosniff`). Every file is sandboxed apart from the office (PDFs aside), so
+   * nothing in it runs at the office's origin; one that is not a picture, text, PDF, sound, video or web page is sent as a
+   * download. A web page also gets stores for what the sandbox takes away. Dotfiles are files like any other here.
    */
   @Get('raw/:token/:floorId/:workspaceId/{*path}')
   async raw(
@@ -124,7 +126,9 @@ export class FileBrowsingController {
     const [file, failure] = await this.files.raw(floorId, workspaceId, path);
     if (failure) throw filesException(failure);
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (SCRIPTED.test(file.path)) response.setHeader('Content-Security-Policy', RAW_SANDBOX);
+    if (!UNSANDBOXED_RAW.test(file.path))
+      response.setHeader('Content-Security-Policy', RAW_SANDBOX);
+    if (!INLINE_RAW.test(file.path)) response.attachment(basename(file.path));
     if (WEB_PAGE.test(file.path)) {
       const page = await readFile(join(file.root, file.path));
       response.type('text/html; charset=utf-8').send(withStorageFallback(page));

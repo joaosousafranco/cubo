@@ -364,6 +364,152 @@ describe('ConsoleSession', () => {
     });
   });
 
+  describe('A key the office refuses', () => {
+    const paired = () =>
+      tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send: reply(200, { paired: true }),
+      });
+
+    it('is forgotten: the tab keeps its token to read and chat on, holds no key, and keeps nothing for a reload', async () => {
+      // Arrange
+      const open = paired();
+      await open.consoleSession.start();
+      const told: boolean[] = [];
+      open.consoleSession.onKey((held) => void told.push(held));
+
+      // Act
+      open.consoleSession.forgetKey();
+      open.consoleSession.forgetKey();
+
+      // Assert
+      expect({
+        token: open.consoleSession.token(),
+        key: open.consoleSession.key(),
+        stored: open.session.items.get('cubo.session'),
+        told,
+      }).toEqual({ token: 'tok', key: undefined, stored: undefined, told: [false] });
+    });
+
+    it('is not offered to another tab that asks, once it is forgotten', async () => {
+      // Arrange
+      const tabs = new Tabs();
+      const other = tabs.channel();
+      const heard: unknown[] = [];
+      other.addEventListener('message', ({ data }) => void heard.push(data));
+      const open = tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        channel: tabs.channel(),
+        send: reply(200, { paired: true }),
+      });
+      await open.consoleSession.start();
+      open.consoleSession.forgetKey();
+
+      // Act
+      other.postMessage({ kind: 'ask' });
+
+      // Assert
+      expect(heard).toEqual([]);
+    });
+
+    it('tells the listeners when another tab brings a key, and stops telling one that left', async () => {
+      // Arrange
+      const tabs = new Tabs();
+      const other = tabs.channel();
+      const open = tab({ channel: tabs.channel() });
+      await open.consoleSession.start();
+      open.consoleSession.forgetKey();
+      const told: boolean[] = [];
+      const leave = open.consoleSession.onKey((held) => void told.push(held));
+      const left = open.consoleSession.onKey(() => {
+        throw new Error('left already');
+      });
+      left();
+
+      // Act
+      other.postMessage({ kind: 'session', token: 'tok', key: 'fresh' });
+      leave();
+      other.postMessage({ kind: 'session', token: 'tok', key: 'later' });
+
+      // Assert
+      expect({ told, key: open.consoleSession.key() }).toEqual({ told: [true], key: 'later' });
+    });
+  });
+
+  describe('#holdsKey', () => {
+    it.each([
+      ['holds it', 200, { paired: true }, true],
+      ['has lost it', 200, { paired: false }, false],
+      ['answers something else', 200, { other: 1 }, undefined],
+      ['refuses', 401, { name: 'UnauthorizedFailure' }, undefined],
+    ])('says whether the office %s', async (_name, status, body, expected) => {
+      // Arrange
+      const open = tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send: reply(status, body),
+      });
+
+      // Act
+      const held = await open.consoleSession.holdsKey();
+
+      // Assert
+      expect({ held, headers: open.sent[0]?.init.headers }).toEqual({
+        held: expected,
+        headers: { Authorization: 'Bearer tok', 'Cubo-Console-Key': 'k' },
+      });
+    });
+
+    it('asks with the token alone once the key is forgotten, and says nothing when the office cannot be reached or there is no session', async () => {
+      // Arrange
+      const unpaired = tab({ href: 'http://127.0.0.1:4517/' });
+      const open = tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send: async () => {
+          throw new Error('offline');
+        },
+      });
+      open.consoleSession.forgetKey();
+
+      // Act
+      const none = await unpaired.consoleSession.holdsKey();
+      const offline = await open.consoleSession.holdsKey();
+
+      // Assert
+      expect({ none, offline, headers: open.sent[0]?.init.headers }).toEqual({
+        none: undefined,
+        offline: undefined,
+        headers: { Authorization: 'Bearer tok' },
+      });
+    });
+  });
+
+  describe('#start with the key forgotten', () => {
+    it('checks the office with the token alone, and tells a body that is not JSON from a status', async () => {
+      // Arrange
+      const open = tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send: async () => new Response('not json'),
+      });
+      open.consoleSession.forgetKey();
+
+      // Act
+      const held = await open.consoleSession.holdsKey();
+      const outcome = await open.consoleSession.start();
+
+      // Assert
+      expect({ held, outcome, headers: open.sent[1]?.init.headers }).toEqual({
+        held: undefined,
+        outcome: 'paired',
+        headers: { Authorization: 'Bearer tok' },
+      });
+    });
+  });
+
   describe('Error handling', () => {
     it('is unpaired with no link, nothing kept and no tab answering within the wait', async () => {
       // Arrange

@@ -122,6 +122,12 @@ describe('EventsGateway', () => {
       it.each([
         ['without the token', '/api/events', {}, 'unauthorized'],
         ['for another host', `/api/events?token=${TOKEN}`, { host: 'evil.test' }, 'wrong-host'],
+        [
+          'from another site',
+          `/api/events?token=${TOKEN}`,
+          { origin: 'https://example.org' },
+          'wrong-origin',
+        ],
       ])('closes a client %s before it hears anything', async (_case, path, headers, reason) => {
         // Act
         const client = connect(path, 1, headers);
@@ -145,7 +151,7 @@ describe('EventsGateway', () => {
         });
         const request = mock<IncomingMessage>({
           url: `/api/events?token=${TOKEN}`,
-          headers: { host: '127.0.0.1:4517' },
+          headers: { host: '127.0.0.1:4517', upgrade: 'websocket' },
         });
 
         // Act

@@ -14,6 +14,7 @@ import {
   Globe,
   Info,
   MessageSquareReply,
+  ShieldAlert,
   ShieldCheck,
   SquareTerminal,
   Trash2,
@@ -288,6 +289,13 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     }
     case 'compaction':
       return <CompactionLine entry={entry} />;
+    case 'unpaired':
+      return (
+        <p className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground">
+          <ShieldAlert className="size-3.5 shrink-0" />
+          {t('drawer.notFromConsole')}
+        </p>
+      );
     case 'permission':
       return (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">

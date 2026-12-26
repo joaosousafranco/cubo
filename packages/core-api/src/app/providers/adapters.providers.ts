@@ -36,6 +36,7 @@ import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
 import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
+import { LoggerSecurityLog } from '../../adapters/logger-security-log/LoggerSecurityLog';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
 import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
 import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
@@ -100,6 +101,7 @@ import { PairingLog } from '../../domain/ports/PairingLog';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
 import { SpeechModel } from '../../domain/ports/Speech';
@@ -251,6 +253,7 @@ export const adaptersProviders: Provider[] = [
   ConsolePairing,
   { provide: OfficeToken, useExisting: AccessTokenFile },
   { provide: PairingLog, useClass: ConsolePairingLog },
+  { provide: SecurityLog, useClass: LoggerSecurityLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },

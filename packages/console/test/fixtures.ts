@@ -96,7 +96,7 @@ export function aHarness(overrides: Partial<HarnessView> = {}): HarnessView {
     name: 'Claude Code',
     description: 'Claude through ACP.',
     launch: { kind: 'bundled', entry: 'claude-agent-acp' },
-    env: {},
+    envNames: [],
     modeMap: { manual: 'default', plan: 'plan' },
     builtIn: true,
     ...overrides,

@@ -8,21 +8,24 @@ import { RequestGuard } from './RequestGuard';
 
 const TOKEN = 'secret-token';
 
-function consoleOrigins(host: string): ConsoleOrigins {
+function consoleOrigins(host: string, configured: readonly string[]): ConsoleOrigins {
   const origins = new ConsoleOrigins();
-  origins.listen({ host, port: 4517 }, false);
+  origins.listen({ host, port: 4517 }, false, configured);
   return origins;
 }
 
 describe('RequestGuard', () => {
   let app: INestApplication;
 
-  async function guardOn(host = '127.0.0.1'): Promise<RequestGuard> {
+  async function guardOn(
+    host = '127.0.0.1',
+    configured: readonly string[] = [],
+  ): Promise<RequestGuard> {
     vi.stubEnv('CUBO_HOST', host);
     app = await communicationTestingApp({
       providers: [
         RequestGuard,
-        { provide: ConsoleOrigins, useValue: consoleOrigins(host) },
+        { provide: ConsoleOrigins, useValue: consoleOrigins(host, configured) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
       ],
     });
@@ -83,6 +86,30 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('allowed');
       });
 
+      it('takes a console at the address a remote office was given, or listed, never at the request’s own host', async () => {
+        // Arrange
+        const guard = await guardOn('office.example', ['https://proxy.example']);
+        const check = (origin: string, host: string) =>
+          guard.check({
+            method: 'POST',
+            host,
+            url: '/api/commands/tasks.create',
+            authorization: `Bearer ${TOKEN}`,
+            origin,
+          });
+
+        // Act
+        const verdicts = await Promise.all([
+          check('http://office.example:4517', 'office.example:4517'),
+          check('https://proxy.example', 'proxy.example'),
+          check('http://rebound.example:4517', 'rebound.example:4517'),
+          check('http://proxy.example', 'proxy.example'),
+        ]);
+
+        // Assert
+        expect(verdicts).toEqual(['allowed', 'allowed', 'wrong-origin', 'wrong-origin']);
+      });
+
       it('accepts the token as a bearer header', async () => {
         // Arrange
         const guard = await guardOn();
@@ -107,11 +134,36 @@ describe('RequestGuard', () => {
           host: 'localhost',
           url: `/api/events?token=${TOKEN}`,
           authorization: undefined,
+          upgrade: 'WebSocket',
         });
 
         // Assert
         expect(verdict).toBe('allowed');
       });
+
+      it.each(['/api/events', '/api/browser'])(
+        'refuses the token in the address on %s when the request is not a socket upgrade',
+        async (path) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdicts = await Promise.all(
+            [undefined, 'h2c'].map((upgrade) =>
+              guard.check({
+                method: 'GET',
+                host: 'localhost',
+                url: `${path}?token=${TOKEN}`,
+                authorization: undefined,
+                upgrade,
+              }),
+            ),
+          );
+
+          // Assert
+          expect(verdicts).toEqual(['unauthorized', 'unauthorized']);
+        },
+      );
 
       it('accepts a raw file with the token in its path, whatever page asks for it', async () => {
         // Arrange
@@ -430,6 +482,84 @@ describe('RequestGuard', () => {
 
         // Assert
         expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([
+        ['another site', 'https://example.org'],
+        ['another local port', 'http://127.0.0.1:9999'],
+      ])('refuses a request that comes from %s, token or not', async (_name, origin) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdicts = await Promise.all(
+          ['/api/commands/tasks.create', '/api/events'].map((url) =>
+            guard.check({
+              method: 'POST',
+              host: 'localhost',
+              url: `${url}?token=${TOKEN}`,
+              authorization: `Bearer ${TOKEN}`,
+              origin,
+            }),
+          ),
+        );
+
+        // Assert
+        expect(verdicts).toEqual(['wrong-origin', 'wrong-origin']);
+      });
+
+      it('lets the console’s own origin and a request without an origin through', async () => {
+        // Arrange
+        const guard = await guardOn();
+        const request = {
+          host: 'localhost',
+          url: '/api/snapshot',
+          authorization: `Bearer ${TOKEN}`,
+        };
+
+        // Act
+        const verdicts = await Promise.all([
+          guard.check({ ...request, origin: 'http://127.0.0.1:4517' }),
+          guard.check(request),
+        ]);
+
+        // Assert
+        expect(verdicts).toEqual(['allowed', 'allowed']);
+      });
+
+      it.each(['/api/snapshot', '/api/commands/tasks.create', '/api/EVENTS/more'])(
+        'takes the token in the address only on the live sockets, not on %s',
+        async (path) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            host: 'localhost',
+            url: `${path}?token=${TOKEN}`,
+            authorization: undefined,
+            upgrade: 'websocket',
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it('takes the token in the address on the browser view socket', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/api/browser?token=${TOKEN}&tabId=t1`,
+          authorization: undefined,
+          upgrade: 'websocket',
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
       });
 
       it('refuses a sandboxed page’s requests to the office, token or not', async () => {
