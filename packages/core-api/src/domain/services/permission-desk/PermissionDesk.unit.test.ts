@@ -800,6 +800,89 @@ describe('PermissionDesk', () => {
       expect({ read, run }).toEqual({ read: { outcome: 'selected', optionId: 'ok' }, run: true });
     });
 
+    it.each(['execute', 'edit', 'delete', 'move', 'fetch', 'other'] as const)(
+      'asks for a %s call even when a standing rule would allow it, and when the dial says go',
+      async (toolKind) => {
+        // Arrange
+        const automation = aTask({
+          id: 'task-1',
+          status: 'working',
+          runMode: 'yolo',
+          repeat: watching,
+        });
+        const { permissions } = await pinnedOffice([automation]);
+
+        // Act
+        const asked = await waits(permissions, 'task-1', { ...asking('Do it', 'read'), toolKind });
+
+        // Assert
+        expect(asked).toBe(true);
+      },
+    );
+
+    it('asks for a read that the office marked as acting outside, even when a standing rule would allow it', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const { permissions } = await pinnedOffice([automation]);
+      const outside = { ...asking('Read a ticket', 'read'), actionKind: 'outside' as const };
+
+      // Act
+      const asked = await waits(permissions, 'task-1', outside);
+
+      // Assert
+      expect(asked).toBe(true);
+    });
+
+    it('holds a sub-task of a sub-task of the automation to careful mode, too', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const child = aTask({ id: 'task-2', status: 'working', parentTaskId: 'task-1' });
+      const grandchild = aTask({
+        id: 'task-3',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-2',
+      });
+      const { permissions } = await pinnedOffice([automation, child, grandchild]);
+
+      // Act
+      const run = await waits(permissions, 'task-3', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toBe(true);
+    });
+
+    it.each([
+      ['a task whose parent is gone', [{ id: 'task-1', parentTaskId: 'gone' }]],
+      [
+        'tasks that are each other’s parent',
+        [
+          { id: 'task-1', parentTaskId: 'task-2' },
+          { id: 'task-2', parentTaskId: 'task-1' },
+        ],
+      ],
+    ])('asks for a command, not only a read, for %s', async (_name, shapes) => {
+      // Arrange
+      const tasks = shapes.map((shape) => aTask({ status: 'working', runMode: 'yolo', ...shape }));
+      const { permissions } = await pinnedOffice(tasks);
+
+      // Act
+      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toBe(true);
+    });
+
     it('applies the task’s own dial again once the trigger is gone', async () => {
       // Arrange
       const plain = aTask({

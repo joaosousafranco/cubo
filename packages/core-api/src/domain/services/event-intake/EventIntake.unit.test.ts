@@ -126,6 +126,46 @@ describe('EventIntake', () => {
       }).toEqual({ known: SOURCE_ID, allTaken: true, paused: undefined });
     });
 
+    it('tells nobody, and keeps no count, for wrong secrets sent to sources that are not there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      for (let index = 0; index < REFUSED_BEFORE_NOTICE * 3; index += 1) {
+        await test.eventIntake.authenticate('f'.repeat(32), 'wrong');
+        await test.eventIntake.authenticate(`not-an-id-${index}`, 'wrong');
+      }
+      for (let index = 0; index < REFUSED_BEFORE_NOTICE - 1; index += 1) {
+        await test.eventIntake.authenticate(SOURCE_ID, 'wrong');
+      }
+
+      // Assert
+      expect(test.notices.list().filter((notice) => notice.kind === 'eventSourceRefused')).toEqual(
+        [],
+      );
+    });
+
+    it('counts the wrong secrets of each source on its own', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceRecords.save({ ...test.source, id: 'b'.repeat(32), name: 'Other' });
+      await test.eventSourceSecrets.save({
+        id: 'b'.repeat(32),
+        secretDigest: test.eventSecrets.digest(SECRET),
+      });
+
+      // Act
+      for (let index = 0; index < REFUSED_BEFORE_NOTICE - 1; index += 1) {
+        await test.eventIntake.authenticate(SOURCE_ID, 'wrong');
+        await test.eventIntake.authenticate('b'.repeat(32), 'wrong');
+      }
+
+      // Assert
+      expect(test.notices.list().filter((notice) => notice.kind === 'eventSourceRefused')).toEqual(
+        [],
+      );
+    });
+
     it('starts the count again after the right secret', async () => {
       // Arrange
       const test = await office();

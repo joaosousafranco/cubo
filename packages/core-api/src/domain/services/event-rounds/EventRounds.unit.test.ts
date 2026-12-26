@@ -199,6 +199,33 @@ describe('EventRounds', () => {
     });
   });
 
+  it('starts the 13th round only when the first round is an hour old to the millisecond', async () => {
+    // Arrange
+    const test = await office();
+    for (let index = 1; index <= EVENT_ROUNDS_PER_HOUR; index += 1) {
+      await test.send(`evt-${index}`);
+      await flush();
+      test.between();
+    }
+    await test.send('evt-13');
+    await flush();
+
+    // Act
+    test.clock.set(new Date(Date.parse(TEST_NOW) + HOUR_MS - 1).toISOString());
+    await test.eventRounds.drain();
+    await flush();
+    const almost = test.prompts().length;
+    test.clock.set(new Date(Date.parse(TEST_NOW) + HOUR_MS).toISOString());
+    await test.eventRounds.drain();
+    await flush();
+
+    // Assert
+    expect({ almost, open: test.prompts().length }).toEqual({
+      almost: EVENT_ROUNDS_PER_HOUR,
+      open: EVENT_ROUNDS_PER_HOUR + 1,
+    });
+  });
+
   it('queues nothing for a paused automation', async () => {
     // Arrange
     const test = await office([anAutomation({ paused: true })]);
