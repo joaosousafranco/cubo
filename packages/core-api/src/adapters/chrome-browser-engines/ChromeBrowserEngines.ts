@@ -26,7 +26,8 @@ import { QuietRemover } from '../quiet-remover/QuietRemover';
 /** JPEG quality of the pictures: text stays crisp at a size a local socket carries easily. */
 const SCREENCAST_QUALITY = 80;
 
-const WORKERS = ['worker', 'shared_worker', 'service_worker'];
+/** Dedicated workers have no Fetch of their own in Chrome: their requests come through the page that started them. */
+const DEDICATED_WORKERS = ['worker'];
 
 /** Ports a web address leaves out: a request to one cannot be told by its port, so every request is held to be checked. */
 const DEFAULT_WEB_PORTS = [80, 443];
@@ -309,10 +310,10 @@ class ChromeEngine implements BrowserEngine {
       await this.cdp.send('Fetch.enable', { patterns }, sessionId),
       await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
     ];
-    // A target that could not be guarded never goes on: it stays held, and is closed where it can be. Chrome has no Fetch
-    // for workers, which have no frames of their own either: their requests come through the page that started them.
+    // A target that could not be guarded never goes on: it stays held, and is closed where it can be. That holds for
+    // shared and service workers too, which make requests of their own; only a dedicated worker is let go on unguarded.
     const info = this.fields.record(params, 'targetInfo');
-    if (!WORKERS.includes(this.fields.text(info, 'type')) && results.some(([, failed]) => failed)) {
+    if (!DEDICATED_WORKERS.includes(this.fields.text(info, 'type')) && results.some(([, failed]) => failed)) {
       const targetId = this.fields.text(info, 'targetId');
       await this.cdp.send('Target.closeTarget', { targetId });
       return;

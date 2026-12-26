@@ -728,6 +728,57 @@ describe('ChromeBrowserEngines', () => {
       ]);
     });
 
+    it.each(['shared_worker', 'service_worker'])(
+      'guards a %s like a page, and lets it go on only once guarded',
+      async (type) => {
+        // Arrange
+        const { socket } = await started();
+
+        // Act
+        socket.emit('Target.attachedToTarget', {
+          sessionId: 'worker-1',
+          waitingForDebugger: true,
+          targetInfo: { targetId: 'worker', type },
+        });
+        await flush();
+
+        // Assert
+        expect(sentOn(socket, 'worker-1')).toEqual([
+          ['Fetch.enable', { patterns: PATTERNS }],
+          ['Target.setAutoAttach', AUTO_ATTACH],
+          ['Runtime.runIfWaitingForDebugger', {}],
+        ]);
+      },
+    );
+
+    it.each(
+      ['shared_worker', 'service_worker'].flatMap((type) =>
+        ['Fetch.enable', 'Target.setAutoAttach'].map((method) => [type, method] as const),
+      ),
+    )('keeps a %s held when %s fails for it, so it never runs', async (type, method) => {
+      // Arrange
+      const failing = new FakeCdpSocket((call) =>
+        call.method === method && call.sessionId === 'worker-1' ? { error: 'No' } : {},
+      );
+      const { socket } = await started(failing);
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'worker-1',
+        waitingForDebugger: true,
+        targetInfo: { targetId: 'worker', type },
+      });
+      await flush();
+
+      // Assert
+      expect({
+        resumed: sentOn(socket, 'worker-1').some(
+          ([sent]) => sent === 'Runtime.runIfWaitingForDebugger',
+        ),
+        closed: socket.sent.filter((call) => call.method === 'Target.closeTarget').at(-1)?.params,
+      }).toEqual({ resumed: false, closed: { targetId: 'worker' } });
+    });
+
     it('does not start a browser it cannot guard', async () => {
       // Arrange
       const socket = fakeChrome({ 'Target.setAutoAttach': { error: 'Old Chrome' } });

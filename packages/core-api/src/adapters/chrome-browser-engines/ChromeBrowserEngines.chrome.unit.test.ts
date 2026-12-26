@@ -93,6 +93,12 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
         return response
           .writeHead(302, { location: `http://127.0.0.1:${officePort}/redirected` })
           .end();
+      if (request.url === '/sw.js')
+        return response
+          .writeHead(200, { 'content-type': 'text/javascript' })
+          .end(
+            `onmessage = (e) => fetch('http://127.0.0.1:${officePort}/service-worker').then(() => e.source.postMessage('reached'), () => e.source.postMessage('blocked'))`,
+          );
       return response.writeHead(200, { 'access-control-allow-origin': '*' }).end('the site');
     });
     const sitePort = await listen(site);
@@ -129,6 +135,9 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const [worker] = await page.evaluate(
       `new Promise((resolve) => { const w = new Worker(URL.createObjectURL(new Blob(["fetch('${office_}/worker').then(() => postMessage('reached'), () => postMessage('blocked'))"]))); w.onmessage = (e) => resolve(e.data); })`,
     );
+    const [serviceWorker] = await page.evaluate(
+      `navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => new Promise((resolve) => { navigator.serviceWorker.onmessage = (e) => resolve(e.data); navigator.serviceWorker.controller ? navigator.serviceWorker.controller.postMessage('go') : navigator.serviceWorker.ready.then((r) => r.active.postMessage('go')); }))`,
+    );
     const [other] = await page.evaluate(
       `fetch('http://127.0.0.1:${sitePort}/other').then((r) => r.text())`,
     );
@@ -144,6 +153,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       script,
       frame,
       worker,
+      serviceWorker,
       other,
       reached,
     }).toEqual({
@@ -151,6 +161,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       script: 'blocked',
       frame: 'loaded',
       worker: 'blocked',
+      serviceWorker: 'blocked',
       other: 'the site',
       reached: [],
     });
