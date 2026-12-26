@@ -359,6 +359,54 @@ describe('EventIntake', () => {
         });
       });
 
+      it('pauses once, with one notice and one history line, when two requests over the line arrive together', async () => {
+        // Arrange
+        const test = await office();
+        await flood(test, EVENT_FLOOD_EVENTS);
+
+        // Act
+        const results = await Promise.all([
+          test.eventIntake.take(test.source),
+          test.eventIntake.take(test.source),
+        ]);
+
+        // Assert
+        expect({
+          failures: results.map(([, failure]) => failure),
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused')
+            .length,
+          history: test.eventLogRecords
+            .find(SOURCE_ID)
+            ?.history.filter((line) => line.reason === 'flood').length,
+        }).toEqual({
+          failures: [new EventSourcePausedFailure(), new EventSourcePausedFailure()],
+          notices: 1,
+          history: 1,
+        });
+      });
+
+      it('retries once when a concurrent pair follows a failed save', async () => {
+        // Arrange
+        const test = await office();
+        await flood(test, EVENT_FLOOD_EVENTS);
+        test.eventSourceRecords.failOn('save', new StorageFailure('disk'));
+        await test.eventIntake.take(test.source);
+        test.eventSourceRecords.recover('save');
+
+        // Act
+        await Promise.all([test.eventIntake.take(test.source), test.eventIntake.take(test.source)]);
+
+        // Assert
+        expect({
+          pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused')
+            .length,
+          history: test.eventLogRecords
+            .find(SOURCE_ID)
+            ?.history.filter((line) => line.reason === 'flood').length,
+        }).toEqual({ pausedAt: TEST_NOW, notices: 1, history: 1 });
+      });
+
       it('does not bring back a source removed meanwhile, nor pause again one a racing request paused', async () => {
         // Arrange
         const test = await office();

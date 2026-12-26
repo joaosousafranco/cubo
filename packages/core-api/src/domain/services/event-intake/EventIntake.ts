@@ -44,6 +44,7 @@ const SOURCE_ID = /^[a-z0-9]{20,64}$/;
 export class EventIntake {
   private readonly streaks = new Map<string, number>();
   private tail: Promise<unknown> = Promise.resolve();
+  private readonly pauses = new Map<string, Promise<void>>();
 
   constructor(
     private readonly sources: EventSourcesRepository,
@@ -200,7 +201,16 @@ export class EventIntake {
    * not brought back; if the pause cannot be kept, nothing is told and the next request over the line tries again, while the
    * count still refuses for ten minutes.
    */
-  private async pause(source: EventSource): Promise<void> {
+  private pause(source: EventSource): Promise<void> {
+    const inFlight = this.pauses.get(source.id);
+    if (inFlight) return inFlight;
+    const attempt = this.keepPause(source).finally(() => this.pauses.delete(source.id));
+    this.pauses.set(source.id, attempt);
+    return attempt;
+  }
+
+  /** One attempt at the pause; requests that arrive while it runs share it, and the next one after it tries again. */
+  private async keepPause(source: EventSource): Promise<void> {
     const [current] = await this.sources.get(source.id);
     if (!current || current.pausedAt) return;
     const [, saveFailure] = await this.sources.save({ ...current, pausedAt: this.clock.now() });
