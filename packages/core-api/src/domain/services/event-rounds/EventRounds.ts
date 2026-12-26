@@ -146,12 +146,18 @@ export class EventRounds {
     );
     if (events.length === 0) return;
     const [source] = await this.sources.get(trigger.sourceId);
+    // Without every secret the block cannot hide them: the round does not run, and its events wait for another.
+    const [officeSecrets, secretsFailure] = await this.officeSecrets.list();
+    if (secretsFailure) {
+      await this.restore(taskId, taken);
+      return;
+    }
     const block = this.block.build({
       sourceName: source?.name ?? '',
       events: [...events].reverse(),
       fields: trigger.fields ?? [],
       dropped: taken.dropped,
-      officeSecrets: await this.officeSecrets.list(),
+      officeSecrets,
       nonce: this.ids.newId('event').replaceAll('-', '').slice(0, NONCE_LENGTH),
     });
     const [, failure] = await this.repeats.runEvent(taskId, block);

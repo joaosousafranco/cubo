@@ -21,21 +21,21 @@ describe('OfficeSecretList', () => {
     ]);
 
     // Act
-    const found = await list(secrets).list();
+    const [found] = await list(secrets).list();
 
     // Assert
     expect(found).toEqual(['office-token', 'sign-in-one', 'sign-in-two']);
   });
 
-  it('lists at least the token when the sign-ins cannot be read', async () => {
+  it('fails when the sign-ins cannot be read', async () => {
     // Arrange
     const secrets = new InMemoryRepository<ConnectorSecret>();
     secrets.failOn('list', new StorageFailure('disk'));
 
     // Act
-    const found = await list(secrets).list();
+    const [found, failure] = await list(secrets).list();
 
     // Assert
-    expect(found).toEqual(['office-token']);
+    expect({ found, failure }).toEqual({ found: undefined, failure: new StorageFailure('disk') });
   });
 });

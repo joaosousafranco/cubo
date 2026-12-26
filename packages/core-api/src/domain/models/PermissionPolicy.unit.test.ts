@@ -308,6 +308,8 @@ describe('PermissionPolicy', () => {
       ['careful', 'execute', false],
       ['careful', 'edit', false],
       ['unreadable', 'read', false],
+      ['careful', 'switch_mode', false],
+      ['free', 'switch_mode', true],
     ] as const)(
       'lets a standing rule stand in for a %s task’s dial on a %s request: %s',
       (pin, kind, covers) => {
