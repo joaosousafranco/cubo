@@ -281,6 +281,10 @@ describe('TranscriptEntryView', () => {
         'The agent could not be kept in the mode that asks first, so Cubo stopped it. Restart the task, or tell the agent what to do next.',
       ],
       [
+        'office:no-asking-mode',
+        'The agent changed its own mode, but this harness has no mode that asks first, so Cubo cannot set it back. It carries on.',
+      ],
+      [
         'office:session-not-resumed',
         'The agent could not resume its previous session, so it starts fresh with the task again.',
       ],

@@ -46,6 +46,7 @@ const NOTICE_KEYS = {
   'office:session-not-resumed': 'drawer.notice.notResumed',
   'office:mode-set-back': 'drawer.notice.modeSetBack',
   'office:mode-not-kept': 'drawer.notice.modeNotKept',
+  'office:no-asking-mode': 'drawer.notice.noAskingMode',
   'office:turn-interrupted': 'drawer.notice.turnInterrupted',
   'office:turn-stalled': 'drawer.notice.turnStalled',
   'office:turn-stalled-stopped': 'drawer.notice.turnStalledStopped',

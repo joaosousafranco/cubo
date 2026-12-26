@@ -401,6 +401,8 @@ export const pt: Dictionary = {
         'O agente mudou o seu próprio modo, por isso o Cubo repô-lo no modo que pergunta primeiro.',
       modeNotKept:
         'Não foi possível manter o agente no modo que pergunta primeiro, por isso o Cubo parou-o. Reinicie a tarefa ou diga ao agente o que fazer a seguir.',
+      noAskingMode:
+        'O agente mudou o seu próprio modo, mas este harness não tem um modo que pergunta primeiro, por isso o Cubo não o pode repor. Continua a trabalhar.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
       rewound:
