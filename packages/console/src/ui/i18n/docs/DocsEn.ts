@@ -355,13 +355,14 @@ export const docsEn = {
           t2: 'Two built-in limits catch common install commands (for example a package manager’s install, or a global npm or pip install) and every sudo, even under full trust. They are a nudge, not a guarantee: the proposal card is the way to install a tool. Each pattern has its own switch in {nav.library}, {library.tabRules}.',
         },
         scripts: {
-          q: 'How do agents use scripts?',
+          q: 'How do agents use scripts and tools?',
           a: 'When work gives the same answer every time (counting, comparing, converting, checking), agents are told to write a short script, run it with their own tools and read only its result. Work that comes back, such as a task that repeats, is where they look first, and they propose keeping the script without being asked. The proposal says what it saves and which tools it uses. The saving is the agent’s own estimate, not a measurement.',
           s1: 'A script a person proposes shows as a card in the task’s conversation: what it does, the proposed saving, the tools it uses and its code.',
           s2: 'Choose {scripts.keepThisFloor} or {scripts.keepEveryFloor} on the card. The review and Rules list the same proposal, where {scripts.keep} keeps it for this floor and {scripts.drop} drops it; a decision in one place shows in all three.',
-          s3: 'Open {nav.library}, choose {library.tabRules}, then {rules.tabScripts} to see every proposal and kept script, edit one or share it with every floor.',
+          s3: 'Open {nav.library}, choose {library.tabRules}, then {rules.tabScripts} to see every proposal and kept script, edit one or share it with every floor. Its third view, {tools.viewTools}, lists the tools of this computer.',
           t1: 'Every new task on the floor starts with the list of kept scripts and how to run each, so people run one instead of redoing its work.',
           t2: 'The office never runs a script: people run them with their own tools.',
+          t3: 'The tools list holds names and versions only, never a path. Every new task starts with it, so agents use what is installed and ask before installing anything. {tools.checkAgain} looks again, for a tool you installed yourself; it needs a paired console, because it runs each tool once to read its version.',
         },
         connections: {
           q: 'How do I connect an outside service?',

@@ -60,45 +60,63 @@ function renderScripts(overrides: Partial<OfficeSnapshot> = {}, client = new Fak
 const sent = (client: FakeOfficeClient) =>
   client.commands.map((command) => [command.name, command.input]);
 
+const view = (user: ReturnType<typeof renderScripts>['user'], name: string) =>
+  user.click(screen.getByRole('radio', { name }));
+
 const card = (name: string) =>
   screen.getAllByRole('listitem', { name }).map((item) => item.textContent);
 
 describe('ScriptsTab', () => {
-  it('shows the proposals, then the scripts this floor sees, with their scope, how to run them and what is wrong', () => {
+  it('opens on the proposals, then shows the scripts this floor sees, with their scope, how to run them and what is wrong', async () => {
     // Arrange
     const tabs = () => screen.getByRole('radiogroup', { name: 'Rules sections' });
-
-    // Act
-    renderScripts();
-
-    // Assert
-    expect({
-      tab: within(tabs()).getByRole('radio', { name: 'Scripts2' }).getAttribute('aria-checked'),
-      sections: screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    const { user } = renderScripts();
+    const first = {
+      tab: within(tabs())
+        .getByRole('radio', { name: 'Scripts & tools2' })
+        .getAttribute('aria-checked'),
+      views: screen
+        .getAllByRole('radio', { name: /^(Proposals|Kept|Tools for scripts)/ })
+        .map((radio) => [radio.textContent, radio.getAttribute('aria-checked')]),
       proposals: within(screen.getByRole('region', { name: 'Proposed' }))
         .getAllByRole('listitem')
         .map((item) => item.getAttribute('aria-label')),
+      orders: card('orders-total'),
+      keptShown: screen.queryByRole('region', { name: 'Kept' }),
+    };
+
+    // Act
+    await view(user, 'Kept');
+
+    // Assert
+    expect({
+      first,
       kept: within(screen.getByRole('region', { name: 'Kept' }))
         .getAllByRole('listitem')
         .map((item) => item.getAttribute('aria-label')),
       db: card('db-report'),
       csv: card('csv-clean'),
-      orders: card('orders-total'),
       elsewhere: screen.queryByText('other-floor'),
     }).toEqual({
-      tab: 'true',
-      sections: ['Proposed', 'Kept'],
-      proposals: ['orders-total', 'csv-clean'],
+      first: {
+        tab: 'true',
+        views: [
+          ['Proposals2', 'true'],
+          ['Kept', 'false'],
+          ['Tools for scripts', 'false'],
+        ],
+        proposals: ['orders-total', 'csv-clean'],
+        orders: [
+          'orders-totalThis floorSums the orders.Run: sh {path}Rita, from Fix the VATShow codeKeep',
+        ],
+        keptShown: null,
+      },
       kept: ['db-report', 'csv-clean'],
       db: [
         'db-reportThis floorCounts the orders per day.Run: node {path} data.dbWritten by youKept on Dec 1, 2026Show codeShare with every floor',
       ],
       csv: [
-        'csv-cleanThis floorCounts the orders per day.Run: node {path} data.dbNew version of csv-clean: keeping it changes it on every floorFrom TotalsShow codeKeep',
         'csv-cleanEvery floorIts file is goneCleans a CSV.Run: python3 {path} in.csvWritten by youKept on Dec 1, 2026Show codeKeep for this floor only',
-      ],
-      orders: [
-        'orders-totalThis floorSums the orders.Run: sh {path}Rita, from Fix the VATShow codeKeep',
       ],
       elsewhere: null,
     });
@@ -127,18 +145,35 @@ describe('ScriptsTab', () => {
     expect(screen.queryByRole('button', { name: 'Keep for this floor only' })).toBeNull();
   });
 
-  it('says no script is kept yet', () => {
+  it('says no script is kept yet, or waits for you, and opens on the kept ones then', async () => {
     // Act
-    renderScripts({ scripts: [] });
+    const { user } = renderScripts({ scripts: [] });
+    const kept = {
+      none: screen.getByText(/No scripts kept yet/).textContent,
+      badge: screen.getByRole('radio', { name: 'Scripts & tools' }).textContent,
+    };
+    await view(user, 'Proposals');
 
     // Assert
-    expect({
-      none: screen.getByText(/No scripts kept yet/).textContent,
-      badge: screen.getByRole('radio', { name: 'Scripts' }).textContent,
-    }).toEqual({
-      none: 'No scripts kept yet. People propose them when a script is worth running again.',
-      badge: 'Scripts',
+    expect({ kept, proposals: screen.getByText(/waiting for you/).textContent }).toEqual({
+      kept: {
+        none: 'No scripts kept yet. People propose them when a script is worth running again.',
+        badge: 'Scripts & tools',
+      },
+      proposals: 'No script is waiting for you.',
     });
+  });
+
+  it('shows the tools of the computer in its third view', async () => {
+    // Arrange
+    const { user } = renderScripts({ scripts: [] });
+
+    // Act
+    await view(user, 'Tools for scripts');
+    await view(user, 'Tools for scripts');
+
+    // Assert
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
   });
 
   it('keeps a proposal, drops another, moves a script to every floor and back', async () => {
@@ -149,6 +184,7 @@ describe('ScriptsTab', () => {
     // Act
     await user.click(within(proposal!).getByRole('button', { name: 'Keep' }));
     await user.click(within(proposal!).getByRole('button', { name: 'Drop' }));
+    await view(user, 'Kept');
     await user.click(screen.getByRole('button', { name: 'Share with every floor' }));
     await user.click(screen.getByRole('button', { name: 'Keep for this floor only' }));
 

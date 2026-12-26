@@ -357,13 +357,14 @@ export const docsPt: typeof docsEn = {
           t2: 'Dois limites integrados apanham comandos de instalação comuns (por exemplo, a instalação de um gestor de pacotes ou uma instalação global com npm ou pip) e todos os sudo, mesmo em confiança total. São um empurrão, não uma garantia: o cartão de proposta é o caminho para instalar uma ferramenta. Cada padrão tem o seu próprio interruptor em {nav.library}, {library.tabRules}.',
         },
         scripts: {
-          q: 'Como é que os agentes usam scripts?',
+          q: 'Como é que os agentes usam scripts e ferramentas?',
           a: 'Quando um trabalho dá sempre a mesma resposta (contar, comparar, converter, verificar), os agentes são instruídos a escrever um script curto, a corrê-lo com as suas próprias ferramentas e a ler só o resultado. O trabalho que volta, como uma tarefa que se repete, é onde procuram primeiro, e propõem guardar o script sem que lho peçam. A proposta diz o que poupa e que ferramentas usa. A poupança é uma estimativa do próprio agente, não uma medição.',
           s1: 'Um script proposto por uma pessoa aparece como um cartão na conversa da tarefa: o que faz, a poupança proposta, as ferramentas que usa e o código.',
           s2: 'Escolha {scripts.keepThisFloor} ou {scripts.keepEveryFloor} no cartão. A revisão e as Regras listam a mesma proposta, onde {scripts.keep} a guarda para este piso e {scripts.drop} a descarta; uma decisão num sítio aparece nos três.',
-          s3: 'Abra {nav.library}, escolha {library.tabRules} e depois {rules.tabScripts} para ver todas as propostas e scripts guardados, editar um ou partilhá-lo com todos os pisos.',
+          s3: 'Abra {nav.library}, escolha {library.tabRules} e depois {rules.tabScripts} para ver todas as propostas e scripts guardados, editar um ou partilhá-lo com todos os pisos. A terceira vista, {tools.viewTools}, lista as ferramentas deste computador.',
           t1: 'Cada nova tarefa do piso começa com a lista dos scripts guardados e como correr cada um, para que se corra um em vez de refazer o trabalho.',
           t2: 'O escritório nunca corre um script: as pessoas correm-nos com as suas próprias ferramentas.',
+          t3: 'A lista de ferramentas tem só nomes e versões, nunca um caminho. Cada nova tarefa começa com ela, para que os agentes usem o que está instalado e perguntem antes de instalar seja o que for. {tools.checkAgain} volta a procurar, para uma ferramenta que instalou você mesmo; precisa de uma consola emparelhada, porque corre cada ferramenta uma vez para ler a versão.',
         },
         connections: {
           q: 'Como ligo um serviço externo?',
