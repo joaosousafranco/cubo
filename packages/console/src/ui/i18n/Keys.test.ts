@@ -1,3 +1,5 @@
+import { docsEn } from './docs/DocsEn';
+import { docsPt } from './docs/DocsPt';
 import { en } from './en';
 import { pt } from './pt';
 
@@ -276,8 +278,8 @@ describe('i18n keys', () => {
 
   it('gives English and Portuguese the same keys', () => {
     // Arrange
-    const english = new Set(keysOf(en));
-    const portuguese = new Set(keysOf(pt));
+    const english = new Set(keysOf({ ...en, docs: docsEn }));
+    const portuguese = new Set(keysOf({ ...pt, docs: docsPt }));
 
     // Act
     const differ = {
@@ -291,7 +293,11 @@ describe('i18n keys', () => {
 
   it('uses every key somewhere in the code: written out, or built from a listed pattern', () => {
     // Arrange
-    const keys = [...new Set([...keysOf(en), ...keysOf(pt)].map(asked))];
+    const keys = [
+      ...new Set(
+        [...keysOf({ ...en, docs: docsEn }), ...keysOf({ ...pt, docs: docsPt })].map(asked),
+      ),
+    ];
     const built = BUILT_KEYS.map(builtPattern);
 
     // Act
