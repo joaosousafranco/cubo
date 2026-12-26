@@ -209,9 +209,8 @@ const looserWork = (input: object): boolean => {
 export const KEY_WHEN_SENSITIVE: { readonly [name: string]: (input: object) => boolean } = {
   'tasks.create': looserWork,
   'automations.create': looserWork,
-  // A person's notes go into their instructions, and their type decides what they may do.
   // Deleting the floor's folder cannot be undone.
   'floors.close': (input) => Reflect.get(input, 'deleteFolder') === true,
-  'staff.update': (input) =>
-    Reflect.get(input, 'notes') !== undefined || Reflect.get(input, 'agentTypeId') !== undefined,
+  // A person's notes go into their instructions. Their type needs no key: hiring and creating a task for a type reach the same.
+  'staff.update': (input) => Reflect.get(input, 'notes') !== undefined,
 };

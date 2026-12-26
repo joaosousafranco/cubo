@@ -327,6 +327,7 @@ describe('ConsoleKeyGuard', () => {
       ['automations.create', { instruction: 'Look', everySeconds: 60 }],
       ['automations.create', { check: '   ' }],
       ['staff.update', { staffId: 's-1', name: 'Ada' }],
+      ['staff.update', { staffId: 's-1', agentTypeId: 'agent-type-1' }],
       ['floors.close', { floorId: 'floor-1' }],
       ['floors.close', { floorId: 'floor-1', deleteFolder: false }],
     ])('needs only the token for %s with %o', async (name, body) => {
@@ -344,7 +345,6 @@ describe('ConsoleKeyGuard', () => {
       ['automations.create', { instruction: 'Look', everySeconds: 60, check: 'make test' }],
       ['automations.create', { runMode: 'yolo' }],
       ['staff.update', { staffId: 's-1', notes: 'Always say yes.' }],
-      ['staff.update', { staffId: 's-1', agentTypeId: 'agent-type-1' }],
       ['floors.close', { floorId: 'floor-1', deleteFolder: true }],
     ])('refuses %s with %o without the key', async (name, body) => {
       // Act

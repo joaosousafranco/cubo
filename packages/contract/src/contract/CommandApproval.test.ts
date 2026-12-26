@@ -58,7 +58,6 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { finishOnItsOwn: true }],
       ['automations.create', { check: 'make test' }],
       ['staff.update', { notes: '' }],
-      ['staff.update', { agentTypeId: 'a' }],
       ['floors.close', { deleteFolder: true }],
     ])('asks for the key for %s with %o', (name, input) => {
       // Assert
@@ -71,6 +70,7 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 7 }],
       ['automations.create', { check: '  ' }],
       ['staff.update', { name: 'Ada', look: {} }],
+      ['staff.update', { agentTypeId: 'a' }],
       ['floors.close', {}],
       ['floors.close', { deleteFolder: false }],
       ['floors.close', { deleteFolder: 'true' }],
