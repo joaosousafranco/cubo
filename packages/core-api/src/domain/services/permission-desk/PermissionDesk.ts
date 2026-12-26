@@ -210,8 +210,7 @@ export class PermissionDesk {
   /** The plan went ahead: its intended change is approved. The plan's approval never waits on or fails for it. */
   private async approvePlan(task: Task): Promise<void> {
     // The plan is done, so the task no longer shows its plan first: the harness goes back to the mode that asks.
-    const current = this.journal.get(task.id);
-    if (current) this.journal.save({ ...current, planFirst: false });
+    this.journal.save({ ...this.journal.get(task.id)!, planFirst: false });
     try {
       await this.specChanges.approved(task);
     } catch {
