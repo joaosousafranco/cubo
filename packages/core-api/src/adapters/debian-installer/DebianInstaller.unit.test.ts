@@ -201,6 +201,20 @@ describe('DebianInstaller', () => {
     expect(resolved?.source).toBe('Ubuntu noble main');
   });
 
+  it('ignores lines of the version table that name no place', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: { stdout: `${policy()}\n\n  nothing else to say` },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [resolved] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(resolved?.plan.version).toBe('1.7.1-3build1');
+  });
+
   it('skips the installed version’s place in the dpkg status file', async () => {
     // Arrange
     const { installer: subject } = installer({
@@ -233,6 +247,84 @@ describe('DebianInstaller', () => {
 
     // Assert
     expect(resolved?.source).toBe('Ubuntu noble main');
+  });
+
+  it('plans on Debian from the archive, its updates and security.debian.org, whose label is Debian-Security', async () => {
+    // Arrange
+    const debian = 'http://deb.debian.org/debian';
+    const security = 'http://security.debian.org/debian-security';
+    const release = 'v=12,o=Debian,a=stable-security,n=bookworm-security,l=Debian-Security,c=main';
+    const { installer: subject } = installer(
+      {
+        [POLICY]: {
+          stdout: policy({
+            candidate: '1.6-2.1+deb12u1',
+            sources: [
+              `500 ${debian} bookworm-updates/main amd64 Packages`,
+              `500 ${security} bookworm-security/main amd64 Packages`,
+            ],
+          }),
+        },
+        'apt-cache policy': {
+          stdout: files(
+            [
+              `${debian} bookworm-updates/main`,
+              'v=12,o=Debian,a=stable-updates,n=bookworm-updates,l=Debian,c=main',
+              'deb.debian.org',
+            ],
+            [`${security} bookworm-security/main`, release, 'security.debian.org'],
+          ),
+        },
+      },
+      { osRelease: 'ID=debian\n' },
+    );
+
+    // Act
+    const [resolved, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure).toBeUndefined();
+    expect(resolved?.plan.version).toBe('1.6-2.1+deb12u1');
+  });
+
+  it('refuses a release that names no label', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: { stdout: policy() },
+      'apt-cache policy': {
+        stdout: files([
+          `${ARCHIVE} noble/main`,
+          UBUNTU_RELEASE.replace(',l=Ubuntu', ''),
+          'archive.ubuntu.com',
+        ]),
+      },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
+  });
+
+  it('refuses the Debian-Security label on Ubuntu, where only Ubuntu is the label', async () => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: { stdout: policy() },
+      'apt-cache policy': {
+        stdout: files([
+          `${ARCHIVE} noble/main`,
+          UBUNTU_RELEASE.replace('l=Ubuntu', 'l=Debian-Security'),
+          'archive.ubuntu.com',
+        ]),
+      },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
   });
 
   it('plans from Debian’s archive on Debian', async () => {
@@ -346,6 +438,29 @@ describe('DebianInstaller', () => {
     // Arrange
     const { installer: subject } = installer({
       [POLICY]: { stdout },
+      'apt-cache policy': { stdout: OFFICIAL },
+    });
+
+    // Act
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
+
+    // Assert
+    expect(failure?.why).toBe('untrusted-source');
+  });
+
+  it.each([
+    ['a local file', '500 file:/srv/repo noble/main amd64 Packages'],
+    ['a local file with no suite', '500 file:/srv/repo'],
+    ['a cdrom', '500 cdrom:[Debian_12]/ bookworm/main amd64 Packages'],
+    ['a place with no host', '500 file:///srv/repo noble/main amd64 Packages'],
+  ])('refuses a candidate that is also offered from %s', async (_name, place) => {
+    // Arrange
+    const { installer: subject } = installer({
+      [POLICY]: {
+        stdout: policy({
+          sources: [`500 ${ARCHIVE} noble/main amd64 Packages`, place],
+        }),
+      },
       'apt-cache policy': { stdout: OFFICIAL },
     });
 

@@ -14,22 +14,41 @@ import { PackageProbes } from '../../domain/services/package-probes/PackageProbe
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { type ArchiveFamily, OsRelease } from '../os-release/OsRelease';
 
-/** What each archive's own package files say of themselves (`o=` and `l=`), and the hosts it is served from. */
+/**
+ * What each archive's own package files say of themselves (`o=` for the origin, `l=` for the label), and the hosts it is
+ * served from. Ubuntu's `-updates` and `-security` suites publish `Ubuntu` for both; Debian's `security.debian.org`
+ * publishes the label `Debian-Security`, with the origin `Debian`.
+ */
 const ARCHIVES: Readonly<
-  Record<ArchiveFamily, { readonly label: string; readonly hosts: readonly string[] }>
+  Record<
+    ArchiveFamily,
+    {
+      readonly label: string;
+      readonly labels: readonly string[];
+      readonly hosts: readonly string[];
+    }
+  >
 > = {
   ubuntu: {
     label: 'Ubuntu',
+    labels: ['Ubuntu'],
     hosts: ['archive.ubuntu.com', 'security.ubuntu.com', 'ports.ubuntu.com'],
   },
   debian: {
     label: 'Debian',
+    labels: ['Debian', 'Debian-Security'],
     hosts: ['deb.debian.org', 'security.debian.org', 'ftp.debian.org'],
   },
 };
 
 /** A line of the version table that opens a version: `1.7.1-3 500`, or `*** 1.6-2 100` for the installed one. */
 const VERSION_LINE = /^\s*(?:\*\*\*\s+)?(\S+)\s+\d+\s*$/;
+
+/** A line of a version's places: a priority, then where the version is offered from, then (for a remote place) its suite. */
+const PLACE_LINE = /^\s*\d+\s+(\S+)(?:\s+(\S+))?/;
+
+/** The place of the installed version: it is not a source the candidate comes from. */
+const DPKG_STATUS = '/var/lib/dpkg/status';
 
 type Source = { readonly url: string; readonly place: string };
 
@@ -127,7 +146,7 @@ export class DebianInstaller implements Installer {
       const host = this.hostOf(source.url);
       const fits =
         release?.get('o') === known.label &&
-        release.get('l') === known.label &&
+        known.labels.includes(release.get('l') ?? '') &&
         host !== undefined &&
         hosts.has(host);
       if (!fits) return Fail(refusal);
@@ -138,7 +157,11 @@ export class DebianInstaller implements Installer {
     return Ok([known.label, first?.get('a'), first?.get('c')].filter(Boolean).join(' '));
   }
 
-  /** The remote places the candidate version is offered from, in the version table of `apt-cache policy <id>`. */
+  /**
+   * The places the candidate version is offered from, in the version table of `apt-cache policy <id>`: every one but
+   * the installed version's dpkg status file. A place that is not a remote one (`file:`, `cdrom:`) is kept, so it is
+   * refused later, not ignored.
+   */
   private sourcesOf(policy: string, candidate: string): readonly Source[] {
     const lines = policy.split(/\r?\n/);
     const sources: Source[] = [];
@@ -149,8 +172,8 @@ export class DebianInstaller implements Installer {
         inCandidate = version === candidate;
         continue;
       }
-      const [, url, place] = line.trim().split(/\s+/);
-      if (inCandidate && url?.includes('://') && place) sources.push({ url, place });
+      const [, url, place] = PLACE_LINE.exec(line) ?? [];
+      if (inCandidate && url && url !== DPKG_STATUS) sources.push({ url, place: place ?? '' });
     }
     return sources;
   }
@@ -184,7 +207,7 @@ export class DebianInstaller implements Installer {
 
   private hostOf(url: string): string | undefined {
     try {
-      return new URL(url).hostname.toLowerCase();
+      return new URL(url).hostname.toLowerCase() || undefined;
     } catch {
       return undefined;
     }

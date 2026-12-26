@@ -180,10 +180,10 @@ const TOOLS: readonly CatalogueTool[] = [
 ];
 
 /** What an id of each manager looks like: a name made of the characters the manager allows, nothing a shell would read. */
-const ID_SHAPES: Readonly<Record<PackageManager, RegExp>> = {
-  brew: /^[a-z0-9][a-z0-9+._@-]{0,63}$/,
+export const ID_SHAPES: Readonly<Record<PackageManager, RegExp>> = {
+  brew: /^[a-z0-9][a-z0-9+._@-]{0,99}$/,
   apt: /^[a-z0-9][a-z0-9+.-]{1,63}$/,
-  winget: /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/,
+  winget: /^(?=.{3,128}$)[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/,
 };
 
 /** The tools Cubo knows, shipped with it: the same on every floor, because tools belong to the machine. */

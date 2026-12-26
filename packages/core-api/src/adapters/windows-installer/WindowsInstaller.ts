@@ -1,7 +1,6 @@
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
-import type { InstallPlan } from '../../domain/models/InstallPlan';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallPlans } from '../../domain/models/InstallPlans';
 import type { PackageRequest } from '../../domain/models/PackageRequest';
@@ -51,8 +50,16 @@ export class WindowsInstaller implements Installer {
       );
     }
     const found = this.read(output.stdout);
+    // No `Found … [id]` line: the answer is in a language or shape the office cannot read, which says nothing of the source.
+    if (!found.id) {
+      return Fail(
+        new ResolveFailure(
+          'probe-failed',
+          'The answer of winget about the package could not be read.',
+        ),
+      );
+    }
     if (
-      !found.id ||
       found.id.toLowerCase() !== id.toLowerCase() ||
       (found.source && found.source !== WINGET_SOURCE)
     ) {
@@ -74,15 +81,16 @@ export class WindowsInstaller implements Installer {
         ),
       );
     }
-    const [built, planFailure] = this.plans.build({
+    // The plan asks for the user's scope. A package that lists scopes and not that one installs for the machine, and Windows asks.
+    // A package that lists none keeps the user's scope too: the command forces it, so it can never raise rights by itself, and at worst winget finds no installer for it.
+    const machine = found.scopes.length > 0 && !found.scopes.includes('user');
+    const [plan, planFailure] = this.plans.build({
       method: 'winget',
       packageId: id,
       version: found.version,
+      scope: machine ? 'machine' : 'user',
     });
     if (planFailure) return Fail(new ResolveFailure('invalid', planFailure.message));
-    // The plan asks for the user's scope. A package that lists scopes and not that one installs for the machine, and Windows asks.
-    const machine = found.scopes.length > 0 && !found.scopes.includes('user');
-    const plan = machine ? this.withoutUserScope(built) : built;
     return Ok({
       plan,
       source: WINGET_SOURCE,
@@ -103,12 +111,6 @@ export class WindowsInstaller implements Installer {
   private elevation(request: PackageRequest, machine: boolean): InstallElevation {
     if (!request.known) return 'you-run-it';
     return machine ? 'os-prompt' : 'none';
-  }
-
-  private withoutUserScope(plan: InstallPlan): InstallPlan {
-    const at = plan.argv.indexOf('--scope');
-    const argv = plan.argv.filter((_, index) => index !== at && index !== at + 1);
-    return { ...plan, argv, display: this.plans.display([plan.program, ...argv]) };
   }
 
   /** What `winget show` printed, as data: the package it found, its version, publisher, homepage, description, source and the scopes it lists. */

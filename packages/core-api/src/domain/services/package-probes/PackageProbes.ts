@@ -19,8 +19,12 @@ export const NEAR_NAMES_MAX = 5;
 /** The longest piece of text taken from a manager's answer. */
 export const SAYS_MAX = 300;
 
-/** What a person cannot see: control characters, and the format characters (bidirectional controls, zero-width characters, the byte order mark). */
-const HIDDEN = /[\p{Cc}\p{Cf}]/gu;
+/**
+ * What a person cannot see or cannot tell from a plain space: control and format characters (bidirectional controls,
+ * zero-width characters, the byte order mark), every space but the plain one, variation selectors, the combining grapheme
+ * joiner and the Hangul fillers.
+ */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Variation_Selector}\u115F\u1160\u3164\uFFA0]|\u034F|(?! )\p{Z}/gu;
 
 /** The questions the installers put to a package manager, and what they do with its answers. All are read-only, by exact id, and run through the port. */
 @Injectable()
@@ -92,14 +96,29 @@ export class PackageProbes {
     return new ResolveFailure('not-found', `No ${manager} package is named ${id}.`, near);
   }
 
-  /** Plain text from a manager, cut and cleared of anything hidden; empty entries are dropped. */
+  /**
+   * Plain text from a manager, cut and cleared of anything hidden; empty entries are dropped. The homepage is kept only
+   * as an http or https address. Every value is the manager's word, not the office's: the UI must render each one as
+   * plain text, never as markup, a link it builds from the text, or a command.
+   */
   says(entries: Readonly<Record<string, string | null | undefined>>): ManagerSays {
     const said: Record<string, string> = {};
     for (const [key, value] of Object.entries(entries)) {
-      const text = (value ?? '').replace(HIDDEN, '').trim().slice(0, SAYS_MAX);
-      if (text) said[key] = text;
+      // Cut by code points, so a surrogate pair is never split.
+      const text = Array.from((value ?? '').replace(HIDDEN, '').trim())
+        .slice(0, SAYS_MAX)
+        .join('');
+      if (text && (key !== 'homepage' || this.isWebAddress(text))) said[key] = text;
     }
     return said;
+  }
+
+  private isWebAddress(text: string): boolean {
+    try {
+      return ['http:', 'https:'].includes(new URL(text).protocol);
+    } catch {
+      return false;
+    }
   }
 
   /** Up to five names from the manager's own search, each checked as an id; a search that fails gives none. */

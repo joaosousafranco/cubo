@@ -226,5 +226,46 @@ describe('PackageProbes', () => {
       expect(said.description?.startsWith('abc')).toBe(true);
       expect(Object.keys(said)).toEqual(['homepage', 'description']);
     });
+
+    it.each([
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'data:text/html,x',
+      'not a url',
+      'jqlang.org',
+    ])('drops a homepage that is not an http or https address: %s', (homepage) => {
+      // Arrange
+      const { probes: subject } = probes();
+
+      // Act
+      const said = subject.says({ homepage, description: homepage });
+
+      // Assert
+      expect(said).toEqual({ description: homepage });
+    });
+
+    it('clears the spaces that are not the plain one, the fillers and the variation selectors', () => {
+      // Arrange
+      const { probes: subject } = probes();
+
+      // Act
+      const said = subject.says({
+        description: 'a\u00A0b\u2003c\u3164d\uFE0Fe\u034Ff\u2028g h',
+      });
+
+      // Assert
+      expect(said.description).toBe('abcdefg h');
+    });
+
+    it('cuts by code points, so a surrogate pair is never split', () => {
+      // Arrange
+      const { probes: subject } = probes();
+
+      // Act
+      const said = subject.says({ description: '😀'.repeat(SAYS_MAX + 1) });
+
+      // Assert
+      expect(said.description).toBe('😀'.repeat(SAYS_MAX));
+    });
   });
 });

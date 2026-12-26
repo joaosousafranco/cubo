@@ -59,11 +59,11 @@ describe('PackageIds', () => {
     it('accepts the longest ids: 100 characters for brew and 128 for winget', () => {
       // Act
       const [brew] = packageIds.check('brew', 'a'.repeat(100));
-      const [winget] = packageIds.check('winget', 'A'.repeat(128));
+      const [winget] = packageIds.check('winget', `A.${'A'.repeat(126)}`);
 
       // Assert
       expect(brew).toBe('a'.repeat(100));
-      expect(winget).toBe('A'.repeat(128));
+      expect(winget).toBe(`A.${'A'.repeat(126)}`);
     });
   });
 

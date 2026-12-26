@@ -75,7 +75,7 @@ describe('WindowsInstaller', () => {
     expect(runner.runs.map((run) => [run.program, ...run.args])).toEqual([SHOW.split(' ')]);
   });
 
-  it('plans for the user when the package lists no scope', async () => {
+  it('plans for the user, forced by the command, when the package lists no scope: it can never raise rights by itself', async () => {
     // Arrange
     const { installer: subject } = installer({ [SHOW]: { stdout: shown() } });
 
@@ -85,6 +85,7 @@ describe('WindowsInstaller', () => {
     // Assert
     expect(resolved?.scope).toBe('user');
     expect(resolved?.plan.argv).toContain('--scope');
+    expect(resolved).toMatchObject({ elevation: 'none' });
   });
 
   it('plans for the machine, without the user scope and with Windows’ own prompt, when the package lists only that', async () => {
@@ -175,7 +176,6 @@ describe('WindowsInstaller', () => {
   it.each([
     ['a source other than winget', shown({ Source: 'msstore' })],
     ['another package than the one asked for', shown().replace('[jqlang.jq]', '[Other.jq]')],
-    ['no package header', shown().replace('Found jq [jqlang.jq]', '')],
   ])('refuses an answer with %s', async (_name, stdout) => {
     // Arrange
     const { installer: subject } = installer({ [SHOW]: { stdout } });
@@ -241,18 +241,18 @@ describe('WindowsInstaller', () => {
     expect(failure?.nearNames).toEqual(['jqlang.jq']);
   });
 
-  it('searches by the whole id when it has no dot', async () => {
+  it('says the answer could not be read, not that the source is untrusted, when it has no package header (a localised winget)', async () => {
     // Arrange
-    const show = SHOW.replace('jqlang.jq', 'jqq');
-    const { installer: subject, runner } = installer({
-      [show]: { code: 1, stderr: 'No package found matching input criteria.' },
+    const { installer: subject } = installer({
+      [SHOW]: { stdout: shown().replace('Found jq [jqlang.jq]', 'Encontrado jq') },
     });
 
     // Act
-    await subject.resolve({ tool: 'jqq', ids: {} });
+    const [, failure] = await subject.resolve({ tool: 'jq', ids: {}, known: jq });
 
     // Assert
-    expect(runner.runs.at(-1)?.args.slice(0, 2)).toEqual(['search', 'jqq']);
+    expect(failure?.why).toBe('probe-failed');
+    expect(failure?.message).toBe('The answer of winget about the package could not be read.');
   });
 
   it.each([
