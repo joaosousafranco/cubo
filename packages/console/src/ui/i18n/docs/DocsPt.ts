@@ -442,7 +442,7 @@ export const docsPt: typeof docsEn = {
           s4: 'Um evento cuja hora difere mais de cinco minutos da do relógio do escritório, ou cuja assinatura está errada, é recusado com 401 e o seu id não fica registado, por isso o emissor pode enviá-lo outra vez, já corrigido.',
           s5: 'Para aceitar emissores de outros computadores, inicie o escritório com --host e --remote-events. O escudo da fonte tem então de estar ligado: uma fonte que não assina recusa-os.',
           t1: 'Uma nova chave de assinatura termina a antiga já, tal como desativar a assinatura e voltar a ativá-la. Um novo segredo deixa a chave de assinatura como está.',
-          t2: 'Os emissores remotos ficam desligados, a não ser que inicie o escritório com --remote-events. Mesmo assim, só as fontes que assinam os aceitam, e os navegadores continuam recusados. Ponha um reencaminhador no computador de quem envia, e não atrás de um proxy que esteja neste: um proxy neste computador faz todos os emissores parecerem locais.',
+          t2: 'Os emissores remotos ficam desligados, a não ser que inicie o escritório com --remote-events. Mesmo assim, só as fontes que assinam os aceitam, e os navegadores continuam recusados. Um pedido que chega por um proxy deste computador (um Host que não é o deste computador, ou um cabeçalho de reencaminhamento) também conta como remoto, por isso precisa de uma fonte que assine.',
           t3: 'Mantenha certo o relógio do computador que envia: um timestamp com mais de cinco minutos de diferença é recusado.',
         },
       },

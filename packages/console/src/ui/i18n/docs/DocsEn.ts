@@ -440,7 +440,7 @@ export const docsEn = {
           s4: 'An event whose time is more than five minutes from the office’s clock, or whose signature is wrong, is refused with 401 and its id is not remembered, so the sender can send it again right.',
           s5: 'To take senders on other computers, start the office with --host and --remote-events. The shield on a source then has to be on: a source that does not sign refuses them.',
           t1: 'A new signing key ends the old one at once, and so does turning signing off and on again. A new secret leaves the signing key as it is.',
-          t2: 'Remote senders are off unless you start the office with --remote-events. Even then, only the sources that sign take them, and browsers are still refused. Put a forwarder on the sender’s computer rather than behind a proxy that sits on this one: a proxy on this computer makes every sender look local.',
+          t2: 'Remote senders are off unless you start the office with --remote-events. Even then, only the sources that sign take them, and browsers are still refused. A request that comes through a proxy on this computer (a Host that is not this computer’s, or a forwarding header) counts as remote too, so it needs a source that signs.',
           t3: 'Keep the clock of the sending computer right: a timestamp more than five minutes off is refused.',
         },
       },

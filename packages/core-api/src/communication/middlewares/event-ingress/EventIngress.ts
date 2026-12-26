@@ -28,6 +28,15 @@ const BROWSER_HEADERS: ReadonlySet<string> = new Set([
   'sec-fetch-dest',
   'sec-fetch-user',
 ]);
+/** What a proxy or a forwarder adds when it passes a request on. */
+const FORWARDING_HEADERS = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  'via',
+];
 const FETCH_MODE = 'sec-fetch-mode';
 /** The one Sec-Fetch-Mode Node's own fetch sends; a browser's navigation or no-cors request sends another. */
 const NODE_FETCH_MODE = 'cors';
@@ -153,8 +162,11 @@ export class EventIngress {
     }
     if (unauthorized) return { status: 503, code: 'storage' };
     known(source.id);
-    // A sender on another computer proves itself with a signature, not only a secret that may have travelled in the clear.
-    if (!local && !source.signing) return { status: 403, code: 'unsigned-remote' };
+    // A sender that may have come from another computer proves itself with a signature, not only a secret that may have
+    // travelled in the clear. A proxy on this computer makes a remote sender's peer local, so with remote senders on a request
+    // counts as direct only when its Host is this computer's and nothing says it was forwarded.
+    if (this.remote.allowed && !source.signing && !this.direct(request, local))
+      return { status: 403, code: 'unsigned-remote' };
     const [, held] = await this.intake.take(source);
     if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
     if (held) return this.tooMany(held, 'rate');
@@ -262,6 +274,15 @@ export class EventIngress {
       const lower = name.toLowerCase();
       return BROWSER_HEADERS.has(lower) || (lower === FETCH_MODE && value !== NODE_FETCH_MODE);
     });
+  }
+
+  /** A request made from this computer to this computer: a local peer, a Host that is this computer's, no sign of a hop. */
+  private direct(request: IngressRequest, local: boolean): boolean {
+    return (
+      local &&
+      this.guard.isLoopback(request.headers.host) &&
+      !FORWARDING_HEADERS.some((name) => name in request.headers)
+    );
   }
 
   /** The peer of the connection itself: no header says who the sender is. */

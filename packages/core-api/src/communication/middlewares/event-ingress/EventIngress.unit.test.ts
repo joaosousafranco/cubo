@@ -720,6 +720,50 @@ describe('EventIngress', () => {
       expect([response.statusCode, response.result, request.chunksRead]).toEqual([403, 'peer', 0]);
     });
 
+    it.each([
+      ['a Host that is not this computer’s', { host: 'office.example:4517' }],
+      ['X-Forwarded-For', { 'x-forwarded-for': '203.0.113.9' }],
+      ['Forwarded', { forwarded: 'for=203.0.113.9' }],
+      ['X-Forwarded-Host', { 'x-forwarded-host': 'office.example' }],
+      ['X-Real-IP', { 'x-real-ip': '203.0.113.9' }],
+      ['Via', { via: '1.1 proxy' }],
+    ])(
+      'refuses an unsigned source a local proxy passes on with %s, with the switch on',
+      async (_name, headers) => {
+        // Arrange
+        const test = await door('0.0.0.0', true);
+
+        // Act
+        const { response, request } = await test.post({ headers, body: [issue('evt-1')] });
+
+        // Assert
+        expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+          403,
+          'unsigned-remote',
+          0,
+        ]);
+      },
+    );
+
+    it('takes what a local proxy passes on for a source that signs, with the switch on', async () => {
+      // Arrange
+      const test = await signingDoor('0.0.0.0', true);
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({
+        headers: {
+          host: 'office.example:4517',
+          'x-forwarded-for': '203.0.113.9',
+          ...test.sign(body, 'evt-1'),
+        },
+        body: [body],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
     it('does not take the address a proxy says the sender has for the sender’s own', async () => {
       // Arrange
       const test = await door('0.0.0.0', true);
