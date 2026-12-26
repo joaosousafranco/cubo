@@ -13,10 +13,12 @@ import { WorkshopsController } from './workshops.controller';
 
 describe('WorkshopsController', () => {
   let app: INestApplication;
+  let build: (fromConsole: boolean) => Promise<INestApplication>;
   let workshops: Workshops;
 
   beforeEach(async () => {
     workshops = mock<Workshops>({
+      markNotFromConsole: vi.fn(),
       start: vi.fn().mockResolvedValue(Ok({ id: 'workshop-1' })),
       send: answering(),
       stop: answering(),
@@ -24,10 +26,13 @@ describe('WorkshopsController', () => {
       save: answering(),
       close: answering(),
     });
-    app = await communicationTestingApp({
-      controllers: [WorkshopsController],
-      providers: [{ provide: Workshops, useValue: workshops }],
-    });
+    build = (fromConsole) =>
+      communicationTestingApp({
+        fromConsole,
+        controllers: [WorkshopsController],
+        providers: [{ provide: Workshops, useValue: workshops }],
+      });
+    app = await build(true);
   });
 
   afterEach(async () => {
@@ -129,6 +134,30 @@ describe('WorkshopsController', () => {
           failure: { name: 'FloorNotFoundFailure', floorId: 'nope' },
         });
       });
+    });
+  });
+  describe('a message that does not come from the console', () => {
+    it('marks the conversation when workshops.send does not come from a paired console, before the message', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'workshops.send', { workshopId: 'workshop-1', text: 'More' });
+
+      // Assert
+      expect({
+        marked: vi.mocked(workshops.markNotFromConsole).mock.calls,
+        sent: vi.mocked(workshops.send).mock.calls.length,
+      }).toEqual({ marked: [['workshop-1']], sent: 1 });
+    });
+
+    it('leaves the conversation unmarked when workshops.send comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'workshops.send', { workshopId: 'workshop-1', text: 'More' });
+
+      // Assert
+      expect(vi.mocked(workshops.markNotFromConsole).mock.calls).toEqual([]);
     });
   });
 });

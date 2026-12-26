@@ -23,6 +23,7 @@ import type {
   TerminalHistoryView,
 } from '@cubo/contract/contract/OfficeSnapshot';
 import type { SlotsView, UsageQuery, UsageReportView } from '@cubo/contract/contract/Usage';
+import { CONSOLE_KEY_HEADER, CONSOLE_KEY_REQUIRED } from '@cubo/contract/kernel/ConsoleKey';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { Fail, Failure, HttpSafeClient, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { z } from 'zod';
@@ -33,9 +34,6 @@ import type { EventHandlers, FileAddress, OfficeClient } from '../../domain/port
 import type { ConsoleSession } from '../console-session/ConsoleSession';
 import type { ResponseSchemas } from '../response-schemas/ResponseSchemas';
 import type { ServerEventStream } from '../server-event-stream/ServerEventStream';
-
-/** The header that carries the console key. */
-const CONSOLE_KEY_HEADER = 'Cubo-Console-Key';
 
 class ServerReplyFailure extends Failure {
   constructor(
@@ -63,6 +61,14 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     return this.session.start();
   }
 
+  holdsKey(): Promise<boolean | undefined> {
+    return this.session.holdsKey();
+  }
+
+  onKeyGiven(listener: () => void): () => void {
+    return this.session.onKey((held) => held && listener());
+  }
+
   protected async getHeaders(): Promise<Set<[string, string]>> {
     const headers = new Set<[string, string]>([
       ['Authorization', `Bearer ${this.token()}`],
@@ -86,7 +92,7 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
         body: JSON.stringify(input),
       },
     );
-    if (failure) return Fail(failure);
+    if (failure) return Fail(this.keyRefused(failure));
     return reply.ok ? Ok(reply.value) : Fail(new OfficeFailure(reply.failure));
   }
 
@@ -230,6 +236,12 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
   ): Promise<Result<T, OfficeFailure>> {
     const [value, failure] = await this.fetch(path, schema, ServerReplyFailure, options);
     return failure ? Fail(this.officeFailureFrom(failure)) : Ok(value);
+  }
+
+  /** The office refuses a command it needs the paired console for: the key this tab held is no longer one it knows. */
+  private keyRefused(failure: OfficeFailure): OfficeFailure {
+    if (failure.view.name === CONSOLE_KEY_REQUIRED) this.session.forgetKey();
+    return failure;
   }
 
   private token(): string {

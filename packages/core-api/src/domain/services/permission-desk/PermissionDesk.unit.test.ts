@@ -457,7 +457,7 @@ describe('PermissionDesk', () => {
 
     async function asked(
       answerMidTurn: FloorLead['answerMidTurn'],
-      task: Task = aTask({ status: 'working' }),
+      task: Task = aTask({ status: 'working', runMode: 'streamlined' }),
     ) {
       const clock = new FixedClock();
       const journal = new TaskJournal(
@@ -561,6 +561,32 @@ describe('PermissionDesk', () => {
     });
 
     describe('error handling', () => {
+      it.each([
+        ['manual', undefined],
+        ['plan', undefined],
+        ['streamlined', PRESET_LEVELS.careful],
+      ] as const)(
+        'leaves a question of a task pinned to careful mode (%s) to the user alone',
+        async (runMode, levels) => {
+          // Arrange
+          const task = aTask({ status: 'working', runMode, ...(levels ? { levels } : {}) });
+          const { journal, director, permissions } = await asked(
+            async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
+            task,
+          );
+
+          // Act
+          void permissions.ask('task-1', QUESTION);
+          await flush();
+
+          // Assert
+          expect({
+            asked: director.mock.calls.length,
+            status: journal.get('task-1')?.status,
+          }).toEqual({ asked: 0, status: 'waiting' });
+        },
+      );
+
       it('never asks the director about folder access, a question before the session, or a permission', async () => {
         // Arrange
         const access = {
@@ -576,13 +602,12 @@ describe('PermissionDesk', () => {
         }));
         const starting = await asked(
           async () => ({ kind: 'answered', optionId: 'choice:0', by: 'Marta' }),
-          aTask({ status: 'starting' }),
+          aTask({ status: 'starting', runMode: 'streamlined' }),
         );
-        const permission = await asked(async () => ({
-          kind: 'answered',
-          optionId: 'ok',
-          by: 'Marta',
-        }));
+        const permission = await asked(
+          async () => ({ kind: 'answered', optionId: 'ok', by: 'Marta' }),
+          aTask({ status: 'working' }),
+        );
 
         // Act
         void folder.permissions.ask('task-1', { ...QUESTION, access });

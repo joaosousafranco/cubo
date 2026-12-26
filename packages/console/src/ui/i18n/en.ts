@@ -27,6 +27,14 @@ export const en = {
     used: 'This link was already used. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs, for a new one.',
     expired:
       'This link has expired. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs, for a new one.',
+    again: {
+      banner: 'Approvals need this browser paired again',
+      how: 'Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+      title: 'Pair this browser to approve',
+      dialog:
+        'This needs your approval, and the office no longer knows this browser as your console. Nothing was changed. Open Cubo again, then click once more.',
+      close: 'Got it',
+    },
   },
   nav: {
     more: 'More',
@@ -381,6 +389,7 @@ export const en = {
     question: '{{name}} asks you to choose',
     recommends: '{{name}} recommends this one.',
     answeredBy: 'answered by {{name}}, the floor director',
+    notFromConsole: 'A message here did not come from your console',
     permissionOutcome: {
       allowed: 'Allowed',
       denied: 'Denied',

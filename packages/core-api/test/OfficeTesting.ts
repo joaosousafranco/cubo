@@ -19,9 +19,11 @@ import { AccessTokenFile } from '../src/adapters/access-token-file/AccessTokenFi
 import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
+import { ConsoleOrigins } from '../src/domain/models/ConsoleOrigins';
 import type { Task } from '../src/domain/models/Task';
 import { ConsoleLinkChannel } from '../src/domain/ports/ConsoleLinkChannel';
 import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
+import { ConsolePairing } from '../src/domain/services/console-pairing/ConsolePairing';
 import { TasksService } from '../src/domain/services/tasks-service/TasksService';
 import { quietLogger } from './CommunicationTesting';
 import { FakeConsoleLinkChannel } from './FakeConsoleLinkChannel';
@@ -32,6 +34,9 @@ function portOf(address: AddressInfo | string | null): number {
 }
 
 /** The fake ACP agent every end-to-end test runs, never a real one or this computer's credentials. */
+/** The port a console is said to be served from when the office does not listen: nothing opens it. */
+const UNBOUND_PORT = 4599;
+
 export const FAKE_AGENT = join(__dirname, 'fixtures/fake-acp-agent.mts');
 
 /** What `harnesses.create` takes to run the fake agent, with the environment it reads. */
@@ -58,6 +63,7 @@ export class OfficeTesting {
   private app: INestApplication | undefined;
   private token = '';
   private port = 0;
+  private key: string | undefined;
   /** What the office printed when it began listening (`start({ listen: true })`). */
   startupLines: string[] = [];
   private started = false;
@@ -113,6 +119,8 @@ export class OfficeTesting {
       this.port = portOf(server.address());
       this.startupLines = lifecycle.listening({ host: '127.0.0.1', port: this.port });
     } else {
+      // Nothing listens, but a request still comes from a page of the console's origin, so the guard has one to compare.
+      app.get(ConsoleOrigins).listen({ host: '127.0.0.1', port: UNBOUND_PORT }, false);
       await app.init();
     }
   }
@@ -127,6 +135,7 @@ export class OfficeTesting {
     await app.close();
     if (this.started) await app.get(OfficeLifecycle).stop();
     this.started = false;
+    this.key = undefined;
   }
 
   /**
@@ -153,7 +162,17 @@ export class OfficeTesting {
 
   /** The origin the console is served from on this office's port. */
   get consoleOrigin(): string {
-    return `http://127.0.0.1:${this.port}`;
+    return `http://127.0.0.1:${this.port || UNBOUND_PORT}`;
+  }
+
+  /** A key this office holds, as a console paired with it has one: made when asked for the first time since it started. */
+  get consoleKey(): string {
+    if (this.key === undefined) {
+      const pairing = this.get(ConsolePairing);
+      const [paired] = pairing.exchange(pairing.mintCode());
+      this.key = paired!.key;
+    }
+    return this.key;
   }
 
   /** What `POST /api/pair` answers for a code, with no token, as a page of `origin` (the console's by default, none for `null`) sends it. */
@@ -165,13 +184,44 @@ export class OfficeTesting {
     return { status: response.status, body: response.body };
   }
 
-  /** Runs a command through `POST /api/commands/<name>` and gives back the envelope it answered. */
+  /** Runs a command as a paired console does, through `POST /api/commands/<name>`, and gives back the envelope it answered. */
   async run(name: string, body?: object): Promise<CommandResult> {
     const response = await this.api()
       .post(`/api/commands/${name}`)
+      .set({ 'Cubo-Console-Key': this.consoleKey, Origin: this.consoleOrigin })
       .send(body ?? {});
     expect(response.status).toBe(200);
     return response.body;
+  }
+
+  /** Runs a command with the office's token alone, as anything that can read the token's file could: what `POST` answers, with its status. */
+  async runWithToken(
+    name: string,
+    body?: object,
+  ): Promise<{ status: number; body: CommandResult }> {
+    const response = await this.api()
+      .post(`/api/commands/${name}`)
+      .send(body ?? {});
+    return { status: response.status, body: response.body };
+  }
+
+  /** Whether the office says it holds `key`, asked with the token as a console asks. */
+  async holdsKey(key: string): Promise<boolean> {
+    const response = await this.api().get('/api/pair/status').set('Cubo-Console-Key', key);
+    return response.body.paired;
+  }
+
+  /** Runs a command as a console that holds `key` does (it may be one the office no longer holds). */
+  async runWithKey(
+    key: string,
+    name: string,
+    body?: object,
+  ): Promise<{ status: number; body: CommandResult }> {
+    const response = await this.api()
+      .post(`/api/commands/${name}`)
+      .set({ 'Cubo-Console-Key': key, Origin: this.consoleOrigin })
+      .send(body ?? {});
+    return { status: response.status, body: response.body };
   }
 
   /** The files under the office's data folder whose text holds `text`, relative to it. */

@@ -88,10 +88,12 @@ export class PermissionDesk {
     }
     const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
-    // the floor's director as well, without keeping it waiting any longer.
+    // the floor's director as well, without keeping it waiting any longer, unless the task is pinned to careful mode:
+    // then only the user answers.
     if (full.question) {
       const waiting = this.wait(task, full, 'shape');
-      if (!full.access && task.status !== 'starting') void this.askDirector(task, full);
+      if (!full.access && task.status !== 'starting' && !this.permissionPolicy.isCareful(task))
+        void this.askDirector(task, full);
       return waiting;
     }
     if (this.reachesOffice(full)) {

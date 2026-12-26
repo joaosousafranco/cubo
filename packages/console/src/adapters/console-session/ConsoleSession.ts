@@ -15,12 +15,14 @@ const FRAGMENT = /^#pair=([\w-]+)$/;
 /** The keys the token was kept under before a session was a tab's own: gone once the page loads. */
 const LEGACY_KEYS = ['cubo.token', 'xp-office.token'];
 
+/** What a tab keeps and hands another, and is given when it pairs: the token and the key. */
 const sessionSchema = z.object({ token: z.string().min(1), key: z.string().min(1) });
 const pairedSchema = sessionSchema;
 const statusSchema = z.object({ paired: z.boolean() });
 const refusalSchema = z.object({ reason: z.enum(['unknown', 'expired', 'used', 'too-many']) });
 
-type Session = z.infer<typeof sessionSchema>;
+/** What this tab holds: the key is gone once the office refuses it, and the token stays so it can read and chat on. */
+type Session = { readonly token: string; readonly key?: string };
 
 export type SessionLocation = { readonly href: string; readonly hash: string };
 export type SessionHistory = { replaceState(data: unknown, unused: string, url: string): void };
@@ -49,6 +51,7 @@ export class ConsoleSession {
   private starting: Promise<PairingOutcome> | undefined;
   /** Set while this tab waits for another tab to hand it the session. */
   private waiting: (() => void) | undefined;
+  private readonly listeners = new Set<(held: boolean) => void>();
 
   constructor(
     private readonly location: SessionLocation,
@@ -71,9 +74,40 @@ export class ConsoleSession {
     return this.current()?.token;
   }
 
-  /** The console key, once this tab is paired. */
+  /** The console key, once this tab is paired and until the office refuses it. */
   key(): string | undefined {
     return this.current()?.key;
+  }
+
+  /** Tells when a key arrives (another tab paired, or this one did) and when the office refuses the one this tab holds. */
+  onKey(listener: (held: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The office refused the key: the tab keeps its token, so it reads and chats on, but holds no key until one arrives. */
+  forgetKey(): void {
+    const session = this.current();
+    if (!session?.key) return;
+    // Only this tab's memory keeps the token: a reload asks to pair, as it does after the office started again.
+    this.session = { token: session.token };
+    this.store.remove(SESSION);
+    for (const listener of this.listeners) listener(false);
+  }
+
+  /** Whether the office still holds this tab's key: `undefined` when it could not say. */
+  async holdsKey(): Promise<boolean | undefined> {
+    const session = this.current();
+    if (!session) return undefined;
+    const reply = await this.send(new URL(STATUS_PATH, this.location.href).toString(), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        ...(session.key ? { [CONSOLE_KEY_HEADER]: session.key } : {}),
+      },
+    }).catch(() => undefined);
+    const status = statusSchema.safeParse(await reply?.json().catch(() => undefined));
+    return reply?.ok && status.success ? status.data.paired : undefined;
   }
 
   /** Where the office's event socket listens for a token. */
@@ -120,7 +154,10 @@ export class ConsoleSession {
   private async stillPaired(session: Session): Promise<PairingOutcome> {
     const reply = await this.send(new URL(STATUS_PATH, this.location.href).toString(), {
       method: 'GET',
-      headers: { Authorization: `Bearer ${session.token}`, [CONSOLE_KEY_HEADER]: session.key },
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        ...(session.key ? { [CONSOLE_KEY_HEADER]: session.key } : {}),
+      },
     }).catch(() => undefined);
     const status = statusSchema.safeParse(await reply?.json().catch(() => undefined));
     const refused = reply?.status === 401 || reply?.status === 403;
@@ -172,10 +209,10 @@ export class ConsoleSession {
     if (data !== null && typeof data === 'object' && 'kind' in data) {
       if (data.kind === ASK.kind) {
         const session = this.current();
-        if (session) this.channel.postMessage({ kind: SESSION, ...session });
+        if (session?.key) this.channel.postMessage({ kind: SESSION, ...session });
         return;
       }
-      const given = sessionSchema.safeParse(data);
+      const given = pairedSchema.safeParse(data);
       if (data.kind === SESSION && given.success) {
         this.keep(given.data);
         this.waiting?.();
@@ -184,10 +221,11 @@ export class ConsoleSession {
     }
   }
 
-  private keep(session: Session): void {
+  private keep(session: z.infer<typeof sessionSchema>): void {
     this.session = session;
     this.loaded = true;
     this.store.write(SESSION, JSON.stringify(session));
+    for (const listener of this.listeners) listener(true);
   }
 
   private current(): Session | undefined {

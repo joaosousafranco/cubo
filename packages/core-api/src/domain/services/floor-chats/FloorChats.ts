@@ -126,6 +126,12 @@ export class FloorChats {
       }));
   }
 
+  /** Marks the conversation: the message that follows did not come from the paired console. */
+  markNotFromConsole(chatId: string): void {
+    const chat = this.chats.get(chatId);
+    if (chat) this.book.add(chat.floorId, chatId, { kind: 'unpaired' });
+  }
+
   transcript(
     chatId: string,
   ): Promise<Result<readonly TranscriptEntry[], FloorChatNotFoundFailure | StorageFailure>> {

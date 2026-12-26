@@ -6,7 +6,10 @@ import {
   createTestingModule,
 } from '@jsfsi-core/ts-nestjs';
 import {
+  type CanActivate,
+  type ExecutionContext,
   type INestApplication,
+  Injectable,
   type LoggerService,
   type MiddlewareConsumer,
   Module,
@@ -15,10 +18,12 @@ import {
   type Provider,
   type Type,
 } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
+import type { Response } from 'express';
 import request from 'supertest';
-
 import { configOfficeModuleSetup } from '../src/app/office-configuration.service';
+import { FROM_CONSOLE } from '../src/communication/middlewares/console-key/ConsoleKeyGuard';
 
 /** Keeps the expected logs (a 500 the catch-all filter reports) out of the test output. */
 export const quietLogger: LoggerService = {
@@ -30,7 +35,24 @@ export const quietLogger: LoggerService = {
   fatal: () => undefined,
 };
 
+/** Stands in for `ConsoleKeyGuard`: says whether every request comes from a paired console, as the test chooses. */
+function consoleSaying(fromConsole: boolean): Type<CanActivate> {
+  @Injectable()
+  class ConsoleSaying implements CanActivate {
+    canActivate(context: ExecutionContext): boolean {
+      context.switchToHttp().getResponse<Response>().locals[FROM_CONSOLE] = fromConsole;
+      return true;
+    }
+  }
+  return ConsoleSaying;
+}
+
 export type CommunicationParts = {
+  /**
+   * Whether the requests come from a paired console (the default), or not; `by-guard` leaves it to a `ConsoleKeyGuard`
+   * the test provides.
+   */
+  readonly fromConsole?: boolean | 'by-guard';
   readonly controllers?: Type[];
   readonly providers?: Provider[];
   /** Applied to every route, as `AppModule` applies the request guard. */
@@ -41,8 +63,17 @@ function communicationModule({
   controllers = [],
   providers = [],
   middlewares = [],
+  fromConsole = true,
 }: CommunicationParts): Type {
-  @Module({ imports: [appConfigModuleSetup(), configOfficeModuleSetup()], controllers, providers })
+  const guards: Provider[] =
+    fromConsole === 'by-guard'
+      ? []
+      : [{ provide: APP_GUARD, useClass: consoleSaying(fromConsole) }];
+  @Module({
+    imports: [appConfigModuleSetup(), configOfficeModuleSetup()],
+    controllers,
+    providers: [...guards, ...providers],
+  })
   class CommunicationTestModule implements NestModule {
     configure(consumer: MiddlewareConsumer): void {
       if (middlewares.length > 0) consumer.apply(...middlewares).forRoutes('*');

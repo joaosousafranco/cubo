@@ -13,6 +13,7 @@ import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
 import { TasksService } from '../../../domain/services/tasks-service/TasksService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TemporaryStaff } from '../../../domain/services/temporary-staff/TemporaryStaff';
+import { FromConsole } from '../../middlewares/console-key/from-console.decorator';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult, settled } from '../commands/commands.mappers';
 import { staffingCheckView, taskStartView } from './tasks.mappers';
@@ -68,7 +69,9 @@ export class TasksController {
   @Command('tasks.send')
   async send(
     @CommandInput('tasks.send') { taskId, text, attachments }: ParsedCommand<'tasks.send'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    if (!fromConsole) this.tasks.markNotFromConsole(taskId);
     return commandResult(
       await this.tasks.byYou(taskId, () => this.tasks.send(taskId, text, attachments)),
     );
@@ -130,7 +133,9 @@ export class TasksController {
   @Command('tasks.steer')
   async steer(
     @CommandInput('tasks.steer') { taskId, text, attachments }: ParsedCommand<'tasks.steer'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    if (!fromConsole) this.tasks.markNotFromConsole(taskId);
     return commandResult(
       await this.tasks.byYou(taskId, () => this.tasks.steer(taskId, text, attachments)),
     );

@@ -927,6 +927,20 @@ Who: software-engineer
     });
   });
 
+  describe('#markNotFromConsole', () => {
+    it('writes a mark into the task’s conversation', async () => {
+      // Arrange
+      const office = await loaded({ tasks: [aTask({ status: 'idle' })] });
+
+      // Act
+      office.tasksService.markNotFromConsole('task-1');
+
+      // Assert
+      const [entries] = await office.tasksService.transcript('task-1');
+      expect(entries?.map((entry) => entry.kind)).toEqual(['unpaired']);
+    });
+  });
+
   describe('happy path', () => {
     it('marks interrupted work as stopped when the office opens again', async () => {
       const office = await loaded({

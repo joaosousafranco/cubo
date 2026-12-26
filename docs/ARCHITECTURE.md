@@ -143,7 +143,7 @@ A real ACP agent fixture (`packages/core-api/test/fixtures/fake-acp-agent.mts`) 
 - the files, usage and terminal-history reads, and `/mcp` for the agents' office tools
 - the built console (`packages/console/dist`), with an `index.html` fallback for client-side routes
 
-`RequestGuardMiddleware` enforces the bearer token and the loopback `Host` check on every route (see the README's security model); the events gateway runs the same check on each WebSocket connection.
+`RequestGuardMiddleware` enforces the bearer token and the loopback `Host` check on every route (see the README's security model); the events gateway runs the same check on each WebSocket connection. `ConsoleKeyGuard` (an `APP_GUARD`) then asks the commands that `COMMAND_APPROVAL` in the contract does not call plain for the paired console's key (the `Cubo-Console-Key` header, from a console origin) as well as the token, and refuses them with 403 `ConsoleKeyRequiredFailure` otherwise. A message to an agent without the key is let through and marked in the conversation. [Decision 0008](decisions/0008-console-pairing-for-approvals.md) has the reasons.
 
 ## Console
 

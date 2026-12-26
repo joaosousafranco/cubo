@@ -723,6 +723,11 @@ export class TasksService {
     return this.runner.interrupt(taskId);
   }
 
+  /** Marks the conversation: the message that follows did not come from the paired console. */
+  markNotFromConsole(taskId: string): void {
+    this.journal.addEntry(taskId, { kind: 'unpaired' });
+  }
+
   /** Adds a message to the work under way: it cuts the running turn short and goes at once. Otherwise it is a message. */
   async steer(
     taskId: string,

@@ -1,3 +1,4 @@
+import { COMMAND_APPROVAL } from '@cubo/contract/contract/CommandApproval';
 import { COMMANDS, type CommandName } from '@cubo/contract/contract/Commands';
 import {
   applyDecorators,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { NeedsConsoleKey } from '../../middlewares/console-key/needs-console-key.decorator';
 import { CommandExceptionFilter } from './CommandExceptionFilter';
 import { InvalidCommandException } from './InvalidCommandException';
 
@@ -18,9 +20,20 @@ import { InvalidCommandException } from './InvalidCommandException';
 export const CommandsController = (): ClassDecorator =>
   applyDecorators(Controller('api/commands'), UseFilters(CommandExceptionFilter));
 
-/** The handler of one command: `POST /api/commands/<name>`, answered 200 whatever the outcome (see `commandResult`). */
-export const Command = (name: CommandName): MethodDecorator =>
-  applyDecorators(Post(name), HttpCode(HttpStatus.OK));
+/**
+ * The handler of one command: `POST /api/commands/<name>`, answered 200 whatever the outcome (see `commandResult`). A
+ * command that `COMMAND_APPROVAL` does not call plain also needs the paired console's key.
+ */
+export const Command = (name: CommandName): MethodDecorator => {
+  const approval = COMMAND_APPROVAL[name];
+  return applyDecorators(
+    Post(name),
+    HttpCode(HttpStatus.OK),
+    ...(approval === 'plain'
+      ? []
+      : [NeedsConsoleKey({ when: approval === 'key' ? 'always' : 'looser', command: name })]),
+  );
+};
 
 /**
  * The command's input, parsed with its schema from the contract. This is the documented exception to the `SafeBody` rule:

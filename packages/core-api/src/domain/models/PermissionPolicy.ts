@@ -52,6 +52,11 @@ export class PermissionPolicy {
     };
   }
 
+  /** Whether a task's dial is the careful preset's: such a task is answered by the person alone, never by the floor's director. */
+  isCareful(task: Pick<Task, 'runMode' | 'levels' | 'planFirst'>): boolean {
+    return this.autonomy.presetOf(this.autonomyOf(task).levels) === 'careful';
+  }
+
   /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */
   actionKindOf(
     request: Pick<PermissionRequest, 'toolKind' | 'actionKind' | 'title' | 'detail'>,

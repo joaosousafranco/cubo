@@ -193,7 +193,8 @@ export class ResponseSchemas {
       return undefined;
     const direct = this.failureView.safeParse(value);
     if (direct.success) return direct.data;
-    return this.failureViewIn(value.error);
+    // A refused command's envelope (`{ ok: false, failure }`) comes in the body of an HTTP failure.
+    return this.failureViewIn(value.failure) ?? this.failureViewIn(value.error);
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {

@@ -198,6 +198,12 @@ export class Workshops {
     return Ok(workshop);
   }
 
+  /** Marks the conversation: the message that follows did not come from the paired console. */
+  markNotFromConsole(workshopId: string): void {
+    if (this.workshops.has(workshopId))
+      this.book.add(WORKSHOPS_FLOOR, workshopId, { kind: 'unpaired' });
+  }
+
   /** Another message for the workshop's agent; refused while it still answers. */
   async send(
     workshopId: string,

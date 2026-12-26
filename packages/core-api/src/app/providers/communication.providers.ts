@@ -1,4 +1,5 @@
 import type { Provider, Type } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 
 import { AgentTypesController } from '../../communication/controllers/agent-types/agent-types.controller';
 import { AppsController } from '../../communication/controllers/apps/apps.controller';
@@ -42,6 +43,7 @@ import { WorkshopsController } from '../../communication/controllers/workshops/w
 import { BrowserStreamGateway } from '../../communication/gateways/browser/BrowserStreamGateway';
 import { EventsGateway } from '../../communication/gateways/events/EventsGateway';
 import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
+import { ConsoleKeyGuard } from '../../communication/middlewares/console-key/ConsoleKeyGuard';
 import { RequestGuard } from '../../communication/middlewares/request-guard/RequestGuard';
 import { RequestGuardMiddleware } from '../../communication/middlewares/request-guard/RequestGuardMiddleware';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -57,6 +59,7 @@ export const communicationProviders: Provider[] = [
   BrowserStreamGateway,
   RequestGuard,
   RequestGuardMiddleware,
+  { provide: APP_GUARD, useClass: ConsoleKeyGuard },
 ];
 
 /**

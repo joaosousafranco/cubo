@@ -3,6 +3,7 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Workshops } from '../../../domain/services/workshops/Workshops';
+import { FromConsole } from '../../middlewares/console-key/from-console.decorator';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult } from '../commands/commands.mappers';
 
@@ -31,7 +32,9 @@ export class WorkshopsController {
   @Command('workshops.send')
   async send(
     @CommandInput('workshops.send') { workshopId, text }: ParsedCommand<'workshops.send'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
+    if (!fromConsole) this.workshops.markNotFromConsole(workshopId);
     return commandResult(await this.workshops.send(workshopId, text));
   }
 
