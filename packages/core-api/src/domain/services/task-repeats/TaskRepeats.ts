@@ -77,11 +77,13 @@ export class TaskRepeats {
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     const gone = this.checkGone(input, task.floorId);
     if (gone) return Fail(gone);
-    // The person's schedule tools have no event trigger to give or take: the one the user set stays as it is.
+    // The person's schedule tools have no event trigger to give or take: the one the user set stays as it is, and with it the
+    // office hours that hold its events, which they cannot clear or widen.
     const onEvent = input.onEvent ?? task.repeat?.onEvent;
+    const hours = task.repeat?.onEvent ? task.repeat.hours : input.hours;
     const [scheduled, invalid] = this.repeat.scheduleRepeat(
       task,
-      { ...input, ...(onEvent ? { onEvent } : {}) },
+      { ...input, ...(onEvent ? { onEvent } : {}), hours },
       this.clock.now(),
     );
     if (invalid) return Fail(invalid);

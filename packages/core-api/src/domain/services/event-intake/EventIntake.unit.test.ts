@@ -281,6 +281,7 @@ describe('EventIntake', () => {
         test.eventSecrets,
         test.eventRateLimits,
         test.eventPayload,
+        test.eventFilter,
         test.eventHistory,
         new EventRounds(
           test.journal,
@@ -291,7 +292,9 @@ describe('EventIntake', () => {
           test.eventSourceRecords,
           test.officeSecrets,
           test.eventBlock,
+          test.eventFilter,
           test.ids,
+          test.clock,
         ),
         test.journal,
         test.notices,
@@ -323,6 +326,56 @@ describe('EventIntake', () => {
         sessions: test.runtime.sessions.length,
         outcome: test.eventLogRecords.find(SOURCE_ID)?.history.map(({ outcome }) => outcome),
       }).toEqual({ failure: undefined, sessions: 0, outcome: ['noMatch'] });
+    });
+
+    it('starts nothing for an event whose data fails a condition, and writes a no match line (AC-4)', async () => {
+      // Arrange
+      const test = await office([
+        anAutomation({
+          onEvent: {
+            sourceId: SOURCE_ID,
+            types: ['issue.opened'],
+            conditions: [{ field: 'label', op: 'equals', value: 'bug' }],
+          },
+        }),
+      ]);
+
+      // Act
+      const [, failure] = await test.eventIntake.receive(
+        test.source,
+        eventBody({ type: 'issue.opened', id: 'evt-1', data: { label: 'docs' } }),
+      );
+      await flush();
+
+      // Assert
+      expect({
+        failure,
+        sessions: test.runtime.sessions.length,
+        outcome: test.eventLogRecords.find(SOURCE_ID)?.history.map(({ outcome }) => outcome),
+      }).toEqual({ failure: undefined, sessions: 0, outcome: ['noMatch'] });
+    });
+
+    it('starts a round for an event whose data holds the condition', async () => {
+      // Arrange
+      const test = await office([
+        anAutomation({
+          onEvent: {
+            sourceId: SOURCE_ID,
+            types: ['issue.opened'],
+            conditions: [{ field: 'label', op: 'equals', value: 'bug' }],
+          },
+        }),
+      ]);
+
+      // Act
+      await test.eventIntake.receive(
+        test.source,
+        eventBody({ type: 'issue.opened', id: 'evt-1', data: { label: 'bug' } }),
+      );
+      await flush();
+
+      // Assert
+      expect(test.runtime.sessions.flatMap((session) => session.prompts).length).toBe(1);
     });
 
     it('answers the same for a paused automation, starts nothing and writes a line', async () => {

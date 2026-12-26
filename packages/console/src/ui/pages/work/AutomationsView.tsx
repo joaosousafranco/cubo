@@ -4,6 +4,7 @@ import {
   TRIGGER_KINDS,
   type TriggerKind,
 } from '@cubo/contract/kernel/Automations';
+import type { EventCondition } from '@cubo/contract/kernel/EventSources';
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { useInjection } from '@jsfsi-core/ts-react';
 import type { TFunction } from 'i18next';
@@ -24,6 +25,7 @@ import { NativeSelect } from '../../components/primitives/select';
 import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
+import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
 import { everyText, repeatStatusText } from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
@@ -61,6 +63,8 @@ type Draft = {
   readonly eventTypes: string;
   /** The data fields the user let through; kept as they are while editing. */
   readonly eventFields: readonly string[] | undefined;
+  /** What an event's data must meet to start a round. */
+  readonly eventConditions: readonly EventCondition[];
 };
 
 function draftOf(
@@ -88,6 +92,7 @@ function draftOf(
     eventSource: repeat?.onEvent?.sourceId ?? firstSource,
     eventTypes: repeat?.onEvent?.types.join(', ') ?? '',
     eventFields: repeat?.onEvent?.fields,
+    eventConditions: repeat?.onEvent?.conditions ?? [],
   };
 }
 
@@ -130,6 +135,7 @@ function repeatOf(repeats: Repeats, draft: Draft) {
           onEvent: {
             sourceId: draft.eventSource,
             types: eventTypesOf(draft),
+            ...(draft.eventConditions.length > 0 ? { conditions: [...draft.eventConditions] } : {}),
             ...(draft.eventFields ? { fields: [...draft.eventFields] } : {}),
           },
         }
@@ -185,7 +191,10 @@ function AutomationForm({
     minutes <= 1440 &&
     (draft.trigger !== 'failingCheck' || draft.ruleId !== '') &&
     (draft.trigger !== 'app' || draft.appStep !== '') &&
-    (!draft.eventOn || (draft.eventSource !== '' && eventTypesOf(draft).length > 0)) &&
+    (!draft.eventOn ||
+      (draft.eventSource !== '' &&
+        eventTypesOf(draft).length > 0 &&
+        conditionsComplete(draft.eventConditions))) &&
     (!draft.hoursOn || hoursReady(repeats, draft));
 
   const save = async (event: FormEvent) => {
@@ -350,6 +359,10 @@ function AutomationForm({
               />
               <p className="text-xs text-muted-foreground">{t('automations.eventTypesHint')}</p>
             </div>
+            <EventConditions
+              conditions={draft.eventConditions}
+              onChange={(eventConditions) => set({ eventConditions })}
+            />
             <p className="text-xs text-muted-foreground">
               {t('automations.eventMode')}: {t('automations.eventModeCareful')}
             </p>
@@ -419,6 +432,9 @@ function AutomationForm({
               />
             </div>
           </div>
+        )}
+        {draft.hoursOn && draft.eventOn && (
+          <p className="pl-11 text-xs text-muted-foreground">{t('automations.eventHoursHint')}</p>
         )}
       </div>
       {!task && (

@@ -650,7 +650,9 @@ export function testOffice(options: TestOfficeOptions = {}) {
     eventSourceRecords,
     officeSecrets,
     models.eventBlock,
+    models.eventFilter,
     ids,
+    clock,
   );
   const eventIntake = new EventIntake(
     eventSourceRecords,
@@ -658,6 +660,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     eventSecrets,
     eventRateLimits,
     models.eventPayload,
+    models.eventFilter,
     eventHistory,
     eventRounds,
     journal,
@@ -1053,6 +1056,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     eventRateLimits,
     repeatModel: models.repeat,
     eventBlock: models.eventBlock,
+    eventFilter: models.eventFilter,
     eventPayload: models.eventPayload,
     checks,
     branches,

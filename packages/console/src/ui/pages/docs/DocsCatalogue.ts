@@ -100,7 +100,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
     icon: BookOpen,
     topics: [
       { id: 'playbooks', steps: 3, tips: 1 },
-      { id: 'rules', steps: 3, tips: 1 },
+      { id: 'rules', steps: 3, tips: 2 },
       { id: 'scripts', steps: 3, tips: 3 },
       { id: 'connections', steps: 2, tips: 2 },
       { id: 'apps', steps: 3, tips: 1 },
@@ -113,7 +113,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'harness', steps: 4, tips: 1 },
       { id: 'usage', steps: 2, tips: 1 },
       { id: 'themeLanguage', steps: 2, tips: 1 },
-      { id: 'eventSources', steps: 6, tips: 3 },
+      { id: 'eventSources', steps: 7, tips: 3 },
     ],
   },
   {

@@ -25,6 +25,7 @@ import { DeckExport } from '../src/domain/models/DeckExport';
 import { DepartmentFit } from '../src/domain/models/DepartmentFit';
 import { DesignRules } from '../src/domain/models/DesignRules';
 import { EventBlock } from '../src/domain/models/EventBlock';
+import { EventFilter } from '../src/domain/models/EventFilter';
 import { EventLogs } from '../src/domain/models/EventLogs';
 import { EventPayload } from '../src/domain/models/EventPayload';
 import { EventPin } from '../src/domain/models/EventPin';
@@ -159,6 +160,7 @@ export class TestModels {
   readonly outsideText = new OutsideText();
   readonly payloadSecrets = new PayloadSecrets();
   readonly eventBlock = new EventBlock(this.payloadSecrets, this.outsideText);
+  readonly eventFilter = new EventFilter();
   readonly eventPayload = new EventPayload();
   readonly eventLogs = new EventLogs();
   readonly permissionPolicy = new PermissionPolicy(this.autonomy, this.eventPin);

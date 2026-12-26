@@ -514,4 +514,194 @@ describe('EventRounds', () => {
       },
     ]);
   });
+
+  describe('office hours', () => {
+    // The hours read the computer's own time: a Saturday and a Monday of December 2026, built in local time.
+    const SATURDAY = new Date(2026, 11, 12, 10, 0).toISOString();
+    const MONDAY = new Date(2026, 11, 14, 9, 0).toISOString();
+    const WORKDAYS = { days: [1, 2, 3, 4, 5], from: 540, to: 1080 };
+    /** Far past the cap: the cap does not depend on the count, and a test stays fast. */
+    const HELD_FLOOD = 300;
+    const closed = async () => {
+      const test = await office([anAutomation({ hours: WORKDAYS })]);
+      test.clock.set(SATURDAY);
+      return test;
+    };
+
+    it('holds a matching event that comes outside the hours, and starts one round when they open', async () => {
+      // Arrange
+      const test = await closed();
+      await test.send('evt-1');
+      await test.send('evt-2');
+      await test.eventRounds.drain();
+      await flush();
+      const outside = test.prompts().length;
+
+      // Act
+      test.clock.set(MONDAY);
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      const [prompt] = test.prompts();
+      expect({
+        outside,
+        rounds: test.prompts().length,
+        newestFirst: prompt!.indexOf('evt-2') < prompt!.indexOf('evt-1'),
+        count: prompt!.includes('2 events, newest first.'),
+      }).toEqual({ outside: 0, rounds: 1, newestFirst: true, count: true });
+    });
+
+    it('starts nothing one minute before the hours open', async () => {
+      // Arrange
+      const test = await closed();
+      await test.send('evt-1');
+
+      // Act
+      test.clock.set(new Date(2026, 11, 14, 8, 59).toISOString());
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      expect(test.prompts()).toEqual([]);
+    });
+
+    it('starts at once an event that comes while the hours are open', async () => {
+      // Arrange
+      const test = await office([anAutomation({ hours: WORKDAYS })]);
+      test.clock.set(MONDAY);
+
+      // Act
+      await test.send('evt-1');
+      await flush();
+
+      // Assert
+      expect(test.prompts().length).toBe(1);
+    });
+
+    it('starts at once an event for an automation with no hours, whatever the day', async () => {
+      // Arrange
+      const test = await office();
+      test.clock.set(SATURDAY);
+
+      // Act
+      await test.send('evt-1');
+      await flush();
+
+      // Assert
+      expect(test.prompts().length).toBe(1);
+    });
+
+    it('writes a held line, then says in the history that the round came with the hours', async () => {
+      // Arrange
+      const test = await closed();
+      await test.send('evt-1');
+
+      // Act
+      test.clock.set(MONDAY);
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      expect(
+        test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, id, reason }) => [outcome, id, reason]),
+      ).toEqual([
+        ['held', 'evt-1', undefined],
+        ['round', undefined, 'hours-opened'],
+      ]);
+    });
+
+    it('does not say the round came with the hours for an event that never waited for them', async () => {
+      // Arrange
+      const test = await office([anAutomation({ hours: WORKDAYS })], true);
+      test.clock.set(MONDAY);
+      await test.send('evt-1');
+
+      // Act
+      test.between();
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      expect(
+        test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, reason }) => [outcome, reason]),
+      ).toEqual([['queued', undefined]]);
+    });
+
+    it('keeps at most 20 held events however many come, and counts the rest as dropped (TM-30)', async () => {
+      // Arrange
+      const test = await closed();
+      const [task] = test.journal.all();
+      const event = (index: number) => ({
+        sourceId: SOURCE_ID,
+        type: 'issue.opened',
+        id: `evt-${index}`,
+        receivedAt: SATURDAY,
+        size: 10,
+      });
+
+      // Act
+      for (let index = 1; index <= HELD_FLOOD; index += 1)
+        await test.eventRounds.offer(task!, event(index));
+      test.clock.set(MONDAY);
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      const prompt = test.prompts()[0]!;
+      expect({
+        count: prompt.includes('20 events, newest first.'),
+        dropped: prompt.includes(`${HELD_FLOOD - MAX_WAITING_EVENTS} earlier events were dropped.`),
+        oldest: prompt.includes(`"evt-${HELD_FLOOD - MAX_WAITING_EVENTS}"`),
+        kept: prompt.includes(`"evt-${HELD_FLOOD - MAX_WAITING_EVENTS + 1}"`),
+      }).toEqual({ count: true, dropped: true, oldest: false, kept: true });
+    });
+
+    it('keeps a marker of the held events, and reports them lost if the office stops first (D6)', async () => {
+      // Arrange
+      const test = await closed();
+      await test.send('evt-1');
+      await test.send('evt-2');
+
+      // Act
+      await test.eventRounds.recover();
+
+      // Assert
+      expect(
+        test.eventLogRecords.find(SOURCE_ID)?.history.filter(({ outcome }) => outcome === 'lost'),
+      ).toEqual([
+        {
+          at: SATURDAY,
+          outcome: 'lost',
+          taskId: 'task-1',
+          lost: [
+            { type: 'issue.opened', id: 'evt-1' },
+            { type: 'issue.opened', id: 'evt-2' },
+          ],
+        },
+      ]);
+    });
+
+    it('does not start a round that waited for the hours while the automation is paused', async () => {
+      // Arrange
+      const test = await closed();
+      await test.send('evt-1');
+      test.journal.change('task-1', (task) => ({
+        ...task,
+        repeat: { ...task.repeat!, paused: true },
+      }));
+
+      // Act
+      test.clock.set(MONDAY);
+      await test.eventRounds.drain();
+      await flush();
+
+      // Assert
+      expect(test.prompts()).toEqual([]);
+    });
+  });
 });

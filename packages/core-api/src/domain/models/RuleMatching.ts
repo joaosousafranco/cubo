@@ -138,7 +138,11 @@ export class RuleMatching {
     return new RegExp(`^${source}$`, 'i');
   }
 
-  /** A command pattern: `*` stands for anything; it matches anywhere in the command, whatever the case and spacing. */
+  /**
+   * A command pattern: `*` stands for anything; it matches anywhere in the command, whatever the case and spacing. A
+   * pattern that starts with a word character starts at a word boundary, so `sudo` stops `/usr/bin/sudo ls` and
+   * `$(sudo ls)` but not `cat visudo.txt`.
+   */
   commandPattern(pattern: string): RegExp {
     const source = pattern
       .trim()
@@ -146,6 +150,7 @@ export class RuleMatching {
       .split('*')
       .map((piece) => this.escapeRegExp(piece).replace(/\?/g, '\\?'))
       .join('.*');
-    return new RegExp(source, 'i');
+    const boundary = /^\w/.test(source) ? '(?<![A-Za-z0-9_])' : '';
+    return new RegExp(`${boundary}${source}`, 'i');
   }
 }
