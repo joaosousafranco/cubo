@@ -430,11 +430,11 @@ export const docsEn = {
         },
         newLink: {
           q: 'How do I get a new link to open Cubo?',
-          a: 'Each time you ask, the running office makes a fresh link to its console. It only does so for the person who runs it: from the tray app or from the terminal where it runs, never from a web page.',
+          a: 'Each time you ask, the running office makes a fresh link to its console. You ask from the tray app or from the terminal where it runs.',
           s1: 'With the tray app, choose Open Cubo in its menu: it asks the office for a fresh link and opens it. Starting the app again does the same.',
           s2: 'In the terminal where Cubo runs, press Enter: it prints a new link, and opens it when Cubo was started to open the browser.',
           t1: 'The terminal says “Press Enter for a new console link.” when Enter works there.',
-          t2: 'Nothing on the web makes a link, so another program on this computer cannot ask the office for one over the network.',
+          t2: 'No web page or web request can ask the office for a new link.',
         },
       },
     },

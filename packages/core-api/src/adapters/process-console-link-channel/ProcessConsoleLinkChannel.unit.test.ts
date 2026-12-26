@@ -11,13 +11,21 @@ const URL = 'http://127.0.0.1:4517/?token=abc';
 type Heard = (message: unknown) => void;
 
 /** The office's process as the channel sees it: a parent's channel when `ipc`, a terminal when `tty`. */
-function processWith({ ipc, tty }: { ipc: boolean; tty: boolean }) {
+function processWith({
+  ipc,
+  tty,
+  connected = true,
+}: {
+  ipc: boolean;
+  tty: boolean;
+  connected?: boolean;
+}) {
   const sent: object[] = [];
   const written: string[] = [];
   const listeners: Heard[] = [];
   const stdin = Object.assign(new PassThrough(), { isTTY: tty });
   const host = {
-    ...(ipc ? { send: (message: object) => sent.push(message) } : {}),
+    ...(ipc ? { send: (message: object) => sent.push(message), connected } : {}),
     on: (_event: 'message', listener: Heard) => listeners.push(listener),
     stdin,
     stdout: { write: (text: string) => written.push(text) },
@@ -65,6 +73,22 @@ describe('ProcessConsoleLinkChannel', () => {
         sent: [{ kind: 'console-link', url: URL }],
         written: [],
       });
+    });
+
+    it('sends nothing, and does not fall back to the terminal, once the parent closed the channel', () => {
+      // Arrange
+      const fake = processWith({ ipc: true, tty: true, connected: false });
+      const { channel, launcher } = channelOn(fake, { open: true });
+
+      // Act
+      channel.send(URL);
+
+      // Assert
+      expect({
+        sent: fake.sent,
+        written: fake.written,
+        opened: vi.mocked(launcher.open).mock.calls,
+      }).toEqual({ sent: [], written: [], opened: [] });
     });
 
     it.each([

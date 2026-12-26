@@ -50,7 +50,8 @@ New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you to a first finished
 ## Download
 
 Cubo comes as a desktop app for macOS, Windows and Linux. It lives in the tray (the menu bar on macOS): it starts the
-office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again, or choosing **Open Cubo**, opens the browser at a fresh link the running office makes.
+office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again, or choosing
+**Open Cubo**, opens the browser at a fresh link the running office makes.
 
 | System | Package |
 | --- | --- |

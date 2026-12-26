@@ -12,6 +12,8 @@ import { BrowserLauncher } from '../browser-launcher/BrowserLauncher';
 /** What the channel uses of the office's process: its parent's channel (when it has a parent), its terminal. */
 export type ChannelProcess = {
   readonly send?: (message: object) => unknown;
+  /** False once the parent closed the channel; `send` stays defined then, and sending would crash the process. */
+  readonly connected?: boolean;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   readonly stdin: Readable & { readonly isTTY?: boolean };
   readonly stdout: { write(text: string): unknown };
@@ -36,6 +38,7 @@ export class ProcessConsoleLinkChannel extends ConsoleLinkChannel {
     super();
   }
 
+  /** Enter is off when stdin is not a terminal (for example Git Bash/mintty), and the hint is hidden then. */
   get keyboard(): boolean {
     return !this.host.send && this.host.stdin.isTTY === true;
   }
@@ -52,10 +55,12 @@ export class ProcessConsoleLinkChannel extends ConsoleLinkChannel {
 
   send(url: string): void {
     if (this.host.send) {
-      this.host.send({ kind: CONSOLE_LINK, url });
+      // Started with a channel: the answer only goes back over it, and nowhere when the parent already closed it.
+      if (this.host.connected) this.host.send({ kind: CONSOLE_LINK, url });
       return;
     }
     this.host.stdout.write(`Cubo console link: ${url}\n`);
+    // Dev opens too (the start itself leaves it to the dev server): Enter asked for a link, so the person wants the page.
     if (this.config.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!.CUBO_OPEN) this.launcher.open(url);
   }
 

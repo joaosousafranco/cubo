@@ -432,11 +432,11 @@ export const docsPt: typeof docsEn = {
         },
         newLink: {
           q: 'Como obtenho uma ligação nova para abrir o Cubo?',
-          a: 'De cada vez que pede, o escritório em execução cria uma ligação nova para a sua consola. Fá-lo apenas para quem o executa: pela app da barra de menus ou pelo terminal onde corre, nunca a partir de uma página web.',
+          a: 'De cada vez que pede, o escritório em execução cria uma ligação nova para a sua consola. Pede-a pela app da barra de menus ou pelo terminal onde corre.',
           s1: 'Com a app da barra de menus, escolha Abrir o Cubo no menu: ela pede ao escritório uma ligação nova e abre-a. Iniciar a app outra vez faz o mesmo.',
           s2: 'No terminal onde o Cubo corre, prima Enter: ele escreve uma ligação nova e abre-a quando o Cubo foi iniciado para abrir o navegador.',
           t1: 'O terminal diz “Press Enter for a new console link.” quando o Enter funciona nele.',
-          t2: 'Nada na web cria uma ligação, por isso outro programa deste computador não consegue pedi-la ao escritório pela rede.',
+          t2: 'Nenhuma página web nem pedido web pode pedir ao escritório uma ligação nova.',
         },
       },
     },
