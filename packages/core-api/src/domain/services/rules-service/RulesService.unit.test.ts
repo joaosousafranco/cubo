@@ -642,6 +642,20 @@ describe('RulesService', () => {
       'pip3 install --break-system-packages x',
       'pipx install x',
       'sudo pip install x',
+      'xargs apt install jq',
+      'apt -y install jq',
+      'apt-get -y install jq',
+      'npm -g install x',
+      'npm --global install x',
+      'snap install x',
+      'gem install x',
+      'choco install x',
+      'scoop install x',
+      'dnf -y install x',
+      'yum install x',
+      'pacman -S x',
+      'zypper install x',
+      'apk add x',
     ])(
       'refuses the install command %s with the install limit, whatever the dial',
       async (command) => {
@@ -670,6 +684,9 @@ describe('RulesService', () => {
       'brew --version',
       'winget --version',
       'ls -la',
+      'cat visudo.txt',
+      'git commit -m "adapt install docs"',
+      'echo issu - x',
     ])('lets the project-local or harmless command %s pass', async (command) => {
       // Arrange
       const { service } = setup();
@@ -689,7 +706,7 @@ describe('RulesService', () => {
       const task = aTask();
       const titleOf = async (command: string) => (await service.broken(task, run(command)))?.title;
       const before = {
-        sudo: await titleOf('sudo ls'),
+        sudo: await titleOf('/usr/bin/sudo ls'),
         doas: await titleOf('doas ls'),
         runas: await titleOf('runas /user:admin cmd'),
         su: await titleOf('su - root'),
@@ -700,7 +717,7 @@ describe('RulesService', () => {
         ...service.list().filter((rule) => rule.id.startsWith('builtin:no-sudo')),
       ].map((rule) => service.update(rule.id, { off: true })[1]);
       const after = {
-        sudo: await titleOf('sudo ls'),
+        sudo: await titleOf('/usr/bin/sudo ls'),
         install: await titleOf('sudo apt-get install jq'),
       };
 
