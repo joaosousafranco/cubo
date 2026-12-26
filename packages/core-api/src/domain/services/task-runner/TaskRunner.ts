@@ -110,6 +110,12 @@ export class TaskRunner {
   private readonly warm = new WeakSet<AgentSession>();
   private readonly harnessOf = new WeakMap<AgentSession, string>();
   private readonly stopRequests = new Set<string>();
+  /** The tasks whose harness is being set back to the mode that asks, so a second report adds no second reset. */
+  private readonly modeResets = new Set<string>();
+  /** The mode the harness last reported while its task's reset ran: a reset it undid is run again. */
+  private readonly modeReports = new Map<string, string>();
+  /** The tasks already told that their harness has no mode that asks, which is said once. */
+  private readonly unaskedTasks = new Set<string>();
   /** Tasks whose session closes when the turn running now ends, because their person changed. */
   private readonly recycling = new Set<string>();
   /** What each live session was opened with: its instructions (for the types and skills), and their digest (as sent). */
@@ -313,7 +319,7 @@ export class TaskRunner {
     }
     if (!resumedContext && this.journal.get(taskId)!.usage)
       this.journal.change(taskId, (task) => this.taskLifecycle.contextStartedOver(task));
-    await this.applyRunMode(taskId);
+    await this.applyRunMode(taskId, 'start');
     // Dismissed while its run mode was set: the task is closed and its session gone, so no turn starts.
     if (this.journal.get(taskId)!.status === 'closed') {
       this.stopRequests.delete(taskId);
@@ -692,6 +698,12 @@ export class TaskRunner {
           this.turnWatch.heard(task.id, activity);
           this.journal.record(task.id, activity);
           if (activity.type === 'compaction') this.compacted(task.id, activity.record);
+          // The harness moved its own mode (a plan approved, say): the office puts it back to the mode that asks.
+          if (activity.type === 'controls' && activity.controls.currentModeId !== undefined) {
+            if (this.modeResets.has(task.id))
+              this.modeReports.set(task.id, activity.controls.currentModeId);
+            void this.applyRunMode(task.id, 'reset');
+          }
         },
         onPermission: (request) => this.permissions.ask(task.id, request),
       },
@@ -1180,7 +1192,10 @@ export class TaskRunner {
     if (inEventRound) this.journal.save({ ...this.journal.get(taskId)!, eventRound: true });
   }
 
-  private async applyRunMode(taskId: string): Promise<void> {
+  private async applyRunMode(
+    taskId: string,
+    reason: 'start' | 'change' | 'reset' = 'change',
+  ): Promise<void> {
     const session = this.sessions.get(taskId);
     if (!session) {
       return;
@@ -1190,20 +1205,106 @@ export class TaskRunner {
     if (!context) {
       return;
     }
-    const controls = this.taskLifecycle.controlsOf(task);
-    // The harness runs in the mode that asks, so the office's dial and limits decide; plan first starts in plan mode.
+    // Read anew: reports and an approved plan that came while the context resolved have moved the mode and the dial.
+    const current = this.journal.get(taskId)!;
+    const controls = this.taskLifecycle.controlsOf(current);
+    // The harness runs in the mode that asks, so the office's dial and limits decide; plan first runs in plan mode until its
+    // plan is approved, which clears the flag.
     const modeId = this.harnessRules.resolveModeId(
       context.harness,
-      this.permissionPolicy.autonomyOf(task).planFirst ? 'plan' : 'manual',
+      this.permissionPolicy.autonomyOf(current).planFirst ? 'plan' : 'manual',
       controls.modes,
     );
+    if (reason === 'reset') {
+      await this.keepAskingMode(taskId, session, modeId, controls.currentModeId);
+      return;
+    }
     if (!modeId || modeId === controls.currentModeId) {
+      return;
+    }
+    // A harness with modes that cannot be set to the one that asks does not run: it would run without asking.
+    if (reason === 'start') {
+      await this.holdAskingMode(taskId, session, modeId, false);
       return;
     }
     const [, failure] = await session.setMode(modeId);
     if (!failure) {
       this.journal.record(taskId, { type: 'controls', controls: { currentModeId: modeId } });
     }
+  }
+
+  /**
+   * The harness moved its own mode: the office puts it back to the mode that asks, trying twice. When it cannot, it stops the
+   * task rather than let it run in a mode that does not ask. A harness with no mode that asks is said so once and left be.
+   * Reports that arrive while a reset is under way add no second reset.
+   */
+  private async keepAskingMode(
+    taskId: string,
+    session: AgentSession,
+    modeId: string | undefined,
+    currentModeId: string | undefined,
+  ): Promise<void> {
+    if (modeId === undefined) {
+      if (!this.unaskedTasks.has(taskId)) {
+        this.unaskedTasks.add(taskId);
+        this.journal.addEntry(taskId, {
+          kind: 'notice',
+          severity: 'warning',
+          text: 'office:no-asking-mode',
+        });
+      }
+      return;
+    }
+    if (modeId === currentModeId || this.modeResets.has(taskId)) {
+      return;
+    }
+    await this.holdAskingMode(taskId, session, modeId, true);
+  }
+
+  /** Sets the mode that asks, and stops the task, saying so, when it cannot be kept there. */
+  private async holdAskingMode(
+    taskId: string,
+    session: AgentSession,
+    modeId: string,
+    reset: boolean,
+  ): Promise<void> {
+    this.modeResets.add(taskId);
+    try {
+      if (await this.setAskingMode(taskId, session, modeId)) {
+        this.journal.record(taskId, { type: 'controls', controls: { currentModeId: modeId } });
+        if (reset)
+          this.journal.addEntry(taskId, {
+            kind: 'notice',
+            severity: 'warning',
+            text: 'office:mode-set-back',
+          });
+        return;
+      }
+      this.journal.addEntry(taskId, {
+        kind: 'notice',
+        severity: 'warning',
+        text: 'office:mode-not-kept',
+      });
+      await this.stop(taskId);
+    } finally {
+      this.modeResets.delete(taskId);
+      this.modeReports.delete(taskId);
+    }
+  }
+
+  /** At most two tries: one fails when the harness refuses, or reports a mode other than the one set while it ran. */
+  private async setAskingMode(
+    taskId: string,
+    session: AgentSession,
+    modeId: string,
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      this.modeReports.delete(taskId);
+      const [, failure] = await session.setMode(modeId);
+      const reported = this.modeReports.get(taskId);
+      if (!failure && (reported === undefined || reported === modeId)) return true;
+    }
+    return false;
   }
 
   private fail(

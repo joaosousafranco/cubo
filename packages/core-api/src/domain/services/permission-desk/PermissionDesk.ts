@@ -12,7 +12,12 @@ import {
   PermissionPolicy,
   type TaskAutonomy,
 } from '../../models/PermissionPolicy';
-import type { PermissionOption, PermissionRequest, Task } from '../../models/Task';
+import type {
+  PermissionOption,
+  PermissionOptionKind,
+  PermissionRequest,
+  Task,
+} from '../../models/Task';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskLifecycle } from '../../models/TaskLifecycle';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
@@ -28,6 +33,9 @@ import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
+/** The office answers every request once and keeps the trust itself: only these answers are shown or sent. */
+const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'];
+const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
 type Waiting = {
@@ -86,7 +94,21 @@ export class PermissionDesk {
     if (!task) {
       return CANCELLED;
     }
-    const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
+    const full: PermissionRequest = {
+      ...request,
+      options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
+      requestedAt: this.clock.now(),
+    };
+    // With no once-answer left, nobody could answer it: it is refused, like when nobody can answer at all.
+    if (request.options.length > 0 && full.options.length === 0) {
+      this.journal.addEntry(taskId, {
+        kind: 'permission',
+        title: full.title,
+        outcome: 'auto-denied',
+        rule: NO_ONCE_ANSWER,
+      });
+      return CANCELLED;
+    }
     // An automation that starts on events, and what comes of it, runs careful: only the user answers, no director.
     const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
@@ -193,6 +215,8 @@ export class PermissionDesk {
 
   /** The plan went ahead: its intended change is approved. The plan's approval never waits on or fails for it. */
   private async approvePlan(task: Task): Promise<void> {
+    // The plan is done, so the task no longer shows its plan first: the harness goes back to the mode that asks.
+    this.journal.save({ ...this.journal.get(task.id)!, planFirst: false });
     try {
       await this.specChanges.approved(task);
     } catch {
@@ -323,11 +347,9 @@ export class PermissionDesk {
     pending.resolve(CANCELLED);
   }
 
-  /** Refuses once where the request offers it, else for good; with no refusal on offer, the request is cancelled. */
+  /** Refuses once where the request offers it; with no refusal on offer, the request is cancelled. */
   private refusalOf(request: PermissionRequest): PermissionDecision {
-    const option =
-      request.options.find((o) => o.kind === 'reject_once') ??
-      request.options.find((o) => o.kind === 'reject_always');
+    const option = request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : CANCELLED;
   }
 }

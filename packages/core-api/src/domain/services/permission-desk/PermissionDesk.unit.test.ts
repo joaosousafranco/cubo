@@ -106,6 +106,130 @@ describe('PermissionDesk', () => {
       expect(failure).toEqual(new UnknownPermissionOptionFailure('maybe'));
     });
 
+    it('keeps only the once-options of a request, so the console never sees an always option', async () => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working' })]);
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        options: [
+          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+          { id: 'ok', name: 'Allow', kind: 'allow_once' },
+          { id: 'never', name: 'Never', kind: 'reject_always' },
+          { id: 'no', name: 'Deny', kind: 'reject_once' },
+        ],
+      });
+      await flush();
+
+      // Assert
+      expect(journal.get('task-1')!.pendingPermission!.options).toEqual([
+        { id: 'ok', name: 'Allow', kind: 'allow_once' },
+        { id: 'no', name: 'Deny', kind: 'reject_once' },
+      ]);
+    });
+
+    it('drops a kind it does not know, keeping only the once-options', async () => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working' })]);
+
+      // Act
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        options: [
+          // A kind a later protocol version may add arrives off the wire: it is not shown or sent either.
+          JSON.parse('{"id":"later","name":"Later","kind":"allow_later"}'),
+          { id: 'ok', name: 'Allow', kind: 'allow_once' },
+        ],
+      });
+      await flush();
+
+      // Assert
+      expect(journal.get('task-1')!.pendingPermission!.options).toEqual([
+        { id: 'ok', name: 'Allow', kind: 'allow_once' },
+      ]);
+    });
+
+    it('refuses at once a request that offers only always-options, and says so in the journal', async () => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working' })]);
+
+      // Act
+      const decision = await permissions.ask('task-1', {
+        ...REQUEST,
+        options: [
+          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+          { id: 'never', name: 'Never', kind: 'reject_always' },
+        ],
+      });
+
+      // Assert
+      expect({
+        decision,
+        status: journal.get('task-1')!.status,
+        pending: journal.get('task-1')!.pendingPermission,
+        entries: ((await journal.transcript('task-1'))[0] ?? []).filter(
+          (e) => e.kind === 'permission',
+        ),
+      }).toEqual({
+        decision: { outcome: 'cancelled' },
+        status: 'working',
+        pending: undefined,
+        entries: [
+          expect.objectContaining({
+            title: 'Run tests',
+            outcome: 'auto-denied',
+            rule: 'The agent offered no one-time answer.',
+          }),
+        ],
+      });
+    });
+
+    it('refuses an answer that names an always option', async () => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working' })]);
+      void permissions.ask('task-1', {
+        ...REQUEST,
+        options: [
+          { id: 'forever', name: 'Always allow', kind: 'allow_always' },
+          { id: 'ok', name: 'Allow', kind: 'allow_once' },
+        ],
+      });
+      await flush();
+
+      // Act
+      const [, failure] = permissions.answer('task-1', 'forever');
+
+      // Assert
+      expect(failure).toEqual(new UnknownPermissionOptionFailure('forever'));
+      expect(journal.get('task-1')!.status).toBe('waiting');
+    });
+
+    it('shows a plan approval only its once-options', async () => {
+      // Arrange
+      const { permissions, journal } = await desk([aTask({ status: 'working', runMode: 'plan' })]);
+
+      // Act
+      void permissions.ask('task-1', {
+        id: 'plan-1',
+        title: 'Ready to code?',
+        toolKind: 'switch_mode',
+        options: [
+          { id: 'auto', name: 'Yes, and auto-accept', kind: 'allow_always' },
+          { id: 'manual', name: 'Yes, and approve edits manually', kind: 'allow_once' },
+          { id: 'keep', name: 'No, keep planning', kind: 'reject_once' },
+        ],
+      });
+      await flush();
+
+      // Assert
+      const pending = journal.get('task-1')!.pendingPermission!;
+      expect({ plan: pending.planApproval, options: pending.options.map((o) => o.id) }).toEqual({
+        plan: true,
+        options: ['manual', 'keep'],
+      });
+    });
+
     it('refuses an answer when nothing is waiting and ignores a cancel', async () => {
       const { permissions, journal } = await desk([aTask({ status: 'working' })]);
 
@@ -300,7 +424,7 @@ describe('PermissionDesk', () => {
     }
     const options = [
       { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
-      { id: 'never', name: 'Never', kind: 'reject_always' as const },
+      { id: 'never', name: 'Never', kind: 'reject_once' as const },
     ];
     const run = (title: string, detail?: string) => ({
       id: 'p-1',
@@ -1147,6 +1271,29 @@ describe('PermissionDesk', () => {
           approved: allowing.approved.mock.calls.map(([task]) => task.id),
           refused: refusing.approved.mock.calls.length,
         }).toEqual({ approved: ['task-1'], refused: 0 });
+      });
+
+      it('stops showing the plan first once the plan is approved, however it was approved', async () => {
+        // Arrange
+        const asked = await planning();
+        const standing = await planning({ standing: true });
+        const refused = await planning();
+
+        // Act
+        const allowed = asked.permissions.ask('task-1', PLAN);
+        const refusing = refused.permissions.ask('task-1', PLAN);
+        await flush();
+        asked.permissions.answer('task-1', 'go');
+        refused.permissions.answer('task-1', 'stay');
+        await Promise.all([allowed, refusing]);
+        await standing.permissions.ask('task-1', PLAN);
+
+        // Assert
+        expect({
+          asked: asked.journal.get('task-1')!.planFirst,
+          standing: standing.journal.get('task-1')!.planFirst,
+          refused: refused.journal.get('task-1')!.planFirst,
+        }).toEqual({ asked: false, standing: false, refused: true });
       });
 
       it('approves the intended change when a standing rule approves the plan', async () => {

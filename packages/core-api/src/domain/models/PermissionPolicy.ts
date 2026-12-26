@@ -123,7 +123,7 @@ export class PermissionPolicy {
 
   /**
    * The dial's answer: a plan to approve always asks; otherwise the row's level. Tell and go allow the call once; with no
-   * option that allows it, it asks after all.
+   * option that allows it once (the office never answers "always"), it asks after all.
    */
   dialDecision(autonomy: TaskAutonomy, request: PermissionRequest): DialDecision {
     const kind = this.actionKindOf(request, autonomy.planFirst);
@@ -147,9 +147,7 @@ export class PermissionPolicy {
       (abilities.mayWrite === false && kind !== undefined && WRITE_KINDS.includes(kind)) ||
       (abilities.mayRun === false && kind === 'execute');
     if (!refused) return undefined;
-    const option =
-      request.options.find((o) => o.kind === 'reject_once') ??
-      request.options.find((o) => o.kind === 'reject_always');
+    const option = request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
   }
 
@@ -161,8 +159,7 @@ export class PermissionPolicy {
     const allowed = request.toolKind !== undefined && READ_ONLY_KINDS.includes(request.toolKind);
     const option = allowed
       ? this.allowOnce(request.options)
-      : (request.options.find((o) => o.kind === 'reject_once') ??
-        request.options.find((o) => o.kind === 'reject_always'));
+      : request.options.find((o) => o.kind === 'reject_once');
     return option ? { outcome: 'selected', optionId: option.id } : { outcome: 'cancelled' };
   }
 
@@ -202,8 +199,6 @@ export class PermissionPolicy {
   }
 
   private allowOnce(options: readonly PermissionOption[]): PermissionOption | undefined {
-    return (
-      options.find((o) => o.kind === 'allow_once') ?? options.find((o) => o.kind === 'allow_always')
-    );
+    return options.find((o) => o.kind === 'allow_once');
   }
 }
