@@ -185,7 +185,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
     const engines = new ChromeBrowserEngines(
       new ChromeLocations(),
       mock<ChromeProcess>({
-        launch: async (path, profileDir) => {
+        launch: async (path: string, profileDir: string) => {
           const launched = await realChrome.launch(path, profileDir);
           endpoint = launched[0]?.endpoint ?? '';
           return launched;
