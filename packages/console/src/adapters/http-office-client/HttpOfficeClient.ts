@@ -46,8 +46,13 @@ class ServerReplyFailure extends Failure {
 
 type HttpFailure = Failure & { readonly error?: unknown };
 
+/** What the office answers when asked for the token raw files carry in their address. */
+const RAW_TOKEN_REPLY = z.object({ token: z.string().min(1) });
+
 /** The office's HTTP API and event socket, with the key this page was opened with. */
 export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
+  private rawToken: Promise<Result<string, OfficeFailure>> | undefined;
+
   constructor(
     private readonly origin: string,
     private readonly session: ConsoleSession,
@@ -207,13 +212,43 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     return this.request('/api/slots', this.schemas.slots);
   }
 
-  rawUrl({ floorId, workspaceId, path }: FileAddress): string {
+  async rawUrl({
+    floorId,
+    workspaceId,
+    path,
+  }: FileAddress): Promise<Result<string, OfficeFailure>> {
+    const [token, failure] = await this.rawFileToken();
+    if (failure) return Fail(failure);
     const segments = path.split('/').map(encodeURIComponent).join('/');
-    return `${this.origin}/api/raw/${encodeURIComponent(this.token())}/${encodeURIComponent(floorId)}/${encodeURIComponent(workspaceId)}/${segments}`;
+    return Ok(
+      `${this.origin}/api/raw/${encodeURIComponent(token)}/${encodeURIComponent(floorId)}/${encodeURIComponent(workspaceId)}/${segments}`,
+    );
   }
 
   events(handlers: EventHandlers): () => void {
-    return this.stream.open(this.session.eventsUrl(this.token()), handlers);
+    return this.stream.open(this.session.eventsUrl(this.token()), {
+      onEvent: (event) => handlers.onEvent(event),
+      onStatus: (status) => {
+        // The office makes a new raw file token at each start: what was kept before it went away is no longer one.
+        if (status === 'offline') this.rawToken = undefined;
+        handlers.onStatus(status);
+      },
+    });
+  }
+
+  /** The token raw files carry in their address: asked once, and again after a failure or after the office was away. */
+  private rawFileToken(): Promise<Result<string, OfficeFailure>> {
+    if (this.rawToken) return this.rawToken;
+    const asked: Promise<Result<string, OfficeFailure>> = this.request(
+      '/api/raw-token',
+      RAW_TOKEN_REPLY,
+    ).then(([reply, failure]): Result<string, OfficeFailure> => {
+      if (!failure) return Ok(reply.token);
+      this.rawToken = undefined;
+      return Fail(failure);
+    });
+    this.rawToken = asked;
+    return asked;
   }
 
   private async typedCommand<N extends CommandName, T>(

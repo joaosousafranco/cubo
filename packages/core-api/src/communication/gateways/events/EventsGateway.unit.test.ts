@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { aTask } from '../../../../test/builders';
 import { communicationTestingServer } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { NoticeBoard } from '../../../domain/services/notice-board/NoticeBoard';
@@ -34,6 +35,7 @@ describe('EventsGateway', () => {
         { provide: OfficeQueries, useValue: queries },
         { provide: NoticeBoard, useValue: mock<NoticeBoard>({ heard: () => [] }) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
+        { provide: RawFileToken, useValue: mock<RawFileToken>({ token: () => 'raw-token' }) },
       ],
     });
     address = (await app.getUrl()).replace(/^http/, 'ws');
@@ -121,6 +123,7 @@ describe('EventsGateway', () => {
 
       it.each([
         ['without the token', '/api/events', {}, 'unauthorized'],
+        ['with the raw file token', '/api/events?token=raw-token', {}, 'unauthorized'],
         ['for another host', `/api/events?token=${TOKEN}`, { host: 'evil.test' }, 'wrong-host'],
         [
           'from another site',

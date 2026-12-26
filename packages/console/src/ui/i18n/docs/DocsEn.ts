@@ -190,6 +190,14 @@ export const docsEn = {
           s3: 'Use {drawer.stop} or {drawer.restart} if the task needs it.',
           t1: 'A message sent while the agent is busy waits in the queue until its turn ends.',
         },
+        fileViewer: {
+          q: 'How do I open a file or a web page an agent made?',
+          a: 'The floor’s files open in the file viewer: code, pictures, video, sound, PDFs, slides and web pages.',
+          s1: 'Open {nav.files} and choose a file in the tree.',
+          s2: 'For a web page, switch between {files.preview} and {files.source}.',
+          t1: 'A web page runs apart from Cubo, so it cannot reach the office, and its preview loads nothing from the web: scripts, fonts and pictures that come from the internet, such as CDN scripts, web fonts or remote images, do not load, so a page that needs them looks broken. Files saved beside the page, and data inside it, still work.',
+          t2: 'The address of a file in the viewer holds a key that opens the floor’s files until Cubo restarts, and nothing else.',
+        },
         dock: {
           q: 'What is the side pane (dock) for?',
           a: 'The dock holds the floor’s terminal, its browser, the people you follow, its apps and a read-only chat.',

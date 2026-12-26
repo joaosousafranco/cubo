@@ -12,6 +12,7 @@ import { FakeRequest, FakeResponse, RecordingAudit } from '../../../../test/Fake
 import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
@@ -36,6 +37,7 @@ async function door(host = '127.0.0.1') {
   const audit = new RecordingAudit();
   const guard = new RequestGuard(
     mock<AccessTokenFile>({ token: async () => OFFICE_TOKEN }),
+    new RawFileToken(),
     new ConsoleOrigins(),
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host } }),
   );

@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { WebSocket } from 'ws';
 import { communicationTestingServer } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import type { FrameWatcher } from '../../../domain/models/Browser';
 import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import { BrowserTabNotFoundFailure } from '../../../domain/models/BrowserTabNotFoundFailure';
@@ -50,6 +51,7 @@ describe('BrowserStreamGateway', () => {
         ConsoleOrigins,
         { provide: BrowserStreams, useValue: streams },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
+        { provide: RawFileToken, useValue: mock<RawFileToken>({ token: () => 'raw-token' }) },
       ],
     });
     address = (await app.getUrl()).replace(/^http/, 'ws');
@@ -239,6 +241,17 @@ describe('BrowserStreamGateway', () => {
 
       // Assert
       expect(closed).toEqual({ code: 4404, reason });
+    });
+
+    it('closes a pane that opens with the raw file token', async () => {
+      // Arrange
+      const client = connect('token=raw-token&tabId=web-1');
+
+      // Act
+      const closed = await client.closed;
+
+      // Assert
+      expect(closed).toEqual({ code: 1008, reason: 'unauthorized' });
     });
 
     it('refuses an upgrade that names no address', async () => {

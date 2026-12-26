@@ -41,6 +41,17 @@ not enough to make that promise.
   `allow-same-origin` (PDFs aside: a browser draws none inside a sandbox) and `X-Content-Type-Options: nosniff`. Only
   pictures, plain text, PDFs, sound, video and web pages are shown inline; any other type, including SVG and XML, is
   sent as a download.
+- Raw files have a token of their own, so the office token stays out of every address a page can read. It is random,
+  new at each office start and kept only in memory. It opens `GET` and `HEAD` of `/api/raw/<token>/…` and nothing
+  else; the office token no longer opens that route, and the raw token opens no other route and neither socket. The
+  console reads it from `GET /api/raw-token` with the office token and puts it in every raw address, which it asks for
+  again after the office was away. A page that reads its own address learns a key to the files of that office until it
+  restarts.
+- A web page sent from a raw file also carries, next to the sandbox, a policy that loads nothing from the web:
+  `default-src 'none'`, then pictures, media and fonts from `data:` (and `blob:` for pictures and media), inline scripts
+  and styles, and `'self'` for scripts, styles, pictures, media and fonts, so a page's relative files beside it (which
+  sit behind the raw token) keep working. Network requests from the page are refused. Previews that use a CDN script, a
+  web font or a remote picture look broken; the person accepted that cost. PDFs and downloads keep the sandbox alone.
 - The office's snapshot lists a harness's environment by variable names only. The console treats values as write-only:
   a value left blank keeps the one the office holds.
 - The tray asks the office for a fresh link over its process channel. The terminal does so with Enter.

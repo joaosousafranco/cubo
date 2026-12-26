@@ -5,6 +5,8 @@ import { ConfigService } from '@nestjs/config';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { OFFICE_CONFIG_TOKEN, type OfficeConfig } from '../../../app/office-configuration.service';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
@@ -21,6 +23,9 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', 'localhost', '::1']);
 /** The `Host` a request to a loopback address carries is the whole header: one of the names of this computer, then at most a port. Anything after the name, or after `]`, is another host. */
 const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 
+/** The only methods a raw file's token opens. */
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
+
 export type GuardedRequest = {
   readonly method?: string | undefined;
   readonly host: string | undefined;
@@ -36,8 +41,9 @@ export type GuardVerdict = 'allowed' | 'wrong-host' | 'wrong-origin' | 'unauthor
 /**
  * Who may talk to the office. Unless it listens for remote access (`CUBO_HOST` other than a loopback address), only a
  * request for a loopback host gets through, which keeps a web page from reaching it through DNS rebinding. Every `/api/`
- * request carries the office's token: as a bearer header, a `token` query parameter (the opening request of the two live sockets only), or in the path
- * of a raw file. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
+ * request carries the office's token: as a bearer header or a `token` query parameter (the opening request of the two live
+ * sockets only). A raw file is the exception: it carries a token of its own, new at each office start, in its path, and
+ * that token opens `GET` and `HEAD` of raw files and nothing else. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
  * A request that carries an `Origin` must carry the console's, on every route; one without it (an agent, the command
  * line) is not a page. This only tells a browser's own page from another page: the token (or, for pairing, the code) is the proof,
  * since any program can write an `Origin` header.
@@ -48,6 +54,7 @@ export class RequestGuard {
 
   constructor(
     private readonly tokenFile: AccessTokenFile,
+    private readonly rawToken: RawFileToken,
     private readonly origins: ConsoleOrigins,
     config: ConfigService,
   ) {
@@ -64,10 +71,15 @@ export class RequestGuard {
     if (!this.isApiPath(path)) return 'allowed';
     if (request.method === 'POST' && path.toLowerCase() === PAIRING_PATH)
       return this.origins.allows(request.origin) ? 'allowed' : 'wrong-origin';
-    const token = Buffer.from(await this.tokenFile.token());
-    // A raw file carries the token in its path, where a page's relative links keep it.
+    // A raw file carries a token of its own in its path, where a page's relative links keep it. It opens `GET` and
+    // `HEAD` of raw files and nothing else, and the office's token opens no raw file.
     const raw = /^\/api\/raw\/([^/]+)\//i.exec(path);
-    if (raw) return this.matches(raw[1]!, token) ? 'allowed' : 'unauthorized';
+    if (raw)
+      return READ_METHODS.has(request.method ?? '') &&
+        this.matches(raw[1]!, Buffer.from(this.rawToken.token()))
+        ? 'allowed'
+        : 'unauthorized';
+    const token = Buffer.from(await this.tokenFile.token());
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';
     // A page of another origin, such as a site the person has open in the same browser, is not the console.

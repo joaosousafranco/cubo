@@ -61,6 +61,7 @@ import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
+import { RawFileToken } from '../../adapters/raw-file-token/RawFileToken';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
 import { StdioBridge } from '../../adapters/stdio-bridge/StdioBridge';
 import { SystemClock } from '../../adapters/system-clock/SystemClock';
@@ -100,6 +101,7 @@ import { OfficeToken } from '../../domain/ports/OfficeToken';
 import { PairingLog } from '../../domain/ports/PairingLog';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
+import { RawToken } from '../../domain/ports/RawToken';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
@@ -191,6 +193,7 @@ import { TasksRepository } from '../../repositories/tasks-repository/TasksReposi
 export const adaptersProviders: Provider[] = [
   NodeRuntime,
   AccessTokenFile,
+  RawFileToken,
   DetachedProcesses,
   BrowserLauncher,
   McpShimLocator,
@@ -252,6 +255,7 @@ export const adaptersProviders: Provider[] = [
   ConsoleOrigins,
   ConsolePairing,
   { provide: OfficeToken, useExisting: AccessTokenFile },
+  { provide: RawToken, useExisting: RawFileToken },
   { provide: PairingLog, useClass: ConsolePairingLog },
   { provide: SecurityLog, useClass: LoggerSecurityLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },

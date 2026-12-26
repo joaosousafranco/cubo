@@ -3,7 +3,6 @@ import { basename, join } from 'node:path';
 import { SafeParams, SafeQuery } from '@jsfsi-core/ts-nestjs';
 import { Controller, Get, Res } from '@nestjs/common';
 import type { Response } from 'express';
-
 import type {
   FileChange,
   FileContent,
@@ -12,6 +11,8 @@ import type {
   TaskArtifacts,
   Workspace,
 } from '../../../domain/models/Files';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RawToken } from '../../../domain/ports/RawToken';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FilesService, type FoundFiles } from '../../../domain/services/files-service/FilesService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -23,6 +24,7 @@ import {
   RAW_SANDBOX,
   UNSANDBOXED_RAW,
   WEB_PAGE,
+  WEB_PAGE_POLICY,
   withStorageFallback,
 } from './file-browsing.mappers';
 import { FindQuery } from './models/find-query.model';
@@ -35,6 +37,7 @@ export class FileBrowsingController {
   constructor(
     private readonly files: FilesService,
     private readonly review: ReviewDesk,
+    private readonly rawFileToken: RawToken,
   ) {}
 
   @Get('floors/:floorId/workspaces')
@@ -113,6 +116,12 @@ export class FileBrowsingController {
     return diff;
   }
 
+  /** The token raw files carry in their address: only a request with the office's token reads it. */
+  @Get('raw-token')
+  rawToken(): { token: string } {
+    return { token: this.rawFileToken.token() };
+  }
+
   /**
    * A file as it is on disk, never guessed at (`nosniff`). Every file is sandboxed apart from the office (PDFs aside), so
    * nothing in it runs at the office's origin; one that is not a picture, text, PDF, sound, video or web page is sent as a
@@ -126,7 +135,8 @@ export class FileBrowsingController {
     const [file, failure] = await this.files.raw(floorId, workspaceId, path);
     if (failure) throw filesException(failure);
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (!UNSANDBOXED_RAW.test(file.path))
+    if (WEB_PAGE.test(file.path)) response.setHeader('Content-Security-Policy', WEB_PAGE_POLICY);
+    else if (!UNSANDBOXED_RAW.test(file.path))
       response.setHeader('Content-Security-Policy', RAW_SANDBOX);
     if (!INLINE_RAW.test(file.path)) response.attachment(basename(file.path));
     if (WEB_PAGE.test(file.path)) {
