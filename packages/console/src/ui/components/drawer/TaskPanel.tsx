@@ -47,6 +47,7 @@ import { TaskBrowser } from './TaskBrowser';
 import { TaskFiles } from './TaskFiles';
 import { TaskFlowView } from './TaskFlowView';
 import { ContextMeter, FinishButton, HowItEnds, OnItNow, taskMeter } from './TaskRoomParts';
+import { TaskScriptProposals } from './TaskScriptProposals';
 import { TaskTurns } from './TaskTurns';
 import { TranscriptEntryView } from './TranscriptEntryView';
 
@@ -113,6 +114,7 @@ function Conversation({ task, person }: { task: TaskView; person: StaffMemberVie
           personName={person.name}
         />
       )}
+      <TaskScriptProposals task={task} />
       <NeedsQuestions task={task} personName={person.name} />
       <div ref={end} />
     </div>

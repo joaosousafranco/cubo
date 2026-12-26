@@ -358,8 +358,8 @@ export const docsPt: typeof docsEn = {
         scripts: {
           q: 'Como é que os agentes usam scripts?',
           a: 'Quando um trabalho dá sempre a mesma resposta (contar, comparar, converter, verificar), os agentes são instruídos a escrever um script curto, a corrê-lo com as suas próprias ferramentas e a ler só o resultado. O trabalho que volta, como uma tarefa que se repete, é onde procuram primeiro, e propõem guardar o script sem que lho peçam. A proposta diz o que poupa e que ferramentas usa. A poupança é uma estimativa do próprio agente, não uma medição.',
-          s1: 'Abra a revisão da tarefa: os scripts propostos aparecem com o código, a poupança proposta e as ferramentas que usam.',
-          s2: 'Escolha {scripts.keep} para guardar um para este piso, ou {scripts.drop} para o descartar.',
+          s1: 'Um script proposto por uma pessoa aparece como um cartão na conversa da tarefa: o que faz, a poupança proposta, as ferramentas que usa e o código.',
+          s2: 'Escolha {scripts.keepThisFloor} ou {scripts.keepEveryFloor} no cartão. A revisão e as Regras listam a mesma proposta, onde {scripts.keep} a guarda para este piso e {scripts.drop} a descarta; uma decisão num sítio aparece nos três.',
           s3: 'Abra {nav.library}, escolha {library.tabRules} e depois {rules.tabScripts} para ver todas as propostas e scripts guardados, editar um ou partilhá-lo com todos os pisos.',
           t1: 'Cada nova tarefa do piso começa com a lista dos scripts guardados e como correr cada um, para que se corra um em vez de refazer o trabalho.',
           t2: 'O escritório nunca corre um script: as pessoas correm-nos com as suas próprias ferramentas.',
