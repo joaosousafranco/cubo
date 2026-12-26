@@ -32,6 +32,7 @@ else
   git_init "Initial shop"
 fi
 export CUBO_HOME=$(mktemp -d "$DEMO_DIR/home.XXXX")
+node "${CUBO_REPO:?set CUBO_REPO to the cubo checkout}/scripts/lib/fake-office-home.mjs" seed "$CUBO_HOME"   # the fake agent is the office harness before any floor opens (the setup scripts then switch to the demo agents)
 export CUBO_PORT=4617 DEMO_SCRIPT="$DEMO_DIR/scripts/demo-script.json"
 cd "${CUBO_REPO:?set CUBO_REPO to the cubo checkout}/packages/core-api"
 nohup npm start -- --no-open > "$DEMO_DIR/demo.log" 2>&1 &

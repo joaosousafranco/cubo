@@ -16,6 +16,7 @@ printf '# Harbor Shop\nA small online shop: catalogue, cart and checkout.\n' > R
 mkdir -p src && printf 'export const cart: { sku: string; price: number }[] = [];\n' > src/cart.ts
 git add -A && git -c user.name=Demo -c user.email=demo@example.com commit -qm "Initial shop"
 export CUBO_HOME=$(mktemp -d "$DEMO_DIR/home.XXXX")
+node "${CUBO_REPO:?set CUBO_REPO to the cubo checkout}/scripts/lib/fake-office-home.mjs" seed "$CUBO_HOME"   # the fake agent is the office harness before any floor opens (the setup scripts then switch to the demo agents)
 export CUBO_PORT=4617 DEMO_SCRIPT="$DEMO_DIR/scripts/demo-script.json"
 cd "${CUBO_REPO:?set CUBO_REPO to the cubo checkout}/packages/core-api"
 nohup npm start -- --no-open > "$DEMO_DIR/demo.log" 2>&1 &

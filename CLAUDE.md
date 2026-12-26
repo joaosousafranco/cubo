@@ -84,3 +84,7 @@ TDD, 100% coverage, AAA. These rules hold in every package; each package's CLAUD
 
 Tests and local checks use the fake ACP agent (`packages/core-api/test/fixtures/fake-acp-agent.mts`). Never use the host's own
 agent credentials.
+A script that boots an office outside the unit tests (perf, docs-video recording, smoke checks) sets `CUBO_HOME` to a temporary
+folder and first runs `scripts/lib/fake-office-home.mjs seed <folder>`, which makes the fake agent that folder's office harness:
+opening a floor starts the interview, which runs on the office harness, and a fresh folder's is the real Claude Code.
+`bootOffice` (`scripts/perf/lib/office.mjs`) refuses to boot on any other harness; `npm run test:scripts` covers the step.

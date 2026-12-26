@@ -27,6 +27,7 @@
     "setup:clean": "rm -rf node_modules && npm run clean && rm -rf package-lock.json && npm install --legacy-peer-deps",
     "start": "npm run start --workspace=@cubo/core-api",
     "test": "npm run test --workspaces --if-present",
+    "test:scripts": "node --test scripts/lib/",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "update:deps": "ncu -u --workspaces"

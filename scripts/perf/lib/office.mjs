@@ -8,6 +8,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import {
+  assertFakeOfficeHome,
+  fakeHarnessRecord,
+  seedFakeOfficeHome,
+} from '../../lib/fake-office-home.mjs';
 import { writeClosedTranscripts } from './transcripts.mjs';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -31,6 +36,20 @@ const PLACEHOLDERS = () => ({
 /** What `harnesses.create` takes to run the fake agent. */
 export function fakeHarness(name, env = {}) {
   return { name, command: process.execPath, args: ['--import', TSX, FAKE_AGENT], env };
+}
+
+/**
+ * Makes `dataDir` an office whose office harness is the fake agent before anything boots on it: a folder without
+ * settings is new, so it is seeded; a copied one must already name the fake agent. Fails otherwise, so no helper can open
+ * a floor on this computer's real agent.
+ */
+export async function ensureFakeOffice(dataDir) {
+  const settings = join(dataDir, 'global', 'settings.json');
+  if (!(await readFile(settings, 'utf8').catch(() => ''))) {
+    const { args } = fakeHarness('Fake agent');
+    await seedFakeOfficeHome(dataDir, fakeHarnessRecord({ args }));
+  }
+  await assertFakeOfficeHome(dataDir);
 }
 
 /** A folder a floor opens: a git repository with one commit, as a project is. */
@@ -170,8 +189,9 @@ async function pairConsole(child, base, token) {
   return paired.key;
 }
 
-/** Starts `node dist/src/main.js` on `dataDir`, and waits until it answers with its token. */
+/** Starts `node dist/src/main.js` on `dataDir` (its office harness the fake agent, or it refuses), and waits until it answers with its token. */
 export async function bootOffice(dataDir, { env = {}, onOutput } = {}) {
+  await ensureFakeOffice(dataDir);
   const port = await freePort();
   const child = spawn(process.execPath, [MAIN, '--port', String(port), '--no-open'], {
     env: officeEnvironment(dataDir, env),
