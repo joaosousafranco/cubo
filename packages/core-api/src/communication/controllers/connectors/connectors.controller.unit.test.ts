@@ -9,11 +9,13 @@ import {
 } from '../../../../test/CommunicationTesting';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { ConnectorsService } from '../../../domain/services/connectors-service/ConnectorsService';
+import { EventSourcesService } from '../../../domain/services/event-sources-service/EventSourcesService';
 import { ConnectorsController } from './connectors.controller';
 
 describe('ConnectorsController', () => {
   let app: INestApplication;
   let connectors: ConnectorsService;
+  let eventSources: EventSourcesService;
 
   beforeEach(async () => {
     connectors = mock<ConnectorsService>({
@@ -23,9 +25,15 @@ describe('ConnectorsController', () => {
       refresh: answering(),
       remove: answering(),
     });
+    eventSources = mock<EventSourcesService>({
+      removeForConnector: vi.fn().mockResolvedValue(Ok(undefined)),
+    });
     app = await communicationTestingApp({
       controllers: [ConnectorsController],
-      providers: [{ provide: ConnectorsService, useValue: connectors }],
+      providers: [
+        { provide: ConnectorsService, useValue: connectors },
+        { provide: EventSourcesService, useValue: eventSources },
+      ],
     });
   });
 
@@ -83,6 +91,50 @@ describe('ConnectorsController', () => {
       ['connectors.remove', { connectorId: 'c-1' }, () => connectors.remove, ['c-1']],
     ],
   );
+
+  describe('#connectors.remove', () => {
+    describe('happy path', () => {
+      it('removes the event sources on the connection with it', async () => {
+        // Act
+        await runCommand(app, 'connectors.remove', { connectorId: 'c-1' });
+
+        // Assert
+        expect(eventSources.removeForConnector).toHaveBeenCalledWith('c-1');
+      });
+    });
+
+    describe('error handling', () => {
+      it('leaves no live source when the connection could not be removed after them', async () => {
+        // Arrange
+        vi.mocked(connectors.remove).mockResolvedValue(Fail(new StorageFailure('disk')));
+
+        // Act
+        const result = await runCommand(app, 'connectors.remove', { connectorId: 'c-1' });
+
+        // Assert
+        expect({ result, sources: vi.mocked(eventSources.removeForConnector).mock.calls }).toEqual({
+          result: { ok: false, failure: { name: 'StorageFailure', message: 'disk' } },
+          sources: [['c-1']],
+        });
+      });
+
+      it('keeps the connection, and says so, when its sources could not be removed', async () => {
+        // Arrange
+        vi.mocked(eventSources.removeForConnector).mockResolvedValue(
+          Fail(new StorageFailure('disk')),
+        );
+
+        // Act
+        const result = await runCommand(app, 'connectors.remove', { connectorId: 'c-1' });
+
+        // Assert
+        expect({ result, connection: vi.mocked(connectors.remove).mock.calls }).toEqual({
+          result: { ok: false, failure: { name: 'StorageFailure', message: 'disk' } },
+          connection: [],
+        });
+      });
+    });
+  });
 
   describe('#connectors.add', () => {
     describe('error handling', () => {

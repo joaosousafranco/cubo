@@ -1,5 +1,4 @@
-import { AccessToken } from '../access-token/AccessToken';
-import { LocalStore } from '../local-store/LocalStore';
+import { aConsoleSession } from '../../../test/aConsoleSession';
 import { BrowserStreamSocket, type StreamSocketLike } from './BrowserStreamSocket';
 
 class FakeSocket implements StreamSocketLike {
@@ -31,16 +30,7 @@ class FakeSocket implements StreamSocketLike {
 }
 
 function setup(token?: string) {
-  const store = new Map<string, string>(token ? [['cubo.token', token]] : []);
-  const accessToken = new AccessToken(
-    { href: 'http://office/floors/f1' },
-    { replaceState: vi.fn() },
-    new LocalStore({
-      getItem: (key) => store.get(key) ?? null,
-      setItem: (key, value) => void store.set(key, value),
-      removeItem: (key) => void store.delete(key),
-    } as Storage),
-  );
+  const accessToken = aConsoleSession({ href: 'http://office/floors/f1', token });
   const sockets: FakeSocket[] = [];
   const streams = new BrowserStreamSocket(accessToken, (url) => {
     const socket = new FakeSocket(url);
@@ -189,11 +179,7 @@ describe('BrowserStreamSocket', () => {
           addEventListener(): void {}
         },
       );
-      const accessToken = new AccessToken(
-        { href: 'http://office/' },
-        { replaceState: vi.fn() },
-        new LocalStore({ getItem: () => 'k', setItem: () => undefined } as unknown as Storage),
-      );
+      const accessToken = aConsoleSession({ token: 'k' });
 
       // Act
       new BrowserStreamSocket(accessToken).open('web-1', { onFrame: () => undefined });

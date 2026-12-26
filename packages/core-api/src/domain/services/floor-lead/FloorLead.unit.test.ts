@@ -970,7 +970,7 @@ describe('FloorLead', () => {
       it('gives the agent the option the director picks while the question waits', async () => {
         // Arrange
         const built = office();
-        await built.tasks.save(aTask({ status: 'working' }));
+        await built.tasks.save(aTask({ status: 'working', runMode: 'streamlined' }));
         await built.journal.load();
 
         // Act

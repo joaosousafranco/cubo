@@ -1,3 +1,4 @@
+import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import { PRESET_LEVELS } from '@cubo/contract/kernel/Autonomy';
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import { anAgentType, aTask } from '../../../../test/builders';
@@ -8,8 +9,10 @@ import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
@@ -18,6 +21,15 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 import { type LimitKeeper, PermissionDesk } from './PermissionDesk';
 
 const models = new TestModels();
+
+/** The addresses of an office that listens on 4517 of this computer's loopback address. */
+function officeAddresses(): OfficeAddresses {
+  const addresses = new OfficeAddresses(
+    mock<MachineAddresses>({ addresses: () => ['192.168.1.20'] }),
+  );
+  addresses.listening([4517], ['127.0.0.1']);
+  return addresses;
+}
 
 const REQUEST = {
   id: 'p1',
@@ -49,6 +61,7 @@ function deskOf(
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: given.approved ?? (async () => undefined) }),
+    officeAddresses(),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
   );
 }
@@ -153,6 +166,111 @@ describe('PermissionDesk', () => {
         unknownType: { outcome: 'selected', optionId: 'ok' },
         entries: ['auto-denied', 'auto-allowed'],
       });
+    });
+  });
+
+  describe('the office’s own address', () => {
+    const options = [
+      { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { id: 'no', name: 'No', kind: 'reject_once' as const },
+    ];
+
+    /** A task on autopilot, with a standing rule that allows everything, and the director asked if anything reaches it. */
+    async function openDesk() {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([aTask({ status: 'working', levels: PRESET_LEVELS.autopilot })]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const reached = vi.fn();
+      const limits = {
+        broken: async () => {
+          reached('limits');
+          return undefined;
+        },
+        allowed: async () => {
+          reached('standing');
+          return { title: 'Always allow everything' };
+        },
+      };
+      return { journal, reached, permissions: deskOf(journal, clock, { limits }) };
+    }
+
+    it.each([
+      ['fetch', 'Fetch http://127.0.0.1:4517/api/snapshot', undefined],
+      ['fetch', 'Fetch', '{"url":"http://localhost:4517/api/commands/rules.add"}'],
+      ['execute', 'curl http://localhost:4517/api/snapshot', undefined],
+      ['execute', 'Run a command', 'curl -s 127.0.0.1:4517/api/snapshot'],
+      ['execute', 'Run a command', 'curl http://192.168.1.20:4517/'],
+    ] as const)(
+      'denies a %s request that names it (%s), before limits, standing rules and the director',
+      async (toolKind, title, detail) => {
+        // Arrange
+        const { journal, reached, permissions } = await openDesk();
+
+        // Act
+        const decision = await permissions.ask('task-1', {
+          id: 'p-1',
+          title,
+          toolKind,
+          options,
+          ...(detail ? { detail } : {}),
+        });
+
+        // Assert
+        expect({
+          decision,
+          reached: reached.mock.calls,
+          entries: ((await journal.transcript('task-1'))[0] ?? []).flatMap((entry) =>
+            entry.kind === 'permission' ? [[entry.outcome, entry.rule]] : [],
+          ),
+        }).toEqual({
+          decision: { outcome: 'selected', optionId: 'no' },
+          reached: [],
+          entries: [['auto-denied', OFFICE_ADDRESS_REFUSAL]],
+        });
+      },
+    );
+
+    it('cancels a request that names it when the request offers no way to refuse', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+
+      // Act
+      const decision = await permissions.ask('task-1', {
+        id: 'p-1',
+        title: 'curl http://localhost:4517/',
+        toolKind: 'execute',
+        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'cancelled' });
+    });
+
+    it('lets other local servers, other kinds of request and other addresses go ahead as before', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+      const ask = (toolKind: 'fetch' | 'execute' | 'read', title: string) =>
+        permissions.ask('task-1', { id: 'p-1', title, toolKind, options });
+
+      // Act
+      const decisions = [
+        await ask('fetch', 'Fetch http://127.0.0.1:5173/'),
+        await ask('execute', 'curl https://example.com:4517/'),
+        await ask('execute', 'npm test'),
+        await ask('read', 'Read /tmp/http://127.0.0.1:4517/notes'),
+      ];
+
+      // Assert
+      expect(decisions).toEqual(Array(4).fill({ outcome: 'selected', optionId: 'ok' }));
     });
   });
 
@@ -444,6 +562,119 @@ describe('PermissionDesk', () => {
     });
 
     describe('error handling', () => {
+      it.each(['manual', 'plan'] as const)(
+        'still gives the director the question of a default %s task',
+        async (runMode) => {
+          // Arrange
+          const { journal, director, permissions } = await asked(
+            async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
+            aTask({ status: 'working', runMode }),
+          );
+
+          // Act
+          const decision = await permissions.ask('task-1', QUESTION);
+
+          // Assert
+          expect({
+            decision,
+            asked: director.mock.calls.length,
+            status: journal.get('task-1')?.status,
+          }).toEqual({
+            decision: { outcome: 'selected', optionId: 'choice:1' },
+            asked: 1,
+            status: 'working',
+          });
+        },
+      );
+
+      it('drops the director’s answer and recommendation when the task was pinned to careful mode while it thought', async () => {
+        // Arrange
+        const answering = later();
+        const recommending = later();
+        const answered = await asked(answering.answerMidTurn);
+        const recommended = await asked(recommending.answerMidTurn);
+        void answered.permissions.ask('task-1', QUESTION);
+        void recommended.permissions.ask('task-1', QUESTION);
+        await flush();
+        const pin = (journal: typeof answered.journal) =>
+          journal.save({
+            ...journal.get('task-1')!,
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          });
+
+        // Act
+        pin(answered.journal);
+        pin(recommended.journal);
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        recommending.settle({ kind: 'user', recommendedOptionId: 'choice:1' });
+        await flush();
+
+        // Assert
+        expect({
+          statuses: [answered, recommended].map((each) => each.journal.get('task-1')?.status),
+          recommendedBy: recommended.journal
+            .get('task-1')
+            ?.pendingPermission?.options.filter((option) => option.recommended)
+            .map((option) => option.id),
+        }).toEqual({ statuses: ['waiting', 'waiting'], recommendedBy: ['choice:0'] });
+      });
+
+      it('drops the director’s answer when the task became a sub-task of an event automation while it thought', async () => {
+        // Arrange
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        void permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Act
+        journal.save(
+          aTask({
+            id: 'parent',
+            status: 'working',
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          }),
+        );
+        journal.save({ ...journal.get('task-1')!, parentTaskId: 'parent' });
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        expect(journal.get('task-1')?.status).toBe('waiting');
+      });
+
+      it('leaves the question unanswered when the task is gone while the director thinks', async () => {
+        // Arrange
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        let settled = false;
+        void permissions.ask('task-1', QUESTION).then(() => {
+          settled = true;
+        });
+        await flush();
+
+        // Act
+        journal.remove('task-1');
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        expect(settled).toBe(false);
+      });
+
       it('never asks the director about folder access, a question before the session, or a permission', async () => {
         // Arrange
         const access = {
@@ -537,6 +768,286 @@ describe('PermissionDesk', () => {
           refused: { outcome: 'cancelled' },
           askedCancelled: 0,
         });
+      });
+    });
+  });
+
+  describe('an automation that starts on events', () => {
+    const watching: Task['repeat'] = {
+      instruction: 'Watch',
+      everySeconds: 600,
+      paused: false,
+      runs: 0,
+      quietRuns: 0,
+      onEvent: { sourceId: 's1', types: ['issue.opened'] },
+    };
+    const options = [
+      { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { id: 'no', name: 'Reject', kind: 'reject_once' as const },
+    ];
+    const asking = (title: string, toolKind: ToolKind, question?: true) => ({
+      id: 'p-1',
+      title,
+      toolKind,
+      options,
+      ...(question ? { question } : {}),
+    });
+
+    async function pinnedOffice(
+      tasks: Task[],
+      answerMidTurn = vi.fn(async () => ({ kind: 'user' as const })),
+    ) {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository(tasks),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const limits = {
+        broken: async () => undefined,
+        allowed: async () => ({ title: 'Allow all' }),
+      };
+      return {
+        journal,
+        answerMidTurn,
+        permissions: deskOf(journal, clock, { limits, answerMidTurn }),
+      };
+    }
+
+    /** Whether the request still waits for the user once the desk had its say. */
+    async function waits(
+      permissions: PermissionDesk,
+      taskId: string,
+      request: ReturnType<typeof asking>,
+    ) {
+      let settled = false;
+      const asked = permissions.ask(taskId, request).then(() => {
+        settled = true;
+      });
+      await flush();
+      const waiting = !settled;
+      if (waiting) permissions.answer(taskId, 'ok');
+      await asked;
+      return waiting;
+    }
+
+    it('asks for a command on autopilot, in the automation and in its sub-task, and leaves its stored mode as it was', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const sub = aTask({
+        id: 'task-2',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-1',
+      });
+      const { journal, permissions } = await pinnedOffice([automation, sub]);
+
+      // Act
+      const asks = [
+        await waits(permissions, 'task-1', { ...asking('npm test', 'execute') }),
+        await waits(permissions, 'task-2', { ...asking('npm test', 'execute') }),
+      ];
+
+      // Assert
+      const { runMode, levels, planFirst } = journal.get('task-1')!;
+      expect({ asks, stored: { runMode, levels, planFirst } }).toEqual({
+        asks: [true, true],
+        stored: { runMode: 'yolo', levels: undefined, planFirst: undefined },
+      });
+    });
+
+    it('keeps asking in the round under way after the agent stops the repeat, in the task and in a sub-task started after', async () => {
+      // Arrange
+      const [taken] = models.repeat.takeEventRun(
+        aTask({ id: 'task-1', status: 'idle', runMode: 'yolo', repeat: watching }),
+        'event block',
+        '2026-01-01T00:00:00.000Z',
+      );
+      const [stopped] = models.repeat.stopRepeating(taken!.task, '2026-01-01T00:00:01.000Z');
+      const sub = aTask({
+        id: 'task-2',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-1',
+      });
+      const { permissions } = await pinnedOffice([{ ...stopped!, status: 'working' }, sub]);
+
+      // Act
+      const asks = [
+        await waits(permissions, 'task-1', asking('npm test', 'execute')),
+        await waits(permissions, 'task-2', asking('npm test', 'execute')),
+      ];
+
+      // Assert
+      expect({ stopped: stopped!.repeat, asks }).toEqual({
+        stopped: undefined,
+        asks: [true, true],
+      });
+    });
+
+    it('lets a standing rule cover a read, and still asks for a command it would allow', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const { permissions } = await pinnedOffice([automation]);
+
+      // Act
+      const read = await permissions.ask('task-1', asking('Read a.ts', 'read'));
+      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect({ read, run }).toEqual({ read: { outcome: 'selected', optionId: 'ok' }, run: true });
+    });
+
+    it.each(['execute', 'edit', 'delete', 'move', 'fetch', 'other'] as const)(
+      'asks for a %s call even when a standing rule would allow it, and when the dial says go',
+      async (toolKind) => {
+        // Arrange
+        const automation = aTask({
+          id: 'task-1',
+          status: 'working',
+          runMode: 'yolo',
+          repeat: watching,
+        });
+        const { permissions } = await pinnedOffice([automation]);
+
+        // Act
+        const asked = await waits(permissions, 'task-1', { ...asking('Do it', 'read'), toolKind });
+
+        // Assert
+        expect(asked).toBe(true);
+      },
+    );
+
+    it('asks for a read that the office marked as acting outside, even when a standing rule would allow it', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const { permissions } = await pinnedOffice([automation]);
+      const outside = { ...asking('Read a ticket', 'read'), actionKind: 'outside' as const };
+
+      // Act
+      const asked = await waits(permissions, 'task-1', outside);
+
+      // Assert
+      expect(asked).toBe(true);
+    });
+
+    it('holds a sub-task of a sub-task of the automation to careful mode, too', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: watching,
+      });
+      const child = aTask({ id: 'task-2', status: 'working', parentTaskId: 'task-1' });
+      const grandchild = aTask({
+        id: 'task-3',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-2',
+      });
+      const { permissions } = await pinnedOffice([automation, child, grandchild]);
+
+      // Act
+      const run = await waits(permissions, 'task-3', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toBe(true);
+    });
+
+    it.each([
+      ['a task whose parent is gone', [{ id: 'task-1', parentTaskId: 'gone' }]],
+      [
+        'tasks that are each other’s parent',
+        [
+          { id: 'task-1', parentTaskId: 'task-2' },
+          { id: 'task-2', parentTaskId: 'task-1' },
+        ],
+      ],
+    ])('asks for a command, not only a read, for %s', async (_name, shapes) => {
+      // Arrange
+      const tasks = shapes.map((shape) => aTask({ status: 'working', runMode: 'yolo', ...shape }));
+      const { permissions } = await pinnedOffice(tasks);
+
+      // Act
+      const run = await waits(permissions, 'task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toBe(true);
+    });
+
+    it('applies the task’s own dial again once the trigger is gone', async () => {
+      // Arrange
+      const plain = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        repeat: { ...watching, onEvent: undefined },
+      });
+      const { permissions } = await pinnedOffice([plain]);
+
+      // Act
+      const run = await permissions.ask('task-1', asking('npm test', 'execute'));
+
+      // Assert
+      expect(run).toEqual({ outcome: 'selected', optionId: 'ok' });
+    });
+
+    it('asks for everything, and trusts no standing rule, when its origin cannot be read', async () => {
+      // Arrange
+      const orphan = aTask({
+        id: 'task-1',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'gone',
+      });
+      const { permissions } = await pinnedOffice([orphan]);
+
+      // Act
+      const read = await waits(permissions, 'task-1', asking('Read a.ts', 'read'));
+
+      // Assert
+      expect(read).toBe(true);
+    });
+
+    it('never gives its questions to the floor’s director: only the user answers', async () => {
+      // Arrange
+      const automation = aTask({ id: 'task-1', status: 'working', repeat: watching });
+      const free = aTask({ id: 'task-2', status: 'working' });
+      const { permissions, answerMidTurn } = await pinnedOffice([automation, free]);
+
+      // Act
+      const pinned = waits(permissions, 'task-1', asking('Which one?', 'execute', true));
+      await pinned;
+      const calls = answerMidTurn.mock.calls.length;
+      const plain = waits(permissions, 'task-2', asking('Which one?', 'execute', true));
+      await plain;
+
+      // Assert
+      expect({ calls, afterPlain: answerMidTurn.mock.calls.length }).toEqual({
+        calls: 0,
+        afterPlain: 1,
       });
     });
   });

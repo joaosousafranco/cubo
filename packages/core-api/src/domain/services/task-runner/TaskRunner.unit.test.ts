@@ -10,6 +10,7 @@ import { FixedSettings } from '../../../../test/FixedSettings';
 import { InMemoryAttachmentStore } from '../../../../test/InMemoryAttachmentStore';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
 import { InMemoryTranscriptStore } from '../../../../test/InMemoryTranscriptStore';
+import { listeningOffice } from '../../../../test/ListeningOffice';
 import { TestModels } from '../../../../test/TestModels';
 import {
   FakeWorktrees,
@@ -176,6 +177,7 @@ function setup(
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: async () => undefined }),
+    listeningOffice(),
     mock<FloorLead>({ answerMidTurn: async () => ({ kind: 'user' as const }) }),
   );
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
@@ -1711,6 +1713,25 @@ describe('TaskRunner', () => {
       expect(journal.get('task-1')!.status).toBe('idle');
     });
 
+    it('keeps the careful pin of an event round through the queued messages that carry it on, and drops it when the turn ends for good', async () => {
+      // Arrange
+      const { runtime, journal } = await started();
+      journal.save({ ...journal.get('task-1')!, eventRound: true, queuedMessages: ['one'] });
+
+      // Act
+      runtime.lastSession.finishTurn();
+      await flush();
+      const carrying = journal.get('task-1')!.eventRound;
+      runtime.lastSession.finishTurn();
+      await flush();
+
+      // Assert
+      expect({ carrying, after: journal.get('task-1')!.eventRound }).toEqual({
+        carrying: true,
+        after: undefined,
+      });
+    });
+
     it('notes an unusual stop reason', async () => {
       const { runtime, journal } = await started();
 
@@ -1930,6 +1951,19 @@ describe('TaskRunner', () => {
           status: 'working',
           said: ['Fix the bug', 'Use the other API'],
         });
+      });
+
+      it('keeps the careful pin of an event round through a steer', async () => {
+        // Arrange
+        const { runner, journal } = await started();
+        journal.save({ ...journal.get('task-1')!, eventRound: true });
+
+        // Act
+        await runner.interrupt('task-1', 'Use the other API');
+        await flush();
+
+        // Assert
+        expect(journal.get('task-1')!.eventRound).toBe(true);
       });
 
       it('stops instead when a stop comes during the interrupt', async () => {

@@ -1,8 +1,12 @@
 import type { Provider } from '@nestjs/common';
-
+import { EventRateLimits } from '../../domain/models/EventRateLimits';
 import { AgentTypeNamer } from '../../domain/services/agent-type-namer/AgentTypeNamer';
 import { AgentTypesService } from '../../domain/services/agent-types-service/AgentTypesService';
 import { Automations } from '../../domain/services/automations/Automations';
+import { EventHistory } from '../../domain/services/event-history/EventHistory';
+import { EventIntake } from '../../domain/services/event-intake/EventIntake';
+import { EventRounds } from '../../domain/services/event-rounds/EventRounds';
+import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
 import { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { FloorInterview } from '../../domain/services/floor-interview/FloorInterview';
 import { FloorLead } from '../../domain/services/floor-lead/FloorLead';
@@ -32,6 +36,11 @@ export const peopleProviders: Provider[] = [
   AgentTypeNamer,
   AgentTypesService,
   Automations,
+  EventHistory,
+  EventIntake,
+  EventRateLimits,
+  EventRounds,
+  EventSourcesService,
   FloorDirector,
   FloorInterview,
   FloorLead,

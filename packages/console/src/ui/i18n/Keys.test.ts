@@ -81,6 +81,7 @@ const BUILT_KEYS = [
   'notebook.groups.*',
   'notebook.kinds.*',
   'palette.groups.*',
+  'pairing.*',
   'palette.kind.*',
   'palette.ruleKind.*',
   'playbooks.floors.*',

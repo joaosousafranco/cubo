@@ -418,6 +418,192 @@ describe('TaskRepeats', () => {
     });
   });
 
+  describe('events', () => {
+    const ON_EVENT = { sourceId: 's1', types: ['issue.opened'] };
+    const BLOCK = '<<<EVENT DATA 7f3a9c>>>\nthe events\n<<<END EVENT DATA 7f3a9c>>>';
+
+    it('starts "[Event run 1]" with the instruction and the block, and leaves the next scheduled round at its time', async () => {
+      // Arrange
+      const test = await office([repeating({ onEvent: ON_EVENT, nextRunAt: at(3000) })]);
+
+      // Act
+      const [, failure] = await test.repeats.runEvent('task-1', BLOCK);
+      await flush();
+
+      // Assert
+      const { repeat } = test.journal.get('task-1')!;
+      expect({
+        failure,
+        prompt: test.runtime.lastSession.prompts[0],
+        eventRuns: repeat?.eventRuns,
+        nextRunAt: repeat?.nextRunAt,
+        outcome: repeat?.rounds?.at(-1)?.outcome,
+      }).toEqual({
+        failure: undefined,
+        prompt: `[Event run 1] Check the inbox\n\n${BLOCK}`,
+        eventRuns: 1,
+        nextRunAt: at(3000),
+        outcome: 'event',
+      });
+    });
+
+    it('runs the scheduled round when it falls due, as it does today', async () => {
+      // Arrange
+      const test = await office([repeating({ onEvent: ON_EVENT, nextRunAt: at(3000) })]);
+      await test.repeats.runEvent('task-1', BLOCK);
+      await flush();
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'idle' });
+      test.clock.set(at(3000));
+
+      // Act
+      const started = await test.repeats.runDue();
+      await flush();
+
+      // Assert
+      expect([started, test.runtime.lastSession.prompts.at(-1)]).toEqual([
+        1,
+        '[Scheduled run 1] Check the inbox',
+      ]);
+    });
+
+    it('lets a file trigger gate the scheduled round, and an event start its own', async () => {
+      // Arrange
+      const files = { kind: 'files' as const, paths: ['inbox'] };
+      const test = await office([
+        repeating({
+          onEvent: ON_EVENT,
+          trigger: files,
+          nextRunAt: TEST_NOW,
+          checkLast: 'inbox\t1:1',
+        }),
+      ]);
+      test.stamps.listing = 'inbox\t1:1';
+
+      // Act
+      const quiet = await test.repeats.runDue();
+      const [, failure] = await test.repeats.runEvent('task-1', BLOCK);
+      await flush();
+
+      // Assert
+      expect([quiet, failure, test.runtime.lastSession.prompts[0]]).toEqual([
+        0,
+        undefined,
+        `[Event run 1] Check the inbox\n\n${BLOCK}`,
+      ]);
+    });
+
+    it('starts only one round of an automation at a time, and none for a task that is gone or not ready', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: ON_EVENT }),
+        repeating({}, { id: 'task-2' }),
+      ]);
+      test.journal.save({ ...test.journal.get('task-1')!, status: 'working' });
+
+      // Act
+      const [, notFound] = await test.repeats.runEvent('nope', BLOCK);
+      const [, working] = await test.repeats.runEvent('task-1', BLOCK);
+      const [, plain] = await test.repeats.runEvent('task-2', BLOCK);
+
+      // Assert
+      expect([notFound, working?.constructor, plain?.constructor]).toEqual([
+        new TaskNotFoundFailure('nope'),
+        InvalidRepeatFailure,
+        InvalidRepeatFailure,
+      ]);
+    });
+
+    it('answers busy while a scheduled round of the same automation is starting', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: ON_EVENT, nextRunAt: TEST_NOW, check: 'ls' }),
+      ]);
+      test.checks.hold();
+      test.checks.prints('a');
+      const ticking = test.repeats.runDue();
+      await flush();
+
+      // Act
+      const [, busy] = await test.repeats.runEvent('task-1', BLOCK);
+      test.checks.release();
+      await ticking;
+
+      // Assert
+      expect(busy).toEqual(new RepeatSkippedFailure('task-1', 'busy'));
+    });
+
+    it('keeps the event trigger when the person’s schedule tool sets the repeat again', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: { ...ON_EVENT, fields: ['label'] }, eventRuns: 2 }),
+      ]);
+
+      // Act
+      test.repeats.schedule('task-1', { instruction: 'Look again', everySeconds: 900 });
+      test.repeats.nextIn('task-1', 120);
+
+      // Assert
+      const { repeat } = test.journal.get('task-1')!;
+      expect([repeat?.instruction, repeat?.onEvent, repeat?.eventRuns]).toEqual([
+        'Look again',
+        { ...ON_EVENT, fields: ['label'] },
+        2,
+      ]);
+    });
+
+    it('takes the event trigger away when the user edits it out, and sets one when the user edits it in', async () => {
+      // Arrange
+      const test = await office([repeating({ onEvent: ON_EVENT })]);
+
+      // Act
+      test.repeats.edit('task-1', { instruction: 'Check the inbox', everySeconds: 600 });
+      const removed = test.journal.get('task-1')!.repeat?.onEvent;
+      test.repeats.edit('task-1', {
+        instruction: 'Check the inbox',
+        everySeconds: 600,
+        onEvent: ON_EVENT,
+      });
+
+      // Assert
+      expect([removed, test.journal.get('task-1')!.repeat?.onEvent]).toEqual([undefined, ON_EVENT]);
+    });
+
+    it('strips the trigger of each automation that used a removed source, keeps their schedules and tells the user', async () => {
+      // Arrange
+      const test = await office([
+        repeating({ onEvent: ON_EVENT }),
+        repeating({ onEvent: { ...ON_EVENT, sourceId: 's2' } }, { id: 'task-2' }),
+        repeating({}, { id: 'task-3', staffId: undefined }),
+        repeating({ onEvent: ON_EVENT }, { id: 'task-4', staffId: undefined }),
+      ]);
+
+      // Act
+      test.repeats.removeEventTrigger('s1', 'Tracker');
+
+      // Assert
+      expect({
+        triggers: ['task-1', 'task-2', 'task-3', 'task-4'].map(
+          (id) => test.journal.get(id)!.repeat?.onEvent?.sourceId,
+        ),
+        every: test.journal.get('task-1')!.repeat?.everySeconds,
+        notices: test.notices
+          .list()
+          .map((notice) => [
+            notice.kind,
+            'taskId' in notice && notice.taskId,
+            'staffId' in notice && notice.staffId,
+          ]),
+      }).toEqual({
+        triggers: [undefined, 's2', undefined, undefined],
+        every: 600,
+        notices: expect.arrayContaining([
+          ['eventTriggerRemoved', 'task-1', 'staff-1'],
+          ['eventTriggerRemoved', 'task-4', false],
+        ]),
+      });
+    });
+  });
+
   describe('resume', () => {
     it('runs a repeat whose run was cut off soon after the office starts, and leaves the others', async () => {
       // Arrange

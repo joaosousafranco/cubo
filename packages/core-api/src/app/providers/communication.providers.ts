@@ -1,4 +1,5 @@
 import type { Provider, Type } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 
 import { AgentTypesController } from '../../communication/controllers/agent-types/agent-types.controller';
 import { AppsController } from '../../communication/controllers/apps/apps.controller';
@@ -9,6 +10,7 @@ import { ConnectorsController } from '../../communication/controllers/connectors
 import { ConsoleController } from '../../communication/controllers/console/console.controller';
 import { DepartmentsController } from '../../communication/controllers/departments/departments.controller';
 import { DesignsController } from '../../communication/controllers/designs/designs.controller';
+import { EventSourcesController } from '../../communication/controllers/event-sources/event-sources.controller';
 import { FileBrowsingController } from '../../communication/controllers/file-browsing/file-browsing.controller';
 import { FilesController } from '../../communication/controllers/files/files.controller';
 import { FloorsController } from '../../communication/controllers/floors/floors.controller';
@@ -17,6 +19,7 @@ import { HarnessesController } from '../../communication/controllers/harnesses/h
 import { LibraryProposalsController } from '../../communication/controllers/library-proposals/library-proposals.controller';
 import { NotebookController } from '../../communication/controllers/notebook/notebook.controller';
 import { NoticesController } from '../../communication/controllers/notices/notices.controller';
+import { PairingController } from '../../communication/controllers/pairing/pairing.controller';
 import { PlaybooksController } from '../../communication/controllers/playbooks/playbooks.controller';
 import { PreferencesController } from '../../communication/controllers/preferences/preferences.controller';
 import { ReviewsController } from '../../communication/controllers/reviews/reviews.controller';
@@ -41,6 +44,8 @@ import { WorkshopsController } from '../../communication/controllers/workshops/w
 import { BrowserStreamGateway } from '../../communication/gateways/browser/BrowserStreamGateway';
 import { EventsGateway } from '../../communication/gateways/events/EventsGateway';
 import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
+import { ConsoleKeyGuard } from '../../communication/middlewares/console-key/ConsoleKeyGuard';
+import { EventIngress } from '../../communication/middlewares/event-ingress/EventIngress';
 import { RequestGuard } from '../../communication/middlewares/request-guard/RequestGuard';
 import { RequestGuardMiddleware } from '../../communication/middlewares/request-guard/RequestGuardMiddleware';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -56,6 +61,8 @@ export const communicationProviders: Provider[] = [
   BrowserStreamGateway,
   RequestGuard,
   RequestGuardMiddleware,
+  { provide: APP_GUARD, useClass: ConsoleKeyGuard },
+  EventIngress,
 ];
 
 /**
@@ -72,12 +79,14 @@ export const communicationControllers: Type[] = [
   ConnectorsController,
   DepartmentsController,
   DesignsController,
+  EventSourcesController,
   FilesController,
   FloorsController,
   HarnessesController,
   NotebookController,
   SpecController,
   NoticesController,
+  PairingController,
   PlaybooksController,
   PreferencesController,
   LibraryProposalsController,

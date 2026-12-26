@@ -29,6 +29,7 @@ import type {
 } from '../kernel/Connectors';
 import type { DepartmentColor } from '../kernel/DepartmentColor';
 import type { DesignKind, DesignVote, MockupLink } from '../kernel/Designs';
+import type { EventSourceView, EventTrigger } from '../kernel/EventSources';
 import type { FolderAccessQuestion } from '../kernel/FolderAccess';
 import type { FloorInterview } from '../kernel/Interview';
 import type { ScriptScope, ScriptSource } from '../kernel/KeptScripts';
@@ -293,7 +294,8 @@ export type HarnessView = {
   readonly name: string;
   readonly description: string;
   readonly launch: HarnessLaunchView;
-  readonly env: Readonly<Record<string, string>>;
+  /** The names of the variables its agent starts with: their values never leave the office. */
+  readonly envNames: readonly string[];
   readonly modeMap: Readonly<Partial<Record<RunMode, string>>>;
   readonly builtIn: boolean;
   readonly probe?: HarnessProbeView;
@@ -473,6 +475,10 @@ export type RepeatView = {
   readonly check?: string;
   /** What starts a round besides the schedule. */
   readonly trigger?: AutomationTrigger;
+  /** Events that also start a round; while it is set, every round of the automation runs careful. */
+  readonly onEvent?: EventTrigger;
+  /** How many rounds events started. */
+  readonly eventRuns?: number;
   /** When rounds may run. */
   readonly hours?: OfficeHours;
   /** How the last rounds went, newest last. */
@@ -605,6 +611,8 @@ export type OfficeSnapshot = {
   readonly buildId?: string;
   /** The office's connections, oldest first; never their sign-ins. */
   readonly connectors: readonly ConnectorView[];
+  /** Where programs on this computer post events for the office, oldest first; never their secrets. */
+  readonly eventSources: readonly EventSourceView[];
   readonly skills: readonly SkillView[];
   /** The agent types tasks proposed, oldest first; none of them is in `agentTypes`. */
   readonly agentTypeProposals: readonly AgentTypeProposalView[];

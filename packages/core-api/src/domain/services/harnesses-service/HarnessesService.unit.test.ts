@@ -71,6 +71,58 @@ describe('HarnessesService', () => {
       expect(office.events.ofType('office.changed')).toHaveLength(1);
     });
 
+    it('keeps the stored value of a variable sent with no value, sets a new one empty, and drops one left out', async () => {
+      // Arrange
+      const office = testOffice({
+        harnesses: [aHarness({ env: { API_KEY: 'stored', OLD: 'gone', BASE_URL: 'http://a' } })],
+      });
+
+      // Act
+      const [harness] = await office.harnessesService.setEnvironment('harness-1', {
+        API_KEY: '',
+        BASE_URL: 'http://b',
+        FRESH: '',
+      });
+
+      // Assert
+      expect(harness?.env).toEqual({ API_KEY: 'stored', BASE_URL: 'http://b', FRESH: '' });
+    });
+
+    it('keeps the stored value of a variable an update sends with no value', async () => {
+      // Arrange
+      const office = testOffice({
+        harnesses: [
+          aHarness({
+            launch: { kind: 'command', command: INPUT.command, args: INPUT.args },
+            env: { API_KEY: 'stored' },
+          }),
+        ],
+      });
+
+      // Act
+      const [harness] = await office.harnessesService.update('harness-1', {
+        ...INPUT,
+        env: { API_KEY: '', NEW: 'x' },
+      });
+
+      // Assert
+      expect(harness?.env).toEqual({ API_KEY: 'stored', NEW: 'x' });
+    });
+
+    it('drops the stored values of a harness an update points at another program', async () => {
+      // Arrange
+      const office = testOffice({ harnesses: [aHarness({ env: { API_KEY: 'stored' } })] });
+
+      // Act
+      const [harness] = await office.harnessesService.update('harness-1', {
+        ...INPUT,
+        env: { API_KEY: '' },
+      });
+
+      // Assert
+      expect(harness?.env).toEqual({ API_KEY: '' });
+    });
+
     it('maps tiers to models on a built-in harness, and refuses a bad map or an unknown harness', async () => {
       // Arrange
       const office = testOffice({ harnesses: [BUILT_IN_HARNESSES[0]!] });

@@ -20,6 +20,7 @@ import { ChromeTestBrowsers } from '../../adapters/chrome-test-browsers/ChromeTe
 import { PlaywrightRun } from '../../adapters/chrome-test-browsers/PlaywrightRun';
 import { ConnectorClientsByKind } from '../../adapters/connector-clients-by-kind/ConnectorClientsByKind';
 import { ConsoleBundle } from '../../adapters/console-bundle/ConsoleBundle';
+import { ConsolePairingLog } from '../../adapters/console-pairing-log/ConsolePairingLog';
 import { ContentCheckpoints } from '../../adapters/content-checkpoints/ContentCheckpoints';
 import { DeckScratch } from '../../adapters/deck-scratch/DeckScratch';
 import { DetachedProcesses } from '../../adapters/detached-processes/DetachedProcesses';
@@ -34,9 +35,12 @@ import { GitCheckpoints } from '../../adapters/git-checkpoints/GitCheckpoints';
 import { GitCommand } from '../../adapters/git-command/GitCommand';
 import { GitWorktrees } from '../../adapters/git-worktrees/GitWorktrees';
 import { HttpApis } from '../../adapters/http-apis/HttpApis';
+import { LoggedEventAudit } from '../../adapters/logged-event-audit/LoggedEventAudit';
+import { LoggerSecurityLog } from '../../adapters/logger-security-log/LoggerSecurityLog';
 import { McpConnections } from '../../adapters/mcp-connections/McpConnections';
 import { McpShimLocator } from '../../adapters/mcp-shim-locator/McpShimLocator';
 import { NodeAppFolders } from '../../adapters/node-app-folders/NodeAppFolders';
+import { NodeEventSecrets } from '../../adapters/node-event-secrets/NodeEventSecrets';
 import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
 import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
 import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
@@ -46,6 +50,7 @@ import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
 import { NodeProgramRunner } from '../../adapters/node-program-runner/NodeProgramRunner';
 import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePseudoTerminals';
+import { NodeRandomSecrets } from '../../adapters/node-random-secrets/NodeRandomSecrets';
 import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
 import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
@@ -53,6 +58,7 @@ import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
 import { NodeToolPathTrust } from '../../adapters/node-tool-path-trust/NodeToolPathTrust';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
+import { OfficeSecretList } from '../../adapters/office-secret-list/OfficeSecretList';
 import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
 import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
 import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
@@ -68,6 +74,8 @@ import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOp
 import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
 import { AttachmentStore } from '../../domain/ports/AttachmentStore';
@@ -80,6 +88,8 @@ import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
 import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
+import { EventAudit } from '../../domain/ports/EventAudit';
+import { EventSecrets } from '../../domain/ports/EventSecrets';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
 import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
@@ -88,11 +98,17 @@ import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
+import { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
+import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
+import { OfficeToken } from '../../domain/ports/OfficeToken';
+import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
+import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
+import { SecurityLog } from '../../domain/ports/SecurityLog';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
 import { SkillSourceReader } from '../../domain/ports/SkillSourceReader';
 import { SpeechModel } from '../../domain/ports/Speech';
@@ -115,6 +131,7 @@ import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
 import { WorkshopTranscriptStore } from '../../domain/ports/WorkshopTranscriptStore';
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
+import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 import { ActingRecordsRepository } from '../../repositories/acting-records-repository/ActingRecordsRepository';
 import { JsonActingRecordsRepository } from '../../repositories/acting-records-repository/JsonActingRecordsRepository';
 import { AgentTypeSeedsRepository } from '../../repositories/agent-type-seeds-repository/AgentTypeSeedsRepository';
@@ -129,6 +146,12 @@ import { ConnectorsRepository } from '../../repositories/connectors-repository/C
 import { JsonConnectorsRepository } from '../../repositories/connectors-repository/JsonConnectorsRepository';
 import { DesignsRepository } from '../../repositories/designs-repository/DesignsRepository';
 import { JsonDesignsRepository } from '../../repositories/designs-repository/JsonDesignsRepository';
+import { EventLogRepository } from '../../repositories/event-log-repository/EventLogRepository';
+import { JsonEventLogRepository } from '../../repositories/event-log-repository/JsonEventLogRepository';
+import { EventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/EventSourceSecretsRepository';
+import { JsonEventSourceSecretsRepository } from '../../repositories/event-source-secrets-repository/JsonEventSourceSecretsRepository';
+import { EventSourcesRepository } from '../../repositories/event-sources-repository/EventSourcesRepository';
+import { JsonEventSourcesRepository } from '../../repositories/event-sources-repository/JsonEventSourcesRepository';
 import { FloorChatsRepository } from '../../repositories/floor-chats-repository/FloorChatsRepository';
 import { JsonFloorChatsRepository } from '../../repositories/floor-chats-repository/JsonFloorChatsRepository';
 import { FloorDataFiles } from '../../repositories/floor-split-repository/FloorDataFiles';
@@ -224,6 +247,9 @@ export const adaptersProviders: Provider[] = [
   { provide: Checkpoints, useClass: FolderCheckpoints },
   { provide: Clock, useClass: SystemClock },
   { provide: TextDigest, useClass: NodeTextDigest },
+  { provide: EventSecrets, useClass: NodeEventSecrets },
+  { provide: EventAudit, useClass: LoggedEventAudit },
+  { provide: OfficeSecrets, useClass: OfficeSecretList },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
   { provide: ConsoleLinkChannel, useClass: ProcessConsoleLinkChannel },
@@ -240,6 +266,16 @@ export const adaptersProviders: Provider[] = [
   { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
   { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },
+  { provide: MachineAddresses, useClass: NodeMachine },
+  // Not an adapter: the office's own addresses, which adapters and tools check against, built over the machine's.
+  OfficeAddresses,
+  // Likewise not adapters: how a browser becomes the office's console, and the origins its console is served from.
+  ConsoleOrigins,
+  ConsolePairing,
+  { provide: OfficeToken, useExisting: AccessTokenFile },
+  { provide: PairingLog, useClass: ConsolePairingLog },
+  { provide: SecurityLog, useClass: LoggerSecurityLog },
+  { provide: RandomSecrets, useClass: NodeRandomSecrets },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },
@@ -267,6 +303,9 @@ export const adaptersProviders: Provider[] = [
   { provide: ConnectorSecretsRepository, useClass: JsonConnectorSecretsRepository },
   { provide: ConnectorsRepository, useClass: JsonConnectorsRepository },
   { provide: DesignsRepository, useClass: JsonDesignsRepository },
+  { provide: EventLogRepository, useClass: JsonEventLogRepository },
+  { provide: EventSourceSecretsRepository, useClass: JsonEventSourceSecretsRepository },
+  { provide: EventSourcesRepository, useClass: JsonEventSourcesRepository },
   { provide: FloorChatsRepository, useClass: JsonFloorChatsRepository },
   { provide: FloorsRepository, useClass: JsonFloorsRepository },
   { provide: GuardRailsRepository, useClass: JsonGuardRailsRepository },

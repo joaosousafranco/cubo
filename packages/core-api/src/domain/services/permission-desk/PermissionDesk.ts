@@ -5,6 +5,8 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { AgentTypesRepository } from '../../../repositories/agent-types-repository/AgentTypesRepository';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
   type PermissionDecision,
   PermissionPolicy,
@@ -72,6 +74,7 @@ export class PermissionDesk {
     private readonly taskLifecycle: TaskLifecycle,
     /** Approving a plan approves the task's intended change to the floor's spec. */
     private readonly specChanges: SpecChangeService,
+    private readonly office: OfficeAddresses,
     @Inject(forwardRef(() => FloorLead)) private readonly lead: FloorLead,
   ) {}
 
@@ -84,12 +87,25 @@ export class PermissionDesk {
       return CANCELLED;
     }
     const full: PermissionRequest = { ...request, requestedAt: this.clock.now() };
+    // An automation that starts on events, and what comes of it, runs careful: only the user answers, no director.
+    const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
-    // the floor's director as well, without keeping it waiting any longer.
+    // the floor's director as well, without keeping it waiting any longer, unless the task is pinned to careful mode
+    // (an event trigger's): then only the user answers.
     if (full.question) {
       const waiting = this.wait(task, full, 'shape');
-      if (!full.access && task.status !== 'starting') void this.askDirector(task, full);
+      if (!full.access && task.status !== 'starting' && pin === 'free')
+        void this.askDirector(task, full);
       return waiting;
+    }
+    if (this.reachesOffice(full)) {
+      this.journal.addEntry(taskId, {
+        kind: 'permission',
+        title: full.title,
+        outcome: 'auto-denied',
+        rule: OFFICE_ADDRESS_REFUSAL,
+      });
+      return this.refusalOf(full);
     }
     const limit = await this.limits.broken(task, full);
     if (limit) {
@@ -111,9 +127,11 @@ export class PermissionDesk {
       });
       return refusal;
     }
-    const standing = await this.limits.allowed(task, full);
+    const found = await this.limits.allowed(task, full);
+    // Pinned careful, a standing rule covers reads only.
+    const standing = found && this.permissionPolicy.standingCovers(pin, full) ? found : undefined;
     const dial = this.permissionPolicy.dialDecision(
-      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task),
+      standing ? ALLOW_ALL : this.permissionPolicy.autonomyOf(task, pin),
       full,
     );
     if (dial.decision?.outcome === 'selected') {
@@ -132,6 +150,18 @@ export class PermissionDesk {
       return dial.decision;
     }
     return this.wait(task, full, dial.kind);
+  }
+
+  /**
+   * Whether a fetch or a command names the office's own address. This is a nudge, not a barrier: it reads the words of the
+   * request, so a command that builds the address another way, or a harness that follows a redirect to it, gets through.
+   * The office's own browser and HTTP tools check at the protocol level; this only keeps an honest agent off it.
+   */
+  private reachesOffice({ toolKind, title, detail }: PermissionRequest): boolean {
+    return (
+      (toolKind === 'fetch' || toolKind === 'execute') &&
+      this.office.named(`${title}\n${detail ?? ''}`)
+    );
   }
 
   private wait(
@@ -179,6 +209,10 @@ export class PermissionDesk {
       if (!this.waitsFor(task.id, request)) return;
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
+      // The task may have been pinned to careful mode while the director thought: then the answer is the user's alone.
+      const current = this.journal.get(task.id);
+      if (!current || this.permissionPolicy.pinOf(current, (id) => this.journal.get(id)) !== 'free')
+        return;
       if (decision.kind === 'answered') {
         this.settle(task.id, decision.optionId, decision.by);
         return;

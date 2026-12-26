@@ -11,11 +11,17 @@ import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventH
 import { MCP_PATH } from '../../communication/mcp/mcp.controller';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -53,7 +59,6 @@ const ANY_OR_LOOPBACK = ['0.0.0.0', '::', '127.0.0.1', 'localhost'];
 @Injectable()
 export class OfficeLifecycle {
   private readonly config: OfficeConfig;
-  private token = '';
 
   constructor(
     configService: ConfigService,
@@ -73,7 +78,10 @@ export class OfficeLifecycle {
     private readonly runtime: AgentRuntime,
     private readonly journal: TaskJournal,
     private readonly hub: OfficeEventHub,
+    private readonly addresses: OfficeAddresses,
     private readonly consoleLinks: ConsoleLinkChannel,
+    private readonly origins: ConsoleOrigins,
+    private readonly pairing: ConsolePairing,
   ) {
     this.config = configService.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!;
   }
@@ -83,12 +91,11 @@ export class OfficeLifecycle {
       .load()
       .catch((error: unknown) => Fail(new StorageFailure(error)));
     if (loadFailure) return Fail(loadFailure);
-    const [token, tokenFailure] = await this.tokenFile.token().then(
+    const [, tokenFailure] = await this.tokenFile.token().then(
       (value) => Ok<string>(value),
       (error: unknown) => Fail<string, StorageFailure>(new StorageFailure(error)),
     );
     if (tokenFailure) return Fail(tokenFailure);
-    this.token = token;
     await this.routines.start();
     return Ok(undefined);
   }
@@ -103,14 +110,30 @@ export class OfficeLifecycle {
     // Agents run on this computer: they reach the office's tools on the loopback address unless it listens elsewhere only.
     const toolsHost = ANY_OR_LOOPBACK.includes(host) ? '127.0.0.1' : host;
     this.grants.listen(`http://${this.bracketed(toolsHost)}:${port}${MCP_PATH}`);
+    // The office's own addresses, which no tool of an agent may reach: its port, the console's in development, and the
+    // names it was given.
+    this.addresses.listening(this.config.CUBO_DEV ? [port, port + DEV_WEB_PORT_OFFSET] : [port], [
+      host,
+    ]);
+
+    this.origins.listen({ host, port }, this.config.CUBO_DEV, this.config.CUBO_ORIGINS);
 
     const remote = !LOOPBACKS.includes(host);
-    const url = this.consoleLink({ host, port });
-    if (this.config.CUBO_OPEN && !this.config.CUBO_DEV) this.browserLauncher.open(url);
+    const shows = this.consoleLinks.showsLinks;
+    // Where agents can read what is written, a link's code stays unwritten: the person opens the console from the tray.
+    const shown = shows ? this.consoleLink({ host, port }) : this.consoleAddress({ host, port });
+    // The browser gets a link of its own, so the printed one is never the code it already used up.
+    if (shows && this.config.CUBO_OPEN && !this.config.CUBO_DEV)
+      this.browserLauncher.open(this.consoleLink({ host, port }));
     // From now on whoever runs the office can ask for a new link, on a channel only they hold.
     this.consoleLinks.onRequest(() => this.consoleLinks.send(this.consoleLink({ host, port })));
     return [
-      `Cubo is running at ${url}`,
+      `Cubo is running at ${shown}`,
+      ...(shows
+        ? []
+        : [
+            'This terminal belongs to the office, where agents can read what is printed, so no console link is shown here. Open the console from the Cubo app, or start Cubo in your own terminal.',
+          ]),
       ...(remote
         ? ['Remote access is on: anyone who has this link can run agents on this computer.']
         : []),
@@ -134,11 +157,16 @@ export class OfficeLifecycle {
     await this.hub.flush();
   }
 
-  /** The link that opens the console of the office listening here. */
-  private consoleLink({ host, port }: ListeningAddress): string {
+  /** The address of the console of the office listening here. */
+  private consoleAddress({ host, port }: ListeningAddress): string {
     const shownHost = LOOPBACKS.includes(host) ? '127.0.0.1' : this.bracketed(host);
     const webPort = this.config.CUBO_DEV ? port + DEV_WEB_PORT_OFFSET : port;
-    return `http://${shownHost}:${webPort}/?token=${this.token}`;
+    return `http://${shownHost}:${webPort}/`;
+  }
+
+  /** A link that opens the console once, with a new launch code in its fragment, which no server ever receives. */
+  private consoleLink(address: ListeningAddress): string {
+    return `${this.consoleAddress(address)}#pair=${this.pairing.mintCode()}`;
   }
 
   private bracketed(host: string): string {

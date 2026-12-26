@@ -22,6 +22,7 @@ const SNAPSHOT: OfficeSnapshot = {
   terminals: [],
   browserTabs: [],
   floorChats: [],
+  eventSources: [],
   rules: [],
   acting: [],
   leadLog: [],

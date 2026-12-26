@@ -39,7 +39,7 @@ const envOf = (rows: readonly Row[]) =>
 
 /**
  * The variables a harness's agent starts with, on top of Cubo's own: their names, never their values, and an editor
- * with a row for each, its secret values masked, saved together.
+ * with a row for each. Values are write-only: a value left blank keeps the one the office holds. Saved together.
  */
 export function HarnessEnvironment({ harness }: { harness: HarnessView }) {
   const { t } = useTranslation();
@@ -47,7 +47,7 @@ export function HarnessEnvironment({ harness }: { harness: HarnessView }) {
   const next = useRef(0);
   const [rows, setRows] = useState<readonly Row[] | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  const names = Object.keys(harness.env);
+  const names = harness.envNames;
   const heading = t('harnesses.access.variables');
 
   const row = (name = '', value = ''): Row => {
@@ -55,7 +55,8 @@ export function HarnessEnvironment({ harness }: { harness: HarnessView }) {
     return { key: next.current, name, value };
   };
   const edit = () => {
-    const current = Object.entries(harness.env).map(([name, value]) => row(name, value));
+    // The office never sends a value: a row of a variable it has stays empty, and an empty value keeps what is stored.
+    const current = names.map((name) => row(name));
     setRows(current.length > 0 ? current : [row()]);
   };
 
@@ -122,6 +123,7 @@ export function HarnessEnvironment({ harness }: { harness: HarnessView }) {
             aria-label={t('harnesses.access.value', { number: index + 1 })}
             type={SECRET.test(each.name) ? 'password' : 'text'}
             value={each.value}
+            placeholder={names.includes(each.name.trim()) ? t('harnesses.access.keep') : undefined}
             className="h-8 min-w-0 flex-1 font-mono text-xs"
             spellCheck={false}
             autoComplete="off"

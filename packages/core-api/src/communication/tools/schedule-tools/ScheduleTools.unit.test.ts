@@ -142,6 +142,32 @@ describe('ScheduleTools', () => {
     ]);
   });
 
+  it('keeps the event trigger, its types and its fields when the agent repeats the task again or sets the next run, and ends it whole when it stops', async () => {
+    // Arrange
+    const onEvent = { sourceId: 'source-1', types: ['issue.opened'], fields: ['title'] };
+    const { repeat, next, stop, office } = await setup([
+      aTask({ status: 'idle', repeat: { ...REPEAT, onEvent, eventRuns: 2 } }),
+    ]);
+
+    // Act
+    await repeat.call({ taskId: 'task-1' }, { instruction: 'Do something else', everySeconds: 60 });
+    const afterRepeat = office.journal.get('task-1')?.repeat;
+    await next.call({ taskId: 'task-1' }, { seconds: 1800 });
+    const afterNext = office.journal.get('task-1')?.repeat;
+    await stop.call({ taskId: 'task-1' }, {});
+
+    // Assert
+    expect({
+      afterRepeat: [afterRepeat?.onEvent, afterRepeat?.eventRuns],
+      afterNext: [afterNext?.onEvent, afterNext?.eventRuns],
+      afterStop: office.journal.get('task-1')?.repeat,
+    }).toEqual({
+      afterRepeat: [onEvent, 2],
+      afterNext: [onEvent, 2],
+      afterStop: undefined,
+    });
+  });
+
   it('refuses to change or stop a task that does not repeat, and reads no task that is gone', async () => {
     // Arrange
     const { next, status, stop } = await setup();

@@ -1,9 +1,10 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
 import { anAgentEntry, NOW } from '../../../../test/fixtures';
 import { renderWithOffice } from '../../../../test/renderWithOffice';
+import i18n from '../../i18n/i18n';
 import { TranscriptEntryView } from './TranscriptEntryView';
 
 type ToolEntry = Extract<TranscriptEntry, { kind: 'tool' }>;
@@ -33,6 +34,20 @@ describe('TranscriptEntryView', () => {
     expect(screen.getByText(/Fix it/)).toHaveTextContent('Fix it please');
   });
 
+  it('marks a message that did not come from the person’s console, in English and in Portuguese', async () => {
+    // Act
+    const { unmount } = render({ kind: 'unpaired', id: 'entry-1', at: NOW });
+    const english = screen.getByText('A message here did not come from your console');
+    unmount();
+    await act(() => i18n.changeLanguage('pt-PT'));
+    render({ kind: 'unpaired', id: 'entry-1', at: NOW });
+    const portuguese = screen.getByText('Uma mensagem aqui não veio da sua consola');
+    await act(() => i18n.changeLanguage('en'));
+
+    // Assert
+    expect([english !== null, portuguese !== null]).toEqual([true, true]);
+  });
+
   it('marks a repeat’s scheduled run, with what it asked', () => {
     // Act
     render({ kind: 'user', id: 'entry-1', text: '[Scheduled run 3] Check the inbox', at: NOW });
@@ -42,6 +57,23 @@ describe('TranscriptEntryView', () => {
       screen.getByText('Scheduled round 3').textContent,
       screen.getByText('Check the inbox').textContent,
     ]).toEqual(['Scheduled round 3', 'Check the inbox']);
+  });
+
+  it('marks an event round with its instruction, and keeps the event data out of the marker', () => {
+    // Act
+    render({
+      kind: 'user',
+      id: 'entry-1',
+      text: '[Event run 2] Triage it\n\n<<<EVENT DATA n1>>>\nhidden\n<<<END EVENT DATA n1>>>',
+      at: NOW,
+    });
+
+    // Assert
+    expect([
+      screen.getByText('Event round 2').textContent,
+      screen.getByText('Triage it').textContent,
+      screen.queryByText(/hidden/),
+    ]).toEqual(['Event round 2', 'Triage it', null]);
   });
 
   it('shows a colleague’s brief and report as cards, and a report without a reply', () => {

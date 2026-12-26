@@ -36,9 +36,9 @@ On track, Behind, Ahead.
 
 | Goal | Status | Why | Next |
 | --- | --- | --- | --- |
-| People find Cubo | On track | Launch post: 493 LinkedIn impressions and 158 video views; Reel 40 views; GitHub unique visitors (14 days) 82, up from 27; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
+| People find Cubo | On track | Launch post: 632 LinkedIn impressions and 229 video views; Reel 44 views; GitHub unique visitors (14 days) 93, up from 27; listed in the ACP clients directory; r/ClaudeAI comment in the weekly thread | Series posts twice a week from 29 Dec; watch whether GitHub visitors rise after each post |
 | Visitors try it | Behind | 27 unique GitHub visitors in 14 days, almost unchanged since the launch: the LinkedIn link sits in the first comment and few click it | Put a stronger reason to click in each series post; v0.2.0 release with notes on 12 Jan |
-| A community forms | Started | Two outside stars (23 and 24 Dec); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
+| A community forms | Started | Six stars by 26 Dec (four of them in the 21 hours to 26 Dec 08:30, while the launch post kept growing); no outside issues, PRs or contributors yet | Answer every first issue or discussion within a day |
 | The maintainer's reputation grows | On track | 20 engagements and 8 comments on the launch post, 1 follower gained, 2 profile views; replies sent to every commenter | Keep replying; the series puts the maintainer's name on two posts a week |
 
 ## Positioning
@@ -309,3 +309,4 @@ weight shifts to the written article, newsletters and more directory listings.
   among several. Updated the one-liner, problem, audience (new "Work beyond code" segment), the "why Cubo" points,
   the message pillars, the landscape note and the evergreen guide's title; unpublished drafts follow. Published posts,
   rejected drafts and the metrics history are left as they were.
+- 2026-12-26 · Stars went from 2 to 6 in a day while the launch post kept growing (632 impressions, 229 video views), with LinkedIn the second referrer after GitHub. The visitors-into-stars worry from yesterday eases; keep the series as planned.

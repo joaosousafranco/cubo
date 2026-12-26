@@ -4,8 +4,8 @@ import type { TrayItem } from '../../ports/TrayIcon';
 import { TrayLanguage } from '../tray-language/TrayLanguage';
 import { DesktopShell, STOP_TIMEOUT_MS } from './DesktopShell';
 
-const URL = 'http://127.0.0.1:4517/?token=abc';
-const FRESH = 'http://127.0.0.1:4517/?token=abc&fresh=1';
+const URL = 'http://127.0.0.1:4517/#pair=abc';
+const FRESH = 'http://127.0.0.1:4517/#pair=fresh';
 
 class FakeServer implements ServerProcess {
   listener: ServerListener | undefined;

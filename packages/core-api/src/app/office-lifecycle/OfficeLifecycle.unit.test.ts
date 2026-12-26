@@ -5,9 +5,12 @@ import type { AccessTokenFile } from '../../adapters/access-token-file/AccessTok
 import type { BrowserLauncher } from '../../adapters/browser-launcher/BrowserLauncher';
 import type { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
 import type { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+import type { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
+import type { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import type { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
+import type { ConsolePairing } from '../../domain/services/console-pairing/ConsolePairing';
 import type { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 import type { FloorTerminals } from '../../domain/services/floor-terminals/FloorTerminals';
@@ -29,6 +32,7 @@ type Setup = {
   readonly load?: OfficeLoading['load'];
   readonly token?: AccessTokenFile['token'];
   readonly keyboard?: boolean;
+  readonly showsLinks?: boolean;
 };
 
 function lifecycle({
@@ -36,6 +40,7 @@ function lifecycle({
   load = async () => Ok(undefined),
   token = async () => TOKEN,
   keyboard = false,
+  showsLinks = true,
 }: Setup = {}) {
   const calls: string[] = [];
   const step = (name: string) => (): void => {
@@ -49,6 +54,7 @@ function lifecycle({
     CUBO_HOST: '127.0.0.1',
     CUBO_DEV: false,
     CUBO_OPEN: false,
+    CUBO_ORIGINS: [],
     ...config,
   };
   const routines = mock<OfficeRoutines>({
@@ -60,10 +66,15 @@ function lifecycle({
   const requests: Array<() => void> = [];
   const channel = mock<ConsoleLinkChannel>({
     keyboard,
+    showsLinks,
     onRequest: vi.fn((listener: () => void) => void requests.push(listener)),
     send: vi.fn(),
   });
   const problem = mock<DataFolderProblem>({ describe: vi.fn(() => 'Cubo cannot use /data.') });
+  const addresses = mock<OfficeAddresses>({ listening: vi.fn() });
+  const origins = mock<ConsoleOrigins>({ listen: vi.fn() });
+  let minted = 0;
+  const pairing = mock<ConsolePairing>({ mintCode: vi.fn(() => `code-${++minted}`) });
   const office = new OfficeLifecycle(
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: officeConfig }),
     mock<OfficeLoading>({ load: vi.fn(load) }),
@@ -82,7 +93,10 @@ function lifecycle({
     mock<AgentRuntime>({ shutdown: vi.fn(asyncStep('runtime')) }),
     mock<TaskJournal>({ flush: vi.fn(asyncStep('journal')) }),
     mock<OfficeEventHub>({ flush: vi.fn(asyncStep('hub')) }),
+    addresses,
     channel,
+    origins,
+    pairing,
   );
   return {
     office,
@@ -91,7 +105,10 @@ function lifecycle({
     launcher,
     grants,
     problem,
+    addresses,
     channel,
+    origins,
+    pairing,
     ask: () => {
       for (const request of requests) request();
     },
@@ -127,6 +144,26 @@ describe('OfficeLifecycle', () => {
     });
 
     it.each([
+      [false, [4517]],
+      [true, [4517, 4518]],
+    ])(
+      'tells the office’s addresses its port, and the console’s in development (%s)',
+      async (dev, ports) => {
+        // Arrange
+        const { office, addresses } = lifecycle({
+          config: { CUBO_DEV: dev, CUBO_HOST: 'office.lan' },
+        });
+        await office.start();
+
+        // Act
+        office.listening({ host: 'office.lan', port: 4517 });
+
+        // Assert
+        expect(vi.mocked(addresses.listening).mock.calls).toEqual([[ports, ['office.lan']]]);
+      },
+    );
+
+    it.each([
       ['127.0.0.1', '127.0.0.1'],
       ['localhost', '127.0.0.1'],
       ['0.0.0.0', '127.0.0.1'],
@@ -146,7 +183,7 @@ describe('OfficeLifecycle', () => {
       expect(vi.mocked(grants.listen).mock.calls).toEqual([[`http://${toolsHost}:4517/mcp`]]);
     });
 
-    it('links the person to the loopback address with the token when only this computer may reach it', async () => {
+    it('links the person to the loopback address with a launch code, never the token, when only this computer may reach it', async () => {
       // Arrange
       const { office } = lifecycle();
       await office.start();
@@ -155,7 +192,10 @@ describe('OfficeLifecycle', () => {
       const lines = office.listening({ host: 'localhost', port: 4517 });
 
       // Assert
-      expect(lines).toEqual([`Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`]);
+      expect({ lines, leaksToken: lines.join('').includes(TOKEN) }).toEqual({
+        lines: ['Cubo is running at http://127.0.0.1:4517/#pair=code-1'],
+        leaksToken: false,
+      });
     });
 
     it.each([
@@ -173,7 +213,7 @@ describe('OfficeLifecycle', () => {
 
         // Assert
         expect(lines).toEqual([
-          `Cubo is running at http://${shown}:4517/?token=${TOKEN}`,
+          `Cubo is running at http://${shown}:4517/#pair=code-1`,
           'Remote access is on: anyone who has this link can run agents on this computer.',
         ]);
       },
@@ -189,13 +229,13 @@ describe('OfficeLifecycle', () => {
 
       // Assert
       expect({ lines, tools: vi.mocked(grants.listen).mock.calls }).toEqual({
-        lines: [`Cubo is running at http://127.0.0.1:4518/?token=${TOKEN}`],
+        lines: [`Cubo is running at http://127.0.0.1:4518/#pair=code-1`],
         tools: [['http://127.0.0.1:4517/mcp']],
       });
     });
 
     it.each([
-      [{ CUBO_OPEN: true, CUBO_DEV: false }, [[`http://127.0.0.1:4517/?token=${TOKEN}`]]],
+      [{ CUBO_OPEN: true, CUBO_DEV: false }, [['http://127.0.0.1:4517/#pair=code-2']]],
       [{ CUBO_OPEN: true, CUBO_DEV: true }, []],
       [{ CUBO_OPEN: false, CUBO_DEV: false }, []],
     ])(
@@ -213,6 +253,63 @@ describe('OfficeLifecycle', () => {
       },
     );
 
+    it('opens the browser with a code of its own, not the one the printed link holds', async () => {
+      // Arrange
+      const { office, launcher } = lifecycle({ config: { CUBO_OPEN: true } });
+      await office.start();
+
+      // Act
+      const lines = office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Assert
+      expect({ lines, opened: vi.mocked(launcher.open).mock.calls }).toEqual({
+        lines: ['Cubo is running at http://127.0.0.1:4517/#pair=code-1'],
+        opened: [['http://127.0.0.1:4517/#pair=code-2']],
+      });
+    });
+
+    it('writes no code, opens no browser and mints no link at the start where agents can read the terminal', async () => {
+      // Arrange
+      const { office, launcher, pairing } = lifecycle({
+        config: { CUBO_OPEN: true },
+        showsLinks: false,
+      });
+      await office.start();
+
+      // Act
+      const lines = office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Assert
+      expect({
+        lines,
+        opened: vi.mocked(launcher.open).mock.calls,
+        minted: vi.mocked(pairing.mintCode).mock.calls,
+      }).toEqual({
+        lines: [
+          'Cubo is running at http://127.0.0.1:4517/',
+          'This terminal belongs to the office, where agents can read what is printed, so no console link is shown here. Open the console from the Cubo app, or start Cubo in your own terminal.',
+        ],
+        opened: [],
+        minted: [],
+      });
+    });
+
+    it('tells the pairing which origins the console is served from', async () => {
+      // Arrange
+      const { office, origins } = lifecycle({
+        config: { CUBO_DEV: true, CUBO_ORIGINS: ['https://office.example'] },
+      });
+      await office.start();
+
+      // Act
+      office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Assert
+      expect(vi.mocked(origins.listen).mock.calls).toEqual([
+        [{ host: '127.0.0.1', port: 4517 }, true, ['https://office.example']],
+      ]);
+    });
+
     it('gives the person a link to this office each time they ask for one over their channel', async () => {
       // Arrange
       const { office, channel, ask } = lifecycle({ config: { CUBO_DEV: true } });
@@ -225,8 +322,8 @@ describe('OfficeLifecycle', () => {
 
       // Assert
       expect(vi.mocked(channel.send).mock.calls).toEqual([
-        [`http://127.0.0.1:4518/?token=${TOKEN}`],
-        [`http://127.0.0.1:4518/?token=${TOKEN}`],
+        ['http://127.0.0.1:4518/#pair=code-2'],
+        ['http://127.0.0.1:4518/#pair=code-3'],
       ]);
     });
 
@@ -240,9 +337,7 @@ describe('OfficeLifecycle', () => {
       ask();
 
       // Assert
-      expect(vi.mocked(channel.send).mock.calls).toEqual([
-        [`http://[fe80::1]:4517/?token=${TOKEN}`],
-      ]);
+      expect(vi.mocked(channel.send).mock.calls).toEqual([['http://[fe80::1]:4517/#pair=code-2']]);
     });
 
     it('answers no request before the office listens', async () => {
@@ -271,10 +366,10 @@ describe('OfficeLifecycle', () => {
       // Assert
       expect({ withKeyboard, withoutKeyboard }).toEqual({
         withKeyboard: [
-          `Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`,
+          'Cubo is running at http://127.0.0.1:4517/#pair=code-1',
           'Press Enter for a new console link.',
         ],
-        withoutKeyboard: [`Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`],
+        withoutKeyboard: ['Cubo is running at http://127.0.0.1:4517/#pair=code-1'],
       });
     });
 

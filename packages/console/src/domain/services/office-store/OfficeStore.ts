@@ -7,11 +7,13 @@ import type {
   TaskStartView,
   TerminalHistoryView,
 } from '@cubo/contract/contract/OfficeSnapshot';
+import { CONSOLE_KEY_REQUIRED } from '@cubo/contract/kernel/ConsoleKey';
 import type { Result } from '@jsfsi-core/ts-crossplatform';
 
 import type { OfficeFailure } from '../../models/OfficeFailure';
 import { INITIAL_STATE, type OfficeState, type StartTarget } from '../../models/OfficeState';
 import type { OfficeStateChanges } from '../../models/OfficeStateChanges';
+import type { PairingOutcome } from '../../models/PairingOutcome';
 import type {
   BrowserStreamHandle,
   BrowserStreamHandlers,
@@ -50,6 +52,14 @@ type TerminalListener = (output: TerminalOutput) => void;
 
 type RefusalListener = (failure: OfficeFailure) => void;
 
+/**
+ * What this page tells the person about pairing: a quiet banner when the office does not hold its key (so approvals will
+ * not go through), and a dialog when they just clicked something that needed it.
+ */
+export type PairingPrompt = { readonly banner: boolean; readonly dialog: boolean };
+
+const PAIRED: PairingPrompt = { banner: false, dialog: false };
+
 /** The office as this page knows it, kept current from the server's events. */
 export class OfficeStore {
   private state: OfficeState = INITIAL_STATE;
@@ -57,6 +67,8 @@ export class OfficeStore {
   private readonly noticeListeners = new Set<NoticeListener>();
   private readonly terminalListeners = new Map<string, Set<TerminalListener>>();
   private readonly refusalListeners = new Set<RefusalListener>();
+  private readonly pairingListeners = new Set<Listener>();
+  private pairingPrompt: PairingPrompt = PAIRED;
 
   /** A floor's files: the workspaces, their folders and files, and what changed. */
   readonly files: FilesClient;
@@ -71,11 +83,37 @@ export class OfficeStore {
   ) {
     this.files = client;
     this.usage = client;
+    client.onKeyGiven(() => this.promptPairing(PAIRED));
   }
 
-  /** Whether this page holds a key to the office; without one it cannot be opened. */
-  hasAccess(): boolean {
-    return this.client.hasAccess();
+  readonly getPairingPrompt = (): PairingPrompt => this.pairingPrompt;
+
+  readonly subscribePairingPrompt = (listener: Listener): (() => void) => {
+    this.pairingListeners.add(listener);
+    return () => this.pairingListeners.delete(listener);
+  };
+
+  /** The person read the dialog: it goes, and the banner stays until the page is paired again. */
+  dismissPairingDialog(): void {
+    this.promptPairing({ ...this.pairingPrompt, dialog: false });
+  }
+
+  private promptPairing(prompt: PairingPrompt): void {
+    this.pairingPrompt = prompt;
+    for (const listener of this.pairingListeners) listener();
+  }
+
+  /** The office refused a command for want of the paired console's key: the person is told, and nothing is sent again. */
+  private noticed<T>(result: Result<T, OfficeFailure>): Result<T, OfficeFailure> {
+    const [, failure] = result;
+    if (failure?.view.name === CONSOLE_KEY_REQUIRED)
+      this.promptPairing({ banner: true, dialog: true });
+    return result;
+  }
+
+  /** Pairs this page with the office; unless it is paired it cannot be opened. */
+  pair(): Promise<PairingOutcome> {
+    return this.client.pair();
   }
 
   readonly getState = (): OfficeState => this.state;
@@ -131,19 +169,28 @@ export class OfficeStore {
       },
       onStatus: (status) => {
         this.update(this.changes.withConnection(this.state, status));
-        if (status === 'online')
+        if (status === 'online') {
+          void this.checkPairing();
           for (const taskId of Object.keys(this.state.transcripts))
             void this.loadTranscript(taskId);
+        }
       },
     });
   }
 
+  /** After each connection: whether the office still holds this page's key, which a restart ends. */
+  private async checkPairing(): Promise<void> {
+    const held = await this.client.holdsKey();
+    if (held === false) this.promptPairing({ ...this.pairingPrompt, banner: true });
+    if (held === true) this.promptPairing(PAIRED);
+  }
+
   /** Runs a command quietly: what the office answers is the caller's alone. */
-  command<N extends CommandName>(
+  async command<N extends CommandName>(
     name: N,
     input: CommandInput<N>,
   ): Promise<Result<unknown, OfficeFailure>> {
-    return this.client.command(name, input);
+    return this.noticed(await this.client.command(name, input));
   }
 
   /** Runs a command the person asked for; when the office refuses it, every refusal listener hears why. */
@@ -151,9 +198,11 @@ export class OfficeStore {
     name: N,
     input: CommandInput<N>,
   ): Promise<Result<unknown, OfficeFailure>> => {
-    const result = await this.client.command(name, input);
+    const result = this.noticed(await this.client.command(name, input));
     const [, failure] = result;
-    if (failure) for (const listener of this.refusalListeners) listener(failure);
+    // The dialog speaks for a refusal for want of the key; a toast on top of it would say the same twice.
+    if (failure && failure.view.name !== CONSOLE_KEY_REQUIRED)
+      for (const listener of this.refusalListeners) listener(failure);
     return result;
   };
 
@@ -178,7 +227,7 @@ export class OfficeStore {
         cancelling: false,
       }),
     );
-    const result = await this.client.startTask({ ...task, startId });
+    const result = this.noticed(await this.client.startTask({ ...task, startId }));
     this.update(this.changes.withoutStarting(this.state, startId));
     return result;
   }

@@ -416,6 +416,28 @@ describe('TaskLifecycle', () => {
     });
   });
 
+  describe('an event round', () => {
+    it.each([
+      ['the turn ends', (t: Task) => models.taskLifecycle.turnEnded(t, LATER)],
+      ['the task is stopped', (t: Task) => models.taskLifecycle.taskStopped(t, LATER)],
+      [
+        'the task fails',
+        (t: Task) => models.taskLifecycle.taskFailed(t, { reason: 'turn', message: 'x' }, LATER),
+      ],
+    ])('holds careful mode until %s, and not after', (_when, end) => {
+      // Arrange
+      const inRound = newTask({ status: 'working', eventRound: true });
+      const [permitted] = models.taskLifecycle.permissionRequested(inRound, REQUEST, LATER);
+      const [settled] = models.taskLifecycle.permissionSettled(permitted!, LATER);
+
+      // Act
+      const [ended] = end(settled!);
+
+      // Assert
+      expect([settled!.eventRound, ended!.eventRound]).toEqual([true, undefined]);
+    });
+  });
+
   describe('prioritiseTask', () => {
     it('makes a queued task the next to start, until it starts', () => {
       // Arrange

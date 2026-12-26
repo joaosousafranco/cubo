@@ -92,8 +92,22 @@ describe('Repeats', () => {
 
     // Assert
     expect({ run, other }).toEqual({
-      run: { number: 12, instruction: 'Check the inbox\n\nThe check printed: x' },
+      run: { number: 12, instruction: 'Check the inbox\n\nThe check printed: x', event: false },
       other: undefined,
+    });
+  });
+
+  it('reads an event round’s message: its number and instruction, never the event data', () => {
+    // Act
+    const withData = repeatModel.scheduledRun(
+      '[Event run 3] Triage it\n\n<<<EVENT DATA abc>>>\nsecret-ish\n<<<END EVENT DATA abc>>>',
+    );
+    const bare = repeatModel.scheduledRun('[Event run 4] Triage it');
+
+    // Assert
+    expect({ withData, bare }).toEqual({
+      withData: { number: 3, instruction: 'Triage it', event: true },
+      bare: { number: 4, instruction: 'Triage it', event: true },
     });
   });
 

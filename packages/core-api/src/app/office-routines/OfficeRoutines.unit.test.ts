@@ -1,4 +1,6 @@
-import { mock } from '@jsfsi-core/ts-crossplatform';
+import { mock, Ok } from '@jsfsi-core/ts-crossplatform';
+import type { EventRounds } from '../../domain/services/event-rounds/EventRounds';
+import type { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
 import type { FloorDirector } from '../../domain/services/floor-director/FloorDirector';
 import { WATCH_TICK_MS } from '../../domain/services/floor-director/FloorDirector';
 import type { ReviewDesk } from '../../domain/services/review-desk/ReviewDesk';
@@ -19,8 +21,15 @@ function routines() {
   const director = mock<FloorDirector>({ watch: vi.fn(async () => undefined) });
   const slots = mock<SlotWatch>({ sample: vi.fn() });
   const runner = mock<TaskRunner>({ carryOnStalled: vi.fn(async () => undefined) });
+  const eventRounds = mock<EventRounds>({
+    drain: vi.fn(async () => undefined),
+    recover: vi.fn(async () => undefined),
+  });
+  const eventSources = mock<EventSourcesService>({ prune: vi.fn(async () => Ok(undefined)) });
   return {
-    office: new OfficeRoutines(repeats, review, director, slots, runner),
+    office: new OfficeRoutines(repeats, review, director, slots, runner, eventRounds, eventSources),
+    eventRounds,
+    eventSources,
     runner,
     repeats,
     review,
@@ -51,9 +60,21 @@ describe('OfficeRoutines', () => {
       expect(review.follow).toHaveBeenCalledOnce();
     });
 
+    it('prunes the event sources of connections that are gone and reports what waited when the office stopped', async () => {
+      // Arrange
+      const { office, eventSources, eventRounds } = routines();
+
+      // Act
+      await office.start();
+
+      // Assert
+      expect(eventSources.prune).toHaveBeenCalledOnce();
+      expect(eventRounds.recover).toHaveBeenCalledOnce();
+    });
+
     it('runs each routine at its own pace, with no hourly check that lets people go', async () => {
       // Arrange
-      const { office, repeats, review, director, slots, runner } = routines();
+      const { office, repeats, review, director, slots, runner, eventRounds } = routines();
       await office.start();
 
       // Act
@@ -65,7 +86,8 @@ describe('OfficeRoutines', () => {
       expect(director.watch).toHaveBeenCalledTimes(HOUR_MS / WATCH_TICK_MS);
       expect(slots.sample).toHaveBeenCalledTimes(HOUR_MS / SAMPLE_MS);
       expect(runner.carryOnStalled).toHaveBeenCalledTimes(HOUR_MS / STALL_CHECK_MS);
-      expect(vi.getTimerCount()).toBe(5);
+      expect(eventRounds.drain).toHaveBeenCalledTimes(HOUR_MS / REPEAT_TICK_MS);
+      expect(vi.getTimerCount()).toBe(6);
     });
 
     it('runs nothing more once stopped', async () => {

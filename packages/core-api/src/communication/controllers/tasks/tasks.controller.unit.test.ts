@@ -21,6 +21,7 @@ import { TasksController } from './tasks.controller';
 
 describe('TasksController', () => {
   let app: INestApplication;
+  let build: (fromConsole: boolean) => Promise<INestApplication>;
   let tasks: TasksService;
   let temporaryStaff: TemporaryStaff;
   let repeats: TaskRepeats;
@@ -32,6 +33,7 @@ describe('TasksController', () => {
 
   beforeEach(async () => {
     tasks = mock<TasksService>({
+      markNotFromConsole: vi.fn(),
       create: vi.fn().mockResolvedValue(Ok(start)),
       check: vi.fn().mockResolvedValue(
         Ok({
@@ -75,17 +77,20 @@ describe('TasksController', () => {
     });
     playbookRuns = mock<PlaybookRunner>({ moveOn: answering(), sendBack: answering() });
     rewind = mock<TaskRewind>({ preview: answering(), rewind: answering() });
-    app = await communicationTestingApp({
-      controllers: [TasksController],
-      providers: [
-        { provide: TasksService, useValue: tasks },
-        { provide: TemporaryStaff, useValue: temporaryStaff },
-        { provide: TaskRepeats, useValue: repeats },
-        { provide: ReviewDesk, useValue: review },
-        { provide: PlaybookRunner, useValue: playbookRuns },
-        { provide: TaskRewind, useValue: rewind },
-      ],
-    });
+    build = (fromConsole) =>
+      communicationTestingApp({
+        fromConsole,
+        controllers: [TasksController],
+        providers: [
+          { provide: TasksService, useValue: tasks },
+          { provide: TemporaryStaff, useValue: temporaryStaff },
+          { provide: TaskRepeats, useValue: repeats },
+          { provide: ReviewDesk, useValue: review },
+          { provide: PlaybookRunner, useValue: playbookRuns },
+          { provide: TaskRewind, useValue: rewind },
+        ],
+      });
+    app = await build(true);
   });
 
   afterEach(async () => {
@@ -412,6 +417,97 @@ describe('TasksController', () => {
           swept: 1,
         });
       });
+    });
+  });
+  describe('a message that does not come from the console', () => {
+    it('marks the started task when tasks.create does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'auto' },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([[aTask().id]]);
+    });
+
+    it('marks a task of skills only when tasks.create does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'skills', skillIds: ['tdd'] },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([[aTask().id]]);
+    });
+
+    it('leaves the started task unmarked when tasks.create comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'auto' },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([]);
+    });
+
+    it('marks the conversation when tasks.send does not come from a paired console, before the message', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.send', { taskId: 'task-1', text: 'Go on' });
+
+      // Assert
+      expect({
+        marked: vi.mocked(tasks.markNotFromConsole).mock.calls,
+        sent: vi.mocked(tasks.send).mock.calls.length,
+      }).toEqual({ marked: [['task-1']], sent: 1 });
+    });
+
+    it('leaves the conversation unmarked when tasks.send comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'tasks.send', { taskId: 'task-1', text: 'Go on' });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([]);
+    });
+
+    it('marks the conversation when tasks.steer does not come from a paired console, before the message', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.steer', { taskId: 'task-1', text: 'Go on' });
+
+      // Assert
+      expect({
+        marked: vi.mocked(tasks.markNotFromConsole).mock.calls,
+        sent: vi.mocked(tasks.steer).mock.calls.length,
+      }).toEqual({ marked: [['task-1']], sent: 1 });
+    });
+
+    it('leaves the conversation unmarked when tasks.steer comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'tasks.steer', { taskId: 'task-1', text: 'Go on' });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([]);
     });
   });
 });

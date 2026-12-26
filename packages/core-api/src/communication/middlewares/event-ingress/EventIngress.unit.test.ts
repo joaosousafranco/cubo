@@ -1,0 +1,1109 @@
+import { EVENT_ROUNDS_PER_HOUR } from '@cubo/contract/kernel/EventSources';
+import { mock } from '@jsfsi-core/ts-crossplatform';
+import { ConfigService } from '@nestjs/config';
+import {
+  anAutomation,
+  eventBody,
+  eventOffice,
+  SECRET,
+  SOURCE_ID,
+} from '../../../../test/EventTesting';
+import { FakeRequest, FakeResponse, RecordingAudit } from '../../../../test/FakeIngress';
+import { flush } from '../../../../test/TestOffice';
+import { TEST_NOW } from '../../../../test/TestSystem';
+import type { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
+import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
+import {
+  EVENT_PREAUTH_PER_MINUTE,
+  EVENT_SOURCE_PER_MINUTE,
+  MINUTE_MS,
+} from '../../../domain/models/EventRateLimits';
+import { StorageFailure } from '../../../domain/models/StorageFailure';
+import { RequestGuard } from '../request-guard/RequestGuard';
+import { EVENT_BODY_TIMEOUT_MS, EventIngress, MAX_EVENT_BODY_BYTES } from './EventIngress';
+
+type PostSetup = Partial<ConstructorParameters<typeof FakeRequest>[0]>;
+
+const OFFICE_TOKEN = 'office-token-for-the-fake-office-0001';
+
+const issue = (id: string, more: Record<string, unknown> = {}) =>
+  eventBody({ type: 'issue.opened', id, ...more });
+
+async function door(host = '127.0.0.1') {
+  const test = await eventOffice([anAutomation()]);
+  const audit = new RecordingAudit();
+  const guard = new RequestGuard(
+    mock<AccessTokenFile>({ token: async () => OFFICE_TOKEN }),
+    new ConsoleOrigins(),
+    new ConfigService({ [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host } }),
+  );
+  const ingress = new EventIngress(test.eventIntake, guard, audit, test.clock);
+  const post = async (setup: PostSetup = {}) => {
+    const request = new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, ...setup });
+    const response = new FakeResponse();
+    await ingress.handle(request, response);
+    return { request, response };
+  };
+  return { ...test, audit, ingress, post };
+}
+
+const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+
+/** Everything a sender can see of an answer, as bytes: status, every header in order, and the body. */
+const wire = (response: FakeResponse) =>
+  JSON.stringify([response.statusCode, [...response.headers.entries()].sort(), response.body]);
+
+const nested = (depth: number): unknown => (depth === 0 ? 1 : { deeper: nested(depth - 1) });
+
+describe('EventIngress', () => {
+  describe('happy path', () => {
+    it('takes an event from a local sender with the secret, answers 202 and starts the round after the answer', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+      await flush();
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        result: response.result,
+        type: response.headers.get('content-type'),
+        cors: [...response.headers.keys()].filter((name) => name.startsWith('access-control')),
+        prompt: test.runtime.lastSession.prompts[0]?.startsWith('[Event run 1] Triage the issue'),
+        audited: test.audit.lines,
+      }).toEqual({
+        status: 202,
+        result: 'accepted',
+        type: 'application/json; charset=utf-8',
+        cors: [],
+        prompt: true,
+        audited: [],
+      });
+    });
+
+    it('takes the headers Node’s own fetch sends, which add Sec-Fetch-Mode: cors and nothing else of a browser', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: {
+          accept: '*/*',
+          'accept-language': '*',
+          'sec-fetch-mode': 'cors',
+          'user-agent': 'node',
+          'accept-encoding': 'gzip, deflate',
+        },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it('takes a bare Sec-Fetch-Mode, which is all Node’s own fetch adds', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'sec-fetch-mode': 'cors' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it('reads a body sent in several chunks, and in text', async () => {
+      // Arrange
+      const test = await door();
+      const whole = issue('evt-1').toString('utf8');
+
+      // Act
+      const { response } = await test.post({
+        body: [whole.slice(0, 10), Buffer.from(whole.slice(10))],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it.each([['127.0.0.1'], ['::1'], ['::ffff:127.0.0.1'], ['127.5.5.5']])(
+      'accepts a peer at %s',
+      async (peer) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response } = await test.post({ remoteAddress: peer, body: [issue('evt-1')] });
+
+        // Assert
+        expect(response.statusCode).toBe(202);
+      },
+    );
+
+    it('takes a lower-case bearer and a trailing slash', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        url: `/events/${SOURCE_ID}/`,
+        headers: { authorization: `bearer ${SECRET}` },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it('answers 202 when no automation wants the event, and when the automation is paused', async () => {
+      // Arrange
+      const test = await door();
+      await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+      test.journal.change('task-1', ({ repeat, ...task }) => ({
+        ...task,
+        ...(repeat ? { repeat: { ...repeat, paused: true } } : {}),
+      }));
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-2')] });
+      await flush();
+
+      // Assert
+      expect({ status: response.statusCode, sessions: test.runtime.sessions.length }).toEqual({
+        status: 202,
+        sessions: 0,
+      });
+    });
+
+    it('accepts identity as the content encoding', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'content-encoding': 'Identity' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+  });
+
+  describe('the request', () => {
+    it.each([['OPTIONS'], ['GET'], ['PUT'], ['DELETE'], ['HEAD']])(
+      'answers %s with 405 and no CORS header',
+      async (method) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response } = await test.post({ method });
+
+        // Assert
+        expect({
+          status: response.statusCode,
+          allow: response.headers.get('allow'),
+          cors: [...response.headers.keys()].filter((name) => name.startsWith('access-control')),
+        }).toEqual({ status: 405, allow: 'POST', cors: [] });
+      },
+    );
+
+    it('answers 421 for a Host that is not this computer, and does not read the body, in the default mode and in remote mode', async () => {
+      // Arrange
+      const local = await door();
+      const remote = await door('0.0.0.0');
+
+      // Act
+      const results = await Promise.all(
+        [local, remote].map((test) =>
+          test.post({ headers: { host: 'rebind.example' }, body: [issue('evt-1')] }),
+        ),
+      );
+
+      // Assert
+      expect(
+        results.map(({ response, request }) => [response.statusCode, request.chunksRead]),
+      ).toEqual([
+        [421, 0],
+        [421, 0],
+      ]);
+    });
+
+    it('answers 421 for no Host', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({ headers: { host: undefined } });
+
+      // Assert
+      expect(response.statusCode).toBe(421);
+    });
+
+    it.each([
+      ['an Origin of null', { origin: 'null' }],
+      ['an Origin', { origin: 'https://evil.example' }],
+      ['Sec-Fetch-Site alone', { 'Sec-Fetch-Site': 'cross-site' }],
+      ['Sec-Fetch-Dest alone', { 'sec-fetch-dest': 'empty' }],
+      ['Sec-Fetch-User alone', { 'sec-fetch-user': '?1' }],
+    ])('answers 403 for %s, before any counter moves', async (_name, headers) => {
+      // Arrange
+      const test = await door();
+      const preAuth = vi.spyOn(test.eventRateLimits, 'takePreAuth');
+      const digest = vi.spyOn(test.eventSecrets, 'digest');
+
+      // Act
+      const { response, request } = await test.post({ headers, body: [issue('evt-1')] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        preAuth: preAuth.mock.calls.length,
+        digest: digest.mock.calls.length,
+        read: request.chunksRead,
+      }).toEqual({ status: 403, preAuth: 0, digest: 0, read: 0 });
+    });
+
+    it.each([
+      ['a private address', '10.0.0.5', undefined],
+      ['a private address that claims to be local', '10.0.0.5', { 'x-forwarded-for': '127.0.0.1' }],
+      ['a public address', '203.0.113.9', undefined],
+      ['an unknown address', undefined, undefined],
+      ['a look-alike', '127.0.0.1.evil', undefined],
+    ])('answers 403 for %s', async (_name, remoteAddress, headers) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({ remoteAddress, headers, body: [issue('evt-1')] });
+
+      // Assert
+      expect(response.statusCode).toBe(403);
+    });
+
+    it('answers 415 for a compressed body, without reading it', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response, request } = await test.post({
+        headers: { 'content-encoding': 'gzip' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect([response.statusCode, request.chunksRead]).toEqual([415, 0]);
+    });
+
+    it.each([
+      ['a path with nothing after it', '/events/'],
+      ['a path with more after it', `/events/${SOURCE_ID}/more`],
+    ])('answers 404 for %s', async (_name, url) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({ url });
+
+      // Assert
+      expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe('a browser’s marks', () => {
+    it.each([
+      ['Origin', 'https://evil.example'],
+      ['Sec-Fetch-Site', 'cross-site'],
+      ['Sec-Fetch-Dest', 'empty'],
+      ['Sec-Fetch-User', '?1'],
+      ['Sec-Fetch-Mode', 'navigate'],
+      ['Sec-Fetch-Mode', 'no-cors'],
+      ['Sec-Fetch-Mode', 'same-origin'],
+      ['Sec-Fetch-Mode', ''],
+      ['Sec-Fetch-Mode', 'CORS'],
+    ])('answers 403 for a request with %s: %j', async (name, value) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response, request } = await test.post({
+        headers: { [name]: value },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+        403,
+        'browser',
+        0,
+      ]);
+    });
+  });
+
+  describe('who sends it', () => {
+    it.each([
+      ['a wrong secret', { sourceId: SOURCE_ID, secret: 'evs_wrong' }],
+      ['a source that is not there', { sourceId: 'f'.repeat(32), secret: SECRET }],
+      ['no Authorization', { headers: { authorization: undefined } }],
+      ['Basic instead of Bearer', { headers: { authorization: `Basic ${SECRET}` } }],
+      ['the office token as the bearer', { secret: OFFICE_TOKEN }],
+      [
+        'the secret in the query, not in a header',
+        { url: `/events/${SOURCE_ID}?token=${SECRET}`, headers: { authorization: undefined } },
+      ],
+      ['an address that is not a source id', { url: '/events/..%2F..%2Fetc' }],
+    ])('answers 401 for %s, the same every time', async (_name, setup) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response, request } = await test.post({ ...setup, body: [issue('evt-1')] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        body: response.body,
+        read: request.chunksRead,
+        sessions: test.runtime.sessions.length,
+      }).toEqual({ status: 401, body: '{"result":"unauthorized"}', read: 0, sessions: 0 });
+    });
+
+    it('takes the secret after a thousand wrong ones, with the source’s limit untouched, no pause, and a Health notice from the tenth', async () => {
+      // Arrange
+      const test = await door();
+      for (let batch = 0; batch < 4; batch += 1) {
+        for (let index = 0; index < 250; index += 1) {
+          await test.post({ secret: `evs_wrong-${batch}-${index}` });
+        }
+        test.clock.set(new Date(Date.parse(TEST_NOW) + (batch + 1) * MINUTE_MS).toISOString());
+      }
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        paused: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+        notices: test.notices.list().filter((notice) => notice.kind === 'eventSourceRefused')
+          .length,
+      }).toEqual({ status: 202, paused: undefined, notices: 1 });
+    });
+
+    it('takes the right secret after 300 wrong ones in a minute, and still refuses the 301st wrong one', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1)
+        await test.post({ secret: `evs_wrong-${index}` });
+
+      // Act
+      const right = await test.post({ body: [issue('evt-1')] });
+      const wrong = await test.post({ secret: 'evs_wrong-again' });
+
+      // Assert
+      expect({
+        right: right.response.statusCode,
+        wrong: wrong.response.statusCode,
+        wait: wrong.response.headers.get('retry-after'),
+      }).toEqual({ right: 202, wrong: 429, wait: '60' });
+    });
+
+    it('does not count right secrets against the limit of anyone', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await test.post({ body: [issue(`evt-${index}`)] });
+
+      // Act
+      const wrong = await test.post({ secret: 'evs_wrong' });
+
+      // Assert
+      expect(wrong.response.statusCode).toBe(401);
+    });
+
+    it('answers 429 after 60 requests a minute from a source, with the time to wait', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1) {
+        await test.post({ body: [issue(`evt-${index}`, { n: index })] });
+      }
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-last')] });
+
+      // Assert
+      expect([response.statusCode, response.headers.get('retry-after')]).toEqual([429, '60']);
+    });
+
+    it('answers 423 for a source paused for flooding, with the right secret', async () => {
+      // Arrange
+      const test = await door();
+      await test.eventSourceRecords.save({
+        ...test.eventSourceRecords.find(SOURCE_ID)!,
+        pausedAt: TEST_NOW,
+      });
+
+      // Act
+      const { response, request } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+        423,
+        'paused',
+        0,
+      ]);
+    });
+  });
+
+  describe('the body', () => {
+    it('answers 413 for a declared size over 64 KB, without reading it', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response, request } = await test.post({
+        headers: { 'content-length': String(MAX_EVENT_BODY_BYTES + 1) },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        read: request.chunksRead,
+        history: test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, reason, size }) => [outcome, reason, size]),
+      }).toEqual({
+        status: 413,
+        read: 0,
+        history: [['refused', 'too-large', MAX_EVENT_BODY_BYTES + 1]],
+      });
+    });
+
+    it('answers 413 for 65 KB of JSON sent in chunks with no declared size, and keeps none of it', async () => {
+      // Arrange
+      const test = await door();
+      const big = Buffer.from(
+        JSON.stringify({ type: 'a', id: 'b', summary: 'x'.repeat(65 * 1024) }),
+      );
+
+      // Act
+      const { response, request } = await test.post({
+        body: [big.subarray(0, 30000), big.subarray(30000, 60000), big.subarray(60000)],
+      });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        chunks: request.chunksRead,
+        kept: JSON.stringify(test.eventLogRecords.all()).includes('xxxx'),
+      }).toEqual({ status: 413, chunks: 3, kept: false });
+    });
+
+    it('takes a body of exactly 64 KB', async () => {
+      // Arrange
+      const test = await door();
+      const base = JSON.stringify({ type: 'issue.opened', id: 'evt-1', summary: '' });
+      const exact = Buffer.from(
+        JSON.stringify({
+          type: 'issue.opened',
+          id: 'evt-1',
+          summary: 'x'.repeat(MAX_EVENT_BODY_BYTES - base.length),
+        }),
+      );
+
+      // Act
+      const { response } = await test.post({ body: [exact] });
+
+      // Assert
+      expect([exact.length, response.statusCode]).toEqual([MAX_EVENT_BODY_BYTES, 202]);
+    });
+
+    it('answers 408 for a sender that stalls, once the time is up, writes it before it ends the connection', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      try {
+        const test = await door();
+        const request = new FakeRequest({
+          sourceId: SOURCE_ID,
+          secret: SECRET,
+          body: [Buffer.from('{"type":')],
+          stalls: true,
+        });
+        const response = new FakeResponse();
+        const end = vi.spyOn(response, 'end');
+        const destroy = vi.spyOn(request, 'destroy');
+        const pending = test.ingress.handle(request, response);
+
+        // Act
+        await vi.advanceTimersByTimeAsync(EVENT_BODY_TIMEOUT_MS - 1);
+        const early = { lines: test.audit.lines.length, destroyed: destroy.mock.calls.length };
+        await vi.advanceTimersByTimeAsync(1);
+        await pending;
+
+        // Assert
+        expect({
+          early,
+          status: response.statusCode,
+          written: response.body,
+          answeredFirst: end.mock.invocationCallOrder[0]! < destroy.mock.invocationCallOrder[0]!,
+          destroyed: request.destroyed,
+          history: test.eventLogRecords
+            .find(SOURCE_ID)
+            ?.history.map(({ outcome, reason }) => [outcome, reason]),
+        }).toEqual({
+          early: { lines: 0, destroyed: 0 },
+          status: 408,
+          written: '{"result":"timeout"}',
+          answeredFirst: true,
+          destroyed: true,
+          history: [['refused', 'timeout']],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ['not JSON', Buffer.from('not json'), 400, 'shape'],
+      ['a list', Buffer.from('[1]'), 400, 'shape'],
+      ['no id', eventBody({ type: 'a' }), 400, 'shape'],
+      ['too deep', eventBody({ type: 't', id: 'i', data: nested(12) }), 400, 'too-deep'],
+    ])('answers 400 for a body that is %s', async (_name, body, status, reason) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({ body: [body] });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([status, reason]);
+    });
+
+    it('answers 409 for an id it saw in the last 24 hours', async () => {
+      // Arrange
+      const test = await door();
+      await test.post({ body: [issue('evt-1')] });
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([409, 'duplicate']);
+    });
+
+    it('answers 202 for an event up to the cap of rounds an hour, then keeps taking events', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const statuses: number[] = [];
+      for (let index = 0; index <= EVENT_ROUNDS_PER_HOUR; index += 1) {
+        const { response } = await test.post({ body: [issue(`evt-${index}`)] });
+        statuses.push(response.statusCode);
+        await flush();
+        test.journal.change('task-1', (task) => ({ ...task, status: 'idle' }));
+      }
+
+      // Assert
+      expect({
+        all: statuses.every((status) => status === 202),
+        rounds: test.runtime.sessions.flatMap((s) => s.prompts).length,
+      }).toEqual({
+        all: true,
+        rounds: EVENT_ROUNDS_PER_HOUR,
+      });
+    });
+  });
+
+  describe('the same answer, whatever was wrong', () => {
+    it('answers a wrong secret, an unknown source, a bad address, no secret and a paused source with the same bytes', async () => {
+      // Arrange
+      const test = await door();
+      await test.eventSourceRecords.save({
+        ...test.eventSourceRecords.find(SOURCE_ID)!,
+        pausedAt: TEST_NOW,
+      });
+      const setups: PostSetup[] = [
+        { secret: 'evs_wrong' },
+        { sourceId: 'f'.repeat(32) },
+        { url: '/events/NOT-AN-ID' },
+        { url: `/events/${'a'.repeat(65)}` },
+        { headers: { authorization: undefined } },
+      ];
+
+      // Act
+      const answers: string[] = [];
+      for (const setup of setups) answers.push(wire((await test.post(setup)).response));
+
+      // Assert
+      expect(new Set(answers)).toEqual(
+        new Set([
+          JSON.stringify([
+            401,
+            [
+              ['cache-control', 'no-store'],
+              ['connection', 'close'],
+              ['content-type', 'application/json; charset=utf-8'],
+              ['x-content-type-options', 'nosniff'],
+            ],
+            '{"result":"unauthorized"}',
+          ]),
+        ]),
+      );
+    });
+
+    it('answers an unknown source, a bad id and a wrong secret with the same bytes once 300 wrong secrets have filled the shared bucket', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1)
+        await test.post({ secret: `evs_wrong-${index}` });
+
+      // Act
+      const unknown = await test.post({ sourceId: 'f'.repeat(32), secret: 'evs_wrong' });
+      const badId = await test.post({ url: '/events/NOT-AN-ID' });
+      const wrong = await test.post({ secret: 'evs_wrong-again' });
+
+      // Assert
+      expect(wrong.response.statusCode).toBe(429);
+      expect([wire(unknown.response), wire(badId.response)]).toEqual([
+        wire(wrong.response),
+        wire(wrong.response),
+      ]);
+    });
+
+    it('keeps answering 401, the same, once ten wrong secrets have told the user', async () => {
+      // Arrange
+      const test = await door();
+      const before = wire((await test.post({ secret: 'evs_wrong' })).response);
+      for (let index = 0; index < 12; index += 1) await test.post({ secret: `evs_wrong-${index}` });
+
+      // Act
+      const after = wire((await test.post({ secret: 'evs_wrong' })).response);
+
+      // Assert
+      expect(after).toBe(before);
+    });
+
+    it('answers 401, not 429, to a wrong secret while the source is at its limit, the same as for a source that is not there', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await test.post({ body: [eventBody({ type: 'other', id: `evt-${index}` })] });
+      const full = await test.post({ body: [eventBody({ type: 'other', id: 'evt-more' })] });
+
+      // Act
+      const wrong = await test.post({ secret: 'evs_wrong' });
+      const unknown = await test.post({ sourceId: 'f'.repeat(32), secret: 'evs_wrong' });
+
+      // Assert
+      expect([full.response.statusCode, wire(wrong.response)]).toEqual([
+        429,
+        wire(unknown.response),
+      ]);
+      expect(wrong.response.statusCode).toBe(401);
+    });
+  });
+
+  describe('the edges of the limits', () => {
+    it('takes the 300th request of anyone in a minute, refuses the 301st until the minute is over', async () => {
+      // Arrange
+      const test = await door();
+      const statuses: number[] = [];
+      for (let index = 0; index < 300; index += 1)
+        statuses.push((await test.post({ secret: 'x' })).response.statusCode);
+
+      // Act
+      const full = await test.post({ secret: 'x' });
+      test.clock.set(later(MINUTE_MS - 1));
+      const almost = await test.post({ secret: 'x' });
+      test.clock.set(later(MINUTE_MS));
+      const open = await test.post({ secret: 'x' });
+
+      // Assert
+      expect({
+        beforeTheLimit: new Set(statuses),
+        full: [full.response.statusCode, full.response.headers.get('retry-after')],
+        almost: [almost.response.statusCode, almost.response.headers.get('retry-after')],
+        open: open.response.statusCode,
+      }).toEqual({
+        beforeTheLimit: new Set([401]),
+        full: [429, '60'],
+        almost: [429, '1'],
+        open: 401,
+      });
+    });
+
+    it('takes the 60th event of a source in a minute, refuses the 61st until the minute is over', async () => {
+      // Arrange
+      const test = await door();
+      const statuses: number[] = [];
+      for (let index = 0; index < 60; index += 1)
+        statuses.push(
+          (await test.post({ body: [eventBody({ type: 'other', id: `evt-${index}` })] })).response
+            .statusCode,
+        );
+
+      // Act
+      const full = await test.post({ body: [eventBody({ type: 'other', id: 'evt-a' })] });
+      test.clock.set(later(MINUTE_MS - 1));
+      const almost = await test.post({ body: [eventBody({ type: 'other', id: 'evt-b' })] });
+      test.clock.set(later(MINUTE_MS));
+      const open = await test.post({ body: [eventBody({ type: 'other', id: 'evt-c' })] });
+
+      // Assert
+      expect({
+        beforeTheLimit: new Set(statuses),
+        full: full.response.statusCode,
+        almost: almost.response.statusCode,
+        open: open.response.statusCode,
+      }).toEqual({ beforeTheLimit: new Set([202]), full: 429, almost: 429, open: 202 });
+    });
+
+    it('refuses the id of an event for 24 hours to the millisecond, and takes it again then', async () => {
+      // Arrange
+      const test = await door();
+      await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+      // Act
+      test.clock.set(later(DEDUPE_WINDOW_MS - 1));
+      const almost = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+      test.clock.set(later(DEDUPE_WINDOW_MS));
+      const over = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+      // Assert
+      expect([almost.response.statusCode, over.response.statusCode]).toEqual([409, 202]);
+    });
+  });
+
+  describe('hostile input', () => {
+    it.each([
+      ['localhost.evil.example'],
+      ['127.0.0.1.evil.example'],
+      ['evil.example:127.0.0.1'],
+      ['localhost@evil.example'],
+      ['0.0.0.0'],
+      [''],
+    ])('answers 421 for the Host %j, before the secret is looked at', async (host) => {
+      // Arrange
+      const test = await door();
+      const digest = vi.spyOn(test.eventSecrets, 'digest');
+
+      // Act
+      const { response } = await test.post({ headers: { host }, body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, digest.mock.calls.length]).toEqual([421, 0]);
+    });
+
+    it('answers 421 for a Host that continues after the bracketed address, as in "[::1].evil.example"', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { host: '[::1].evil.example' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(421);
+    });
+
+    it.each([['localhost:4517'], ['LOCALHOST'], ['[::1]:4517'], ['127.0.0.1']])(
+      'takes the Host %s',
+      async (host) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response } = await test.post({ headers: { host }, body: [issue('evt-1')] });
+
+        // Assert
+        expect(response.statusCode).toBe(202);
+      },
+    );
+
+    it.each([['br'], ['deflate'], ['compress'], ['GZIP'], ['gzip, identity'], ['x-unknown']])(
+      'answers 415 for the content encoding %j, without reading the body',
+      async (encoding) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response, request } = await test.post({
+          headers: { 'content-encoding': encoding },
+          body: [issue('evt-1')],
+        });
+
+        // Assert
+        expect([response.statusCode, request.chunksRead]).toEqual([415, 0]);
+      },
+    );
+
+    it('takes a body of 64 KB that is declared as 64 KB', async () => {
+      // Arrange
+      const test = await door();
+      const base = JSON.stringify({ type: 'other', id: 'evt-1', summary: '' });
+      const exact = Buffer.from(
+        JSON.stringify({
+          type: 'other',
+          id: 'evt-1',
+          summary: 'x'.repeat(MAX_EVENT_BODY_BYTES - base.length),
+        }),
+      );
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'content-length': String(MAX_EVENT_BODY_BYTES) },
+        body: [exact],
+      });
+
+      // Assert
+      expect([exact.length, response.statusCode]).toEqual([MAX_EVENT_BODY_BYTES, 202]);
+    });
+
+    it('answers 413 for a body of 64 KB and one byte sent with no declared size, and says how big it was cut at', async () => {
+      // Arrange
+      const test = await door();
+      const over = Buffer.alloc(MAX_EVENT_BODY_BYTES + 1, 'x');
+
+      // Act
+      const { response } = await test.post({ body: [over] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        history: test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, reason, size }) => [outcome, reason, size]),
+      }).toEqual({
+        status: 413,
+        history: [['refused', 'too-large', MAX_EVENT_BODY_BYTES + 1]],
+      });
+    });
+
+    it.each([['0'], ['10'], ['abc'], ['-1'], ['']])(
+      'answers 413 for a body over 64 KB whatever Content-Length says (%j), and stops reading at the cap',
+      async (declared) => {
+        // Arrange
+        const test = await door();
+        const drip = Array.from({ length: 80 }, () => Buffer.alloc(1000, 'x'));
+
+        // Act
+        const { response, request } = await test.post({
+          headers: { 'content-length': declared },
+          body: drip,
+        });
+
+        // Assert
+        expect([response.statusCode, request.chunksRead]).toEqual([
+          413,
+          Math.floor(MAX_EVENT_BODY_BYTES / 1000) + 1,
+        ]);
+      },
+    );
+
+    it('leaves no timer running after a body was read in time', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      try {
+        const test = await door();
+        const before = vi.getTimerCount();
+
+        // Act
+        const { response } = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+        // Assert
+        expect([response.statusCode, vi.getTimerCount()]).toEqual([202, before]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('one connection', () => {
+    it('handles no further request on a connection once it refused one, even one already queued', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const refused = new FakeRequest({ sourceId: SOURCE_ID, secret: 'evs_wrong', socket });
+      const queued = new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket });
+      const first = new FakeResponse();
+      const second = new FakeResponse();
+
+      // Act
+      await Promise.all([test.ingress.handle(refused, first), test.ingress.handle(queued, second)]);
+
+      // Assert
+      expect({
+        first: first.statusCode,
+        second: second.statusCode,
+        read: queued.chunksRead,
+        history: test.eventLogRecords.find(SOURCE_ID)?.history.length ?? 0,
+      }).toEqual({ first: 401, second: 0, read: 0, history: 0 });
+    });
+
+    it('handles queued requests in order on a connection that refused nothing', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const one = new FakeRequest({
+        sourceId: SOURCE_ID,
+        secret: SECRET,
+        socket,
+        body: [issue('evt-1')],
+      });
+      const two = new FakeRequest({
+        sourceId: SOURCE_ID,
+        secret: SECRET,
+        socket,
+        body: [issue('evt-2')],
+      });
+      const first = new FakeResponse();
+      const second = new FakeResponse();
+
+      // Act
+      await Promise.all([test.ingress.handle(one, first), test.ingress.handle(two, second)]);
+
+      // Assert
+      expect([first.statusCode, second.statusCode]).toEqual([202, 202]);
+    });
+
+    it('handles no further request on a connection where a request failed unexpectedly', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const broken = new FakeResponse();
+      vi.spyOn(broken, 'end').mockImplementation(() => {
+        throw new Error('socket gone');
+      });
+      const next = new FakeResponse();
+
+      // Act
+      const failed = test.ingress.handle(
+        new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket, body: [issue('evt-1')] }),
+        broken,
+      );
+      const after = test.ingress.handle(
+        new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket, body: [issue('evt-2')] }),
+        next,
+      );
+
+      // Assert
+      await expect(failed).rejects.toThrow('socket gone');
+      await after;
+      expect(next.statusCode).toBe(0);
+    });
+  });
+
+  describe('what it writes', () => {
+    it('logs a refusal as metadata only: a code, the source when it is known, and a size', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      await test.post({ secret: 'evs_wrong' });
+      await test.post({ headers: { 'content-length': '70000' }, body: [] });
+
+      // Assert
+      expect(test.audit.lines).toEqual([
+        { at: TEST_NOW, code: 'unauthorized' },
+        { at: TEST_NOW, code: 'too-large', sourceId: SOURCE_ID, size: 70000 },
+      ]);
+    });
+
+    it('never logs a body, a header value or a secret', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      await test.post({
+        secret: 'evs_wrong-secret-value',
+        headers: { 'x-custom': 'custom-header-value' },
+        body: [eventBody({ type: 'a', id: 'b', summary: 'summary-from-sender' })],
+      });
+      await test.post({ method: 'OPTIONS', body: [issue('evt-1')] });
+      await test.post({ body: [Buffer.from('body-of-a-bad-event')] });
+
+      // Assert
+      const logged = JSON.stringify(test.audit.lines);
+      expect(
+        [
+          'evs_wrong-secret-value',
+          'custom-header-value',
+          'summary-from-sender',
+          'body-of-a-bad-event',
+          SECRET,
+        ].some((value) => logged.includes(value)),
+      ).toBe(false);
+    });
+  });
+
+  describe('error handling', () => {
+    it('answers 503 when the office cannot read its sources', async () => {
+      // Arrange
+      const test = await door();
+      test.eventSourceRecords.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([503, 'storage']);
+    });
+
+    it('answers 503 when the office cannot keep the event’s id', async () => {
+      // Arrange
+      const test = await door();
+      test.eventLogRecords.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([503, 'storage']);
+    });
+
+    it('answers 500 when something unexpected fails, and says nothing of it', async () => {
+      // Arrange
+      const test = await door();
+      vi.spyOn(test.eventIntake, 'authenticate').mockRejectedValue(new Error('secret detail'));
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, response.body, test.audit.lines]).toEqual([
+        500,
+        '{"result":"error"}',
+        [{ at: TEST_NOW, code: 'error' }],
+      ]);
+    });
+
+    it('answers 400 for a body whose connection broke before it was whole', async () => {
+      // Arrange
+      const test = await door();
+      const request = new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET });
+      request[Symbol.asyncIterator] = async function* () {
+        yield Buffer.from('{');
+        throw new Error('connection reset');
+      };
+      const response = new FakeResponse();
+
+      // Act
+      await test.ingress.handle(request, response);
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([400, 'aborted']);
+    });
+  });
+});

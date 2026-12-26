@@ -9,25 +9,20 @@ import {
 } from '../../../../test/CommunicationTesting';
 import { FloorNotFoundFailure } from '../../../domain/models/FloorNotFoundFailure';
 import { Automations } from '../../../domain/services/automations/Automations';
-import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 import { AutomationsController } from './automations.controller';
 
 describe('AutomationsController', () => {
   let app: INestApplication;
   let automations: Automations;
-  let repeats: TaskRepeats;
 
   beforeEach(async () => {
     automations = mock<Automations>({
       create: vi.fn().mockResolvedValue(Ok(aTask({ id: 'every-hour' }))),
+      update: answering(),
     });
-    repeats = mock<TaskRepeats>({ edit: answering() });
     app = await communicationTestingApp({
       controllers: [AutomationsController],
-      providers: [
-        { provide: Automations, useValue: automations },
-        { provide: TaskRepeats, useValue: repeats },
-      ],
+      providers: [{ provide: Automations, useValue: automations }],
     });
   });
 
@@ -43,7 +38,7 @@ describe('AutomationsController', () => {
       [
         'automations.update',
         { taskId: 'task-1', ...repeat },
-        () => repeats.edit,
+        () => automations.update,
         ['task-1', repeat],
         null,
       ],

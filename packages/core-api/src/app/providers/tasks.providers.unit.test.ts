@@ -1,6 +1,7 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
 import { AttachmentStore } from '../../domain/ports/AttachmentStore';
 import { Branches } from '../../domain/ports/Branches';
@@ -26,6 +27,7 @@ import { AppsService } from '../../domain/services/apps-service/AppsService';
 import { CompactingRuntime } from '../../domain/services/compacting-runtime/CompactingRuntime';
 import { ConnectorsService } from '../../domain/services/connectors-service/ConnectorsService';
 import { DesignStudio } from '../../domain/services/design-studio/DesignStudio';
+import { EventSourcesService } from '../../domain/services/event-sources-service/EventSourcesService';
 import { FilesService } from '../../domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import { FloorChats } from '../../domain/services/floor-chats/FloorChats';
@@ -68,6 +70,7 @@ import { tasksProviders } from './tasks.providers';
 
 /** What the tasks area reaches in other areas of the office, each left empty: only the wiring is under test. */
 const OUTSIDE: (Type | Abstract<unknown>)[] = [
+  EventSourcesService,
   HarnessRuntime,
   ActingRecordsRepository,
   AgentTypeSeedsRepository,
@@ -102,6 +105,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   ToolsService,
   NotebookService,
   NoticeStore,
+  OfficeAddresses,
   OfficeEvents,
   PeopleLeaving,
   PlaybookLibrary,

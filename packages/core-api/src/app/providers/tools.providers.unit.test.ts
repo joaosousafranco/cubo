@@ -1,11 +1,11 @@
 import { mock } from '@jsfsi-core/ts-crossplatform';
 import type { Abstract, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-
 import { McpController } from '../../communication/mcp/mcp.controller';
 import { SkillPrompts } from '../../communication/tools/skill-prompts/SkillPrompts';
 import { TaskToolbox } from '../../communication/tools/task-toolbox/TaskToolbox';
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { Clock, IdGenerator } from '../../domain/ports/System';
 import { ToolAccess } from '../../domain/ports/ToolAccess';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
@@ -47,6 +47,7 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   IdGenerator,
   KeptScriptsService,
   LibraryProposalsService,
+  OfficeAddresses,
   NotebookService,
   PermissionDesk,
   ReviewDesk,

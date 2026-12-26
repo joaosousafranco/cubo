@@ -358,15 +358,141 @@ describe('OfficeStore', () => {
     expect(heard).toEqual([]);
   });
 
-  it('has access as long as its client holds a key', () => {
+  describe('pairing prompts', () => {
+    const KEY_REQUIRED = new OfficeFailure({ name: 'ConsoleKeyRequiredFailure' });
+    const quiet = { banner: false, dialog: false };
+
+    it('starts quiet, and stays quiet while the office holds the page’s key after a connection', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.keyHeld = true;
+
+      // Act
+      client.status('online');
+      await flush();
+
+      // Assert
+      expect(store.getPairingPrompt()).toEqual(quiet);
+    });
+
+    it('shows the banner, without the dialog, when a connection finds the office no longer holds the key', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.keyHeld = false;
+
+      // Act
+      client.status('online');
+      await flush();
+
+      // Assert
+      expect(store.getPairingPrompt()).toEqual({ banner: true, dialog: false });
+    });
+
+    it('says nothing when the office could not say whether it holds the key', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.keyHeld = undefined;
+
+      // Act
+      client.status('online');
+      await flush();
+
+      // Assert
+      expect(store.getPairingPrompt()).toEqual(quiet);
+    });
+
+    it.each([
+      ['run', (store: OfficeStore) => store.run('rules.remove', { ruleId: 'r-1' })],
+      ['command', (store: OfficeStore) => store.command('rules.remove', { ruleId: 'r-1' })],
+    ] as const)(
+      'shows the banner and the dialog when a command (%s) needs the paired console, without a refusal toast and without sending it again',
+      async (_name, act) => {
+        // Arrange
+        const { client, store } = connectedStore();
+        client.commandResults['rules.remove'] = Fail(KEY_REQUIRED);
+        const heard: OfficeFailure[] = [];
+        store.subscribeRefusals((failure) => heard.push(failure));
+
+        // Act
+        const result = await act(store);
+
+        // Assert
+        expect({
+          result,
+          prompt: store.getPairingPrompt(),
+          heard,
+          sent: client.commands.length,
+        }).toEqual({
+          result: Fail(KEY_REQUIRED),
+          prompt: { banner: true, dialog: true },
+          heard: [],
+          sent: 1,
+        });
+      },
+    );
+
+    it('shows them when starting a task needs the paired console', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.startResult = Fail(KEY_REQUIRED);
+
+      // Act
+      await store.startTask({
+        floorId: 'floor-1',
+        prompt: 'Go',
+        target: { kind: 'auto' },
+        runMode: 'yolo',
+      });
+
+      // Assert
+      expect(store.getPairingPrompt()).toEqual({ banner: true, dialog: true });
+    });
+
+    it('closes the dialog when read, and the banner when the page is given a key', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.commandResults['rules.remove'] = Fail(KEY_REQUIRED);
+      const prompts: unknown[] = [];
+      const leave = store.subscribePairingPrompt(() => prompts.push(store.getPairingPrompt()));
+      await store.run('rules.remove', { ruleId: 'r-1' });
+
+      // Act
+      store.dismissPairingDialog();
+      client.giveKey();
+      leave();
+      client.giveKey();
+
+      // Assert
+      expect(prompts).toEqual([
+        { banner: true, dialog: true },
+        { banner: true, dialog: false },
+        quiet,
+      ]);
+    });
+
+    it('closes the dialog and the banner when the page is given a key while the dialog is open', async () => {
+      // Arrange
+      const { client, store } = connectedStore();
+      client.commandResults['rules.remove'] = Fail(KEY_REQUIRED);
+      await store.run('rules.remove', { ruleId: 'r-1' });
+
+      // Act
+      client.giveKey();
+
+      // Assert
+      expect(store.getPairingPrompt()).toEqual(quiet);
+    });
+  });
+
+  it('pairs through its client', async () => {
     // Arrange
     const { client, store } = connectedStore();
+    client.pairing = 'expired';
 
     // Act
-    const before = store.hasAccess();
-    client.access = false;
+    const outcome = await store.pair();
 
     // Assert
-    expect([before, store.hasAccess()]).toEqual([true, false]);
+    expect(outcome).toBe('expired');
   });
 });
