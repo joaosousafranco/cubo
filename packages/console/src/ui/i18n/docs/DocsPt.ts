@@ -223,6 +223,7 @@ export const docsPt: typeof docsEn = {
           s2: 'Refira-se a um pela sua etiqueta, como “imagem 1”, que é inserida onde está o cursor.',
           t1: 'Até 20 ficheiros, 25 MB cada e 50 MB no total.',
           t2: 'Os outros ficheiros vão para a pasta da tarefa, em .cubo/attachments, que o git ignora.',
+          t3: 'Uma imagem que a resposta de um agente vai buscar à web aparece como uma ligação com o endereço, nunca carregada por si; as imagens dos próprios ficheiros do escritório aparecem no sítio.',
         },
         interruptSteer: {
           q: 'Como paro ou redireciono um agente que está a trabalhar?',
@@ -430,6 +431,12 @@ export const docsPt: typeof docsEn = {
           s1: 'Abra o escritório: um diálogo lista as tarefas interrompidas.',
           s2: 'Reinicie-as todas, ou uma a uma.',
           t1: 'Os agentes que o suportam retomam a sessão anterior.',
+        },
+        newLink: {
+          q: 'Como obtenho uma ligação nova para abrir o Cubo?',
+          a: 'O escritório em execução cria uma ligação nova de cada vez que a pede, pela app da barra de menus ou pelo terminal.',
+          s1: 'Na app da barra de menus, escolha Abrir o Cubo no menu.',
+          s2: 'No terminal onde o Cubo corre, prima Enter.',
         },
       },
     },

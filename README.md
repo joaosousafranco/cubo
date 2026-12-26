@@ -50,8 +50,8 @@ New here? [docs/ONBOARDING.md](docs/ONBOARDING.md) walks you to a first finished
 ## Download
 
 Cubo comes as a desktop app for macOS, Windows and Linux. It lives in the tray (the menu bar on macOS): it starts the
-office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again opens the browser at the
-running office.
+office, opens it in your browser, and its menu has **Open Cubo** and **Quit**. Starting it again, or choosing
+**Open Cubo**, opens the browser at a fresh link the running office makes.
 
 | System | Package |
 | --- | --- |
@@ -108,7 +108,7 @@ npm run build
 npm start
 ```
 
-Cubo prints a link like `http://127.0.0.1:4517/?token=…` and opens your browser at it. The link holds the key to your office; the page remembers it, so you only need it once per browser.
+Cubo prints a link like `http://127.0.0.1:4517/?token=…` and opens your browser at it. The link holds the key to your office; the page remembers it, so you only need it once per browser. Press Enter in the terminal where Cubo runs to print a new link.
 
 Options:
 
@@ -285,6 +285,7 @@ Cubo runs agents that can read and change files on your computer, so its server 
 - Requests whose `Host` header is not a loopback name are refused unless you chose `--host`. This defends against DNS rebinding.
 - The page strips the token from the address bar after reading it, and sends no referrer.
 - Raw files (for previews) carry the token in their path. HTML, SVG and XML are sent with a `sandbox` Content-Security-Policy, so a page from a workspace runs in an origin of its own and cannot reach the office; API requests from such a page (`Origin: null`) are refused. Every file path is checked to stay inside its workspace, links included.
+- The console page is sent with a Content-Security-Policy that lets it load pictures, fonts and media only from the office itself (and the Docs' videos from the project's repository), and connect only to the office. Images in agent text that the office does not serve show as links, never fetched. Files an agent writes that you open as a page preview in the file viewer are sandboxed away from the office, but may still load content from the web.
 - The office's MCP endpoint (`/mcp`) does not take the access token: each task gets its own key when its session starts, and the key stops working when the task closes.
 
 ## More

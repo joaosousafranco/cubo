@@ -8,6 +8,7 @@ import type { ToolGrants } from '../../communication/tools/tool-grants/ToolGrant
 import type { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import type { AgentRuntime } from '../../domain/ports/AgentRuntime';
+import type { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 import type { FloorBrowsers } from '../../domain/services/floor-browsers/FloorBrowsers';
 import type { FloorChats } from '../../domain/services/floor-chats/FloorChats';
 import type { FloorTerminals } from '../../domain/services/floor-terminals/FloorTerminals';
@@ -28,12 +29,14 @@ type Setup = {
   readonly config?: Partial<OfficeConfig>;
   readonly load?: OfficeLoading['load'];
   readonly token?: AccessTokenFile['token'];
+  readonly keyboard?: boolean;
 };
 
 function lifecycle({
   config = {},
   load = async () => Ok(undefined),
   token = async () => TOKEN,
+  keyboard = false,
 }: Setup = {}) {
   const calls: string[] = [];
   const step = (name: string) => (): void => {
@@ -55,6 +58,12 @@ function lifecycle({
   });
   const launcher = mock<BrowserLauncher>({ open: vi.fn() });
   const grants = mock<ToolGrants>({ listen: vi.fn() });
+  const requests: Array<() => void> = [];
+  const channel = mock<ConsoleLinkChannel>({
+    keyboard,
+    onRequest: vi.fn((listener: () => void) => void requests.push(listener)),
+    send: vi.fn(),
+  });
   const problem = mock<DataFolderProblem>({ describe: vi.fn(() => 'Cubo cannot use /data.') });
   const addresses = mock<OfficeAddresses>({ listening: vi.fn() });
   const office = new OfficeLifecycle(
@@ -76,8 +85,21 @@ function lifecycle({
     mock<TaskJournal>({ flush: vi.fn(asyncStep('journal')) }),
     mock<OfficeEventHub>({ flush: vi.fn(asyncStep('hub')) }),
     addresses,
+    channel,
   );
-  return { office, calls, routines, launcher, grants, problem, addresses };
+  return {
+    office,
+    calls,
+    routines,
+    launcher,
+    grants,
+    problem,
+    addresses,
+    channel,
+    ask: () => {
+      for (const request of requests) request();
+    },
+  };
 }
 
 describe('OfficeLifecycle', () => {
@@ -214,6 +236,71 @@ describe('OfficeLifecycle', () => {
         expect(vi.mocked(launcher.open).mock.calls).toEqual(opened);
       },
     );
+
+    it('gives the person a link to this office each time they ask for one over their channel', async () => {
+      // Arrange
+      const { office, channel, ask } = lifecycle({ config: { CUBO_DEV: true } });
+      await office.start();
+      office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Act
+      ask();
+      ask();
+
+      // Assert
+      expect(vi.mocked(channel.send).mock.calls).toEqual([
+        [`http://127.0.0.1:4518/?token=${TOKEN}`],
+        [`http://127.0.0.1:4518/?token=${TOKEN}`],
+      ]);
+    });
+
+    it('links a new request to the address the office listens on beyond this computer', async () => {
+      // Arrange
+      const { office, channel, ask } = lifecycle({ config: { CUBO_HOST: 'fe80::1' } });
+      await office.start();
+      office.listening({ host: 'fe80::1', port: 4517 });
+
+      // Act
+      ask();
+
+      // Assert
+      expect(vi.mocked(channel.send).mock.calls).toEqual([
+        [`http://[fe80::1]:4517/?token=${TOKEN}`],
+      ]);
+    });
+
+    it('answers no request before the office listens', async () => {
+      // Arrange
+      const { office, channel } = lifecycle();
+      await office.start();
+
+      // Act
+      const requested = vi.mocked(channel.onRequest).mock.calls;
+
+      // Assert
+      expect(requested).toEqual([]);
+    });
+
+    it('says Enter asks for a new link only where the terminal does', async () => {
+      // Arrange
+      const typed = lifecycle({ keyboard: true });
+      const quiet = lifecycle();
+      await typed.office.start();
+      await quiet.office.start();
+
+      // Act
+      const withKeyboard = typed.office.listening({ host: '127.0.0.1', port: 4517 });
+      const withoutKeyboard = quiet.office.listening({ host: '127.0.0.1', port: 4517 });
+
+      // Assert
+      expect({ withKeyboard, withoutKeyboard }).toEqual({
+        withKeyboard: [
+          `Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`,
+          'Press Enter for a new console link.',
+        ],
+        withoutKeyboard: [`Cubo is running at http://127.0.0.1:4517/?token=${TOKEN}`],
+      });
+    });
 
     it('stops the routines, closes every agent, terminal and browser, and only then writes everything down', async () => {
       // Arrange
