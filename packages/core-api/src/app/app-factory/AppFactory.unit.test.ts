@@ -12,7 +12,12 @@ import type { EventIngress } from '../../communication/middlewares/event-ingress
 import { StorageFailure } from '../../domain/models/StorageFailure';
 import { OFFICE_CONFIG_TOKEN } from '../office-configuration.service';
 import { OfficeLifecycle } from '../office-lifecycle/OfficeLifecycle';
-import { AppFactory, type OfficeProcess } from './AppFactory';
+import {
+  AppFactory,
+  CONNECTIONS_CHECK_MS,
+  HEADERS_TIMEOUT_MS,
+  type OfficeProcess,
+} from './AppFactory';
 
 class AppModule {}
 
@@ -67,7 +72,9 @@ function factory({
   });
   let door: Door | undefined;
   const ingress = mock<EventIngress>({ handle: vi.fn(async () => undefined) });
+  const server = { headersTimeout: 60_000, connectionsCheckingInterval: 30_000 };
   const existentApp = mock<NestExpressApplication>({
+    getHttpServer: vi.fn(() => server),
     disable: vi.fn(),
     useWebSocketAdapter: vi.fn(),
     use: vi.fn((_path: string, handler: Door) => {
@@ -87,6 +94,7 @@ function factory({
     lifecycle,
     app,
     existentApp,
+    server,
     ingress,
     mounted: (): Door => door!,
     nestFactory,
@@ -118,6 +126,21 @@ describe('AppFactory', () => {
         adapter: true,
         setUp: [[{ existentApp, existentLogger: quietLogger }]],
       });
+    });
+
+    it('gives a connection about ten seconds to send its headers, and looks for slow ones every second', async () => {
+      // Arrange
+      const { appFactory, server } = factory();
+
+      // Act
+      await appFactory.create({ appModule: AppModule, logger: quietLogger });
+
+      // Assert
+      expect(server).toEqual({
+        headersTimeout: HEADERS_TIMEOUT_MS,
+        connectionsCheckingInterval: CONNECTIONS_CHECK_MS,
+      });
+      expect([HEADERS_TIMEOUT_MS, CONNECTIONS_CHECK_MS]).toEqual([10_000, 1_000]);
     });
 
     it('mounts the event door on /events ahead of createApp, so no other route or parser sees an event', async () => {

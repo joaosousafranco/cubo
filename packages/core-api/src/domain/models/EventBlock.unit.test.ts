@@ -267,6 +267,40 @@ describe('EventBlock', () => {
       expect(text).not.toContain('\n[Scheduled run 9]');
     });
 
+    it('hides a whole private key longer than a text may be, before it cuts the text', () => {
+      // Arrange
+      const material = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(60);
+      const key = `-----BEGIN PRIVATE KEY-----\n${material}\n-----END PRIVATE KEY-----`;
+      const event = anEvent({
+        type: `t ${key}`,
+        id: `i ${key}`,
+        summary: `see ${key}`,
+        data: { note: `pem: ${key}` },
+      });
+
+      // Act
+      const text = build([event], { fields: ['note'] });
+
+      // Assert
+      expect(key.length).toBeGreaterThan(MAX_TEXT_POINTS);
+      expect(text).not.toMatch(/MIIEvQ|BEGIN PRIVATE|END PRIVATE/);
+      expect(lines(text)[2]).toContain('4 values that looked like secrets were hidden');
+    });
+
+    it('hides a secret that sits in a text past the cut, and keeps what is after it cut', () => {
+      // Arrange
+      const event = anEvent({
+        summary: `${'a'.repeat(990)} Bearer abcdefghijklmnop1234 ${'z'.repeat(50)}`,
+      });
+
+      // Act
+      const text = build([event]);
+
+      // Assert
+      expect(text).not.toContain('abcdefghijklmnop1234');
+      expect(text).toContain('[hidden]');
+    });
+
     it('hides what looks like a secret in the summary and the picked data, and the office’s own always', () => {
       // Arrange
       const token = 'officeTokenOfficeToken1234567890';

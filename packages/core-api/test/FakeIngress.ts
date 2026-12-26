@@ -12,6 +12,8 @@ type RequestSetup = {
   readonly body?: readonly (Buffer | string)[];
   /** The sender never finishes its body. */
   readonly stalls?: boolean;
+  /** The connection it came in on; requests that share one object share a connection. */
+  readonly socket?: { readonly remoteAddress?: string | undefined };
 };
 
 /** A request as Node hands it to a handler, with a body read chunk by chunk. */
@@ -34,7 +36,9 @@ export class FakeRequest implements IngressRequest {
       'content-type': 'application/json',
       ...setup.headers,
     };
-    this.socket = { remoteAddress: 'remoteAddress' in setup ? setup.remoteAddress : '127.0.0.1' };
+    this.socket = setup.socket ?? {
+      remoteAddress: 'remoteAddress' in setup ? setup.remoteAddress : '127.0.0.1',
+    };
     this.body = setup.body ?? [];
     this.stalls = setup.stalls ?? false;
   }
@@ -62,8 +66,9 @@ export class FakeResponse implements IngressResponse {
     this.headers.set(name.toLowerCase(), value);
   }
 
-  end(body = ''): void {
+  end(body = '', done?: () => void): void {
     this.body = body;
+    done?.();
   }
 
   get result(): unknown {

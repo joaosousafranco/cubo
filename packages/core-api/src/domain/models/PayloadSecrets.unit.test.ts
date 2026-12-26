@@ -38,6 +38,93 @@ describe('PayloadSecrets', () => {
       expect(result).toEqual({ text: 'before [hidden] after', hidden: 1 });
     });
 
+    it.each([
+      ['an escaped tab', JSON.stringify('Bearer\tabcdefghijklmnop1234')],
+      ['an escaped line break', JSON.stringify('Bearer\nabcdefghijklmnop1234')],
+      ['an escaped carriage return', JSON.stringify('Bearer\rabcdefghijklmnop1234')],
+      ['several spaces', JSON.stringify('Bearer   abcdefghijklmnop1234')],
+    ])('hides a bearer token after %s in JSON text', (_name, json) => {
+      // Arrange
+      const text = `{"note":${json}}`;
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '{"note":"[hidden]"}', hidden: 1 });
+    });
+
+    it('hides a Basic authorization header, with the value on the next line too', () => {
+      // Arrange
+      const text =
+        'a Authorization: Basic dXNlcjpwYXNzd29yZA== b\nauthorization: basic\\ndXNlcjpwYXNz';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: 'a [hidden] b\n[hidden]', hidden: 2 });
+    });
+
+    it('leaves the word Basic alone when no authorization header holds it', () => {
+      // Arrange & Act
+      const result = secrets.hide('Basic information about the build', []);
+
+      // Assert
+      expect(result).toEqual({ text: 'Basic information about the build', hidden: 0 });
+    });
+
+    it('hides a Cookie header up to the end of its line, with every cookie in it', () => {
+      // Arrange
+      const text = 'GET /\nCookie: session=abc123; theme=dark\nHost: x\nSet-Cookie: id=9; Path=/';
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: 'GET /\n[hidden]\nHost: x\n[hidden]', hidden: 2 });
+    });
+
+    it('hides a Cookie header inside JSON text, up to the end of the string', () => {
+      // Arrange
+      const text = JSON.stringify({ raw: 'Cookie: session=abc123; theme=dark\nHost: x' });
+
+      // Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result).toEqual({ text: '{"raw":"[hidden]\\nHost: x"}', hidden: 1 });
+    });
+
+    it.each([
+      ['authorization', 'authorization: abc123'],
+      ['cookie', 'cookie=abc123'],
+      ['credential', '"credential": "abc123"'],
+      ['credentials', 'credentials=abc123'],
+      ['pwd', 'pwd: abc123'],
+      ['auth', 'auth: abc123'],
+      ['x-auth', 'x-auth=abc123'],
+      ['oauth', '"oauth":"abc123"'],
+    ])('hides the value of a key named %s', (_name, text) => {
+      // Arrange & Act
+      const result = secrets.hide(text, []);
+
+      // Assert
+      expect(result.hidden).toBe(1);
+      expect(result.text).not.toContain('abc123');
+    });
+
+    it.each([['author: Ada'], ['authority: the maintainers'], ['authors=Ada']])(
+      'leaves the key in %j alone, which only starts like auth',
+      (text) => {
+        // Arrange & Act
+        const result = secrets.hide(text, []);
+
+        // Assert
+        expect(result).toEqual({ text, hidden: 0 });
+      },
+    );
+
     it('hides the value of a key named like a password, secret, token or key', () => {
       // Arrange
       const text = 'password: hunter2 and "api_key": "abc123" and secret=xyz';

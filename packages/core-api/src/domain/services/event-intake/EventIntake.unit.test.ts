@@ -205,13 +205,14 @@ describe('EventIntake', () => {
   });
 
   describe('limits', () => {
-    it('takes 300 requests of anyone in a minute before a secret is checked, and refuses the next', async () => {
+    it('takes 300 wrong secrets of anyone in a minute, and refuses the next', async () => {
       // Arrange
       const test = await office();
-      for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1) test.eventIntake.preAuth();
+      for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1)
+        test.eventIntake.failedCheck();
 
       // Act
-      const [, failure] = test.eventIntake.preAuth();
+      const [, failure] = test.eventIntake.failedCheck();
 
       // Assert
       expect(failure).toBeInstanceOf(EventTooManyFailure);

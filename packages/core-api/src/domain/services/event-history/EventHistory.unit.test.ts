@@ -3,6 +3,7 @@ import { FixedClock, TEST_NOW } from '../../../../test/TestSystem';
 import { DEDUPE_WINDOW_MS, EventLogs, MAX_SEEN_IDS } from '../../models/EventLogs';
 import type { EventLog } from '../../models/EventSource';
 import { OutsideText } from '../../models/OutsideText';
+import { PayloadSecrets } from '../../models/PayloadSecrets';
 import { StorageFailure } from '../../models/StorageFailure';
 import { EventHistory } from './EventHistory';
 
@@ -11,7 +12,13 @@ const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
 function historyOf(logs: EventLog[] = []) {
   const clock = new FixedClock(TEST_NOW);
   const repository = new InMemoryRepository<EventLog>(logs);
-  const history = new EventHistory(repository, new EventLogs(), new OutsideText(), clock);
+  const history = new EventHistory(
+    repository,
+    new EventLogs(),
+    new OutsideText(),
+    new PayloadSecrets(),
+    clock,
+  );
   return { clock, repository, history };
 }
 
@@ -106,6 +113,26 @@ describe('EventHistory', () => {
       });
       expect(lines[1]).toEqual({ at: TEST_NOW, outcome: 'round', taskId: 't1' });
       expect(JSON.stringify(lines)).not.toMatch(/\\u001b|\\r/);
+    });
+
+    it('hides what looks like a secret in the type and id the sender chose, before it cuts them', async () => {
+      // Arrange
+      const { repository, history } = historyOf();
+      const key = `-----BEGIN PRIVATE KEY-----\n${'k'.repeat(300)}\n-----END PRIVATE KEY-----`;
+
+      // Act
+      await history.note('s1', {
+        outcome: 'noMatch',
+        type: 'token=abc123 Bearer abcdefghijklmnop1234',
+        id: `${key} ${'i'.repeat(300)}`,
+      });
+
+      // Assert
+      const [line] = (await logOf(repository))?.history ?? [];
+      expect([line?.type, line?.id]).toEqual([
+        'token=[hidden] [hidden]',
+        `[hidden] ${'i'.repeat(200 - '[hidden] '.length)}`,
+      ]);
     });
 
     it('says, at the next start, that the events waiting when the office stopped were lost, by type and id', async () => {

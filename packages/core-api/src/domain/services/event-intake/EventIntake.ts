@@ -57,8 +57,8 @@ export class EventIntake {
     private readonly clock: Clock,
   ) {}
 
-  /** One request of anyone, before its secret: the limit that guards the office's processor. */
-  preAuth(): Result<void, EventTooManyFailure> {
+  /** One wrong secret of anyone: the limit that guards the office's processor. A right secret never counts against it. */
+  failedCheck(): Result<void, EventTooManyFailure> {
     return this.limits.takePreAuth();
   }
 

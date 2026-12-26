@@ -5,7 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { Clock } from '../ports/System';
 import { EventTooManyFailure } from './EventTooManyFailure';
 
-/** Requests of anyone, before a secret is checked, in a minute: this protects the office's processor only. */
+/** Wrong secrets of anyone in a minute: this protects the office's processor only, and a right secret never counts. */
 export const EVENT_PREAUTH_PER_MINUTE = 300;
 /** Events a source takes in a minute, counting only requests that held its secret. */
 export const EVENT_SOURCE_PER_MINUTE = 60;
@@ -15,7 +15,7 @@ export const HOUR_MS = 3_600_000;
 const PREAUTH = 'preauth';
 
 /**
- * The limits of the event path, in memory, on the clock: all requests together before authentication, each source's
+ * The limits of the event path, in memory, on the clock: all wrong secrets together, each source's
  * authenticated requests, and the rounds events start for each automation in an hour.
  */
 @Injectable()
@@ -24,7 +24,7 @@ export class EventRateLimits {
 
   constructor(private readonly clock: Clock) {}
 
-  /** One request of anyone, before its secret is checked. */
+  /** One wrong secret of anyone. */
   takePreAuth(): Result<void, EventTooManyFailure> {
     return this.take(PREAUTH, MINUTE_MS, EVENT_PREAUTH_PER_MINUTE);
   }

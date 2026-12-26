@@ -28,7 +28,8 @@ type Chunk = { readonly text: string; readonly hidden: number };
 
 /**
  * The words that tell an agent what came in: the events as data from outside, fenced and labelled. Every outside value is
- * cleaned, cut, written as JSON with its `<` escaped, so it cannot close the fence or start a line of the office's own.
+ * cleaned, hidden of secrets while it is whole, then cut, written as JSON with its `<` escaped, so it cannot close the fence
+ * or start a line of the office's own.
  */
 @Injectable()
 export class EventBlock {
@@ -83,49 +84,54 @@ export class EventBlock {
 
   private chunkOf(event: IncomingEvent, input: EventBlockInput): Chunk {
     let hidden = 0;
-    const write = (value: unknown): string => {
-      const found = this.payloadSecrets.hide(JSON.stringify(value), input.officeSecrets);
+    const hide = (text: string): string => {
+      const found = this.payloadSecrets.hide(text, input.officeSecrets);
       hidden += found.hidden;
-      return found.text.replaceAll('<', '\\u003c');
+      return found.text;
     };
+    // A text is cleaned whole, hidden of secrets whole, and only then cut: cut first, a secret that spans the cut loses its end.
+    const tidy = (text: string): string =>
+      this.outsideText.clean(hide(this.outsideText.clean(text, Number.POSITIVE_INFINITY)));
+    const write = (value: unknown): string =>
+      hide(JSON.stringify(value)).replaceAll('<', '\\u003c');
     const head = [
-      `- source ${write(this.clean(input.sourceName))}`,
-      `type ${write(this.clean(event.type))}`,
-      `id ${write(this.clean(event.id))}`,
+      `- source ${write(tidy(input.sourceName))}`,
+      `type ${write(tidy(event.type))}`,
+      `id ${write(tidy(event.id))}`,
       `received ${event.receivedAt}`,
       ...(event.occurredAt
         ? [`occurred ${new Date(Date.parse(event.occurredAt)).toISOString()}`]
         : []),
     ].join(' · ');
     const lines = [head];
-    if (event.summary !== undefined) lines.push(`  summary: ${write(this.clean(event.summary))}`);
-    const picked = this.picked(event, input.fields);
+    if (event.summary !== undefined) lines.push(`  summary: ${write(tidy(event.summary))}`);
+    const picked = this.picked(event, input.fields, tidy);
     if (picked) lines.push(`  data: ${write(picked)}`);
     return { text: lines.join('\n'), hidden };
   }
 
-  /** The picked fields the event holds as its own, cleaned; none when it holds none. */
-  private picked(event: IncomingEvent, fields: readonly string[]): unknown {
+  /** The picked fields the event holds as its own, tidied; none when it holds none. */
+  private picked(
+    event: IncomingEvent,
+    fields: readonly string[],
+    tidy: (text: string) => string,
+  ): unknown {
     const data = event.data;
     if (!data) return undefined;
     const own = fields.filter((field) => Object.hasOwn(data, field));
     return own.length === 0
       ? undefined
-      : Object.fromEntries(own.map((field) => [this.clean(field), this.cleanValue(data[field])]));
+      : Object.fromEntries(own.map((field) => [tidy(field), this.tidyValue(data[field], tidy)]));
   }
 
-  private cleanValue(value: unknown): unknown {
-    if (typeof value === 'string') return this.clean(value);
-    if (Array.isArray(value)) return value.map((item) => this.cleanValue(item));
+  private tidyValue(value: unknown, tidy: (text: string) => string): unknown {
+    if (typeof value === 'string') return tidy(value);
+    if (Array.isArray(value)) return value.map((item) => this.tidyValue(item, tidy));
     if (typeof value === 'object' && value !== null)
       return Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [this.clean(key), this.cleanValue(item)]),
+        Object.entries(value).map(([key, item]) => [tidy(key), this.tidyValue(item, tidy)]),
       );
     return value;
-  }
-
-  private clean(text: string): string {
-    return this.outsideText.clean(text);
   }
 
   /** The text cut to at most `bytes`, a whole character at a time. */

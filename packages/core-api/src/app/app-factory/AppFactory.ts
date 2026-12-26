@@ -24,6 +24,11 @@ type AppStart = {
   logger: LoggerService;
 };
 
+/** A connection has this long to send its headers, whatever it asks for; Node's own default holds a slow one for a minute. */
+export const HEADERS_TIMEOUT_MS = 10_000;
+/** How often the server looks for connections past that time: Node's default of 30 s would hold one for up to 40 s. */
+export const CONNECTIONS_CHECK_MS = 1_000;
+
 const SHUTDOWN_SIGNALS: Array<NodeJS.Signals> = ['SIGINT', 'SIGTERM'];
 
 // Builds the office the way @jsfsi-core/ts-nestjs's `bootstrap()` does (its CORS, body limits and catch-all
@@ -43,6 +48,10 @@ export class AppFactory {
       logger,
     });
     existentApp.disable('x-powered-by');
+    const server = existentApp.getHttpServer();
+    server.headersTimeout = HEADERS_TIMEOUT_MS;
+    // Node reads this when the server starts to listen, but its typings leave it out.
+    Object.assign(server, { connectionsCheckingInterval: CONNECTIONS_CHECK_MS });
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
     // Events come in at their own door, ahead of the rest: none of the office's routes, CORS or body parsers touch them.
     existentApp.use('/events', (request: Request, response: Response) => {

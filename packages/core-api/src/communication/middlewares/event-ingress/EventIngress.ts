@@ -25,6 +25,9 @@ const BROWSER_HEADERS: ReadonlySet<string> = new Set([
   'sec-fetch-dest',
   'sec-fetch-user',
 ]);
+const FETCH_MODE = 'sec-fetch-mode';
+/** The one Sec-Fetch-Mode Node's own fetch sends; a browser's navigation or no-cors request sends another. */
+const NODE_FETCH_MODE = 'cors';
 
 /** What the ingress reads of a request: the parts every Node request has, so a test can give it a plain object. */
 export type IngressRequest = {
@@ -38,6 +41,7 @@ export type IngressRequest = {
     readonly 'content-length'?: string | undefined;
     readonly [name: string]: string | string[] | undefined;
   };
+  /** The connection: requests that share one object share a connection. */
   readonly socket: { readonly remoteAddress?: string | undefined };
   [Symbol.asyncIterator](): AsyncIterator<Buffer | string>;
   destroy(): unknown;
@@ -47,7 +51,8 @@ export type IngressRequest = {
 export type IngressResponse = {
   statusCode: number;
   setHeader(name: string, value: string): unknown;
-  end(body?: string): unknown;
+  /** `done` runs once the answer is written out. */
+  end(body?: string, done?: () => void): unknown;
 };
 
 type Verdict = { readonly status: number; readonly code: string; readonly retryAfter?: number };
@@ -56,7 +61,9 @@ type Verdict = { readonly status: number; readonly code: string; readonly retryA
  * The door for events: `POST /events/<sourceId>`. It stands before the rest of the office's server, so none of the office's
  * routes, CORS or body parsers touch it, and it answers only the one method. A request is checked cheaply first (method,
  * Host, a browser's marks, the peer), then its secret, and only then is its body read, at most 64 KB. It never says which
- * of a source or a secret was wrong, and it logs metadata only.
+ * of a source or a secret was wrong, and it logs metadata only. Only wrong secrets count against the limit of anyone, so a
+ * flood of them never holds back a sender that has its secret. Once it refuses a request, it handles no other request on
+ * that connection, one already queued included.
  */
 @Injectable()
 export class EventIngress {
@@ -67,7 +74,21 @@ export class EventIngress {
     private readonly clock: Clock,
   ) {}
 
+  /** The requests of a connection, one after the other; each says whether the connection may carry on. */
+  private readonly lanes = new WeakMap<object, Promise<boolean>>();
+
   async handle(request: IngressRequest, response: IngressResponse): Promise<void> {
+    const before = this.lanes.get(request.socket) ?? Promise.resolve(true);
+    const turn = before.then((open) => open && this.serve(request, response));
+    this.lanes.set(
+      request.socket,
+      turn.catch(() => false),
+    );
+    await turn;
+  }
+
+  /** Whether the connection may carry on: it may not after a refusal. */
+  private async serve(request: IngressRequest, response: IngressResponse): Promise<boolean> {
     let sourceId: string | undefined;
     let size: number | undefined;
     const verdict = await this.decide(
@@ -87,7 +108,8 @@ export class EventIngress {
         ...(size !== undefined ? { size } : {}),
       });
     }
-    this.answer(response, verdict);
+    this.answer(request, response, verdict);
+    return verdict.status < 400;
   }
 
   private async decide(
@@ -111,8 +133,6 @@ export class EventIngress {
     if (!this.guard.isLoopback(request.headers.host)) return { status: 421, code: 'host' };
     if (this.fromBrowser(request)) return { status: 403, code: 'browser' };
     if (!this.isLocal(request.socket.remoteAddress)) return { status: 403, code: 'peer' };
-    const [, busy] = this.intake.preAuth();
-    if (busy) return this.tooMany(busy, 'busy');
     const encoding = request.headers['content-encoding'];
     if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity')
       return { status: 415, code: 'encoding' };
@@ -120,11 +140,11 @@ export class EventIngress {
     if (!sourceId) return { status: 404, code: 'path' };
     const presented = BEARER.exec(request.headers.authorization ?? '')?.[1] ?? '';
     const [source, unauthorized] = await this.intake.authenticate(sourceId, presented);
-    if (unauthorized) {
-      return unauthorized instanceof EventUnauthorizedFailure
-        ? { status: 401, code: 'unauthorized' }
-        : { status: 503, code: 'storage' };
+    if (unauthorized instanceof EventUnauthorizedFailure) {
+      const [, busy] = this.intake.failedCheck();
+      return busy ? this.tooMany(busy, 'busy') : { status: 401, code: 'unauthorized' };
     }
+    if (unauthorized) return { status: 503, code: 'storage' };
     known(source.id);
     const [, held] = this.intake.take(source);
     if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
@@ -166,7 +186,6 @@ export class EventIngress {
     const received = this.collect(request);
     try {
       const outcome = await Promise.race([received, late]);
-      if (outcome === 'timeout') request.destroy();
       return outcome;
     } finally {
       clearTimeout(timer);
@@ -194,7 +213,7 @@ export class EventIngress {
     return { status: 429, code, retryAfter: failure.retryAfterSeconds };
   }
 
-  private answer(response: IngressResponse, verdict: Verdict): void {
+  private answer(request: IngressRequest, response: IngressResponse, verdict: Verdict): void {
     response.statusCode = verdict.status;
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
@@ -204,15 +223,23 @@ export class EventIngress {
       response.setHeader('Retry-After', String(verdict.retryAfter));
     // A refused request's body is never read: the connection ends with the answer.
     if (verdict.status >= 400) response.setHeader('Connection', 'close');
-    response.end(JSON.stringify({ result: verdict.code }));
+    // A sender that stalled is cut off, but only once it has been told why.
+    response.end(
+      JSON.stringify({ result: verdict.code }),
+      verdict.code === 'timeout' ? () => request.destroy() : undefined,
+    );
   }
 
   /**
    * A browser always sends an Origin and the Sec-Fetch-Site and Sec-Fetch-Dest marks on a POST; Sec-Fetch-User only comes
-   * from a navigation. Node's own fetch adds just Sec-Fetch-Mode, so that one alone is no sign of a browser.
+   * from a navigation. Node's own fetch adds just `Sec-Fetch-Mode: cors`, so that one alone is no sign of a browser, but
+   * any other mode is.
    */
   private fromBrowser(request: IngressRequest): boolean {
-    return Object.keys(request.headers).some((name) => BROWSER_HEADERS.has(name.toLowerCase()));
+    return Object.entries(request.headers).some(([name, value]) => {
+      const lower = name.toLowerCase();
+      return BROWSER_HEADERS.has(lower) || (lower === FETCH_MODE && value !== NODE_FETCH_MODE);
+    });
   }
 
   /** The peer of the connection itself: no header says who the sender is. */

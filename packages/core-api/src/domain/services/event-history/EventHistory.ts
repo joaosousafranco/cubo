@@ -7,6 +7,8 @@ import { EventLogs } from '../../models/EventLogs';
 import type { EventHistoryLine, EventLog, HeldEvent } from '../../models/EventSource';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OutsideText } from '../../models/OutsideText';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PayloadSecrets } from '../../models/PayloadSecrets';
 import type { StorageFailure } from '../../models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Clock } from '../../ports/System';
@@ -29,6 +31,7 @@ export class EventHistory {
     private readonly repository: EventLogRepository,
     private readonly logs: EventLogs,
     private readonly outsideText: OutsideText,
+    private readonly payloadSecrets: PayloadSecrets,
     private readonly clock: Clock,
   ) {}
 
@@ -48,7 +51,7 @@ export class EventHistory {
     });
   }
 
-  /** Adds a line to the source's history; a type and an id, which the sender chose, are cleaned and cut. */
+  /** Adds a line to the source's history; a type and an id, which the sender chose, are cleaned, hidden of secrets and cut. */
   note(
     sourceId: string,
     line: Omit<EventHistoryLine, 'at'>,
@@ -57,10 +60,8 @@ export class EventHistory {
       this.logs.withHistory(log, {
         ...line,
         at: this.clock.now(),
-        ...(line.type !== undefined
-          ? { type: this.outsideText.clean(line.type, MAX_TYPE_POINTS) }
-          : {}),
-        ...(line.id !== undefined ? { id: this.outsideText.clean(line.id, MAX_ID_POINTS) } : {}),
+        ...(line.type !== undefined ? { type: this.tidy(line.type, MAX_TYPE_POINTS) } : {}),
+        ...(line.id !== undefined ? { id: this.tidy(line.id, MAX_ID_POINTS) } : {}),
       }),
     );
   }
@@ -107,6 +108,12 @@ export class EventHistory {
   /** The source is gone: its log goes with it. */
   forget(sourceId: string): Promise<Result<void, StorageFailure>> {
     return this.serially(() => this.repository.remove(sourceId));
+  }
+
+  /** What a sender chose, cleaned, then hidden of secrets while it is whole, and only then cut. */
+  private tidy(text: string, points: number): string {
+    const whole = this.outsideText.clean(text, Number.POSITIVE_INFINITY);
+    return this.outsideText.clean(this.payloadSecrets.hide(whole, []).text, points);
   }
 
   private change(

@@ -83,6 +83,26 @@ describe('EventIngress', () => {
       });
     });
 
+    it('takes the headers Node’s own fetch sends, which add Sec-Fetch-Mode: cors and nothing else of a browser', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: {
+          accept: '*/*',
+          'accept-language': '*',
+          'sec-fetch-mode': 'cors',
+          'user-agent': 'node',
+          'accept-encoding': 'gzip, deflate',
+        },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
     it('takes a bare Sec-Fetch-Mode, which is all Node’s own fetch adds', async () => {
       // Arrange
       const test = await door();
@@ -296,6 +316,36 @@ describe('EventIngress', () => {
     });
   });
 
+  describe('a browser’s marks', () => {
+    it.each([
+      ['Origin', 'https://evil.example'],
+      ['Sec-Fetch-Site', 'cross-site'],
+      ['Sec-Fetch-Dest', 'empty'],
+      ['Sec-Fetch-User', '?1'],
+      ['Sec-Fetch-Mode', 'navigate'],
+      ['Sec-Fetch-Mode', 'no-cors'],
+      ['Sec-Fetch-Mode', 'same-origin'],
+      ['Sec-Fetch-Mode', ''],
+      ['Sec-Fetch-Mode', 'CORS'],
+    ])('answers 403 for a request with %s: %j', async (name, value) => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response, request } = await test.post({
+        headers: { [name]: value },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+        403,
+        'browser',
+        0,
+      ]);
+    });
+  });
+
   describe('who sends it', () => {
     it.each([
       ['a wrong secret', { sourceId: SOURCE_ID, secret: 'evs_wrong' }],
@@ -346,22 +396,35 @@ describe('EventIngress', () => {
       }).toEqual({ status: 202, paused: undefined, notices: 1 });
     });
 
-    it('answers 429 to the 301st request of anyone in a minute, before it hashes anything', async () => {
+    it('takes the right secret after 300 wrong ones in a minute, and still refuses the 301st wrong one', async () => {
       // Arrange
       const test = await door();
       for (let index = 0; index < EVENT_PREAUTH_PER_MINUTE; index += 1)
-        await test.post({ secret: 'x' });
-      const digest = vi.spyOn(test.eventSecrets, 'digest');
+        await test.post({ secret: `evs_wrong-${index}` });
 
       // Act
-      const { response } = await test.post({ body: [issue('evt-1')] });
+      const right = await test.post({ body: [issue('evt-1')] });
+      const wrong = await test.post({ secret: 'evs_wrong-again' });
 
       // Assert
       expect({
-        status: response.statusCode,
-        wait: response.headers.get('retry-after'),
-        digest: digest.mock.calls.length,
-      }).toEqual({ status: 429, wait: '60', digest: 0 });
+        right: right.response.statusCode,
+        wrong: wrong.response.statusCode,
+        wait: wrong.response.headers.get('retry-after'),
+      }).toEqual({ right: 202, wrong: 429, wait: '60' });
+    });
+
+    it('does not count right secrets against the limit of anyone', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await test.post({ body: [issue(`evt-${index}`)] });
+
+      // Act
+      const wrong = await test.post({ secret: 'evs_wrong' });
+
+      // Assert
+      expect(wrong.response.statusCode).toBe(401);
     });
 
     it('answers 429 after 60 requests a minute from a source, with the time to wait', async () => {
@@ -462,28 +525,46 @@ describe('EventIngress', () => {
       expect([exact.length, response.statusCode]).toEqual([MAX_EVENT_BODY_BYTES, 202]);
     });
 
-    it('answers 408 for a sender that stalls, once the time is up, and ends the connection', async () => {
+    it('answers 408 for a sender that stalls, once the time is up, writes it before it ends the connection', async () => {
       // Arrange
       vi.useFakeTimers();
       try {
         const test = await door();
-        const pending = test.post({ body: [Buffer.from('{"type":')], stalls: true });
+        const request = new FakeRequest({
+          sourceId: SOURCE_ID,
+          secret: SECRET,
+          body: [Buffer.from('{"type":')],
+          stalls: true,
+        });
+        const response = new FakeResponse();
+        const end = vi.spyOn(response, 'end');
+        const destroy = vi.spyOn(request, 'destroy');
+        const pending = test.ingress.handle(request, response);
 
         // Act
         await vi.advanceTimersByTimeAsync(EVENT_BODY_TIMEOUT_MS - 1);
-        const early = test.audit.lines.length;
+        const early = { lines: test.audit.lines.length, destroyed: destroy.mock.calls.length };
         await vi.advanceTimersByTimeAsync(1);
-        const { response, request } = await pending;
+        await pending;
 
         // Assert
         expect({
           early,
           status: response.statusCode,
+          written: response.body,
+          answeredFirst: end.mock.invocationCallOrder[0]! < destroy.mock.invocationCallOrder[0]!,
           destroyed: request.destroyed,
           history: test.eventLogRecords
             .find(SOURCE_ID)
             ?.history.map(({ outcome, reason }) => [outcome, reason]),
-        }).toEqual({ early: 0, status: 408, destroyed: true, history: [['refused', 'timeout']] });
+        }).toEqual({
+          early: { lines: 0, destroyed: 0 },
+          status: 408,
+          written: '{"result":"timeout"}',
+          answeredFirst: true,
+          destroyed: true,
+          history: [['refused', 'timeout']],
+        });
       } finally {
         vi.useRealTimers();
       }
@@ -825,6 +906,81 @@ describe('EventIngress', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('one connection', () => {
+    it('handles no further request on a connection once it refused one, even one already queued', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const refused = new FakeRequest({ sourceId: SOURCE_ID, secret: 'evs_wrong', socket });
+      const queued = new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket });
+      const first = new FakeResponse();
+      const second = new FakeResponse();
+
+      // Act
+      await Promise.all([test.ingress.handle(refused, first), test.ingress.handle(queued, second)]);
+
+      // Assert
+      expect({
+        first: first.statusCode,
+        second: second.statusCode,
+        read: queued.chunksRead,
+        history: test.eventLogRecords.find(SOURCE_ID)?.history.length ?? 0,
+      }).toEqual({ first: 401, second: 0, read: 0, history: 0 });
+    });
+
+    it('handles queued requests in order on a connection that refused nothing', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const one = new FakeRequest({
+        sourceId: SOURCE_ID,
+        secret: SECRET,
+        socket,
+        body: [issue('evt-1')],
+      });
+      const two = new FakeRequest({
+        sourceId: SOURCE_ID,
+        secret: SECRET,
+        socket,
+        body: [issue('evt-2')],
+      });
+      const first = new FakeResponse();
+      const second = new FakeResponse();
+
+      // Act
+      await Promise.all([test.ingress.handle(one, first), test.ingress.handle(two, second)]);
+
+      // Assert
+      expect([first.statusCode, second.statusCode]).toEqual([202, 202]);
+    });
+
+    it('handles no further request on a connection where a request failed unexpectedly', async () => {
+      // Arrange
+      const test = await door();
+      const socket = { remoteAddress: '127.0.0.1' };
+      const broken = new FakeResponse();
+      vi.spyOn(broken, 'end').mockImplementation(() => {
+        throw new Error('socket gone');
+      });
+      const next = new FakeResponse();
+
+      // Act
+      const failed = test.ingress.handle(
+        new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket, body: [issue('evt-1')] }),
+        broken,
+      );
+      const after = test.ingress.handle(
+        new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, socket, body: [issue('evt-2')] }),
+        next,
+      );
+
+      // Assert
+      await expect(failed).rejects.toThrow('socket gone');
+      await after;
+      expect(next.statusCode).toBe(0);
     });
   });
 
