@@ -137,6 +137,29 @@ describe('WorkshopsController', () => {
     });
   });
   describe('a message that does not come from the console', () => {
+    it('marks the conversation when workshops.start does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'workshops.start', { kind: 'agentType', text: 'A reviewer' });
+
+      // Assert
+      expect({
+        marked: vi.mocked(workshops.markNotFromConsole).mock.calls,
+        started: vi.mocked(workshops.start).mock.calls.length,
+      }).toEqual({ marked: [['workshop-1']], started: 1 });
+    });
+
+    it('leaves the conversation unmarked when workshops.start comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'workshops.start', { kind: 'agentType', text: 'A reviewer' });
+
+      // Assert
+      expect(vi.mocked(workshops.markNotFromConsole).mock.calls).toEqual([]);
+    });
+
     it('marks the conversation when workshops.send does not come from a paired console, before the message', async () => {
       // Arrange
       await app.close();

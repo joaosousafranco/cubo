@@ -4,13 +4,13 @@ import type { CommandName } from './Commands';
  * Whether a command needs the paired console's key as well as the office's token:
  * - `key`: always. The command decides what an agent asked for, widens what agents may do, changes what runs or the
  *   standing instructions they follow, or acts as the person outside the permission desk.
- * - `key-when-looser`: only when it sets a looser run mode (`streamlined` or `yolo`) or lets the office accept the work
- *   (`finishOnItsOwn`). Creating work at the defaults needs the token alone.
+ * - `key-when-sensitive`: only when its input does one of those things (`KEY_WHEN_SENSITIVE`). Creating work at the
+ *   defaults, or renaming a person, needs the token alone.
  * - `plain`: never.
  *
  * Every command is listed, so a new command does not compile until someone has said which it is.
  */
-export type CommandApprovalClass = 'key' | 'key-when-looser' | 'plain';
+export type CommandApprovalClass = 'key' | 'key-when-sensitive' | 'plain';
 
 export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalClass } = {
   'floors.open': 'plain',
@@ -30,7 +30,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'departments.update': 'plain',
   'departments.remove': 'plain',
   'staff.hire': 'plain',
-  'staff.update': 'plain',
+  'staff.update': 'key-when-sensitive',
   'staff.fire': 'plain',
   'staff.fireLounge': 'plain',
   'agentTypes.create': 'key',
@@ -112,7 +112,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'harnesses.signOut': 'plain',
   'preferences.set': 'plain',
   'settings.update': 'key',
-  'tasks.create': 'key-when-looser',
+  'tasks.create': 'key-when-sensitive',
   'tasks.check': 'plain',
   'tasks.cancelStart': 'plain',
   'tasks.send': 'plain',
@@ -122,9 +122,8 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'tasks.repeatPause': 'plain',
   'tasks.repeatStop': 'plain',
   'tasks.repeatRunNow': 'plain',
-  'automations.create': 'key-when-looser',
-  // Carries neither a run mode nor `finishOnItsOwn`: it cannot loosen what the automation already runs under.
-  'automations.update': 'plain',
+  'automations.create': 'key-when-sensitive',
+  'automations.update': 'key-when-sensitive',
   'tasks.interrupt': 'plain',
   'tasks.steer': 'plain',
   'tasks.restart': 'plain',
@@ -184,4 +183,29 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
 };
 
 /** The run modes that let agents act without asking first: a command that sets one needs the paired console. */
-export const LOOSER_RUN_MODES: readonly string[] = ['streamlined', 'yolo'];
+const LOOSER_RUN_MODES: readonly string[] = ['streamlined', 'yolo'];
+
+const hasText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
+
+/** A task or automation that runs under a looser run mode, lets the office accept its work, or has a command to run. */
+const looserWork = (input: object): boolean => {
+  const runMode: unknown = Reflect.get(input, 'runMode');
+  return (
+    (typeof runMode === 'string' && LOOSER_RUN_MODES.includes(runMode)) ||
+    Reflect.get(input, 'finishOnItsOwn') === true ||
+    hasText(Reflect.get(input, 'check'))
+  );
+};
+
+/**
+ * What makes the input of each `key-when-sensitive` command need the paired console. The input is the raw body, which
+ * may be anything: a predicate reads only what it needs.
+ */
+export const KEY_WHEN_SENSITIVE: { readonly [name: string]: (input: object) => boolean } = {
+  'tasks.create': looserWork,
+  'automations.create': looserWork,
+  'automations.update': looserWork,
+  // A person's notes go into their instructions, and their type decides what they may do.
+  'staff.update': (input) =>
+    Reflect.get(input, 'notes') !== undefined || Reflect.get(input, 'agentTypeId') !== undefined,
+};

@@ -1,6 +1,7 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
+  ACTION_KINDS,
   type ActionKind,
   AUTONOMY_LEVELS,
   Autonomy,
@@ -52,9 +53,17 @@ export class PermissionPolicy {
     };
   }
 
-  /** Whether a task's dial is the careful preset's: such a task is answered by the person alone, never by the floor's director. */
+  /**
+   * Whether a task's dial is the careful preset's, or stricter in every row: such a task is answered by the person alone,
+   * never by the floor's director. A custom dial counts when no row lets people do more than the careful preset does.
+   */
   isCareful(task: Pick<Task, 'runMode' | 'levels' | 'planFirst'>): boolean {
-    return this.autonomy.presetOf(this.autonomyOf(task).levels) === 'careful';
+    const { levels } = this.autonomyOf(task);
+    return ACTION_KINDS.every(
+      (kind) =>
+        AUTONOMY_LEVELS.indexOf(levels[kind]) <=
+        AUTONOMY_LEVELS.indexOf(PRESET_LEVELS.careful[kind]),
+    );
   }
 
   /** The row of the dial a request falls on; "plan" when it asks to leave plan mode and the task shows its plan first. */

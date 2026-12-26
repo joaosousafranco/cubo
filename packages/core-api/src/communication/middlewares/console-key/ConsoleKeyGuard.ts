@@ -1,4 +1,4 @@
-import { LOOSER_RUN_MODES } from '@cubo/contract/contract/CommandApproval';
+import { KEY_WHEN_SENSITIVE } from '@cubo/contract/contract/CommandApproval';
 import { CONSOLE_KEY_HEADER } from '@cubo/contract/kernel/ConsoleKey';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
@@ -44,7 +44,8 @@ export class ConsoleKeyGuard implements CanActivate {
       NEEDS_CONSOLE_KEY,
       context.getHandler(),
     );
-    if (!need || (need.when === 'looser' && !this.loosens(request.body))) return true;
+    if (!need || (need.when === 'sensitive' && !this.sensitive(need.command, request.body)))
+      return true;
     this.log.approval({
       command: need.command ?? request.path,
       verdict: fromConsole ? 'allowed' : 'refused',
@@ -54,13 +55,13 @@ export class ConsoleKeyGuard implements CanActivate {
     return true;
   }
 
-  /** A body that sets a looser run mode, or lets the office accept the work. */
-  private loosens(body: unknown): boolean {
-    if (typeof body !== 'object' || body === null) return false;
-    const runMode: unknown = Reflect.get(body, 'runMode');
-    return (
-      (typeof runMode === 'string' && LOOSER_RUN_MODES.includes(runMode)) ||
-      Reflect.get(body, 'finishOnItsOwn') === true
-    );
+  /**
+   * Whether the input of a command that needs the key only for some inputs is one of them. A command with no rule
+   * for it, or a body that is not an object, is taken as sensitive: the key is asked for.
+   */
+  private sensitive(command: string | undefined, body: unknown): boolean {
+    const rule = command === undefined ? undefined : KEY_WHEN_SENSITIVE[command];
+    if (!rule) return true;
+    return typeof body === 'object' && body !== null ? rule(body) : false;
   }
 }

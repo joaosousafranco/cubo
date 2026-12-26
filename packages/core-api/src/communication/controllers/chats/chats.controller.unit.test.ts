@@ -71,6 +71,29 @@ describe('ChatsController', () => {
     });
   });
   describe('a message that does not come from the console', () => {
+    it('marks the conversation when chats.start does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'chats.start', { floorId: 'floor-1', text: 'Hi' });
+
+      // Assert
+      expect({
+        marked: vi.mocked(chats.markNotFromConsole).mock.calls,
+        started: vi.mocked(chats.start).mock.calls.length,
+      }).toEqual({ marked: [['chat-1']], started: 1 });
+    });
+
+    it('leaves the conversation unmarked when chats.start comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'chats.start', { floorId: 'floor-1', text: 'Hi' });
+
+      // Assert
+      expect(vi.mocked(chats.markNotFromConsole).mock.calls).toEqual([]);
+    });
+
     it('marks the conversation when chats.send does not come from a paired console, before the message', async () => {
       // Arrange
       await app.close();

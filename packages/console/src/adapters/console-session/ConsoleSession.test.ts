@@ -487,6 +487,29 @@ describe('ConsoleSession', () => {
     });
   });
 
+  describe('#start with the key forgotten', () => {
+    it('checks the office with the token alone, and tells a body that is not JSON from a status', async () => {
+      // Arrange
+      const open = tab({
+        href: 'http://127.0.0.1:4517/',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send: async () => new Response('not json'),
+      });
+      open.consoleSession.forgetKey();
+
+      // Act
+      const held = await open.consoleSession.holdsKey();
+      const outcome = await open.consoleSession.start();
+
+      // Assert
+      expect({ held, outcome, headers: open.sent[1]?.init.headers }).toEqual({
+        held: undefined,
+        outcome: 'paired',
+        headers: { Authorization: 'Bearer tok' },
+      });
+    });
+  });
+
   describe('Error handling', () => {
     it('is unpaired with no link, nothing kept and no tab answering within the wait', async () => {
       // Arrange

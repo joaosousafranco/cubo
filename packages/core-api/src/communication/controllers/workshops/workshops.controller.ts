@@ -20,13 +20,16 @@ export class WorkshopsController {
       targetId,
       preferences,
     }: ParsedCommand<'workshops.start'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
     const [workshop, failure] = await this.workshops.start(kind, text, {
       ...(floorId ? { floorId } : {}),
       ...(targetId ? { targetId } : {}),
       ...(preferences ? { preferences } : {}),
     });
-    return commandResult(failure ? Fail(failure) : Ok({ id: workshop.id }));
+    if (failure) return commandResult(Fail(failure));
+    if (!fromConsole) this.workshops.markNotFromConsole(workshop.id);
+    return commandResult(Ok({ id: workshop.id }));
   }
 
   @Command('workshops.send')

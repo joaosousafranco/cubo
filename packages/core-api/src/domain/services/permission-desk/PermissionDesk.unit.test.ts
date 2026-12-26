@@ -587,6 +587,45 @@ describe('PermissionDesk', () => {
         },
       );
 
+      it('does not ask the director about a question the task can no longer wait on', async () => {
+        // Arrange
+        const task = aTask({ status: 'done', runMode: 'streamlined' });
+        const { director, permissions } = await asked(
+          async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
+          task,
+        );
+
+        // Act
+        const decision = await permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Assert
+        expect({ decision, asked: director.mock.calls.length }).toEqual({
+          decision: { outcome: 'cancelled' },
+          asked: 0,
+        });
+      });
+
+      it('drops the director’s answer when the task was pinned to careful mode while it thought', async () => {
+        // Arrange
+        const director = later();
+        const { journal, permissions } = await asked(director.answerMidTurn);
+        void permissions.ask('task-1', QUESTION);
+        await flush();
+
+        // Act
+        journal.save({ ...journal.get('task-1')!, runMode: 'manual' });
+        director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        await flush();
+
+        // Assert
+        const [transcript] = await journal.transcript('task-1');
+        expect({
+          status: journal.get('task-1')?.status,
+          answered: transcript?.some((entry) => entry.kind === 'permission' && entry.answeredBy),
+        }).toEqual({ status: 'waiting', answered: false });
+      });
+
       it('never asks the director about folder access, a question before the session, or a permission', async () => {
         // Arrange
         const access = {

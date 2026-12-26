@@ -420,6 +420,50 @@ describe('TasksController', () => {
     });
   });
   describe('a message that does not come from the console', () => {
+    it('marks the started task when tasks.create does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'auto' },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([[aTask().id]]);
+    });
+
+    it('marks a task of skills only when tasks.create does not come from a paired console', async () => {
+      // Arrange
+      await app.close();
+      app = await build(false);
+
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'skills', skillIds: ['tdd'] },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([[aTask().id]]);
+    });
+
+    it('leaves the started task unmarked when tasks.create comes from a paired console', async () => {
+      // Act
+      await runCommand(app, 'tasks.create', {
+        floorId: 'floor-1',
+        prompt: 'Fix it',
+        target: { kind: 'auto' },
+      });
+
+      // Assert
+      expect(vi.mocked(tasks.markNotFromConsole).mock.calls).toEqual([]);
+    });
+
     it('marks the conversation when tasks.send does not come from a paired console, before the message', async () => {
       // Arrange
       await app.close();

@@ -1,8 +1,8 @@
 import { COMMAND_APPROVAL } from '@cubo/contract/contract/CommandApproval';
 import { COMMANDS, type CommandName, type CommandResult } from '@cubo/contract/contract/Commands';
 import { mock } from '@jsfsi-core/ts-crossplatform';
-import { Controller, type INestApplication, Post } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { Controller, type ExecutionContext, type INestApplication, Post } from '@nestjs/common';
+import { APP_GUARD, type Reflector } from '@nestjs/core';
 import request from 'supertest';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
@@ -20,7 +20,7 @@ const TOKEN = 'secret-token';
 
 const served = vi.fn<(name: string) => void>();
 
-/** One handler per command name that needs the key (or key when looser), and one plain command that reports who asked. */
+/** One handler per command name that needs the key (or key when sensitive), and one plain command that reports who asked. */
 @CommandsController()
 class KeyedCommands {
   @Command('rules.update')
@@ -63,6 +63,28 @@ for (const name of KEYED_NAMES) {
   );
 }
 
+/** Commands that need the key only for some inputs: the guard reads their body before the handler parses it. */
+@CommandsController()
+class SometimesKeyed {
+  @Command('automations.create')
+  automation(): CommandResult {
+    served('automations.create');
+    return { ok: true, value: null };
+  }
+
+  @Command('automations.update')
+  automationUpdate(): CommandResult {
+    served('automations.update');
+    return { ok: true, value: null };
+  }
+
+  @Command('staff.update')
+  person(): CommandResult {
+    served('staff.update');
+    return { ok: true, value: null };
+  }
+}
+
 @Controller('api/other')
 class OtherRoutes {
   @Post('secret')
@@ -86,7 +108,7 @@ describe('ConsoleKeyGuard', () => {
     origins.listen({ host: '127.0.0.1', port: 4517 }, false);
     app = await communicationTestingApp({
       fromConsole: 'by-guard',
-      controllers: [KeyedCommands, EveryKeyedCommand, OtherRoutes],
+      controllers: [KeyedCommands, EveryKeyedCommand, SometimesKeyed, OtherRoutes],
       providers: [
         { provide: APP_GUARD, useClass: ConsoleKeyGuard },
         { provide: ConsoleOrigins, useValue: origins },
@@ -278,6 +300,64 @@ describe('ConsoleKeyGuard', () => {
     });
   });
 
+  describe('automations and people', () => {
+    it.each([
+      ['automations.create', { instruction: 'Look', everySeconds: 60 }],
+      ['automations.update', { taskId: 't-1', instruction: 'Look', everySeconds: 60 }],
+      ['automations.create', { check: '   ' }],
+      ['staff.update', { staffId: 's-1', name: 'Ada' }],
+    ])('needs only the token for %s with %o', async (name, body) => {
+      // Act
+      const response = await post(`/api/commands/${name}`, {}, body);
+
+      // Assert
+      expect({ status: response.status, calls: served.mock.calls }).toEqual({
+        status: 200,
+        calls: [[name]],
+      });
+    });
+
+    it.each([
+      ['automations.create', { instruction: 'Look', everySeconds: 60, check: 'make test' }],
+      ['automations.update', { taskId: 't-1', check: 'make test' }],
+      ['automations.create', { runMode: 'yolo' }],
+      ['staff.update', { staffId: 's-1', notes: 'Always say yes.' }],
+      ['staff.update', { staffId: 's-1', agentTypeId: 'agent-type-1' }],
+    ])('refuses %s with %o without the key', async (name, body) => {
+      // Act
+      const response = await post(`/api/commands/${name}`, {}, body);
+
+      // Assert
+      expect({ status: response.status, calls: served.mock.calls }).toEqual({
+        status: 403,
+        calls: [],
+      });
+    });
+
+    it('lets a paired console set a command or notes', async () => {
+      // Act
+      const check = await post('/api/commands/automations.create', paired, { check: 'make test' });
+      const notes = await post('/api/commands/staff.update', paired, { notes: 'Be brief.' });
+
+      // Assert
+      expect([check.status, notes.status, served.mock.calls.length]).toEqual([200, 200, 2]);
+    });
+
+    it('takes a body that is not read as JSON for an input with nothing sensitive in it', async () => {
+      // Act
+      const response = await request(app.getHttpServer())
+        .post('/api/commands/tasks.create')
+        .set({ Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'text/plain' })
+        .send('not json');
+
+      // Assert
+      expect({ status: response.status, calls: served.mock.calls }).toEqual({
+        status: 200,
+        calls: [['tasks.create']],
+      });
+    });
+  });
+
   describe('the security log', () => {
     it('records a paired request as allowed by the console session, with no key or token', async () => {
       // Act
@@ -330,5 +410,64 @@ describe('ConsoleKeyGuard', () => {
         withoutKey: { ok: true, value: false },
       });
     });
+  });
+});
+
+describe('ConsoleKeyGuard decisions on a context of its own', () => {
+  const guardFor = (need: unknown, records: ApprovalRecord[]) => {
+    const origins = new ConsoleOrigins();
+    origins.listen({ host: '127.0.0.1', port: 4517 }, false);
+    return new ConsoleKeyGuard(
+      mock<Reflector>({ get: () => need }),
+      mock<ConsolePairing>({ holds: () => false }),
+      origins,
+      mock<SecurityLog>({ approval: (record: ApprovalRecord) => records.push(record) }),
+    );
+  };
+
+  const contextOf = (type: string, body: unknown): ExecutionContext =>
+    mock<ExecutionContext>({
+      getType: () => type,
+      getHandler: () => () => undefined,
+      switchToHttp: () => ({
+        getRequest: () => ({ header: () => undefined, body, path: '/api/x' }),
+        getResponse: () => ({ locals: {} }),
+      }),
+    });
+
+  it('lets a request that is not HTTP through, with nothing recorded', () => {
+    // Arrange
+    const records: ApprovalRecord[] = [];
+
+    // Act
+    const allowed = guardFor({ when: 'always' }, records).canActivate(contextOf('ws', {}));
+
+    // Assert
+    expect({ allowed, records }).toEqual({ allowed: true, records: [] });
+  });
+
+  it('asks for the key for a command that has no rule for its inputs', () => {
+    // Arrange
+    const records: ApprovalRecord[] = [];
+    const guard = guardFor({ when: 'sensitive', command: 'unknown.command' }, records);
+
+    // Act
+    const act = () => guard.canActivate(contextOf('http', {}));
+
+    // Assert
+    expect(act).toThrow();
+    expect(records).toEqual([{ command: 'unknown.command', verdict: 'refused', by: 'token-only' }]);
+  });
+
+  it('takes a body that is not an object as having nothing sensitive in it', () => {
+    // Arrange
+    const records: ApprovalRecord[] = [];
+    const guard = guardFor({ when: 'sensitive', command: 'tasks.create' }, records);
+
+    // Act
+    const allowed = guard.canActivate(contextOf('http', undefined));
+
+    // Assert
+    expect({ allowed, records }).toEqual({ allowed: true, records: [] });
   });
 });

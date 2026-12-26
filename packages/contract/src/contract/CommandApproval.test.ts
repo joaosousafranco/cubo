@@ -1,5 +1,5 @@
 import { CONSOLE_KEY_HEADER, CONSOLE_KEY_REQUIRED } from '../kernel/ConsoleKey';
-import { COMMAND_APPROVAL, LOOSER_RUN_MODES } from './CommandApproval';
+import { COMMAND_APPROVAL, KEY_WHEN_SENSITIVE } from './CommandApproval';
 import { COMMANDS } from './Commands';
 
 describe('COMMAND_APPROVAL', () => {
@@ -34,16 +34,46 @@ describe('COMMAND_APPROVAL', () => {
     );
   });
 
-  it('asks for the key only when a task or an automation is made looser', () => {
+  it('asks for the key only for some inputs of the commands that make work or change a person', () => {
     // Act
-    const looser = Object.entries(COMMAND_APPROVAL)
-      .filter(([, approval]) => approval === 'key-when-looser')
+    const sometimes = Object.entries(COMMAND_APPROVAL)
+      .filter(([, approval]) => approval === 'key-when-sensitive')
       .map(([name]) => name);
 
     // Assert
-    expect({ looser, modes: LOOSER_RUN_MODES }).toEqual({
-      looser: ['tasks.create', 'automations.create'],
-      modes: ['streamlined', 'yolo'],
+    const expected = ['automations.create', 'automations.update', 'staff.update', 'tasks.create'];
+    expect({ sometimes: sometimes.sort(), rules: Object.keys(KEY_WHEN_SENSITIVE).sort() }).toEqual({
+      sometimes: expected,
+      rules: expected,
+    });
+  });
+
+  describe('KEY_WHEN_SENSITIVE', () => {
+    const rule = (name: string, input: object) => KEY_WHEN_SENSITIVE[name]?.(input);
+
+    it.each([
+      ['tasks.create', { runMode: 'streamlined' }],
+      ['tasks.create', { runMode: 'yolo' }],
+      ['tasks.create', { finishOnItsOwn: true }],
+      ['automations.create', { check: 'make test' }],
+      ['automations.update', { check: ' make test ' }],
+      ['staff.update', { notes: '' }],
+      ['staff.update', { agentTypeId: 'a' }],
+    ])('asks for the key for %s with %o', (name, input) => {
+      // Assert
+      expect(rule(name, input)).toBe(true);
+    });
+
+    it.each([
+      ['tasks.create', {}],
+      ['tasks.create', { runMode: 'plan', finishOnItsOwn: false }],
+      ['tasks.create', { runMode: 7 }],
+      ['automations.create', { check: '  ' }],
+      ['automations.update', { check: 3 }],
+      ['staff.update', { name: 'Ada', look: {} }],
+    ])('asks for no key for %s with %o', (name, input) => {
+      // Assert
+      expect(rule(name, input)).toBe(false);
     });
   });
 

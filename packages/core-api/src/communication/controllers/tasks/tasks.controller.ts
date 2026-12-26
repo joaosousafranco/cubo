@@ -10,7 +10,7 @@ import { TaskRepeats } from '../../../domain/services/task-repeats/TaskRepeats';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskRewind } from '../../../domain/services/task-rewind/TaskRewind';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { TasksService } from '../../../domain/services/tasks-service/TasksService';
+import { type TaskStart, TasksService } from '../../../domain/services/tasks-service/TasksService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TemporaryStaff } from '../../../domain/services/temporary-staff/TemporaryStaff';
 import { FromConsole } from '../../middlewares/console-key/from-console.decorator';
@@ -36,19 +36,31 @@ export class TasksController {
   @Command('tasks.create')
   async create(
     @CommandInput('tasks.create') input: ParsedCommand<'tasks.create'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
     if (input.target.kind !== 'skills') {
       const [start, failure] = await this.tasks.create({ ...input, target: input.target });
-      return commandResult(failure ? Fail(failure) : Ok(taskStartView(start)));
+      if (failure) return commandResult(Fail(failure));
+      this.markedIf(!fromConsole, start);
+      return commandResult(Ok(taskStartView(start)));
     }
     const [type, typeFailure] = await this.temporaryStaff.typeFor(input.target.skillIds);
     if (typeFailure) return commandResult(Fail(typeFailure));
     const [start, failure] = await this.tasks
       .create({ ...input, target: { kind: 'agentType', agentTypeId: type.id } })
       .finally(() => this.temporaryStaff.release(type.id));
-    if (!failure) return commandResult(Ok(taskStartView(start)));
+    if (!failure) {
+      this.markedIf(!fromConsole, start);
+      return commandResult(Ok(taskStartView(start)));
+    }
     await this.temporaryStaff.sweep();
     return commandResult(Fail(failure));
+  }
+
+  /** Marks each task a request that did not come from the paired console started or sent its first message to. */
+  private markedIf(unpaired: boolean, start: TaskStart): void {
+    if (!unpaired) return;
+    for (const { task } of [start, ...start.also]) this.tasks.markNotFromConsole(task.id);
   }
 
   @Command('tasks.check')

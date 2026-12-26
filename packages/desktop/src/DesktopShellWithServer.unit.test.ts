@@ -31,7 +31,7 @@ const PRINT_MARKER =
     ? 'echo "CUBO_MARK<$env:ELECTRON_RUN_AS_NODE>"\r'
     : 'echo "CUBO_MARK<$ELECTRON_RUN_AS_NODE>"\r';
 
-const paired = z.object({ token: z.string() });
+const paired = z.object({ token: z.string(), key: z.string() });
 const commandResult = z.object({ ok: z.literal(true), value: z.object({ id: z.string() }) });
 const history = z.object({ text: z.string() });
 
@@ -178,15 +178,15 @@ function startShell(server: RecordedServer) {
   return { app, opened, errors, click };
 }
 
-/** What the console does with the link it was opened with: swaps its one-time code for the office's token. */
-async function pairWith(url: URL): Promise<string> {
+/** What the console does with the link it was opened with: swaps its one-time code for the office's token and a key. */
+async function pairWith(url: URL): Promise<{ token: string; key: string }> {
   const code = url.hash.replace(/^#pair=/, '');
   const response = await fetch(new URL('/api/pair', url), {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: url.origin },
     body: JSON.stringify({ code }),
   });
-  return paired.parse(await response.json()).token;
+  return paired.parse(await response.json());
 }
 
 async function command(url: URL, token: string, name: string, body: object): Promise<string> {
@@ -211,7 +211,7 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
     const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
-    const token = await pairWith(url);
+    const { token } = await pairWith(url);
     const snapshot = await fetch(new URL('/api/snapshot', url), {
       headers: { authorization: `Bearer ${token}` },
     });
@@ -320,7 +320,7 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
     const { opened } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
     const url = new URL(opened[0] ?? '');
-    const token = await pairWith(url);
+    const { token, key } = await pairWith(url);
     const floorId = await command(url, token, 'floors.open', { path: project });
     const tabId = await command(url, token, 'terminals.open', { floorId });
     const printed = async () => {
@@ -339,6 +339,9 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${token}`,
+        // Typing into a terminal needs the paired console, which this test is.
+        'cubo-console-key': key,
+        origin: url.origin,
       },
       body: JSON.stringify({ tabId, data: PRINT_MARKER }),
     });

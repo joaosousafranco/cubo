@@ -205,6 +205,8 @@ export class PermissionDesk {
       if (!this.waitsFor(task.id, request)) return;
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
+      // The person may have pinned the task to careful mode while the director thought: then the answer is theirs alone.
+      if (this.permissionPolicy.isCareful(this.journal.get(task.id)!)) return;
       if (decision.kind === 'answered') {
         this.settle(task.id, decision.optionId, decision.by);
         return;

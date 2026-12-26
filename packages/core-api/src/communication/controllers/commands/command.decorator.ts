@@ -31,7 +31,7 @@ export const Command = (name: CommandName): MethodDecorator => {
     HttpCode(HttpStatus.OK),
     ...(approval === 'plain'
       ? []
-      : [NeedsConsoleKey({ when: approval === 'key' ? 'always' : 'looser', command: name })]),
+      : [NeedsConsoleKey({ when: approval === 'key' ? 'always' : 'sensitive', command: name })]),
   );
 };
 

@@ -2,9 +2,9 @@ import { SetMetadata } from '@nestjs/common';
 
 export const NEEDS_CONSOLE_KEY = 'cubo:needs-console-key';
 
-/** What a route says about the paired console: whether it always needs it, or only when the request loosens what agents may do. */
+/** What a route says about the paired console: whether it always needs it, or only when its input is sensitive. */
 export type ConsoleKeyNeed = {
-  readonly when: 'always' | 'looser';
+  readonly when: 'always' | 'sensitive';
   /** The name the security log gives the request; left out, its path. */
   readonly command?: string;
 };

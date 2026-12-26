@@ -14,9 +14,12 @@ export class ChatsController {
   @Command('chats.start')
   async start(
     @CommandInput('chats.start') { floorId, text, staffId }: ParsedCommand<'chats.start'>,
+    @FromConsole() fromConsole: boolean,
   ): Promise<CommandResult> {
     const [chat, failure] = await this.chats.start(floorId, text, staffId);
-    return commandResult(failure ? Fail(failure) : Ok({ id: chat.id }));
+    if (failure) return commandResult(Fail(failure));
+    if (!fromConsole) this.chats.markNotFromConsole(chat.id);
+    return commandResult(Ok({ id: chat.id }));
   }
 
   @Command('chats.send')

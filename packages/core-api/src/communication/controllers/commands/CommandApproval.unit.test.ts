@@ -1,4 +1,4 @@
-import { COMMAND_APPROVAL } from '@cubo/contract/contract/CommandApproval';
+import { COMMAND_APPROVAL, KEY_WHEN_SENSITIVE } from '@cubo/contract/contract/CommandApproval';
 import { COMMANDS } from '@cubo/contract/contract/Commands';
 import type { Type } from '@nestjs/common';
 
@@ -41,13 +41,23 @@ describe('COMMAND_APPROVAL', () => {
     expect(Object.keys(COMMAND_APPROVAL).sort()).toEqual(commandNames);
   });
 
-  it('classifies every command as key, key-when-looser or plain', () => {
+  it('classifies every command as key, key-when-sensitive or plain', () => {
     // Assert
     expect(
       Object.values(COMMAND_APPROVAL).filter(
-        (each) => each !== 'key' && each !== 'key-when-looser' && each !== 'plain',
+        (each) => each !== 'key' && each !== 'key-when-sensitive' && each !== 'plain',
       ),
     ).toEqual([]);
+  });
+
+  it('has a rule for the input of each command that needs the key only sometimes, and for no other', () => {
+    // Act
+    const sometimes = Object.entries(COMMAND_APPROVAL)
+      .filter(([, approval]) => approval === 'key-when-sensitive')
+      .map(([name]) => name);
+
+    // Assert
+    expect(Object.keys(KEY_WHEN_SENSITIVE).sort()).toEqual(sometimes.sort());
   });
 
   it('has exactly one handler for each command', () => {
@@ -58,13 +68,13 @@ describe('COMMAND_APPROVAL', () => {
     expect(handled.sort()).toEqual(commandNames);
   });
 
-  it('marks the handler of each command as its class says: the key always, when looser, or not at all', () => {
+  it('marks the handler of each command as its class says: the key always, when its input is sensitive, or not at all', () => {
     // Act
     const mismatches = commandHandlers()
       .filter(({ name, need }) => {
         const approval = COMMAND_APPROVAL[name as keyof typeof COMMAND_APPROVAL];
         if (approval === 'plain') return need !== undefined;
-        return need?.when !== (approval === 'key' ? 'always' : 'looser');
+        return need?.when !== (approval === 'key' ? 'always' : 'sensitive');
       })
       .map(({ name }) => name);
 
