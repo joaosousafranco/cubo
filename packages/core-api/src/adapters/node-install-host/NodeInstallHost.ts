@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -18,7 +18,16 @@ export const APT_SOURCE_FILES: readonly string[] = [
   'sources.list.d/debian.sources',
 ];
 
-/** What the office reads of this system to plan an install: files and the environment, nothing run. */
+/** The most of a file the office reads: files in `/etc` are a few lines, so what goes past this is not read. */
+export const MAX_READ_BYTES = 1024 * 1024;
+
+/**
+ * What the office reads of this system to plan an install: files and the environment, nothing run.
+ *
+ * The mirrors it trusts are the hosts in the distribution's own source files, `sources.list` included. A line someone added
+ * by hand to `sources.list` itself counts as a mirror: that file is the system's own, so a line in it is the administrator's
+ * choice. What sits in `sources.list.d` besides the distribution's own files is never read.
+ */
 @Injectable()
 export class NodeInstallHost implements InstallHost {
   protected readonly platform: NodeJS.Platform = process.platform;
@@ -58,11 +67,32 @@ export class NodeInstallHost implements InstallHost {
     return undefined;
   }
 
-  /** The addresses of a sources file, in either format: `deb [options] URI suite…` lines, and `URIs:` fields. */
+  /**
+   * The addresses of a sources file, in either format: `deb [options] URI suite…` lines, and the `URIs:` field of each
+   * deb822 stanza, with its indented continuation lines. A stanza with `Enabled: no` is off, so it names no mirror.
+   */
   private urisOf(text: string): readonly string[] {
-    return text.split(/\r?\n/).flatMap((line) => {
-      const field = /^URIs:\s*(.+)$/i.exec(line);
-      if (field?.[1]) return field[1].split(/\s+/);
+    return text
+      .split(/\r?\n[ \t]*\r?\n/)
+      .filter((stanza) => !/^Enabled:[ \t]*(?:no|false)[ \t]*$/im.test(stanza))
+      .flatMap((stanza) => [...this.fieldUris(stanza), ...this.lineUris(stanza)]);
+  }
+
+  private fieldUris(stanza: string): string[] {
+    const uris: string[] = [];
+    let inField = false;
+    for (const line of stanza.split(/\r?\n/)) {
+      const field = /^URIs:(.*)$/i.exec(line);
+      const continued = inField && /^[ \t]/.test(line) && !line.trim().startsWith('#');
+      inField = field !== null || (inField && /^[ \t]/.test(line));
+      const value = field ? field[1] : continued ? line : '';
+      uris.push(...(value ?? '').split(/\s+/).filter((word) => word !== ''));
+    }
+    return uris;
+  }
+
+  private lineUris(stanza: string): string[] {
+    return stanza.split(/\r?\n/).flatMap((line) => {
       const one = /^\s*deb(?:\s+\[[^\]]*\])?\s+(\S+)/.exec(line);
       return one?.[1] ? [one[1]] : [];
     });
@@ -80,8 +110,20 @@ export class NodeInstallHost implements InstallHost {
     }
   }
 
+  /** The start of a file, up to `MAX_READ_BYTES`; when it is longer, only whole lines of it, never half of one. */
   private async read(path: string): Promise<string | undefined> {
-    return readFile(path, 'utf8').catch(() => undefined);
+    const file = await open(path, 'r').catch(() => undefined);
+    if (!file) return undefined;
+    try {
+      const buffer = Buffer.alloc(MAX_READ_BYTES + 1);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      const text = buffer.subarray(0, Math.min(bytesRead, MAX_READ_BYTES)).toString('utf8');
+      return bytesRead <= MAX_READ_BYTES ? text : text.slice(0, text.lastIndexOf('\n') + 1);
+    } catch {
+      return undefined;
+    } finally {
+      await file.close();
+    }
   }
 
   private async isFile(path: string): Promise<boolean> {

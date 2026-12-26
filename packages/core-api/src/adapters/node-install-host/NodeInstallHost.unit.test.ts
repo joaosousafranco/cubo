@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { ProgramEnvironmentVariables } from '../../domain/models/ProgramEnvironment';
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
-import { NodeInstallHost } from './NodeInstallHost';
+import { MAX_READ_BYTES, NodeInstallHost } from './NodeInstallHost';
 
 /** A host over folders the test made, with the platform and environment it says. */
 class RootedHost extends NodeInstallHost {
@@ -107,6 +107,118 @@ describe('NodeInstallHost', () => {
       // Assert
       expect(hosts).toEqual(['mirror.example.net', 'archive.ubuntu.com']);
       expect(hosts.some((host) => /evil|launchpad/.test(host))).toBe(false);
+    });
+
+    it('reads the indented continuation lines of URIs, with a comment between them left out', async () => {
+      // Arrange
+      const built = await system();
+      await built.write(
+        'sources.list.d/ubuntu.sources',
+        [
+          'Types: deb',
+          'URIs: http://one.example/ubuntu',
+          '  http://two.example/ubuntu',
+          '\t# http://commented.example/ubuntu',
+          ' http://three.example/ubuntu  http://four.example/ubuntu',
+          'Suites: noble',
+          ' http://not-a-uri-field.example/ubuntu',
+          '',
+        ].join('\n'),
+      );
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual(['one.example', 'two.example', 'three.example', 'four.example']);
+    });
+
+    it.each([
+      ['no', 'Enabled: no'],
+      ['false, in any case', 'enabled: FALSE'],
+    ])('leaves out a stanza that is off: Enabled %s', async (_name, line) => {
+      // Arrange
+      const built = await system();
+      await built.write(
+        'sources.list.d/debian.sources',
+        [
+          'Types: deb',
+          'URIs: http://on.example/debian',
+          'Suites: bookworm',
+          '',
+          'Types: deb',
+          'URIs: http://off.example/debian',
+          '  http://also-off.example/debian',
+          line,
+          '',
+          '',
+          'Types: deb',
+          'Enabled: yes',
+          'URIs: http://yes.example/debian',
+          '',
+        ].join('\r\n'),
+      );
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual(['on.example', 'yes.example']);
+    });
+
+    it('counts a line added by hand to sources.list itself as a mirror: it is the administrator’s own choice', async () => {
+      // Arrange
+      const built = await system();
+      await built.write('sources.list', 'deb http://added-by-hand.example/ubuntu noble main\n');
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual(['added-by-hand.example']);
+    });
+
+    it('reads at most 1 MB of a file, and only whole lines of it', async () => {
+      // Arrange
+      const built = await system();
+      const first = 'deb http://first.example/ubuntu noble main\n';
+      const straddling = 'deb http://straddling.example/ubuntu noble main\n';
+      const filler = `#${'x'.repeat(MAX_READ_BYTES - first.length - 20)}\n`;
+      await built.write(
+        'sources.list',
+        `${first}${filler}${straddling}deb http://late.example/u n m\n`,
+      );
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual(['first.example']);
+    });
+
+    it('reads a file that is exactly 1 MB whole', async () => {
+      // Arrange
+      const built = await system();
+      const line = 'deb http://exact.example/ubuntu noble main\n';
+      await built.write('sources.list', `${line}${'#'.repeat(MAX_READ_BYTES - line.length - 1)}\n`);
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual(['exact.example']);
+    });
+
+    it('gives no mirrors for a path that is a folder', async () => {
+      // Arrange
+      const built = await system();
+      await mkdir(join(built.apt, 'sources.list'));
+
+      // Act
+      const hosts = await built.host().aptMirrorHosts();
+
+      // Assert
+      expect(hosts).toEqual([]);
     });
 
     it('gives no mirrors when the files are not there', async () => {
