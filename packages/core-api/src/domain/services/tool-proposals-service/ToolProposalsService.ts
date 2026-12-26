@@ -99,7 +99,11 @@ export class ToolProposalsService {
     if (failure) return Fail(failure);
     for (const proposal of stored) {
       const { plan: unchecked, ...rest } = proposal;
-      const plan = this.plans.read(unchecked);
+      const plan = this.plans.read(unchecked, {
+        floorId: proposal.floorId,
+        tool: proposal.tool,
+        ids: proposal.ids,
+      });
       const live = ['pending', 'approved', 'installing'].includes(proposal.state);
       if (live && !plan) continue;
       this.proposals.set(proposal.id, plan ? { ...rest, plan } : rest);
@@ -374,6 +378,7 @@ export class ToolProposalsService {
     const [plan, unbuilt] = this.plans.seal(
       resolved,
       this.lookAlikes.of(input.tool, [...named, resolved.plan.packageId]),
+      { floorId: task.floorId, tool: input.tool, ids },
     );
     if (unbuilt)
       return Fail(new ProposalRefusal('plan', unbuilt.message, [], resolved.plan.method));

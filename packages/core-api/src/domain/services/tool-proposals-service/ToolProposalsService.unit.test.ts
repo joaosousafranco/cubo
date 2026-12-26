@@ -19,7 +19,14 @@ const JQ: ToolProposalInput = { tool: 'jq', why: 'To read the JSON of the orders
 
 /** A proposal the office stored: its plan is sealed the way the service seals one. */
 function aProposal(overrides: Partial<ToolProposal> = {}): ToolProposal {
-  const [plan] = models.installPlans.build({ method: 'brew', packageId: 'jq', version: '1.7.1' });
+  const floorId = overrides.floorId ?? 'floor-1';
+  const tool = overrides.tool ?? 'jq';
+  const ids = overrides.ids ?? {};
+  const [plan] = models.installPlans.build({
+    method: 'brew',
+    packageId: models.toolCatalogue.find(tool)?.packages.brew ?? ids.brew ?? tool,
+    version: '1.7.1',
+  });
   const [sealed] = models.proposedPlans.seal(
     {
       plan: plan!,
@@ -32,6 +39,7 @@ function aProposal(overrides: Partial<ToolProposal> = {}): ToolProposal {
       managerSays: {},
     },
     [],
+    { floorId, tool, ids },
   );
   return {
     id: 'tool-proposal-9',
@@ -139,18 +147,22 @@ describe('ToolProposalsService', () => {
       expect((await built.repository.list())[0]).toEqual([proposed?.proposal]);
     });
 
-    it('gives the same plan the same digest, and one a stored copy proves', async () => {
+    it('gives the same plan on a floor the same digest, another floor another, and one a stored copy proves', async () => {
       // Arrange
       const built = await office();
 
       // Act
       const [jq] = await built.service.propose('task-1', JQ);
       const [again] = await built.service.propose('task-3', JQ);
-      const sealed = models.proposedPlans.read(jq?.proposal.plan);
+      const sealed = models.proposedPlans.read(jq?.proposal.plan, {
+        floorId: 'floor-1',
+        tool: 'jq',
+        ids: {},
+      });
 
       // Assert
       expect(sealed?.digest).toBe(jq?.proposal.plan?.digest);
-      expect(again?.proposal.plan?.digest).toBe(jq?.proposal.plan?.digest);
+      expect(again?.proposal.plan?.digest).not.toBe(jq?.proposal.plan?.digest);
       expect(jq?.proposal.plan?.digest).toMatch(/^[0-9a-f]{64}$/);
     });
 
@@ -179,7 +191,7 @@ describe('ToolProposalsService', () => {
       const built = await office();
       const [apt] = models.installPlans.build({
         method: 'apt',
-        packageId: 'jq',
+        packageId: 'jqq',
         version: '1.7.1-3',
       });
       built.installer.answers.set('jqq', {

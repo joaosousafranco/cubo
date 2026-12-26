@@ -70,6 +70,7 @@ import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFi
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
 import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
+import { ProposalKeyFile } from '../../adapters/proposal-key-file/ProposalKeyFile';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
@@ -113,6 +114,7 @@ import { OfficeSecrets } from '../../domain/ports/OfficeSecrets';
 import { OfficeToken } from '../../domain/ports/OfficeToken';
 import { PairingLog } from '../../domain/ports/PairingLog';
 import { ProgramRunner } from '../../domain/ports/ProgramRunner';
+import { ProposalKey } from '../../domain/ports/ProposalKey';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { RandomSecrets } from '../../domain/ports/RandomSecrets';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
@@ -332,6 +334,7 @@ export const adaptersProviders: Provider[] = [
   { provide: PairingLog, useClass: ConsolePairingLog },
   { provide: SecurityLog, useClass: LoggerSecurityLog },
   { provide: RandomSecrets, useClass: NodeRandomSecrets },
+  { provide: ProposalKey, useClass: ProposalKeyFile },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },

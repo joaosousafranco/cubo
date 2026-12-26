@@ -102,6 +102,7 @@ import { Visitors } from '../src/domain/models/Visitors';
 import { Wav } from '../src/domain/models/Wav';
 import { WorkshopRules } from '../src/domain/models/WorkshopRules';
 import { WorktreeNames } from '../src/domain/models/WorktreeNames';
+import { FixedProposalKey } from './FixedProposalKey';
 
 /** The domain's model classes, composed by hand as the office module composes them, for tests that need real ones. */
 export class TestModels {
@@ -168,7 +169,11 @@ export class TestModels {
   readonly installPlans = new InstallPlans(this.packageIds);
   readonly lookAlikes = new LookAlikes(this.toolCatalogue);
   readonly toolProposalStates = new ToolProposalStates();
-  readonly proposedPlans = new ProposedPlans(this.installPlans);
+  readonly proposedPlans = new ProposedPlans(
+    this.installPlans,
+    this.toolCatalogue,
+    new FixedProposalKey(),
+  );
   readonly libraryProposals = new LibraryProposals(this.officeTools);
   readonly eventPin = new EventPin();
   readonly outsideText = new OutsideText();
