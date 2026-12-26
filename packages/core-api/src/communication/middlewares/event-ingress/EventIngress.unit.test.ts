@@ -702,6 +702,20 @@ describe('EventIngress', () => {
       expect([response.statusCode, digest.mock.calls.length]).toEqual([421, 0]);
     });
 
+    it('answers 421 for a Host that continues after the bracketed address, as in "[::1].evil.example"', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { host: '[::1].evil.example' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(421);
+    });
+
     it.each([['localhost:4517'], ['LOCALHOST'], ['[::1]:4517'], ['127.0.0.1']])(
       'takes the Host %s',
       async (host) => {
