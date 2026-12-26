@@ -56,6 +56,7 @@ import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder
 import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
 import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
+import { ProcessConsoleLinkChannel } from '../../adapters/process-console-link-channel/ProcessConsoleLinkChannel';
 import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
@@ -76,6 +77,7 @@ import { CheckCommands } from '../../domain/ports/CheckCommands';
 import { Checkpoints } from '../../domain/ports/Checkpoints';
 import { ConnectorClients } from '../../domain/ports/ConnectorClients';
 import { ConsoleBuild } from '../../domain/ports/ConsoleBuild';
+import { ConsoleLinkChannel } from '../../domain/ports/ConsoleLinkChannel';
 import { DeckRenderer, SlideFileWriter } from '../../domain/ports/DeckRenderer';
 import { FileOpener } from '../../domain/ports/FileOpener';
 import { FileStamps } from '../../domain/ports/FileStamps';
@@ -222,6 +224,7 @@ export const adaptersProviders: Provider[] = [
   { provide: TextDigest, useClass: NodeTextDigest },
   { provide: ConnectorClients, useClass: ConnectorClientsByKind },
   { provide: ConsoleBuild, useClass: ConsoleBundle },
+  { provide: ConsoleLinkChannel, useClass: ProcessConsoleLinkChannel },
   { provide: DeckRenderer, useClass: ChromeDeckRenderer },
   { provide: FileOpener, useClass: SystemFileOpener },
   { provide: FileStamps, useClass: NodeFileStamps },

@@ -429,6 +429,12 @@ export const docsEn = {
           s2: 'Restart them all, or one by one.',
           t1: 'Agents that support it resume their earlier session.',
         },
+        newLink: {
+          q: 'How do I get a new link to open Cubo?',
+          a: 'The running office makes a fresh link each time you ask, from the tray app or the terminal.',
+          s1: 'In the tray app, choose Open Cubo in its menu.',
+          s2: 'In the terminal where Cubo runs, press Enter.',
+        },
       },
     },
   },

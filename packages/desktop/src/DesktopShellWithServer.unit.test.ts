@@ -55,7 +55,12 @@ class RecordedServer implements ServerProcess {
         this.exitCode = code;
         listener.exited(code);
       },
+      consoleLink: (url) => listener.consoleLink(url),
     });
+  }
+
+  requestConsoleLink(): void {
+    this.real.requestConsoleLink();
   }
 
   stop(): void {
@@ -208,16 +213,17 @@ describe.concurrent('DesktopShell with the office server run by Electron as Node
     });
   });
 
-  test('opens the office again from the tray menu', async ({ office }) => {
+  test('opens a link the office makes when the tray menu asks for one', async ({ office }) => {
     // Arrange
     const { opened, click } = startShell(office.server);
     await vi.waitFor(() => expect(opened).toHaveLength(1), { timeout: STARTS_WITHIN_MS });
 
     // Act
     click('Open Cubo');
+    await vi.waitFor(() => expect(opened).toHaveLength(2), { timeout: STARTS_WITHIN_MS });
 
     // Assert
-    expect(opened).toEqual([opened[0], opened[0]]);
+    expect(new URL(opened[1] ?? '').origin).toBe(`http://127.0.0.1:${office.port}`);
   });
 
   test('stops the server cleanly and quits on Quit, after which the office no longer answers', async ({
