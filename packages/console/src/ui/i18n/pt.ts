@@ -397,6 +397,10 @@ export const pt: Dictionary = {
         'O Cubo não conseguiu preparar este trabalho para revisão depois de reiniciar. Envie uma mensagem à tarefa para continuar.',
       turnStalled:
         'O agente não deu sinal durante 10 minutos, sem nada a correr. O Cubo terminou a vez e pediu-lhe que continuasse.',
+      modeSetBack:
+        'O agente mudou o seu próprio modo, por isso o Cubo repô-lo no modo que pergunta primeiro.',
+      modeNotKept:
+        'Não foi possível manter o agente no modo que pergunta primeiro, por isso o Cubo parou-o. Reinicie a tarefa ou diga ao agente o que fazer a seguir.',
       turnStalledStopped:
         'O agente ficou em silêncio vezes seguidas, por isso o Cubo parou a tarefa. Reinicie-a ou diga ao agente o que fazer a seguir.',
       rewound:

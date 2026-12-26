@@ -110,6 +110,8 @@ export class TaskRunner {
   private readonly warm = new WeakSet<AgentSession>();
   private readonly harnessOf = new WeakMap<AgentSession, string>();
   private readonly stopRequests = new Set<string>();
+  /** The tasks whose harness is being set back to the mode that asks, so a second report adds no second reset. */
+  private readonly modeResets = new Set<string>();
   /** Tasks whose session closes when the turn running now ends, because their person changed. */
   private readonly recycling = new Set<string>();
   /** What each live session was opened with: its instructions (for the types and skills), and their digest (as sent). */
@@ -1181,26 +1183,70 @@ export class TaskRunner {
       return;
     }
     const controls = this.taskLifecycle.controlsOf(task);
-    // The harness runs in the mode that asks, so the office's dial and limits decide; plan first starts in plan mode.
+    // The harness runs in the mode that asks, so the office's dial and limits decide; plan first runs in plan mode until its
+    // plan is approved, which clears the flag.
     const modeId = this.harnessRules.resolveModeId(
       context.harness,
       this.permissionPolicy.autonomyOf(task).planFirst ? 'plan' : 'manual',
       controls.modes,
     );
+    if (setBack) {
+      await this.keepAskingMode(taskId, session, modeId, controls.currentModeId);
+      return;
+    }
     if (!modeId || modeId === controls.currentModeId) {
       return;
     }
     const [, failure] = await session.setMode(modeId);
     if (!failure) {
       this.journal.record(taskId, { type: 'controls', controls: { currentModeId: modeId } });
-      if (setBack) {
+    }
+  }
+
+  /**
+   * The harness moved its own mode: the office puts it back to the mode that asks, trying twice. When it cannot, it stops the
+   * task rather than let it run in a mode that does not ask. Reports that arrive while a reset is under way add nothing.
+   */
+  private async keepAskingMode(
+    taskId: string,
+    session: AgentSession,
+    modeId: string | undefined,
+    currentModeId: string | undefined,
+  ): Promise<void> {
+    if (modeId && modeId === currentModeId) {
+      return;
+    }
+    if (this.modeResets.has(taskId)) {
+      return;
+    }
+    this.modeResets.add(taskId);
+    try {
+      const kept = modeId !== undefined && (await this.setModeTwice(session, modeId));
+      if (kept) {
+        this.journal.record(taskId, { type: 'controls', controls: { currentModeId: modeId } });
         this.journal.addEntry(taskId, {
           kind: 'notice',
           severity: 'warning',
-          text: 'The agent changed its own mode, so the office set it back to the mode that asks first.',
+          text: 'office:mode-set-back',
         });
+        return;
       }
+      this.journal.addEntry(taskId, {
+        kind: 'notice',
+        severity: 'warning',
+        text: 'office:mode-not-kept',
+      });
+      await this.stop(taskId);
+    } finally {
+      this.modeResets.delete(taskId);
     }
+  }
+
+  private async setModeTwice(session: AgentSession, modeId: string): Promise<boolean> {
+    const [, first] = await session.setMode(modeId);
+    if (!first) return true;
+    const [, second] = await session.setMode(modeId);
+    return !second;
   }
 
   private fail(

@@ -396,6 +396,10 @@ export const en = {
         'Cubo could not get this work ready for review after it restarted. Send the task a message to carry on.',
       turnStalled:
         'Nothing came from the agent for 10 minutes, with nothing running. Cubo ended the turn and asked it to carry on.',
+      modeSetBack:
+        'The agent changed its own mode, so the office set it back to the mode that asks first.',
+      modeNotKept:
+        'The agent could not be kept in the mode that asks first, so Cubo stopped it. Restart the task, or tell the agent what to do next.',
       turnStalledStopped:
         'The agent went silent again and again, so Cubo stopped the task. Restart it, or tell the agent what to do next.',
       rewound:

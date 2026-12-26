@@ -33,7 +33,9 @@ import { SpecChangeService } from '../spec-change-service/SpecChangeService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
-const ALWAYS_KINDS: readonly PermissionOptionKind[] = ['allow_always', 'reject_always'];
+/** The office answers every request once and keeps the trust itself: only these answers are shown or sent. */
+const ONCE_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'reject_once'];
+const NO_ONCE_ANSWER = 'The agent offered no one-time answer.';
 const CANCELLED: PermissionDecision = { outcome: 'cancelled' };
 
 type Waiting = {
@@ -92,12 +94,21 @@ export class PermissionDesk {
     if (!task) {
       return CANCELLED;
     }
-    // The office answers every request once and keeps the trust itself, so "always" options are never shown or sent.
     const full: PermissionRequest = {
       ...request,
-      options: request.options.filter((o) => !ALWAYS_KINDS.includes(o.kind)),
+      options: request.options.filter((o) => ONCE_KINDS.includes(o.kind)),
       requestedAt: this.clock.now(),
     };
+    // With no once-answer left, nobody could answer it: it is refused, like when nobody can answer at all.
+    if (request.options.length > 0 && full.options.length === 0) {
+      this.journal.addEntry(taskId, {
+        kind: 'permission',
+        title: full.title,
+        outcome: 'auto-denied',
+        rule: NO_ONCE_ANSWER,
+      });
+      return CANCELLED;
+    }
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
     // the floor's director as well, without keeping it waiting any longer.
     if (full.question) {
@@ -198,6 +209,9 @@ export class PermissionDesk {
 
   /** The plan went ahead: its intended change is approved. The plan's approval never waits on or fails for it. */
   private async approvePlan(task: Task): Promise<void> {
+    // The plan is done, so the task no longer shows its plan first: the harness goes back to the mode that asks.
+    const current = this.journal.get(task.id);
+    if (current) this.journal.save({ ...current, planFirst: false });
     try {
       await this.specChanges.approved(task);
     } catch {

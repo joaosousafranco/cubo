@@ -44,6 +44,8 @@ const TOOL_ICON: Partial<Record<ToolKind, typeof Wrench>> = {
 const NOTICE_KEYS = {
   'office:interrupted': 'drawer.notice.interrupted',
   'office:session-not-resumed': 'drawer.notice.notResumed',
+  'office:mode-set-back': 'drawer.notice.modeSetBack',
+  'office:mode-not-kept': 'drawer.notice.modeNotKept',
   'office:turn-interrupted': 'drawer.notice.turnInterrupted',
   'office:turn-stalled': 'drawer.notice.turnStalled',
   'office:turn-stalled-stopped': 'drawer.notice.turnStalledStopped',
