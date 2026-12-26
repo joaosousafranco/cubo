@@ -432,6 +432,12 @@ export const docsPt: typeof docsEn = {
           s2: 'Reinicie-as todas, ou uma a uma.',
           t1: 'Os agentes que o suportam retomam a sessão anterior.',
         },
+        newLink: {
+          q: 'Como obtenho uma ligação nova para abrir o Cubo?',
+          a: 'O escritório em execução cria uma ligação nova de cada vez que a pede, pela app da barra de menus ou pelo terminal.',
+          s1: 'Na app da barra de menus, escolha Abrir o Cubo no menu.',
+          s2: 'No terminal onde o Cubo corre, prima Enter.',
+        },
       },
     },
   },
