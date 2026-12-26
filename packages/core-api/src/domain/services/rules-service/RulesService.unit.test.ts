@@ -613,6 +613,137 @@ describe('RulesService', () => {
       });
     });
 
+    it.each([
+      'brew install jq',
+      'brew reinstall jq',
+      'brew tap some/tap',
+      '/opt/homebrew/bin/brew install jq',
+      'env HOMEBREW_X=1 brew install jq',
+      'command brew install jq',
+      "bash -c 'brew install jq'",
+      'apt install jq',
+      'sudo -E apt-get install jq',
+      'dpkg -i jq.deb',
+      '& winget install jqlang.jq',
+      'winget install --id jqlang.jq',
+      "Start-Process msiexec -ArgumentList '/i x.msi'",
+      'msiexec /i x.msi',
+      'installer -pkg x.pkg -target /',
+      'hdiutil attach x.dmg',
+      'pkexec apt-get install jq',
+      'npm i -g x',
+      'npm install x -g',
+      'npm install --global x',
+      'pnpm add -g x',
+      'pnpm add --global x',
+      'yarn global add x',
+      'pip install --user x',
+      'python3 -m pip install x --user',
+      'pip3 install --break-system-packages x',
+      'pipx install x',
+      'sudo pip install x',
+      'xargs apt install jq',
+      'apt -y install jq',
+      'apt-get -y install jq',
+      'npm -g install x',
+      'npm --global install x',
+      'snap install x',
+      'gem install x',
+      'choco install x',
+      'scoop install x',
+      'dnf -y install x',
+      'yum install x',
+      'pacman -S x',
+      'zypper install x',
+      'apk add x',
+    ])(
+      'refuses the install command %s with the install limit, whatever the dial',
+      async (command) => {
+        // Arrange
+        const { service } = setup();
+        await service.load();
+
+        // Act
+        const limit = await service.broken(aTask(), run(command));
+
+        // Assert
+        expect({ kind: limit?.kind, title: limit?.title }).toEqual({
+          kind: 'limit',
+          title: 'Install tools through a proposal',
+        });
+      },
+    );
+
+    it.each([
+      'npm install',
+      'npm ci',
+      'npm install eslint-plugin-graphql',
+      'pip install -r requirements.txt',
+      '.venv/bin/pip install x',
+      'brew list',
+      'brew --version',
+      'winget --version',
+      'ls -la',
+      'cat visudo.txt',
+      'git commit -m "adapt install docs"',
+      'echo issu - x',
+    ])('lets the project-local or harmless command %s pass', async (command) => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+
+      // Act
+      const limit = await service.broken(aTask(), run(command));
+
+      // Assert
+      expect(limit).toBeUndefined();
+    });
+
+    it('stops every elevation with the “No sudo” limit, which only you can switch off, and leaves installs stopped', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+      const task = aTask();
+      const titleOf = async (command: string) => (await service.broken(task, run(command)))?.title;
+      const before = {
+        sudo: await titleOf('/usr/bin/sudo ls'),
+        doas: await titleOf('doas ls'),
+        runas: await titleOf('runas /user:admin cmd'),
+        su: await titleOf('su - root'),
+      };
+
+      // Act
+      const switched = [
+        ...service.list().filter((rule) => rule.id.startsWith('builtin:no-sudo')),
+      ].map((rule) => service.update(rule.id, { off: true })[1]);
+      const after = {
+        sudo: await titleOf('/usr/bin/sudo ls'),
+        install: await titleOf('sudo apt-get install jq'),
+      };
+
+      // Assert
+      expect({ before, switched, after }).toEqual({
+        before: { sudo: 'No sudo', doas: 'No sudo', runas: 'No sudo', su: 'No sudo' },
+        switched: [undefined, undefined, undefined, undefined],
+        after: { sudo: undefined, install: 'Install tools through a proposal' },
+      });
+    });
+
+    it('switches off the install limit’s patterns one by one, as any rule', async () => {
+      // Arrange
+      const { service } = setup();
+      await service.load();
+      const task = aTask();
+
+      // Act
+      service.update('builtin:install-brew-install', { off: true });
+      const brew = (await service.broken(task, run('brew install jq')))?.id;
+      const winget = (await service.broken(task, run('winget install x')))?.id;
+
+      // Assert
+      expect({ brew, winget }).toEqual({ brew: undefined, winget: 'builtin:install-winget' });
+    });
+
     it('refuses edits to the usual secret files and keys, and lets public keys and examples pass', async () => {
       // Arrange
       const { service } = setup();

@@ -28,6 +28,7 @@ import { DeckExport } from '../../domain/models/DeckExport';
 import { DepartmentFit } from '../../domain/models/DepartmentFit';
 import { DesignRules } from '../../domain/models/DesignRules';
 import { EventBlock } from '../../domain/models/EventBlock';
+import { EventFilter } from '../../domain/models/EventFilter';
 import { EventLogs } from '../../domain/models/EventLogs';
 import { EventPayload } from '../../domain/models/EventPayload';
 import { EventPin } from '../../domain/models/EventPin';
@@ -150,6 +151,7 @@ export const modelsProviders: Provider[] = [
   DepartmentFit,
   DesignRules,
   EventBlock,
+  EventFilter,
   EventLogs,
   EventPayload,
   EventPin,

@@ -186,6 +186,8 @@ describe('RuleMatching', () => {
     // Arrange
     const glob = models.ruleMatching.globPattern('src/?/*.ts');
     const command = models.ruleMatching.commandPattern('ls  -a?');
+    const word = models.ruleMatching.commandPattern('sudo');
+    const symbol = models.ruleMatching.commandPattern('$(sudo');
 
     // Act
     const matches = [
@@ -193,10 +195,14 @@ describe('RuleMatching', () => {
       glob.test('src/ab/b.ts'),
       command.test('run ls -a? now'),
       command.test('ls -ab'),
+      word.test('/usr/bin/sudo ls'),
+      word.test('echo $(sudo ls)'),
+      word.test('cat visudo.txt'),
+      symbol.test('x$(sudo ls)'),
     ];
 
     // Assert
-    expect(matches).toEqual([true, false, true, false]);
+    expect(matches).toEqual([true, false, true, false, true, true, false, true]);
   });
 
   it('writes the block every prompt starts with, or nothing without rules', () => {
