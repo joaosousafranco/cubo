@@ -20,6 +20,60 @@ describe('OfficeAddresses', () => {
     expect(OFFICE_ADDRESS_REFUSAL).toBe("The office's own console is not open to agents.");
   });
 
+  describe('the floor browsers’ debugging ports', () => {
+    it('refuses a floor browser’s port from when it launches, and names it in a text', () => {
+      // Arrange
+      const addresses = listening();
+
+      // Act
+      const before = addresses.refuses('http://127.0.0.1:9222/json/version');
+      addresses.browserListening('floor-1', 9222);
+      const after = [
+        addresses.refuses('http://127.0.0.1:9222/json/version'),
+        addresses.refuses('ws://localhost:9222/devtools/browser/x'),
+        addresses.refuses('http://example.com:9222/'),
+        addresses.named('curl 127.0.0.1:9222/json'),
+        addresses.ports(),
+        addresses.refusedPorts(),
+      ];
+
+      // Assert
+      expect([before, after]).toEqual([false, [true, true, false, true, [4517], [4517, 9222]]]);
+    });
+
+    it('keeps one port per browser across relaunches, and lets go of it when the browser ends', () => {
+      // Arrange
+      const addresses = listening();
+      addresses.browserListening('floor-1', 9222);
+
+      // Act
+      addresses.browserListening('floor-1', 9333);
+      addresses.browserEnded('floor-1', 9222);
+      const relaunched = addresses.refusedPorts();
+      addresses.browserEnded('floor-1', 9333);
+
+      // Assert
+      expect([relaunched, addresses.refusedPorts()]).toEqual([[4517, 9333], [4517]]);
+    });
+
+    it('tells a watcher when the refused ports change, until it stops watching', () => {
+      // Arrange
+      const addresses = listening();
+      const heard: string[] = [];
+      const stop = addresses.onRefusedPortsChange(() => heard.push('changed'));
+
+      // Act
+      addresses.browserListening('floor-1', 9222);
+      addresses.browserEnded('floor-1', 1);
+      addresses.browserEnded('floor-1', 9222);
+      stop();
+      addresses.browserListening('floor-2', 9333);
+
+      // Assert
+      expect(heard).toEqual(['changed', 'changed']);
+    });
+  });
+
   describe('refuses', () => {
     it.each([
       'http://127.0.0.1:4517/',

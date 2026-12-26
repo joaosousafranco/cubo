@@ -801,6 +801,157 @@ describe('ChromeBrowserEngines', () => {
     });
   });
 
+  describe('keeping off the browser’s own debugging port', () => {
+    const chromeOn = (port: number, office: OfficeAddresses, socket = fakeChrome()) =>
+      enginesWith({
+        office,
+        chromePath: () => 'chrome',
+        launch: async () =>
+          Ok({
+            endpoint: `ws://127.0.0.1:${port}/devtools/browser/abc`,
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          }),
+        connect: async () => Ok(socket),
+      });
+    const attach = (socket: FakeCdpSocket, sessionId: string) =>
+      socket.emit('Target.attachedToTarget', {
+        sessionId,
+        targetInfo: { targetId: `t-${sessionId}`, type: 'page' },
+      });
+
+    it('refuses its port once launched, guards pages against it, and still connects to it itself', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const socket = fakeChrome();
+      const opened: string[] = [];
+      const engines = enginesWith({
+        office,
+        chromePath: () => 'chrome',
+        launch: async () =>
+          Ok({
+            endpoint: 'ws://127.0.0.1:9222/devtools/browser/abc',
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          }),
+        connect: async (endpoint) => {
+          opened.push(endpoint);
+          return Ok(socket);
+        },
+      });
+
+      // Act
+      await engines.launch('/profiles/floor-1', listener());
+      attach(socket, 'guard-1');
+      await flush();
+      socket.emit(
+        'Fetch.requestPaused',
+        { requestId: 'r-1', request: { url: 'http://127.0.0.1:9222/json/version' } },
+        'guard-1',
+      );
+      await flush();
+
+      // Assert
+      expect({
+        connected: opened,
+        refused: office.refuses('http://localhost:9222/json/version'),
+        sent: socket.sent
+          .filter((call) => call.sessionId === 'guard-1')
+          .map((call) => [call.method, call.params]),
+      }).toEqual({
+        connected: ['ws://127.0.0.1:9222/devtools/browser/abc'],
+        refused: true,
+        sent: [
+          [
+            'Fetch.enable',
+            { patterns: [{ urlPattern: '*://*:4517/*' }, { urlPattern: '*://*:9222/*' }] },
+          ],
+          [
+            'Target.setAutoAttach',
+            { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+          ],
+          ['Fetch.failRequest', { requestId: 'r-1', errorReason: 'BlockedByClient' }],
+        ],
+      });
+    });
+
+    it('lets the port go when its browser ends or its DevTools cannot be reached', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const socket = fakeChrome();
+      await chromeOn(9222, office, socket).launch('/profiles/floor-1', listener());
+      const during = office.refusedPorts();
+
+      // Act
+      socket.drop();
+      const ended = office.refusedPorts();
+      const unreachable = enginesWith({
+        office,
+        chromePath: () => 'chrome',
+        launch: async () =>
+          Ok({
+            endpoint: 'ws://127.0.0.1:9444/x',
+            exited: Promise.resolve(),
+            stop: () => undefined,
+          }),
+        connect: async () => Fail(new BrowserFailure('The browser could not be reached.')),
+      });
+      await unreachable.launch('/profiles/floor-2', listener());
+
+      // Assert
+      expect([during, ended, office.refusedPorts()]).toEqual([[4517, 9222], [4517], [4517]]);
+    });
+
+    it('tells the targets already guarded when another browser launches', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const { socket } = await started(fakeChrome(), Promise.resolve(), office);
+      attach(socket, 'guard-1');
+      attach(socket, 'guard-2');
+      await flush();
+      socket.emit('Target.detachedFromTarget', { sessionId: 'guard-2' });
+      await flush();
+      const before = socket.sent.length;
+
+      // Act
+      office.browserListening('floor-2', 9555);
+      await flush();
+
+      // Assert
+      expect(
+        socket.sent.slice(before).map((call) => [call.method, call.sessionId, call.params]),
+      ).toEqual([
+        [
+          'Fetch.enable',
+          'guard-1',
+          { patterns: [{ urlPattern: '*://*:4517/*' }, { urlPattern: '*://*:9555/*' }] },
+        ],
+      ]);
+    });
+
+    it('stops following the ports once its browser has ended, and never guards a followed browser', async () => {
+      // Arrange
+      const office = listeningOffice();
+      const { socket } = await started(fakeChrome(), Promise.resolve(), office);
+      const followedSocket = fakeChrome();
+      await enginesWith({ office, connect: async () => Ok(followedSocket) }).connect(
+        'ws://127.0.0.1:9666/x',
+        listener(),
+      );
+      socket.drop();
+
+      // Act
+      office.browserListening('floor-2', 9555);
+      await flush();
+
+      // Assert
+      expect([
+        socket.methods().includes('Fetch.enable'),
+        followedSocket.methods().includes('Fetch.enable'),
+      ]).toEqual([false, false]);
+    });
+  });
+
   describe('following a browser that runs already', () => {
     const PAGES = {
       'Target.getTargets': {

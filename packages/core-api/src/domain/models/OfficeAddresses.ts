@@ -31,6 +31,8 @@ const MAPPED_V4 = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/;
 export class OfficeAddresses {
   private officePorts: readonly number[] = [];
   private officeHosts: readonly string[] = [];
+  private readonly browserPorts = new Map<string, number>();
+  private readonly watchers = new Set<() => void>();
 
   constructor(private readonly machine: MachineAddresses) {}
 
@@ -40,8 +42,33 @@ export class OfficeAddresses {
     this.officeHosts = hosts.map((host) => this.hostOf(host));
   }
 
+  /** The ports the office itself serves on: none until it listens. */
   ports(): readonly number[] {
     return this.officePorts;
+  }
+
+  /** Every port a tool of an agent must not reach: the office's, and the debugging port of each floor browser. */
+  refusedPorts(): readonly number[] {
+    return [...new Set([...this.officePorts, ...this.browserPorts.values()])];
+  }
+
+  /** A floor browser has launched: its debugging port is the office's to keep, and replaces the one it had before. */
+  browserListening(browser: string, port: number): void {
+    this.browserPorts.set(browser, port);
+    this.changed();
+  }
+
+  /** A floor browser has ended. A port it no longer holds (a relaunch took over) is left alone. */
+  browserEnded(browser: string, port: number): void {
+    if (this.browserPorts.get(browser) !== port) return;
+    this.browserPorts.delete(browser);
+    this.changed();
+  }
+
+  /** Tells when the refused ports change, so a guard already in place can follow; returns how to stop. */
+  onRefusedPortsChange(watcher: () => void): () => void {
+    this.watchers.add(watcher);
+    return () => void this.watchers.delete(watcher);
   }
 
   /** Whether a web address (http, https, ws or wss) is the office's, however its host is spelled. */
@@ -49,7 +76,7 @@ export class OfficeAddresses {
     const parsed = this.parse(url);
     if (!parsed) return false;
     const port = Number(parsed.port || DEFAULT_PORTS[parsed.protocol]);
-    return this.officePorts.includes(port) && this.isOfficeHost(this.hostOf(parsed.hostname));
+    return this.refusedPorts().includes(port) && this.isOfficeHost(this.hostOf(parsed.hostname));
   }
 
   /** Whether a text names the office anywhere: a web address, or a `host:port` pair as a command line has it. */
@@ -59,6 +86,10 @@ export class OfficeAddresses {
       ([, host, port]) => `http://${host}:${port}`,
     );
     return [...addresses, ...pairs].some((candidate) => this.refuses(candidate));
+  }
+
+  private changed(): void {
+    for (const watcher of this.watchers) watcher();
   }
 
   private parse(url: string): URL | undefined {

@@ -3,6 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
 import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { CdpFields } from '../cdp-fields/CdpFields';
@@ -164,6 +166,75 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       serviceWorker: 'blocked',
       other: 'the site',
       reached: [],
+    });
+  });
+  it('keeps pages off the browser’s own debugging endpoint, over HTTP and over its WebSocket', async () => {
+    // Arrange: a site, and the real Chrome's debugging address, taken from the launch.
+    const site = createServer((_request, response) =>
+      response.writeHead(200, { 'content-type': 'text/html' }).end('the site'),
+    );
+    const sitePort = await new Promise<number>((resolve) =>
+      site.listen(0, '127.0.0.1', () => {
+        const address = site.address();
+        resolve(typeof address === 'object' && address ? address.port : 0);
+      }),
+    );
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const realChrome = new ChromeProcess(new ProfileHolders(new NodeProcesses()));
+    let endpoint = '';
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      mock<ChromeProcess>({
+        launch: async (path, profileDir) => {
+          const launched = await realChrome.launch(path, profileDir);
+          endpoint = launched[0]?.endpoint ?? '';
+          return launched;
+        },
+      }),
+      new CdpSockets(),
+      new QuietRemover(),
+      new CdpFields(),
+      listeningOffice(),
+    );
+    const [engine, failure] = await engines.launch(join(folder, 'profile'), {
+      changed: () => undefined,
+      opened: () => undefined,
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const [page] = await engine.newPage('about:blank');
+    if (!page) throw new Error('no page');
+    const debugging = new URL(endpoint);
+    const origin = `http://${debugging.host}`;
+
+    // Act: from a page of the site, so a refusal is the guard's or Chrome's doing and not an error page's.
+    await page.navigate(`http://127.0.0.1:${sitePort}/page`);
+    const [version] = await page.evaluate(
+      `fetch('${origin}/json/version', { mode: 'no-cors' }).then(() => 'reached', () => 'blocked')`,
+    );
+    const [list] = await page.evaluate(
+      `fetch('${origin}/json/list', { mode: 'no-cors' }).then(() => 'reached', () => 'blocked')`,
+    );
+    const [socket] = await page.evaluate(
+      `new Promise((resolve) => { const s = new WebSocket('ws://${debugging.host}${debugging.pathname}'); s.onopen = () => resolve('open'); s.onerror = () => resolve('blocked'); })`,
+    );
+    const [, navigation] = await page.navigate(`${origin}/json/version`);
+    await engine.close();
+    await new Promise((resolve) => site.close(resolve));
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect({
+      version,
+      list,
+      socket,
+      navigation: navigation?.message.includes('ERR_BLOCKED_BY_CLIENT'),
+    }).toEqual({
+      version: 'blocked',
+      list: 'blocked',
+      socket: 'blocked',
+      navigation: true,
     });
   });
 });

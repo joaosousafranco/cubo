@@ -211,6 +211,7 @@ class ChromePage implements BrowserPage {
  */
 class ChromeEngine implements BrowserEngine {
   private readonly pages = new Map<string, ChromePage>();
+  private readonly guarded = new Set<string>();
   private closing = false;
 
   constructor(
@@ -220,9 +221,14 @@ class ChromeEngine implements BrowserEngine {
     private readonly events: BrowserPageEvents,
     private readonly followed: boolean,
     private readonly office: OfficeAddresses,
+    release: () => void = () => undefined,
   ) {
     cdp.on((event) => void this.received(event));
+    // A guard already in place follows the refused ports: another browser may launch or end after it was set.
+    const unwatch = office.onRefusedPortsChange(() => void this.reguard());
     cdp.onClose(() => {
+      unwatch();
+      release();
       chrome.stop();
       if (!this.closing) events.ended();
     });
@@ -305,9 +311,9 @@ class ChromeEngine implements BrowserEngine {
    */
   private async guard(params: Fields): Promise<void> {
     const sessionId = this.fields.text(params, 'sessionId');
-    const patterns = this.office.ports().flatMap((port) => this.patternsOf(port));
+    this.guarded.add(sessionId);
     const results = [
-      await this.cdp.send('Fetch.enable', { patterns }, sessionId),
+      await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId),
       await this.cdp.send('Target.setAutoAttach', AUTO_ATTACH, sessionId),
     ];
     // A target that could not be guarded never goes on: it stays held, and is closed where it can be. That holds for
@@ -325,7 +331,18 @@ class ChromeEngine implements BrowserEngine {
       await this.cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
   }
 
-  /** The requests to a port of the office, whoever the host is called: the check itself reads the address. */
+  private patterns(): { urlPattern: string }[] {
+    return this.office.refusedPorts().flatMap((port) => this.patternsOf(port));
+  }
+
+  /** The refused ports changed: every target guarded so far is told the new ones. */
+  private async reguard(): Promise<void> {
+    if (this.followed) return;
+    for (const sessionId of this.guarded)
+      await this.cdp.send('Fetch.enable', { patterns: this.patterns() }, sessionId);
+  }
+
+  /** The requests to a refused port, whoever the host is called: the check itself reads the address. */
   private patternsOf(port: number): { urlPattern: string }[] {
     return [{ urlPattern: DEFAULT_WEB_PORTS.includes(port) ? '*' : `*://*:${port}/*` }];
   }
@@ -345,6 +362,10 @@ class ChromeEngine implements BrowserEngine {
       await (method === 'Fetch.requestPaused'
         ? this.screen(params, sessionId)
         : this.guard(params));
+      return;
+    }
+    if (method === 'Target.detachedFromTarget') {
+      this.guarded.delete(this.fields.text(params, 'sessionId'));
       return;
     }
     if (method === 'Page.screencastFrame') {
@@ -415,8 +436,14 @@ export class ChromeBrowserEngines implements BrowserEngines {
     }
     const [chrome, launchFailure] = await this.chrome.launch(path, profileDir);
     if (launchFailure) return Fail(launchFailure);
+    // The browser's own debugging port is no address for an agent's tools or its pages either: refused from here on,
+    // and given back when this browser ends. The office's own client reaches it by its socket, which no guard sees.
+    const port = Number(URL.parse(chrome.endpoint)?.port);
+    if (port) this.office.browserListening(profileDir, port);
+    const release = () => this.office.browserEnded(profileDir, port);
     const [socket, connectFailure] = await this.sockets.open(chrome.endpoint);
     if (connectFailure) {
+      release();
       chrome.stop();
       return Fail(connectFailure);
     }
@@ -427,6 +454,7 @@ export class ChromeBrowserEngines implements BrowserEngines {
       events,
       false,
       this.office,
+      release,
     );
     const [, startFailure] = await engine.start();
     if (startFailure) {
