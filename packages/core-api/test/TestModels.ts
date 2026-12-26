@@ -103,8 +103,8 @@ import { Visitors } from '../src/domain/models/Visitors';
 import { Wav } from '../src/domain/models/Wav';
 import { WorkshopRules } from '../src/domain/models/WorkshopRules';
 import { WorktreeNames } from '../src/domain/models/WorktreeNames';
-import { FixedProposalKey } from './FixedProposalKey';
 import { FakeHostPlatform } from './FakeHostPlatform';
+import { FixedProposalKey } from './FixedProposalKey';
 
 /** The domain's model classes, composed by hand as the office module composes them, for tests that need real ones. */
 export class TestModels {
