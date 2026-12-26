@@ -21,10 +21,11 @@ export class TaskRepeatRounds {
 
   /** A turn ended: a repeat that is not paused runs next after the interval, or after the wait the person chose for this once. */
   repeatAfterTurn(repeat: TaskRepeat, now: string, tokens: number): TaskRepeat {
-    const { nextInSeconds, nextRunAt: _next, roundTokensFrom, ...kept } = repeat;
+    const { nextInSeconds, nextRunAt, roundTokensFrom, ...kept } = repeat;
     const last = kept.rounds?.at(-1);
+    const byEvent = roundTokensFrom !== undefined && last?.outcome === 'event';
     const rest =
-      roundTokensFrom !== undefined && last?.outcome === 'worked'
+      roundTokensFrom !== undefined && (last?.outcome === 'worked' || byEvent)
         ? {
             ...kept,
             rounds: [
@@ -33,8 +34,9 @@ export class TaskRepeatRounds {
             ],
           }
         : kept;
-    return repeat.paused
-      ? rest
-      : { ...rest, nextRunAt: this.later(now, nextInSeconds ?? repeat.everySeconds) };
+    // A round an event started leaves the schedule as it was: the next scheduled round is still when it was due.
+    if (repeat.paused) return rest;
+    if (byEvent && nextRunAt && nextInSeconds === undefined) return { ...rest, nextRunAt };
+    return { ...rest, nextRunAt: this.later(now, nextInSeconds ?? repeat.everySeconds) };
   }
 }

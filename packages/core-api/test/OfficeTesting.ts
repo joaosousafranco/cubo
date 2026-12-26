@@ -10,6 +10,7 @@ import type { TranscriptEntry } from '@cubo/contract/kernel/Transcript';
 import { createApp, createTestingModule } from '@jsfsi-core/ts-nestjs';
 import type { Abstract, INestApplication, Type } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
+import type { Request, Response } from 'express';
 import request from 'supertest';
 import { vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -20,6 +21,7 @@ import { AppModule } from '../src/app/app.module';
 import { OfficeLifecycle } from '../src/app/office-lifecycle/OfficeLifecycle';
 import { OfficeEventHub } from '../src/communication/gateways/events/OfficeEventHub';
 import { ConsoleOrigins } from '../src/domain/models/ConsoleOrigins';
+import { EventIngress } from '../src/communication/middlewares/event-ingress/EventIngress';
 import type { Task } from '../src/domain/models/Task';
 import { ConsoleLinkChannel } from '../src/domain/ports/ConsoleLinkChannel';
 import { TestBrowsers } from '../src/domain/ports/TestBrowsers';
@@ -82,6 +84,11 @@ export class OfficeTesting {
     return new OfficeTesting(dataDir, projectDir);
   }
 
+  /** Where the listening office is, for a request that is not the console's: a sender of events. */
+  get address(): string {
+    return `http://127.0.0.1:${this.port}`;
+  }
+
   /** A folder a floor can open. */
   get project(): string {
     return this.projectDir;
@@ -106,6 +113,13 @@ export class OfficeTesting {
     );
     const existentApp = testingModule.createNestApplication();
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
+    // The event door stands ahead of the rest, as `AppFactory` mounts it.
+    existentApp.use('/events', (incoming: Request, outgoing: Response) => {
+      existentApp
+        .get(EventIngress)
+        .handle(incoming, outgoing)
+        .catch(() => incoming.destroy());
+    });
     const { app } = await createApp({ existentApp, existentLogger: quietLogger });
     this.app = app;
     const lifecycle = app.get(OfficeLifecycle);
@@ -230,7 +244,9 @@ export class OfficeTesting {
     const holding: string[] = [];
     for (const entry of entries.filter((one) => one.isFile())) {
       const path = join(entry.parentPath, entry.name);
-      if ((await readFile(path, 'utf8')).includes(text)) holding.push(relative(this.dataDir, path));
+      // A file the office writes by renaming a temporary one may be gone by the time it is read.
+      const content = await readFile(path, 'utf8').catch(() => '');
+      if (content.includes(text)) holding.push(relative(this.dataDir, path));
     }
     return holding.sort();
   }
@@ -296,6 +312,45 @@ export class OfficeTesting {
     const events: ServerEvent[] = [];
     this.get(OfficeEventHub).subscribe((event) => events.push(event));
     return events;
+  }
+
+  /**
+   * Resolves once `holds` is true, checked now and again after each event the office sends, so it waits on the office's own
+   * signal and never on the clock. A condition that never comes true ends the test at its time limit.
+   */
+  untilEvent(holds: () => boolean | Promise<boolean>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let checking = false;
+      let again = false;
+      let done = false;
+      const stop = this.get(OfficeEventHub).subscribe(() => void check());
+      const check = async (): Promise<void> => {
+        if (done) return;
+        if (checking) {
+          again = true;
+          return;
+        }
+        checking = true;
+        try {
+          do {
+            again = false;
+            if (await holds()) {
+              done = true;
+              stop();
+              resolve();
+              return;
+            }
+          } while (again);
+        } catch (error) {
+          done = true;
+          stop();
+          reject(error);
+        } finally {
+          checking = false;
+        }
+      };
+      void check();
+    });
   }
 
   /** Sends what the hub is batching now. */

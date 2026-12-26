@@ -152,6 +152,11 @@ export type Task = {
   readonly compactions?: readonly CompactionRecord[];
   /** Set when its person decided to repeat it: the office sends the instruction back after each turn. */
   readonly repeat?: TaskRepeat;
+  /**
+   * Set while a round that started on an event runs, until its turn ends: the permission policy holds the task, and its
+   * sub-tasks, to careful mode for it, whatever the agent then does to its repeat.
+   */
+  readonly eventRound?: true;
   /** The turn ended with the work done: a packet for the user to review. The next turn, or closing, clears it. */
   readonly review?: TaskReview;
   /** A pull request the office follows until its branch reaches the base. */

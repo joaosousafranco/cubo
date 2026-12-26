@@ -35,6 +35,7 @@ import { Label } from '../../components/primitives/label';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { NativeSelect } from '../../components/primitives/select';
 import { WorkshopsList } from '../../components/workshops/WorkshopsList';
+import { EventSources } from './EventSources';
 
 /** What the form holds while the user fills it in. */
 export type ConnectionDraft = {
@@ -307,6 +308,9 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
   const snapshot = useSnapshot();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const eventSources = snapshot.eventSources.filter(
+    (source) => source.connectorId === connector.id,
+  ).length;
   const [looking, setLooking] = useState(false);
   if (editing) return <ConnectionForm editing={connector} onDone={() => setEditing(false)} />;
   const Icon = KIND_ICONS[connector.kind];
@@ -379,9 +383,14 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
             : t('connections.neverUsed'),
         ].join('. ')}
       </p>
+      <EventSources connectorId={connector.id} name={connector.name} />
       {confirming ? (
         <fieldset className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="flex-1">{t('connections.confirmRemove', { name: connector.name })}</span>
+          <span className="flex-1">
+            {eventSources > 0
+              ? t('connections.confirmRemoveEvents', { name: connector.name, count: eventSources })
+              : t('connections.confirmRemove', { name: connector.name })}
+          </span>
           <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
             {t('dialogs.cancel')}
           </Button>

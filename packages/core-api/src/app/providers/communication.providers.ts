@@ -10,6 +10,7 @@ import { ConnectorsController } from '../../communication/controllers/connectors
 import { ConsoleController } from '../../communication/controllers/console/console.controller';
 import { DepartmentsController } from '../../communication/controllers/departments/departments.controller';
 import { DesignsController } from '../../communication/controllers/designs/designs.controller';
+import { EventSourcesController } from '../../communication/controllers/event-sources/event-sources.controller';
 import { FileBrowsingController } from '../../communication/controllers/file-browsing/file-browsing.controller';
 import { FilesController } from '../../communication/controllers/files/files.controller';
 import { FloorsController } from '../../communication/controllers/floors/floors.controller';
@@ -44,6 +45,7 @@ import { BrowserStreamGateway } from '../../communication/gateways/browser/Brows
 import { EventsGateway } from '../../communication/gateways/events/EventsGateway';
 import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
 import { ConsoleKeyGuard } from '../../communication/middlewares/console-key/ConsoleKeyGuard';
+import { EventIngress } from '../../communication/middlewares/event-ingress/EventIngress';
 import { RequestGuard } from '../../communication/middlewares/request-guard/RequestGuard';
 import { RequestGuardMiddleware } from '../../communication/middlewares/request-guard/RequestGuardMiddleware';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -60,6 +62,7 @@ export const communicationProviders: Provider[] = [
   RequestGuard,
   RequestGuardMiddleware,
   { provide: APP_GUARD, useClass: ConsoleKeyGuard },
+  EventIngress,
 ];
 
 /**
@@ -76,6 +79,7 @@ export const communicationControllers: Type[] = [
   ConnectorsController,
   DepartmentsController,
   DesignsController,
+  EventSourcesController,
   FilesController,
   FloorsController,
   HarnessesController,

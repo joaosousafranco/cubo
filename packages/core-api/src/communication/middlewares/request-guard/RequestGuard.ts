@@ -15,8 +15,8 @@ export const PAIRING_PATH = '/api/pair';
 /** The addresses the office listens on when only this machine may reach it. */
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', 'localhost', '::1']);
 
-/** The `Host` a request to a loopback address carries. */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** The `Host` a request to a loopback address carries is the whole header: one of the names of this computer, then at most a port. Anything after the name, or after `]`, is another host. */
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 
 export type GuardedRequest = {
   readonly method?: string | undefined;
@@ -99,12 +99,10 @@ export class RequestGuard {
     return candidate.length === token.length && timingSafeEqual(candidate, token);
   }
 
-  private isLoopback(host: string | undefined): boolean {
+  /** Whether a `Host` header names this computer: `localhost`, `127.0.0.1` or `[::1]`, with or without a port. */
+  isLoopback(host: string | undefined): boolean {
     if (!host) return false;
-    const hostname = host.startsWith('[')
-      ? host.slice(0, host.indexOf(']') + 1)
-      : host.split(':')[0]!;
-    return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+    return LOOPBACK_HOST.test(host);
   }
 
   private bearerToken(authorization: string | undefined): string | undefined {

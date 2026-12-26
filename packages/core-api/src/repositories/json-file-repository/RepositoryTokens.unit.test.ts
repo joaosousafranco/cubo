@@ -6,6 +6,9 @@ import { AppsRepository } from '../apps-repository/AppsRepository';
 import { ConnectorSecretsRepository } from '../connector-secrets-repository/ConnectorSecretsRepository';
 import { ConnectorsRepository } from '../connectors-repository/ConnectorsRepository';
 import { DesignsRepository } from '../designs-repository/DesignsRepository';
+import { EventLogRepository } from '../event-log-repository/EventLogRepository';
+import { EventSourceSecretsRepository } from '../event-source-secrets-repository/EventSourceSecretsRepository';
+import { EventSourcesRepository } from '../event-sources-repository/EventSourcesRepository';
 import { FloorChatsRepository } from '../floor-chats-repository/FloorChatsRepository';
 import { FloorsRepository } from '../floors-repository/FloorsRepository';
 import { GuardRailsRepository } from '../guard-rails-repository/GuardRailsRepository';
@@ -32,6 +35,9 @@ describe('repository tokens', () => {
     ['ConnectorSecretsRepository', ConnectorSecretsRepository],
     ['ConnectorsRepository', ConnectorsRepository],
     ['DesignsRepository', DesignsRepository],
+    ['EventLogRepository', EventLogRepository],
+    ['EventSourceSecretsRepository', EventSourceSecretsRepository],
+    ['EventSourcesRepository', EventSourcesRepository],
     ['FloorChatsRepository', FloorChatsRepository],
     ['FloorsRepository', FloorsRepository],
     ['GuardRailsRepository', GuardRailsRepository],

@@ -24,8 +24,11 @@ export type OfficeHours = {
   readonly to: number;
 };
 
-/** How a round went: quiet (only the office's check ran, no tokens), it did work, or it was missed while the office slept. */
-export const ROUND_OUTCOMES = ['quiet', 'worked', 'missed'] as const;
+/**
+ * How a round went: quiet (only the office's check ran, no tokens), it did work, it was missed while the office slept, or
+ * an event started it.
+ */
+export const ROUND_OUTCOMES = ['quiet', 'worked', 'missed', 'event'] as const;
 
 export type RoundOutcome = (typeof ROUND_OUTCOMES)[number];
 

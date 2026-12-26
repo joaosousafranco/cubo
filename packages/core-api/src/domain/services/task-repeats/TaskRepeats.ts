@@ -66,7 +66,13 @@ export class TaskRepeats {
     if (!task) return Fail(new TaskNotFoundFailure(taskId));
     const gone = this.checkGone(input, task.floorId);
     if (gone) return Fail(gone);
-    const [scheduled, invalid] = this.repeat.scheduleRepeat(task, input, this.clock.now());
+    // The person's schedule tools have no event trigger to give or take: the one the user set stays as it is.
+    const onEvent = input.onEvent ?? task.repeat?.onEvent;
+    const [scheduled, invalid] = this.repeat.scheduleRepeat(
+      task,
+      { ...input, ...(onEvent ? { onEvent } : {}) },
+      this.clock.now(),
+    );
     if (invalid) return Fail(invalid);
     this.journal.save(scheduled);
     this.events.publish({
@@ -144,6 +150,44 @@ export class TaskRepeats {
       return started.filter(Boolean).length;
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /**
+   * An event starts a round, with its block already built: "[Event run N] instruction" and the block. It does not move the
+   * schedule, and only one round of an automation runs at a time.
+   */
+  async runEvent(taskId: string, block: string): Promise<Result<void, Failure>> {
+    const task = this.journal.get(taskId);
+    if (!task) return Fail(new TaskNotFoundFailure(taskId));
+    if (this.running.has(taskId)) return Fail(new RepeatSkippedFailure(taskId, 'busy'));
+    this.running.add(taskId);
+    try {
+      const [run, refused] = this.repeat.takeEventRun(task, block, this.clock.now());
+      if (refused) return Fail(refused);
+      this.journal.save(run.task);
+      return await this.sender.send(taskId, run.message);
+    } finally {
+      this.running.delete(taskId);
+    }
+  }
+
+  /** A source is gone: each automation that started on its events keeps its schedule and loses that trigger, and the user hears of it. */
+  removeEventTrigger(sourceId: string, sourceName: string): void {
+    const now = this.clock.now();
+    for (const task of this.journal.all()) {
+      if (task.repeat?.onEvent?.sourceId !== sourceId) continue;
+      this.journal.save(this.repeat.dropEventTrigger(task, now));
+      this.events.publish({
+        type: 'notice',
+        notice: {
+          kind: 'eventTriggerRemoved',
+          taskId: task.id,
+          title: task.title,
+          ...(task.staffId ? { staffId: task.staffId } : {}),
+          sourceName,
+        },
+      });
     }
   }
 
