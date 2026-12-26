@@ -101,8 +101,8 @@ function useSourceText(): (script: KeptScriptView) => string {
   };
 }
 
-/** The code of a script, loaded when the person asks for it. */
-function ScriptCode({ scriptId }: { scriptId: string }) {
+/** The code of a script (also shown by the task room's proposal card), loaded when the person asks for it. */
+export function ScriptCode({ scriptId }: { scriptId: string }) {
   const { t } = useTranslation();
   const store = useInjection(OfficeStore);
   const [shown, setShown] = useState(false);

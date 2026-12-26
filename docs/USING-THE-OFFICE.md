@@ -166,7 +166,7 @@ Rules per floor that agents follow in everything they do, sent ahead of each pro
 
 ### Kept scripts
 
-People write deterministic work as a script and run it instead of reading the raw data themselves. A script worth running again they propose to keep (it shows in the review packet); kept, it lives in `~/.cubo/floors/<floor>/scripts`, or in `~/.cubo/global/scripts` when you share it with every floor, and every new task on the floor starts with the list of what it may run. The Rules page's *Scripts* tab shows the code and lets you keep, edit, share, or remove each one.
+People write deterministic work as a script and run it instead of reading the raw data themselves. A script worth running again they propose to keep (it shows as a card in the task's conversation, with *Keep for this floor* and *Keep for every floor*, and in the review packet; a decision in one place shows in all of them); kept, it lives in `~/.cubo/floors/<floor>/scripts`, or in `~/.cubo/global/scripts` when you share it with every floor, and every new task on the floor starts with the list of what it may run. The Rules page's *Scripts* tab shows the code and lets you keep, edit, share, or remove each one.
 
 ### Skills and agent types agents write
 
