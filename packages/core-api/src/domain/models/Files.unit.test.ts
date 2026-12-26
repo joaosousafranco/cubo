@@ -22,20 +22,45 @@ describe('Files', () => {
       expect(path).toBe(expected);
     });
 
+    it.each(['/etc/passwd', '../outside', 'src/../../outside', 'a\0b', '\\\\server\\share'])(
+      'refuses %j',
+      (raw) => {
+        // Act
+        const [, failure] = models.files.relativePath(raw);
+
+        // Assert
+        expect(failure).toBeInstanceOf(InvalidPathFailure);
+      },
+    );
+  });
+
+  describe('relativePath on Windows', () => {
     it.each([
-      '/etc/passwd',
       'C:/Windows',
       'c:secret',
-      '../outside',
-      'src/../../outside',
-      'a\0b',
-      '\\\\server\\share',
+      'README.md:stream',
+      'a/.git::$INDEX_ALLOCATION/config',
+      'a:b/c',
     ])('refuses %j', (raw) => {
+      // Arrange
+      const windows = new TestModels();
+      windows.hostPlatform.windows = true;
+
       // Act
-      const [, failure] = models.files.relativePath(raw);
+      const [, failure] = windows.files.relativePath(raw);
 
       // Assert
       expect(failure).toBeInstanceOf(InvalidPathFailure);
+    });
+  });
+
+  describe('relativePath elsewhere', () => {
+    it.each(['a:b.txt', 'c:secret', 'dir/name:x/file'])('keeps %j, a plain name', (raw) => {
+      // Act
+      const [path, failure] = models.files.relativePath(raw);
+
+      // Assert
+      expect([path, failure]).toEqual([raw, undefined]);
     });
   });
 

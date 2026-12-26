@@ -45,6 +45,7 @@ import { NodeFileStamps } from '../../adapters/node-file-stamps/NodeFileStamps';
 import { NodeFolderBrowser } from '../../adapters/node-folder-browser/NodeFolderBrowser';
 import { NodeFolderInspector } from '../../adapters/node-folder-inspector/NodeFolderInspector';
 import { NodeFolderRemover } from '../../adapters/node-folder-remover/NodeFolderRemover';
+import { NodeHostPlatform } from '../../adapters/node-host-platform/NodeHostPlatform';
 import { NodeKeptScriptFiles } from '../../adapters/node-kept-script-files/NodeKeptScriptFiles';
 import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
@@ -76,6 +77,7 @@ import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSource
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
 import { ConsoleOrigins } from '../../domain/models/ConsoleOrigins';
+import { Files } from '../../domain/models/Files';
 import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
@@ -97,6 +99,7 @@ import { FloorDataFolders } from '../../domain/ports/FloorDataFolders';
 import { FolderBrowser } from '../../domain/ports/FolderBrowser';
 import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
+import { HostPlatform } from '../../domain/ports/HostPlatform';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
 import { MachineAddresses } from '../../domain/ports/MachineAddresses';
@@ -264,12 +267,15 @@ export const adaptersProviders: Provider[] = [
   { provide: FolderRemover, useClass: NodeFolderRemover },
   { provide: GitChanges, useClass: GitChangesReader },
   { provide: IdGenerator, useClass: RandomIds },
+  { provide: HostPlatform, useClass: NodeHostPlatform },
   { provide: Machine, useClass: NodeMachine },
   { provide: ProgramRunner, useClass: NodeProgramRunner },
   { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
   { provide: ToolPathTrust, useClass: NodeToolPathTrust },
   { provide: ToolVersions, useClass: ProgramToolVersions },
   { provide: MachineAddresses, useClass: NodeMachine },
+  // Not an adapter: the rules for a path, which depend on the system the office runs on.
+  Files,
   // Not an adapter: the office's own addresses, which adapters and tools check against, built over the machine's.
   OfficeAddresses,
   // Likewise not adapters: how a browser becomes the office's console, and the origins its console is served from.
