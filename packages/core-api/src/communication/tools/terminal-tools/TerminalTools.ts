@@ -17,7 +17,9 @@ const tab = z.number().int().min(1).describe('The tab number, as terminal_list s
 
 /**
  * The floor terminal, shared with the user: tabs of shells the user sees live. Listing and reading need no approval;
- * opening, typing and closing ask the user first, unless the task's run mode allows it.
+ * opening, typing and closing ask the user first, unless the task's run mode allows it. Agents reach only tabs they
+ * opened (or other agents opened): a tab the user opened is refused for running, typing, reading and closing, whatever
+ * the run mode.
  */
 @Injectable()
 export class TerminalTools extends ToolFamily {
@@ -33,7 +35,7 @@ export class TerminalTools extends ToolFamily {
     if (tabs.length === 0)
       return 'No terminal tabs are open on this floor. Open one with terminal_open.';
     const lines = tabs.map((t) => {
-      const who = t.openedBy.kind === 'you' ? 'the user' : t.openedBy.name;
+      const who = t.openedBy.kind === 'you' ? 'the user (off limits to you)' : t.openedBy.name;
       const state = t.status === 'running' ? 'running' : `ended (exit ${t.exitCode ?? '?'})`;
       return `${t.number}. ${t.title}, opened by ${who}, ${state}`;
     });
@@ -166,7 +168,11 @@ export class TerminalTools extends ToolFamily {
     const [seat, refusal] = await this.seated(taskId);
     if (refusal) return Fail(refusal);
     const open = this.terminals.numbered(seat.floorId, number);
-    return open ? Ok(open) : Fail(new ToolRefusal(`There is no tab ${number}. See terminal_list.`));
+    if (!open) return Fail(new ToolRefusal(`There is no tab ${number}. See terminal_list.`));
+    // A tab the user opened is theirs alone: it may hold a cached sudo or secrets, and no run mode changes that.
+    return open.openedBy.kind === 'you'
+      ? Fail(new ToolRefusal("That tab is the user's; open your own with terminal_open."))
+      : Ok(open);
   }
 
   private async allowed(
