@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { PackageIds } from './PackageIds';
-import { PACKAGE_MANAGERS, type PackageManager, type ToolCatalogue } from './ToolCatalogue';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PACKAGE_MANAGERS, type PackageManager, ToolCatalogue } from './ToolCatalogue';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolNames } from './ToolNames';
 import {
@@ -47,6 +48,16 @@ const Stored = z.object({
   updatedAt: z.string().max(40),
 });
 
+/** What is kept of a decline that does not pass the full check: enough to go on refusing the tool. */
+const StoredDecline = z.object({
+  id: Id,
+  floorId: Id,
+  tool: Text,
+  state: z.literal('declined'),
+  ids: z.unknown().optional(),
+  createdAt: z.unknown().optional(),
+});
+
 /**
  * The checker of what the proposals file holds. A file is data anyone can edit, so every proposal in it is parsed again:
  * its tool is a name the office accepts, its ids are shaped as their managers' (and are the catalogue's for a tool it
@@ -79,6 +90,41 @@ export class StoredToolProposals {
         ? { cannotInstall: { ...cannotInstall, ids: this.withoutGaps(cannotInstall.ids) } }
         : {}),
     };
+  }
+
+  /**
+   * A decline that is not a proposal any more, kept as the decline it was: the user said no to this tool on this floor, and
+   * a file edit or a rule that changed since must not turn that into a yes. It keeps its floor, its tool and the ids that
+   * are shaped as ids, and nothing else.
+   */
+  readDecline(stored: unknown): ToolProposal | undefined {
+    const parsed = StoredDecline.safeParse(stored);
+    if (!parsed.success) return undefined;
+    const { id, floorId, tool, state, ids, createdAt } = parsed.data;
+    if (!this.catalogue.find(tool) && this.toolNames.check(tool)[1]) return undefined;
+    const when = typeof createdAt === 'string' && createdAt.length <= 40 ? createdAt : '';
+    return {
+      id,
+      floorId,
+      tool,
+      state,
+      ids: this.shapedIds(ids),
+      why: '',
+      taskIds: [],
+      createdAt: when,
+      updatedAt: when,
+    };
+  }
+
+  /** The ids of a value that is shaped as ids: every one shaped as its manager's id, the rest left out. */
+  private shapedIds(value: unknown): Partial<Record<PackageManager, string>> {
+    const parsed = Ids.safeParse(value);
+    const kept: Partial<Record<PackageManager, string>> = {};
+    for (const manager of PACKAGE_MANAGERS) {
+      const id = parsed.success ? parsed.data[manager] : undefined;
+      if (id !== undefined && !this.packageIds.check(manager, id)[1]) kept[manager] = id;
+    }
+    return kept;
   }
 
   private idsFit(

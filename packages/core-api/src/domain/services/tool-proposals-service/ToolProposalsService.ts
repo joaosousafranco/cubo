@@ -107,7 +107,12 @@ export class ToolProposalsService {
     if (failure) return Fail(failure);
     for (const entry of stored) {
       const proposal = this.checked.read(entry);
-      if (!proposal) continue;
+      if (!proposal) {
+        // A decline that no longer passes is kept as a bare decline: dropping it would let the tool be proposed again.
+        const decline = this.checked.readDecline(entry);
+        if (decline) this.proposals.set(decline.id, decline);
+        continue;
+      }
       const { plan: unchecked, ...rest } = proposal;
       const plan = this.plans.read(unchecked, {
         floorId: proposal.floorId,
@@ -374,7 +379,7 @@ export class ToolProposalsService {
     return packages;
   }
 
-  /** A declined proposal on the floor for a package this one would install, whatever either is called. */
+  /** A declined proposal on the floor for a package this one would install, whatever either is called, and in whatever case: winget reads ids without it. */
   private declinedSamePackage(
     floorId: string,
     tool: string,
@@ -389,7 +394,10 @@ export class ToolProposalsService {
         was.push({ manager: declined.plan.plan.method, id: declined.plan.plan.packageId });
       }
       return wanted.some((one) =>
-        was.some((other) => other.manager === one.manager && other.id === one.id),
+        was.some(
+          (other) =>
+            other.manager === one.manager && other.id.toLowerCase() === one.id.toLowerCase(),
+        ),
       );
     });
   }

@@ -536,6 +536,23 @@ describe('ToolProposalsService', () => {
       expect(failure).toMatchObject({ why: 'declined' });
     });
 
+    it('refuses a winget id of a declined package written in other letter case', async () => {
+      // Arrange
+      const built = await office();
+      const [first] = await built.service.propose('task-1', { tool: 'rg', why: 'To search.' });
+      await built.service.decline(first?.proposal.id ?? '');
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'finder',
+        why: 'x',
+        packages: { winget: 'burntsushi.RIPGREP.msvc' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'declined' });
+    });
+
     it('allows the alias again once the declined tool is allowed again', async () => {
       // Arrange
       const built = await office();
@@ -1120,6 +1137,67 @@ describe('ToolProposalsService', () => {
     ])('skips a proposal with %s, and keeps the good ones', async (_name, entry) => {
       // Act
       const ids = await loadedIds(entry);
+
+      // Assert
+      expect(ids).toEqual(['tool-proposal-9']);
+    });
+
+    it.each([
+      ['texts that are too long', { why: 'w'.repeat(301), evidence: 'e'.repeat(900) }],
+      ['ids that are not the catalogue’s', { ids: { brew: 'jqq', apt: 'a b', snap: 'x' } }],
+      ['no task ids and a broken plan', { taskIds: 'task-1', plan: { method: 'brew' } }],
+      ['a date that is not one', { createdAt: 7 }],
+      ['ids that are no object', { ids: 'jq' }],
+    ])(
+      'keeps a decline with %s as a bare decline, so the tool is still refused',
+      async (_name, damage) => {
+        // Arrange
+        const declined = { ...aProposal({ id: 'no', state: 'declined' }), ...damage };
+        const built = await office({ edited: [declined] });
+
+        // Act
+        const [, failure] = await built.service.propose('task-2', JQ);
+
+        // Assert
+        expect({ kept: built.service.list().map((p) => [p.id, p.state, p.tool]), failure }).toEqual(
+          {
+            kept: [['no', 'declined', 'jq']],
+            failure: expect.objectContaining({ why: 'declined' }),
+          },
+        );
+      },
+    );
+
+    it('keeps the shaped ids of a damaged decline, so its package is refused under another name', async () => {
+      // Arrange
+      const declined = {
+        ...aProposal({ id: 'no', state: 'declined', tool: 'rg-x' }),
+        ids: { apt: 'ripgrep', brew: 'a b' },
+        why: 'w'.repeat(999),
+      };
+      const built = await office({ edited: [declined] });
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'finder',
+        why: 'x',
+        packages: { apt: 'ripgrep' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'declined' });
+    });
+
+    it('does not keep a damaged decline that is not a decline of a tool name', async () => {
+      // Arrange
+      const declined = {
+        ...aProposal({ id: 'no', state: 'declined' }),
+        tool: '../x',
+        why: 'w'.repeat(999),
+      };
+
+      // Act
+      const ids = await loadedIds(declined, { id: 'y', floorId: 'floor-1', state: 'declined' });
 
       // Assert
       expect(ids).toEqual(['tool-proposal-9']);
