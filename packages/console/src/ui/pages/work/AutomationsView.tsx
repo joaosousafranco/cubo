@@ -30,6 +30,7 @@ import { Switch } from '../../components/primitives/switch';
 import { Textarea } from '../../components/primitives/textarea';
 import { cn } from '../../components/primitives/utils';
 import { conditionsComplete, EventConditions } from '../../components/repeat/EventConditions';
+import { EventFields } from '../../components/repeat/EventFields';
 import { everyText, repeatStatusText } from '../../components/repeat/repeatText';
 
 /** The week as the user reads it, Monday first; 0 is Sunday. */
@@ -382,6 +383,11 @@ function AutomationForm({
             <EventConditions
               conditions={draft.eventConditions}
               onChange={(eventConditions) => set({ eventConditions })}
+            />
+            <EventFields
+              known={sources.find((source) => source.id === draft.eventSource)?.dataFields ?? []}
+              picked={draft.eventFields}
+              onChange={(eventFields) => set({ eventFields })}
             />
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="automation-event-rounds">{t('automations.eventRounds')}</Label>

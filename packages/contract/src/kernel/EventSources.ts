@@ -33,6 +33,8 @@ export const MAX_EVENT_FIELDS = 30;
 export const MAX_EVENT_CONDITIONS = 5;
 /** The longest text a condition compares with. */
 export const MAX_EVENT_CONDITION_VALUE = 200;
+/** How many data field names a source remembers of its last event, for the picker. */
+export const MAX_EVENT_DATA_FIELDS = 100;
 export const MAX_EVENT_SOURCES = 50;
 /** How many event rounds an automation may start in an hour, unless the user set another number. */
 export const EVENT_ROUNDS_PER_HOUR = 12;
@@ -65,4 +67,6 @@ export type EventSourceView = {
   /** Paused for flooding: nothing is accepted until the user resumes it. */
   readonly pausedAt?: string;
   readonly lastEventAt?: string;
+  /** The top-level `data` field names of the last event that held data, for the field picker; never their values. */
+  readonly dataFields?: readonly string[];
 };

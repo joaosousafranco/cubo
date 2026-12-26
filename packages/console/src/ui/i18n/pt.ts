@@ -2524,6 +2524,11 @@ export const pt: Dictionary = {
     conditions: 'Só quando os dados do evento correspondem',
     conditionsHint:
       'Opcional, até 5. Todas as condições têm de se cumprir. Um campo é um campo de topo dos dados do evento; as maiúsculas e minúsculas contam. Um evento que não corresponde não começa nada e aparece como “sem correspondência” no histórico da fonte.',
+    fields: 'Campos de dados que o agente recebe',
+    fieldsHint:
+      'Nenhum por defeito: só os campos que marcares chegam ao agente, com o tipo, o id e o resumo do evento. Os valores que parecem segredos, e os segredos do próprio escritório, são substituídos por [hidden] e contados na ronda.',
+    fieldsNone:
+      'Ainda não há campos conhecidos. Envia um evento com dados a partir do programa (ou um evento de teste que ele envie) e os campos aparecem aqui.',
     conditionField: 'Condição {{n}}: campo',
     conditionFieldPlaceholder: 'campo, ex.: label',
     conditionOp: 'Condição {{n}}: teste',

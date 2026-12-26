@@ -151,6 +151,7 @@ export class EventIntake {
     const [admitted, failure] = await this.history.admit(
       source.id,
       this.eventSecrets.digest(`${source.id}\n${event.id}`),
+      Object.keys(event.data ?? {}),
     );
     if (failure) return Fail(failure);
     if (admitted === 'duplicate') {

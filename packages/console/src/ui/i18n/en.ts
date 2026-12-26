@@ -2480,6 +2480,11 @@ export const en = {
     conditions: 'Only when the event’s data matches',
     conditionsHint:
       'Optional, up to 5. Every condition must hold. A field is a top-level field of the event’s data; letters must match exactly. An event that does not match starts nothing and shows as “no match” in its source’s history.',
+    fields: 'Data fields the agent gets',
+    fieldsHint:
+      'None by default: only the fields you tick reach the agent, with the event’s type, id and summary. Values that look like secrets, and the office’s own secrets, are replaced with [hidden] and counted in the round.',
+    fieldsNone:
+      'No fields known yet. Send an event with data from the program (or a test event it sends) and its fields are listed here.',
     conditionField: 'Condition {{n}}: field',
     conditionFieldPlaceholder: 'field, e.g. label',
     conditionOp: 'Condition {{n}}: test',

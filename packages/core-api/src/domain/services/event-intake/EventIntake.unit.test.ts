@@ -549,6 +549,28 @@ describe('EventIntake', () => {
       }).toEqual({ failure: undefined, sessions: 0, outcome: ['noMatch'] });
     });
 
+    it("remembers the names of an event's data fields for the picker, never their values", async () => {
+      // Arrange
+      const test = await office([]);
+
+      // Act
+      await test.eventIntake.receive(
+        test.source,
+        eventBody({
+          type: 'issue.opened',
+          id: 'evt-1',
+          data: { title: 'secret-looking-value', label: 'bug' },
+        }),
+      );
+      await test.eventIntake.receive(test.source, eventBody({ type: 'ping', id: 'evt-2' }));
+
+      // Assert
+      expect(test.eventLogRecords.find(SOURCE_ID)?.dataFields).toEqual(['title', 'label']);
+      expect(JSON.stringify(test.eventLogRecords.find(SOURCE_ID))).not.toContain(
+        'secret-looking-value',
+      );
+    });
+
     it('starts a round for an event whose data holds the condition', async () => {
       // Arrange
       const test = await office([
