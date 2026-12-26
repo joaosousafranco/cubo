@@ -8,8 +8,10 @@ import { flush } from '../../../../test/TestOffice';
 import { FixedClock, RecordingEvents, SequentialIds, TEST_NOW } from '../../../../test/TestSystem';
 import type { AgentType } from '../../models/AgentType';
 import { NoPendingPermissionFailure } from '../../models/NoPendingPermissionFailure';
+import { OFFICE_ADDRESS_REFUSAL, OfficeAddresses } from '../../models/OfficeAddresses';
 import type { PermissionRequest, Task } from '../../models/Task';
 import { UnknownPermissionOptionFailure } from '../../models/UnknownPermissionOptionFailure';
+import type { MachineAddresses } from '../../ports/MachineAddresses';
 import type { ActingLog } from '../acting-log/ActingLog';
 import type { FloorLead, MidTurnDecision } from '../floor-lead/FloorLead';
 import type { RulesService } from '../rules-service/RulesService';
@@ -18,6 +20,15 @@ import { TaskJournal } from '../task-journal/TaskJournal';
 import { type LimitKeeper, PermissionDesk } from './PermissionDesk';
 
 const models = new TestModels();
+
+/** The addresses of an office that listens on 4517 of this computer's loopback address. */
+function officeAddresses(): OfficeAddresses {
+  const addresses = new OfficeAddresses(
+    mock<MachineAddresses>({ addresses: () => ['192.168.1.20'] }),
+  );
+  addresses.listening([4517], ['127.0.0.1']);
+  return addresses;
+}
 
 const REQUEST = {
   id: 'p1',
@@ -49,6 +60,7 @@ function deskOf(
     models.permissionPolicy,
     models.taskLifecycle,
     mock<SpecChangeService>({ approved: given.approved ?? (async () => undefined) }),
+    officeAddresses(),
     mock<FloorLead>({ answerMidTurn: given.answerMidTurn ?? (async () => ({ kind: 'user' })) }),
   );
 }
@@ -153,6 +165,111 @@ describe('PermissionDesk', () => {
         unknownType: { outcome: 'selected', optionId: 'ok' },
         entries: ['auto-denied', 'auto-allowed'],
       });
+    });
+  });
+
+  describe('the office’s own address', () => {
+    const options = [
+      { id: 'ok', name: 'Allow', kind: 'allow_once' as const },
+      { id: 'no', name: 'No', kind: 'reject_once' as const },
+    ];
+
+    /** A task on autopilot, with a standing rule that allows everything, and the director asked if anything reaches it. */
+    async function openDesk() {
+      const clock = new FixedClock();
+      const journal = new TaskJournal(
+        new InMemoryRepository([aTask({ status: 'working', levels: PRESET_LEVELS.autopilot })]),
+        new InMemoryTranscriptStore(),
+        new RecordingEvents(),
+        clock,
+        new SequentialIds(),
+        models.taskLifecycle,
+        models.agentActivities,
+        models.transcript,
+      );
+      await journal.load();
+      const reached = vi.fn();
+      const limits = {
+        broken: async () => {
+          reached('limits');
+          return undefined;
+        },
+        allowed: async () => {
+          reached('standing');
+          return { title: 'Always allow everything' };
+        },
+      };
+      return { journal, reached, permissions: deskOf(journal, clock, { limits }) };
+    }
+
+    it.each([
+      ['fetch', 'Fetch http://127.0.0.1:4517/api/snapshot', undefined],
+      ['fetch', 'Fetch', '{"url":"http://localhost:4517/api/commands/rules.add"}'],
+      ['execute', 'curl http://localhost:4517/api/snapshot', undefined],
+      ['execute', 'Run a command', 'curl -s 127.0.0.1:4517/api/snapshot'],
+      ['execute', 'Run a command', 'curl http://192.168.1.20:4517/'],
+    ] as const)(
+      'denies a %s request that names it (%s), before limits, standing rules and the director',
+      async (toolKind, title, detail) => {
+        // Arrange
+        const { journal, reached, permissions } = await openDesk();
+
+        // Act
+        const decision = await permissions.ask('task-1', {
+          id: 'p-1',
+          title,
+          toolKind,
+          options,
+          ...(detail ? { detail } : {}),
+        });
+
+        // Assert
+        expect({
+          decision,
+          reached: reached.mock.calls,
+          entries: ((await journal.transcript('task-1'))[0] ?? []).flatMap((entry) =>
+            entry.kind === 'permission' ? [[entry.outcome, entry.rule]] : [],
+          ),
+        }).toEqual({
+          decision: { outcome: 'selected', optionId: 'no' },
+          reached: [],
+          entries: [['auto-denied', OFFICE_ADDRESS_REFUSAL]],
+        });
+      },
+    );
+
+    it('cancels a request that names it when the request offers no way to refuse', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+
+      // Act
+      const decision = await permissions.ask('task-1', {
+        id: 'p-1',
+        title: 'curl http://localhost:4517/',
+        toolKind: 'execute',
+        options: [{ id: 'ok', name: 'Allow', kind: 'allow_once' }],
+      });
+
+      // Assert
+      expect(decision).toEqual({ outcome: 'cancelled' });
+    });
+
+    it('lets other local servers, other kinds of request and other addresses go ahead as before', async () => {
+      // Arrange
+      const { permissions } = await openDesk();
+      const ask = (toolKind: 'fetch' | 'execute' | 'read', title: string) =>
+        permissions.ask('task-1', { id: 'p-1', title, toolKind, options });
+
+      // Act
+      const decisions = [
+        await ask('fetch', 'Fetch http://127.0.0.1:5173/'),
+        await ask('execute', 'curl https://example.com:4517/'),
+        await ask('execute', 'npm test'),
+        await ask('read', 'Read /tmp/http://127.0.0.1:4517/notes'),
+      ];
+
+      // Assert
+      expect(decisions).toEqual(Array(4).fill({ outcome: 'selected', optionId: 'ok' }));
     });
   });
 

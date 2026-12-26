@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { aFloor } from '../../../../test/builders';
 import { FakeBrowserEngines, type FakeBrowserPage } from '../../../../test/FakeBrowserEngines';
 import { InMemoryRepository } from '../../../../test/InMemoryRepository';
+import { listeningOffice } from '../../../../test/ListeningOffice';
 import { TestModels } from '../../../../test/TestModels';
 import { FixedClock, RecordingEvents, SequentialIds } from '../../../../test/TestSystem';
 import type { OfficeDataFolder } from '../../../app/office-data-folder/OfficeDataFolder';
 import type { BrowserOpener } from '../../../domain/models/Browser';
 import type { Floor } from '../../../domain/models/Floor';
+import { OFFICE_ADDRESS_REFUSAL } from '../../../domain/models/OfficeAddresses';
 import { FloorBrowsers } from '../../../domain/services/floor-browsers/FloorBrowsers';
 import type { TaskTerminalAccess } from '../../../domain/services/task-terminal-access/TaskTerminalAccess';
 import type { OfficeTool } from '../office-tool/OfficeTool';
@@ -24,7 +26,7 @@ class PromptWebTools extends WebTools {
     access: TaskTerminalAccess,
     private readonly wait: (ms: number) => Promise<void>,
   ) {
-    super(browsers, access, new PageScripts(), new WebKeys());
+    super(browsers, access, new PageScripts(), new WebKeys(), listeningOffice(), models.browser);
   }
 
   protected override sleep(ms: number): Promise<void> {
@@ -125,6 +127,8 @@ describe('describeBrowserTabs', () => {
       mock<TaskTerminalAccess>(),
       new PageScripts(),
       new WebKeys(),
+      listeningOffice(),
+      models.browser,
     ).describeBrowserTabs([], undefined);
 
     // Assert
@@ -304,6 +308,80 @@ describe('WebTools', () => {
         refused('The floor browser could not open a tab: no Chrome'),
         refused('The floor browser could not open a tab: the floor is gone'),
       ]);
+    });
+  });
+
+  describe('the office’s own address', () => {
+    const OFFICE_URLS = [
+      'http://127.0.0.1:4517/',
+      'localhost:4517',
+      'http://[::1]:4517/api/snapshot',
+      '127.1:4517',
+      'http://2130706433:4517',
+      'http://0.0.0.0:4517',
+      'http://app.localhost:4517',
+      'http://192.168.1.20:4517/',
+    ];
+
+    it.each(OFFICE_URLS)(
+      'refuses web_open at %s before the permission desk is asked',
+      async (url) => {
+        // Arrange
+        const { call, asked, browsers } = setup();
+
+        // Act
+        const reply = await call('web_open', { url });
+
+        // Assert
+        expect({ reply, asked, opened: browsers.list('floor-1').length }).toEqual({
+          reply: refused(OFFICE_ADDRESS_REFUSAL),
+          asked: [],
+          opened: 0,
+        });
+      },
+    );
+
+    it.each(OFFICE_URLS)(
+      'refuses web_go to %s before the permission desk is asked',
+      async (url) => {
+        // Arrange
+        const { call, asked, userTab } = setup();
+        const { page } = await userTab();
+
+        // Act
+        const reply = await call('web_go', { url });
+
+        // Assert
+        expect({
+          reply,
+          asked,
+          navigations: page.calls.filter((made) => made.startsWith('navigate')),
+        }).toEqual({
+          reply: refused(OFFICE_ADDRESS_REFUSAL),
+          asked: [],
+          navigations: [],
+        });
+      },
+    );
+
+    it('lets agents go to other local servers, and back', async () => {
+      // Arrange
+      const { call, userTab } = setup();
+      const { page } = await userTab();
+
+      // Act
+      const replies = [];
+      for (const url of ['127.0.0.1:3000', 'localhost:5173', 'back'] as const)
+        replies.push(await call('web_go', { url }));
+
+      // Assert
+      expect({
+        refused: replies.filter((reply) => reply.isError),
+        navigations: page.calls.filter((made) => made.startsWith('navigate')),
+      }).toEqual({
+        refused: [],
+        navigations: ['navigate http://127.0.0.1:3000', 'navigate http://localhost:5173'],
+      });
     });
   });
 
@@ -878,7 +956,14 @@ describe('WebTools', () => {
         seat: async () => ({ floorId: 'floor-1', name: 'Ada', cwd: '/w' }),
         approve: async () => true,
       });
-      const waitFor = new WebTools(browsers, access, new PageScripts(), new WebKeys())
+      const waitFor = new WebTools(
+        browsers,
+        access,
+        new PageScripts(),
+        new WebKeys(),
+        listeningOffice(),
+        models.browser,
+      )
         .tools()
         .find((tool) => tool.name === 'web_wait_for');
       const started = Date.now();

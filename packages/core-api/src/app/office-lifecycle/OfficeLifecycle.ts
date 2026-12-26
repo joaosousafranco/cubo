@@ -11,6 +11,8 @@ import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventH
 import { MCP_PATH } from '../../communication/mcp/mcp.controller';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ToolGrants } from '../../communication/tools/tool-grants/ToolGrants';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { StorageFailure } from '../../domain/models/StorageFailure';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentRuntime } from '../../domain/ports/AgentRuntime';
@@ -71,6 +73,7 @@ export class OfficeLifecycle {
     private readonly runtime: AgentRuntime,
     private readonly journal: TaskJournal,
     private readonly hub: OfficeEventHub,
+    private readonly addresses: OfficeAddresses,
   ) {
     this.config = configService.get<OfficeConfig>(OFFICE_CONFIG_TOKEN)!;
   }
@@ -100,6 +103,12 @@ export class OfficeLifecycle {
     // Agents run on this computer: they reach the office's tools on the loopback address unless it listens elsewhere only.
     const toolsHost = ANY_OR_LOOPBACK.includes(host) ? '127.0.0.1' : host;
     this.grants.listen(`http://${this.bracketed(toolsHost)}:${port}${MCP_PATH}`);
+    // The office's own addresses, which no tool of an agent may reach: its port, the console's in development, and the
+    // names it was given.
+    this.addresses.listening(this.config.CUBO_DEV ? [port, port + DEV_WEB_PORT_OFFSET] : [port], [
+      host,
+      this.config.CUBO_HOST,
+    ]);
 
     const remote = !LOOPBACKS.includes(host);
     const shownHost = remote ? this.bracketed(host) : '127.0.0.1';

@@ -4,9 +4,12 @@ import { join } from 'node:path';
 
 import { Fail, mock, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { FakeCdpSocket } from '../../../test/FakeCdpSocket';
+import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { BrowserFailure } from '../../domain/models/BrowserFailure';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import type { BrowserPageEvents } from '../../domain/ports/BrowserEngines';
+import type { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import type { CdpSocket } from '../cdp-connection/CdpConnection';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
@@ -25,6 +28,7 @@ type Collaborators = {
   ) => Promise<Result<ChromeLaunch, BrowserFailure>>;
   readonly connect?: (endpoint: string) => Promise<Result<CdpSocket, BrowserFailure>>;
   readonly remove?: (path: string) => Promise<void>;
+  readonly office?: OfficeAddresses;
 };
 
 /** The engines over the collaborators a test fakes, and this computer's own for the rest. */
@@ -33,6 +37,7 @@ function enginesWith({
   launch,
   connect,
   remove,
+  office = listeningOffice(),
 }: Collaborators = {}): ChromeBrowserEngines {
   const locations = chromePath
     ? mock<ChromeLocations>({ find: chromePath })
@@ -42,7 +47,7 @@ function enginesWith({
     : new ChromeProcess(new ProfileHolders(new NodeProcesses()));
   const sockets = connect ? mock<CdpSockets>({ open: connect }) : new CdpSockets();
   const remover = remove ? mock<QuietRemover>({ remove }) : new QuietRemover();
-  return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields());
+  return new ChromeBrowserEngines(locations, chrome, sockets, remover, new CdpFields(), office);
 }
 
 type Replies = Record<string, Record<string, unknown> | { error: string }>;
@@ -84,9 +89,14 @@ function listener(): BrowserPageEvents & { heard: Heard } {
   };
 }
 
-async function started(socket = fakeChrome(), exited: Promise<void> = Promise.resolve()) {
+async function started(
+  socket = fakeChrome(),
+  exited: Promise<void> = Promise.resolve(),
+  office?: OfficeAddresses,
+) {
   const stops: string[] = [];
   const engines = enginesWith({
+    ...(office ? { office } : {}),
     chromePath: () => '/usr/bin/google-chrome',
     launch: async (path, profileDir) =>
       Ok({
@@ -124,6 +134,7 @@ describe('ChromeBrowserEngines', () => {
     // Assert
     expect(socket.sent.map((call) => [call.method, call.params])).toEqual([
       ['Target.setDiscoverTargets', { discover: true }],
+      ['Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }],
       ['Target.getTargets', {}],
       ['Target.closeTarget', { targetId: 'initial' }],
     ]);
@@ -134,7 +145,7 @@ describe('ChromeBrowserEngines', () => {
     const { socket, page } = await aPage();
 
     // Assert
-    expect([page.id, socket.methods().slice(3), onSession(socket, 'Page.enable')]).toEqual([
+    expect([page.id, socket.methods().slice(4), onSession(socket, 'Page.enable')]).toEqual([
       'target-1',
       ['Target.createTarget', 'Target.attachToTarget', 'Page.enable'],
       [{ params: {}, sessionId: 'session-1' }],
@@ -545,6 +556,196 @@ describe('ChromeBrowserEngines', () => {
     });
   });
 
+  describe('keeping off the office’s own address', () => {
+    const PATTERNS = [{ urlPattern: '*://*:4517/*' }];
+    const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+
+    /** What was sent on one target's session, in order. */
+    const sentOn = (socket: FakeCdpSocket, sessionId: string) =>
+      socket.sent
+        .filter((call) => call.sessionId === sessionId)
+        .map((call) => [call.method, call.params]);
+
+    it('holds a new page at its start, guards it, and only then lets it go on', async () => {
+      // Arrange
+      const { socket } = await started();
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'guard-1',
+        waitingForDebugger: true,
+        targetInfo: { targetId: 'target-1', type: 'page' },
+      });
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'guard-1')).toEqual([
+        ['Fetch.enable', { patterns: PATTERNS }],
+        ['Target.setAutoAttach', AUTO_ATTACH],
+        ['Runtime.runIfWaitingForDebugger', {}],
+      ]);
+    });
+
+    it('guards the frames and workers under a page the same way, and leaves alone what is not held', async () => {
+      // Arrange
+      const { socket } = await started();
+
+      // Act
+      socket.emit(
+        'Target.attachedToTarget',
+        {
+          sessionId: 'frame-1',
+          waitingForDebugger: false,
+          targetInfo: { targetId: 'frame', type: 'iframe' },
+        },
+        'guard-1',
+      );
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'frame-1')).toEqual([
+        ['Fetch.enable', { patterns: PATTERNS }],
+        ['Target.setAutoAttach', AUTO_ATTACH],
+      ]);
+    });
+
+    it('fails a request to the office, a redirect hop to it, and lets every other request go on', async () => {
+      // Arrange
+      const { socket } = await started();
+      const paused = (requestId: string, url: string) =>
+        socket.emit('Fetch.requestPaused', { requestId, request: { url } }, 'guard-1');
+
+      // Act
+      paused('r-1', 'http://127.0.0.1:4517/api/snapshot');
+      paused('r-2', 'http://localhost:5173/app.js');
+      paused('r-3', 'https://example.com/');
+      paused('r-4', 'http://192.168.1.20:4517/');
+      paused('r-5', 'http://[::1]:4517/redirected');
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'guard-1')).toEqual([
+        ['Fetch.failRequest', { requestId: 'r-1', errorReason: 'BlockedByClient' }],
+        ['Fetch.continueRequest', { requestId: 'r-2' }],
+        ['Fetch.continueRequest', { requestId: 'r-3' }],
+        ['Fetch.failRequest', { requestId: 'r-4', errorReason: 'BlockedByClient' }],
+        ['Fetch.failRequest', { requestId: 'r-5', errorReason: 'BlockedByClient' }],
+      ]);
+    });
+
+    it('pauses every request when the office listens on a default web port, and the dev port as well', async () => {
+      // Arrange
+      const web = listeningOffice();
+      web.listening([443, 4518], ['127.0.0.1']);
+      const { socket } = await started(fakeChrome(), Promise.resolve(), web);
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'guard-1',
+        targetInfo: { targetId: 'target-1', type: 'page' },
+      });
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'guard-1')[0]).toEqual([
+        'Fetch.enable',
+        { patterns: [{ urlPattern: '*' }, { urlPattern: '*://*:4518/*' }] },
+      ]);
+    });
+
+    it('guards nothing, but still lets pages go on, before the office listens', async () => {
+      // Arrange
+      const idle = new OfficeAddresses(mock<MachineAddresses>({ addresses: () => [] }));
+      const { socket } = await started(fakeChrome(), Promise.resolve(), idle);
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'guard-1',
+        waitingForDebugger: true,
+        targetInfo: { targetId: 'target-1', type: 'page' },
+      });
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'guard-1').map(([method]) => method)).toEqual([
+        'Target.setAutoAttach',
+        'Runtime.runIfWaitingForDebugger',
+      ]);
+    });
+
+    it.each(['Fetch.enable', 'Target.setAutoAttach'])(
+      'never lets a target go on when %s fails for it, and closes it',
+      async (method) => {
+        // Arrange
+        const failing = new FakeCdpSocket((call) =>
+          call.method === method && call.sessionId === 'guard-1' ? { error: 'No' } : {},
+        );
+        const { socket: guarded } = await started(failing);
+
+        // Act
+        guarded.emit('Target.attachedToTarget', {
+          sessionId: 'guard-1',
+          waitingForDebugger: true,
+          targetInfo: { targetId: 'target-1', type: 'page' },
+        });
+        await flush();
+
+        // Assert
+        expect({
+          resumed: sentOn(guarded, 'guard-1').some(
+            ([sent]) => sent === 'Runtime.runIfWaitingForDebugger',
+          ),
+          closed: guarded.sent.filter((call) => call.method === 'Target.closeTarget').at(-1)
+            ?.params,
+        }).toEqual({ resumed: false, closed: { targetId: 'target-1' } });
+      },
+    );
+
+    it('lets a worker go on although Chrome has no Fetch for it: its requests come through its page', async () => {
+      // Arrange
+      const failing = new FakeCdpSocket((call) =>
+        call.method === 'Fetch.enable' ? { error: "'Fetch.enable' wasn't found" } : {},
+      );
+      const { socket } = await started(failing);
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'worker-1',
+        waitingForDebugger: true,
+        targetInfo: { targetId: 'worker', type: 'worker' },
+      });
+      await flush();
+
+      // Assert
+      expect(sentOn(socket, 'worker-1').map(([method]) => method)).toEqual([
+        'Fetch.enable',
+        'Target.setAutoAttach',
+        'Runtime.runIfWaitingForDebugger',
+      ]);
+    });
+
+    it('does not start a browser it cannot guard', async () => {
+      // Arrange
+      const socket = fakeChrome({ 'Target.setAutoAttach': { error: 'Old Chrome' } });
+      const engines = enginesWith({
+        chromePath: () => 'chrome',
+        launch: async () =>
+          Ok({ endpoint: 'ws://x', exited: Promise.resolve(), stop: () => undefined }),
+        connect: async () => Ok(socket),
+      });
+
+      // Act
+      const [engine, failure] = await engines.launch('/p', listener());
+
+      // Assert
+      expect([engine, failure, socket.closed]).toEqual([
+        undefined,
+        new BrowserFailure('Old Chrome'),
+        true,
+      ]);
+    });
+  });
+
   describe('following a browser that runs already', () => {
     const PAGES = {
       'Target.getTargets': {
@@ -584,6 +785,28 @@ describe('ChromeBrowserEngines', () => {
         opened: ['app from ? http://localhost:3000/', 'cart from ? http://x/cart'],
         closedPages: [],
       });
+    });
+
+    it('leaves a browser it only follows unguarded: it is not the office’s to hold back', async () => {
+      // Arrange
+      const { socket } = await following();
+
+      // Act
+      socket.emit('Target.attachedToTarget', {
+        sessionId: 'theirs-1',
+        waitingForDebugger: true,
+        targetInfo: { targetId: 'app', type: 'page' },
+      });
+      socket.emit('Fetch.requestPaused', {
+        requestId: 'r',
+        request: { url: 'http://127.0.0.1:4517/' },
+      });
+      await flush();
+
+      // Assert
+      expect(
+        socket.methods().filter((method) => /^(Fetch|Runtime)\.|AutoAttach/.test(method)),
+      ).toEqual([]);
     });
 
     it('only lets go of it when closed, leaving the browser running, and says nothing of its end', async () => {
@@ -707,7 +930,11 @@ describe('ChromeBrowserEngines', () => {
       const { socket } = await started(fakeChrome({ 'Target.getTargets': { error: 'No' } }));
 
       // Assert
-      expect(socket.methods()).toEqual(['Target.setDiscoverTargets', 'Target.getTargets']);
+      expect(socket.methods()).toEqual([
+        'Target.setDiscoverTargets',
+        'Target.setAutoAttach',
+        'Target.getTargets',
+      ]);
     });
 
     describe('on this computer', () => {

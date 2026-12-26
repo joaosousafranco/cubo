@@ -61,6 +61,7 @@ import { SystemFileOpener } from '../../adapters/system-file-opener/SystemFileOp
 import { WebSkillSources } from '../../adapters/web-skill-sources/WebSkillSources';
 import { WhisperModelLoader } from '../../adapters/whisper-model-loader/WhisperModelLoader';
 import { WhisperSpeechModel } from '../../adapters/whisper-speech-model/WhisperSpeechModel';
+import { OfficeAddresses } from '../../domain/models/OfficeAddresses';
 import { AppCommands } from '../../domain/ports/AppCommands';
 import { AppFolders } from '../../domain/ports/AppFolders';
 import { AttachmentStore } from '../../domain/ports/AttachmentStore';
@@ -80,6 +81,7 @@ import { GitChanges } from '../../domain/ports/GitChanges';
 import { HarnessRuntime } from '../../domain/ports/HarnessRuntime';
 import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
+import { MachineAddresses } from '../../domain/ports/MachineAddresses';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
@@ -216,6 +218,9 @@ export const adaptersProviders: Provider[] = [
   { provide: GitChanges, useClass: GitChangesReader },
   { provide: IdGenerator, useClass: RandomIds },
   { provide: Machine, useClass: NodeMachine },
+  { provide: MachineAddresses, useClass: NodeMachine },
+  // Not an adapter: the office's own addresses, which adapters and tools check against, built over the machine's.
+  OfficeAddresses,
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },

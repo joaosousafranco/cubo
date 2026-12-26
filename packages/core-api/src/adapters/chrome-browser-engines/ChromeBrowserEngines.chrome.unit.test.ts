@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { listeningOffice } from '../../../test/ListeningOffice';
 import type { BrowserFrame } from '../../domain/models/Browser';
 import { CdpFields } from '../cdp-fields/CdpFields';
 import { CdpSockets } from '../cdp-sockets/CdpSockets';
@@ -24,6 +26,7 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       new CdpSockets(),
       new QuietRemover(),
       new CdpFields(),
+      listeningOffice(),
     );
     const changes: string[] = [];
     const [engine, failure] = await engines.launch(join(folder, 'profile'), {
@@ -67,6 +70,89 @@ describe.skipIf(!chrome)('ChromeBrowserEngines with this computer’s Chrome', (
       title: ['XP test', undefined],
       shot: true,
       frame: [640, 480, true],
+    });
+  });
+
+  it('keeps pages, redirects, frames and scripts off the office’s own address, and not off other local servers', async () => {
+    // Arrange: a stand-in for the office, and a site that redirects to it.
+    const listen = (server: Server) =>
+      new Promise<number>((resolve) =>
+        server.listen(0, '127.0.0.1', () => {
+          const address = server.address();
+          resolve(typeof address === 'object' && address ? address.port : 0);
+        }),
+      );
+    const reached: string[] = [];
+    const office = createServer((request, response) => {
+      reached.push(request.url ?? '');
+      response.end('the office');
+    });
+    const officePort = await listen(office);
+    const site = createServer((request, response) => {
+      if (request.url === '/redirect')
+        return response
+          .writeHead(302, { location: `http://127.0.0.1:${officePort}/redirected` })
+          .end();
+      return response.writeHead(200, { 'access-control-allow-origin': '*' }).end('the site');
+    });
+    const sitePort = await listen(site);
+    const folder = mkdtempSync(join(tmpdir(), 'xpo-real-chrome-'));
+    const addresses = listeningOffice();
+    addresses.listening([officePort], ['127.0.0.1']);
+    const engines = new ChromeBrowserEngines(
+      new ChromeLocations(),
+      new ChromeProcess(new ProfileHolders(new NodeProcesses())),
+      new CdpSockets(),
+      new QuietRemover(),
+      new CdpFields(),
+      addresses,
+    );
+    const [engine, failure] = await engines.launch(join(folder, 'profile'), {
+      changed: () => undefined,
+      opened: () => undefined,
+      closed: () => undefined,
+      ended: () => undefined,
+    });
+    if (!engine) throw new Error(String(failure?.message));
+    const [page] = await engine.newPage('about:blank');
+    if (!page) throw new Error('no page');
+    const office_ = `http://127.0.0.1:${officePort}`;
+
+    // Act: from a page of the site first, so a blocked request is the guard's doing and not an error page's.
+    await page.navigate(`http://127.0.0.1:${sitePort}/page`);
+    const [script] = await page.evaluate(
+      `fetch('${office_}/script').then(() => 'reached', () => 'blocked')`,
+    );
+    const [frame] = await page.evaluate(
+      `new Promise((resolve) => { const f = document.createElement('iframe'); f.onload = () => resolve('loaded'); f.src = '${office_}/frame'; document.body.append(f); })`,
+    );
+    const [worker] = await page.evaluate(
+      `new Promise((resolve) => { const w = new Worker(URL.createObjectURL(new Blob(["fetch('${office_}/worker').then(() => postMessage('reached'), () => postMessage('blocked'))"]))); w.onmessage = (e) => resolve(e.data); })`,
+    );
+    const [other] = await page.evaluate(
+      `fetch('http://127.0.0.1:${sitePort}/other').then((r) => r.text())`,
+    );
+    const [, redirected] = await page.navigate(`http://127.0.0.1:${sitePort}/redirect`);
+    await engine.close();
+    await new Promise((resolve) => office.close(resolve));
+    await new Promise((resolve) => site.close(resolve));
+    rmSync(folder, { recursive: true, force: true });
+
+    // Assert
+    expect({
+      redirected: redirected?.message.includes('ERR_BLOCKED_BY_CLIENT'),
+      script,
+      frame,
+      worker,
+      other,
+      reached,
+    }).toEqual({
+      redirected: true,
+      script: 'blocked',
+      frame: 'loaded',
+      worker: 'blocked',
+      other: 'the site',
+      reached: [],
     });
   });
 });
