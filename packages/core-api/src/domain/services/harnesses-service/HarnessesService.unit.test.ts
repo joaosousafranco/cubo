@@ -90,7 +90,14 @@ describe('HarnessesService', () => {
 
     it('keeps the stored value of a variable an update sends with no value', async () => {
       // Arrange
-      const office = testOffice({ harnesses: [aHarness({ env: { API_KEY: 'stored' } })] });
+      const office = testOffice({
+        harnesses: [
+          aHarness({
+            launch: { kind: 'command', command: INPUT.command, args: INPUT.args },
+            env: { API_KEY: 'stored' },
+          }),
+        ],
+      });
 
       // Act
       const [harness] = await office.harnessesService.update('harness-1', {
@@ -100,6 +107,20 @@ describe('HarnessesService', () => {
 
       // Assert
       expect(harness?.env).toEqual({ API_KEY: 'stored', NEW: 'x' });
+    });
+
+    it('drops the stored values of a harness an update points at another program', async () => {
+      // Arrange
+      const office = testOffice({ harnesses: [aHarness({ env: { API_KEY: 'stored' } })] });
+
+      // Act
+      const [harness] = await office.harnessesService.update('harness-1', {
+        ...INPUT,
+        env: { API_KEY: '' },
+      });
+
+      // Assert
+      expect(harness?.env).toEqual({ API_KEY: '' });
     });
 
     it('maps tiers to models on a built-in harness, and refuses a bad map or an unknown harness', async () => {

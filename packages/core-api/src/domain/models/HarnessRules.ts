@@ -198,12 +198,14 @@ export class HarnessRules {
     if (failure) {
       return Fail(failure);
     }
+    // Another program must not get the values kept for the old one.
+    const stored = this.relaunches(harness, valid) ? {} : harness.env;
     return Ok({
       ...this.withoutProbe(harness),
       name: valid.name,
       description: valid.description ?? harness.description,
       launch: { kind: 'command', command: valid.command, args: valid.args ?? [] },
-      env: valid.env ? this.keepStored(harness.env, valid.env) : harness.env,
+      env: valid.env ? this.keepStored(stored, valid.env) : stored,
       modeMap: valid.modeMap ?? harness.modeMap,
     });
   }

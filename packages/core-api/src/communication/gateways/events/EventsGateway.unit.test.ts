@@ -122,6 +122,12 @@ describe('EventsGateway', () => {
       it.each([
         ['without the token', '/api/events', {}, 'unauthorized'],
         ['for another host', `/api/events?token=${TOKEN}`, { host: 'evil.test' }, 'wrong-host'],
+        [
+          'from another site',
+          `/api/events?token=${TOKEN}`,
+          { origin: 'https://example.org' },
+          'wrong-origin',
+        ],
       ])('closes a client %s before it hears anything', async (_case, path, headers, reason) => {
         // Act
         const client = connect(path, 1, headers);

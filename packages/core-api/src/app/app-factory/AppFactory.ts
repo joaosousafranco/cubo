@@ -44,6 +44,8 @@ export class AppFactory {
   async create({ appModule, logger }: AppStart): Promise<INestApplication> {
     const existentApp = await this.nestFactory.create<NestExpressApplication>(appModule, {
       rawBody: false,
+      // Commands are JSON only: no form body is ever parsed (`createApp` adds the JSON parser).
+      bodyParser: false,
       bufferLogs: true,
       logger,
     });

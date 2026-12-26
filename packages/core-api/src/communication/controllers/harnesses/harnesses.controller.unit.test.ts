@@ -1,6 +1,7 @@
-import { Fail, mock } from '@jsfsi-core/ts-crossplatform';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
 import type { INestApplication } from '@nestjs/common';
-
+import request from 'supertest';
+import { aHarness } from '../../../../test/builders';
 import {
   answering,
   communicationTestingApp,
@@ -44,6 +45,16 @@ describe('HarnessesController', () => {
   describePassThroughCommands(
     () => app,
     [
+      ['harnesses.remove', { harnessId: 'h-1' }, () => harnesses.remove, ['h-1']],
+      ['harnesses.signIns', {}, () => harnesses.signIns, []],
+      ['harnesses.signOut', {}, () => harnesses.signOutEverywhere, []],
+    ],
+  );
+
+  describe('answers that carry a harness', () => {
+    const stored = aHarness({ id: 'h-1', env: { API_KEY: 'secret-value-123' } });
+
+    it.each([
       ['harnesses.create', harness, () => harnesses.create, [harness]],
       [
         'harnesses.update',
@@ -53,9 +64,9 @@ describe('HarnessesController', () => {
       ],
       [
         'harnesses.setEnvironment',
-        { harnessId: 'h-1', env: { KEY: 'v' } },
+        { harnessId: 'h-1', env: { API_KEY: 'x' } },
         () => harnesses.setEnvironment,
-        ['h-1', { KEY: 'v' }],
+        ['h-1', { API_KEY: 'x' }],
       ],
       [
         'harnesses.setTierMap',
@@ -69,7 +80,6 @@ describe('HarnessesController', () => {
         () => harnesses.setCompaction,
         ['h-1', { mode: 'off' }],
       ],
-      ['harnesses.remove', { harnessId: 'h-1' }, () => harnesses.remove, ['h-1']],
       ['harnesses.probe', { harnessId: 'h-1' }, () => harnesses.probe, ['h-1']],
       [
         'harnesses.authenticate',
@@ -77,10 +87,59 @@ describe('HarnessesController', () => {
         () => harnesses.authenticate,
         ['h-1', 'browser'],
       ],
-      ['harnesses.signIns', {}, () => harnesses.signIns, []],
-      ['harnesses.signOut', {}, () => harnesses.signOutEverywhere, []],
-    ],
-  );
+    ])(
+      '%s answers the harness by environment names, never values',
+      async (name, body, method, args) => {
+        // Arrange
+        vi.mocked(method()).mockResolvedValue(Ok(stored));
+
+        // Act
+        const result = await runCommand(app, name, body);
+
+        // Assert
+        const { env: _env, ...rest } = stored;
+        expect({
+          result,
+          leaksValue: JSON.stringify(result).includes('secret-value-123'),
+          calls: vi.mocked(method()).mock.calls,
+        }).toEqual({
+          result: { ok: true, value: { ...rest, envNames: ['API_KEY'] } },
+          leaksValue: false,
+          calls: [args],
+        });
+      },
+    );
+
+    it('answers a failure as it is', async () => {
+      // Arrange
+      vi.mocked(harnesses.probe).mockResolvedValue(Fail(new HarnessNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'harnesses.probe', { harnessId: 'nope' });
+
+      // Assert
+      expect(result).toEqual({
+        ok: false,
+        failure: { name: 'HarnessNotFoundFailure', harnessId: 'nope' },
+      });
+    });
+  });
+
+  describe('a form-encoded body', () => {
+    it('never runs a command: commands take JSON only', async () => {
+      // Act
+      const response = await request(app.getHttpServer())
+        .post('/api/commands/harnesses.remove')
+        .type('form')
+        .send({ harnessId: 'h-1' });
+
+      // Assert
+      expect({ calls: vi.mocked(harnesses.remove).mock.calls, body: response.body }).toEqual({
+        calls: [],
+        body: { ok: false, failure: expect.objectContaining({ name: 'InvalidCommandFailure' }) },
+      });
+    });
+  });
 
   describe('#harnesses.signOut', () => {
     describe('happy path', () => {

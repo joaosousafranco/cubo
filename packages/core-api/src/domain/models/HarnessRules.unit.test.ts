@@ -100,7 +100,40 @@ describe('HarnessRules', () => {
         ...custom!,
         name: 'B',
         launch: { kind: 'command', command: 'b', args: ['acp'] },
+        env: {},
       });
+    });
+
+    it('keeps the stored values of a variable left blank while the launch stays the same', () => {
+      const [custom] = models.harnessRules.createCustomHarness('h1', {
+        name: 'A',
+        command: 'a',
+        env: { X: '1' },
+      });
+
+      const [updated] = models.harnessRules.updateHarness(custom!, {
+        name: 'B',
+        command: 'a',
+        env: { X: '' },
+      });
+
+      expect(updated!.env).toEqual({ X: '1' });
+    });
+
+    it('drops the stored values when the launch changes, keeping only what is typed', () => {
+      const [custom] = models.harnessRules.createCustomHarness('h1', {
+        name: 'A',
+        command: 'a',
+        env: { X: '1', Y: '2' },
+      });
+
+      const [updated] = models.harnessRules.updateHarness(custom!, {
+        name: 'A',
+        command: 'b',
+        env: { X: '', Y: 'typed' },
+      });
+
+      expect(updated!.env).toEqual({ X: '', Y: 'typed' });
     });
 
     it('clears the arguments when an update brings none', () => {

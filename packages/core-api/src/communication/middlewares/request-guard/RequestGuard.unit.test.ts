@@ -432,6 +432,82 @@ describe('RequestGuard', () => {
         expect(verdict).toBe('unauthorized');
       });
 
+      it.each([
+        ['another site', 'https://example.org'],
+        ['another local port', 'http://127.0.0.1:9999'],
+      ])('refuses a request that comes from %s, token or not', async (_name, origin) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdicts = await Promise.all(
+          ['/api/commands/tasks.create', '/api/events'].map((url) =>
+            guard.check({
+              method: 'POST',
+              host: 'localhost',
+              url: `${url}?token=${TOKEN}`,
+              authorization: `Bearer ${TOKEN}`,
+              origin,
+            }),
+          ),
+        );
+
+        // Assert
+        expect(verdicts).toEqual(['wrong-origin', 'wrong-origin']);
+      });
+
+      it('lets the console’s own origin and a request without an origin through', async () => {
+        // Arrange
+        const guard = await guardOn();
+        const request = {
+          host: 'localhost',
+          url: '/api/snapshot',
+          authorization: `Bearer ${TOKEN}`,
+        };
+
+        // Act
+        const verdicts = await Promise.all([
+          guard.check({ ...request, origin: 'http://127.0.0.1:4517' }),
+          guard.check(request),
+        ]);
+
+        // Assert
+        expect(verdicts).toEqual(['allowed', 'allowed']);
+      });
+
+      it.each(['/api/snapshot', '/api/commands/tasks.create', '/api/EVENTS/more'])(
+        'takes the token in the address only on the live sockets, not on %s',
+        async (path) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            host: 'localhost',
+            url: `${path}?token=${TOKEN}`,
+            authorization: undefined,
+          });
+
+          // Assert
+          expect(verdict).toBe('unauthorized');
+        },
+      );
+
+      it('takes the token in the address on the browser view socket', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/api/browser?token=${TOKEN}&tabId=t1`,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
       it('refuses a sandboxed page’s requests to the office, token or not', async () => {
         // Arrange
         const guard = await guardOn();

@@ -5,6 +5,7 @@ import { Fail, Ok } from '@jsfsi-core/ts-crossplatform';
 import { HarnessesService } from '../../../domain/services/harnesses-service/HarnessesService';
 import { Command, CommandInput, CommandsController } from '../commands/command.decorator';
 import { commandResult } from '../commands/commands.mappers';
+import { harnessAnswer } from './harnesses.mappers';
 
 @CommandsController()
 export class HarnessesController {
@@ -14,14 +15,14 @@ export class HarnessesController {
   async create(
     @CommandInput('harnesses.create') input: ParsedCommand<'harnesses.create'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.create(input));
+    return commandResult(harnessAnswer(await this.harnesses.create(input)));
   }
 
   @Command('harnesses.update')
   async update(
     @CommandInput('harnesses.update') { harnessId, ...input }: ParsedCommand<'harnesses.update'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.update(harnessId, input));
+    return commandResult(harnessAnswer(await this.harnesses.update(harnessId, input)));
   }
 
   @Command('harnesses.setEnvironment')
@@ -31,7 +32,7 @@ export class HarnessesController {
       env,
     }: ParsedCommand<'harnesses.setEnvironment'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.setEnvironment(harnessId, env));
+    return commandResult(harnessAnswer(await this.harnesses.setEnvironment(harnessId, env)));
   }
 
   @Command('harnesses.setTierMap')
@@ -41,7 +42,7 @@ export class HarnessesController {
       tierMap,
     }: ParsedCommand<'harnesses.setTierMap'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.setTierMap(harnessId, tierMap));
+    return commandResult(harnessAnswer(await this.harnesses.setTierMap(harnessId, tierMap)));
   }
 
   @Command('harnesses.setCompaction')
@@ -51,7 +52,7 @@ export class HarnessesController {
       compaction,
     }: ParsedCommand<'harnesses.setCompaction'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.setCompaction(harnessId, compaction));
+    return commandResult(harnessAnswer(await this.harnesses.setCompaction(harnessId, compaction)));
   }
 
   @Command('harnesses.remove')
@@ -65,7 +66,7 @@ export class HarnessesController {
   async probe(
     @CommandInput('harnesses.probe') { harnessId }: ParsedCommand<'harnesses.probe'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.probe(harnessId));
+    return commandResult(harnessAnswer(await this.harnesses.probe(harnessId)));
   }
 
   @Command('harnesses.authenticate')
@@ -75,7 +76,7 @@ export class HarnessesController {
       methodId,
     }: ParsedCommand<'harnesses.authenticate'>,
   ): Promise<CommandResult> {
-    return commandResult(await this.harnesses.authenticate(harnessId, methodId));
+    return commandResult(harnessAnswer(await this.harnesses.authenticate(harnessId, methodId)));
   }
 
   @Command('harnesses.signIns')

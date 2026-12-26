@@ -121,7 +121,9 @@ describe('AppFactory', () => {
         setUp: setUpApp.mock.calls,
       }).toEqual({
         created: app,
-        create: [[AppModule, { rawBody: false, bufferLogs: true, logger: quietLogger }]],
+        create: [
+          [AppModule, { rawBody: false, bodyParser: false, bufferLogs: true, logger: quietLogger }],
+        ],
         disable: [['x-powered-by']],
         adapter: true,
         setUp: [[{ existentApp, existentLogger: quietLogger }]],

@@ -12,6 +12,9 @@ import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 /** The one route that takes no token: a console swaps its launch code there for the token and a key. */
 export const PAIRING_PATH = '/api/pair';
 
+/** The sockets a browser opens with its token in the address, as it cannot set a header on them. */
+const SOCKET_PATHS: ReadonlySet<string> = new Set(['/api/events', '/api/browser']);
+
 /** The addresses the office listens on when only this machine may reach it. */
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', 'localhost', '::1']);
 
@@ -31,9 +34,10 @@ export type GuardVerdict = 'allowed' | 'wrong-host' | 'wrong-origin' | 'unauthor
 /**
  * Who may talk to the office. Unless it listens for remote access (`CUBO_HOST` other than a loopback address), only a
  * request for a loopback host gets through, which keeps a web page from reaching it through DNS rebinding. Every `/api/`
- * request carries the office's token: as a bearer header, a `token` query parameter (the event stream), or in the path
+ * request carries the office's token: as a bearer header, a `token` query parameter (the live sockets only), or in the path
  * of a raw file. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
- * Its `Origin` must be the console's, which only tells a browser's own page from another page: the code is the proof,
+ * A request that carries an `Origin` must carry the console's, on every route; one without it (an agent, the command
+ * line) is not a page. This only tells a browser's own page from another page: the token (or, for pairing, the code) is the proof,
  * since any program can write an `Origin` header.
  */
 @Injectable()
@@ -64,8 +68,12 @@ export class RequestGuard {
     if (raw) return this.matches(raw[1]!, token) ? 'allowed' : 'unauthorized';
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';
-    const presented =
-      this.bearerToken(request.authorization) ?? url.searchParams.get('token') ?? '';
+    // A page of another origin, such as a site the person has open in the same browser, is not the console.
+    if (request.origin !== undefined && !this.origins.allows(request.origin, request.host))
+      return 'wrong-origin';
+    // Only the two live sockets, which a browser cannot give a header, take the token in the address.
+    const queryToken = SOCKET_PATHS.has(path.toLowerCase()) ? url.searchParams.get('token') : null;
+    const presented = this.bearerToken(request.authorization) ?? queryToken ?? '';
     return this.matches(presented, token) ? 'allowed' : 'unauthorized';
   }
 
