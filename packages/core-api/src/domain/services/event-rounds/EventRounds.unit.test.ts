@@ -520,6 +520,8 @@ describe('EventRounds', () => {
     const SATURDAY = new Date(2026, 11, 12, 10, 0).toISOString();
     const MONDAY = new Date(2026, 11, 14, 9, 0).toISOString();
     const WORKDAYS = { days: [1, 2, 3, 4, 5], from: 540, to: 1080 };
+    /** Far past the cap: the cap does not depend on the count, and a test stays fast. */
+    const HELD_FLOOD = 300;
     const closed = async () => {
       const test = await office([anAutomation({ hours: WORKDAYS })]);
       test.clock.set(SATURDAY);
@@ -630,7 +632,7 @@ describe('EventRounds', () => {
       ).toEqual([['queued', undefined]]);
     });
 
-    it('keeps at most 20 held events whatever their number, and counts the rest as dropped (TM-30)', async () => {
+    it('keeps at most 20 held events however many come, and counts the rest as dropped (TM-30)', async () => {
       // Arrange
       const test = await closed();
       const [task] = test.journal.all();
@@ -643,7 +645,7 @@ describe('EventRounds', () => {
       });
 
       // Act
-      for (let index = 1; index <= 10_000; index += 1)
+      for (let index = 1; index <= HELD_FLOOD; index += 1)
         await test.eventRounds.offer(task!, event(index));
       test.clock.set(MONDAY);
       await test.eventRounds.drain();
@@ -653,9 +655,9 @@ describe('EventRounds', () => {
       const prompt = test.prompts()[0]!;
       expect({
         count: prompt.includes('20 events, newest first.'),
-        dropped: prompt.includes('9980 earlier events were dropped.'),
-        oldest: prompt.includes('"evt-9980"'),
-        kept: prompt.includes('"evt-9981"'),
+        dropped: prompt.includes(`${HELD_FLOOD - MAX_WAITING_EVENTS} earlier events were dropped.`),
+        oldest: prompt.includes(`"evt-${HELD_FLOOD - MAX_WAITING_EVENTS}"`),
+        kept: prompt.includes(`"evt-${HELD_FLOOD - MAX_WAITING_EVENTS + 1}"`),
       }).toEqual({ count: true, dropped: true, oldest: false, kept: true });
     });
 
