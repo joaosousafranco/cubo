@@ -54,6 +54,13 @@ type Draft = {
   readonly from: string;
   readonly to: string;
   readonly who: string;
+  /** Rounds also start when an event arrives. */
+  readonly eventOn: boolean;
+  readonly eventSource: string;
+  /** The event types, comma separated; empty for every type. */
+  readonly eventTypes: string;
+  /** The data fields the user let through; kept as they are while editing. */
+  readonly eventFields: readonly string[] | undefined;
 };
 
 function draftOf(
@@ -61,6 +68,7 @@ function draftOf(
   repeat: RepeatView | undefined,
   firstCheck: string,
   firstStep: string,
+  firstSource: string,
 ): Draft {
   const trigger = repeat?.trigger;
   return {
@@ -76,6 +84,10 @@ function draftOf(
     from: officeClock.clockText(repeat?.hours?.from ?? 540),
     to: officeClock.clockText(repeat?.hours?.to ?? 1080),
     who: 'auto',
+    eventOn: repeat?.onEvent !== undefined,
+    eventSource: repeat?.onEvent?.sourceId ?? firstSource,
+    eventTypes: repeat?.onEvent?.types.join(', ') ?? '',
+    eventFields: repeat?.onEvent?.fields,
   };
 }
 
@@ -105,6 +117,18 @@ function repeatOf(repeats: Repeats, draft: Draft) {
     everySeconds: Number(draft.minutes) * 60,
     ...(draft.command.trim() ? { check: draft.command.trim() } : {}),
     ...(trigger ? { trigger } : {}),
+    ...(draft.eventOn
+      ? {
+          onEvent: {
+            sourceId: draft.eventSource,
+            types: draft.eventTypes
+              .split(',')
+              .map((type) => type.trim())
+              .filter((type) => type !== ''),
+            ...(draft.eventFields ? { fields: [...draft.eventFields] } : {}),
+          },
+        }
+      : {}),
     ...(draft.hoursOn
       ? {
           hours: {
@@ -135,8 +159,15 @@ function AutomationForm({
   const snapshot = useSnapshot();
   const checks = repeats.floorChecks(snapshot, floorId);
   const steps = floorApps.appSteps(snapshot, floorId);
+  const sources = snapshot.eventSources;
   const [draft, setDraft] = useState(() =>
-    draftOf(officeClock, task?.repeat, checks[0]?.id ?? '', steps[0]?.key ?? ''),
+    draftOf(
+      officeClock,
+      task?.repeat,
+      checks[0]?.id ?? '',
+      steps[0]?.key ?? '',
+      sources[0]?.id ?? '',
+    ),
   );
   const [saving, setSaving] = useState(false);
   const set = (changes: Partial<Draft>) => setDraft((current) => ({ ...current, ...changes }));
@@ -149,6 +180,7 @@ function AutomationForm({
     minutes <= 1440 &&
     (draft.trigger !== 'failingCheck' || draft.ruleId !== '') &&
     (draft.trigger !== 'app' || draft.appStep !== '') &&
+    (!draft.eventOn || draft.eventSource !== '') &&
     (!draft.hoursOn || hoursReady(repeats, draft));
 
   const save = async (event: FormEvent) => {
@@ -280,6 +312,48 @@ function AutomationForm({
       )}
       <div className="flex flex-col gap-2">
         <Label className="flex items-center gap-2 font-normal">
+          <Switch checked={draft.eventOn} onCheckedChange={(eventOn) => set({ eventOn })} />
+          {t('automations.eventOn')}
+        </Label>
+        {draft.eventOn && (
+          <div className="flex flex-col gap-3 pl-11">
+            {sources.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('automations.eventSourceNone')}</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="automation-event-source">{t('automations.eventSource')}</Label>
+                <NativeSelect
+                  id="automation-event-source"
+                  value={draft.eventSource}
+                  onChange={(event) => set({ eventSource: event.target.value })}
+                >
+                  {sources.map((source) => (
+                    <option key={source.id} value={source.id}>
+                      {source.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="automation-event-types">{t('automations.eventTypes')}</Label>
+              <Input
+                id="automation-event-types"
+                value={draft.eventTypes}
+                placeholder="deploy.failed, alert"
+                onChange={(event) => set({ eventTypes: event.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">{t('automations.eventTypesHint')}</p>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t('automations.eventMode')}: {t('automations.eventModeCareful')}
+            </p>
+            <p className="text-xs text-muted-foreground">{t('automations.eventCareful')}</p>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label className="flex items-center gap-2 font-normal">
           <Switch checked={draft.hoursOn} onCheckedChange={(hoursOn) => set({ hoursOn })} />
           {t('automations.hoursOn')}
         </Label>
@@ -379,6 +453,21 @@ function triggerText(
   repeat: RepeatView,
   checkTitle: (ruleId: string) => string | undefined,
   stepLabel: (appId: string, command: string) => string | undefined,
+  sourceName: (sourceId: string) => string | undefined,
+  t: TFunction,
+): string {
+  const text = scheduleText(repeat, checkTitle, stepLabel, t);
+  return repeat.onEvent
+    ? `${text} · ${t('automations.onEvent', {
+        source: sourceName(repeat.onEvent.sourceId) ?? t('automations.goneSource'),
+      })}`
+    : text;
+}
+
+function scheduleText(
+  repeat: RepeatView,
+  checkTitle: (ruleId: string) => string | undefined,
+  stepLabel: (appId: string, command: string) => string | undefined,
   t: TFunction,
 ): string {
   const every = everyText(repeat.everySeconds, t);
@@ -424,13 +513,15 @@ function RoundDots({ rounds }: { rounds: readonly AutomationRound[] }) {
     return <p className="text-xs text-muted-foreground">{t('automations.noRounds')}</p>;
   const count = (outcome: AutomationRound['outcome']) =>
     rounds.filter((round) => round.outcome === outcome).length;
+  const summary = t('automations.rounds', {
+    worked: count('worked'),
+    quiet: count('quiet'),
+    missed: count('missed'),
+  });
+  const events = count('event');
   return (
     <ol
-      aria-label={t('automations.rounds', {
-        worked: count('worked'),
-        quiet: count('quiet'),
-        missed: count('missed'),
-      })}
+      aria-label={events > 0 ? t('automations.roundsEvents', { rounds: summary, events }) : summary}
       className="flex flex-wrap items-center gap-1"
     >
       {rounds.map((round) => (
@@ -441,6 +532,7 @@ function RoundDots({ rounds }: { rounds: readonly AutomationRound[] }) {
           className={cn(
             'size-2.5 rounded-full',
             round.outcome === 'worked' && 'bg-primary',
+            round.outcome === 'event' && 'bg-brand',
             round.outcome === 'quiet' && 'bg-muted-foreground/30',
             round.outcome === 'missed' && 'border border-muted-foreground/60',
           )}
@@ -468,6 +560,8 @@ function AutomationCard({ task, onOpen }: { task: TaskView; onOpen: (task: TaskV
     floorApps
       .appSteps(snapshot, task.floorId, true)
       .find((step) => step.key === `${appId}/${command}`)?.label;
+  const sourceName = (sourceId: string) =>
+    snapshot.eventSources.find((source) => source.id === sourceId)?.name;
   const hours = repeat.hours;
 
   if (editing)
@@ -494,7 +588,7 @@ function AutomationCard({ task, onOpen }: { task: TaskView; onOpen: (task: TaskV
               {task.title}
             </button>
           </h3>
-          <p className="text-sm">{triggerText(repeat, checkTitle, stepLabel, t)}</p>
+          <p className="text-sm">{triggerText(repeat, checkTitle, stepLabel, sourceName, t)}</p>
           {hours && (
             <p className="text-xs text-muted-foreground">
               {t('automations.hours', {

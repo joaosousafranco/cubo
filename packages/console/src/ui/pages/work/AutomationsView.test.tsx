@@ -1,4 +1,5 @@
 import type { RepeatView, TaskView } from '@cubo/contract/contract/OfficeSnapshot';
+import type { EventSourceView } from '@cubo/contract/kernel/EventSources';
 import { Fail } from '@jsfsi-core/ts-crossplatform';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { FakeOfficeClient } from '../../../../test/FakeOfficeClient';
@@ -53,6 +54,7 @@ function renderView(
     client?: FakeOfficeClient;
     rules?: ReturnType<typeof aRule>[];
     apps?: ReturnType<typeof anApp>[];
+    sources?: EventSourceView[];
   } = {},
 ) {
   return renderWithOffice(<TasksPage />, {
@@ -61,12 +63,20 @@ function renderView(
       tasks,
       rules: options.rules ?? [aRule()],
       apps: options.apps ?? [],
+      eventSources: options.sources ?? [],
       agentTypes: [anAgentType(), anAgentType({ id: 'qa', title: 'QA' })],
     }),
     route: '/floors/floor-1/tasks?view=automations',
     path: '/floors/:floorId/tasks',
   });
 }
+
+const DEPLOYS: EventSourceView = {
+  id: 'src-1',
+  connectorId: 'c-1',
+  name: 'Deploys',
+  createdAt: '2026-12-01T10:00:00.000Z',
+};
 
 const card = (title: string) => screen.getByRole('listitem', { name: title });
 const sent = (client: FakeOfficeClient) =>
@@ -197,7 +207,7 @@ describe('AutomationsView', () => {
     type('Starts', 'files');
     type('Paths in the floor’s folder, separated by commas', 'src, docs');
     type('Every (minutes)', '15');
-    await user.click(within(form).getByRole('switch'));
+    await user.click(within(form).getByRole('switch', { name: 'Only in office hours' }));
     await user.click(within(form).getByRole('button', { name: 'Friday' }));
     await user.click(within(form).getByRole('button', { name: 'Sunday' }));
     type('From', '08:00');
@@ -462,7 +472,7 @@ describe('AutomationsView', () => {
     const { user } = renderView([], {});
     await user.click(screen.getByRole('button', { name: 'New automation' }));
     type('What to do each round', 'Fix');
-    await user.click(screen.getByRole('switch'));
+    await user.click(screen.getByRole('switch', { name: 'Only in office hours' }));
     const create = screen.getByRole('button', { name: 'Create automation' });
 
     // Act
@@ -501,5 +511,154 @@ describe('AutomationsView', () => {
 
     // Assert
     expect(screen.getByRole('form', { name: 'Edit Keep the docs' })).toBeInTheDocument();
+  });
+
+  it('creates one that also starts on events of some types, and says every round runs careful', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderView([], {
+      client,
+      sources: [DEPLOYS, { ...DEPLOYS, id: 'src-2', name: 'Alerts' }],
+    });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const form = screen.getByRole('form', { name: 'New automation' });
+    type('What to do each round', 'Triage the deploy');
+    const hiddenBefore = screen.queryByLabelText('Event source');
+
+    // Act
+    await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
+    type('Event source', 'src-2');
+    type('Event types', ' deploy.failed, ,alert ');
+    const careful = [
+      within(form).getByText('Run mode: Careful while it starts on events').textContent,
+      within(form).getByText(/every round runs in careful mode/).textContent,
+    ];
+    await user.click(within(form).getByRole('button', { name: 'Create automation' }));
+
+    // Assert
+    expect({ hiddenBefore, careful, sent: sent(client) }).toEqual({
+      hiddenBefore: null,
+      careful: [
+        'Run mode: Careful while it starts on events',
+        'While this automation starts on events, every round runs in careful mode: commands, edits and network calls ask first, and “always allow” rules cover only reads.',
+      ],
+      sent: [
+        [
+          'automations.create',
+          {
+            floorId: 'floor-1',
+            target: { kind: 'auto' },
+            instruction: 'Triage the deploy',
+            everySeconds: 3600,
+            onEvent: { sourceId: 'src-2', types: ['deploy.failed', 'alert'] },
+          },
+        ],
+      ],
+    });
+  });
+
+  it('cannot start on events while there is no event source, and says where to add one', async () => {
+    // Arrange
+    const { user } = renderView([]);
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    type('What to do each round', 'Triage the deploy');
+
+    // Act
+    await user.click(screen.getByRole('switch', { name: 'Start on events' }));
+
+    // Assert
+    expect([
+      screen.getByText('Add an event source in Library, Connections first.').textContent,
+      screen.getByRole('button', { name: 'Create automation' }).hasAttribute('disabled'),
+    ]).toEqual(['Add an event source in Library, Connections first.', true]);
+  });
+
+  it('edits one that starts on events, keeping the data fields the user let through', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const task = aTask({
+      id: 'deploys',
+      title: 'Deploys',
+      status: 'idle',
+      repeat: {
+        ...REPEAT,
+        onEvent: { sourceId: 'src-1', types: ['deploy.failed'], fields: ['service'] },
+      },
+    });
+    const { user } = renderView([task], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit Deploys' });
+
+    // Act
+    const shown = [
+      (within(form).getByLabelText('Event source') as HTMLSelectElement).value,
+      (within(form).getByLabelText('Event types') as HTMLInputElement).value,
+    ];
+    type('Event types', 'deploy.failed, deploy.slow');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    // Assert
+    expect({ shown, sent: sent(client) }).toEqual({
+      shown: ['src-1', 'deploy.failed'],
+      sent: [
+        [
+          'automations.update',
+          {
+            taskId: 'deploys',
+            instruction: 'Answer the new issues',
+            everySeconds: 3600,
+            onEvent: {
+              sourceId: 'src-1',
+              types: ['deploy.failed', 'deploy.slow'],
+              fields: ['service'],
+            },
+          },
+        ],
+      ],
+    });
+  });
+
+  it('shows what starts an event automation, its event rounds, and that its source is gone', () => {
+    // Arrange
+    const at = '2026-12-11T09:00:00.000Z';
+    const fromDeploys = aTask({
+      id: 'deploys',
+      title: 'Deploys',
+      status: 'idle',
+      repeat: {
+        ...REPEAT,
+        onEvent: { sourceId: 'src-1', types: [] },
+        rounds: [{ at, outcome: 'event' }],
+      },
+    });
+    const orphan = aTask({
+      id: 'orphan',
+      title: 'Orphan',
+      status: 'idle',
+      repeat: { ...REPEAT, onEvent: { sourceId: 'src-9', types: [] } },
+    });
+
+    // Act
+    renderView([fromDeploys, orphan], { sources: [DEPLOYS] });
+
+    // Assert
+    const rounds = within(card('Deploys')).getByRole('list', { name: /started by events/ });
+    expect({
+      named: within(card('Deploys')).getByText(/Also when an event arrives from Deploys/)
+        .textContent,
+      gone: within(card('Orphan')).getByText(/an event source that is gone/).textContent,
+      label: rounds.getAttribute('aria-label'),
+      dot: within(rounds).getByRole('listitem').getAttribute('data-outcome'),
+      title: within(rounds)
+        .getByRole('listitem')
+        .getAttribute('title')
+        ?.endsWith('started by an event'),
+    }).toEqual({
+      named: 'Every hour · Also when an event arrives from Deploys',
+      gone: 'Every hour · Also when an event arrives from an event source that is gone',
+      label: 'Last rounds: 0 did work, 0 quiet, 0 missed, 1 started by events',
+      dot: 'event',
+      title: true,
+    });
   });
 });

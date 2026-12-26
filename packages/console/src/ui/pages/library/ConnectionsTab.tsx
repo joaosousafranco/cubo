@@ -35,6 +35,7 @@ import { Label } from '../../components/primitives/label';
 import { Segmented, SegmentedItem } from '../../components/primitives/segmented';
 import { NativeSelect } from '../../components/primitives/select';
 import { WorkshopsList } from '../../components/workshops/WorkshopsList';
+import { EventSources } from './EventSources';
 
 /** What the form holds while the user fills it in. */
 export type ConnectionDraft = {
@@ -379,6 +380,7 @@ function ConnectionCard({ connector }: { connector: ConnectorView }) {
             : t('connections.neverUsed'),
         ].join('. ')}
       </p>
+      <EventSources connectorId={connector.id} name={connector.name} />
       {confirming ? (
         <fieldset className="flex flex-wrap items-center gap-2 text-sm">
           <span className="flex-1">{t('connections.confirmRemove', { name: connector.name })}</span>

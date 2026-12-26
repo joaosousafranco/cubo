@@ -44,6 +44,23 @@ describe('TranscriptEntryView', () => {
     ]).toEqual(['Scheduled round 3', 'Check the inbox']);
   });
 
+  it('marks an event round with its instruction, and keeps the event data out of the marker', () => {
+    // Act
+    render({
+      kind: 'user',
+      id: 'entry-1',
+      text: '[Event run 2] Triage it\n\n<<<EVENT DATA n1>>>\nhidden\n<<<END EVENT DATA n1>>>',
+      at: NOW,
+    });
+
+    // Assert
+    expect([
+      screen.getByText('Event round 2').textContent,
+      screen.getByText('Triage it').textContent,
+      screen.queryByText(/hidden/),
+    ]).toEqual(['Event round 2', 'Triage it', null]);
+  });
+
   it('shows a colleague’s brief and report as cards, and a report without a reply', () => {
     // Act
     render({

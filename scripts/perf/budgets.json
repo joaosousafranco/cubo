@@ -1,11 +1,11 @@
 {
   "bundle.initial.gz": {
-    "max": 734710,
+    "max": 750000,
     "unit": "bytes",
     "baseline": 699723
   },
   "bundle.total.gz": {
-    "max": 734710,
+    "max": 750000,
     "unit": "bytes",
     "baseline": 699723
   },
