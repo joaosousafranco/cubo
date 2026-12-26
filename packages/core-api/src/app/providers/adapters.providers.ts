@@ -44,6 +44,7 @@ import { NodeFolderRemover } from '../../adapters/node-folder-remover/NodeFolder
 import { NodeKeptScriptFiles } from '../../adapters/node-kept-script-files/NodeKeptScriptFiles';
 import { NodeMachine } from '../../adapters/node-machine/NodeMachine';
 import { NodeProcesses } from '../../adapters/node-processes/NodeProcesses';
+import { NodeProgramRunner } from '../../adapters/node-program-runner/NodeProgramRunner';
 import { NodePseudoTerminals } from '../../adapters/node-pseudo-terminals/NodePseudoTerminals';
 import { NodeRuntime } from '../../adapters/node-runtime/NodeRuntime';
 import { NodeScratchSpace } from '../../adapters/node-scratch-space/NodeScratchSpace';
@@ -51,7 +52,11 @@ import { NodeTaskCopies } from '../../adapters/node-task-copies/NodeTaskCopies';
 import { NodeTextDigest } from '../../adapters/node-text-digest/NodeTextDigest';
 import { NodeWorkspaceFiles } from '../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { OfficeIgnoreFile } from '../../adapters/office-ignore-file/OfficeIgnoreFile';
+import { LinuxToolFinder } from '../../adapters/path-tool-finder/LinuxToolFinder';
+import { MacToolFinder } from '../../adapters/path-tool-finder/MacToolFinder';
+import { WindowsToolFinder } from '../../adapters/path-tool-finder/WindowsToolFinder';
 import { PptxSlideFile } from '../../adapters/pptx-slide-file/PptxSlideFile';
+import { ProgramToolVersions } from '../../adapters/program-tool-versions/ProgramToolVersions';
 import { QuietRemover } from '../../adapters/quiet-remover/QuietRemover';
 import { RandomIds } from '../../adapters/random-ids/RandomIds';
 import { ShellCheckCommands } from '../../adapters/shell-check-commands/ShellCheckCommands';
@@ -82,6 +87,7 @@ import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { Machine } from '../../domain/ports/Machine';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { NoticeStore } from '../../domain/ports/NoticeStore';
+import { ProgramRunner } from '../../domain/ports/ProgramRunner';
 import { PseudoTerminals } from '../../domain/ports/PseudoTerminals';
 import { ScratchSpace } from '../../domain/ports/ScratchSpace';
 import { SettingsStore } from '../../domain/ports/SettingsStore';
@@ -97,6 +103,8 @@ import {
 import { TaskCopies } from '../../domain/ports/TaskCopies';
 import { TaskTranscriptStore } from '../../domain/ports/TaskTranscriptStore';
 import { TestBrowsers } from '../../domain/ports/TestBrowsers';
+import { ToolFinder } from '../../domain/ports/ToolFinder';
+import { ToolVersions } from '../../domain/ports/ToolVersions';
 import { TranscriptStore } from '../../domain/ports/TranscriptStore';
 import { UsageStore } from '../../domain/ports/UsageStore';
 import { WorkshopFolders } from '../../domain/ports/WorkshopFolders';
@@ -162,6 +170,13 @@ import { StaffRepository } from '../../repositories/staff-repository/StaffReposi
 import { JsonTasksRepository } from '../../repositories/tasks-repository/JsonTasksRepository';
 import { TasksRepository } from '../../repositories/tasks-repository/TasksRepository';
 
+/** The finder for the system the office runs on: macOS and Windows have their own, and any other system is read as Linux. */
+export function toolFinderFor(platform: NodeJS.Platform): ToolFinder {
+  if (platform === 'darwin') return new MacToolFinder();
+  if (platform === 'win32') return new WindowsToolFinder();
+  return new LinuxToolFinder();
+}
+
 /** Every adapter and repository of the office, and the port each one stands behind. */
 export const adaptersProviders: Provider[] = [
   NodeRuntime,
@@ -216,6 +231,9 @@ export const adaptersProviders: Provider[] = [
   { provide: GitChanges, useClass: GitChangesReader },
   { provide: IdGenerator, useClass: RandomIds },
   { provide: Machine, useClass: NodeMachine },
+  { provide: ProgramRunner, useClass: NodeProgramRunner },
+  { provide: ToolFinder, useFactory: () => toolFinderFor(process.platform) },
+  { provide: ToolVersions, useClass: ProgramToolVersions },
   { provide: NameTurnStore, useClass: JsonNameTurnStore },
   { provide: NoticeStore, useClass: JsonNoticeStore },
   { provide: PseudoTerminals, useClass: NodePseudoTerminals },

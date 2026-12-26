@@ -1,0 +1,261 @@
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
+import { SystemPrograms } from '../../domain/models/SystemPrograms';
+import { type Done, type Launch, NodeProgramRunner } from './NodeProgramRunner';
+
+const LIMITS = { timeoutMs: 2000, maxBytes: 1024 };
+
+type Env = Record<string, string | undefined>;
+
+/** A runner that starts nothing: each start is noted and answered the way the test says. */
+class FakeStart extends NodeProgramRunner {
+  readonly launched: Launch[] = [];
+  constructor(
+    protected override readonly platform: NodeJS.Platform,
+    protected override readonly env: Env,
+    private readonly there: readonly string[],
+    private readonly answer: (done: Done) => void,
+  ) {
+    super(new SystemPrograms(), new ProgramEnvironment());
+  }
+  protected override execute(launch: Launch, done: Done): void {
+    this.launched.push(launch);
+    this.answer(done);
+  }
+  protected override async isFile(path: string): Promise<boolean> {
+    return this.there.includes(path);
+  }
+}
+
+const exited =
+  (stdout: string): ((done: Done) => void) =>
+  (done) =>
+    done(null, stdout, '');
+
+describe('NodeProgramRunner', () => {
+  describe('runTool', () => {
+    it('runs the program at its full path, with its arguments, no shell and the limits, and gives what it printed', async () => {
+      // Arrange
+      const runner = new FakeStart('linux', { HOME: '/home/ada', PATH: '/usr/bin' }, [], (done) =>
+        done(null, 'jq-1.7.1\n', 'warning'),
+      );
+
+      // Act
+      const [output, failure] = await runner.runTool('/usr/bin/jq', ['--version'], LIMITS);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(output).toEqual({ stdout: 'jq-1.7.1\n', stderr: 'warning', code: 0 });
+      expect(runner.launched).toEqual([
+        {
+          file: '/usr/bin/jq',
+          args: ['--version'],
+          timeoutMs: 2000,
+          maxBytes: 1024,
+          env: { HOME: '/home/ada', LANG: 'C', PATH: '/usr/bin' },
+        },
+      ]);
+    });
+
+    it('gives a program that exits with an error as an answer, with its exit code', async () => {
+      // Arrange
+      const runner = new FakeStart('linux', {}, [], (done) =>
+        done(Object.assign(new Error('exit 2'), { code: 2 }), 'out', 'usage: sed'),
+      );
+
+      // Act
+      const [output] = await runner.runTool('/usr/bin/sed', ['--version'], LIMITS);
+
+      // Assert
+      expect(output).toEqual({ stdout: 'out', stderr: 'usage: sed', code: 2 });
+    });
+
+    it.each([
+      ['killed after the time limit', { killed: true, code: null }, 'timeout'],
+      ['past the output cap', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, 'too-much-output'],
+      ['not startable (ENOENT)', { code: 'ENOENT' }, 'could-not-start'],
+      ['not startable (EINVAL, a .cmd without a shell)', { code: 'EINVAL' }, 'could-not-start'],
+      ['ended by a signal', { code: null }, 'could-not-start'],
+    ] as const)('fails when the program is %s', async (_why, error, reason) => {
+      // Arrange
+      const runner = new FakeStart('linux', {}, [], (done) =>
+        done(Object.assign(new Error('boom'), error), 'partial', 'noise'),
+      );
+
+      // Act
+      const [output, failure] = await runner.runTool('/usr/bin/jq', ['--version'], LIMITS);
+
+      // Assert
+      expect(output).toBeUndefined();
+      expect(failure?.reason).toBe(reason);
+      expect(failure?.program).toBe('/usr/bin/jq');
+    });
+
+    it('fails, and does not throw, when the process cannot even be set up', async () => {
+      // Arrange
+      const runner = new FakeStart('linux', {}, [], () => {
+        throw new TypeError('The property env contains a null byte');
+      });
+
+      // Act
+      const [, failure] = await runner.runTool('/usr/bin/jq', [], LIMITS);
+
+      // Assert
+      expect(failure?.reason).toBe('could-not-start');
+    });
+  });
+
+  describe('runSystem', () => {
+    it('runs a system program from its fixed place with the system’s own PATH, whatever comes first on the office’s PATH', async () => {
+      // Arrange
+      const runner = new FakeStart(
+        'linux',
+        { PATH: '/home/ada/task/bin:/usr/bin', LD_PRELOAD: '/tmp/evil.so', HOME: '/home/ada' },
+        ['/home/ada/task/bin/pkexec', '/usr/bin/pkexec'],
+        exited('ok'),
+      );
+
+      // Act
+      const [output] = await runner.runSystem('pkexec', ['true'], LIMITS);
+
+      // Assert
+      expect(output?.stdout).toBe('ok');
+      expect(runner.launched).toEqual([
+        {
+          file: '/usr/bin/pkexec',
+          args: ['true'],
+          timeoutMs: 2000,
+          maxBytes: 1024,
+          env: {
+            HOME: '/home/ada',
+            LANG: 'C',
+            HOMEBREW_NO_AUTO_UPDATE: '1',
+            DEBIAN_FRONTEND: 'noninteractive',
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          },
+        },
+      ]);
+    });
+
+    it('refuses a brew that is only in a task folder, and starts nothing', async () => {
+      // Arrange
+      const runner = new FakeStart(
+        'darwin',
+        { PATH: '/home/ada/task' },
+        ['/home/ada/task/brew'],
+        exited('x'),
+      );
+
+      // Act
+      const [output, failure] = await runner.runSystem('brew', ['--version'], LIMITS);
+
+      // Assert
+      expect(output).toBeUndefined();
+      expect(failure?.reason).toBe('not-allowed');
+      expect(failure?.program).toBe('brew');
+      expect(runner.launched).toEqual([]);
+    });
+
+    it('refuses a program that is not on the table, even one that is on the PATH', async () => {
+      // Arrange
+      const runner = new FakeStart('linux', { PATH: '/usr/bin' }, ['/usr/bin/curl'], exited('x'));
+
+      // Act
+      const [, failure] = await runner.runSystem('curl', ['--version'], LIMITS);
+
+      // Assert
+      expect(failure?.reason).toBe('not-allowed');
+      expect(runner.launched).toEqual([]);
+    });
+  });
+
+  describe('against a real process', () => {
+    class Real extends NodeProgramRunner {
+      protected override readonly env: Env = {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        CUBO_TEST_SECRET: 'must-not-arrive',
+      };
+      constructor() {
+        super(new SystemPrograms(), new ProgramEnvironment());
+      }
+      look(path: string): Promise<boolean> {
+        return this.isFile(path);
+      }
+    }
+    let folder: string;
+    beforeEach(async () => {
+      folder = await mkdtemp(join(tmpdir(), 'cubo-runner-'));
+    });
+    afterEach(async () => {
+      await rm(folder, { recursive: true });
+    });
+
+    it('runs node itself, with only the allowlisted environment, and gives its output and exit code', async () => {
+      // Arrange
+      const script =
+        "process.stdout.write(JSON.stringify([process.env.CUBO_TEST_SECRET ?? 'none', process.env.LANG])); process.exit(3);";
+
+      // Act
+      const [output, failure] = await new Real().runTool(process.execPath, ['-e', script], {
+        timeoutMs: 4000,
+        maxBytes: 4096,
+      });
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(output?.code).toBe(3);
+      expect(JSON.parse(output?.stdout ?? '[]')).toEqual(['none', 'C']);
+    });
+
+    it('does not pass an argument through a command interpreter', async () => {
+      // Arrange
+      const script = 'process.stdout.write(process.argv[1]);';
+      const hostile = '$(echo injected); `echo injected` & echo injected';
+
+      // Act
+      const [output] = await new Real().runTool(process.execPath, ['-e', script, hostile], {
+        timeoutMs: 4000,
+        maxBytes: 4096,
+      });
+
+      // Assert
+      expect(output?.stdout).toBe(hostile);
+    });
+
+    it('fails with the output cap when a program prints more than allowed', async () => {
+      // Arrange
+      const script = "process.stdout.write('x'.repeat(5000));";
+
+      // Act
+      const [, failure] = await new Real().runTool(process.execPath, ['-e', script], {
+        timeoutMs: 4000,
+        maxBytes: 100,
+      });
+
+      // Assert
+      expect(failure?.reason).toBe('too-much-output');
+    });
+
+    it('sees only a file as a place a system program may be', async () => {
+      // Arrange
+      const file = join(folder, 'brew');
+      await writeFile(file, 'x');
+      await chmod(file, 0o755);
+      const real = new Real();
+
+      // Act
+      const seen = [
+        await real.look(file),
+        await real.look(folder),
+        await real.look(join(folder, 'missing')),
+      ];
+
+      // Assert
+      expect(seen).toEqual([true, false, false]);
+    });
+  });
+});

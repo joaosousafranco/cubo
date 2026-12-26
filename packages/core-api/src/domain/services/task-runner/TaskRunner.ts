@@ -86,6 +86,8 @@ import { TaskPrompts } from '../task-prompts/TaskPrompts';
 import { TaskTerminals } from '../task-terminals/TaskTerminals';
 import { TaskTurns } from '../task-turns/TaskTurns';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolsService } from '../tools-service/ToolsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TurnWatch } from '../turn-watch/TurnWatch';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../usage-ledger/UsageLedger';
@@ -179,6 +181,8 @@ export class TaskRunner {
     /** Watches running turns for an agent that went silent mid-way. */
     private readonly turnWatch: TurnWatch,
     private readonly scripts: KeptScriptsService,
+    /** The tools this computer has, listed after the kept scripts in a task's first prompt. */
+    private readonly toolsForScripts: ToolsService,
     /** The floor's spec, whose index a task's first prompt carries. */
     private readonly spec: SpecService,
     /** Tells whether the instructions a resumed session was last given are the ones it would get now. */
@@ -925,8 +929,8 @@ export class TaskRunner {
   }
 
   /**
-   * A turn; the session's first one (`opening`) also starts with the floor's notebook, its kept scripts and its spec's
-   * index.
+   * A turn; the session's first one (`opening`) also starts with the floor's notebook, its kept scripts, the tools the computer
+   * has and its spec's index.
    */
   private async runTurn(
     taskId: string,
@@ -970,11 +974,12 @@ export class TaskRunner {
     const rules = this.rules.forPlace(this.journal.get(taskId)!);
     const notebook = opening ? this.notebook.open(this.journal.get(taskId)!) : '';
     const scripts = opening ? await this.scripts.open(this.journal.get(taskId)!) : '';
+    const toolsList = opening ? await this.toolsForScripts.open(this.journal.get(taskId)!) : '';
     const spec = opening ? this.spec.open(this.journal.get(taskId)!) : '';
     const content = await this.promptContent(
       taskId,
       session,
-      `${notebook}${scripts}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
+      `${notebook}${scripts}${toolsList}${spec}${this.ruleMatching.rulesBlock(rules)}${this.prompts.repeatNote(this.journal.get(taskId)!, text)}${prompt}`,
       attachments,
     );
     this.turnWatch.started(taskId);

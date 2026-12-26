@@ -9,6 +9,8 @@ import { KeptScriptFiles } from '../../domain/ports/KeptScriptFiles';
 import { NameTurnStore } from '../../domain/ports/NameTurnStore';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
 import { Clock, FolderInspector, FolderRemover, IdGenerator } from '../../domain/ports/System';
+import { ToolFinder } from '../../domain/ports/ToolFinder';
+import { ToolVersions } from '../../domain/ports/ToolVersions';
 import { WorkspaceFiles } from '../../domain/ports/WorkspaceFiles';
 import { Worktrees } from '../../domain/ports/Worktrees';
 import { AppsService } from '../../domain/services/apps-service/AppsService';
@@ -84,6 +86,8 @@ const OUTSIDE: (Type | Abstract<unknown>)[] = [
   TaskRunner,
   TasksService,
   TaskTerminalAccess,
+  ToolFinder,
+  ToolVersions,
   UsageLedger,
   WorkspaceFiles,
   Worktrees,
@@ -110,7 +114,7 @@ describe('peopleProviders', () => {
       // Assert
       expect({ classes: classes.length, built: built.length }).toEqual({
         classes: peopleProviders.length,
-        built: 25,
+        built: 26,
       });
     });
   });

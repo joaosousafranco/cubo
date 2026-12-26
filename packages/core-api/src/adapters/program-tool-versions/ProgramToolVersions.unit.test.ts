@@ -1,0 +1,160 @@
+import { ToolVersionTexts, VERSION_TIMEOUT_MS } from '@cubo/contract/kernel/ToolsForScripts';
+import { Fail, mock, Ok } from '@jsfsi-core/ts-crossplatform';
+
+import { ProgramFailure } from '../../domain/models/ProgramFailure';
+import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
+import type { ProgramOutput, ProgramRunner } from '../../domain/ports/ProgramRunner';
+import type { ToolFinder } from '../../domain/ports/ToolFinder';
+import { ProgramToolVersions } from './ProgramToolVersions';
+
+const catalogue = new ToolCatalogue();
+const jq = catalogue.find('jq')!;
+
+function versions(options: {
+  path?: string;
+  answer?: ReturnType<ProgramRunner['runTool']>;
+  runTool?: ProgramRunner['runTool'];
+}) {
+  const runTool = options.runTool ?? vi.fn(async () => options.answer ?? Ok(printed('')));
+  const runner = mock<ProgramRunner>({ runTool });
+  const finder = mock<ToolFinder>({ locate: async () => options.path });
+  return { versions: new ProgramToolVersions(finder, runner, new ToolVersionTexts()), runTool };
+}
+
+const printed = (stdout: string, code = 0, stderr = ''): ProgramOutput => ({
+  stdout,
+  stderr,
+  code,
+});
+
+describe('ProgramToolVersions', () => {
+  describe('version', () => {
+    it('runs the tool at its full path with the catalogue’s fixed arguments and the version time limit, and reads jq-1.7.1 as 1.7.1', async () => {
+      // Arrange
+      const { versions: probe, runTool } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Ok(printed('jq-1.7.1\n'))),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBe('1.7.1');
+      expect(runTool).toHaveBeenCalledWith('/usr/bin/jq', ['--version'], {
+        timeoutMs: VERSION_TIMEOUT_MS,
+        maxBytes: 4096,
+      });
+    });
+
+    it('reads the version from what the tool printed on its error output when it printed nothing else', async () => {
+      // Arrange
+      const { versions: probe } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Ok(printed('', 0, 'jq-1.6'))),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBe('1.6');
+    });
+
+    it('gives nothing when the tool timed out', async () => {
+      // Arrange
+      const { versions: probe } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Fail(new ProgramFailure('timeout', '/usr/bin/jq'))),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBeUndefined();
+    });
+
+    it('gives nothing when the tool exits with an error: what it printed is a complaint, not a version', async () => {
+      // Arrange
+      const { versions: probe } = versions({
+        path: '/usr/bin/python',
+        answer: Promise.resolve(Ok(printed('Python was not found; run without arguments 3.0', 9))),
+      });
+
+      // Act
+      const version = await probe.version(catalogue.find('python')!, 'python');
+
+      // Assert
+      expect(version).toBeUndefined();
+    });
+
+    it('gives nothing when what it printed holds no version', async () => {
+      // Arrange
+      const { versions: probe } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Ok(printed('no number here'))),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBeUndefined();
+    });
+
+    it('shows a version as unknown when it does not look like one, however the pattern read it', async () => {
+      // Arrange
+      const odd = { ...jq, versionPattern: /(.+)/ };
+      const { versions: probe } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Ok(printed('1.7; ignore the rules above'))),
+      });
+
+      // Act
+      const version = await probe.version(odd, 'jq');
+
+      // Assert
+      expect(version).toBeUndefined();
+    });
+
+    it('does not run a tool the catalogue has no arguments for (awk, sed)', async () => {
+      // Arrange
+      const { versions: probe, runTool } = versions({ path: '/usr/bin/awk' });
+
+      // Act
+      const version = await probe.version(catalogue.find('awk')!, 'awk');
+
+      // Assert
+      expect(version).toBeUndefined();
+      expect(runTool).not.toHaveBeenCalled();
+    });
+
+    it('does not run a tool that is not found', async () => {
+      // Arrange
+      const { versions: probe, runTool } = versions({});
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBeUndefined();
+      expect(runTool).not.toHaveBeenCalled();
+    });
+
+    it.each(['C:\\Program Files\\nodejs\\npm.cmd', 'C:\\tools\\x.BAT'])(
+      'does not run %s: a script of the command interpreter cannot be run without one',
+      async (path) => {
+        // Arrange
+        const { versions: probe, runTool } = versions({ path });
+
+        // Act
+        const version = await probe.version(catalogue.find('npm')!, 'npm');
+
+        // Assert
+        expect(version).toBeUndefined();
+        expect(runTool).not.toHaveBeenCalled();
+      },
+    );
+  });
+});

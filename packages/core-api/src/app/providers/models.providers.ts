@@ -12,6 +12,7 @@ import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
 import { OfficeTools } from '@cubo/contract/kernel/OfficeTools';
 import { PageDocument } from '@cubo/contract/kernel/PageDocument';
 import { Tokens } from '@cubo/contract/kernel/Tokens';
+import { ToolVersionTexts } from '@cubo/contract/kernel/ToolsForScripts';
 import { Transcript } from '@cubo/contract/kernel/Transcript';
 import type { Provider } from '@nestjs/common';
 
@@ -54,6 +55,7 @@ import { NotebookEntries } from '../../domain/models/NotebookEntries';
 import { OracleText } from '../../domain/models/OracleText';
 import { PermissionPolicy } from '../../domain/models/PermissionPolicy';
 import { PlaybookRules } from '../../domain/models/PlaybookRules';
+import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { RegistryPage } from '../../domain/models/RegistryPage';
 import { Repeat } from '../../domain/models/Repeat';
 import { RepositorySkills } from '../../domain/models/RepositorySkills';
@@ -73,6 +75,7 @@ import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
 import { StillScreens } from '../../domain/models/StillScreens';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { SystemPrograms } from '../../domain/models/SystemPrograms';
 import { TaskCards } from '../../domain/models/TaskCard';
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
 import { TaskLifecycle } from '../../domain/models/TaskLifecycle';
@@ -81,6 +84,7 @@ import { TaskRepeatRounds } from '../../domain/models/TaskRepeatRounds';
 import { Teamwork } from '../../domain/models/Teamwork';
 import { TemporaryAgentType } from '../../domain/models/TemporaryAgentType';
 import { Terminal } from '../../domain/models/Terminal';
+import { ToolCatalogue } from '../../domain/models/ToolCatalogue';
 import { Triage } from '../../domain/models/Triage';
 import { TurnReading } from '../../domain/models/TurnReading';
 import { TypeIdentityReading } from '../../domain/models/TypeIdentityReading';
@@ -111,6 +115,10 @@ export const modelsProviders: Provider[] = [
   PageDocument,
   Tokens,
   KeptScriptNames,
+  ToolVersionTexts,
+  ToolCatalogue,
+  SystemPrograms,
+  ProgramEnvironment,
   Transcript,
   AccessRefusalCheck,
   AgentManifest,

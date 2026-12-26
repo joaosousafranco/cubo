@@ -22,6 +22,7 @@ import type { SpecChangeService } from '../../domain/services/spec-change-servic
 import type { SpecService } from '../../domain/services/spec-service/SpecService';
 import type { TasksService } from '../../domain/services/tasks-service/TasksService';
 import type { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
+import type { ToolsService } from '../../domain/services/tools-service/ToolsService';
 import type { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
 import type { Workshops } from '../../domain/services/workshops/Workshops';
 import type { GuardRailsRepository } from '../../repositories/guard-rails-repository/GuardRailsRepository';
@@ -57,7 +58,8 @@ type Step =
   | 'tasks'
   | 'desks'
   | 'temporaryStaff'
-  | 'leaving';
+  | 'leaving'
+  | 'tools';
 
 function loadingThat(failing?: Step) {
   const steps: Step[] = [];
@@ -98,6 +100,7 @@ function loadingThat(failing?: Step) {
     mock<TemporaryStaff>({ sweep: step('temporaryStaff') }),
     mock<PeopleLeaving>({ sweep: step('leaving') }),
     mock<KeptScriptsService>({ load: step('scripts') }),
+    mock<ToolsService>({ check: async () => void steps.push('tools') }),
     mock<FloorDirector>({ openDesks: async () => void steps.push('desks') }),
     mock<SpecService>({ load: step('spec') }),
     mock<SpecChangeService>({ load: step('specChanges') }),
@@ -145,6 +148,7 @@ describe('OfficeLoading', () => {
         'desks',
         'temporaryStaff',
         'leaving',
+        'tools',
       ]);
     });
 

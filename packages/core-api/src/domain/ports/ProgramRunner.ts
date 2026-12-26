@@ -1,0 +1,36 @@
+import type { Result } from '@jsfsi-core/ts-crossplatform';
+
+import type { ProgramFailure } from '../models/ProgramFailure';
+
+/** How long a program may run and how much of its output the office keeps. */
+export type ProgramLimits = { readonly timeoutMs: number; readonly maxBytes: number };
+
+/** What a program printed and how it ended; a program that exits with an error still answers. */
+export type ProgramOutput = {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly code: number;
+};
+
+/**
+ * Runs programs for the office's tools: no shell, no window, a time limit, a cap on output and an environment built from
+ * an allowlist. A test never reaches a real one: it gives a fake.
+ */
+export abstract class ProgramRunner {
+  /** A tool at its full path, with the office's `PATH` for the helpers it needs. */
+  abstract runTool(
+    path: string,
+    args: readonly string[],
+    limits: ProgramLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>>;
+
+  /**
+   * A package manager or a system helper, only from its fixed place on this system (never from the `PATH`) and with the
+   * system's own `PATH`. A program that is not on the table, or not there, is `not-allowed`.
+   */
+  abstract runSystem(
+    program: string,
+    args: readonly string[],
+    limits: ProgramLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>>;
+}

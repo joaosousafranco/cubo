@@ -1,0 +1,137 @@
+import { execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+
+import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
+import { Injectable } from '@nestjs/common';
+
+import type {
+  ProgramEnvironmentVariables,
+  ProgramVariables,
+} from '../../domain/models/ProgramEnvironment';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
+import { ProgramFailure } from '../../domain/models/ProgramFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { SystemPrograms } from '../../domain/models/SystemPrograms';
+import type { ProgramLimits, ProgramOutput, ProgramRunner } from '../../domain/ports/ProgramRunner';
+
+/** One program to start: the file, its arguments, its limits and the whole of its environment. */
+export type Launch = {
+  readonly file: string;
+  readonly args: readonly string[];
+  readonly timeoutMs: number;
+  readonly maxBytes: number;
+  readonly env: ProgramVariables;
+};
+
+/** How a started program ended, as `execFile` reports it. */
+export type Done = (
+  error: (Error & { code?: number | string | null; killed?: boolean }) | null,
+  stdout: string,
+  stderr: string,
+) => void;
+
+/**
+ * Runs programs with `execFile`: no command interpreter, no window, a time limit, a cap on output and an environment the
+ * office builds from an allowlist, never the one it was started with. A system program is started only from its fixed
+ * place.
+ */
+@Injectable()
+export class NodeProgramRunner implements ProgramRunner {
+  protected readonly platform: NodeJS.Platform = process.platform;
+  protected readonly env: ProgramEnvironmentVariables = process.env;
+
+  constructor(
+    private readonly programs: SystemPrograms,
+    private readonly environment: ProgramEnvironment,
+  ) {}
+
+  runTool(
+    path: string,
+    args: readonly string[],
+    limits: ProgramLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    return this.start(path, args, limits, this.environment.forTool(this.env, this.platform));
+  }
+
+  async runSystem(
+    program: string,
+    args: readonly string[],
+    limits: ProgramLimits,
+  ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    const place = await this.programs.locate(program, this.platform, this.env, (path) =>
+      this.isFile(path),
+    );
+    if (!place) return Fail(new ProgramFailure('not-allowed', program));
+    return this.start(
+      place,
+      args,
+      limits,
+      this.environment.forSystemProgram(this.env, this.platform),
+    );
+  }
+
+  /**
+   * Starts the program and waits for it. A program that cannot be set up (a NUL in its environment throws at once) is a
+   * failure, never a thrown error.
+   */
+  private start(
+    file: string,
+    args: readonly string[],
+    limits: ProgramLimits,
+    env: ProgramVariables,
+  ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    return new Promise((resolve) => {
+      const launch: Launch = { file, args, ...limits, env };
+      try {
+        this.execute(launch, (error, stdout, stderr) =>
+          resolve(this.outcome(file, error, stdout, stderr)),
+        );
+      } catch {
+        resolve(Fail(new ProgramFailure('could-not-start', file)));
+      }
+    });
+  }
+
+  private outcome(
+    file: string,
+    error: Parameters<Done>[0],
+    stdout: string,
+    stderr: string,
+  ): Result<ProgramOutput, ProgramFailure> {
+    if (!error) return Ok({ stdout, stderr, code: 0 });
+    if (error.killed) return Fail(new ProgramFailure('timeout', file));
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      return Fail(new ProgramFailure('too-much-output', file));
+    }
+    // A number is the program's own exit code: it started and answered. Anything else never ran, or was ended by a signal.
+    if (typeof error.code === 'number') return Ok({ stdout, stderr, code: error.code });
+    return Fail(new ProgramFailure('could-not-start', file));
+  }
+
+  /** The one place that starts a process. */
+  protected execute(launch: Launch, done: Done): void {
+    execFile(
+      launch.file,
+      [...launch.args],
+      {
+        timeout: launch.timeoutMs,
+        maxBuffer: launch.maxBytes,
+        env: { ...launch.env },
+        encoding: 'utf8',
+        shell: false,
+        windowsHide: true,
+      },
+      done,
+    );
+  }
+
+  /** Whether a path is a file, without running it. */
+  protected async isFile(path: string): Promise<boolean> {
+    try {
+      return (await stat(path)).isFile();
+    } catch {
+      return false;
+    }
+  }
+}

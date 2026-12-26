@@ -48,6 +48,8 @@ import { TasksService } from '../../domain/services/tasks-service/TasksService';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TemporaryStaff } from '../../domain/services/temporary-staff/TemporaryStaff';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ToolsService } from '../../domain/services/tools-service/ToolsService';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { UsageLedger } from '../../domain/services/usage-ledger/UsageLedger';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { Workshops } from '../../domain/services/workshops/Workshops';
@@ -91,6 +93,7 @@ export class OfficeLoading {
     private readonly temporaryStaff: TemporaryStaff,
     private readonly leaving: PeopleLeaving,
     private readonly scripts: KeptScriptsService,
+    private readonly tools: ToolsService,
     private readonly director: FloorDirector,
     private readonly spec: SpecService,
     private readonly specChanges: SpecChangeService,
@@ -133,6 +136,8 @@ export class OfficeLoading {
       () => this.temporaryStaff.sweep(),
       // People whom nothing holds any more, as an earlier office left them waiting to be let go: they leave now, in one notice.
       () => this.leaving.sweep(),
+      // Last, and not waited for: a look at the tools never holds the office back, or stops it.
+      async () => Ok(void this.tools.check()),
     ]);
   }
 
