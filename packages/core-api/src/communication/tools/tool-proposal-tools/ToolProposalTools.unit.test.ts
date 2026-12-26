@@ -104,6 +104,22 @@ describe('ToolProposalTools', () => {
       });
     });
 
+    it('answers a second task that joins a tool the system cannot install', async () => {
+      // Arrange
+      const { built, propose } = await setup();
+      built.installer.answers.set('jq', new ResolveFailure('manager-missing', 'brew is missing.'));
+      await propose.call({ taskId: 'task-1' }, { tool: 'jq', why: 'x' });
+
+      // Act
+      const reply = await propose.call({ taskId: 'task-3' }, { tool: 'jq', why: 'y' });
+
+      // Assert
+      expect(reply).toEqual({
+        text: 'Joined the proposal for jq, which the office cannot install on this system. The user sees the package ids.',
+        isError: false,
+      });
+    });
+
     it('names the task’s person when it has one', async () => {
       // Arrange
       const calls: (string | undefined)[] = [];

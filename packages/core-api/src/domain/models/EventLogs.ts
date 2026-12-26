@@ -48,7 +48,8 @@ export class EventLogs {
     const history = [...log.history, line].slice(-MAX_HISTORY_LINES);
     const day = this.startOfDay(line.at);
     const current = log.today?.day === day ? log.today : { day, accepted: 0, refused: 0 };
-    const counts = counted && !NOT_AN_EVENT.has(line.reason ?? '') ? this.add(current, line) : current;
+    const counts =
+      counted && !NOT_AN_EVENT.has(line.reason ?? '') ? this.add(current, line) : current;
     return { ...log, history, today: { day, ...counts } };
   }
 

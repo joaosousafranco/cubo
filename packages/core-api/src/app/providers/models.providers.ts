@@ -65,7 +65,6 @@ import { PayloadSecrets } from '../../domain/models/PayloadSecrets';
 import { PermissionPolicy } from '../../domain/models/PermissionPolicy';
 import { PlaybookRules } from '../../domain/models/PlaybookRules';
 import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
-import { ProposedPlans } from '../../domain/models/ProposedPlans';
 import { RegistryPage } from '../../domain/models/RegistryPage';
 import { Repeat } from '../../domain/models/Repeat';
 import { RepositorySkills } from '../../domain/models/RepositorySkills';
@@ -85,6 +84,7 @@ import { StaffingPolicies } from '../../domain/models/StaffingPolicies';
 import { StaffMemberRules } from '../../domain/models/StaffMemberRules';
 import { StillScreens } from '../../domain/models/StillScreens';
 import { StoredIds } from '../../domain/models/StoredIds';
+import { StoredToolProposals } from '../../domain/models/StoredToolProposals';
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
 import { TaskCards } from '../../domain/models/TaskCard';
 import { TaskCopyMerge } from '../../domain/models/TaskCopyMerge';
@@ -135,7 +135,7 @@ export const modelsProviders: Provider[] = [
   InstallPlans,
   LookAlikes,
   ToolProposalStates,
-  ProposedPlans,
+  StoredToolProposals,
   SystemPrograms,
   ProgramEnvironment,
   TrustedToolFolders,

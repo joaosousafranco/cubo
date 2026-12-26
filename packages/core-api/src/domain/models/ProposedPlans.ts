@@ -1,14 +1,16 @@
-import { createHash } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { ProposalKey } from '../ports/ProposalKey';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { InstallPlans } from './InstallPlans';
 import { InvalidToolFailure } from './InvalidToolFailure';
 import type { ResolvedInstall } from './ResolvedInstall';
-import { PACKAGE_MANAGERS } from './ToolCatalogue';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { PACKAGE_MANAGERS, type PackageManager, ToolCatalogue } from './ToolCatalogue';
 import type { ProposedInstall } from './ToolProposal';
 
 const Text = z.string().max(2000);
@@ -41,6 +43,13 @@ const Stored = z.object({
   looksLike: z.array(Text).max(20),
 });
 
+/** What a plan belongs to: the floor, the tool and the package ids named for it. The digest covers these too. */
+export type PlanBinding = {
+  readonly floorId: string;
+  readonly tool: string;
+  readonly ids: Readonly<Partial<Record<PackageManager, string>>>;
+};
+
 /**
  * The only maker of the plan a proposal carries. A plan the installer found is built again here with `InstallPlans`, and
  * only one that comes out the same is sealed; a plan read back from disk goes through the same check. So an install the
@@ -48,31 +57,41 @@ const Stored = z.object({
  */
 @Injectable()
 export class ProposedPlans {
-  constructor(private readonly plans: InstallPlans) {}
+  constructor(
+    private readonly plans: InstallPlans,
+    private readonly catalogue: ToolCatalogue,
+    private readonly key: ProposalKey,
+  ) {}
 
   /** The resolved install, sealed with its digest, or why it cannot be. */
   seal(
     resolved: ResolvedInstall,
     looksLike: readonly string[],
+    binding: PlanBinding,
   ): Result<ProposedInstall, InvalidToolFailure> {
     const unsealed = {
       ...resolved,
       pinned: resolved.plan.method !== 'brew',
       looksLike: [...looksLike],
     };
-    if (!this.builtBy(unsealed)) {
+    if (!this.builtBy(unsealed) || !this.boundTo(unsealed, binding)) {
       return Fail(new InvalidToolFailure('The install is not one the office builds.', 'packageId'));
     }
-    return Ok({ ...unsealed, digest: this.digestOf(unsealed) });
+    return Ok({ ...unsealed, digest: this.digestOf(unsealed, binding) });
   }
 
-  /** A plan read back from storage, when it is shaped as one, is what `InstallPlans` builds and has its own digest. */
-  read(stored: unknown): ProposedInstall | undefined {
+  /**
+   * A plan read back from storage, when it is shaped as one, is what `InstallPlans` builds, is for the package its proposal
+   * names, and has the office's own keyed digest over it, the trust signals the card shows and the proposal's floor, tool and
+   * ids: a plan moved to another proposal, or a digest anyone could compute without the key, is dropped.
+   */
+  read(stored: unknown, binding: PlanBinding): ProposedInstall | undefined {
     const parsed = Stored.safeParse(stored);
     if (!parsed.success) return undefined;
     // Zod leaves out what a stored value does not have, which is what the spread of the checked value needs.
     const { digest, ...rest } = this.complete(parsed.data);
-    if (!this.builtBy(rest) || this.digestOf(rest) !== digest) return undefined;
+    if (!this.builtBy(rest) || !this.boundTo(rest, binding)) return undefined;
+    if (!this.sameDigest(this.digestOf(rest, binding), digest)) return undefined;
     return { ...rest, digest };
   }
 
@@ -82,6 +101,20 @@ export class ProposedPlans {
       Object.entries(managerSays).filter(([, value]) => value !== undefined),
     );
     return { ...rest, ...(publisher === undefined ? {} : { publisher }), managerSays: says };
+  }
+
+  /** Whether the plan installs the package its proposal asks for: the catalogue's id for a listed tool, else the id named, else the tool's name. */
+  private boundTo(install: Omit<ProposedInstall, 'digest'>, binding: PlanBinding): boolean {
+    const { method, packageId } = install.plan;
+    const known = this.catalogue.find(binding.tool);
+    const expected = known ? known.packages[method] : (binding.ids[method] ?? binding.tool);
+    return packageId === expected;
+  }
+
+  private sameDigest(computed: string, stored: string): boolean {
+    const a = Buffer.from(computed);
+    const b = Buffer.from(stored);
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   /** Whether the plan, and the command shown for it, are what `InstallPlans` builds for the same method, id, version and scope. */
@@ -105,9 +138,11 @@ export class ProposedPlans {
     );
   }
 
-  private digestOf(install: Omit<ProposedInstall, 'digest'>): string {
-    return createHash('sha256')
-      .update(JSON.stringify(this.canonical(install)))
+  /** An HMAC-SHA256 with the office's own key over the whole install (so every trust signal on the card), and the binding. */
+  private digestOf(install: Omit<ProposedInstall, 'digest'>, binding: PlanBinding): string {
+    const { floorId, tool, ids } = binding;
+    return createHmac('sha256', this.key.key())
+      .update(JSON.stringify(this.canonical({ install, floorId, tool, ids })))
       .digest('hex');
   }
 
