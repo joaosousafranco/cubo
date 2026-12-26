@@ -494,6 +494,9 @@ describe('FileBrowsingController', () => {
         'site/.Git/HEAD',
         'a/b/.git',
         '.git%5Cconfig',
+        '.git./config',
+        '.git%20/config',
+        'a/.GIT.%20/x',
         'a/.git%2Fconfig',
       ])('refuses %s, a repository’s own folder', async (path) => {
         // Act

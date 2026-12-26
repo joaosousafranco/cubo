@@ -148,7 +148,9 @@ export class FileBrowsingController {
     if (!this.rawFileToken.accepts(token, floorId, workspaceId))
       throw new UnauthorizedException({ name: 'UnauthorizedFailure' });
     // A repository's own folder is not a file to show.
-    if (path.split(/[/\\]/).some((segment) => segment.toLowerCase() === '.git'))
+    if (
+      path.split(/[/\\]/).some((segment) => segment.replace(/[. ]+$/, '').toLowerCase() === '.git')
+    )
       throw filesException(new FileNotReadableFailure(path));
     const [file, failure] = await this.files.raw(floorId, workspaceId, path);
     if (failure) throw filesException(failure);

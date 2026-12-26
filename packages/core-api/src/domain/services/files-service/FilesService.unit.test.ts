@@ -10,6 +10,7 @@ import { FakeFolders } from '../../../../test/TestSystem';
 import { GitCommand } from '../../../adapters/git-command/GitCommand';
 import { NodeWorkspaceFiles } from '../../../adapters/node-workspace-files/NodeWorkspaceFiles';
 import { FileNotFoundFailure } from '../../models/FileNotFoundFailure';
+import { FileNotReadableFailure } from '../../models/FileNotReadableFailure';
 import { MAX_ARTIFACTS, type TaskArtifact } from '../../models/Files';
 import type { Floor } from '../../models/Floor';
 import { FloorNotFoundFailure } from '../../models/FloorNotFoundFailure';
@@ -114,6 +115,52 @@ describe('FilesService', () => {
         content: { kind: 'text', text: '# Orders\n', size: 9 },
         raw: { root: folder, path: 'README.md' },
       });
+    });
+
+    it('refuses a raw file whose real place is under .git, even by a link', async () => {
+      // Arrange
+      const built = await office();
+      await symlink(join(folder, '.git'), join(folder, 'docs'));
+      await symlink(join(folder, '.git', 'HEAD'), join(folder, 'head.txt'));
+
+      // Act
+      const [, throughFolder] = await built.filesService.raw('floor-1', 'floor', 'docs/HEAD');
+      const [, throughFile] = await built.filesService.raw('floor-1', 'floor', 'head.txt');
+
+      // Assert
+      expect([throughFolder, throughFile]).toEqual([
+        new FileNotReadableFailure('docs/HEAD'),
+        new FileNotReadableFailure('head.txt'),
+      ]);
+    });
+
+    it('still serves a raw file under a link to a normal folder', async () => {
+      // Arrange
+      const built = await office();
+      await mkdir(join(folder, 'real'));
+      await writeFile(join(folder, 'real', 'a.md'), 'a\n');
+      await symlink(join(folder, 'real'), join(folder, 'alias'));
+
+      // Act
+      const [raw] = await built.filesService.raw('floor-1', 'floor', 'alias/a.md');
+
+      // Assert
+      expect(raw).toEqual({ root: folder, path: 'real/a.md' });
+    });
+
+    it.each([
+      ['.git.', '.git./config'],
+      ['.git ', '.git /config'],
+      ['.GIT', '.GIT/config'],
+    ])('refuses the requested path with %j as a segment', async (_name, path) => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      const [, failure] = await built.filesService.raw('floor-1', 'floor', path);
+
+      // Assert
+      expect(failure).toEqual(new FileNotReadableFailure(path));
     });
 
     it('refuses a path out of the workspace, an unknown workspace and a file that is not there', async () => {
