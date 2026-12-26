@@ -159,6 +159,22 @@ describe('NodeProgramRunner', () => {
     });
   });
 
+  describe('the private folder on Windows', () => {
+    it('does not read mode bits there: Windows folders have none, and the folder is the user’s own', async () => {
+      // Arrange
+      await mkdir(toolFolderOf(root), { recursive: true });
+      await chmod(toolFolderOf(root), 0o777);
+      const runner = new FakeStart('win32', {}, [], exited('x'));
+
+      // Act
+      const [, failure] = await runner.runTool('C:\\Tools\\jq.exe', ['--version'], LIMITS);
+
+      // Assert
+      expect(failure).toBeUndefined();
+      expect(runner.launched.map(({ cwd }) => cwd)).toEqual([toolFolderOf(root)]);
+    });
+  });
+
   describe('runSystem', () => {
     it('runs a system program from its fixed place with the system’s own PATH, whatever comes first on the office’s PATH', async () => {
       // Arrange
@@ -311,18 +327,40 @@ describe('NodeProgramRunner', () => {
     });
 
     it.skipIf(process.platform === 'win32')(
-      'makes the folder private (0700), and makes a looser one that is already there private too',
+      'makes the folder private (0700), even under a permissive umask',
+      async () => {
+        // Arrange
+        const before = process.umask(0);
+
+        // Act
+        try {
+          await new Real().runTool(process.execPath, ['-e', ''], { timeoutMs: 4000, maxBytes: 64 });
+        } finally {
+          process.umask(before);
+        }
+
+        // Assert
+        expect((await stat(toolFolderOf(root))).mode & 0o777).toBe(0o700);
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'refuses a folder that is already there and open to others, and starts nothing',
       async () => {
         // Arrange
         const folderOfTools = toolFolderOf(root);
-        await mkdir(folderOfTools, { recursive: true, mode: 0o777 });
-        await chmod(folderOfTools, 0o777);
+        await mkdir(folderOfTools, { recursive: true });
+        await chmod(folderOfTools, 0o755);
 
         // Act
-        await new Real().runTool(process.execPath, ['-e', ''], { timeoutMs: 4000, maxBytes: 64 });
+        const [output, failure] = await new Real().runTool(process.execPath, ['-e', ''], {
+          timeoutMs: 4000,
+          maxBytes: 64,
+        });
 
         // Assert
-        expect((await stat(folderOfTools)).mode & 0o777).toBe(0o700);
+        expect(output).toBeUndefined();
+        expect(failure?.reason).toBe('could-not-start');
       },
     );
 

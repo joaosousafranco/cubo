@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, stat } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -116,9 +116,10 @@ export class NodeProgramRunner implements ProgramRunner {
     const folder = this.data.globalPath('tool-cwd');
     try {
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      // `mkdir` leaves the mode of a folder that already exists, and the umask may narrow a new one: set it explicitly.
-      await chmod(folder, 0o700);
-      return folder;
+      // The office never changes access itself: a folder that is already there with a looser mode is refused, not repaired.
+      // Windows has no such mode bits; its folders under the user's own profile are private to them.
+      const { mode } = await stat(folder);
+      return this.platform === 'win32' || (mode & 0o077) === 0 ? folder : undefined;
     } catch {
       return undefined;
     }
