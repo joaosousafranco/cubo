@@ -217,22 +217,44 @@ describe('PathToolFinder', () => {
       expect(probed).not.toContain('C:\\Tools\\jq.bat');
     });
 
-    it('reports only programs: a .vbs, .js or .cmd in PATHEXT is not a tool', async () => {
+    it('reports a .vbs or .js in PATHEXT as missing: a script the system opens is not a tool', async () => {
       // Arrange
       const { finder, probed } = windows(
         { PATH: 'C:\\Tools', PATHEXT: '.VBS;.JS;.CMD;.BAT;.exe;.COM' },
-        { 'C:\\Tools\\jq.vbs': 'file', 'C:\\Tools\\pandoc.exe': 'file' },
+        {
+          'C:\\Tools\\jq.vbs': 'file',
+          'C:\\Tools\\yq.js': 'file',
+          'C:\\Tools\\pandoc.exe': 'file',
+        },
       );
 
       // Act
-      const found = await finder.find(['jq', 'pandoc']);
+      const found = await finder.find(['jq', 'yq', 'pandoc']);
 
       // Assert
       expect([...found]).toEqual([
         ['jq', 'missing'],
+        ['yq', 'missing'],
         ['pandoc', 'found'],
       ]);
-      expect(probed.some((each) => /\.(vbs|js|cmd|bat)$/i.test(each))).toBe(false);
+      expect(probed.some((each) => /\.(vbs|js)$/i.test(each))).toBe(false);
+    });
+
+    it.each([
+      ['npm', 'C:\\Program Files\\nodejs\\npm.CMD'],
+      ['legacy', 'C:\\Program Files\\nodejs\\legacy.BAT'],
+    ])('finds %s as a .cmd or .bat script, though it is never run', async (command, path) => {
+      // Arrange
+      const { finder } = windows(
+        { PATH: 'C:\\Program Files\\nodejs', PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+        { [path]: 'file' },
+      );
+
+      // Act
+      const found = await finder.locate(command);
+
+      // Assert
+      expect(found).toBe(path);
     });
 
     it('tries the command as written only when it already ends in one of the extensions', async () => {

@@ -1,7 +1,10 @@
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { mock } from '@jsfsi-core/ts-crossplatform';
+
+import type { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import { ProgramEnvironment } from '../../domain/models/ProgramEnvironment';
 import { SystemPrograms } from '../../domain/models/SystemPrograms';
 import { type Done, type Launch, NodeProgramRunner } from './NodeProgramRunner';
@@ -9,6 +12,22 @@ import { type Done, type Launch, NodeProgramRunner } from './NodeProgramRunner';
 const LIMITS = { timeoutMs: 2000, maxBytes: 1024 };
 
 type Env = Record<string, string | undefined>;
+
+/** The data folder of a test: under a temporary root of its own, never the real `~/.cubo`. */
+const dataUnder = (under: string) =>
+  mock<OfficeDataFolder>({
+    globalPath: (...segments: string[]) => join(under, 'global', ...segments),
+  });
+
+const toolFolderOf = (under: string) => join(under, 'global', 'tool-cwd');
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'cubo-data-'));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true });
+});
 
 /** A runner that starts nothing: each start is noted and answered the way the test says. */
 class FakeStart extends NodeProgramRunner {
@@ -19,7 +38,7 @@ class FakeStart extends NodeProgramRunner {
     private readonly there: readonly string[],
     private readonly answer: (done: Done) => void,
   ) {
-    super(new SystemPrograms(), new ProgramEnvironment());
+    super(new SystemPrograms(), new ProgramEnvironment(), dataUnder(root));
   }
   protected override execute(launch: Launch, done: Done): void {
     this.launched.push(launch);
@@ -56,7 +75,7 @@ describe('NodeProgramRunner', () => {
           timeoutMs: 2000,
           maxBytes: 1024,
           env: { HOME: '/home/ada', LANG: 'C', PATH: '/usr/bin' },
-          cwd: tmpdir(),
+          cwd: toolFolderOf(root),
         },
       ]);
     });
@@ -168,7 +187,7 @@ describe('NodeProgramRunner', () => {
             DEBIAN_FRONTEND: 'noninteractive',
             PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
           },
-          cwd: tmpdir(),
+          cwd: toolFolderOf(root),
         },
       ]);
     });
@@ -212,8 +231,8 @@ describe('NodeProgramRunner', () => {
         SystemRoot: process.env.SystemRoot,
         CUBO_TEST_SECRET: 'must-not-arrive',
       };
-      constructor() {
-        super(new SystemPrograms(), new ProgramEnvironment());
+      constructor(data: OfficeDataFolder = dataUnder(root)) {
+        super(new SystemPrograms(), new ProgramEnvironment(), data);
       }
       look(path: string): Promise<boolean> {
         return this.isFile(path);
@@ -275,7 +294,7 @@ describe('NodeProgramRunner', () => {
       expect(output?.stdout).toBe('x'.repeat(100));
     });
 
-    it('starts the program in a neutral folder, not in the one the office runs from', async () => {
+    it('starts the program in the office’s private folder, not in the one the office runs from nor a shared one', async () => {
       // Arrange
       const script = 'process.stdout.write(process.cwd());';
 
@@ -286,8 +305,59 @@ describe('NodeProgramRunner', () => {
       });
 
       // Assert
-      expect(output?.stdout).toBe(await realpath(tmpdir()));
+      expect(output?.stdout).toBe(await realpath(toolFolderOf(root)));
       expect(output?.stdout).not.toBe(await realpath(process.cwd()));
+      expect(output?.stdout).not.toBe(await realpath(tmpdir()));
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      'makes the folder private (0700), and makes a looser one that is already there private too',
+      async () => {
+        // Arrange
+        const folderOfTools = toolFolderOf(root);
+        await mkdir(folderOfTools, { recursive: true, mode: 0o777 });
+        await chmod(folderOfTools, 0o777);
+
+        // Act
+        await new Real().runTool(process.execPath, ['-e', ''], { timeoutMs: 4000, maxBytes: 64 });
+
+        // Assert
+        expect((await stat(folderOfTools)).mode & 0o777).toBe(0o700);
+      },
+    );
+
+    it('reuses one folder for every run of the office, so nothing piles up', async () => {
+      // Arrange
+      const script = 'process.stdout.write(process.cwd());';
+      const limits = { timeoutMs: 4000, maxBytes: 4096 };
+      const real = new Real();
+
+      // Act
+      const [first] = await real.runTool(process.execPath, ['-e', script], limits);
+      const [second] = await new Real().runTool(process.execPath, ['-e', script], limits);
+      const [third] = await real.runTool(process.execPath, ['-e', script], limits);
+
+      // Assert
+      expect(second?.stdout).toBe(first?.stdout);
+      expect(third?.stdout).toBe(first?.stdout);
+      expect(await readdir(join(root, 'global'))).toEqual(['tool-cwd']);
+    });
+
+    it('starts nothing, and does not fall back to the shared temporary folder, when its folder cannot be made', async () => {
+      // Arrange
+      const blocker = join(root, 'a-file');
+      await writeFile(blocker, 'x');
+      const real = new Real(dataUnder(blocker));
+
+      // Act
+      const [output, failure] = await real.runTool(process.execPath, ['-e', ''], {
+        timeoutMs: 4000,
+        maxBytes: 64,
+      });
+
+      // Assert
+      expect(output).toBeUndefined();
+      expect(failure?.reason).toBe('could-not-start');
     });
 
     it('sees only a file as a place a system program may be', async () => {

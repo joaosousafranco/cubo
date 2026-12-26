@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
-import { stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, stat } from 'node:fs/promises';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
 
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { OfficeDataFolder } from '../../app/office-data-folder/OfficeDataFolder';
 import type {
   ProgramEnvironmentVariables,
   ProgramVariables,
@@ -23,7 +24,7 @@ export type Launch = {
   readonly timeoutMs: number;
   readonly maxBytes: number;
   readonly env: ProgramVariables;
-  /** Where it starts: a neutral folder, never the office's own, which may be a project. */
+  /** Where it starts: the office's own private folder for tools, never a project's and never a shared one. */
   readonly cwd: string;
 };
 
@@ -47,7 +48,10 @@ export class NodeProgramRunner implements ProgramRunner {
   constructor(
     private readonly programs: SystemPrograms,
     private readonly environment: ProgramEnvironment,
+    private readonly data: OfficeDataFolder,
   ) {}
+
+  private preparing: Promise<string | undefined> | undefined;
 
   runTool(
     path: string,
@@ -78,14 +82,16 @@ export class NodeProgramRunner implements ProgramRunner {
    * Starts the program and waits for it. A program that cannot be set up (a NUL in its environment throws at once) is a
    * failure, never a thrown error.
    */
-  private start(
+  private async start(
     file: string,
     args: readonly string[],
     limits: ProgramLimits,
     env: ProgramVariables,
   ): Promise<Result<ProgramOutput, ProgramFailure>> {
+    const cwd = await this.workFolder();
+    if (!cwd) return Fail(new ProgramFailure('could-not-start', file));
     return new Promise((resolve) => {
-      const launch: Launch = { file, args, ...limits, env, cwd: tmpdir() };
+      const launch: Launch = { file, args, ...limits, env, cwd };
       try {
         this.execute(launch, (error, stdout, stderr) =>
           resolve(this.outcome(file, error, stdout, stderr)),
@@ -94,6 +100,28 @@ export class NodeProgramRunner implements ProgramRunner {
         resolve(Fail(new ProgramFailure('could-not-start', file)));
       }
     });
+  }
+
+  /**
+   * The folder every program starts in: `<data>/global/tool-cwd`, owned by the office and readable by nobody else (mode
+   * 0700). It is one fixed place, made once and reused, so nothing piles up. When it cannot be made no program is started:
+   * the shared temporary folder is never the fallback.
+   */
+  private workFolder(): Promise<string | undefined> {
+    this.preparing ??= this.prepare();
+    return this.preparing;
+  }
+
+  private async prepare(): Promise<string | undefined> {
+    const folder = this.data.globalPath('tool-cwd');
+    try {
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      // `mkdir` leaves the mode of a folder that already exists, and the umask may narrow a new one: set it explicitly.
+      await chmod(folder, 0o700);
+      return folder;
+    } catch {
+      return undefined;
+    }
   }
 
   private outcome(

@@ -5,10 +5,13 @@ import { Injectable } from '@nestjs/common';
 import { PathToolFinder } from './PathToolFinder';
 
 const DEFAULT_EXTENSIONS = '.COM;.EXE';
-/** Only programs are reported: a `.vbs` or `.js` in `PATHEXT` is a script the system opens, not a tool, and `.cmd` and `.bat` need a shell. */
-const PROGRAM_EXTENSIONS = ['.exe', '.com'];
+/**
+ * Programs and scripts of the command interpreter are reported: `npm.cmd` is how npm is installed. A `.vbs` or `.js` in
+ * `PATHEXT` is a script the system opens, not a tool. A `.cmd` or `.bat` is only found, never run (see `ProgramToolVersions`).
+ */
+const PROGRAM_EXTENSIONS = ['.exe', '.com', '.cmd', '.bat'];
 
-/** The `PATH` on Windows, where a command is a file with `.exe` or `.com`, as `PATHEXT` lists them. */
+/** The `PATH` on Windows, where a command is a file with `.exe`, `.com`, `.cmd` or `.bat`, as `PATHEXT` lists them. */
 @Injectable()
 export class WindowsToolFinder extends PathToolFinder {
   override readonly platform: NodeJS.Platform = 'win32';
