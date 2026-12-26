@@ -4,7 +4,11 @@ import { cleanup } from '@testing-library/react';
 import { afterAll, vi } from 'vitest';
 // Before any test fakes the timers: it keeps the real ones its waits turn the event loop with.
 import './flush';
+import { loadDocsTexts } from '../src/ui/i18n/DocsTexts';
 import i18n from '../src/ui/i18n/i18n';
+
+// The Docs page's texts load on their own in the app; tests that render it find them already in.
+await Promise.all([loadDocsTexts('en'), loadDocsTexts('pt-PT')]);
 
 // Every test runs within Vitest's default 5 s. One that needs longer is slow at its cause and is
 // fixed there, never given more time, so a test that raises its own timeout fails here.

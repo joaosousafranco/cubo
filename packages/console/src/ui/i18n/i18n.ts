@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import type { docsEn } from './docs/DocsEn';
 import { type Dictionary, en } from './en';
 import { pt } from './pt';
 
@@ -11,7 +12,8 @@ export const isLanguage = (value: string): value is Language =>
 
 declare module 'i18next' {
   interface CustomTypeOptions {
-    resources: { translation: Dictionary };
+    // The docs text is not in `Dictionary`: it loads on its own (DocsTexts.ts), once the Docs page asks for it.
+    resources: { translation: Dictionary & { docs: typeof docsEn } };
   }
 }
 

@@ -1,4 +1,3 @@
-import { docsEn } from './docs/DocsEn';
 export const en = {
   crash: {
     title: 'Something on this page broke',
@@ -24,7 +23,6 @@ export const en = {
     noToken:
       'Open Cubo from the link it printed when it started; that link holds the key to this office.',
   },
-  docs: docsEn,
   nav: {
     more: 'More',
     newTask: 'New task',
