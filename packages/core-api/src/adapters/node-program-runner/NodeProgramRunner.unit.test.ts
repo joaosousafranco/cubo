@@ -1,4 +1,14 @@
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -175,6 +185,28 @@ describe('NodeProgramRunner', () => {
     });
   });
 
+  describe('the private folder owned by someone else', () => {
+    class Stranger extends FakeStart {
+      protected override readonly user = -1;
+    }
+
+    it.skipIf(process.platform === 'win32')(
+      'is refused: the office starts nothing in a folder it does not own',
+      async () => {
+        // Arrange
+        const runner = new Stranger('linux', {}, [], exited('x'));
+
+        // Act
+        const [output, failure] = await runner.runTool('/usr/bin/jq', ['--version'], LIMITS);
+
+        // Assert
+        expect(output).toBeUndefined();
+        expect(failure?.reason).toBe('could-not-start');
+        expect(runner.launched).toEqual([]);
+      },
+    );
+  });
+
   describe('runSystem', () => {
     it('runs a system program from its fixed place with the system’s own PATH, whatever comes first on the office’s PATH', async () => {
       // Arrange
@@ -341,6 +373,27 @@ describe('NodeProgramRunner', () => {
 
         // Assert
         expect((await stat(toolFolderOf(root))).mode & 0o777).toBe(0o700);
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'refuses a link in the folder’s place, even one to a private folder, and starts nothing',
+      async () => {
+        // Arrange
+        const elsewhere = join(root, 'elsewhere');
+        await mkdir(elsewhere, { mode: 0o700 });
+        await mkdir(join(root, 'global'), { recursive: true });
+        await symlink(elsewhere, toolFolderOf(root));
+
+        // Act
+        const [output, failure] = await new Real().runTool(process.execPath, ['-e', ''], {
+          timeoutMs: 4000,
+          maxBytes: 64,
+        });
+
+        // Assert
+        expect(output).toBeUndefined();
+        expect(failure?.reason).toBe('could-not-start');
       },
     );
 

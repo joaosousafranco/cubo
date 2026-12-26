@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { lstat, mkdir, stat } from 'node:fs/promises';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -44,6 +44,8 @@ export type Done = (
 export class NodeProgramRunner implements ProgramRunner {
   protected readonly platform: NodeJS.Platform = process.platform;
   protected readonly env: ProgramEnvironmentVariables = process.env;
+  /** Who the office runs as, where the system says (not on Windows). */
+  protected readonly user: number | undefined = process.getuid?.();
 
   constructor(
     private readonly programs: SystemPrograms,
@@ -116,10 +118,12 @@ export class NodeProgramRunner implements ProgramRunner {
     const folder = this.data.globalPath('tool-cwd');
     try {
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      // The office never changes access itself: a folder that is already there with a looser mode is refused, not repaired.
-      // Windows has no such mode bits; its folders under the user's own profile are private to them.
-      const { mode } = await stat(folder);
-      return this.platform === 'win32' || (mode & 0o077) === 0 ? folder : undefined;
+      // The office never changes access itself: a folder that is a link, is not the office's own or is open to others is
+      // refused, not repaired. Windows has no owner or mode bits here; its folders under the user's own profile are theirs.
+      const info = await lstat(folder);
+      if (!info.isDirectory()) return undefined;
+      if (this.platform === 'win32') return folder;
+      return info.uid === this.user && (info.mode & 0o077) === 0 ? folder : undefined;
     } catch {
       return undefined;
     }
