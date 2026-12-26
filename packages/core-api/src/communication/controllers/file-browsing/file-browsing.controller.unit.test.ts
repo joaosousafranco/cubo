@@ -32,6 +32,18 @@ describe('FileBrowsingController', () => {
     await writeFile(join(folder, 'README.md'), '# Orders\n');
     await writeFile(join(folder, 'index.html'), '<h1>Hi</h1>');
     await writeFile(join(folder, 'logo.svg'), '<svg/>');
+    for (const name of [
+      'page.shtml',
+      'page.xht',
+      'data.xml',
+      'PAGE.HTML',
+      'NOEXT',
+      'thing.zzz',
+      'pic.png',
+      'doc.pdf',
+      'notes.txt',
+    ])
+      await writeFile(join(folder, name), 'x');
     await writeFile(join(folder, '.env.example'), 'KEY=');
     files = mock<FilesService>({
       workspaces: vi.fn().mockResolvedValue(Ok([{ id: 'floor' }])),
@@ -193,7 +205,7 @@ describe('FileBrowsingController', () => {
           part: [part.status, part.text],
           calls: vi.mocked(files.raw).mock.calls[0],
         }).toEqual({
-          whole: [200, '# Orders\n', 'nosniff', undefined],
+          whole: [200, '# Orders\n', 'nosniff', RAW_SANDBOX],
           part: [206, 'Orders'],
           calls: ['floor-1', 'floor', 'README.md'],
         });
@@ -225,17 +237,87 @@ describe('FileBrowsingController', () => {
         });
       });
 
-      it('sandboxes other files a browser could run scripts in, without touching them', async () => {
+      it('sandboxes a file a browser could run scripts in, without touching it, and downloads it', async () => {
         // Act
         const response = await get('/api/raw/token/floor-1/floor/logo.svg');
 
         // Assert
         expect({
           csp: response.headers['content-security-policy'],
+          disposition: response.headers['content-disposition'],
           body: response.body.toString(),
         }).toEqual({
           csp: RAW_SANDBOX,
+          disposition: 'attachment; filename=logo.svg',
           body: '<svg/>',
+        });
+      });
+
+      it.each([
+        ['page.shtml', 'text/html; charset=utf-8'],
+        ['page.xht', 'application/xhtml+xml'],
+        ['data.xml', 'application/xml'],
+        ['NOEXT', 'application/octet-stream'],
+        ['thing.zzz', 'application/octet-stream'],
+      ])('sandboxes %s, never sniffed, and sends it as a download', async (name, type) => {
+        // Act
+        const response = await get(`/api/raw/token/floor-1/floor/${name}`);
+
+        // Assert
+        expect({
+          type: response.headers['content-type'],
+          csp: response.headers['content-security-policy'],
+          nosniff: response.headers['x-content-type-options'],
+          disposition: response.headers['content-disposition'],
+        }).toEqual({
+          type,
+          csp: RAW_SANDBOX,
+          nosniff: 'nosniff',
+          disposition: `attachment; filename=${name}`,
+        });
+      });
+
+      it('sandboxes a web page with an odd-case extension, shown inline', async () => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/PAGE.HTML');
+
+        // Assert
+        expect({
+          csp: response.headers['content-security-policy'],
+          disposition: response.headers['content-disposition'],
+          body: response.text,
+        }).toEqual({ csp: RAW_SANDBOX, disposition: undefined, body: `${STORAGE_FALLBACK}x` });
+      });
+
+      it.each(['pic.png', 'notes.txt', 'README.md'])(
+        'shows %s inline, still sandboxed',
+        async (name) => {
+          // Act
+          const response = await get(`/api/raw/token/floor-1/floor/${name}`);
+
+          // Assert
+          expect({
+            csp: response.headers['content-security-policy'],
+            disposition: response.headers['content-disposition'],
+          }).toEqual({ csp: RAW_SANDBOX, disposition: undefined });
+        },
+      );
+
+      it('shows a PDF inline, never sniffed; a browser draws no PDF inside a sandbox', async () => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/doc.pdf');
+
+        // Assert
+        expect({
+          type: response.headers['content-type'],
+          csp: response.headers['content-security-policy'],
+          nosniff: response.headers['x-content-type-options'],
+          disposition: response.headers['content-disposition'],
+        }).toEqual({
+          type: 'application/pdf',
+          csp: undefined,
+          nosniff: 'nosniff',
+          disposition: undefined,
         });
       });
 
