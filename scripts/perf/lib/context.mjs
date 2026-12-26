@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ROOT } from './office.mjs';
+import { ensureFakeOffice, ROOT } from './office.mjs';
 
 const require = createRequire(join(ROOT, 'packages/core-api/package.json'));
 const DIST = join(ROOT, 'packages/core-api/dist/src');
@@ -18,6 +18,7 @@ export const corePackage = (name) => require(name);
 /** Runs `use(app)` on a started office context, then stops it and removes its data folder. */
 export async function withOfficeContext(use) {
   const dataDir = await mkdtemp(join(tmpdir(), 'cubo-perf-context-'));
+  await ensureFakeOffice(dataDir);
   require('reflect-metadata');
   const { NestFactory } = require('@nestjs/core');
   const { StartupOptions } = dist('app/startup-options/StartupOptions');

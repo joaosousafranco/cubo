@@ -15,7 +15,6 @@ import { pathToFileURL } from 'node:url';
 import {
   bootOffice,
   CLOSED_TRANSCRIPTS,
-  fakeHarness,
   makeProject,
   PROJECT_NAMES,
   placeholdersFor,
@@ -24,6 +23,7 @@ import {
   swapInJsonFiles,
   waitFor,
 } from './lib/office.mjs';
+import { FAKE_HARNESS_ID } from '../lib/fake-office-home.mjs';
 import { sentence, transcriptPath } from './lib/transcripts.mjs';
 
 const TASKS_PER_FLOOR = 10;
@@ -86,13 +86,13 @@ try {
   let office;
   try {
     office = await bootOffice(dataDir);
-    const harness = await office.run('harnesses.create', fakeHarness('Fake agent'));
+    // bootOffice seeded the fake agent as the office harness; the people run on it.
+    const harness = { id: FAKE_HARNESS_ID };
     const agentType = await office.run('agentTypes.create', {
       title: 'Developer',
       harnessId: harness.id,
       defaultRunMode: 'manual',
     });
-    await office.run('settings.update', { officeHarnessId: harness.id });
     let personIndex = 0;
     for (const [name, path] of Object.entries(projects)) {
       const floor = await office.run('floors.open', { path, name });
