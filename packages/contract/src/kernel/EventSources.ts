@@ -24,6 +24,8 @@ export type EventTrigger = {
   readonly conditions?: readonly EventCondition[];
   /** The top-level `data` fields the user lets through to the agent; none until the user picks some. */
   readonly fields?: readonly string[];
+  /** The most rounds events may start in an hour, 1 to 60; twelve when the user did not set it. Only the user sets it. */
+  readonly roundsPerHour?: number;
 };
 
 export const MAX_EVENT_TYPES = 20;
@@ -32,8 +34,10 @@ export const MAX_EVENT_CONDITIONS = 5;
 /** The longest text a condition compares with. */
 export const MAX_EVENT_CONDITION_VALUE = 200;
 export const MAX_EVENT_SOURCES = 50;
-/** How many event rounds an automation may start in an hour. */
+/** How many event rounds an automation may start in an hour, unless the user set another number. */
 export const EVENT_ROUNDS_PER_HOUR = 12;
+export const MIN_EVENT_ROUNDS_PER_HOUR = 1;
+export const MAX_EVENT_ROUNDS_PER_HOUR = 60;
 
 /** The prefix of a source's secret, so it is never mistaken for the office's own token. */
 export const EVENT_SECRET_PREFIX = 'evs_';

@@ -622,6 +622,92 @@ describe('AutomationsView', () => {
     });
   });
 
+  it('sets how many rounds an hour events may start, from 1 to 60, and shows what it was when it edits', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const task = aTask({
+      id: 'deploys',
+      title: 'Deploys',
+      status: 'idle',
+      repeat: {
+        ...REPEAT,
+        onEvent: { sourceId: 'src-1', types: ['deploy.failed'], roundsPerHour: 5 },
+      },
+    });
+    const { user } = renderView([task], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit Deploys' });
+    const shown = (within(form).getByLabelText('Event rounds an hour') as HTMLInputElement).value;
+    const save = () => within(form).getByRole('button', { name: 'Save' });
+
+    // Act
+    type('Event rounds an hour', '0');
+    const zero = save().hasAttribute('disabled');
+    type('Event rounds an hour', '61');
+    const sixtyOne = save().hasAttribute('disabled');
+    type('Event rounds an hour', '2.5');
+    const fraction = save().hasAttribute('disabled');
+    type('Event rounds an hour', '60');
+    const sixty = save().hasAttribute('disabled');
+    type('Event rounds an hour', '');
+    const none = save().hasAttribute('disabled');
+    await user.click(save());
+
+    // Assert
+    expect({ shown, zero, sixtyOne, fraction, sixty, none, sent: sent(client) }).toEqual({
+      shown: '5',
+      zero: true,
+      sixtyOne: true,
+      fraction: true,
+      sixty: false,
+      none: false,
+      sent: [
+        [
+          'automations.update',
+          {
+            taskId: 'deploys',
+            instruction: 'Answer the new issues',
+            everySeconds: 3600,
+            onEvent: { sourceId: 'src-1', types: ['deploy.failed'] },
+          },
+        ],
+      ],
+    });
+  });
+
+  it('sends the rounds an hour it was given', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderView([], { client, sources: [DEPLOYS] });
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const form = screen.getByRole('form', { name: 'New automation' });
+    type('What to do each round', 'Triage the deploy');
+    await user.click(within(form).getByRole('switch', { name: 'Start on events' }));
+    type('Event types', 'deploy.failed');
+    const hint = within(form).getByText(/At most this many rounds start from events/).textContent;
+
+    // Act
+    type('Event rounds an hour', '3');
+    await user.click(within(form).getByRole('button', { name: 'Create automation' }));
+
+    // Assert
+    expect({ hint, sent: sent(client) }).toEqual({
+      hint: 'At most this many rounds start from events each hour, from 1 to 60 (12 when empty). Events past it wait, up to 20, and one round takes them when the hour allows.',
+      sent: [
+        [
+          'automations.create',
+          {
+            floorId: 'floor-1',
+            target: { kind: 'auto' },
+            instruction: 'Triage the deploy',
+            everySeconds: 3600,
+            onEvent: { sourceId: 'src-1', types: ['deploy.failed'], roundsPerHour: 3 },
+          },
+        ],
+      ],
+    });
+  });
+
   it('shows the conditions of one it edits, takes one away, and stops at five', async () => {
     // Arrange
     const client = new FakeOfficeClient();

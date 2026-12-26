@@ -228,6 +228,24 @@ describe('the event sources of a connection', () => {
     });
   });
 
+  it('lets the user resume a source that paused itself, and offers it for no other', async () => {
+    // Arrange
+    const client = new FakeOfficeClient();
+    const { user } = renderTab([DEPLOYS, FLOODED], client);
+    const offered = screen.getAllByRole('button', { name: /^Resume / }).map((b) => b.ariaLabel);
+    const why = screen.getByText(/more than 600 events in ten minutes/).textContent;
+
+    // Act
+    await user.click(screen.getByRole('button', { name: 'Resume Alerts' }));
+
+    // Assert
+    expect({ offered, why, sent: sent(client) }).toEqual({
+      offered: ['Resume Alerts'],
+      why: 'Paused after more than 600 events in ten minutes. Resume it once what sends to it is fixed.',
+      sent: [['eventSources.resume', { sourceId: FLOODED.id }]],
+    });
+  });
+
   it('removes a source only after the user confirms', async () => {
     // Arrange
     const client = new FakeOfficeClient();

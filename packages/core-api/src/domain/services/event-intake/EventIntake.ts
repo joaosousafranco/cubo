@@ -9,7 +9,7 @@ import { EventFilter } from '../../models/EventFilter';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPayload } from '../../models/EventPayload';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { EventRateLimits } from '../../models/EventRateLimits';
+import { EVENT_FLOOD_EVENTS, EventRateLimits } from '../../models/EventRateLimits';
 import { EventRefusedFailure } from '../../models/EventRefusedFailure';
 import type { EventSource } from '../../models/EventSource';
 import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
@@ -44,6 +44,7 @@ const SOURCE_ID = /^[a-z0-9]{20,64}$/;
 export class EventIntake {
   private readonly streaks = new Map<string, number>();
   private tail: Promise<unknown> = Promise.resolve();
+  private readonly pauses = new Map<string, Promise<void>>();
 
   constructor(
     private readonly sources: EventSourcesRepository,
@@ -87,9 +88,21 @@ export class EventIntake {
     return Ok(source);
   }
 
-  /** A sender that held the secret: the source's own minute limit applies, and a source paused for flooding takes nothing. */
-  take(source: EventSource): Result<void, EventTooManyFailure | EventSourcePausedFailure> {
+  /**
+   * A sender that held the secret. A source paused for flooding takes nothing. Every such request counts towards the flood (a
+   * wrong secret never does, so nobody can pause a source without its secret): the 601st in ten minutes pauses the source
+   * until the user resumes it, and tells them. Otherwise the source's own minute limit applies.
+   */
+  async take(
+    source: EventSource,
+  ): Promise<Result<void, EventTooManyFailure | EventSourcePausedFailure>> {
     if (source.pausedAt) return Fail(new EventSourcePausedFailure());
+    const count = this.limits.noteFlood(source.id);
+    if (count > EVENT_FLOOD_EVENTS) {
+      // Each request over the line tries the pause until it is kept: one that could not be saved is tried again by the next.
+      await this.pause(source);
+      return Fail(new EventSourcePausedFailure());
+    }
     return this.limits.takeSource(source.id);
   }
 
@@ -181,6 +194,32 @@ export class EventIntake {
         taskId: task.id,
       });
     }
+  }
+
+  /**
+   * The source takes nothing more until the user resumes it. It is read again first, so a source removed (or paused) meanwhile is
+   * not brought back; if the pause cannot be kept, nothing is told and the next request over the line tries again, while the
+   * count still refuses for ten minutes.
+   */
+  private pause(source: EventSource): Promise<void> {
+    const inFlight = this.pauses.get(source.id);
+    if (inFlight) return inFlight;
+    const attempt = this.keepPause(source).finally(() => this.pauses.delete(source.id));
+    this.pauses.set(source.id, attempt);
+    return attempt;
+  }
+
+  /** One attempt at the pause; requests that arrive while it runs share it, and the next one after it tries again. */
+  private async keepPause(source: EventSource): Promise<void> {
+    const [current] = await this.sources.get(source.id);
+    if (!current || current.pausedAt) return;
+    const [, saveFailure] = await this.sources.save({ ...current, pausedAt: this.clock.now() });
+    if (saveFailure) return;
+    await this.history.note(source.id, { outcome: 'refused', reason: 'flood' });
+    this.events.publish({
+      type: 'notice',
+      notice: { kind: 'eventSourcePaused', sourceId: source.id, sourceName: source.name },
+    });
   }
 
   private refusedAgain(source: EventSource): void {

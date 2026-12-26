@@ -1,5 +1,7 @@
 import { FixedClock, TEST_NOW } from '../../../test/TestSystem';
 import {
+  EVENT_FLOOD_EVENTS,
+  EVENT_FLOOD_WINDOW_MS,
   EVENT_PREAUTH_PER_MINUTE,
   EVENT_SOURCE_PER_MINUTE,
   EventRateLimits,
@@ -83,6 +85,71 @@ describe('EventRateLimits', () => {
       });
     });
 
+    it('holds an automation to the rounds an hour its user chose, from 1 to 60', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+      const fill = (taskId: string, rounds: number) => {
+        for (let n = 0; n < rounds; n += 1) limits.noteRound(taskId);
+      };
+      fill('one', 1);
+      fill('three', 3);
+      fill('sixty', 59);
+
+      // Act
+      const one = limits.roundAllowed('one', 1);
+      const threeOpen = limits.roundAllowed('three', 4);
+      const threeFull = limits.roundAllowed('three', 3);
+      const sixtyOpen = limits.roundAllowed('sixty', 60);
+      limits.noteRound('sixty');
+      const sixtyFull = limits.roundAllowed('sixty', 60);
+      const defaulted = limits.roundAllowed('three');
+      const answers = { one, threeOpen, threeFull, sixtyOpen, sixtyFull, defaulted };
+
+      // Assert
+      expect(answers).toEqual({
+        one: false,
+        threeOpen: true,
+        threeFull: false,
+        sixtyOpen: true,
+        sixtyFull: false,
+        defaulted: true,
+      });
+    });
+
+    it('counts a source’s events over ten minutes, and the 601st is the one that floods', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+
+      // Act
+      const counts = Array.from({ length: EVENT_FLOOD_EVENTS + 1 }, () => limits.noteFlood('s1'));
+      const other = limits.noteFlood('s2');
+
+      // Assert
+      expect({ last: counts.at(-1), before: counts.at(-2), other }).toEqual({
+        last: EVENT_FLOOD_EVENTS + 1,
+        before: EVENT_FLOOD_EVENTS,
+        other: 1,
+      });
+    });
+
+    it('forgets a flood count once its events are ten minutes old to the millisecond', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+      limits.noteFlood('s1');
+      advance(clock, EVENT_FLOOD_WINDOW_MS - 1);
+      const kept = limits.noteFlood('s1');
+      advance(clock, 1);
+
+      // Act
+      const after = limits.noteFlood('s1');
+
+      // Assert
+      expect({ kept, after }).toEqual({ kept: 2, after: 2 });
+    });
+
     it('takes the 300th unauthenticated request in a minute, refuses the 301st until the minute is over to the millisecond', () => {
       // Arrange
       const clock = new FixedClock(TEST_NOW);
@@ -146,12 +213,17 @@ describe('EventRateLimits', () => {
       const limits = new EventRateLimits(new FixedClock(TEST_NOW));
       for (let n = 0; n < EVENT_SOURCE_PER_MINUTE; n += 1) limits.takeSource('s1');
       for (let n = 0; n < 12; n += 1) limits.noteRound('s1');
+      limits.noteFlood('s1');
 
       // Act
       limits.forget('s1');
 
       // Assert
-      expect([limits.takeSource('s1')[1], limits.roundAllowed('s1')]).toEqual([undefined, true]);
+      expect([
+        limits.takeSource('s1')[1],
+        limits.roundAllowed('s1'),
+        limits.noteFlood('s1'),
+      ]).toEqual([undefined, true, 1]);
     });
   });
 });

@@ -227,13 +227,83 @@ describe('EventRounds', () => {
     });
   });
 
-  it('queues nothing for a paused automation', async () => {
+  it('starts at most the rounds an hour its user chose, and the next waits for the hour', async () => {
+    // Arrange
+    const trigger = { sourceId: SOURCE_ID, types: ['issue.opened'], roundsPerHour: 2 };
+    const test = await office([anAutomation({ onEvent: trigger })]);
+    for (const id of ['evt-1', 'evt-2', 'evt-3']) {
+      await test.send(id);
+      await flush();
+      test.between();
+    }
+    const inTheHour = test.prompts().length;
+
+    // Act
+    test.clock.set(new Date(Date.parse(TEST_NOW) + HOUR_MS - 1).toISOString());
+    await test.eventRounds.drain();
+    await flush();
+    const almost = test.prompts().length;
+    test.clock.set(new Date(Date.parse(TEST_NOW) + HOUR_MS).toISOString());
+    await test.eventRounds.drain();
+    await flush();
+
+    // Assert
+    expect({ inTheHour, almost, afterwards: test.prompts().length }).toEqual({
+      inTheHour: 2,
+      almost: 2,
+      afterwards: 3,
+    });
+  });
+
+  it('lets a cap of 60 start 60 rounds an hour, where the default stops at 12', async () => {
+    // Arrange
+    const trigger = { sourceId: SOURCE_ID, types: ['issue.opened'], roundsPerHour: 60 };
+    const test = await office([anAutomation({ onEvent: trigger })]);
+
+    // Act
+    for (let index = 1; index <= 61; index += 1) {
+      await test.send(`evt-${index}`);
+      await flush();
+      test.between();
+    }
+
+    // Assert
+    expect(test.prompts().length).toBe(60);
+  });
+
+  it('counts a round whose send failed towards the hour, so a failing send cannot loop', async () => {
+    // Arrange
+    const trigger = { sourceId: SOURCE_ID, types: ['issue.opened'], roundsPerHour: 2 };
+    const test = await office([anAutomation({ onEvent: trigger })]);
+    const run = vi
+      .spyOn(test.repeats, 'runEvent')
+      .mockResolvedValue(Fail(new RepeatSkippedFailure('task-1', 'busy')));
+
+    // Act
+    await test.send('evt-1');
+    await flush();
+    for (let tick = 0; tick < 5; tick += 1) {
+      await test.eventRounds.drain();
+      await flush();
+    }
+
+    // Assert
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues nothing for a paused automation, and starts nothing for its events when it resumes', async () => {
     // Arrange
     const test = await office([anAutomation({ paused: true })]);
 
     // Act
     await test.send('evt-1');
     test.between();
+    await test.eventRounds.drain();
+    await flush();
+    test.journal.change('task-1', (task) => ({
+      ...task,
+      repeat: { ...task.repeat!, paused: false },
+    }));
     await test.eventRounds.drain();
     await flush();
 

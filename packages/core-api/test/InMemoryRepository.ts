@@ -19,6 +19,11 @@ export class InMemoryRepository<T extends Identified> implements Repository<T> {
     this.failures.set(operation, failure);
   }
 
+  /** Ends a failure set by `failOn`: the operation works again. */
+  recover(operation: Operation): void {
+    this.failures.delete(operation);
+  }
+
   async list(): Promise<Result<readonly T[], StorageFailure>> {
     return this.run('list', () => [...this.items.values()]);
   }

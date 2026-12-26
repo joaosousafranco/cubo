@@ -146,7 +146,7 @@ export class EventIngress {
     }
     if (unauthorized) return { status: 503, code: 'storage' };
     known(source.id);
-    const [, held] = this.intake.take(source);
+    const [, held] = await this.intake.take(source);
     if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
     if (held) return this.tooMany(held, 'rate');
     const declared = Number(request.headers['content-length'] ?? 0);

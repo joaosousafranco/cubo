@@ -105,7 +105,7 @@ export class EventRounds {
       !this.starting.has(task.id) &&
       this.repeat.eventRoundReady(task) &&
       this.repeat.eventHoursOpen(task, this.clock.now()) &&
-      this.limits.roundAllowed(task.id)
+      this.limits.roundAllowed(task.id, task.repeat?.onEvent?.roundsPerHour)
     );
   }
 

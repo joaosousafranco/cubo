@@ -9,7 +9,9 @@ import {
   MAX_EVENT_CONDITION_VALUE,
   MAX_EVENT_CONDITIONS,
   MAX_EVENT_FIELDS,
+  MAX_EVENT_ROUNDS_PER_HOUR,
   MAX_EVENT_TYPES,
+  MIN_EVENT_ROUNDS_PER_HOUR,
 } from '@cubo/contract/kernel/EventSources';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { OfficeClock } from '@cubo/contract/kernel/OfficeClock';
@@ -197,11 +199,26 @@ export class Repeat {
       );
     const [conditions, badConditions] = this.conditionsOf(onEvent.conditions);
     if (badConditions) return Fail(badConditions);
+    const perHour = onEvent.roundsPerHour;
+    if (
+      perHour !== undefined &&
+      !(
+        Number.isInteger(perHour) &&
+        perHour >= MIN_EVENT_ROUNDS_PER_HOUR &&
+        perHour <= MAX_EVENT_ROUNDS_PER_HOUR
+      )
+    )
+      return Fail(
+        new InvalidRepeatFailure(
+          `Allow between ${MIN_EVENT_ROUNDS_PER_HOUR} and ${MAX_EVENT_ROUNDS_PER_HOUR} event rounds an hour.`,
+        ),
+      );
     return Ok({
       sourceId,
       types,
       ...(conditions.length > 0 ? { conditions } : {}),
       ...(fields.length > 0 ? { fields } : {}),
+      ...(perHour !== undefined ? { roundsPerHour: perHour } : {}),
     });
   }
 

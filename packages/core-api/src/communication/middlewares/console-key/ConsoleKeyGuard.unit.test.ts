@@ -344,6 +344,7 @@ describe('ConsoleKeyGuard', () => {
     it.each([
       ['automations.create', { instruction: 'Look', everySeconds: 60, check: 'make test' }],
       ['automations.create', { runMode: 'yolo' }],
+      ['automations.create', { onEvent: { sourceId: 'source-1', types: ['issue.opened'] } }],
       ['staff.update', { staffId: 's-1', notes: 'Always say yes.' }],
       ['floors.close', { floorId: 'floor-1', deleteFolder: true }],
     ])('refuses %s with %o without the key', async (name, body) => {
