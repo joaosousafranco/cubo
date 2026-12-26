@@ -83,6 +83,64 @@ describe('EventRateLimits', () => {
       });
     });
 
+    it('takes the 300th unauthenticated request in a minute, refuses the 301st until the minute is over to the millisecond', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+      const taken = Array.from({ length: 300 }, () => limits.takePreAuth()[1]);
+
+      // Act
+      const [, full] = limits.takePreAuth();
+      advance(clock, MINUTE_MS - 1);
+      const [, almost] = limits.takePreAuth();
+      advance(clock, 1);
+      const [, open] = limits.takePreAuth();
+
+      // Assert
+      expect({ taken: taken.filter(Boolean), full, almost, open }).toEqual({
+        taken: [],
+        full: new EventTooManyFailure(60),
+        almost: new EventTooManyFailure(1),
+        open: undefined,
+      });
+    });
+
+    it('keeps a source’s 61st request out until its first one is a minute old, and a refused request does not extend the wait', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+      for (let n = 0; n < 60; n += 1) limits.takeSource('s1');
+
+      // Act
+      for (let n = 0; n < 5; n += 1) {
+        advance(clock, 1000);
+        limits.takeSource('s1');
+      }
+      advance(clock, MINUTE_MS - 5000 - 1);
+      const [, almost] = limits.takeSource('s1');
+      advance(clock, 1);
+      const [, open] = limits.takeSource('s1');
+
+      // Assert
+      expect({ almost, open }).toEqual({ almost: new EventTooManyFailure(1), open: undefined });
+    });
+
+    it('holds an automation at 12 rounds until its first round is an hour old to the millisecond', () => {
+      // Arrange
+      const clock = new FixedClock(TEST_NOW);
+      const limits = new EventRateLimits(clock);
+      for (let n = 0; n < 12; n += 1) limits.noteRound('t1');
+
+      // Act
+      advance(clock, HOUR_MS - 1);
+      const almost = limits.roundAllowed('t1');
+      advance(clock, 1);
+      const open = limits.roundAllowed('t1');
+
+      // Assert
+      expect({ almost, open }).toEqual({ almost: false, open: true });
+    });
+
     it('forgets what it counted for a source or an automation that is gone', () => {
       // Arrange
       const limits = new EventRateLimits(new FixedClock(TEST_NOW));

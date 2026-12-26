@@ -13,6 +13,7 @@ import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import type { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
 import { OFFICE_CONFIG_TOKEN } from '../../../app/office-configuration.service';
+import { DEDUPE_WINDOW_MS } from '../../../domain/models/EventLogs';
 import {
   EVENT_PREAUTH_PER_MINUTE,
   EVENT_SOURCE_PER_MINUTE,
@@ -45,6 +46,12 @@ async function door(host = '127.0.0.1') {
   };
   return { ...test, audit, ingress, post };
 }
+
+const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
+
+/** Everything a sender can see of an answer, as bytes: status, every header in order, and the body. */
+const wire = (response: FakeResponse) =>
+  JSON.stringify([response.statusCode, [...response.headers.entries()].sort(), response.body]);
 
 const nested = (depth: number): unknown => (depth === 0 ? 1 : { deeper: nested(depth - 1) });
 
@@ -516,6 +523,279 @@ describe('EventIngress', () => {
         all: true,
         rounds: EVENT_ROUNDS_PER_HOUR,
       });
+    });
+  });
+
+  describe('the same answer, whatever was wrong', () => {
+    it('answers a wrong secret, an unknown source, a bad address, no secret and a paused source with the same bytes', async () => {
+      // Arrange
+      const test = await door();
+      await test.eventSourceRecords.save({
+        ...test.eventSourceRecords.find(SOURCE_ID)!,
+        pausedAt: TEST_NOW,
+      });
+      const setups: PostSetup[] = [
+        { secret: 'evs_wrong' },
+        { sourceId: 'f'.repeat(32) },
+        { url: '/events/NOT-AN-ID' },
+        { url: `/events/${'a'.repeat(65)}` },
+        { headers: { authorization: undefined } },
+      ];
+
+      // Act
+      const answers: string[] = [];
+      for (const setup of setups) answers.push(wire((await test.post(setup)).response));
+
+      // Assert
+      expect(new Set(answers)).toEqual(
+        new Set([
+          JSON.stringify([
+            401,
+            [
+              ['cache-control', 'no-store'],
+              ['connection', 'close'],
+              ['content-type', 'application/json; charset=utf-8'],
+              ['x-content-type-options', 'nosniff'],
+            ],
+            '{"result":"unauthorized"}',
+          ]),
+        ]),
+      );
+    });
+
+    it('keeps answering 401, the same, once ten wrong secrets have told the user', async () => {
+      // Arrange
+      const test = await door();
+      const before = wire((await test.post({ secret: 'evs_wrong' })).response);
+      for (let index = 0; index < 12; index += 1) await test.post({ secret: `evs_wrong-${index}` });
+
+      // Act
+      const after = wire((await test.post({ secret: 'evs_wrong' })).response);
+
+      // Assert
+      expect(after).toBe(before);
+    });
+
+    it('answers 401, not 429, to a wrong secret while the source is at its limit, the same as for a source that is not there', async () => {
+      // Arrange
+      const test = await door();
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        await test.post({ body: [eventBody({ type: 'other', id: `evt-${index}` })] });
+      const full = await test.post({ body: [eventBody({ type: 'other', id: 'evt-more' })] });
+
+      // Act
+      const wrong = await test.post({ secret: 'evs_wrong' });
+      const unknown = await test.post({ sourceId: 'f'.repeat(32), secret: 'evs_wrong' });
+
+      // Assert
+      expect([full.response.statusCode, wire(wrong.response)]).toEqual([
+        429,
+        wire(unknown.response),
+      ]);
+      expect(wrong.response.statusCode).toBe(401);
+    });
+  });
+
+  describe('the edges of the limits', () => {
+    it('takes the 300th request of anyone in a minute, refuses the 301st until the minute is over', async () => {
+      // Arrange
+      const test = await door();
+      const statuses: number[] = [];
+      for (let index = 0; index < 300; index += 1)
+        statuses.push((await test.post({ secret: 'x' })).response.statusCode);
+
+      // Act
+      const full = await test.post({ secret: 'x' });
+      test.clock.set(later(MINUTE_MS - 1));
+      const almost = await test.post({ secret: 'x' });
+      test.clock.set(later(MINUTE_MS));
+      const open = await test.post({ secret: 'x' });
+
+      // Assert
+      expect({
+        beforeTheLimit: new Set(statuses),
+        full: [full.response.statusCode, full.response.headers.get('retry-after')],
+        almost: [almost.response.statusCode, almost.response.headers.get('retry-after')],
+        open: open.response.statusCode,
+      }).toEqual({
+        beforeTheLimit: new Set([401]),
+        full: [429, '60'],
+        almost: [429, '1'],
+        open: 401,
+      });
+    });
+
+    it('takes the 60th event of a source in a minute, refuses the 61st until the minute is over', async () => {
+      // Arrange
+      const test = await door();
+      const statuses: number[] = [];
+      for (let index = 0; index < 60; index += 1)
+        statuses.push(
+          (await test.post({ body: [eventBody({ type: 'other', id: `evt-${index}` })] })).response
+            .statusCode,
+        );
+
+      // Act
+      const full = await test.post({ body: [eventBody({ type: 'other', id: 'evt-a' })] });
+      test.clock.set(later(MINUTE_MS - 1));
+      const almost = await test.post({ body: [eventBody({ type: 'other', id: 'evt-b' })] });
+      test.clock.set(later(MINUTE_MS));
+      const open = await test.post({ body: [eventBody({ type: 'other', id: 'evt-c' })] });
+
+      // Assert
+      expect({
+        beforeTheLimit: new Set(statuses),
+        full: full.response.statusCode,
+        almost: almost.response.statusCode,
+        open: open.response.statusCode,
+      }).toEqual({ beforeTheLimit: new Set([202]), full: 429, almost: 429, open: 202 });
+    });
+
+    it('refuses the id of an event for 24 hours to the millisecond, and takes it again then', async () => {
+      // Arrange
+      const test = await door();
+      await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+      // Act
+      test.clock.set(later(DEDUPE_WINDOW_MS - 1));
+      const almost = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+      test.clock.set(later(DEDUPE_WINDOW_MS));
+      const over = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+      // Assert
+      expect([almost.response.statusCode, over.response.statusCode]).toEqual([409, 202]);
+    });
+  });
+
+  describe('hostile input', () => {
+    it.each([
+      ['localhost.evil.example'],
+      ['127.0.0.1.evil.example'],
+      ['evil.example:127.0.0.1'],
+      ['localhost@evil.example'],
+      ['0.0.0.0'],
+      [''],
+    ])('answers 421 for the Host %j, before the secret is looked at', async (host) => {
+      // Arrange
+      const test = await door();
+      const digest = vi.spyOn(test.eventSecrets, 'digest');
+
+      // Act
+      const { response } = await test.post({ headers: { host }, body: [issue('evt-1')] });
+
+      // Assert
+      expect([response.statusCode, digest.mock.calls.length]).toEqual([421, 0]);
+    });
+
+    it.each([['localhost:4517'], ['LOCALHOST'], ['[::1]:4517'], ['127.0.0.1']])(
+      'takes the Host %s',
+      async (host) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response } = await test.post({ headers: { host }, body: [issue('evt-1')] });
+
+        // Assert
+        expect(response.statusCode).toBe(202);
+      },
+    );
+
+    it.each([['br'], ['deflate'], ['compress'], ['GZIP'], ['gzip, identity'], ['x-unknown']])(
+      'answers 415 for the content encoding %j, without reading the body',
+      async (encoding) => {
+        // Arrange
+        const test = await door();
+
+        // Act
+        const { response, request } = await test.post({
+          headers: { 'content-encoding': encoding },
+          body: [issue('evt-1')],
+        });
+
+        // Assert
+        expect([response.statusCode, request.chunksRead]).toEqual([415, 0]);
+      },
+    );
+
+    it('takes a body of 64 KB that is declared as 64 KB', async () => {
+      // Arrange
+      const test = await door();
+      const base = JSON.stringify({ type: 'other', id: 'evt-1', summary: '' });
+      const exact = Buffer.from(
+        JSON.stringify({
+          type: 'other',
+          id: 'evt-1',
+          summary: 'x'.repeat(MAX_EVENT_BODY_BYTES - base.length),
+        }),
+      );
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'content-length': String(MAX_EVENT_BODY_BYTES) },
+        body: [exact],
+      });
+
+      // Assert
+      expect([exact.length, response.statusCode]).toEqual([MAX_EVENT_BODY_BYTES, 202]);
+    });
+
+    it('answers 413 for a body of 64 KB and one byte sent with no declared size, and says how big it was cut at', async () => {
+      // Arrange
+      const test = await door();
+      const over = Buffer.alloc(MAX_EVENT_BODY_BYTES + 1, 'x');
+
+      // Act
+      const { response } = await test.post({ body: [over] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        history: test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, reason, size }) => [outcome, reason, size]),
+      }).toEqual({
+        status: 413,
+        history: [['refused', 'too-large', MAX_EVENT_BODY_BYTES + 1]],
+      });
+    });
+
+    it.each([['0'], ['10'], ['abc'], ['-1'], ['']])(
+      'answers 413 for a body over 64 KB whatever Content-Length says (%j), and stops reading at the cap',
+      async (declared) => {
+        // Arrange
+        const test = await door();
+        const drip = Array.from({ length: 80 }, () => Buffer.alloc(1000, 'x'));
+
+        // Act
+        const { response, request } = await test.post({
+          headers: { 'content-length': declared },
+          body: drip,
+        });
+
+        // Assert
+        expect([response.statusCode, request.chunksRead]).toEqual([
+          413,
+          Math.floor(MAX_EVENT_BODY_BYTES / 1000) + 1,
+        ]);
+      },
+    );
+
+    it('leaves no timer running after a body was read in time', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      try {
+        const test = await door();
+        const before = vi.getTimerCount();
+
+        // Act
+        const { response } = await test.post({ body: [eventBody({ type: 'other', id: 'evt-1' })] });
+
+        // Assert
+        expect([response.statusCode, vi.getTimerCount()]).toEqual([202, before]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

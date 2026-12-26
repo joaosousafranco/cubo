@@ -6,6 +6,17 @@ const at = (ms: number) => new Date(Date.parse(NOW) + ms).toISOString();
 
 describe('EventLogs', () => {
   describe('happy path', () => {
+    it('keeps an id for 24 hours', () => {
+      // Arrange
+      const hours = 24;
+
+      // Act
+      const window = DEDUPE_WINDOW_MS;
+
+      // Assert
+      expect(window).toBe(hours * 3_600_000);
+    });
+
     it('starts empty', () => {
       // Arrange & Act
       const log = logs.empty('s1');
