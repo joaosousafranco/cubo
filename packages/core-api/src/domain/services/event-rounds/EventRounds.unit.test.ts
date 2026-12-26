@@ -337,19 +337,36 @@ describe('EventRounds', () => {
     });
   });
 
+  /** The office's secrets are read while an event is taken in and noted, and then by its round: this read is the round's. */
+  const ROUND_READ = 3;
+
+  /** Makes the round's own read of the office's secrets answer `answer`; every other read answers as usual. */
+  const answerRoundRead = (
+    test: Awaited<ReturnType<typeof office>>,
+    answer: () => ReturnType<typeof test.officeSecrets.list>,
+  ) => {
+    const usual = test.officeSecrets.list.bind(test.officeSecrets);
+    let reads = 0;
+    vi.spyOn(test.officeSecrets, 'list').mockImplementation(() =>
+      ++reads === ROUND_READ ? answer() : usual(),
+    );
+  };
+
   it.each([
     [
       'sending it',
-      (test: Awaited<ReturnType<typeof office>>) => vi.spyOn(test.repeats, 'runEvent'),
+      (test: Awaited<ReturnType<typeof office>>) =>
+        void vi.spyOn(test.repeats, 'runEvent').mockRejectedValueOnce(new Error('boom')),
     ],
     [
       'reading the office’s secrets',
-      (test: Awaited<ReturnType<typeof office>>) => vi.spyOn(test.officeSecrets, 'list'),
+      (test: Awaited<ReturnType<typeof office>>) =>
+        answerRoundRead(test, () => Promise.reject(new Error('boom'))),
     ],
-  ])('puts the events back and writes it in the history when a round throws %s', async (_, spy) => {
+  ])('puts the events back and writes it in the history when a round throws %s', async (_, arm) => {
     // Arrange
     const test = await office();
-    spy(test).mockRejectedValueOnce(new Error('boom'));
+    arm(test);
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
 
@@ -379,7 +396,7 @@ describe('EventRounds', () => {
   it('gives the events back and sends nothing when the office’s secrets cannot be read', async () => {
     // Arrange
     const test = await office();
-    vi.spyOn(test.officeSecrets, 'list').mockResolvedValueOnce(Fail(new StorageFailure('disk')));
+    answerRoundRead(test, async () => Fail(new StorageFailure('disk')));
 
     // Act
     await test.send('evt-1');
