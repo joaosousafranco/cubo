@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +56,7 @@ describe('NodeProgramRunner', () => {
           timeoutMs: 2000,
           maxBytes: 1024,
           env: { HOME: '/home/ada', LANG: 'C', PATH: '/usr/bin' },
+          cwd: tmpdir(),
         },
       ]);
     });
@@ -75,7 +76,6 @@ describe('NodeProgramRunner', () => {
 
     it.each([
       ['killed after the time limit', { killed: true, code: null }, 'timeout'],
-      ['past the output cap', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, 'too-much-output'],
       ['not startable (ENOENT)', { code: 'ENOENT' }, 'could-not-start'],
       ['not startable (EINVAL, a .cmd without a shell)', { code: 'EINVAL' }, 'could-not-start'],
       ['ended by a signal', { code: null }, 'could-not-start'],
@@ -93,6 +93,38 @@ describe('NodeProgramRunner', () => {
       expect(failure?.reason).toBe(reason);
       expect(failure?.program).toBe('/usr/bin/jq');
     });
+
+    it.each([
+      ['not marked killed', {}],
+      ['also marked killed, as Node may mark the kill that ends it', { killed: true }],
+    ])(
+      'keeps the first bytes, not a failure or a timeout, when the output passes the cap (%s)',
+      async (_why, marks) => {
+        // Arrange
+        const runner = new FakeStart('linux', {}, [], (done) =>
+          done(
+            Object.assign(new Error('maxBuffer exceeded'), {
+              code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+              ...marks,
+            }),
+            'ffmpeg version 7.1',
+            '',
+          ),
+        );
+
+        // Act
+        const [output, failure] = await runner.runTool('/usr/bin/ffmpeg', ['-version'], LIMITS);
+
+        // Assert
+        expect(failure).toBeUndefined();
+        expect(output).toEqual({
+          stdout: 'ffmpeg version 7.1',
+          stderr: '',
+          code: 0,
+          truncated: true,
+        });
+      },
+    );
 
     it('fails, and does not throw, when the process cannot even be set up', async () => {
       // Arrange
@@ -136,6 +168,7 @@ describe('NodeProgramRunner', () => {
             DEBIAN_FRONTEND: 'noninteractive',
             PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
           },
+          cwd: tmpdir(),
         },
       ]);
     });
@@ -226,18 +259,35 @@ describe('NodeProgramRunner', () => {
       expect(output?.stdout).toBe(hostile);
     });
 
-    it('fails with the output cap when a program prints more than allowed', async () => {
+    it('keeps the first bytes of a program that prints more than allowed, and does not call it a timeout', async () => {
       // Arrange
       const script = "process.stdout.write('x'.repeat(5000));";
 
       // Act
-      const [, failure] = await new Real().runTool(process.execPath, ['-e', script], {
+      const [output, failure] = await new Real().runTool(process.execPath, ['-e', script], {
         timeoutMs: 4000,
         maxBytes: 100,
       });
 
       // Assert
-      expect(failure?.reason).toBe('too-much-output');
+      expect(failure).toBeUndefined();
+      expect(output?.truncated).toBe(true);
+      expect(output?.stdout).toBe('x'.repeat(100));
+    });
+
+    it('starts the program in a neutral folder, not in the one the office runs from', async () => {
+      // Arrange
+      const script = 'process.stdout.write(process.cwd());';
+
+      // Act
+      const [output] = await new Real().runTool(process.execPath, ['-e', script], {
+        timeoutMs: 4000,
+        maxBytes: 4096,
+      });
+
+      // Assert
+      expect(output?.stdout).toBe(await realpath(tmpdir()));
+      expect(output?.stdout).not.toBe(await realpath(process.cwd()));
     });
 
     it('sees only a file as a place a system program may be', async () => {

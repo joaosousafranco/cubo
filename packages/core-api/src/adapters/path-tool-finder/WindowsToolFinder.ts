@@ -4,9 +4,11 @@ import { Injectable } from '@nestjs/common';
 
 import { PathToolFinder } from './PathToolFinder';
 
-const DEFAULT_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
+const DEFAULT_EXTENSIONS = '.COM;.EXE';
+/** Only programs are reported: a `.vbs` or `.js` in `PATHEXT` is a script the system opens, not a tool, and `.cmd` and `.bat` need a shell. */
+const PROGRAM_EXTENSIONS = ['.exe', '.com'];
 
-/** The `PATH` on Windows, where a command is a file with one of the extensions in `PATHEXT`. */
+/** The `PATH` on Windows, where a command is a file with `.exe` or `.com`, as `PATHEXT` lists them. */
 @Injectable()
 export class WindowsToolFinder extends PathToolFinder {
   override readonly platform: NodeJS.Platform = 'win32';
@@ -24,7 +26,7 @@ export class WindowsToolFinder extends PathToolFinder {
   protected fileNames(command: string): readonly string[] {
     const extensions = (this.variable('PATHEXT') ?? DEFAULT_EXTENSIONS)
       .split(';')
-      .filter((extension) => extension.length > 0);
+      .filter((extension) => PROGRAM_EXTENSIONS.includes(extension.toLowerCase()));
     const written = extensions.some((extension) =>
       command.toLowerCase().endsWith(extension.toLowerCase()),
     );

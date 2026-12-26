@@ -16,6 +16,7 @@ type Options = {
   /** What each command says its version is. */
   readonly versions?: Record<string, string>;
   readonly finderThrows?: boolean;
+  readonly publishThrows?: boolean;
   readonly mayRun?: boolean;
 };
 
@@ -46,6 +47,11 @@ function setup(options: Options = {}) {
         : Ok(anAgentType({ id, mayRun: options.mayRun })),
   });
   const events = new RecordingEvents();
+  if (options.publishThrows) {
+    events.publish = () => {
+      throw new Error('a listener failed');
+    };
+  }
   const clock = new FixedClock();
   const service = new ToolsService(
     new ToolCatalogue(),
@@ -161,6 +167,19 @@ describe('ToolsService', () => {
       const { tools, checkedAt } = service.snapshot();
       expect(tools.every((tool) => tool.state === 'unreadable')).toBe(true);
       expect(checkedAt).toBe(TEST_NOW);
+    });
+
+    it('never rejects, even when telling the windows throws, so the start has no unhandled rejection to die of', async () => {
+      // Arrange
+      const { service } = setup({ publishThrows: true });
+
+      // Act
+      const done = service.check();
+
+      // Assert
+      await expect(done).resolves.toBeUndefined();
+      expect(service.snapshot().checkedAt).toBe(TEST_NOW);
+      await expect(service.check()).resolves.toBeUndefined();
     });
 
     it('stamps the check, and tells the windows the office changed', async () => {

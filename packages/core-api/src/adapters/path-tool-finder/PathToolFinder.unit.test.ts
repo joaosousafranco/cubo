@@ -217,6 +217,24 @@ describe('PathToolFinder', () => {
       expect(probed).not.toContain('C:\\Tools\\jq.bat');
     });
 
+    it('reports only programs: a .vbs, .js or .cmd in PATHEXT is not a tool', async () => {
+      // Arrange
+      const { finder, probed } = windows(
+        { PATH: 'C:\\Tools', PATHEXT: '.VBS;.JS;.CMD;.BAT;.exe;.COM' },
+        { 'C:\\Tools\\jq.vbs': 'file', 'C:\\Tools\\pandoc.exe': 'file' },
+      );
+
+      // Act
+      const found = await finder.find(['jq', 'pandoc']);
+
+      // Assert
+      expect([...found]).toEqual([
+        ['jq', 'missing'],
+        ['pandoc', 'found'],
+      ]);
+      expect(probed.some((each) => /\.(vbs|js|cmd|bat)$/i.test(each))).toBe(false);
+    });
+
     it('tries the command as written only when it already ends in one of the extensions', async () => {
       // Arrange
       const { finder, probed } = windows(

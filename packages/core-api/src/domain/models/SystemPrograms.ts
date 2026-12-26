@@ -22,6 +22,7 @@ const POSIX_PLACES: Readonly<Record<string, Places>> = {
   codesign: { darwin: ['/usr/bin/codesign', '/usr/sbin/codesign'] },
   spctl: { darwin: ['/usr/bin/spctl', '/usr/sbin/spctl'] },
   pkgutil: { darwin: ['/usr/bin/pkgutil', '/usr/sbin/pkgutil'] },
+  'xcode-select': { darwin: ['/usr/bin/xcode-select'] },
 };
 
 /** Where under the system folder each Windows program of the table is. */

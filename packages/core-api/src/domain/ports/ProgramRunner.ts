@@ -10,10 +10,12 @@ export type ProgramOutput = {
   readonly stdout: string;
   readonly stderr: string;
   readonly code: number;
+  /** Set when the program printed more than the cap: it was ended, `code` is not its own, and only the first bytes are kept. */
+  readonly truncated?: true;
 };
 
 /**
- * Runs programs for the office's tools: no shell, no window, a time limit, a cap on output and an environment built from
+ * Runs programs for the office's tools: no shell, no window, a time limit, a cap on output (what is past it is dropped) and an environment built from
  * an allowlist. A test never reaches a real one: it gives a fake.
  */
 export abstract class ProgramRunner {

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 
 import { Fail, Ok, type Result } from '@jsfsi-core/ts-crossplatform';
 import { Injectable } from '@nestjs/common';
@@ -22,6 +23,8 @@ export type Launch = {
   readonly timeoutMs: number;
   readonly maxBytes: number;
   readonly env: ProgramVariables;
+  /** Where it starts: a neutral folder, never the office's own, which may be a project. */
+  readonly cwd: string;
 };
 
 /** How a started program ended, as `execFile` reports it. */
@@ -82,7 +85,7 @@ export class NodeProgramRunner implements ProgramRunner {
     env: ProgramVariables,
   ): Promise<Result<ProgramOutput, ProgramFailure>> {
     return new Promise((resolve) => {
-      const launch: Launch = { file, args, ...limits, env };
+      const launch: Launch = { file, args, ...limits, env, cwd: tmpdir() };
       try {
         this.execute(launch, (error, stdout, stderr) =>
           resolve(this.outcome(file, error, stdout, stderr)),
@@ -100,10 +103,12 @@ export class NodeProgramRunner implements ProgramRunner {
     stderr: string,
   ): Result<ProgramOutput, ProgramFailure> {
     if (!error) return Ok({ stdout, stderr, code: 0 });
-    if (error.killed) return Fail(new ProgramFailure('timeout', file));
+    // Past the cap the program is ended, and Node may mark that kill too: the cap is checked first so it is never read as
+    // a timeout. What it printed up to the cap is kept.
     if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-      return Fail(new ProgramFailure('too-much-output', file));
+      return Ok({ stdout, stderr, code: 0, truncated: true });
     }
+    if (error.killed) return Fail(new ProgramFailure('timeout', file));
     // A number is the program's own exit code: it started and answered. Anything else never ran, or was ended by a signal.
     if (typeof error.code === 'number') return Ok({ stdout, stderr, code: error.code });
     return Fail(new ProgramFailure('could-not-start', file));
@@ -121,6 +126,7 @@ export class NodeProgramRunner implements ProgramRunner {
         encoding: 'utf8',
         shell: false,
         windowsHide: true,
+        cwd: launch.cwd,
       },
       done,
     );

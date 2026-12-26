@@ -46,9 +46,13 @@ export class ToolsService {
    * office goes on without it.
    */
   check(): Promise<void> {
-    this.running ??= this.checkNow().finally(() => {
-      this.running = undefined;
-    });
+    // A failure after the look (the clock, a listener of the event) is dropped too: the start never waits for this, so a
+    // rejection here would have nobody to hear it.
+    this.running ??= this.checkNow()
+      .catch(() => undefined)
+      .finally(() => {
+        this.running = undefined;
+      });
     return this.running;
   }
 

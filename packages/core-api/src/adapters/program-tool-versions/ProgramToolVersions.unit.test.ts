@@ -14,11 +14,26 @@ function versions(options: {
   path?: string;
   answer?: ReturnType<ProgramRunner['runTool']>;
   runTool?: ProgramRunner['runTool'];
+  platform?: NodeJS.Platform;
+  /** What `xcode-select -p` does: its exit code, or nothing when it cannot be run. */
+  xcodeSelect?: number;
 }) {
   const runTool = options.runTool ?? vi.fn(async () => options.answer ?? Ok(printed('')));
-  const runner = mock<ProgramRunner>({ runTool });
-  const finder = mock<ToolFinder>({ locate: async () => options.path });
-  return { versions: new ProgramToolVersions(finder, runner, new ToolVersionTexts()), runTool };
+  const runSystem = vi.fn(async () =>
+    options.xcodeSelect === undefined
+      ? Fail(new ProgramFailure('not-allowed', 'xcode-select'))
+      : Ok(printed('/Library/Developer/CommandLineTools', options.xcodeSelect)),
+  );
+  const runner = mock<ProgramRunner>({ runTool, runSystem });
+  const finder = mock<ToolFinder>({
+    platform: options.platform ?? 'linux',
+    locate: async () => options.path,
+  });
+  return {
+    versions: new ProgramToolVersions(finder, runner, new ToolVersionTexts()),
+    runTool,
+    runSystem,
+  };
 }
 
 const printed = (stdout: string, code = 0, stderr = ''): ProgramOutput => ({
@@ -59,6 +74,20 @@ describe('ProgramToolVersions', () => {
 
       // Assert
       expect(version).toBe('1.6');
+    });
+
+    it('reads the version from the first bytes when the tool printed more than the cap', async () => {
+      // Arrange
+      const { versions: probe } = versions({
+        path: '/usr/bin/jq',
+        answer: Promise.resolve(Ok({ ...printed('jq-1.7.1\nlicence text'), truncated: true })),
+      });
+
+      // Act
+      const version = await probe.version(jq, 'jq');
+
+      // Assert
+      expect(version).toBe('1.7.1');
     });
 
     it('gives nothing when the tool timed out', async () => {
@@ -156,5 +185,84 @@ describe('ProgramToolVersions', () => {
         expect(runTool).not.toHaveBeenCalled();
       },
     );
+
+    describe('the Mac’s developer-tools stubs', () => {
+      it.each(['/usr/bin/git', '/usr/bin/python3'])(
+        'does not run %s when xcode-select says the command-line tools are not installed',
+        async (path) => {
+          // Arrange
+          const {
+            versions: probe,
+            runTool,
+            runSystem,
+          } = versions({
+            path,
+            platform: 'darwin',
+            xcodeSelect: 2,
+          });
+
+          // Act
+          const version = await probe.version(catalogue.find('git')!, 'git');
+
+          // Assert
+          expect(version).toBeUndefined();
+          expect(runSystem).toHaveBeenCalledWith('xcode-select', ['-p'], expect.anything());
+          expect(runTool).not.toHaveBeenCalled();
+        },
+      );
+
+      it('does not run the stub either when xcode-select cannot be run', async () => {
+        // Arrange
+        const { versions: probe, runTool } = versions({ path: '/usr/bin/git', platform: 'darwin' });
+
+        // Act
+        const version = await probe.version(catalogue.find('git')!, 'git');
+
+        // Assert
+        expect(version).toBeUndefined();
+        expect(runTool).not.toHaveBeenCalled();
+      });
+
+      it('runs the stub when xcode-select succeeds', async () => {
+        // Arrange
+        const { versions: probe, runTool } = versions({
+          path: '/usr/bin/git',
+          platform: 'darwin',
+          xcodeSelect: 0,
+          answer: Promise.resolve(Ok(printed('git version 2.50.1\n'))),
+        });
+
+        // Act
+        const version = await probe.version(catalogue.find('git')!, 'git');
+
+        // Assert
+        expect(version).toBe('2.50.1');
+        expect(runTool).toHaveBeenCalled();
+      });
+
+      it('does not ask xcode-select for a git that is not the stub, or on another system', async () => {
+        // Arrange
+        const homebrew = versions({
+          path: '/opt/homebrew/bin/git',
+          platform: 'darwin',
+          answer: Promise.resolve(Ok(printed('git version 2.50.1\n'))),
+        });
+        const linux = versions({
+          path: '/usr/bin/git',
+          answer: Promise.resolve(Ok(printed('git version 2.43.0\n'))),
+        });
+
+        // Act
+        const versionsRead = [
+          await homebrew.versions.version(catalogue.find('git')!, 'git'),
+          await linux.versions.version(catalogue.find('git')!, 'git'),
+        ];
+
+        // Assert
+        expect(versionsRead).toEqual(['2.50.1', '2.43.0']);
+        expect(homebrew.runSystem).not.toHaveBeenCalled();
+        expect(linux.runSystem).not.toHaveBeenCalled();
+      });
+    });
   });
 });
