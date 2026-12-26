@@ -9,7 +9,7 @@ export const docsEn = {
     'Each question has the steps to follow and a few tips. Names in this style are the buttons and headings you see on the screen.',
   firstSteps: {
     title: 'First steps',
-    s1: 'Start Cubo and open the link it prints (the tray app opens it for you, and its menu opens a fresh link any time).',
+    s1: 'Start Cubo and open the link it prints (the tray app opens it for you).',
     s2: 'Open {nav.harnesses} and check that an agent harness is ready; sign in if it asks.',
     s3: 'Choose {elevator.addFloor} and pick the folder of a project: that folder is your first floor.',
     s4: 'On the floor, use {floor.hire} to bring in people, or let the office hire for you.',
@@ -431,11 +431,9 @@ export const docsEn = {
         },
         newLink: {
           q: 'How do I get a new link to open Cubo?',
-          a: 'Each time you ask, the running office makes a fresh link to its console. You ask from the tray app or from the terminal where it runs.',
-          s1: 'With the tray app, choose Open Cubo in its menu: it asks the office for a fresh link and opens it. Starting the app again does the same.',
-          s2: 'In the terminal where Cubo runs, press Enter: it prints a new link, and opens it when Cubo was started to open the browser.',
-          t1: 'The terminal says “Press Enter for a new console link.” when Enter works there.',
-          t2: 'No web page or web request can ask the office for a new link.',
+          a: 'The running office makes a fresh link each time you ask, from the tray app or the terminal.',
+          s1: 'In the tray app, choose Open Cubo in its menu.',
+          s2: 'In the terminal where Cubo runs, press Enter.',
         },
       },
     },

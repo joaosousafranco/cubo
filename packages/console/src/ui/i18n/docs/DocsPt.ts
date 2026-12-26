@@ -11,7 +11,7 @@ export const docsPt: typeof docsEn = {
     'Cada pergunta tem os passos a seguir e algumas dicas. Os nomes neste estilo são os botões e os títulos que vê no ecrã.',
   firstSteps: {
     title: 'Primeiros passos',
-    s1: 'Inicie o Cubo e abra a ligação que ele escreve (a app da barra de menus abre-a por si, e o menu abre uma ligação nova sempre que quiser).',
+    s1: 'Inicie o Cubo e abra a ligação que ele escreve (a app da barra de menus abre-a por si).',
     s2: 'Abra {nav.harnesses} e confirme que há um harness de agentes pronto; inicie sessão se o pedir.',
     s3: 'Escolha {elevator.addFloor} e selecione a pasta de um projeto: essa pasta é o seu primeiro piso.',
     s4: 'No piso, use {floor.hire} para trazer pessoas, ou deixe o escritório contratar por si.',
@@ -433,11 +433,9 @@ export const docsPt: typeof docsEn = {
         },
         newLink: {
           q: 'Como obtenho uma ligação nova para abrir o Cubo?',
-          a: 'De cada vez que pede, o escritório em execução cria uma ligação nova para a sua consola. Pede-a pela app da barra de menus ou pelo terminal onde corre.',
-          s1: 'Com a app da barra de menus, escolha Abrir o Cubo no menu: ela pede ao escritório uma ligação nova e abre-a. Iniciar a app outra vez faz o mesmo.',
-          s2: 'No terminal onde o Cubo corre, prima Enter: ele escreve uma ligação nova e abre-a quando o Cubo foi iniciado para abrir o navegador.',
-          t1: 'O terminal diz “Press Enter for a new console link.” quando o Enter funciona nele.',
-          t2: 'Nenhuma página web nem pedido web pode pedir ao escritório uma ligação nova.',
+          a: 'O escritório em execução cria uma ligação nova de cada vez que a pede, pela app da barra de menus ou pelo terminal.',
+          s1: 'Na app da barra de menus, escolha Abrir o Cubo no menu.',
+          s2: 'No terminal onde o Cubo corre, prima Enter.',
         },
       },
     },
