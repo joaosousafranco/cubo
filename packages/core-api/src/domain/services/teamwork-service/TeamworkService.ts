@@ -11,6 +11,8 @@ import type { AgentType } from '../../models/AgentType';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AgentTypeRules } from '../../models/AgentTypeRules';
 import { DelegationRefusedFailure } from '../../models/DelegationRefusedFailure';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { EventPin } from '../../models/EventPin';
 import type { Floor } from '../../models/Floor';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { IntendedChanges } from '../../models/IntendedChanges';
@@ -113,6 +115,7 @@ export class TeamworkService {
     @Inject(forwardRef(() => PeopleLeaving)) private readonly leaving: PeopleLeaving,
     private readonly reservations: StaffReservations,
     private readonly libraryProposals: LibraryProposals,
+    private readonly eventPin: EventPin,
   ) {}
 
   /** Who works on the calling task's floor, oldest hire first. */
@@ -241,11 +244,13 @@ export class TeamworkService {
   }
 
   /**
-   * A task that came from one in an event round starts held to careful mode with its own mark, so the pin does not lift
-   * when the one it came from stops or ends its turn while it still runs. Only top-level tasks delegate or start tasks.
+   * A task that came from one held to careful mode by an event trigger, its own or that of one it came from, starts with
+   * its own mark, so the pin does not lift when the one it came from stops or ends its turn while it still runs. Only top-level tasks delegate or start tasks.
    */
-  private roundOf(from: Pick<Task, 'eventRound' | 'repeat'>): { eventRound?: true } {
-    return from.eventRound || from.repeat?.onEvent ? { eventRound: true } : {};
+  private roundOf(from: Task): { eventRound?: true } {
+    return this.eventPin.stateOf(from, (id) => this.journal.get(id)) === 'free'
+      ? {}
+      : { eventRound: true };
   }
 
   /**

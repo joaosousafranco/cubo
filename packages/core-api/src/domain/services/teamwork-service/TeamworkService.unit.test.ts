@@ -221,6 +221,34 @@ describe('TeamworkService', () => {
       expect(subTasksOf(office).map((task) => task.eventRound)).toEqual([true]);
     });
 
+    it('marks a sub-task of a task that is held only through the automation it came from', async () => {
+      // Arrange
+      const automation = aTask({
+        id: 'origin',
+        status: 'idle',
+        repeat: {
+          instruction: 'Watch',
+          everySeconds: 600,
+          paused: false,
+          runs: 0,
+          quietRuns: 0,
+          onEvent: { sourceId: 's1', types: ['issue.opened'] },
+        },
+      });
+      const office = await team({
+        tasks: [
+          automation,
+          aTask({ id: 'task-1', staffId: 'staff-1', status: 'working', startedFrom: 'origin' }),
+        ],
+      });
+
+      // Act
+      await teamwork(office).delegate('task-1', { ...BRIEF, to: 'anyone' });
+
+      // Assert
+      expect(subTasksOf(office).map((task) => task.eventRound)).toEqual([true]);
+    });
+
     it('marks no sub-task of a task outside an event round', async () => {
       // Arrange
       const office = await team();
@@ -1409,5 +1437,6 @@ function withTasks(
     office.peopleLeaving,
     office.reservations,
     models.libraryProposals,
+    models.eventPin,
   );
 }
