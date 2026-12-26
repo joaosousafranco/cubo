@@ -98,7 +98,7 @@ async function started(
   const engines = enginesWith({
     ...(office ? { office } : {}),
     chromePath: () => '/usr/bin/google-chrome',
-    launch: async (path, profileDir) =>
+    launch: async (path) =>
       Ok({
         endpoint: `ws://127.0.0.1:9222/${path}`,
         exited,
