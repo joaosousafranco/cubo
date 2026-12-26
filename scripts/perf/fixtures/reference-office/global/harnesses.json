@@ -23,7 +23,9 @@
     "launch": {
       "kind": "command",
       "command": "gemini",
-      "args": ["--acp"]
+      "args": [
+        "--acp"
+      ]
     },
     "env": {},
     "modeMap": {
@@ -40,7 +42,10 @@
     "launch": {
       "kind": "command",
       "command": "npx",
-      "args": ["-y", "@agentclientprotocol/codex-acp@2.14.0"]
+      "args": [
+        "-y",
+        "@agentclientprotocol/codex-acp@2.14.0"
+      ]
     },
     "env": {},
     "modeMap": {
@@ -57,7 +62,9 @@
     "launch": {
       "kind": "command",
       "command": "opencode",
-      "args": ["acp"]
+      "args": [
+        "acp"
+      ]
     },
     "env": {},
     "modeMap": {},
@@ -70,7 +77,9 @@
     "launch": {
       "kind": "command",
       "command": "goose",
-      "args": ["acp"]
+      "args": [
+        "acp"
+      ]
     },
     "env": {},
     "modeMap": {},
@@ -83,7 +92,11 @@
     "launch": {
       "kind": "command",
       "command": "@@PERF_NODE@@",
-      "args": ["--import", "@@PERF_TSX@@", "@@PERF_FAKE_AGENT@@"]
+      "args": [
+        "--import",
+        "@@PERF_TSX@@",
+        "@@PERF_FAKE_AGENT@@"
+      ]
     },
     "env": {},
     "modeMap": {},
