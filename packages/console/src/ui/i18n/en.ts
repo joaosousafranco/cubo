@@ -20,8 +20,13 @@ export const en = {
     starting_other: 'Starting {{count}} tasks…',
     about: 'About {{topic}}',
     close: 'Close',
-    noToken:
-      'Open Cubo from the link it printed when it started; that link holds the key to this office.',
+  },
+  pairing: {
+    title: 'Pair this browser',
+    unpaired: 'Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs.',
+    used: 'This link was already used. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs, for a new one.',
+    expired:
+      'This link has expired. Open Cubo from the tray menu, or press Enter in the terminal where Cubo runs, for a new one.',
   },
   nav: {
     more: 'More',

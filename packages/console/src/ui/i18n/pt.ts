@@ -22,8 +22,14 @@ export const pt: Dictionary = {
     starting_other: 'A iniciar {{count}} tarefas…',
     about: 'Sobre {{topic}}',
     close: 'Fechar',
-    noToken:
-      'Abra o Cubo pela ligação que ele mostrou ao arrancar; essa ligação tem a chave deste escritório.',
+  },
+  pairing: {
+    title: 'Emparelhar este navegador',
+    unpaired:
+      'Abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
+    used: 'Esta ligação já foi usada. Para obter uma nova, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
+    expired:
+      'Esta ligação expirou. Para obter uma nova, abra o Cubo a partir do menu do ícone do Cubo, ou prima Enter no terminal onde o Cubo está a correr.',
   },
   nav: {
     more: 'Mais',

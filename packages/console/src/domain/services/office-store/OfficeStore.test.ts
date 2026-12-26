@@ -358,15 +358,15 @@ describe('OfficeStore', () => {
     expect(heard).toEqual([]);
   });
 
-  it('has access as long as its client holds a key', () => {
+  it('pairs through its client', async () => {
     // Arrange
     const { client, store } = connectedStore();
+    client.pairing = 'expired';
 
     // Act
-    const before = store.hasAccess();
-    client.access = false;
+    const outcome = await store.pair();
 
     // Assert
-    expect([before, store.hasAccess()]).toEqual([true, false]);
+    expect(outcome).toBe('expired');
   });
 });

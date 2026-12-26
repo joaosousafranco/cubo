@@ -9,7 +9,7 @@ export const docsEn = {
     'Each question has the steps to follow and a few tips. Names in this style are the buttons and headings you see on the screen.',
   firstSteps: {
     title: 'First steps',
-    s1: 'Start Cubo and open the link it prints (the tray app opens it for you).',
+    s1: 'Start Cubo and open the link it prints, once and soon (the tray app opens it for you).',
     s2: 'Open {nav.harnesses} and check that an agent harness is ready; sign in if it asks.',
     s3: 'Choose {elevator.addFloor} and pick the folder of a project: that folder is your first floor.',
     s4: 'On the floor, use {floor.hire} to bring in people, or let the office hire for you.',
@@ -446,9 +446,12 @@ export const docsEn = {
         },
         newLink: {
           q: 'How do I get a new link to open Cubo?',
-          a: 'The running office makes a fresh link each time you ask, from the tray app or the terminal.',
+          a: 'A link opens Cubo once and only for a couple of minutes, so a saved or old link shows Pair this browser instead of the office. The running office makes a fresh link each time you ask, from the tray app or the terminal.',
           s1: 'In the tray app, choose Open Cubo in its menu.',
           s2: 'In the terminal where Cubo runs, press Enter.',
+          t1: 'Opening the bare address from a bookmark shows Pair this browser: use one of the two ways above.',
+          t2: 'Start Cubo in your own terminal, not in a terminal tab of the office: there Enter does nothing and no link is printed, because agents can read that tab. Use the tray app instead.',
+          t3: 'When the office listens for remote access, the code is the only proof of pairing, and pairing behind an https proxy is not supported yet.',
         },
       },
     },

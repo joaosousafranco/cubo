@@ -3,9 +3,16 @@ import type { INestApplication } from '@nestjs/common';
 
 import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
+import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { RequestGuard } from './RequestGuard';
 
 const TOKEN = 'secret-token';
+
+function consoleOrigins(host: string): ConsoleOrigins {
+  const origins = new ConsoleOrigins();
+  origins.listen({ host, port: 4517 }, false);
+  return origins;
+}
 
 describe('RequestGuard', () => {
   let app: INestApplication;
@@ -15,6 +22,7 @@ describe('RequestGuard', () => {
     app = await communicationTestingApp({
       providers: [
         RequestGuard,
+        { provide: ConsoleOrigins, useValue: consoleOrigins(host) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
       ],
     });
@@ -122,6 +130,105 @@ describe('RequestGuard', () => {
       });
     });
 
+    describe('pairing', () => {
+      it('lets a console pair without the token', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: '127.0.0.1:4517',
+          url: '/api/pair',
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it.each([
+        ['another port', 'http://127.0.0.1:5173'],
+        ['none', undefined],
+        ['an opaque one', 'null'],
+      ])('refuses pairing from %s as the origin', async (_name, origin) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: '127.0.0.1:4517',
+          url: '/api/pair',
+          authorization: `Bearer ${TOKEN}`,
+          origin,
+        });
+
+        // Assert
+        expect(verdict).toBe('wrong-origin');
+      });
+
+      it('refuses pairing on a host that is not the office’s', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method: 'POST',
+          host: 'evil.example.com',
+          url: '/api/pair',
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('wrong-host');
+      });
+
+      it.each([['/API/pair'], ['/Api/Pair']])(
+        'reads %s as the pairing route, whatever the case of its letters',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            method: 'POST',
+            host: '127.0.0.1:4517',
+            url,
+            authorization: undefined,
+            origin: 'http://127.0.0.1:5173',
+          });
+
+          // Assert
+          expect(verdict).toBe('wrong-origin');
+        },
+      );
+
+      it.each([
+        ['GET', '/api/pair'],
+        ['GET', '/api/pair/status'],
+        ['POST', '/api/pair/status'],
+        ['POST', '/api/pairs'],
+      ])('keeps the token required for %s %s', async (method, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          method,
+          host: '127.0.0.1:4517',
+          url,
+          authorization: undefined,
+          origin: 'http://127.0.0.1:4517',
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+    });
+
     describe('error handling', () => {
       it.each([
         ['[::1].evil.example'],
@@ -214,6 +321,111 @@ describe('RequestGuard', () => {
           host: 'localhost',
           url: '/api/raw/wrong/floor-1/floor/README.md',
           authorization: `Bearer ${TOKEN}`,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([
+        ['upper case', '/API/snapshot'],
+        ['mixed case', '/Api/snapshot'],
+        ['an odd case', '/aPi/snapshot'],
+        ['a trailing slash', '/api/snapshot/'],
+        ['no slash after api', '/api'],
+        ['only a slash after api', '/api/'],
+        ['an encoded letter', '/%61pi/snapshot'],
+        ['an encoded upper case letter', '/%41PI/snapshot'],
+        ['an encoded slash', '/api%2Fsnapshot'],
+        ['a doubled slash', '//api/snapshot'],
+        ['a doubled slash inside', '/api//snapshot'],
+        ['many slashes', '///api///snapshot'],
+      ])('asks for the token on an API path written with %s', async (_name, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: '127.0.0.1:4517',
+          url,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it.each([['/API/snapshot'], ['/%61pi/snapshot'], ['//api/snapshot']])(
+        'accepts the token on the API path %s',
+        async (url) => {
+          // Arrange
+          const guard = await guardOn();
+
+          // Act
+          const verdict = await guard.check({
+            host: '127.0.0.1:4517',
+            url,
+            authorization: `Bearer ${TOKEN}`,
+          });
+
+          // Assert
+          expect(verdict).toBe('allowed');
+        },
+      );
+
+      it.each([
+        ['upper case', `/API/RAW/${TOKEN}/floor-1/index.html`],
+        ['a doubled slash', `//api/raw/${TOKEN}/floor-1/index.html`],
+      ])('keeps the token’s own letters in a raw file path written with %s', async (_name, url) => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({ host: 'localhost', url, authorization: undefined });
+
+        // Assert
+        expect(verdict).toBe('allowed');
+      });
+
+      it('refuses a raw file whose token differs only in case', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: `/API/raw/${TOKEN.toUpperCase()}/floor-1/index.html`,
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('asks for the token on an API path sent with its full address', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: '127.0.0.1:4517',
+          url: 'http://127.0.0.1:4517/API/snapshot',
+          authorization: undefined,
+        });
+
+        // Assert
+        expect(verdict).toBe('unauthorized');
+      });
+
+      it('reads a path with a broken escape as it is written', async () => {
+        // Arrange
+        const guard = await guardOn();
+
+        // Act
+        const verdict = await guard.check({
+          host: 'localhost',
+          url: '/API/snapshot%zz',
+          authorization: undefined,
         });
 
         // Assert

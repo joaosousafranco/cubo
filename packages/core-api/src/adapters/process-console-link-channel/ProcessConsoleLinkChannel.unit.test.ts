@@ -6,7 +6,7 @@ import { OFFICE_CONFIG_TOKEN } from '../../app/office-configuration.service';
 import type { BrowserLauncher } from '../browser-launcher/BrowserLauncher';
 import { ProcessConsoleLinkChannel } from './ProcessConsoleLinkChannel';
 
-const URL = 'http://127.0.0.1:4517/?token=abc';
+const URL = 'http://127.0.0.1:4517/#pair=abc';
 
 type Heard = (message: unknown) => void;
 
@@ -15,10 +15,12 @@ function processWith({
   ipc,
   tty,
   connected = true,
+  env = {},
 }: {
   ipc: boolean;
   tty: boolean;
   connected?: boolean;
+  env?: Record<string, string>;
 }) {
   const sent: object[] = [];
   const written: string[] = [];
@@ -26,6 +28,7 @@ function processWith({
   const stdin = Object.assign(new PassThrough(), { isTTY: tty });
   const host = {
     ...(ipc ? { send: (message: object) => sent.push(message), connected } : {}),
+    env,
     on: (_event: 'message', listener: Heard) => listeners.push(listener),
     stdin,
     stdout: { write: (text: string) => written.push(text) },
@@ -162,6 +165,52 @@ describe('ProcessConsoleLinkChannel', () => {
 
       // Assert
       expect(vi.mocked(launcher.open).mock.calls).toEqual([[URL]]);
+    });
+
+    it.each([
+      ['marked', { CUBO_OFFICE_TERMINAL: '1' }, false, false],
+      ['unmarked', {}, true, true],
+      ['marked with nothing', { CUBO_OFFICE_TERMINAL: '' }, true, true],
+    ])('in a terminal that is %s: Enter is %s and links are %s', (_name, env, keyboard, shows) => {
+      // Arrange
+      const fake = processWith({ ipc: false, tty: true, env });
+      const { channel } = channelOn(fake);
+
+      // Act
+      channel.onRequest(() => undefined);
+      fake.stdin.write('\n');
+
+      // Assert
+      expect({
+        keyboard: channel.keyboard,
+        showsLinks: channel.showsLinks,
+        written: fake.written,
+      }).toEqual({ keyboard, showsLinks: shows, written: [] });
+    });
+
+    it('still answers the desktop app over its channel when the office runs in a marked terminal', () => {
+      // Arrange
+      const fake = processWith({ ipc: true, tty: true, env: { CUBO_OFFICE_TERMINAL: '1' } });
+      const { channel } = channelOn(fake);
+      const requests: string[] = [];
+      channel.onRequest(() => requests.push('asked'));
+
+      // Act
+      fake.hear({ kind: 'open-console' });
+      channel.send(URL);
+
+      // Assert
+      expect({
+        requests,
+        sent: fake.sent,
+        written: fake.written,
+        shows: channel.showsLinks,
+      }).toEqual({
+        requests: ['asked'],
+        sent: [{ kind: 'console-link', url: URL }],
+        written: [],
+        shows: true,
+      });
     });
 
     it('listens to nothing with no desktop app and no terminal', () => {
