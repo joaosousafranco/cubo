@@ -151,7 +151,7 @@ describe('EventsGateway', () => {
         });
         const request = mock<IncomingMessage>({
           url: `/api/events?token=${TOKEN}`,
-          headers: { host: '127.0.0.1:4517' },
+          headers: { host: '127.0.0.1:4517', upgrade: 'websocket' },
         });
 
         // Act

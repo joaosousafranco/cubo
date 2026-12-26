@@ -51,6 +51,7 @@ export class BrowserStreamGateway implements OnGatewayConnection {
       url,
       authorization: request.headers.authorization,
       origin: request.headers.origin,
+      upgrade: request.headers.upgrade,
     });
     const tabId = new URL(url, 'http://localhost').searchParams.get('tabId');
     let watch: Promise<BrowserStreamWatch | undefined> | undefined;

@@ -38,7 +38,7 @@ export class ConsoleKeyGuard implements CanActivate {
     const request = http.getRequest<Request>();
     const fromConsole =
       this.pairing.holds(request.header(CONSOLE_KEY_HEADER)) &&
-      this.origins.allows(request.header('origin'), request.header('host'));
+      this.origins.allows(request.header('origin'));
     http.getResponse<Response>().locals[FROM_CONSOLE] = fromConsole;
     const need = this.reflector.get<ConsoleKeyNeed | undefined>(
       NEEDS_CONSOLE_KEY,

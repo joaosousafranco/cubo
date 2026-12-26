@@ -45,6 +45,20 @@ not enough to make that promise.
   a value left blank keeps the one the office holds.
 - The tray asks the office for a fresh link over its process channel. The terminal does so with Enter.
 - Agent web and HTTP tools refuse the office's own addresses and ports, including redirects.
+- Every `/api` request that carries an `Origin` must carry a console origin, whatever its route or token: the office's
+  port on each loopback name (one port up in development) and, when it listens for remote access, the address it was
+  given. Remote origins come from configuration only: `CUBO_ORIGINS`, comma-separated exact origins (for a proxy,
+  another name, or `https://`). An origin is never built from a request's own `Host` header, and remote access skips
+  the host check, so a page that sets both to the same name would otherwise pass. A request with no `Origin` (an agent,
+  the command line) is not a page and is judged by its token alone.
+- The token may be given in the address only on the opening request of the two live sockets (`/api/events` and
+  `/api/browser`, a WebSocket upgrade), where a browser cannot set a header. Anywhere else it must be a bearer header.
+- Command bodies are JSON only: no form or plain-text body is parsed, so a page cannot send a command as a simple
+  cross-site request.
+- `Origin` only tells the console's own pages from other pages. The token (and, for approvals, the key) is the proof,
+  since any program can write the header.
+- Two doors are outside this guard on purpose: `/mcp`, which takes a per-task key, and `/events`, which takes a source
+  secret and refuses browsers.
 - The key is a header, not a cookie, because browsers send cookies to every port on the same host.
 
 ## Consequences

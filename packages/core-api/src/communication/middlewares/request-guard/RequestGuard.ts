@@ -27,6 +27,8 @@ export type GuardedRequest = {
   readonly url: string;
   readonly authorization: string | undefined;
   readonly origin?: string | undefined;
+  /** The `Upgrade` header: `websocket` on a socket's opening request. */
+  readonly upgrade?: string | undefined;
 };
 
 export type GuardVerdict = 'allowed' | 'wrong-host' | 'wrong-origin' | 'unauthorized';
@@ -34,7 +36,7 @@ export type GuardVerdict = 'allowed' | 'wrong-host' | 'wrong-origin' | 'unauthor
 /**
  * Who may talk to the office. Unless it listens for remote access (`CUBO_HOST` other than a loopback address), only a
  * request for a loopback host gets through, which keeps a web page from reaching it through DNS rebinding. Every `/api/`
- * request carries the office's token: as a bearer header, a `token` query parameter (the live sockets only), or in the path
+ * request carries the office's token: as a bearer header, a `token` query parameter (the opening request of the two live sockets only), or in the path
  * of a raw file. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
  * A request that carries an `Origin` must carry the console's, on every route; one without it (an agent, the command
  * line) is not a page. This only tells a browser's own page from another page: the token (or, for pairing, the code) is the proof,
@@ -61,7 +63,7 @@ export class RequestGuard {
     const path = this.canonicalPath(url.pathname);
     if (!this.isApiPath(path)) return 'allowed';
     if (request.method === 'POST' && path.toLowerCase() === PAIRING_PATH)
-      return this.origins.allows(request.origin, request.host) ? 'allowed' : 'wrong-origin';
+      return this.origins.allows(request.origin) ? 'allowed' : 'wrong-origin';
     const token = Buffer.from(await this.tokenFile.token());
     // A raw file carries the token in its path, where a page's relative links keep it.
     const raw = /^\/api\/raw\/([^/]+)\//i.exec(path);
@@ -69,10 +71,12 @@ export class RequestGuard {
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';
     // A page of another origin, such as a site the person has open in the same browser, is not the console.
-    if (request.origin !== undefined && !this.origins.allows(request.origin, request.host))
-      return 'wrong-origin';
-    // Only the two live sockets, which a browser cannot give a header, take the token in the address.
-    const queryToken = SOCKET_PATHS.has(path.toLowerCase()) ? url.searchParams.get('token') : null;
+    if (request.origin !== undefined && !this.origins.allows(request.origin)) return 'wrong-origin';
+    // Only a WebSocket upgrade of the two live sockets, which a browser cannot give a header, takes the token in the address.
+    const queryToken =
+      request.upgrade?.toLowerCase() === 'websocket' && SOCKET_PATHS.has(path.toLowerCase())
+        ? url.searchParams.get('token')
+        : null;
     const presented = this.bearerToken(request.authorization) ?? queryToken ?? '';
     return this.matches(presented, token) ? 'allowed' : 'unauthorized';
   }

@@ -66,5 +66,27 @@ describe('Approval commands (end to end)', () => {
         heldAfter: false,
       });
     });
+
+    it.each([
+      [
+        'a form-encoded body',
+        'application/x-www-form-urlencoded',
+        'kind=instruction&title=Tests+first&text=Write+it',
+      ],
+      ['a text/plain body holding JSON', 'text/plain', JSON.stringify(RULE)],
+    ])('runs nothing for %s, even from a paired console', async (_name, contentType, body) => {
+      // Arrange
+      await office.start({ listen: true });
+
+      // Act
+      const answer = await office.runAs(contentType, 'rules.add', body);
+      const snapshot = await office.snapshot();
+
+      // Assert
+      expect({
+        failed: answer.body.ok === false,
+        rules: snapshot.rules.filter((rule) => rule.title === RULE.title).length,
+      }).toEqual({ failed: true, rules: 0 });
+    });
   });
 });

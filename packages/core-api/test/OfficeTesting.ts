@@ -111,7 +111,8 @@ export class OfficeTesting {
       },
       AppModule,
     );
-    const existentApp = testingModule.createNestApplication();
+    // Without Nest's own body parsers, as `AppFactory` creates the office: only `createApp`'s JSON parser reads a body.
+    const existentApp = testingModule.createNestApplication({ bodyParser: false });
     existentApp.useWebSocketAdapter(new WsAdapter(existentApp));
     // The event door stands ahead of the rest, as `AppFactory` mounts it.
     existentApp.use('/events', (incoming: Request, outgoing: Response) => {
@@ -216,6 +217,23 @@ export class OfficeTesting {
     const response = await this.api()
       .post(`/api/commands/${name}`)
       .send(body ?? {});
+    return { status: response.status, body: response.body };
+  }
+
+  /** Posts `body` to a command as a paired console, but as `contentType` and as it is written, not as JSON: what the office answers, with its status. */
+  async runAs(
+    contentType: string,
+    name: string,
+    body: string,
+  ): Promise<{ status: number; body: CommandResult }> {
+    const response = await this.api()
+      .post(`/api/commands/${name}`)
+      .set({
+        'Cubo-Console-Key': this.consoleKey,
+        Origin: this.consoleOrigin,
+        'Content-Type': contentType,
+      })
+      .send(body);
     return { status: response.status, body: response.body };
   }
 

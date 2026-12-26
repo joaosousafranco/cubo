@@ -49,13 +49,13 @@ describe('ConsoleOrigins', () => {
         expect(allowed).toBe(true);
       });
 
-      it('allows the host a request was sent to when the office listens for remote access', () => {
+      it('allows the origins listed for a remote office, https included', () => {
         // Arrange
         const origins = new ConsoleOrigins();
-        origins.listen({ host: '0.0.0.0', port: 4517 }, false);
+        origins.listen({ host: '0.0.0.0', port: 4517 }, false, ['https://office.example']);
 
         // Act
-        const allowed = origins.allows('http://192.168.1.5:4517', '192.168.1.5:4517');
+        const allowed = origins.allows('https://office.example');
 
         // Assert
         expect(allowed).toBe(true);
@@ -64,22 +64,41 @@ describe('ConsoleOrigins', () => {
 
     describe('error handling', () => {
       it.each([
-        ['another port', 'http://127.0.0.1:5173', undefined],
-        ['none', undefined, undefined],
-        ['an opaque one', 'null', undefined],
-        ['another scheme', 'https://127.0.0.1:4517', undefined],
-        [
-          'a request’s own host, when only this computer may reach the office',
-          'http://evil.example:4517',
-          'evil.example:4517',
-        ],
-      ])('refuses %s', (_name, origin, host) => {
+        ['another port', 'http://127.0.0.1:5173'],
+        ['none', undefined],
+        ['an opaque one', 'null'],
+        ['another scheme', 'https://127.0.0.1:4517'],
+      ])('refuses %s', (_name, origin) => {
         // Arrange
         const origins = new ConsoleOrigins();
         origins.listen({ host: '127.0.0.1', port: 4517 }, false);
 
         // Act
-        const allowed = origins.allows(origin, host);
+        const allowed = origins.allows(origin);
+
+        // Assert
+        expect(allowed).toBe(false);
+      });
+
+      it('refuses an origin that is neither the address the office was given nor listed, though it is the request’s own host', () => {
+        // Arrange
+        const origins = new ConsoleOrigins();
+        origins.listen({ host: '0.0.0.0', port: 4517 }, false, ['https://office.example']);
+
+        // Act
+        const allowed = origins.allows('http://rebound.example:4517');
+
+        // Assert
+        expect(allowed).toBe(false);
+      });
+
+      it('ignores the listed origins when only this computer may reach the office', () => {
+        // Arrange
+        const origins = new ConsoleOrigins();
+        origins.listen({ host: '127.0.0.1', port: 4517 }, false, ['https://office.example']);
+
+        // Act
+        const allowed = origins.allows('https://office.example');
 
         // Assert
         expect(allowed).toBe(false);
