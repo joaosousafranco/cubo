@@ -1,7 +1,6 @@
 import type { ToolKind } from '@cubo/contract/kernel/AgentActivity';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import {
-  ACTION_KINDS,
   type ActionKind,
   AUTONOMY_LEVELS,
   Autonomy,
@@ -86,19 +85,6 @@ export class PermissionPolicy {
       levels: pin === 'free' ? own : this.pinned(own, pin),
       planFirst: task.planFirst ?? task.runMode === 'plan',
     };
-  }
-
-  /**
-   * Whether a task's dial is the careful preset's, or stricter in every row: such a task is answered by the person alone,
-   * never by the floor's director. A custom dial counts when no row lets people do more than the careful preset does.
-   */
-  isCareful(task: Pick<Task, 'runMode' | 'levels' | 'planFirst'>): boolean {
-    const { levels } = this.autonomyOf(task);
-    return ACTION_KINDS.every(
-      (kind) =>
-        AUTONOMY_LEVELS.indexOf(levels[kind]) <=
-        AUTONOMY_LEVELS.indexOf(PRESET_LEVELS.careful[kind]),
-    );
   }
 
   /** Whether a standing "always allow" rule may stand in for the dial: not at all under an unreadable pin, only for reads under a careful one. */

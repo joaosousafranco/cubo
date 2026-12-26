@@ -18,7 +18,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'floors.move': 'plain',
   'floors.setStaffing': 'plain',
   'floors.setLibraryInProject': 'plain',
-  'floors.close': 'plain',
+  'floors.close': 'key-when-sensitive',
   'floors.hireLead': 'plain',
   'floors.interview': 'plain',
   'floors.proposeTeam': 'plain',
@@ -142,7 +142,8 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'tasks.setFinishOnItsOwn': 'key',
   'tasks.setModel': 'plain',
   'tasks.setEffort': 'plain',
-  'files.open': 'plain',
+  // Hands the file to the system's opener, so a file an agent wrote could run.
+  'files.open': 'key',
   'files.create': 'key',
   'files.write': 'key',
   'files.rename': 'key',
@@ -209,6 +210,8 @@ export const KEY_WHEN_SENSITIVE: { readonly [name: string]: (input: object) => b
   'tasks.create': looserWork,
   'automations.create': looserWork,
   // A person's notes go into their instructions, and their type decides what they may do.
+  // Deleting the floor's folder cannot be undone.
+  'floors.close': (input) => Reflect.get(input, 'deleteFolder') === true,
   'staff.update': (input) =>
     Reflect.get(input, 'notes') !== undefined || Reflect.get(input, 'agentTypeId') !== undefined,
 };

@@ -458,7 +458,7 @@ describe('PermissionDesk', () => {
 
     async function asked(
       answerMidTurn: FloorLead['answerMidTurn'],
-      task: Task = aTask({ status: 'working', runMode: 'streamlined' }),
+      task: Task = aTask({ status: 'working' }),
     ) {
       const clock = new FixedClock();
       const journal = new TaskJournal(
@@ -562,69 +562,87 @@ describe('PermissionDesk', () => {
     });
 
     describe('error handling', () => {
-      it.each([
-        ['manual', undefined],
-        ['plan', undefined],
-        ['streamlined', PRESET_LEVELS.careful],
-      ] as const)(
-        'leaves a question of a task pinned to careful mode (%s) to the user alone',
-        async (runMode, levels) => {
+      it.each(['manual', 'plan'] as const)(
+        'still gives the director the question of a default %s task',
+        async (runMode) => {
           // Arrange
-          const task = aTask({ status: 'working', runMode, ...(levels ? { levels } : {}) });
           const { journal, director, permissions } = await asked(
             async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
-            task,
+            aTask({ status: 'working', runMode }),
           );
 
           // Act
-          void permissions.ask('task-1', QUESTION);
-          await flush();
+          const decision = await permissions.ask('task-1', QUESTION);
 
           // Assert
           expect({
+            decision,
             asked: director.mock.calls.length,
             status: journal.get('task-1')?.status,
-          }).toEqual({ asked: 0, status: 'waiting' });
+          }).toEqual({
+            decision: { outcome: 'selected', optionId: 'choice:1' },
+            asked: 1,
+            status: 'working',
+          });
         },
       );
 
-      it('does not ask the director about a question the task can no longer wait on', async () => {
+      it('drops the director’s answer and recommendation when the task was pinned to careful mode while it thought', async () => {
         // Arrange
-        const task = aTask({ status: 'closed', runMode: 'streamlined' });
-        const { director, permissions } = await asked(
-          async () => ({ kind: 'answered', optionId: 'choice:1', by: 'Marta' }),
-          task,
-        );
+        const answering = later();
+        const recommending = later();
+        const answered = await asked(answering.answerMidTurn);
+        const recommended = await asked(recommending.answerMidTurn);
+        void answered.permissions.ask('task-1', QUESTION);
+        void recommended.permissions.ask('task-1', QUESTION);
+        await flush();
+        const pin = (journal: typeof answered.journal) =>
+          journal.save({
+            ...journal.get('task-1')!,
+            repeat: {
+              instruction: 'Watch',
+              everySeconds: 600,
+              paused: false,
+              runs: 0,
+              quietRuns: 0,
+              onEvent: { sourceId: 's1', types: ['issue.opened'] },
+            },
+          });
 
         // Act
-        const decision = await permissions.ask('task-1', QUESTION);
+        pin(answered.journal);
+        pin(recommended.journal);
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        recommending.settle({ kind: 'user', recommendedOptionId: 'choice:1' });
         await flush();
 
         // Assert
-        expect({ decision, asked: director.mock.calls.length }).toEqual({
-          decision: { outcome: 'cancelled' },
-          asked: 0,
-        });
+        expect({
+          statuses: [answered, recommended].map((each) => each.journal.get('task-1')?.status),
+          recommendedBy: recommended.journal
+            .get('task-1')
+            ?.pendingPermission?.options.filter((option) => option.recommended)
+            .map((option) => option.id),
+        }).toEqual({ statuses: ['waiting', 'waiting'], recommendedBy: ['choice:0'] });
       });
 
-      it('drops the director’s answer when the task was pinned to careful mode while it thought', async () => {
+      it('leaves the question unanswered when the task is gone while the director thinks', async () => {
         // Arrange
-        const director = later();
-        const { journal, permissions } = await asked(director.answerMidTurn);
-        void permissions.ask('task-1', QUESTION);
+        const answering = later();
+        const { journal, permissions } = await asked(answering.answerMidTurn);
+        let settled = false;
+        void permissions.ask('task-1', QUESTION).then(() => {
+          settled = true;
+        });
         await flush();
 
         // Act
-        journal.save({ ...journal.get('task-1')!, runMode: 'manual' });
-        director.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
+        journal.remove('task-1');
+        answering.settle({ kind: 'answered', optionId: 'choice:1', by: 'Marta' });
         await flush();
 
         // Assert
-        const [transcript] = await journal.transcript('task-1');
-        expect({
-          status: journal.get('task-1')?.status,
-          answered: transcript?.some((entry) => entry.kind === 'permission' && entry.answeredBy),
-        }).toEqual({ status: 'waiting', answered: false });
+        expect(settled).toBe(false);
       });
 
       it('never asks the director about folder access, a question before the session, or a permission', async () => {
@@ -642,12 +660,13 @@ describe('PermissionDesk', () => {
         }));
         const starting = await asked(
           async () => ({ kind: 'answered', optionId: 'choice:0', by: 'Marta' }),
-          aTask({ status: 'starting', runMode: 'streamlined' }),
+          aTask({ status: 'starting' }),
         );
-        const permission = await asked(
-          async () => ({ kind: 'answered', optionId: 'ok', by: 'Marta' }),
-          aTask({ status: 'working' }),
-        );
+        const permission = await asked(async () => ({
+          kind: 'answered',
+          optionId: 'ok',
+          by: 'Marta',
+        }));
 
         // Act
         void folder.permissions.ask('task-1', { ...QUESTION, access });
@@ -985,7 +1004,7 @@ describe('PermissionDesk', () => {
     it('never gives its questions to the floor’s director: only the user answers', async () => {
       // Arrange
       const automation = aTask({ id: 'task-1', status: 'working', repeat: watching });
-      const free = aTask({ id: 'task-2', status: 'working', runMode: 'streamlined' });
+      const free = aTask({ id: 'task-2', status: 'working' });
       const { permissions, answerMidTurn } = await pinnedOffice([automation, free]);
 
       // Act

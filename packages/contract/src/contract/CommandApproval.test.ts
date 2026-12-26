@@ -30,6 +30,7 @@ describe('COMMAND_APPROVAL', () => {
         'harnesses.create',
         'settings.update',
         'tasks.ship',
+        'files.open',
       ]),
     );
   });
@@ -41,7 +42,7 @@ describe('COMMAND_APPROVAL', () => {
       .map(([name]) => name);
 
     // Assert
-    const expected = ['automations.create', 'staff.update', 'tasks.create'];
+    const expected = ['automations.create', 'floors.close', 'staff.update', 'tasks.create'];
     expect({ sometimes: sometimes.sort(), rules: Object.keys(KEY_WHEN_SENSITIVE).sort() }).toEqual({
       sometimes: expected,
       rules: expected,
@@ -58,6 +59,7 @@ describe('COMMAND_APPROVAL', () => {
       ['automations.create', { check: 'make test' }],
       ['staff.update', { notes: '' }],
       ['staff.update', { agentTypeId: 'a' }],
+      ['floors.close', { deleteFolder: true }],
     ])('asks for the key for %s with %o', (name, input) => {
       // Assert
       expect(rule(name, input)).toBe(true);
@@ -69,6 +71,9 @@ describe('COMMAND_APPROVAL', () => {
       ['tasks.create', { runMode: 7 }],
       ['automations.create', { check: '  ' }],
       ['staff.update', { name: 'Ada', look: {} }],
+      ['floors.close', {}],
+      ['floors.close', { deleteFolder: false }],
+      ['floors.close', { deleteFolder: 'true' }],
     ])('asks for no key for %s with %o', (name, input) => {
       // Assert
       expect(rule(name, input)).toBe(false);

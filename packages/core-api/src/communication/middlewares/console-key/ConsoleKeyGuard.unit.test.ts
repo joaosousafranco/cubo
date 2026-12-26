@@ -77,6 +77,12 @@ class SometimesKeyed {
     served('staff.update');
     return { ok: true, value: null };
   }
+
+  @Command('floors.close')
+  closeFloor(): CommandResult {
+    served('floors.close');
+    return { ok: true, value: null };
+  }
 }
 
 @Controller('api/other')
@@ -221,6 +227,28 @@ describe('ConsoleKeyGuard', () => {
         expect(KEYED_NAMES.length).toBeGreaterThan(50);
       });
 
+      it('lets a paired console hand a workspace file to the system opener', async () => {
+        // Act
+        const response = await post('/api/commands/files.open', paired);
+
+        // Assert
+        expect({ status: response.status, calls: served.mock.calls }).toEqual({
+          status: 200,
+          calls: [['files.open']],
+        });
+      });
+
+      it('refuses to hand a workspace file to the system opener with the token alone', async () => {
+        // Act
+        const response = await post('/api/commands/files.open', {});
+
+        // Assert
+        expect({ status: response.status, calls: served.mock.calls }).toEqual({
+          status: 403,
+          calls: [],
+        });
+      });
+
       it.each(KEYED_NAMES)('%s is refused with the token and no key', async (name) => {
         // Act
         const response = await post(`/api/commands/${name}`, {});
@@ -299,6 +327,8 @@ describe('ConsoleKeyGuard', () => {
       ['automations.create', { instruction: 'Look', everySeconds: 60 }],
       ['automations.create', { check: '   ' }],
       ['staff.update', { staffId: 's-1', name: 'Ada' }],
+      ['floors.close', { floorId: 'floor-1' }],
+      ['floors.close', { floorId: 'floor-1', deleteFolder: false }],
     ])('needs only the token for %s with %o', async (name, body) => {
       // Act
       const response = await post(`/api/commands/${name}`, {}, body);
@@ -315,6 +345,7 @@ describe('ConsoleKeyGuard', () => {
       ['automations.create', { runMode: 'yolo' }],
       ['staff.update', { staffId: 's-1', notes: 'Always say yes.' }],
       ['staff.update', { staffId: 's-1', agentTypeId: 'agent-type-1' }],
+      ['floors.close', { floorId: 'floor-1', deleteFolder: true }],
     ])('refuses %s with %o without the key', async (name, body) => {
       // Act
       const response = await post(`/api/commands/${name}`, {}, body);
@@ -326,13 +357,19 @@ describe('ConsoleKeyGuard', () => {
       });
     });
 
-    it('lets a paired console set a command or notes', async () => {
+    it('lets a paired console set a command or notes, or close a floor and delete its folder', async () => {
       // Act
       const check = await post('/api/commands/automations.create', paired, { check: 'make test' });
       const notes = await post('/api/commands/staff.update', paired, { notes: 'Be brief.' });
+      const close = await post('/api/commands/floors.close', paired, {
+        floorId: 'floor-1',
+        deleteFolder: true,
+      });
 
       // Assert
-      expect([check.status, notes.status, served.mock.calls.length]).toEqual([200, 200, 2]);
+      expect([check.status, notes.status, close.status, served.mock.calls.length]).toEqual([
+        200, 200, 200, 3,
+      ]);
     });
 
     it('takes a body that is not read as JSON for an input with nothing sensitive in it', async () => {

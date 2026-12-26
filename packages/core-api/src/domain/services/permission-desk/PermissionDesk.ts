@@ -90,16 +90,11 @@ export class PermissionDesk {
     // An automation that starts on events, and what comes of it, runs careful: only the user answers, no director.
     const pin = this.permissionPolicy.pinOf(task, (id) => this.journal.get(id));
     // A question is the user's to answer: no limit, ability or dial applies to it. One asked inside the session goes to
-    // the floor's director as well, without keeping it waiting any longer, unless the task is pinned to careful mode:
-    // then only the user answers.
+    // the floor's director as well, without keeping it waiting any longer, unless the task is pinned to careful mode
+    // (an event trigger's): then only the user answers.
     if (full.question) {
       const waiting = this.wait(task, full, 'shape');
-      if (
-        !full.access &&
-        task.status !== 'starting' &&
-        pin === 'free' &&
-        !this.permissionPolicy.isCareful(task)
-      )
+      if (!full.access && task.status !== 'starting' && pin === 'free')
         void this.askDirector(task, full);
       return waiting;
     }
@@ -214,8 +209,10 @@ export class PermissionDesk {
       if (!this.waitsFor(task.id, request)) return;
       const decision = await this.lead.answerMidTurn(task, request);
       if (!this.waitsFor(task.id, request)) return;
-      // The person may have pinned the task to careful mode while the director thought: then the answer is theirs alone.
-      if (this.permissionPolicy.isCareful(this.journal.get(task.id)!)) return;
+      // The task may have been pinned to careful mode while the director thought: then the answer is the user's alone.
+      const current = this.journal.get(task.id);
+      if (!current || this.permissionPolicy.pinOf(current, (id) => this.journal.get(id)) !== 'free')
+        return;
       if (decision.kind === 'answered') {
         this.settle(task.id, decision.optionId, decision.by);
         return;

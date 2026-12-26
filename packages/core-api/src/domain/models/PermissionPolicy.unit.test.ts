@@ -25,43 +25,6 @@ function request(toolKind: ToolKind | undefined, options = OPTIONS): PermissionR
 }
 
 describe('PermissionPolicy', () => {
-  describe('isCareful', () => {
-    const policy = models.permissionPolicy;
-
-    it.each<[string, { runMode: RunMode; levels?: typeof PRESET_LEVELS.careful }, boolean]>([
-      ['manual', { runMode: 'manual' }, true],
-      ['plan', { runMode: 'plan' }, true],
-      ['streamlined', { runMode: 'streamlined' }, false],
-      ['yolo', { runMode: 'yolo' }, false],
-      [
-        'a dial of the careful preset on a looser run mode',
-        { runMode: 'yolo', levels: PRESET_LEVELS.careful },
-        true,
-      ],
-      [
-        'a custom dial that asks for reading too',
-        { runMode: 'yolo', levels: { ...PRESET_LEVELS.careful, read: 'ask' } },
-        true,
-      ],
-      [
-        'a custom dial that lets people run commands',
-        { runMode: 'manual', levels: { ...PRESET_LEVELS.careful, run: 'go' } },
-        false,
-      ],
-      [
-        'a custom dial that only tells about commits',
-        { runMode: 'manual', levels: { ...PRESET_LEVELS.careful, commit: 'tell' } },
-        false,
-      ],
-    ])('says whether a task on %s is pinned to careful mode', (_name, task, careful) => {
-      // Act
-      const result = policy.isCareful({ planFirst: false, ...task });
-
-      // Assert
-      expect(result).toBe(careful);
-    });
-  });
-
   describe('actionKindOf', () => {
     it.each<[ToolKind | undefined, string, ActionKind | 'plan']>([
       ['read', 'Read file', 'read'],
