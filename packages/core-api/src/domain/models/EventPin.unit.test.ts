@@ -13,7 +13,7 @@ const REPEAT: TaskRepeat = {
 };
 const ON_EVENT = { sourceId: 's1', types: ['issue.opened'] };
 
-type Linked = Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom'>;
+type Linked = Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom' | 'eventRound'>;
 const lookup = (tasks: Record<string, Linked>) => (id: string) => tasks[id];
 
 describe('EventPin', () => {
@@ -52,6 +52,17 @@ describe('EventPin', () => {
       pin.stateOf(tasks.sub, lookup(tasks)),
       pin.stateOf(tasks.started, lookup(tasks)),
     ];
+
+    // Assert
+    expect(states).toEqual(['careful', 'careful']);
+  });
+
+  it('holds a task, and a sub-task of it, through the round under way once its repeat is gone', () => {
+    // Arrange
+    const tasks = { round: { eventRound: true as const }, sub: { parentTaskId: 'round' } };
+
+    // Act
+    const states = [pin.stateOf(tasks.round, lookup(tasks)), pin.stateOf(tasks.sub, lookup(tasks))];
 
     // Assert
     expect(states).toEqual(['careful', 'careful']);

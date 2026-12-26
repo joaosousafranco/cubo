@@ -594,6 +594,7 @@ describe('Repeat', () => {
           message: '[Event run 1] Check the inbox\n\n<<<block>>>',
           task: {
             ...task,
+            eventRound: true,
             updatedAt: at(60),
             repeat: {
               ...task.repeat,

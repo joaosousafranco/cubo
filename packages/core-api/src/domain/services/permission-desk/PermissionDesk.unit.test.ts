@@ -753,6 +753,35 @@ describe('PermissionDesk', () => {
       });
     });
 
+    it('keeps asking in the round under way after the agent stops the repeat, in the task and in a sub-task started after', async () => {
+      // Arrange
+      const [taken] = models.repeat.takeEventRun(
+        aTask({ id: 'task-1', status: 'idle', runMode: 'yolo', repeat: watching }),
+        'event block',
+        '2026-01-01T00:00:00.000Z',
+      );
+      const [stopped] = models.repeat.stopRepeating(taken!.task, '2026-01-01T00:00:01.000Z');
+      const sub = aTask({
+        id: 'task-2',
+        status: 'working',
+        runMode: 'yolo',
+        parentTaskId: 'task-1',
+      });
+      const { permissions } = await pinnedOffice([{ ...stopped!, status: 'working' }, sub]);
+
+      // Act
+      const asks = [
+        await waits(permissions, 'task-1', asking('npm test', 'execute')),
+        await waits(permissions, 'task-2', asking('npm test', 'execute')),
+      ];
+
+      // Assert
+      expect({ stopped: stopped!.repeat, asks }).toEqual({
+        stopped: undefined,
+        asks: [true, true],
+      });
+    });
+
     it('lets a standing rule cover a read, and still asks for a command it would allow', async () => {
       // Arrange
       const automation = aTask({

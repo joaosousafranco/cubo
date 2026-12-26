@@ -431,20 +431,23 @@ export class Repeat {
       );
     const eventRuns = (task.repeat.eventRuns ?? 0) + 1;
     return Ok({
-      task: this.changed(
-        task,
-        task.repeat,
-        {
-          eventRuns,
-          lastRunAt: now,
-          rounds: this.taskRepeatRounds.withRound(task.repeat.rounds, {
-            at: now,
-            outcome: 'event',
-          }),
-          roundTokensFrom: task.tokens ?? 0,
-        },
-        now,
-      ),
+      task: {
+        ...this.changed(
+          task,
+          task.repeat,
+          {
+            eventRuns,
+            lastRunAt: now,
+            rounds: this.taskRepeatRounds.withRound(task.repeat.rounds, {
+              at: now,
+              outcome: 'event',
+            }),
+            roundTokensFrom: task.tokens ?? 0,
+          },
+          now,
+        ),
+        eventRound: true,
+      },
       message: `${EVENT_RUN_PREFIX}${eventRuns}] ${task.repeat.instruction}\n\n${block}`,
     });
   }

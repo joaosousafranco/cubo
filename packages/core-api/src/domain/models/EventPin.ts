@@ -7,21 +7,22 @@ import type { Task } from './Task';
  */
 export type EventPinState = 'free' | 'careful' | 'unreadable';
 
-type Linked = Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom'>;
+type Linked = Pick<Task, 'repeat' | 'parentTaskId' | 'startedFrom' | 'eventRound'>;
 
 /** How far back a task's origins are followed before they are taken for a loop. */
 const MAX_ORIGINS = 50;
 
 /**
  * Works out the careful pin of a task from its automation's trigger, at every request: the task's own mode, dial and plan
- * setting are never written, so removing the trigger lifts the pin and nothing needs restoring.
+ * setting are never written, so removing the trigger lifts the pin and nothing needs restoring. A round that started on an
+ * event stays pinned until its turn ends, even when the agent has stopped or changed the repeat meanwhile.
  */
 @Injectable()
 export class EventPin {
   stateOf(task: Linked, taskOf: (id: string) => Linked | undefined): EventPinState {
     let at: Linked | undefined = task;
     for (let steps = 0; at && steps < MAX_ORIGINS; steps += 1) {
-      if (at.repeat?.onEvent) return 'careful';
+      if (at.repeat?.onEvent || at.eventRound) return 'careful';
       const origin: string | undefined = at.parentTaskId ?? at.startedFrom;
       if (origin === undefined) return 'free';
       at = taskOf(origin);
