@@ -119,6 +119,17 @@ export class EventSourcesService {
     return secretFailure ? Fail(secretFailure) : Ok({ source, secret });
   }
 
+  /** A source paused for flooding takes events again, and its flood is counted from nothing. */
+  async resume(sourceId: string): Promise<Result<EventSource, Failed>> {
+    const [source, failure] = await this.get(sourceId);
+    if (failure) return Fail(failure);
+    const { pausedAt: _paused, ...running } = source;
+    const [, saveFailure] = await this.sources.save(running);
+    if (saveFailure) return Fail(saveFailure);
+    this.limits.forget(sourceId);
+    return Ok(running);
+  }
+
   /**
    * Removes a source: its secret goes first, so a sender holding it is refused from this moment; then the source, its log and
    * what the office counted for it. Each automation that started on its events keeps its schedule and says so.

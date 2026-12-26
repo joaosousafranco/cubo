@@ -1819,6 +1819,9 @@ export const pt: Dictionary = {
       lastEvent: 'Último evento {{time}}',
       noEvent: 'Ainda sem eventos',
       paused: 'Em pausa',
+      pausedWhy:
+        'Em pausa depois de mais de 600 eventos em dez minutos. Retoma-a quando o que lhe envia estiver corrigido.',
+      resume: 'Retomar {{name}}',
       makeNew: 'Novo segredo',
       newSecret: 'Novo segredo para {{name}}',
       confirmNewSecret: 'Criar um novo segredo para {{name}}? O antigo deixa de funcionar já.',
@@ -2497,6 +2500,9 @@ export const pt: Dictionary = {
     eventSourceNone: 'Adiciona primeiro uma fonte de eventos em Biblioteca, Ligações.',
     eventTypes: 'Tipos de evento',
     eventTypesHint: 'Separados por vírgulas. Indica pelo menos um tipo.',
+    eventRounds: 'Rondas por hora a partir de eventos',
+    eventRoundsHint:
+      'No máximo este número de rondas começa por eventos em cada hora, de 1 a 60 (12 se estiver vazio). Os eventos além disso esperam, até 20, e uma só ronda trata deles quando a hora o permitir.',
     conditions: 'Só quando os dados do evento correspondem',
     conditionsHint:
       'Opcional, até 5. Todas as condições têm de se cumprir. Um campo é um campo de topo dos dados do evento; as maiúsculas e minúsculas contam. Um evento que não corresponde não começa nada e aparece como “sem correspondência” no histórico da fonte.',
@@ -2634,6 +2640,9 @@ export const pt: Dictionary = {
     eventSourceRefused: '{{name}} recusou segredos errados',
     eventSourceRefusedDetail:
       '{{count}} segredos errados seguidos. Verifica o que lhe está a enviar.',
+    eventSourcePaused: '{{name}} pôs-se em pausa',
+    eventSourcePausedDetail:
+      'Recebeu mais de 600 eventos em dez minutos. Retoma-a em Biblioteca, Ligações quando o que lhe envia estiver corrigido.',
     repeating: '{{name}} vai repetir esta tarefa a cada {{every}}',
     delegated: '{{by}} deu uma subtarefa a {{name}} ({{type}})',
     delegatedAnon: '{{name}} ({{type}}) recebeu uma subtarefa',

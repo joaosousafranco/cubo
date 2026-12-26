@@ -9,7 +9,12 @@ import {
 import { flush } from '../../../../test/TestOffice';
 import { TEST_NOW } from '../../../../test/TestSystem';
 import { DEDUPE_WINDOW_MS } from '../../models/EventLogs';
-import { EVENT_PREAUTH_PER_MINUTE, EVENT_SOURCE_PER_MINUTE } from '../../models/EventRateLimits';
+import {
+  EVENT_FLOOD_EVENTS,
+  EVENT_FLOOD_WINDOW_MS,
+  EVENT_PREAUTH_PER_MINUTE,
+  EVENT_SOURCE_PER_MINUTE,
+} from '../../models/EventRateLimits';
 import { EventRefusedFailure } from '../../models/EventRefusedFailure';
 import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
 import { EventTooManyFailure } from '../../models/EventTooManyFailure';
@@ -114,9 +119,9 @@ describe('EventIntake', () => {
 
       // Act
       const [source] = await test.eventIntake.authenticate(SOURCE_ID, SECRET);
-      const taken = Array.from({ length: EVENT_SOURCE_PER_MINUTE }, () =>
-        test.eventIntake.take(source!),
-      );
+      const taken = [];
+      for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
+        taken.push(await test.eventIntake.take(source!));
 
       // Assert
       expect({
@@ -222,24 +227,115 @@ describe('EventIntake', () => {
       // Arrange
       const test = await office();
       for (let index = 0; index < EVENT_SOURCE_PER_MINUTE; index += 1)
-        test.eventIntake.take(test.source);
+        await test.eventIntake.take(test.source);
 
       // Act
-      const [, failure] = test.eventIntake.take(test.source);
+      const [, failure] = await test.eventIntake.take(test.source);
 
       // Assert
       expect(failure).toEqual(new EventTooManyFailure(60));
     });
 
-    it('takes nothing from a source paused for flooding', async () => {
+    it('takes nothing from a source paused for flooding, and does not count it again', async () => {
       // Arrange
       const test = await office();
 
       // Act
-      const [, failure] = test.eventIntake.take({ ...test.source, pausedAt: TEST_NOW });
+      const [, failure] = await test.eventIntake.take({ ...test.source, pausedAt: TEST_NOW });
 
       // Assert
-      expect(failure).toEqual(new EventSourcePausedFailure());
+      expect({ failure, noticed: test.notices.list() }).toEqual({
+        failure: new EventSourcePausedFailure(),
+        noticed: [],
+      });
+    });
+
+    describe('flood pause', () => {
+      const flood = async (test: Awaited<ReturnType<typeof office>>, count: number) => {
+        const last = [];
+        for (let index = 0; index < count; index += 1)
+          last.push((await test.eventIntake.take(test.source))[1]);
+        return last;
+      };
+
+      it('pauses a source at the 601st authenticated event in ten minutes, tells the user once and notes it', async () => {
+        // Arrange
+        const test = await office();
+        const before = await flood(test, EVENT_FLOOD_EVENTS);
+
+        // Act
+        const [, tripped] = await test.eventIntake.take(test.source);
+        const [, over] = await test.eventIntake.take(test.source);
+
+        // Assert
+        expect({
+          before: before.some((failure) => failure instanceof EventSourcePausedFailure),
+          tripped,
+          over,
+          pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+          notices: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused'),
+          history: test.eventLogRecords
+            .find(SOURCE_ID)
+            ?.history.filter((line) => line.reason === 'flood'),
+        }).toEqual({
+          before: false,
+          tripped: new EventSourcePausedFailure(),
+          over: new EventSourcePausedFailure(),
+          pausedAt: TEST_NOW,
+          notices: [
+            expect.objectContaining({
+              kind: 'eventSourcePaused',
+              sourceId: SOURCE_ID,
+              sourceName: 'Tracker',
+            }),
+          ],
+          history: [expect.objectContaining({ outcome: 'refused', reason: 'flood' })],
+        });
+      });
+
+      it('does not pause a source that took 600 events, however spread, or whose 601st comes after ten minutes', async () => {
+        // Arrange
+        const test = await office();
+        await flood(test, EVENT_FLOOD_EVENTS);
+        test.clock.set(new Date(Date.parse(TEST_NOW) + EVENT_FLOOD_WINDOW_MS).toISOString());
+
+        // Act
+        const [, failure] = await test.eventIntake.take(test.source);
+
+        // Assert
+        expect({ failure, pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt }).toEqual({
+          failure: undefined,
+          pausedAt: undefined,
+        });
+      });
+
+      it('does not pause a source for 601 wrong secrets, whatever their number', async () => {
+        // Arrange
+        const test = await office();
+
+        // Act
+        for (let index = 0; index <= EVENT_FLOOD_EVENTS; index += 1)
+          await test.eventIntake.authenticate(SOURCE_ID, `wrong-${index}`);
+
+        // Assert
+        expect({
+          pausedAt: test.eventSourceRecords.find(SOURCE_ID)?.pausedAt,
+          paused: test.notices.list().filter((notice) => notice.kind === 'eventSourcePaused'),
+        }).toEqual({ pausedAt: undefined, paused: [] });
+      });
+
+      it('answers paused all the same when the pause could not be kept', async () => {
+        // Arrange
+        const test = await office();
+        await flood(test, EVENT_FLOOD_EVENTS);
+        test.eventSourceRecords.failOn('save', new StorageFailure('disk'));
+
+        // Act
+        const [, tripped] = await test.eventIntake.take(test.source);
+
+        // Assert
+        expect(tripped).toEqual(new EventSourcePausedFailure());
+      });
     });
   });
 

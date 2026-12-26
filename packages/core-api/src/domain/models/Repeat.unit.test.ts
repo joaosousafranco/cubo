@@ -590,6 +590,30 @@ describe('Repeat', () => {
       expect(failure).toEqual(new InvalidRepeatFailure(message));
     });
 
+    it('keeps the rounds an hour the user chose, from 1 to 60, and none when none was chosen', () => {
+      // Arrange & Act
+      const [low] = schedule({ onEvent: { ...ON_EVENT, roundsPerHour: 1 } });
+      const [high] = schedule({ onEvent: { ...ON_EVENT, roundsPerHour: 60 } });
+      const [none] = schedule({ onEvent: ON_EVENT });
+
+      // Assert
+      expect([
+        low?.repeat.onEvent?.roundsPerHour,
+        high?.repeat.onEvent?.roundsPerHour,
+        none?.repeat.onEvent,
+      ]).toEqual([1, 60, ON_EVENT]);
+    });
+
+    it.each([0, 61, -1, 2.5, Number.NaN])('refuses %s rounds an hour', (roundsPerHour) => {
+      // Arrange & Act
+      const [, failure] = schedule({ onEvent: { ...ON_EVENT, roundsPerHour } });
+
+      // Assert
+      expect(failure).toEqual(
+        new InvalidRepeatFailure('Allow between 1 and 60 event rounds an hour.'),
+      );
+    });
+
     it('keeps the conditions, their fields trimmed, beside the types', () => {
       // Arrange & Act
       const [kept] = schedule({

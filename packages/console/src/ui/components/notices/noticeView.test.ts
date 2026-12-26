@@ -295,8 +295,16 @@ describe('noticeView', () => {
       count: 10,
     });
 
+    const paused = viewOf({ kind: 'eventSourcePaused', sourceId: 'src1', sourceName: 'Deploys' });
+
     // Assert
-    expect({ removed, refused }).toEqual({
+    expect({ removed, refused, paused }).toEqual({
+      paused: {
+        title: 'Deploys paused itself',
+        detail:
+          'It took more than 600 events in ten minutes. Resume it in Library, Connections once what sends to it is fixed.',
+        tone: 'warning',
+      },
       removed: {
         title: '“Fix” no longer starts on events',
         detail: 'The event source Deploys was removed.',

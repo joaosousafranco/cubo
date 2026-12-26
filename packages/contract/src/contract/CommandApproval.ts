@@ -170,6 +170,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'eventSources.create': 'key',
   'eventSources.newSecret': 'key',
   'eventSources.remove': 'key',
+  'eventSources.resume': 'key',
   'eventSources.test': 'key',
   'connectors.refresh': 'plain',
   'connectors.remove': 'key',

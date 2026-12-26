@@ -11,7 +11,9 @@ import {
   MAX_EVENT_CONDITION_VALUE,
   MAX_EVENT_CONDITIONS,
   MAX_EVENT_FIELDS,
+  MAX_EVENT_ROUNDS_PER_HOUR,
   MAX_EVENT_TYPES,
+  MIN_EVENT_ROUNDS_PER_HOUR,
 } from '../kernel/EventSources';
 import {
   LOOP_MINUTES,
@@ -199,6 +201,12 @@ const eventTrigger = z.object({
     .readonly()
     .optional(),
   fields: z.array(z.string().max(200)).max(MAX_EVENT_FIELDS).readonly().optional(),
+  roundsPerHour: z
+    .number()
+    .int()
+    .min(MIN_EVENT_ROUNDS_PER_HOUR)
+    .max(MAX_EVENT_ROUNDS_PER_HOUR)
+    .optional(),
 });
 
 const automation = {
@@ -628,6 +636,7 @@ export const COMMANDS = {
   'eventSources.create': z.object({ connectorId: id, name: z.string().max(60) }),
   'eventSources.newSecret': z.object({ sourceId: id }),
   'eventSources.remove': z.object({ sourceId: id }),
+  'eventSources.resume': z.object({ sourceId: id }),
   'eventSources.test': z.object({ sourceId: id }),
   'connectors.add': z.object({
     name: z.string().max(60),

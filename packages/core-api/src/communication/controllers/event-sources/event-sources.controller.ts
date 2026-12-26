@@ -43,6 +43,15 @@ export class EventSourcesController {
     return commandResult(await this.sources.remove(sourceId));
   }
 
+  /** The user lets a source that paused itself for flooding take events again. */
+  @Command('eventSources.resume')
+  async resume(
+    @CommandInput('eventSources.resume') { sourceId }: ParsedCommand<'eventSources.resume'>,
+  ): Promise<CommandResult> {
+    const [, failure] = await this.sources.resume(sourceId);
+    return commandResult(failure ? Fail(failure) : Ok(undefined));
+  }
+
   /** A test event goes in through the same intake as a sender's, so the user sees the path work. */
   @Command('eventSources.test')
   async test(

@@ -9,7 +9,7 @@ import { EventFilter } from '../../models/EventFilter';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventPayload } from '../../models/EventPayload';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { EventRateLimits } from '../../models/EventRateLimits';
+import { EVENT_FLOOD_EVENTS, EventRateLimits } from '../../models/EventRateLimits';
 import { EventRefusedFailure } from '../../models/EventRefusedFailure';
 import type { EventSource } from '../../models/EventSource';
 import { EventSourcePausedFailure } from '../../models/EventSourcePausedFailure';
@@ -87,9 +87,21 @@ export class EventIntake {
     return Ok(source);
   }
 
-  /** A sender that held the secret: the source's own minute limit applies, and a source paused for flooding takes nothing. */
-  take(source: EventSource): Result<void, EventTooManyFailure | EventSourcePausedFailure> {
+  /**
+   * A sender that held the secret. A source paused for flooding takes nothing. Every such request counts towards the flood (a
+   * wrong secret never does, so nobody can pause a source without its secret): the 601st in ten minutes pauses the source
+   * until the user resumes it, and tells them. Otherwise the source's own minute limit applies.
+   */
+  async take(
+    source: EventSource,
+  ): Promise<Result<void, EventTooManyFailure | EventSourcePausedFailure>> {
     if (source.pausedAt) return Fail(new EventSourcePausedFailure());
+    const count = this.limits.noteFlood(source.id);
+    if (count > EVENT_FLOOD_EVENTS) {
+      // Only the request that crosses the line pauses the source: those racing it just find it paused.
+      if (count === EVENT_FLOOD_EVENTS + 1) await this.pause(source);
+      return Fail(new EventSourcePausedFailure());
+    }
     return this.limits.takeSource(source.id);
   }
 
@@ -181,6 +193,16 @@ export class EventIntake {
         taskId: task.id,
       });
     }
+  }
+
+  /** The source takes nothing more until the user resumes it; if the pause cannot be kept, the count still refuses for ten minutes. */
+  private async pause(source: EventSource): Promise<void> {
+    await this.sources.save({ ...source, pausedAt: this.clock.now() });
+    await this.history.note(source.id, { outcome: 'refused', reason: 'flood' });
+    this.events.publish({
+      type: 'notice',
+      notice: { kind: 'eventSourcePaused', sourceId: source.id, sourceName: source.name },
+    });
   }
 
   private refusedAgain(source: EventSource): void {

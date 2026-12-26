@@ -1,6 +1,6 @@
 import type { EventSourceView } from '@cubo/contract/kernel/EventSources';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Copy, KeyRound, Send, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, Play, Send, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -126,6 +126,9 @@ function SourceRow({
       <p className="font-mono text-xs text-muted-foreground wrap-anywhere" translate="no">
         {addressOf(source.id)}
       </p>
+      {source.pausedAt && (
+        <p className="text-xs text-muted-foreground">{t('connections.events.pausedWhy')}</p>
+      )}
       {tested && (
         <p role="status" className="text-xs text-muted-foreground">
           {t('connections.events.tested')}
@@ -160,6 +163,14 @@ function SourceRow({
         </fieldset>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
+          {source.pausedAt && (
+            <IconButton
+              label={t('connections.events.resume', { name: source.name })}
+              onClick={() => void run('eventSources.resume', { sourceId: source.id })}
+            >
+              <Play aria-hidden />
+            </IconButton>
+          )}
           <IconButton label={t('connections.events.test')} onClick={() => void test()}>
             <Send aria-hidden />
           </IconButton>

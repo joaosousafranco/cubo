@@ -6,8 +6,10 @@ import {
   MAX_EVENT_CONDITION_VALUE,
   MAX_EVENT_CONDITIONS,
   MAX_EVENT_FIELDS,
+  MAX_EVENT_ROUNDS_PER_HOUR,
   MAX_EVENT_SOURCES,
   MAX_EVENT_TYPES,
+  MIN_EVENT_ROUNDS_PER_HOUR,
 } from './EventSources';
 
 describe('EventSources', () => {
@@ -20,7 +22,7 @@ describe('EventSources', () => {
       value: MAX_EVENT_CONDITION_VALUE,
       ops: EVENT_CONDITION_OPS,
       sources: MAX_EVENT_SOURCES,
-      rounds: EVENT_ROUNDS_PER_HOUR,
+      rounds: [MIN_EVENT_ROUNDS_PER_HOUR, EVENT_ROUNDS_PER_HOUR, MAX_EVENT_ROUNDS_PER_HOUR],
       prefix: EVENT_SECRET_PREFIX,
     };
 
@@ -32,7 +34,7 @@ describe('EventSources', () => {
       value: 200,
       ops: ['equals', 'contains'],
       sources: 50,
-      rounds: 12,
+      rounds: [1, 12, 60],
       prefix: 'evs_',
     });
   });

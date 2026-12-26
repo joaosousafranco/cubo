@@ -1784,6 +1784,9 @@ export const en = {
       lastEvent: 'Last event {{time}}',
       noEvent: 'No event yet',
       paused: 'Paused',
+      pausedWhy:
+        'Paused after more than 600 events in ten minutes. Resume it once what sends to it is fixed.',
+      resume: 'Resume {{name}}',
       makeNew: 'New secret',
       newSecret: 'New secret for {{name}}',
       confirmNewSecret: 'Make a new secret for {{name}}? The old one stops working now.',
@@ -2453,6 +2456,9 @@ export const en = {
     eventSourceNone: 'Add an event source in Library, Connections first.',
     eventTypes: 'Event types',
     eventTypesHint: 'Comma separated. Name at least one type.',
+    eventRounds: 'Event rounds an hour',
+    eventRoundsHint:
+      'At most this many rounds start from events each hour, from 1 to 60 (12 when empty). Events past it wait, up to 20, and one round takes them when the hour allows.',
     conditions: 'Only when the event’s data matches',
     conditionsHint:
       'Optional, up to 5. Every condition must hold. A field is a top-level field of the event’s data; letters must match exactly. An event that does not match starts nothing and shows as “no match” in its source’s history.',
@@ -2587,6 +2593,9 @@ export const en = {
     eventTriggerRemovedDetail: 'The event source {{source}} was removed.',
     eventSourceRefused: '{{name}} refused wrong secrets',
     eventSourceRefusedDetail: '{{count}} wrong secrets in a row. Check what is sending to it.',
+    eventSourcePaused: '{{name}} paused itself',
+    eventSourcePausedDetail:
+      'It took more than 600 events in ten minutes. Resume it in Library, Connections once what sends to it is fixed.',
     repeating: '{{name}} will repeat this task every {{every}}',
     delegated: '{{by}} gave {{name}} ({{type}}) a sub-task',
     delegatedAnon: '{{name}} ({{type}}) took a sub-task',
