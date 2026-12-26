@@ -63,6 +63,10 @@ export type Proposed = { readonly proposal: ToolProposal; readonly joined: boole
 
 type PackageOf = { readonly manager: PackageManager; readonly id: string };
 
+/** What a name shown in the log line loses: control and format characters (a new line, a bidi mark), line separators, and the `·` that parts the line. */
+const PERSON_STRIPPED = /[\p{Cc}\p{Cf}\u2028\u2029·]/gu;
+const MAX_PERSON_SHOWN = 40;
+
 const settled = (): void => undefined;
 
 /** What a log line shows of a name or an id that is not shaped like one: never the text, which may be anything. */
@@ -293,7 +297,10 @@ export class ToolProposalsService {
         ),
       );
     }
-    const pending = onFloor.find((proposal) => proposal.state === 'pending');
+    // A proposal that cannot be installed here waits too, as a note to the user: the same tool joins it, it is not made again.
+    const pending = onFloor.find((proposal) =>
+      ['pending', 'cannot-install'].includes(proposal.state),
+    );
     if (pending?.taskIds.includes(task.id)) return Ok({ proposal: pending, joined: true });
     if (this.proposedBy(task.id) >= MAX_TOOL_PROPOSALS) {
       return Fail(
@@ -519,7 +526,7 @@ export class ToolProposalsService {
       this.clock.now(),
       `floor ${task.floorId}`,
       `task ${task.id}`,
-      `person ${person ?? '-'}`,
+      `person ${this.personShown(person)}`,
       `tool ${toolShown}`,
       `manager ${manager ?? '-'}`,
       `package ${packageShown}`,
@@ -531,6 +538,12 @@ export class ToolProposalsService {
       severity: outcome.startsWith('refused') ? 'warning' : 'info',
       text: `Tool proposal: ${parts.join(' · ')}`,
     });
+  }
+
+  /** A person's name as one word of the line: no control, format or separator characters, and no longer than a name is. */
+  private personShown(person: string | undefined): string {
+    const clean = (person ?? '').replace(PERSON_STRIPPED, '').replace(/\s+/g, ' ').trim().slice(0, MAX_PERSON_SHOWN);
+    return clean === '' ? '-' : clean;
   }
 
   private serial<T>(change: () => Promise<T>): Promise<T> {

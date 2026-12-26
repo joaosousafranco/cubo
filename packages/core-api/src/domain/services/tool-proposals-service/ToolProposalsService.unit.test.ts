@@ -649,6 +649,46 @@ describe('ToolProposalsService', () => {
       },
     );
 
+    it('joins a tool that cannot be installed here the way a pending one joins, and makes no second proposal', async () => {
+      // Arrange
+      const built = await office();
+      built.installer.answers.set('jq', new ResolveFailure('manager-missing', 'No brew.', [], {}));
+      const [first] = await built.service.propose('task-1', JQ);
+
+      // Act
+      const [other] = await built.service.propose('task-2', JQ);
+      const [again] = await built.service.propose('task-2', JQ);
+
+      // Assert
+      expect(built.service.list()).toHaveLength(1);
+      expect([other?.joined, again?.joined]).toEqual([true, true]);
+      expect(other?.proposal).toMatchObject({
+        id: first?.proposal.id,
+        state: 'cannot-install',
+        taskIds: ['task-1', 'task-2'],
+      });
+    });
+
+    it('refuses to join a tool that cannot be installed here with other package ids', async () => {
+      // Arrange
+      const built = await office();
+      built.installer.answers.set(
+        'rg-x',
+        new ResolveFailure('manager-missing', 'No brew.', [], {}),
+      );
+      await built.service.propose('task-1', { tool: 'rg-x', why: 'x', packages: { brew: 'one' } });
+
+      // Act
+      const [, failure] = await built.service.propose('task-2', {
+        tool: 'rg-x',
+        why: 'x',
+        packages: { brew: 'two' },
+      });
+
+      // Assert
+      expect(failure).toMatchObject({ why: 'ids-differ' });
+    });
+
     it.each([
       'not-found',
       'untrusted-source',
@@ -804,6 +844,27 @@ describe('ToolProposalsService', () => {
 
       // Assert
       expect(built.records).toEqual([]);
+    });
+
+    it('shows a person’s name as one word of the line: no control or separator characters, and no longer than 40', async () => {
+      // Arrange
+      const built = await office();
+
+      // Act
+      await built.service.propose('task-1', JQ, 'Ri\nta · tool evil\u202e\u2028x');
+      await built.service.propose('task-2', JQ, '\n· \u0007');
+      await built.service.propose(
+        'task-1',
+        { ...JQ, packages: { winget: 'evil.jq' } },
+        'N'.repeat(100),
+      );
+
+      // Assert
+      expect(lines(built.records).map((line) => /person (.*?) · tool/.exec(line)?.[1])).toEqual([
+        'Rita tool evilx',
+        '-',
+        'N'.repeat(40),
+      ]);
     });
 
     it('writes the outcome of a tool the system cannot install', async () => {
