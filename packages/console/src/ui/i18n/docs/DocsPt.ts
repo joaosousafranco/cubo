@@ -440,6 +440,7 @@ export const docsPt: typeof docsEn = {
           s2: 'No terminal onde o Cubo corre, prima Enter.',
           t1: 'Abrir o endereço simples a partir de um marcador mostra Emparelhar este navegador: use uma das duas formas acima.',
           t2: 'Inicie o Cubo no seu próprio terminal, não num separador de terminal do escritório: aí o Enter não faz nada e nenhuma ligação é escrita, porque os agentes podem ler esse separador. Use antes a app da barra de menus.',
+          t3: 'Quando o escritório aceita acesso remoto, o código é a única prova do emparelhamento, e emparelhar atrás de um proxy https ainda não é suportado.',
         },
       },
     },

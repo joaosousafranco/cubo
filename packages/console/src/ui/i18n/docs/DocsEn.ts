@@ -438,6 +438,7 @@ export const docsEn = {
           s2: 'In the terminal where Cubo runs, press Enter.',
           t1: 'Opening the bare address from a bookmark shows Pair this browser: use one of the two ways above.',
           t2: 'Start Cubo in your own terminal, not in a terminal tab of the office: there Enter does nothing and no link is printed, because agents can read that tab. Use the tray app instead.',
+          t3: 'When the office listens for remote access, the code is the only proof of pairing, and pairing behind an https proxy is not supported yet.',
         },
       },
     },

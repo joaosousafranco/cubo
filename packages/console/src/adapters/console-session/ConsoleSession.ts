@@ -9,12 +9,15 @@ export const PAIRING_ASK_MS = 300;
 
 const SESSION = 'session';
 const PAIR_PATH = '/api/pair';
+const STATUS_PATH = '/api/pair/status';
+const CONSOLE_KEY_HEADER = 'Cubo-Console-Key';
 const FRAGMENT = /^#pair=([\w-]+)$/;
 /** The keys the token was kept under before a session was a tab's own: gone once the page loads. */
 const LEGACY_KEYS = ['cubo.token', 'xp-office.token'];
 
 const sessionSchema = z.object({ token: z.string().min(1), key: z.string().min(1) });
 const pairedSchema = sessionSchema;
+const statusSchema = z.object({ paired: z.boolean() });
 const refusalSchema = z.object({ reason: z.enum(['unknown', 'expired', 'used', 'too-many']) });
 
 type Session = z.infer<typeof sessionSchema>;
@@ -38,7 +41,7 @@ const ASK = { kind: 'ask' };
 /**
  * How this tab is the office's console. A link carries a one-time code in its fragment: the tab reads it, hides it at once,
  * and swaps it at the office for the office's token and a console key, kept for this tab only. A tab without a link asks the
- * other tabs of the browser for theirs. The token and key are never kept for good, and never put in an address.
+ * other tabs of the browser for theirs. The token and key are kept in this tab's `sessionStorage`, never in `localStorage`, and never put in an address.
  */
 export class ConsoleSession {
   private session: Session | undefined;
@@ -95,13 +98,44 @@ export class ConsoleSession {
     this.channel.addEventListener('message', ({ data }) => this.heard(data));
     const code = FRAGMENT.exec(this.location.hash)?.[1];
     if (code) return this.swap(code);
-    if (this.current()) return 'paired';
+    this.hideOldToken();
+    const kept = this.current();
+    if (kept) return this.stillPaired(kept);
     return this.askOtherTabs();
+  }
+
+  /** An old link carried the token in its query: it is removed from the address, whether or not pairing follows. */
+  private hideOldToken(): void {
+    const url = new URL(this.location.href);
+    if (!url.searchParams.has('token')) return;
+    url.searchParams.delete('token');
+    this.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  /**
+   * A session kept from before the office restarted is no session: the office holds only digests of keys, in memory.
+   * It is dropped when the office says it does not hold the key or refuses the token. Any other answer (or none) says
+   * nothing about the session, so it is kept.
+   */
+  private async stillPaired(session: Session): Promise<PairingOutcome> {
+    const reply = await this.send(new URL(STATUS_PATH, this.location.href).toString(), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${session.token}`, [CONSOLE_KEY_HEADER]: session.key },
+    }).catch(() => undefined);
+    const status = statusSchema.safeParse(await reply?.json().catch(() => undefined));
+    const refused = reply?.status === 401 || reply?.status === 403;
+    if (refused || (reply?.ok && status.success && !status.data.paired)) {
+      this.session = undefined;
+      this.store.remove(SESSION);
+      return 'unpaired';
+    }
+    return 'paired';
   }
 
   /** Hides the link's code from the address bar before anything else, then swaps it for the session. */
   private async swap(code: string): Promise<PairingOutcome> {
     const url = new URL(this.location.href);
+    url.searchParams.delete('token');
     this.history.replaceState(null, '', `${url.pathname}${url.search}`);
     const reply = await this.send(new URL(PAIR_PATH, this.location.href).toString(), {
       method: 'POST',

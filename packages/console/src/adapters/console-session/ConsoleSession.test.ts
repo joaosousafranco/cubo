@@ -25,6 +25,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
     items,
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
   };
 }
 
@@ -117,7 +118,7 @@ describe('ConsoleSession', () => {
       });
     });
 
-    it('uses the session this tab kept when the page has no link, and asks nobody', async () => {
+    it('uses the session this tab kept when the page has no link, checks it at the office, and asks no tab', async () => {
       // Arrange
       const channel = new Tabs().channel();
       const post = vi.spyOn(channel, 'postMessage');
@@ -125,6 +126,7 @@ describe('ConsoleSession', () => {
         href: 'http://127.0.0.1:4517/floors/f1',
         stored: { 'cubo.session': JSON.stringify(PAIRED) },
         channel,
+        send: reply(200, { paired: true }),
       });
 
       // Act
@@ -134,15 +136,128 @@ describe('ConsoleSession', () => {
       expect({
         outcome,
         token: consoleSession.token(),
-        sent,
+        sent: sent.map(({ url, init }) => [url, init.method, init.headers]),
         post: post.mock.calls,
         timers,
       }).toEqual({
         outcome: 'paired',
         token: 'tok',
-        sent: [],
+        sent: [
+          [
+            'http://127.0.0.1:4517/api/pair/status',
+            'GET',
+            { Authorization: 'Bearer tok', 'Cubo-Console-Key': 'k' },
+          ],
+        ],
         post: [],
         timers: [],
+      });
+    });
+
+    it('removes a link’s token from the address on load, keeps the rest, and then asks to pair', async () => {
+      // Arrange
+      const { consoleSession, replaced, sent, timers } = tab({
+        href: 'http://127.0.0.1:4517/floors/f1?token=old-secret&x=1#section',
+      });
+
+      // Act
+      const started = consoleSession.start();
+      timers[0]?.action();
+      const outcome = await started;
+
+      // Assert
+      expect({ outcome, replaced, sent, token: consoleSession.token() }).toEqual({
+        outcome: 'unpaired',
+        replaced: [['/floors/f1?x=1#section']],
+        sent: [],
+        token: undefined,
+      });
+    });
+
+    it('removes a link’s token from the address when the same link carries a code', async () => {
+      // Arrange
+      const { consoleSession, replaced } = tab({
+        href: 'http://127.0.0.1:4517/floors/f1?token=old-secret&x=1#pair=abc_DEF-1',
+      });
+
+      // Act
+      const outcome = await consoleSession.start();
+
+      // Assert
+      expect({ outcome, replaced }).toEqual({ outcome: 'paired', replaced: [['/floors/f1?x=1']] });
+    });
+
+    it('leaves the address alone when it has no token and no code', async () => {
+      // Arrange
+      const { consoleSession, replaced, timers } = tab({
+        href: 'http://127.0.0.1:4517/floors/f1?x=1',
+      });
+
+      // Act
+      const started = consoleSession.start();
+      timers[0]?.action();
+      await started;
+
+      // Assert
+      expect(replaced).toEqual([]);
+    });
+
+    it.each([
+      ['the office says it does not hold the key', reply(200, { paired: false })],
+      ['the office refuses the token', reply(401, { name: 'UnauthorizedFailure' })],
+    ])('drops a kept session when %s, and asks to pair', async (_name, send) => {
+      // Arrange
+      const { consoleSession, session, sent, timers } = tab({
+        href: 'http://127.0.0.1:4517/floors/f1',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send,
+      });
+
+      // Act
+      const outcome = await consoleSession.start();
+
+      // Assert
+      expect({
+        outcome,
+        token: consoleSession.token(),
+        key: consoleSession.key(),
+        stored: [...session.items.keys()],
+        asked: sent.length,
+        waits: timers.length,
+      }).toEqual({
+        outcome: 'unpaired',
+        token: undefined,
+        key: undefined,
+        stored: [],
+        asked: 1,
+        waits: 0,
+      });
+    });
+
+    it.each([
+      ['the office cannot be reached', () => Promise.reject(new Error('offline'))],
+      ['the office answers with an error', reply(500, {})],
+      ['the answer is not JSON', async () => new Response('<html>', { status: 200 })],
+    ])('keeps a kept session when %s, since nothing says it is stale', async (_name, send) => {
+      // Arrange
+      const { consoleSession, session } = tab({
+        href: 'http://127.0.0.1:4517/floors/f1',
+        stored: { 'cubo.session': JSON.stringify(PAIRED) },
+        send,
+      });
+
+      // Act
+      const outcome = await consoleSession.start();
+
+      // Assert
+      expect({
+        outcome,
+        token: consoleSession.token(),
+        stored: session.items.has('cubo.session'),
+      }).toEqual({
+        outcome: 'paired',
+        token: 'tok',
+        stored: true,
       });
     });
 

@@ -108,7 +108,7 @@ npm run build
 npm start
 ```
 
-Cubo prints a link like `http://127.0.0.1:4517/#pair=…` and opens your browser at it. The link holds a one-time code that works for two minutes: the page swaps it for access to your office and keeps that for its tab only. A saved or old link shows *Pair this browser*. Press Enter in the terminal where Cubo runs, or choose *Open Cubo* in the tray app, for a new link. Inside one of the office's own terminal tabs, where agents can read what is printed, Cubo prints no link and Enter does nothing: use the tray app.
+Cubo prints a link like `http://127.0.0.1:4517/#pair=…` and opens your browser at it. The link holds a one-time code that works for two minutes: the page swaps it for access to your office and keeps that for its tab only. A saved or old link shows *Pair this browser*. Press Enter in the terminal where Cubo runs, or choose *Open Cubo* in the tray app, for a new link. Inside one of the office's own terminal tabs, where agents can read what is printed, Cubo prints no link and Enter does nothing: use the tray app. When the office listens for remote access, the code is the only proof of pairing, and pairing behind an https proxy is not supported yet.
 
 Options:
 

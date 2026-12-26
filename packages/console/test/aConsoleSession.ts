@@ -21,6 +21,7 @@ export function aConsoleSession({
     new SessionStore({
       getItem: (name) => items.get(name) ?? null,
       setItem: (name, value) => void items.set(name, value),
+      removeItem: (name) => void items.delete(name),
     }),
     { removeItem: () => undefined },
     { postMessage: () => undefined, addEventListener: () => undefined },
