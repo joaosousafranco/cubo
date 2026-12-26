@@ -475,6 +475,7 @@ describe('EventIntake', () => {
         test.eventSecrets,
         test.eventRateLimits,
         test.eventPayload,
+        test.eventSignature,
         test.eventFilter,
         test.eventHistory,
         new EventRounds(
@@ -782,6 +783,136 @@ describe('EventIntake', () => {
 
       // Act
       const [, failure] = await test.eventIntake.receive(test.source, issue('evt-2'));
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+  });
+
+  describe('signed events', () => {
+    const KEY = 'evk_signing-key-of-the-fake-source';
+
+    async function signingOffice(tasks = [anAutomation()]) {
+      const test = await office(tasks);
+      await test.eventSourceRecords.save({ ...test.source, signing: true });
+      await test.eventSourceSecrets.save({
+        id: SOURCE_ID,
+        secretDigest: test.eventSecrets.digest(SECRET),
+        signingKey: KEY,
+      });
+      const [signing] = await test.eventSourceRecords.get(SOURCE_ID);
+      const sign = (body: Buffer, id: string, seconds = Date.parse(TEST_NOW) / 1000, key = KEY) => {
+        const timestamp = String(seconds);
+        const message = Buffer.concat([Buffer.from(`${timestamp}.${id}.`), body]);
+        return { timestamp, signature: `sha256=${test.eventSecrets.sign(key, message)}` };
+      };
+      return { ...test, source: signing!, sign };
+    }
+
+    it('takes an event signed with the key of its source', async () => {
+      // Arrange
+      const test = await signingOffice();
+      const body = issue('evt-1');
+
+      // Act
+      const [, failure] = await test.eventIntake.receive(
+        test.source,
+        body,
+        test.sign(body, 'evt-1'),
+      );
+
+      // Assert
+      expect([failure, test.eventLogRecords.find(SOURCE_ID)?.history.at(-1)?.outcome]).toEqual([
+        undefined,
+        'round',
+      ]);
+    });
+
+    it.each([
+      ['a signature made with another key', 'evk_other', 0],
+      ['a timestamp 5 minutes and 1 ms away', KEY, -300.001],
+      ['no proof at all', undefined, 0],
+    ])('refuses %s, writes a line, and does not remember the id', async (_name, key, skew) => {
+      // Arrange
+      const test = await signingOffice();
+      const body = issue('evt-1');
+      const bad = key ? test.sign(body, 'evt-1', Date.parse(TEST_NOW) / 1000 + skew, key) : {};
+      const [, refused] = await test.eventIntake.receive(test.source, body, bad);
+
+      // Act
+      const [, again] = await test.eventIntake.receive(test.source, body, test.sign(body, 'evt-1'));
+
+      // Assert
+      expect({
+        refused,
+        again,
+        history: test.eventLogRecords
+          .find(SOURCE_ID)
+          ?.history.map(({ outcome, reason }) => [outcome, reason]),
+      }).toEqual({
+        refused: new EventRefusedFailure('signature'),
+        again: undefined,
+        history: [
+          ['refused', 'signature'],
+          ['round', undefined],
+        ],
+      });
+    });
+
+    it('refuses an event whose signing key was not kept, rather than let it in', async () => {
+      // Arrange
+      const test = await signingOffice();
+      await test.eventSourceSecrets.save({
+        id: SOURCE_ID,
+        secretDigest: test.eventSecrets.digest(SECRET),
+      });
+      const body = issue('evt-1');
+
+      // Act
+      const [, failure] = await test.eventIntake.receive(
+        test.source,
+        body,
+        test.sign(body, 'evt-1'),
+      );
+
+      // Assert
+      expect(failure).toEqual(new EventRefusedFailure('signature'));
+    });
+
+    it('says so when the key cannot be read', async () => {
+      // Arrange
+      const test = await signingOffice();
+      const body = issue('evt-1');
+      test.eventSourceSecrets.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.eventIntake.receive(
+        test.source,
+        body,
+        test.sign(body, 'evt-1'),
+      );
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it('does not ask a source that does not sign for a signature', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.eventIntake.receive(test.source, issue('evt-1'), {});
+
+      // Assert
+      expect(failure).toBeUndefined();
+    });
+
+    it('lets the console’s test event through a source that signs', async () => {
+      // Arrange
+      const test = await signingOffice();
+
+      // Act
+      const [, failure] = await test.eventIntake.sendTest(test.source);
 
       // Assert
       expect(failure).toBeUndefined();

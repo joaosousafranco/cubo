@@ -27,6 +27,7 @@ describe('PayloadSecrets', () => {
       ['a GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
       ['an AWS key id', 'AKIAABCDEFGHIJKLMNOP'],
       ['a source secret of the office', 'evs_abcdef0123456789'],
+      ['a source signing key of the office', 'evk_abcdef0123456789'],
     ])('hides %s', (_name, value) => {
       // Arrange
       const text = `before ${value} after`;

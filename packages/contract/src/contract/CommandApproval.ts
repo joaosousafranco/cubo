@@ -171,6 +171,7 @@ export const COMMAND_APPROVAL: { readonly [N in CommandName]: CommandApprovalCla
   'connectors.signIn': 'key',
   'eventSources.create': 'key',
   'eventSources.newSecret': 'key',
+  'eventSources.setSigning': 'key',
   'eventSources.remove': 'key',
   'eventSources.resume': 'key',
   'eventSources.test': 'key',

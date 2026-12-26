@@ -50,6 +50,7 @@ import { DesignStudio } from '../src/domain/services/design-studio/DesignStudio'
 import { EventHistory } from '../src/domain/services/event-history/EventHistory';
 import { EventIntake } from '../src/domain/services/event-intake/EventIntake';
 import { EventRounds } from '../src/domain/services/event-rounds/EventRounds';
+import { EventSignature } from '../src/domain/services/event-signature/EventSignature';
 import { EventSourcesService } from '../src/domain/services/event-sources-service/EventSourcesService';
 import { FilesService } from '../src/domain/services/files-service/FilesService';
 import { FloorBrowsers } from '../src/domain/services/floor-browsers/FloorBrowsers';
@@ -655,12 +656,14 @@ export function testOffice(options: TestOfficeOptions = {}) {
     ids,
     clock,
   );
+  const eventSignature = new EventSignature(eventSecrets, clock);
   const eventIntake = new EventIntake(
     eventSourceRecords,
     eventSourceSecrets,
     eventSecrets,
     eventRateLimits,
     models.eventPayload,
+    eventSignature,
     models.eventFilter,
     eventHistory,
     eventRounds,
@@ -1059,6 +1062,7 @@ export function testOffice(options: TestOfficeOptions = {}) {
     eventBlock: models.eventBlock,
     eventFilter: models.eventFilter,
     eventPayload: models.eventPayload,
+    eventSignature,
     checks,
     branches,
     review,

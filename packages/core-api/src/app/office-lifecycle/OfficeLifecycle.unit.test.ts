@@ -55,6 +55,7 @@ function lifecycle({
     CUBO_DEV: false,
     CUBO_OPEN: false,
     CUBO_ORIGINS: [],
+    CUBO_REMOTE_EVENTS: false,
     ...config,
   };
   const routines = mock<OfficeRoutines>({
@@ -218,6 +219,22 @@ describe('OfficeLifecycle', () => {
         ]);
       },
     );
+
+    it('warns that other computers may send events when remote access and remote senders are both on', async () => {
+      // Arrange
+      const { office } = lifecycle({ config: { CUBO_HOST: '0.0.0.0', CUBO_REMOTE_EVENTS: true } });
+      await office.start();
+
+      // Act
+      const lines = office.listening({ host: '0.0.0.0', port: 4517 });
+
+      // Assert
+      expect(lines).toEqual([
+        'Cubo is running at http://0.0.0.0:4517/#pair=code-1',
+        'Remote access is on: anyone who has this link can run agents on this computer.',
+        'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here.',
+      ]);
+    });
 
     it('links to the console Vite serves, one port up, in development', async () => {
       // Arrange

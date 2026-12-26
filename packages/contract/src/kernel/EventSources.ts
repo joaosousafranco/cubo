@@ -43,6 +43,13 @@ export const MAX_EVENT_ROUNDS_PER_HOUR = 60;
 
 /** The prefix of a source's secret, so it is never mistaken for the office's own token. */
 export const EVENT_SECRET_PREFIX = 'evs_';
+/** The prefix of a source's signing key, which is not its secret: a request needs both when signing is on. */
+export const EVENT_SIGNING_KEY_PREFIX = 'evk_';
+/** The headers of a signed event: when it was signed (seconds since 1970) and `sha256=` and its HMAC in hex. */
+export const EVENT_TIMESTAMP_HEADER = 'x-event-timestamp';
+export const EVENT_SIGNATURE_HEADER = 'x-event-signature';
+/** How far from the office's clock a signed event's timestamp may be, in either direction. */
+export const EVENT_SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
 
 /** What became of an event, as the source's history says (metadata only; the data is never kept). */
 export const EVENT_OUTCOMES = [
@@ -66,6 +73,8 @@ export type EventSourceView = {
   readonly createdAt: string;
   /** Paused for flooding: nothing is accepted until the user resumes it. */
   readonly pausedAt?: string;
+  /** Whether events must be signed with the source's signing key; the key itself is never shown again. */
+  readonly signing?: boolean;
   readonly lastEventAt?: string;
   /** The top-level `data` field names of the last event that held data, for the field picker; never their values. */
   readonly dataFields?: readonly string[];

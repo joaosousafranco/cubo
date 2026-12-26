@@ -431,6 +431,18 @@ export const docsEn = {
           t3: 'Only programs on this computer can post, and browsers are refused. On Windows the file permissions of your profile folder are the protection for the office’s data files, as for connection secrets.',
           t4: 'A source that takes more than 600 events in ten minutes pauses itself and answers “paused” to its sender. Only events sent with its secret count, so wrong secrets cannot pause it. You are told in the attention center, under Health, and choose {connections.events.resume} on the source when what sends to it is fixed. A sender that keeps retrying above 60 a minute reaches that in about 10 minutes and pauses itself. Choosing {connections.events.test} still sends a test event while the source is paused. Ten wrong secrets in a row also raise a Health item.',
         },
+        signedEvents: {
+          q: 'How do I sign events, or take them from another computer?',
+          a: 'A source can ask every event to be signed. The signature proves the event was not changed and was sent just now, so a copy someone captured cannot be sent again later. Signing needs a signing key, which is not the secret: a request needs both.',
+          s1: 'Choose {connections.events.sign} when you add a source, or the shield on a source that does not sign yet. The signing key is shown once: copy it now.',
+          s2: 'Keep the key in an environment variable, next to the secret, never in a script.',
+          s3: 'Make your program send two more headers with each event: X-Event-Timestamp, the seconds since 1970, and X-Event-Signature, “sha256=” and the HMAC-SHA256 in hex of the timestamp, a dot, the event’s id, a dot and the body, made with the signing key. The examples shown with the key do it.',
+          s4: 'An event whose time is more than five minutes from the office’s clock, or whose signature is wrong, is refused with 401 and its id is not remembered, so the sender can send it again right.',
+          s5: 'To take senders on other computers, start the office with --host and --remote-events. The shield on a source then has to be on: a source that does not sign refuses them.',
+          t1: 'A new signing key ends the old one at once, and so does turning signing off and on again. A new secret leaves the signing key as it is.',
+          t2: 'Remote senders are off unless you start the office with --remote-events. Even then, only the sources that sign take them, and browsers are still refused. Put a forwarder on the sender’s computer rather than behind a proxy that sits on this one: a proxy on this computer makes every sender look local.',
+          t3: 'Keep the clock of the sending computer right: a timestamp more than five minutes off is refused.',
+        },
       },
     },
     problems: {

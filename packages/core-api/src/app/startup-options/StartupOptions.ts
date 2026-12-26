@@ -21,6 +21,7 @@ const USAGE = `Usage: cubo [options]
 
   --port <number>   Port to listen on (default ${DEFAULT_PORT})
   --host <address>  Address to listen on (default ${LOOPBACK}); anything else allows remote access
+  --remote-events   With --host: let event senders on other computers in, for event sources that sign
   --no-open         Do not open the browser
   --help            Show this help
 
@@ -41,12 +42,19 @@ export class StartupOptions {
     const port = Number(parsed.port ?? env.CUBO_PORT ?? env.XP_OFFICE_PORT ?? DEFAULT_PORT);
     if (!Number.isInteger(port) || port < 1 || port > 65535)
       return { message: `${parsed.port} is not a valid port.` };
+    const host = parsed.host ?? LOOPBACK;
+    const remoteEvents = parsed['remote-events'] ?? false;
+    if (remoteEvents && LOOPBACKS.includes(host))
+      return {
+        message: '--remote-events needs --host with an address other than this computer’s.',
+      };
     return {
       port,
-      host: parsed.host ?? LOOPBACK,
+      host,
       open: parsed.open ?? true,
       dev: parsed.dev ?? false,
       help: parsed.help ?? false,
+      remoteEvents,
       dataDir: env.CUBO_HOME || env.XP_OFFICE_HOME || this.defaultDataDir(),
     };
   }
@@ -72,6 +80,7 @@ export class StartupOptions {
         options: {
           port: { type: 'string' },
           host: { type: 'string' },
+          'remote-events': { type: 'boolean' },
           open: { type: 'boolean' },
           dev: { type: 'boolean' },
           help: { type: 'boolean', short: 'h' },

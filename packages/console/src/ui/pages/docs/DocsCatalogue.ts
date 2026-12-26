@@ -115,6 +115,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
       { id: 'usage', steps: 2, tips: 1 },
       { id: 'themeLanguage', steps: 2, tips: 1 },
       { id: 'eventSources', steps: 7, tips: 4 },
+      { id: 'signedEvents', steps: 5, tips: 3 },
     ],
   },
   {

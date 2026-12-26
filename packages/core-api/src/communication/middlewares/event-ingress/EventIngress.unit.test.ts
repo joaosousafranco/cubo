@@ -24,6 +24,7 @@ import {
 import { StorageFailure } from '../../../domain/models/StorageFailure';
 import { RequestGuard } from '../request-guard/RequestGuard';
 import { EVENT_BODY_TIMEOUT_MS, EventIngress, MAX_EVENT_BODY_BYTES } from './EventIngress';
+import { RemoteEventSenders } from './RemoteEventSenders';
 
 type PostSetup = Partial<ConstructorParameters<typeof FakeRequest>[0]>;
 
@@ -32,7 +33,7 @@ const OFFICE_TOKEN = 'office-token-for-the-fake-office-0001';
 const issue = (id: string, more: Record<string, unknown> = {}) =>
   eventBody({ type: 'issue.opened', id, ...more });
 
-async function door(host = '127.0.0.1') {
+async function door(host = '127.0.0.1', remoteEvents = false) {
   const test = await eventOffice([anAutomation()]);
   const audit = new RecordingAudit();
   const guard = new RequestGuard(
@@ -41,7 +42,12 @@ async function door(host = '127.0.0.1') {
     new ConsoleOrigins(),
     new ConfigService({ [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host } }),
   );
-  const ingress = new EventIngress(test.eventIntake, guard, audit, test.clock);
+  const remote = new RemoteEventSenders(
+    new ConfigService({
+      [OFFICE_CONFIG_TOKEN]: { CUBO_HOST: host, CUBO_REMOTE_EVENTS: remoteEvents },
+    }),
+  );
+  const ingress = new EventIngress(test.eventIntake, guard, audit, test.clock, remote);
   const post = async (setup: PostSetup = {}) => {
     const request = new FakeRequest({ sourceId: SOURCE_ID, secret: SECRET, ...setup });
     const response = new FakeResponse();
@@ -49,6 +55,29 @@ async function door(host = '127.0.0.1') {
     return { request, response };
   };
   return { ...test, audit, ingress, post };
+}
+
+const SIGNING_KEY = 'evk_signing-key-of-the-fake-source';
+
+/** A door whose source signs, and the headers of a signed event. */
+async function signingDoor(host = '127.0.0.1', remoteEvents = false) {
+  const test = await door(host, remoteEvents);
+  const [source] = await test.eventSourceRecords.get(SOURCE_ID);
+  await test.eventSourceRecords.save({ ...source!, signing: true });
+  await test.eventSourceSecrets.save({
+    id: SOURCE_ID,
+    secretDigest: test.eventSecrets.digest(SECRET),
+    signingKey: SIGNING_KEY,
+  });
+  const sign = (body: Buffer, id: string, skewSeconds = 0, key = SIGNING_KEY) => {
+    const timestamp = String(Date.parse(TEST_NOW) / 1000 + skewSeconds);
+    const message = Buffer.concat([Buffer.from(`${timestamp}.${id}.`), body]);
+    return {
+      'x-event-timestamp': timestamp,
+      'x-event-signature': `sha256=${test.eventSecrets.sign(key, message)}`,
+    };
+  };
+  return { ...test, sign };
 }
 
 const later = (ms: number) => new Date(Date.parse(TEST_NOW) + ms).toISOString();
@@ -462,6 +491,248 @@ describe('EventIngress', () => {
         'paused',
         0,
       ]);
+    });
+  });
+
+  describe('signed events', () => {
+    it('takes an event signed with the key of a source that signs', async () => {
+      // Arrange
+      const test = await signingDoor();
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({ headers: test.sign(body, 'evt-1'), body: [body] });
+      await flush();
+
+      // Assert
+      expect([response.statusCode, test.runtime.lastSession.prompts.length]).toEqual([202, 1]);
+    });
+
+    it.each([
+      [
+        'a signature made with another key',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) =>
+          t.sign(b, 'evt-1', 0, 'evk_other'),
+      ],
+      [
+        'a timestamp 5 minutes and 1 ms from the clock',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) => t.sign(b, 'evt-1', -300.001),
+      ],
+      [
+        'a timestamp 5 minutes and 1 ms ahead of the clock',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) => t.sign(b, 'evt-1', 300.001),
+      ],
+      ['no signature headers', () => ({})],
+      [
+        'the header secret as the key',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) => t.sign(b, 'evt-1', 0, SECRET),
+      ],
+      [
+        'a signature for another id',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) => t.sign(b, 'evt-2'),
+      ],
+      [
+        'a header sent twice',
+        (t: Awaited<ReturnType<typeof signingDoor>>, b: Buffer) => ({
+          ...t.sign(b, 'evt-1'),
+          'x-event-signature': [t.sign(b, 'evt-1')['x-event-signature']!, 'sha256=00'],
+        }),
+      ],
+    ])('answers 401 for %s, starts nothing, and does not remember the id', async (_name, prove) => {
+      // Arrange
+      const test = await signingDoor();
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({ headers: prove(test, body), body: [body] });
+      const again = await test.post({ headers: test.sign(body, 'evt-1'), body: [body] });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        result: response.result,
+        again: again.response.statusCode,
+        audited: test.audit.lines.map(({ code }) => code),
+      }).toEqual({ status: 401, result: 'signature', again: 202, audited: ['signature'] });
+    });
+
+    it('answers 401 for the right signature with no valid header secret (TM-43)', async () => {
+      // Arrange
+      const test = await signingDoor();
+      const body = issue('evt-1');
+
+      // Act
+      const { response, request } = await test.post({
+        secret: 'evs_wrong',
+        headers: test.sign(body, 'evt-1'),
+        body: [body],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([
+        401,
+        'unauthorized',
+        0,
+      ]);
+    });
+
+    it('does not ask a source that does not sign for the headers', async () => {
+      // Arrange
+      const test = await door();
+
+      // Act
+      const { response } = await test.post({
+        headers: { 'x-event-signature': 'sha256=junk' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it('never writes a signature, a timestamp or a key where the office logs', async () => {
+      // Arrange
+      const test = await signingDoor();
+      const body = issue('evt-1');
+      const headers = test.sign(body, 'evt-1', 0, 'evk_other');
+
+      // Act
+      await test.post({ headers, body: [body] });
+
+      // Assert
+      const logged = JSON.stringify([test.audit.lines, test.eventLogRecords.all()]);
+      expect([
+        logged.includes(headers['x-event-signature']),
+        logged.includes(SIGNING_KEY),
+        logged.includes('evk_other'),
+      ]).toEqual([false, false, false]);
+    });
+  });
+
+  describe('remote senders', () => {
+    const REMOTE_PEER = '203.0.113.9';
+    const remoteHost = { host: 'office.example:4517' };
+
+    it('takes a sender on another computer, whatever the Host, for a source that signs, once the switch is on', async () => {
+      // Arrange
+      const test = await signingDoor('0.0.0.0', true);
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: { ...remoteHost, ...test.sign(body, 'evt-1') },
+        body: [body],
+      });
+      await flush();
+
+      // Assert
+      expect([response.statusCode, test.runtime.lastSession.prompts.length]).toEqual([202, 1]);
+    });
+
+    it('refuses a sender on another computer for a source that does not sign, with the right secret (TM-42)', async () => {
+      // Arrange
+      const test = await door('0.0.0.0', true);
+
+      // Act
+      const { response, request } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: remoteHost,
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect({
+        status: response.statusCode,
+        result: response.result,
+        read: request.chunksRead,
+        audited: test.audit.lines.map(({ code, sourceId }) => [code, sourceId]),
+      }).toEqual({
+        status: 403,
+        result: 'unsigned-remote',
+        read: 0,
+        audited: [['unsigned-remote', SOURCE_ID]],
+      });
+    });
+
+    it('answers a sender on another computer with a wrong secret exactly as it answers any other', async () => {
+      // Arrange
+      const test = await door('0.0.0.0', true);
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: remoteHost,
+        secret: 'evs_wrong',
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([401, 'unauthorized']);
+    });
+
+    it('still takes a program on this computer into a source that does not sign', async () => {
+      // Arrange
+      const test = await door('0.0.0.0', true);
+
+      // Act
+      const { response } = await test.post({ body: [issue('evt-1')] });
+
+      // Assert
+      expect(response.statusCode).toBe(202);
+    });
+
+    it.each([
+      ['an Origin', { origin: 'https://evil.example' }],
+      ['Sec-Fetch-Site', { 'sec-fetch-site': 'cross-site' }],
+    ])('still refuses %s from a sender on another computer', async (_name, headers) => {
+      // Arrange
+      const test = await signingDoor('0.0.0.0', true);
+      const body = issue('evt-1');
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: { ...remoteHost, ...headers, ...test.sign(body, 'evt-1') },
+        body: [body],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result]).toEqual([403, 'browser']);
+    });
+
+    it.each([
+      ['remote access on, the switch off', '0.0.0.0', false],
+      ['the office only on this computer, the switch on', '127.0.0.1', true],
+    ])('refuses a sender on another computer with %s', async (_name, host, remoteEvents) => {
+      // Arrange
+      const test = await signingDoor(host, remoteEvents);
+      const body = issue('evt-1');
+
+      // Act
+      const { response, request } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: { host: '127.0.0.1:4517', ...test.sign(body, 'evt-1') },
+        body: [body],
+      });
+
+      // Assert
+      expect([response.statusCode, response.result, request.chunksRead]).toEqual([403, 'peer', 0]);
+    });
+
+    it('does not take the address a proxy says the sender has for the sender’s own', async () => {
+      // Arrange
+      const test = await door('0.0.0.0', true);
+
+      // Act
+      const { response } = await test.post({
+        remoteAddress: REMOTE_PEER,
+        headers: { ...remoteHost, 'x-forwarded-for': '127.0.0.1' },
+        body: [issue('evt-1')],
+      });
+
+      // Assert
+      expect(response.statusCode).toBe(403);
     });
   });
 

@@ -44,4 +44,29 @@ describe('OfficeConfigSchema', () => {
       expect(parsed.success).toBe(false);
     });
   });
+
+  describe('CUBO_REMOTE_EVENTS', () => {
+    it.each([
+      ['not set', undefined, false],
+      ['true', 'true', true],
+      ['false', 'false', false],
+    ])('reads %s', (_name, value, expected) => {
+      // Arrange
+      const input = { ...BASE, ...(value === undefined ? {} : { CUBO_REMOTE_EVENTS: value }) };
+
+      // Act
+      const parsed = OfficeConfigSchema.parse(input);
+
+      // Assert
+      expect(parsed.CUBO_REMOTE_EVENTS).toBe(expected);
+    });
+
+    it('refuses what is not true or false', () => {
+      // Act
+      const parsed = OfficeConfigSchema.safeParse({ ...BASE, CUBO_REMOTE_EVENTS: 'yes' });
+
+      // Assert
+      expect(parsed.success).toBe(false);
+    });
+  });
 });

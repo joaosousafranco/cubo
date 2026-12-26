@@ -25,6 +25,7 @@ describe('EventSourcesController', () => {
       newSecret: vi.fn().mockResolvedValue(Ok({ source: SOURCE, secret: 'evs_renewed' })),
       remove: vi.fn().mockResolvedValue(Ok(undefined)),
       resume: vi.fn(),
+      setSigning: vi.fn(),
       get: vi.fn().mockResolvedValue(Ok(SOURCE)),
     });
     intake = mock<EventIntake>({ sendTest: vi.fn().mockResolvedValue(Ok(undefined)) });
@@ -52,8 +53,61 @@ describe('EventSourcesController', () => {
       // Assert
       expect({ result, calls: vi.mocked(sources.create).mock.calls }).toEqual({
         result: { ok: true, value: { id: 'source-1', secret: 'evs_new' } },
-        calls: [['c-1', 'Tracker']],
+        calls: [['c-1', 'Tracker', false]],
       });
+    });
+
+    it('makes a source that signs and answers with its signing key as well, once', async () => {
+      // Arrange
+      vi.mocked(sources.create).mockResolvedValue(
+        Ok({ source: SOURCE, secret: 'evs_new', signingKey: 'evk_new' }),
+      );
+
+      // Act
+      const result = await runCommand(app, 'eventSources.create', {
+        connectorId: 'c-1',
+        name: 'Tracker',
+        signing: true,
+      });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.create).mock.calls }).toEqual({
+        result: { ok: true, value: { id: 'source-1', secret: 'evs_new', signingKey: 'evk_new' } },
+        calls: [['c-1', 'Tracker', true]],
+      });
+    });
+
+    it('switches signing on and answers with the new signing key, once', async () => {
+      // Arrange
+      vi.mocked(sources.setSigning).mockResolvedValue(
+        Ok({ source: SOURCE, signingKey: 'evk_new' }),
+      );
+
+      // Act
+      const result = await runCommand(app, 'eventSources.setSigning', {
+        sourceId: 'source-1',
+        signing: true,
+      });
+
+      // Assert
+      expect({ result, calls: vi.mocked(sources.setSigning).mock.calls }).toEqual({
+        result: { ok: true, value: { id: 'source-1', signingKey: 'evk_new' } },
+        calls: [['source-1', true]],
+      });
+    });
+
+    it('switches signing off and answers with no key', async () => {
+      // Arrange
+      vi.mocked(sources.setSigning).mockResolvedValue(Ok({ source: SOURCE }));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.setSigning', {
+        sourceId: 'source-1',
+        signing: false,
+      });
+
+      // Assert
+      expect(result).toEqual({ ok: true, value: { id: 'source-1' } });
     });
 
     it('gives a source a new secret', async () => {
@@ -117,6 +171,20 @@ describe('EventSourcesController', () => {
         ok: false,
         failure: { name: 'InvalidEventSourceFailure', message: 'Name it.' },
       });
+    });
+
+    it('answers why signing could not be changed', async () => {
+      // Arrange
+      vi.mocked(sources.setSigning).mockResolvedValue(Fail(new EventSourceNotFoundFailure('nope')));
+
+      // Act
+      const result = await runCommand(app, 'eventSources.setSigning', {
+        sourceId: 'nope',
+        signing: true,
+      });
+
+      // Assert
+      expect(result).toMatchObject({ ok: false, failure: { name: 'EventSourceNotFoundFailure' } });
     });
 
     it('answers why a source could not be resumed', async () => {

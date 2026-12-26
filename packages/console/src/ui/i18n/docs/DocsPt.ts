@@ -433,6 +433,18 @@ export const docsPt: typeof docsEn = {
           t3: 'Só programas deste computador podem enviar, e os navegadores são recusados. No Windows, as permissões da pasta do perfil são a proteção dos ficheiros de dados do escritório, tal como nos segredos das ligações.',
           t4: 'Uma fonte que recebe mais de 600 eventos em dez minutos põe-se em pausa e responde “em pausa” a quem lhe envia. Só contam os eventos enviados com o seu segredo, por isso segredos errados não a conseguem pôr em pausa. É avisado no centro de atenção, em Saúde, e escolhe {connections.events.resume} na fonte quando o que lhe envia estiver corrigido. Um emissor que insista a mais de 60 por minuto chega a esse valor em cerca de 10 minutos e a fonte põe-se em pausa. Escolher {connections.events.test} continua a enviar um evento de teste mesmo com a fonte em pausa. Dez segredos errados seguidos também geram um aviso de Saúde.',
         },
+        signedEvents: {
+          q: 'Como assino os eventos, ou aceito eventos de outro computador?',
+          a: 'Uma fonte pode pedir que cada evento venha assinado. A assinatura prova que o evento não foi alterado e foi enviado agora, por isso uma cópia que alguém tenha apanhado não pode ser enviada de novo mais tarde. A assinatura usa uma chave de assinatura, que não é o segredo: um pedido precisa dos dois.',
+          s1: 'Escolha {connections.events.sign} ao adicionar uma fonte, ou o escudo numa fonte que ainda não assina. A chave de assinatura é mostrada uma só vez: copie-a já.',
+          s2: 'Guarde a chave numa variável de ambiente, ao lado do segredo, nunca num script.',
+          s3: 'Faça o seu programa enviar mais dois cabeçalhos com cada evento: X-Event-Timestamp, os segundos desde 1970, e X-Event-Signature, “sha256=” e o HMAC-SHA256 em hexadecimal do timestamp, um ponto, o id do evento, um ponto e o corpo, feito com a chave de assinatura. Os exemplos mostrados com a chave fazem-no.',
+          s4: 'Um evento cuja hora difere mais de cinco minutos da do relógio do escritório, ou cuja assinatura está errada, é recusado com 401 e o seu id não fica registado, por isso o emissor pode enviá-lo outra vez, já corrigido.',
+          s5: 'Para aceitar emissores de outros computadores, inicie o escritório com --host e --remote-events. O escudo da fonte tem então de estar ligado: uma fonte que não assina recusa-os.',
+          t1: 'Uma nova chave de assinatura termina a antiga já, tal como desativar a assinatura e voltar a ativá-la. Um novo segredo deixa a chave de assinatura como está.',
+          t2: 'Os emissores remotos ficam desligados, a não ser que inicie o escritório com --remote-events. Mesmo assim, só as fontes que assinam os aceitam, e os navegadores continuam recusados. Ponha um reencaminhador no computador de quem envia, e não atrás de um proxy que esteja neste: um proxy neste computador faz todos os emissores parecerem locais.',
+          t3: 'Mantenha certo o relógio do computador que envia: um timestamp com mais de cinco minutos de diferença é recusado.',
+        },
       },
     },
     problems: {

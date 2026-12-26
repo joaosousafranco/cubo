@@ -137,6 +137,11 @@ export class OfficeLifecycle {
       ...(remote
         ? ['Remote access is on: anyone who has this link can run agents on this computer.']
         : []),
+      ...(remote && this.config.CUBO_REMOTE_EVENTS
+        ? [
+            'Remote event senders are on: a program on another computer that holds the secret and the signing key of an event source can start work here.',
+          ]
+        : []),
       ...(this.consoleLinks.keyboard ? ['Press Enter for a new console link.'] : []),
     ];
   }

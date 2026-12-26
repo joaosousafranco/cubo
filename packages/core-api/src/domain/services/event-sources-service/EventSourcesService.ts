@@ -35,6 +35,12 @@ export type EventSourceListing = EventSource & {
 /** A source just made or given a new secret: the secret is shown this once and kept nowhere. */
 export type SourceWithSecret = { readonly source: EventSource; readonly secret: string };
 
+/** A source whose signing was just switched on: the key is shown this once and kept for signatures to be checked with. */
+export type SourceWithSigningKey = {
+  readonly source: EventSource;
+  readonly signingKey?: string;
+};
+
 type Failed = EventSourceNotFoundFailure | StorageFailure;
 type ResumeFailed = Failed | EventSourceNotPausedFailure;
 
@@ -78,8 +84,12 @@ export class EventSourcesService {
   async create(
     connectorId: string,
     name: string,
+    signing = false,
   ): Promise<
-    Result<SourceWithSecret, ConnectorNotFoundFailure | InvalidEventSourceFailure | StorageFailure>
+    Result<
+      SourceWithSecret & { readonly signingKey?: string },
+      ConnectorNotFoundFailure | InvalidEventSourceFailure | StorageFailure
+    >
   > {
     const [connector, connectorFailure] = await this.connectors.get(connectorId);
     if (connectorFailure) return Fail(connectorFailure);
@@ -101,32 +111,69 @@ export class EventSourcesService {
       connectorId,
       name: label,
       createdAt: this.clock.now(),
+      ...(signing ? { signing } : {}),
     };
     const secret = this.eventSecrets.newSecret();
+    const signingKey = signing ? this.eventSecrets.newSigningKey() : undefined;
     // The source is kept before its secret and goes again if the secret cannot be kept.
     const [, saveFailure] = await this.sources.save(source);
     if (saveFailure) return Fail(saveFailure);
     const [, secretFailure] = await this.secrets.save({
       id: source.id,
       secretDigest: this.eventSecrets.digest(secret),
+      ...(signingKey ? { signingKey } : {}),
     });
     if (secretFailure) {
       await this.sources.remove(source.id);
       return Fail(secretFailure);
     }
-    return Ok({ source, secret });
+    return Ok({ source, secret, ...(signingKey ? { signingKey } : {}) });
   }
 
   /** A new secret for a source: the old one ends at once. */
   async newSecret(sourceId: string): Promise<Result<SourceWithSecret, Failed>> {
     const [source, failure] = await this.get(sourceId);
     if (failure) return Fail(failure);
+    const [stored, storedFailure] = await this.secrets.get(sourceId);
+    if (storedFailure) return Fail(storedFailure);
     const secret = this.eventSecrets.newSecret();
+    // The signing key is a value of its own: a new secret leaves it as it is.
     const [, secretFailure] = await this.secrets.save({
+      ...stored,
       id: sourceId,
       secretDigest: this.eventSecrets.digest(secret),
     });
     return secretFailure ? Fail(secretFailure) : Ok({ source, secret });
+  }
+
+  /**
+   * Switches signing on or off. On, a new signing key is made each time (the old one ends at once) and returned this once; off,
+   * the key is forgotten. The key is kept before the source says it signs, and forgotten after it stops saying so, so a source
+   * never signs without a key.
+   */
+  async setSigning(
+    sourceId: string,
+    signing: boolean,
+  ): Promise<Result<SourceWithSigningKey, Failed>> {
+    const [source, failure] = await this.get(sourceId);
+    if (failure) return Fail(failure);
+    const [stored, storedFailure] = await this.secrets.get(sourceId);
+    if (storedFailure) return Fail(storedFailure);
+    if (!stored) return Fail(new EventSourceNotFoundFailure(sourceId));
+    const { signingKey: _old, ...withoutKey } = stored;
+    const { signing: _was, ...plain } = source;
+    if (!signing) {
+      const [, sourceFailure] = await this.sources.save(plain);
+      if (sourceFailure) return Fail(sourceFailure);
+      const [, keyFailure] = await this.secrets.save(withoutKey);
+      return keyFailure ? Fail(keyFailure) : Ok({ source: plain });
+    }
+    const signingKey = this.eventSecrets.newSigningKey();
+    const [, keyFailure] = await this.secrets.save({ ...withoutKey, signingKey });
+    if (keyFailure) return Fail(keyFailure);
+    const signs = { ...plain, signing: true };
+    const [, sourceFailure] = await this.sources.save(signs);
+    return sourceFailure ? Fail(sourceFailure) : Ok({ source: signs, signingKey });
   }
 
   /** A source paused for flooding takes events again, and its flood is counted from nothing. */

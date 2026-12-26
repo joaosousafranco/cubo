@@ -635,7 +635,12 @@ export const COMMANDS = {
   }),
   'rules.accept': z.object({ ruleId: id }),
   'rules.remove': z.object({ ruleId: id }),
-  'eventSources.create': z.object({ connectorId: id, name: z.string().max(60) }),
+  'eventSources.create': z.object({
+    connectorId: id,
+    name: z.string().max(60),
+    signing: z.boolean().optional(),
+  }),
+  'eventSources.setSigning': z.object({ sourceId: id, signing: z.boolean() }),
   'eventSources.newSecret': z.object({ sourceId: id }),
   'eventSources.remove': z.object({ sourceId: id }),
   'eventSources.resume': z.object({ sourceId: id }),

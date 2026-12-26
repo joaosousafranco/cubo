@@ -3,6 +3,7 @@ import {
   aConnector,
   anAutomation,
   eventOffice,
+  SECRET,
   SOURCE_ID,
   UuidLikeIds,
 } from '../../../../test/EventTesting';
@@ -265,6 +266,196 @@ describe('EventSourcesService', () => {
       // Arrange
       const test = await office();
       test.eventSourceRecords.failOn('get', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.newSecret(SOURCE_ID);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+  });
+
+  describe('signing', () => {
+    it('makes a source that signs with a signing key apart from its secret, shown once and kept for checking', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [made] = await test.sources.create('connector-1', 'Signed', true);
+
+      // Assert
+      const kept = test.eventSourceSecrets.find(made!.source.id)!;
+      expect({
+        signs: made!.source.signing,
+        keyStart: made!.signingKey?.slice(0, 4),
+        apart: made!.signingKey !== made!.secret,
+        keptKey: kept.signingKey === made!.signingKey,
+        digestOfSecret: kept.secretDigest === test.eventSecrets.digest(made!.secret),
+        sourcesHoldKey: JSON.stringify(test.eventSourceRecords.all()).includes(made!.signingKey!),
+      }).toEqual({
+        signs: true,
+        keyStart: 'evk_',
+        apart: true,
+        keptKey: true,
+        digestOfSecret: true,
+        sourcesHoldKey: false,
+      });
+    });
+
+    it('makes a source that does not sign with no key', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [made] = await test.sources.create('connector-1', 'Plain');
+
+      // Assert
+      expect([
+        made!.source.signing,
+        made!.signingKey,
+        test.eventSourceSecrets.find(made!.source.id)?.signingKey,
+      ]).toEqual([undefined, undefined, undefined]);
+    });
+
+    it('switches signing on with a new key each time, the old one ending at once', async () => {
+      // Arrange
+      const test = await office();
+      const [first] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Act
+      const [second] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Assert
+      expect({
+        signs: second!.source.signing,
+        changed: first!.signingKey !== second!.signingKey,
+        kept: test.eventSourceSecrets.find(SOURCE_ID)?.signingKey === second!.signingKey,
+        listed: test.eventSourceRecords.find(SOURCE_ID)?.signing,
+      }).toEqual({ signs: true, changed: true, kept: true, listed: true });
+    });
+
+    it('switches signing off and forgets the key, keeping the secret', async () => {
+      // Arrange
+      const test = await office();
+      await test.sources.setSigning(SOURCE_ID, true);
+
+      // Act
+      const [off] = await test.sources.setSigning(SOURCE_ID, false);
+
+      // Assert
+      expect({
+        key: off!.signingKey,
+        signs: test.eventSourceRecords.find(SOURCE_ID)?.signing,
+        stored: test.eventSourceSecrets.find(SOURCE_ID),
+      }).toEqual({
+        key: undefined,
+        signs: undefined,
+        stored: { id: SOURCE_ID, secretDigest: test.eventSecrets.digest(SECRET) },
+      });
+    });
+
+    it('keeps the signing key when the secret is renewed', async () => {
+      // Arrange
+      const test = await office();
+      const [on] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Act
+      const [renewed] = await test.sources.newSecret(SOURCE_ID);
+
+      // Assert
+      expect(test.eventSourceSecrets.find(SOURCE_ID)).toEqual({
+        id: SOURCE_ID,
+        secretDigest: test.eventSecrets.digest(renewed!.secret),
+        signingKey: on!.signingKey,
+      });
+    });
+
+    it('lists a source that signs as one, never with its key', async () => {
+      // Arrange
+      const test = await office();
+      const [on] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Act
+      const [listed] = await test.sources.list();
+
+      // Assert
+      expect([listed?.[0]?.signing, JSON.stringify(listed).includes(on!.signingKey!)]).toEqual([
+        true,
+        false,
+      ]);
+    });
+
+    it('refuses a source that is not there', async () => {
+      // Arrange
+      const test = await office();
+
+      // Act
+      const [, failure] = await test.sources.setSigning('f'.repeat(32), true);
+
+      // Assert
+      expect(failure).toEqual(new EventSourceNotFoundFailure('f'.repeat(32)));
+    });
+
+    it('refuses a source with no secret record', async () => {
+      // Arrange
+      const test = await office();
+      await test.eventSourceSecrets.remove(SOURCE_ID);
+
+      // Act
+      const [, failure] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Assert
+      expect(failure).toEqual(new EventSourceNotFoundFailure(SOURCE_ID));
+    });
+
+    it.each([
+      ['the secrets cannot be read', 'eventSourceSecrets', 'get'],
+      ['the key cannot be kept', 'eventSourceSecrets', 'save'],
+      ['the source cannot be kept', 'eventSourceRecords', 'save'],
+    ] as const)('says so when %s, switching on', async (_name, repository, operation) => {
+      // Arrange
+      const test = await office();
+      test[repository].failOn(operation, new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.setSigning(SOURCE_ID, true);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it.each([
+      ['the source cannot be kept', 'eventSourceRecords'],
+      ['the secrets cannot be kept', 'eventSourceSecrets'],
+    ] as const)('says so when %s, switching off', async (_name, repository) => {
+      // Arrange
+      const test = await office();
+      await test.sources.setSigning(SOURCE_ID, true);
+      test[repository].failOn('save', new StorageFailure('disk'));
+
+      // Act
+      const [, failure] = await test.sources.setSigning(SOURCE_ID, false);
+
+      // Assert
+      expect(failure).toEqual(new StorageFailure('disk'));
+    });
+
+    it('never leaves a source that signs without a key when the key could not be kept', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('save', new StorageFailure('disk'));
+
+      // Act
+      await test.sources.setSigning(SOURCE_ID, true);
+
+      // Assert
+      expect(test.eventSourceRecords.find(SOURCE_ID)?.signing).toBeUndefined();
+    });
+
+    it('says so when the secrets cannot be read for a new secret', async () => {
+      // Arrange
+      const test = await office();
+      test.eventSourceSecrets.failOn('get', new StorageFailure('disk'));
 
       // Act
       const [, failure] = await test.sources.newSecret(SOURCE_ID);

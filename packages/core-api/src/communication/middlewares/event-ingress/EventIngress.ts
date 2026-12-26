@@ -1,3 +1,4 @@
+import { EVENT_SIGNATURE_HEADER, EVENT_TIMESTAMP_HEADER } from '@cubo/contract/kernel/EventSources';
 import { Injectable } from '@nestjs/common';
 import { EventRefusedFailure } from '../../../domain/models/EventRefusedFailure';
 import { EventSourcePausedFailure } from '../../../domain/models/EventSourcePausedFailure';
@@ -11,6 +12,8 @@ import { Clock } from '../../../domain/ports/System';
 import { EventIntake } from '../../../domain/services/event-intake/EventIntake';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { RequestGuard } from '../request-guard/RequestGuard';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RemoteEventSenders } from './RemoteEventSenders';
 
 /** An event's body may be this big, and no bigger. */
 export const MAX_EVENT_BODY_BYTES = 64 * 1024;
@@ -62,7 +65,8 @@ type Verdict = { readonly status: number; readonly code: string; readonly retryA
  * routes, CORS or body parsers touch it, and it answers only the one method. A request is checked cheaply first (method,
  * Host, a browser's marks, the peer), then its secret, and only then is its body read, at most 64 KB. It never says which
  * of a source or a secret was wrong, and it logs metadata only. Only wrong secrets count against the limit of anyone, so a
- * flood of them never holds back a sender that has its secret. Once it refuses a request, it handles no other request on
+ * flood of them never holds back a sender that has its secret. With remote senders switched on, a sender on another computer
+ * is taken too, but only by a source that signs: the rest of the checks hold for it as for any sender. Once it refuses a request, it handles no other request on
  * that connection, one already queued included.
  */
 @Injectable()
@@ -72,6 +76,7 @@ export class EventIngress {
     private readonly guard: RequestGuard,
     private readonly audit: EventAudit,
     private readonly clock: Clock,
+    private readonly remote: RemoteEventSenders,
   ) {}
 
   /** The requests of a connection, one after the other; each says whether the connection may carry on. */
@@ -130,9 +135,11 @@ export class EventIngress {
     measured: (bytes: number) => void,
   ): Promise<Verdict> {
     if (request.method !== 'POST') return { status: 405, code: 'method' };
-    if (!this.guard.isLoopback(request.headers.host)) return { status: 421, code: 'host' };
+    if (!this.remote.allowed && !this.guard.isLoopback(request.headers.host))
+      return { status: 421, code: 'host' };
     if (this.fromBrowser(request)) return { status: 403, code: 'browser' };
-    if (!this.isLocal(request.socket.remoteAddress)) return { status: 403, code: 'peer' };
+    const local = this.isLocal(request.socket.remoteAddress);
+    if (!local && !this.remote.allowed) return { status: 403, code: 'peer' };
     const encoding = request.headers['content-encoding'];
     if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity')
       return { status: 415, code: 'encoding' };
@@ -146,6 +153,8 @@ export class EventIngress {
     }
     if (unauthorized) return { status: 503, code: 'storage' };
     known(source.id);
+    // A sender on another computer proves itself with a signature, not only a secret that may have travelled in the clear.
+    if (!local && !source.signing) return { status: 403, code: 'unsigned-remote' };
     const [, held] = await this.intake.take(source);
     if (held instanceof EventSourcePausedFailure) return { status: 423, code: 'paused' };
     if (held) return this.tooMany(held, 'rate');
@@ -166,13 +175,26 @@ export class EventIngress {
       await this.intake.refused(source, 'too-large', MAX_EVENT_BODY_BYTES + 1);
       return { status: 413, code: 'too-large' };
     }
-    const [, refused] = await this.intake.receive(source, body);
+    const [, refused] = await this.intake.receive(source, body, {
+      timestamp: this.header(request, EVENT_TIMESTAMP_HEADER),
+      signature: this.header(request, EVENT_SIGNATURE_HEADER),
+    });
     if (!refused) return { status: 202, code: 'accepted' };
-    if (refused instanceof EventRefusedFailure)
-      return refused.reason === 'duplicate'
-        ? { status: 409, code: 'duplicate' }
-        : { status: 400, code: refused.reason };
+    if (refused instanceof EventRefusedFailure) return this.refusal(refused);
     return { status: 503, code: 'storage' };
+  }
+
+  /** A signature that is missing, old or wrong is a sender that is not who it says: 401, as a wrong secret. */
+  private refusal(refused: EventRefusedFailure): Verdict {
+    if (refused.reason === 'duplicate') return { status: 409, code: 'duplicate' };
+    if (refused.reason === 'signature') return { status: 401, code: 'signature' };
+    return { status: 400, code: refused.reason };
+  }
+
+  /** A header sent once, as text; one sent twice, or not at all, is none. */
+  private header(request: IngressRequest, name: string): string | undefined {
+    const value = request.headers[name];
+    return typeof value === 'string' ? value : undefined;
   }
 
   /** The body, at most 64 KB, within the time a sender has; what is over or late is dropped, never kept. */

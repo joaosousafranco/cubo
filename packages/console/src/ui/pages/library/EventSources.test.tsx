@@ -264,4 +264,148 @@ describe('the event sources of a connection', () => {
       sent: [['eventSources.remove', { sourceId: DEPLOYS.id }]],
     });
   });
+
+  describe('signing', () => {
+    const SIGNING_KEY = 'evk_0123456789abcdef';
+    const SIGNED: EventSourceView = { ...DEPLOYS, signing: true };
+
+    it('makes a source that signs, and shows its signing key once beside the secret, in examples that never hold either', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.create'] = Ok({
+        id: DEPLOYS.id,
+        secret: SECRET,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = renderTab([], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Add an event source' }));
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Deploys');
+      await user.click(screen.getByRole('checkbox', { name: 'Sign events' }));
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      const panel = screen.getByRole('region', { name: 'Secret for Deploys' });
+      const examples = within(panel)
+        .getAllByText(/CUBO_EVENT_SIGNING_KEY/)
+        .map((example) => example.textContent);
+
+      // Assert
+      expect({
+        sent: sent(client),
+        keyShown: within(panel).getByText(SIGNING_KEY) !== null,
+        examples: examples.length,
+        holdsAKey: examples.some(
+          (example) => example?.includes(SIGNING_KEY) || example?.includes(SECRET),
+        ),
+        names: within(panel)
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      }).toEqual({
+        sent: [['eventSources.create', { connectorId: 'c-1', name: 'Deploys', signing: true }]],
+        keyShown: true,
+        examples: 2,
+        holdsAKey: false,
+        names: ['Secret for Deploys', 'Signing key for Deploys'],
+      });
+    });
+
+    it('says a source signs, and offers to renew its key or turn signing off, not to turn it on', () => {
+      // Act
+      renderTab([SIGNED]);
+
+      // Assert
+      expect({
+        badge: screen.getByText('Signed').textContent,
+        offered: screen
+          .getAllByRole('button', { name: /signing/i })
+          .map((button) => button.ariaLabel),
+      }).toEqual({
+        badge: 'Signed',
+        offered: ['New signing key for Deploys', 'Turn off signing for Deploys'],
+      });
+    });
+
+    it('turns signing on at once, and shows the new signing key alone, once', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({
+        id: DEPLOYS.id,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = renderTab([DEPLOYS], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+
+      // Assert
+      const panel = screen.getByRole('region', { name: 'Signing key for Deploys' });
+      expect({
+        sent: sent(client),
+        keyShown: within(panel).getByText(SIGNING_KEY) !== null,
+        headings: within(panel)
+          .getAllByRole('heading')
+          .map((heading) => heading.textContent),
+      }).toEqual({
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: true }]],
+        keyShown: true,
+        headings: ['Signing key for Deploys'],
+      });
+    });
+
+    it('makes a new signing key only after the user confirms', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({
+        id: DEPLOYS.id,
+        signingKey: SIGNING_KEY,
+      });
+      const { user } = renderTab([SIGNED], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'New signing key for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Keep' }));
+      const kept = sent(client);
+      await user.click(screen.getByRole('button', { name: 'New signing key for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'New key' }));
+
+      // Assert
+      expect({ kept, sent: sent(client), shown: screen.getByText(SIGNING_KEY) !== null }).toEqual({
+        kept: [],
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: true }]],
+        shown: true,
+      });
+    });
+
+    it('turns signing off only after the user confirms', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      const { user } = renderTab([SIGNED], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn off signing for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Keep' }));
+      const kept = sent(client);
+      await user.click(screen.getByRole('button', { name: 'Turn off signing for Deploys' }));
+      await user.click(screen.getByRole('button', { name: 'Turn off' }));
+
+      // Assert
+      expect({ kept, sent: sent(client) }).toEqual({
+        kept: [],
+        sent: [['eventSources.setSigning', { sourceId: DEPLOYS.id, signing: false }]],
+      });
+    });
+
+    it('shows no key when the office refuses to turn signing on or answers with something else', async () => {
+      // Arrange
+      const client = new FakeOfficeClient();
+      client.commandResults['eventSources.setSigning'] = Ok({ nothing: true });
+      const { user } = renderTab([DEPLOYS], client);
+
+      // Act
+      await user.click(screen.getByRole('button', { name: 'Turn on signing for Deploys' }));
+
+      // Assert
+      expect(screen.queryByRole('region', { name: /^Signing key for/ })).toBeNull();
+    });
+  });
 });

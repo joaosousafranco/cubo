@@ -47,6 +47,7 @@ import { EventsGateway } from '../../communication/gateways/events/EventsGateway
 import { OfficeEventHub } from '../../communication/gateways/events/OfficeEventHub';
 import { ConsoleKeyGuard } from '../../communication/middlewares/console-key/ConsoleKeyGuard';
 import { EventIngress } from '../../communication/middlewares/event-ingress/EventIngress';
+import { RemoteEventSenders } from '../../communication/middlewares/event-ingress/RemoteEventSenders';
 import { RequestGuard } from '../../communication/middlewares/request-guard/RequestGuard';
 import { RequestGuardMiddleware } from '../../communication/middlewares/request-guard/RequestGuardMiddleware';
 import { OfficeEvents } from '../../domain/ports/OfficeEvents';
@@ -64,6 +65,7 @@ export const communicationProviders: Provider[] = [
   RequestGuardMiddleware,
   { provide: APP_GUARD, useClass: ConsoleKeyGuard },
   EventIngress,
+  RemoteEventSenders,
 ];
 
 /**

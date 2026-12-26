@@ -8,6 +8,8 @@ export type EventSource = {
   readonly createdAt: string;
   /** Paused for flooding: nothing is accepted until the user resumes it. */
   readonly pausedAt?: string;
+  /** Events must be signed with the source's signing key. Remote senders are taken only from a source that signs. */
+  readonly signing?: boolean;
 };
 
 /** What is kept of a source's secret: only its digest, so reading the file gives nothing that can be presented. */
@@ -15,6 +17,8 @@ export type EventSourceSecret = {
   /** The source's id. */
   readonly id: string;
   readonly secretDigest: string;
+  /** The key signatures are made with, a value of its own, never the secret. Shown once; kept because HMAC needs it. */
+  readonly signingKey?: string;
 };
 
 /** An event id seen lately, as a digest with the time it came. */

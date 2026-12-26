@@ -28,6 +28,8 @@ import { EventHistory } from '../event-history/EventHistory';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { EventRounds } from '../event-rounds/EventRounds';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { type EventProof, EventSignature } from '../event-signature/EventSignature';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { TaskJournal } from '../task-journal/TaskJournal';
 
 /** Wrong secrets in a row, on a source that exists, before the user is told. */
@@ -52,6 +54,7 @@ export class EventIntake {
     private readonly eventSecrets: EventSecrets,
     private readonly limits: EventRateLimits,
     private readonly payload: EventPayload,
+    private readonly signature: EventSignature,
     private readonly filter: EventFilter,
     private readonly history: EventHistory,
     private readonly rounds: EventRounds,
@@ -115,14 +118,16 @@ export class EventIntake {
     });
   }
 
-  /** An event from a sender that held the secret and sent a body that fit. One at a time, so ids are checked in order. */
+  /**
+   * An event from a sender that held the secret and sent a body that fit; from a source that signs, one signed with its key
+   * too. One at a time, so ids are checked in order.
+   */
   receive(
     source: EventSource,
     raw: Buffer,
+    proof: EventProof = {},
   ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
-    const next = this.tail.then(() => this.accept(source, raw));
-    this.tail = next.catch(() => undefined);
-    return next;
+    return this.queued(() => this.accept(source, raw, proof));
   }
 
   /** A harmless event of type `test`, to see the path work from the console. */
@@ -132,21 +137,29 @@ export class EventIntake {
       id: this.ids.newId('event'),
       summary: 'A test event sent from the console.',
     });
-    return this.receive(source, Buffer.from(body, 'utf8'));
+    // The console sends it from inside the office: the sender's signature is the one check that has no one to sign it.
+    return this.queued(() => this.accept(source, Buffer.from(body, 'utf8'), undefined));
+  }
+
+  private queued<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(work);
+    this.tail = next.catch(() => undefined);
+    return next;
   }
 
   private async accept(
     source: EventSource,
     raw: Buffer,
+    proof: EventProof | undefined,
   ): Promise<Result<void, EventRefusedFailure | StorageFailure>> {
     const [event, refused] = this.payload.read(raw, source.id, this.clock.now());
-    if (refused) {
-      await this.history.note(source.id, {
-        outcome: 'refused',
-        reason: refused.reason,
-        size: raw.length,
-      });
-      return Fail(refused);
+    if (refused) return this.refuse(source, refused, raw.length);
+    // Before the id is remembered: an event with a bad signature never takes its id from the sender who signs it right.
+    if (proof && source.signing) {
+      const [stored, failure] = await this.secrets.get(source.id);
+      if (failure) return Fail(failure);
+      if (!this.signature.holds(stored?.signingKey, proof, event.id, raw))
+        return this.refuse(source, new EventRefusedFailure('signature'), raw.length);
     }
     const [admitted, failure] = await this.history.admit(
       source.id,
@@ -165,6 +178,15 @@ export class EventIntake {
     }
     await this.deliver(source, event);
     return Ok(undefined);
+  }
+
+  private async refuse(
+    source: EventSource,
+    refused: EventRefusedFailure,
+    size: number,
+  ): Promise<Result<void, EventRefusedFailure>> {
+    await this.history.note(source.id, { outcome: 'refused', reason: refused.reason, size });
+    return Fail(refused);
   }
 
   /** The event goes to each automation whose type and conditions it meets; one that none wants is a line in the history. */

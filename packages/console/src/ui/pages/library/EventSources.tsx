@@ -1,6 +1,6 @@
 import type { EventSourceView } from '@cubo/contract/kernel/EventSources';
 import { useInjection } from '@jsfsi-core/ts-react';
-import { Copy, KeyRound, Play, Send, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, Play, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -12,28 +12,29 @@ import { Button } from '../../components/primitives/button';
 import { Input } from '../../components/primitives/input';
 import { Label } from '../../components/primitives/label';
 
-/** What the office answers when it makes a secret: the source and the secret, once. */
-const MADE = z.object({ id: z.string(), secret: z.string() });
+/** What the office answers when it makes a secret: the source and the secret, once; a signing key too when it signs. */
+const MADE = z.object({ id: z.string(), secret: z.string(), signingKey: z.string().optional() });
+/** What it answers when signing is switched on: the new signing key, once. */
+const SIGNED = z.object({ id: z.string(), signingKey: z.string() });
 
-/** The secret and where it was made, held only while the user reads it. */
-type Shown = { readonly name: string; readonly sourceId: string; readonly secret: string };
+/** The secret and the signing key, and where they were made, held only while the user reads them. */
+type Shown = {
+  readonly name: string;
+  readonly sourceId: string;
+  readonly secret?: string;
+  readonly signingKey?: string;
+};
 
 /** The address a sender posts to: this computer, the port the console is served from. */
 const addressOf = (sourceId: string) =>
   `http://127.0.0.1:${window.location.port}/events/${sourceId}`;
 
-/**
- * Examples that read the secret from an environment variable: the secret is never written in them, so a copy of the
- * example is safe to keep in a script or a history.
- */
-function Examples({ sourceId }: { sourceId: string }) {
-  const url = addressOf(sourceId);
-  const body = '{"id":"1","type":"deploy.failed","data":{"service":"api"}}';
-  const curl = `curl -X POST ${url} \\\n  -H "Authorization: Bearer $CUBO_EVENT_SECRET" \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'`;
-  const powershell = `Invoke-RestMethod -Method Post -Uri ${url} \`\n  -Headers @{ Authorization = "Bearer $env:CUBO_EVENT_SECRET" } \`\n  -ContentType "application/json" -Body '${body}'`;
+const EXAMPLE_BODY = '{"id":"1","type":"deploy.failed","data":{"service":"api"}}';
+
+function CodeBlocks({ examples }: { examples: readonly string[] }) {
   return (
     <div className="flex flex-col gap-2">
-      {[curl, powershell].map((example) => (
+      {examples.map((example) => (
         <pre
           key={example}
           className="overflow-x-auto rounded-md border bg-muted/30 p-2 font-mono text-xs"
@@ -46,31 +47,99 @@ function Examples({ sourceId }: { sourceId: string }) {
   );
 }
 
-/** The secret of a source, shown once with how to use it. */
-function SecretPanel({ shown, onDone }: { shown: Shown; onDone: () => void }) {
+/**
+ * Examples that read the secret from an environment variable: the secret is never written in them, so a copy of the
+ * example is safe to keep in a script or a history.
+ */
+function Examples({ sourceId }: { sourceId: string }) {
+  const url = addressOf(sourceId);
+  const curl = `curl -X POST ${url} \\\n  -H "Authorization: Bearer $CUBO_EVENT_SECRET" \\\n  -H "Content-Type: application/json" \\\n  -d '${EXAMPLE_BODY}'`;
+  const powershell = `Invoke-RestMethod -Method Post -Uri ${url} \`\n  -Headers @{ Authorization = "Bearer $env:CUBO_EVENT_SECRET" } \`\n  -ContentType "application/json" -Body '${EXAMPLE_BODY}'`;
+  return <CodeBlocks examples={[curl, powershell]} />;
+}
+
+/**
+ * Examples that sign each event: the signature is the HMAC of `timestamp.id.body`. Both the secret and the signing key are
+ * read from environment variables and never written in the example.
+ */
+function SignedExamples({ sourceId }: { sourceId: string }) {
+  const url = addressOf(sourceId);
+  const bash = [
+    'ID=1',
+    'TS=$(date +%s)',
+    `BODY='${EXAMPLE_BODY}'`,
+    `SIG=$(printf '%s.%s.%s' "$TS" "$ID" "$BODY" | openssl dgst -sha256 -hmac "$CUBO_EVENT_SIGNING_KEY" -hex | sed 's/^.* //')`,
+    `curl -X POST ${url} \\`,
+    '  -H "Authorization: Bearer $CUBO_EVENT_SECRET" \\',
+    '  -H "X-Event-Timestamp: $TS" -H "X-Event-Signature: sha256=$SIG" \\',
+    '  -d "$BODY"',
+  ].join('\n');
+  const powershell = [
+    '$id = "1"',
+    '$ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()',
+    `$body = '${EXAMPLE_BODY}'`,
+    '$hmac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($env:CUBO_EVENT_SIGNING_KEY))',
+    '$sig = ($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("$ts.$id.$body")) | ForEach-Object { $_.ToString("x2") }) -join ""',
+    `Invoke-RestMethod -Method Post -Uri ${url} \``,
+    '  -Headers @{ Authorization = "Bearer $env:CUBO_EVENT_SECRET"; "X-Event-Timestamp" = "$ts"; "X-Event-Signature" = "sha256=$sig" } `',
+    '  -ContentType "application/json" -Body $body',
+  ].join('\n');
+  return <CodeBlocks examples={[bash, powershell]} />;
+}
+
+/** A value shown once, with a button to copy it. */
+function Once({ value }: { value: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    void navigator.clipboard.writeText(shown.secret).then(() => setCopied(true));
+    void navigator.clipboard.writeText(value).then(() => setCopied(true));
   };
   return (
+    <div className="flex flex-wrap items-center gap-2">
+      <code className="font-mono text-xs wrap-anywhere" translate="no">
+        {value}
+      </code>
+      <Button size="sm" variant="outline" onClick={copy}>
+        <Copy aria-hidden />
+        {t(copied ? 'connections.events.copied' : 'connections.events.copy')}
+      </Button>
+    </div>
+  );
+}
+
+/** The secret and the signing key of a source, each shown once with how to use it. */
+function SecretPanel({ shown, onDone }: { shown: Shown; onDone: () => void }) {
+  const { t } = useTranslation();
+  const title = t(
+    shown.secret ? 'connections.events.secretTitle' : 'connections.events.signingKeyTitle',
+    { name: shown.name },
+  );
+  return (
     <section
-      aria-label={t('connections.events.secretTitle', { name: shown.name })}
+      aria-label={title}
       className="flex flex-col gap-2 rounded-md border border-brand/40 bg-muted/30 p-3 text-sm"
     >
-      <h3 className="font-medium">{t('connections.events.secretTitle', { name: shown.name })}</h3>
+      <h3 className="font-medium">{title}</h3>
       <p className="text-xs text-muted-foreground">{t('connections.events.secretOnce')}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="font-mono text-xs wrap-anywhere" translate="no">
-          {shown.secret}
-        </code>
-        <Button size="sm" variant="outline" onClick={copy}>
-          <Copy aria-hidden />
-          {t(copied ? 'connections.events.copied' : 'connections.events.copy')}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">{t('connections.events.secretUse')}</p>
-      <Examples sourceId={shown.sourceId} />
+      {shown.secret && (
+        <>
+          <Once value={shown.secret} />
+          <p className="text-xs text-muted-foreground">{t('connections.events.secretUse')}</p>
+          <Examples sourceId={shown.sourceId} />
+        </>
+      )}
+      {shown.signingKey && (
+        <>
+          {shown.secret && (
+            <h4 className="font-medium">
+              {t('connections.events.signingKeyTitle', { name: shown.name })}
+            </h4>
+          )}
+          <Once value={shown.signingKey} />
+          <p className="text-xs text-muted-foreground">{t('connections.events.signingUse')}</p>
+          <SignedExamples sourceId={shown.sourceId} />
+        </>
+      )}
       <p className="text-xs text-muted-foreground">{t('connections.events.senders')}</p>
       <div className="flex justify-end">
         <Button size="sm" onClick={onDone}>
@@ -81,7 +150,20 @@ function SecretPanel({ shown, onDone }: { shown: Shown; onDone: () => void }) {
   );
 }
 
-type Asking = { readonly kind: 'newSecret' | 'remove'; readonly sourceId: string };
+type Asking = 'newSecret' | 'remove' | 'newSigningKey' | 'signingOff';
+
+const QUESTIONS = {
+  newSecret: { ask: 'connections.events.confirmNewSecret', yes: 'connections.events.makeNew' },
+  remove: { ask: 'connections.events.confirmRemove', yes: 'connections.events.removeShort' },
+  newSigningKey: {
+    ask: 'connections.events.confirmNewSigningKey',
+    yes: 'connections.events.makeNewKey',
+  },
+  signingOff: {
+    ask: 'connections.events.confirmSigningOff',
+    yes: 'connections.events.signingOffShort',
+  },
+} as const satisfies Record<Asking, { readonly ask: string; readonly yes: string }>;
 
 /** One source: when it last heard, and what the user can do with it. */
 function SourceRow({
@@ -93,7 +175,7 @@ function SourceRow({
 }) {
   const { t, i18n } = useTranslation();
   const { run } = useInjection(OfficeStore);
-  const [asking, setAsking] = useState<Asking['kind'] | undefined>();
+  const [asking, setAsking] = useState<Asking | undefined>();
   const [tested, setTested] = useState(false);
   const last = source.lastEventAt
     ? t('connections.events.lastEvent', {
@@ -105,11 +187,27 @@ function SourceRow({
     : t('connections.events.noEvent');
 
   const newSecret = async () => {
-    setAsking(undefined);
     const [value, failure] = await run('eventSources.newSecret', { sourceId: source.id });
     const made = MADE.safeParse(value);
     if (!failure && made.success)
       onSecret({ name: source.name, sourceId: source.id, secret: made.data.secret });
+  };
+  const signWith = async () => {
+    const [value, failure] = await run('eventSources.setSigning', {
+      sourceId: source.id,
+      signing: true,
+    });
+    const signed = SIGNED.safeParse(value);
+    if (!failure && signed.success)
+      onSecret({ name: source.name, sourceId: source.id, signingKey: signed.data.signingKey });
+  };
+  const confirmed = () => {
+    const question = asking;
+    setAsking(undefined);
+    if (question === 'remove') void run('eventSources.remove', { sourceId: source.id });
+    else if (question === 'newSecret') void newSecret();
+    else if (question === 'newSigningKey') void signWith();
+    else void run('eventSources.setSigning', { sourceId: source.id, signing: false });
   };
   const test = async () => {
     const [, failure] = await run('eventSources.test', { sourceId: source.id });
@@ -120,6 +218,7 @@ function SourceRow({
     <li aria-label={source.name} className="flex flex-col gap-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium wrap-anywhere">{source.name}</span>
+        {source.signing && <Badge variant="outline">{t('connections.events.signed')}</Badge>}
         {source.pausedAt && <Badge variant="outline">{t('connections.events.paused')}</Badge>}
         <span className="text-xs text-muted-foreground">{last}</span>
       </div>
@@ -136,29 +235,12 @@ function SourceRow({
       )}
       {asking ? (
         <fieldset className="flex flex-wrap items-center gap-2">
-          <span className="flex-1">
-            {t(
-              asking === 'remove'
-                ? 'connections.events.confirmRemove'
-                : 'connections.events.confirmNewSecret',
-              { name: source.name },
-            )}
-          </span>
+          <span className="flex-1">{t(QUESTIONS[asking].ask, { name: source.name })}</span>
           <Button size="sm" variant="outline" onClick={() => setAsking(undefined)}>
             {t('connections.events.keep')}
           </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={() =>
-              asking === 'remove'
-                ? void run('eventSources.remove', { sourceId: source.id })
-                : void newSecret()
-            }
-          >
-            {t(
-              asking === 'remove' ? 'connections.events.removeShort' : 'connections.events.makeNew',
-            )}
+          <Button size="sm" variant="destructive" onClick={confirmed}>
+            {t(QUESTIONS[asking].yes)}
           </Button>
         </fieldset>
       ) : (
@@ -180,6 +262,29 @@ function SourceRow({
           >
             <KeyRound aria-hidden />
           </IconButton>
+          {source.signing ? (
+            <>
+              <IconButton
+                label={t('connections.events.newSigningKey', { name: source.name })}
+                onClick={() => setAsking('newSigningKey')}
+              >
+                <ShieldCheck aria-hidden />
+              </IconButton>
+              <IconButton
+                label={t('connections.events.signingOff', { name: source.name })}
+                onClick={() => setAsking('signingOff')}
+              >
+                <ShieldOff aria-hidden />
+              </IconButton>
+            </>
+          ) : (
+            <IconButton
+              label={t('connections.events.signingOn', { name: source.name })}
+              onClick={() => void signWith()}
+            >
+              <ShieldCheck aria-hidden />
+            </IconButton>
+          )}
           <IconButton
             label={t('connections.events.remove', { name: source.name })}
             onClick={() => setAsking('remove')}
@@ -200,6 +305,7 @@ export function EventSources({ connectorId, name }: { connectorId: string; name:
   const sources = snapshot.eventSources.filter((source) => source.connectorId === connectorId);
   const [adding, setAdding] = useState(false);
   const [sourceName, setSourceName] = useState('');
+  const [signing, setSigning] = useState(false);
   const [shown, setShown] = useState<Shown | undefined>();
 
   const create = async (event: FormEvent) => {
@@ -207,12 +313,19 @@ export function EventSources({ connectorId, name }: { connectorId: string; name:
     const [value, failure] = await run('eventSources.create', {
       connectorId,
       name: sourceName.trim(),
+      ...(signing ? { signing } : {}),
     });
     const made = MADE.safeParse(value);
     if (failure || !made.success) return;
-    setShown({ name: sourceName.trim(), sourceId: made.data.id, secret: made.data.secret });
+    setShown({
+      name: sourceName.trim(),
+      sourceId: made.data.id,
+      secret: made.data.secret,
+      ...(made.data.signingKey ? { signingKey: made.data.signingKey } : {}),
+    });
     setAdding(false);
     setSourceName('');
+    setSigning(false);
   };
 
   return (
@@ -248,6 +361,15 @@ export function EventSources({ connectorId, name }: { connectorId: string; name:
               onChange={(event) => setSourceName(event.target.value)}
             />
           </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={signing}
+              onChange={(event) => setSigning(event.target.checked)}
+            />
+            {t('connections.events.sign')}
+          </label>
           <Button type="button" variant="outline" onClick={() => setAdding(false)}>
             {t('dialogs.cancel')}
           </Button>
