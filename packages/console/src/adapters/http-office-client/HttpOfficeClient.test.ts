@@ -552,8 +552,29 @@ describe('HttpOfficeClient', () => {
         asked: calls.map(({ url: asked, headers }) => [asked, headers.authorization]),
       }).toEqual({
         url: Ok('http://office/api/raw/raw-tok/f/floor/site/my%20page.html'),
-        asked: [['http://office/api/raw-token', 'Bearer tok']],
+        asked: [['http://office/api/raw-token?floorId=f&workspaceId=floor', 'Bearer tok']],
       });
+    });
+
+    it('asks for the raw file token of each workspace, once for each', async () => {
+      // Arrange
+      const calls = stubFetch(200, { token: 'raw-tok' });
+      const office = client();
+
+      // Act
+      await Promise.all([
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'a.png' }),
+        office.rawUrl({ floorId: 'f', workspaceId: 'task-1', path: 'a.png' }),
+        office.rawUrl({ floorId: 'g', workspaceId: 'floor', path: 'a.png' }),
+        office.rawUrl({ floorId: 'f', workspaceId: 'floor', path: 'b.png' }),
+      ]);
+
+      // Assert
+      expect(calls.map(({ url }) => url)).toEqual([
+        'http://office/api/raw-token?floorId=f&workspaceId=floor',
+        'http://office/api/raw-token?floorId=f&workspaceId=task-1',
+        'http://office/api/raw-token?floorId=g&workspaceId=floor',
+      ]);
     });
 
     it('asks for the raw file token once, for every address', async () => {

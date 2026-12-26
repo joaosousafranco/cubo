@@ -197,8 +197,8 @@ export const docsPt: typeof docsEn = {
           a: 'Os ficheiros do piso abrem no visualizador de ficheiros: código, imagens, vídeo, som, PDF, diapositivos e páginas web.',
           s1: 'Abra {nav.files} e escolha um ficheiro na árvore.',
           s2: 'Numa página web, alterne entre {files.preview} e {files.source}.',
-          t1: 'Uma página web corre separada do Cubo, por isso não alcança o escritório, e a sua pré-visualização não carrega nada da internet: scripts, tipos de letra e imagens que vêm da internet, como scripts de CDN, tipos de letra web ou imagens remotas, não carregam, por isso uma página que precise deles pode parecer estragada. Os ficheiros guardados ao lado da página e os dados dentro dela continuam a funcionar.',
-          t2: 'O endereço de um ficheiro no visualizador tem uma chave que abre os ficheiros do piso até o Cubo reiniciar, e mais nada.',
+          t1: 'Uma página web corre separada do Cubo, por isso não alcança o escritório, e a sua pré-visualização não consegue carregar nada de outros sites: scripts, tipos de letra e imagens que vêm da internet, como scripts de CDN, tipos de letra web ou imagens remotas, não carregam, por isso uma página que precise deles pode parecer estragada. Os ficheiros guardados ao lado da página e os dados dentro dela continuam a funcionar. Uma pré-visualização continua a ser uma página web, por isso uma ligação ou um redirecionamento nela pode levá-lo a outro site.',
+          t2: 'O endereço de um ficheiro no visualizador tem uma chave que abre apenas os ficheiros dessa área de trabalho do piso, até o Cubo reiniciar, e mais nada.',
         },
         dock: {
           q: 'Para que serve o painel lateral (dock)?',

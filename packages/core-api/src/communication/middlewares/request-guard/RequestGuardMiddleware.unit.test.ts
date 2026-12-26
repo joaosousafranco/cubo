@@ -6,11 +6,13 @@ import { communicationTestingApp } from '../../../../test/CommunicationTesting';
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
 import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
+import { RawToken } from '../../../domain/ports/RawToken';
 import { RequestGuard } from './RequestGuard';
 import { RequestGuardMiddleware } from './RequestGuardMiddleware';
 
 const TOKEN = 'test-token';
-const RAW = 'raw-token';
+const rawTokens = new RawFileToken();
+const RAW = rawTokens.tokenFor('floor-1', 'floor');
 
 const consoleOrigins = new ConsoleOrigins();
 consoleOrigins.listen({ host: '127.0.0.1', port: 4517 }, false);
@@ -48,7 +50,7 @@ describe('RequestGuardMiddleware', () => {
         RequestGuard,
         { provide: ConsoleOrigins, useValue: consoleOrigins },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
-        { provide: RawFileToken, useValue: mock<RawFileToken>({ token: () => RAW }) },
+        { provide: RawToken, useValue: rawTokens },
       ],
       middlewares: [RequestGuardMiddleware],
     });
@@ -106,7 +108,7 @@ describe('RequestGuardMiddleware', () => {
       it('opens a raw file for the raw token in its path, without any header', async () => {
         // Act
         const response = await request(app.getHttpServer())
-          .get(`/api/raw/${RAW}/floor-1/index.html`)
+          .get(`/api/raw/${RAW}/floor-1/floor/index.html`)
           .set('host', '127.0.0.1:4517');
 
         // Assert
@@ -117,8 +119,8 @@ describe('RequestGuardMiddleware', () => {
       });
 
       it.each([
-        ['the office token in its path', `/api/raw/${TOKEN}/floor-1/index.html`],
-        ['no token in its path', '/api/raw/floor-1/index.html'],
+        ['the office token in its path', `/api/raw/${TOKEN}/floor-1/floor/index.html`],
+        ['no token in its path', '/api/raw/floor-1/floor/index.html'],
       ])(
         'refuses a raw file with %s, even with the office token as a header',
         async (_name, url) => {

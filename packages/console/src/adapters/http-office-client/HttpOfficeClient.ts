@@ -51,7 +51,7 @@ const RAW_TOKEN_REPLY = z.object({ token: z.string().min(1) });
 
 /** The office's HTTP API and event socket, with the key this page was opened with. */
 export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
-  private rawToken: Promise<Result<string, OfficeFailure>> | undefined;
+  private readonly rawTokens = new Map<string, Promise<Result<string, OfficeFailure>>>();
 
   constructor(
     private readonly origin: string,
@@ -217,7 +217,7 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
     workspaceId,
     path,
   }: FileAddress): Promise<Result<string, OfficeFailure>> {
-    const [token, failure] = await this.rawFileToken();
+    const [token, failure] = await this.rawFileToken(floorId, workspaceId);
     if (failure) return Fail(failure);
     const segments = path.split('/').map(encodeURIComponent).join('/');
     return Ok(
@@ -230,24 +230,30 @@ export class HttpOfficeClient extends HttpSafeClient implements OfficeClient {
       onEvent: (event) => handlers.onEvent(event),
       onStatus: (status) => {
         // The office makes a new raw file token at each start: what was kept before it went away is no longer one.
-        if (status === 'offline') this.rawToken = undefined;
+        if (status === 'offline') this.rawTokens.clear();
         handlers.onStatus(status);
       },
     });
   }
 
-  /** The token raw files carry in their address: asked once, and again after a failure or after the office was away. */
-  private rawFileToken(): Promise<Result<string, OfficeFailure>> {
-    if (this.rawToken) return this.rawToken;
+  /** The token raw files of one workspace carry in their address: asked once for each, and again after a failure or after the office was away. */
+  private rawFileToken(
+    floorId: string,
+    workspaceId: string,
+  ): Promise<Result<string, OfficeFailure>> {
+    const key = JSON.stringify([floorId, workspaceId]);
+    const kept = this.rawTokens.get(key);
+    if (kept) return kept;
+    const query = new URLSearchParams({ floorId, workspaceId });
     const asked: Promise<Result<string, OfficeFailure>> = this.request(
-      '/api/raw-token',
+      `/api/raw-token?${query.toString()}`,
       RAW_TOKEN_REPLY,
     ).then(([reply, failure]): Result<string, OfficeFailure> => {
       if (!failure) return Ok(reply.token);
-      this.rawToken = undefined;
+      this.rawTokens.delete(key);
       return Fail(failure);
     });
-    this.rawToken = asked;
+    this.rawTokens.set(key, asked);
     return asked;
   }
 

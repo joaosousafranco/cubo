@@ -9,6 +9,7 @@ import { AccessTokenFile } from '../../../adapters/access-token-file/AccessToken
 import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
 import { StorageFailure } from '../../../domain/models/StorageFailure';
+import { RawToken } from '../../../domain/ports/RawToken';
 import { NoticeBoard } from '../../../domain/services/notice-board/NoticeBoard';
 import { OfficeQueries } from '../../../domain/services/office-queries/OfficeQueries';
 import { RequestGuard } from '../../middlewares/request-guard/RequestGuard';
@@ -35,7 +36,7 @@ describe('EventsGateway', () => {
         { provide: OfficeQueries, useValue: queries },
         { provide: NoticeBoard, useValue: mock<NoticeBoard>({ heard: () => [] }) },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
-        { provide: RawFileToken, useValue: mock<RawFileToken>({ token: () => 'raw-token' }) },
+        { provide: RawToken, useValue: new RawFileToken() },
       ],
     });
     address = (await app.getUrl()).replace(/^http/, 'ws');

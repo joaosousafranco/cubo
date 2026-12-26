@@ -20,6 +20,17 @@ import { ReviewDesk } from '../../../domain/services/review-desk/ReviewDesk';
 import { FileBrowsingController } from './file-browsing.controller';
 import { RAW_SANDBOX, STORAGE_FALLBACK, WEB_PAGE_POLICY } from './file-browsing.mappers';
 
+/** Tokens that name their workspace, and the one `token` that opens every file. */
+class FakeRawToken extends RawToken {
+  tokenFor(floorId: string, workspaceId: string): string {
+    return `raw-${floorId}-${workspaceId}`;
+  }
+
+  accepts(token: string, floorId: string, workspaceId: string): boolean {
+    return token === 'token' || token === this.tokenFor(floorId, workspaceId);
+  }
+}
+
 describe('FileBrowsingController', () => {
   let app: INestApplication;
   let files: FilesService;
@@ -66,7 +77,10 @@ describe('FileBrowsingController', () => {
       providers: [
         { provide: FilesService, useValue: files },
         { provide: ReviewDesk, useValue: review },
-        { provide: RawToken, useValue: mock<RawToken>({ token: () => 'raw-token' }) },
+        {
+          provide: RawToken,
+          useValue: new FakeRawToken(),
+        },
       ],
     });
   });
@@ -193,10 +207,39 @@ describe('FileBrowsingController', () => {
     describe('happy path', () => {
       it('tells the console the token raw files carry in their address', async () => {
         // Act
-        const response = await get('/api/raw-token');
+        const response = await get('/api/raw-token?floorId=floor-1&workspaceId=floor');
 
         // Assert
-        expect([response.status, response.body]).toEqual([200, { token: 'raw-token' }]);
+        expect([response.status, response.body]).toEqual([200, { token: 'raw-floor-1-floor' }]);
+      });
+    });
+
+    describe('unhappy path', () => {
+      it.each([
+        [
+          'a workspace the floor does not have',
+          '/api/raw-token?floorId=floor-1&workspaceId=nope',
+          404,
+        ],
+        ['no workspace', '/api/raw-token?floorId=floor-1', 400],
+        ['no floor', '/api/raw-token?workspaceId=floor', 400],
+      ])('gives no token for %s', async (_name, url, status) => {
+        // Act
+        const response = await get(url);
+
+        // Assert
+        expect([response.status, response.body.token]).toEqual([status, undefined]);
+      });
+
+      it('gives no token for a floor that is not there', async () => {
+        // Arrange
+        vi.mocked(files.workspaces).mockResolvedValue(Fail(new FloorNotFoundFailure('floor-9')));
+
+        // Act
+        const response = await get('/api/raw-token?floorId=floor-9&workspaceId=floor');
+
+        // Assert
+        expect([response.status, response.body.token]).toEqual([404, undefined]);
       });
     });
   });
@@ -228,7 +271,7 @@ describe('FileBrowsingController', () => {
       it('sends the web page policy exactly: the sandbox, then nothing from the web but the same office and data', () => {
         // Assert
         expect(WEB_PAGE_POLICY).toBe(
-          `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:`,
+          `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
         );
       });
 
@@ -435,6 +478,37 @@ describe('FileBrowsingController', () => {
           status: 404,
           body: { name: 'NotFoundFailure' },
         });
+      });
+
+      it('refuses a file whose token is not the one of the floor and workspace in its path', async () => {
+        // Act
+        const response = await get('/api/raw/raw-floor-2-floor/floor-1/floor/README.md');
+
+        // Assert
+        expect([response.status, vi.mocked(files.raw).mock.calls.length]).toEqual([401, 0]);
+      });
+
+      it.each([
+        '.git/config',
+        '.GIT/config',
+        'site/.Git/HEAD',
+        'a/b/.git',
+        '.git%5Cconfig',
+        'a/.git%2Fconfig',
+      ])('refuses %s, a repository’s own folder', async (path) => {
+        // Act
+        const response = await get(`/api/raw/token/floor-1/floor/${path}`);
+
+        // Assert
+        expect([response.status, vi.mocked(files.raw).mock.calls.length]).toEqual([403, 0]);
+      });
+
+      it('still sends a file whose name only starts like the repository’s folder', async () => {
+        // Act
+        const response = await get('/api/raw/token/floor-1/floor/.env.example');
+
+        // Assert
+        expect(response.status).toBe(200);
       });
 
       it('asks for the workspace’s top when the address names no file', async () => {

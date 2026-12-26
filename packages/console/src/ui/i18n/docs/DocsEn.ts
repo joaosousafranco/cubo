@@ -195,8 +195,8 @@ export const docsEn = {
           a: 'The floor’s files open in the file viewer: code, pictures, video, sound, PDFs, slides and web pages.',
           s1: 'Open {nav.files} and choose a file in the tree.',
           s2: 'For a web page, switch between {files.preview} and {files.source}.',
-          t1: 'A web page runs apart from Cubo, so it cannot reach the office, and its preview loads nothing from the web: scripts, fonts and pictures that come from the internet, such as CDN scripts, web fonts or remote images, do not load, so a page that needs them looks broken. Files saved beside the page, and data inside it, still work.',
-          t2: 'The address of a file in the viewer holds a key that opens the floor’s files until Cubo restarts, and nothing else.',
+          t1: 'A web page runs apart from Cubo, so it cannot reach the office, and its preview cannot load anything from other websites: scripts, fonts and pictures that come from the internet, such as CDN scripts, web fonts or remote images, do not load, so a page that needs them looks broken. Files saved beside the page, and data inside it, still work. A preview is still a web page, so a link or redirect in it can take you to another site.',
+          t2: 'The address of a file in the viewer holds a key that opens that floor’s workspace files, and nothing else, until Cubo restarts.',
         },
         dock: {
           q: 'What is the side pane (dock) for?',

@@ -9,6 +9,7 @@ import type { FrameWatcher } from '../../../domain/models/Browser';
 import { BrowserFailure } from '../../../domain/models/BrowserFailure';
 import { BrowserTabNotFoundFailure } from '../../../domain/models/BrowserTabNotFoundFailure';
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
+import { RawToken } from '../../../domain/ports/RawToken';
 import {
   BrowserStreams,
   type BrowserStreamWatch,
@@ -51,7 +52,7 @@ describe('BrowserStreamGateway', () => {
         ConsoleOrigins,
         { provide: BrowserStreams, useValue: streams },
         { provide: AccessTokenFile, useValue: mock<AccessTokenFile>({ token: async () => TOKEN }) },
-        { provide: RawFileToken, useValue: mock<RawFileToken>({ token: () => 'raw-token' }) },
+        { provide: RawToken, useValue: new RawFileToken() },
       ],
     });
     address = (await app.getUrl()).replace(/^http/, 'ws');

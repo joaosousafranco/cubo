@@ -36,11 +36,13 @@ export const RAW_SANDBOX =
   'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads';
 
 /**
- * What a web page shown from a raw file may load: nothing from the web. Its inline scripts and styles run, data and blob
+ * What a web page shown from a raw file may load: nothing from other websites. It cannot send a form or set its own base
+ * address, and only the office's own pages may frame it. It is still a page: a link or a redirect in it can take the person
+ * to another site. Its inline scripts and styles run, data and blob
  * pictures, fonts and media show, and what sits beside it in the office (its own relative scripts, styles and pictures)
  * loads from the same address. A page that needs a CDN script, a web font or a remote picture shows without them.
  */
-export const WEB_PAGE_POLICY = `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:`;
+export const WEB_PAGE_POLICY = `${RAW_SANDBOX}; default-src 'none'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
 
 /**
  * Runs first in a sandboxed page. Its opaque origin has no storage and no cookies: touching `localStorage`,

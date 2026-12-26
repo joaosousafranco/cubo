@@ -5,11 +5,11 @@ import { ConfigService } from '@nestjs/config';
 
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { AccessTokenFile } from '../../../adapters/access-token-file/AccessTokenFile';
-// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
-import { RawFileToken } from '../../../adapters/raw-file-token/RawFileToken';
 import { OFFICE_CONFIG_TOKEN, type OfficeConfig } from '../../../app/office-configuration.service';
 // biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
 import { ConsoleOrigins } from '../../../domain/models/ConsoleOrigins';
+// biome-ignore lint/style/useImportType: NestJS DI needs runtime class reference
+import { RawToken } from '../../../domain/ports/RawToken';
 
 /** The one route that takes no token: a console swaps its launch code there for the token and a key. */
 export const PAIRING_PATH = '/api/pair';
@@ -42,8 +42,9 @@ export type GuardVerdict = 'allowed' | 'wrong-host' | 'wrong-origin' | 'unauthor
  * Who may talk to the office. Unless it listens for remote access (`CUBO_HOST` other than a loopback address), only a
  * request for a loopback host gets through, which keeps a web page from reaching it through DNS rebinding. Every `/api/`
  * request carries the office's token: as a bearer header or a `token` query parameter (the opening request of the two live
- * sockets only). A raw file is the exception: it carries a token of its own, new at each office start, in its path, and
- * that token opens `GET` and `HEAD` of raw files and nothing else. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
+ * sockets only). A raw file is the exception: it carries a token of its own, new at each office start and made for one
+ * floor's workspace, in its path, and that token opens `GET` and `HEAD` of that workspace's raw files and nothing else.
+ * An `/api` path with a dot segment is refused before anything else: the router and the URL parser would read it differently. Pairing is the exception: it takes no token, because the launch code in its body is what it checks.
  * A request that carries an `Origin` must carry the console's, on every route; one without it (an agent, the command
  * line) is not a page. This only tells a browser's own page from another page: the token (or, for pairing, the code) is the proof,
  * since any program can write an `Origin` header.
@@ -54,7 +55,7 @@ export class RequestGuard {
 
   constructor(
     private readonly tokenFile: AccessTokenFile,
-    private readonly rawToken: RawFileToken,
+    private readonly rawToken: RawToken,
     private readonly origins: ConsoleOrigins,
     config: ConfigService,
   ) {
@@ -68,17 +69,23 @@ export class RequestGuard {
     // The request guard matches API paths the way the router does: whatever the letters' case, a trailing or doubled
     // slash, or an escaped character.
     const path = this.canonicalPath(url.pathname);
+    const sent = this.canonicalPath(this.sentPath(request.url));
+    if ((this.isApiPath(path) || this.isApiPath(sent)) && this.hasDotSegment(sent))
+      return 'unauthorized';
     if (!this.isApiPath(path)) return 'allowed';
     if (request.method === 'POST' && path.toLowerCase() === PAIRING_PATH)
       return this.origins.allows(request.origin) ? 'allowed' : 'wrong-origin';
     // A raw file carries a token of its own in its path, where a page's relative links keep it. It opens `GET` and
     // `HEAD` of raw files and nothing else, and the office's token opens no raw file.
-    const raw = /^\/api\/raw\/([^/]+)\//i.exec(path);
-    if (raw)
-      return READ_METHODS.has(request.method ?? '') &&
-        this.matches(raw[1]!, Buffer.from(this.rawToken.token()))
+    // The token is checked against the floor and workspace of the path: one floor's token opens no other floor's files.
+    if (/^\/api\/raw(\/|$)/i.test(path)) {
+      const raw = /^\/api\/raw\/([^/]+)\/([^/]+)\/([^/]+)(?:\/|$)/i.exec(path);
+      return raw &&
+        READ_METHODS.has(request.method ?? '') &&
+        this.rawToken.accepts(raw[1]!, raw[2]!, raw[3]!)
         ? 'allowed'
         : 'unauthorized';
+    }
     const token = Buffer.from(await this.tokenFile.token());
     // A page the office showed sandboxed has an opaque origin: it may not drive the office.
     if (request.origin === 'null') return 'unauthorized';
@@ -91,6 +98,19 @@ export class RequestGuard {
         : null;
     const presented = this.bearerToken(request.authorization) ?? queryToken ?? '';
     return this.matches(presented, token) ? 'allowed' : 'unauthorized';
+  }
+
+  /** The path as it was sent, before the URL parser resolves its dots: without its query, as a request line or a full address. */
+  private sentPath(target: string): string {
+    const path = target.startsWith('/')
+      ? target
+      : (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(target)?.[1] ?? '');
+    return path.split(/[?#]/)[0]!;
+  }
+
+  /** Whether a path, escapes decoded, holds a `.` or `..` segment. */
+  private hasDotSegment(path: string): boolean {
+    return path.split('/').some((segment) => segment === '.' || segment === '..');
   }
 
   /** A path that starts with two slashes is still a path here, not the address of another host. */
